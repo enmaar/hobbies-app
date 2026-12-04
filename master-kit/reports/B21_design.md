@@ -1,4 +1,4 @@
-# B21 — proposed decisions D66–D70 (for owner approval before any persistent change)
+# B21 — decisions D66–D70 (APPROVED by the owner 2026-12-04, repeat loot option A)
 
 Batch: B21 Ongoing titles, replay and personal history (RISKY). Baseline: build 196 (`53b1d76`). Written 2026-12-04.
 Nothing below is implemented yet. No reward rate, multiplier or economy change is introduced without the owner's answer.
