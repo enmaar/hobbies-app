@@ -19,6 +19,15 @@ Nothing here is skipped because an earlier batch passed. Each batch adds its own
 
 Never expose the copied save to live production synchronization. Never install a test build over the real app.
 
+### D71 — first production release from the new public repository (one time only)
+The repository moved to `enmaar/hobbies-app` with a **new production key** (D71). The first real app released from it
+**cannot install as an update** over the real app on the phone (different certificate). For that one release only, step 4's
+"install as update" and B05a's "installs as an update over the current real app" are replaced by:
+- [ ] A `[signing-check]` or manual run on a `claude/**` branch shows the real app signed with the new pinned certificate `44df7f95…18cf8c9f4`.
+- [ ] Rehearsal on the isolated copy of the real save: backup from the current real app restored into the release-candidate build, every title, log, hero, inventory and setting identical (the restore path the owner will use).
+- [ ] Owner, only after an explicit OK: online profile synced and a fresh backup file saved outside the phone (e.g. Drive), then uninstall the old real app, install the new one, restore / sign in to the online profile, and check the hero, titles and streak.
+- [ ] Afterwards: every later release installs as a normal update again (same new certificate).
+
 ## Cumulative checklist (add per accepted batch)
 
 ### B02a — Hobbies Test and CI gate

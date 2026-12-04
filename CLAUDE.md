@@ -5,6 +5,7 @@ The full plan lives in [`master-kit/`](master-kit/README.md): roadmap, requireme
 For work on a roadmap batch, also read `master-kit/CLAUDE.md` and the batch prompt in `master-kit/prompts/`.
 
 ## Releasing
+0. **Public repository.** `enmaar/hobbies-app` is public (free CI). Everything pushed here is visible to anyone: never commit keys, passwords, tokens, real saves or personal data. The old private repository `enmaar/Hobby-Tracker` is archived history only.
 1. **Merging into `main` is a production release.** `.github/workflows/build.yml` publishes `Hobbies.apk` to the `latest` release, and the app's "Check for update" button installs it. Never merge without the owner's explicit approval (the owner says "merge").
 2. Unit tests must pass before anything is published. Never skip, disable or weaken a test to get green.
 3. Test on **Hobbies Test** (the debug build: package `com.hobbies.tracker.test`, own test signing key, no online profile, no update button, no background reminders or backups). It installs next to the real app and never touches its data. Never install a test build over the real app, and never reset or uninstall the real app.
@@ -31,7 +32,7 @@ Supersedes all earlier conflicting testing instructions.
 8. No changes to the live Supabase project (schema, functions, data) without the owner's explicit approval.
 
 ## Secrets and privacy
-9. Never create a new production signing key: a different key can't update the app on the phone. Hobbies Test is signed only with its own test key (`app/hobbies-test.keystore`), never with the production key. Never print or copy signing passwords, API keys, tokens or personal data into reports, logs, commits or comments.
+9. Never create a new production signing key: a different key can't update the app on the phone. (One owner-approved exception, D71, 2026-12-04: this public repository `enmaar/hobbies-app` uses a new key because the old one was in the old private repository's history. Don't change it again.) Hobbies Test is signed only with its own test key (`app/hobbies-test.keystore`), never with the production key. Never print or copy signing passwords, API keys, tokens or personal data into reports, logs, commits or comments.
    Since B05a the production key file and its password exist only as GitHub repository secrets (`HOBBIES_KEYSTORE_BASE64`, `HOBBIES_SIGNING_PASSWORD`); there is no fallback in the code. Missing or wrong secrets stop the build (fail closed), and CI compares the real app with the pinned production certificate (`PROD_CERT` in `build.yml`). Development branches don't use the production key unless a commit message contains `[signing-check]`. Keys and tokens on the phone live only in the `secrets` store, which every backup leaves out; error texts pass through `system/Redact.kt`.
 
 ## Development process (owner, 2026-12-01; permanent)

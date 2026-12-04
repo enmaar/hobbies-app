@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-04 (**Phase 3 in progress**: B20 ACCEPTED 9.7/10, owner phone test of build 196 passed, build 196 (`53b1d76`, script `05d8fbf`) = accepted development baseline; B21 started on the owner's explicit go; the B04b hero read-back mismatch is an unresolved production release blocker).
 **Your role in this chat:** independent reviewer and batch-prompt writer for the "Hobbies Ultimate Master Development Kit". Claude is the lead developer. The owner (Enmaar) decides and approves. When this file and an older chat disagree, this file wins. When this file and the repository docs disagree, the repository docs win (they are updated with each batch); please point out the difference.
 
-Repository: `enmaar/Hobby-Tracker` (private). Kit docs live in `master-kit/` on the latest batch branch (today `claude/project-thread-e01iqn`, B12–B14, ready for review): `CLAUDE.md`, `ROADMAP.md`, `DECISIONS.md`, `REQUIREMENTS.md`, `TESTING.md`, `RELEASE_GATE.md`, `DEVELOPMENT_LOG.md`, `prompts/Bxx.md`, `reports/Bxx.md`. The root `CLAUDE.md` holds the 10 permanent rules.
+Repository: `enmaar/hobbies-app` (**public** since 2026-12-04, D71; the old private `enmaar/Hobby-Tracker` is no longer developed). Kit docs live in `master-kit/` on the latest batch branch (today `claude/project-thread-e01iqn`, B12–B14, ready for review): `CLAUDE.md`, `ROADMAP.md`, `DECISIONS.md`, `REQUIREMENTS.md`, `TESTING.md`, `RELEASE_GATE.md`, `DEVELOPMENT_LOG.md`, `prompts/Bxx.md`, `reports/Bxx.md`. The root `CLAUDE.md` holds the 10 permanent rules.
 
 ---
 
@@ -121,7 +121,7 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 4. **One batch at a time.** Each batch needs accepted dependencies and the owner's explicit OK before the next starts. Never run future batches automatically.
 5. **Owner approval** for every acceptance, decision and release. A ChatGPT acceptance is a review verdict; the owner confirms it.
 6. **Data safety:** never re-key existing item or log IDs; rewards are paid once per stable event ID and changes apply only from a "from" timestamp; Room changes need a version bump, migration and exported schema; backup format bumps make older builds refuse newer files.
-7. **Signing and secrets:** never create a new production signing key; Hobbies Test only uses its test key; never put passwords, keys, tokens or personal data in reports, logs or commits.
+7. **Signing and secrets:** never create a new production signing key (the single owner-approved exception is D71, the new public repository's key); Hobbies Test only uses its test key; never put passwords, keys, tokens or personal data in reports, logs or commits.
 8. **Style:** keep the dark cozy look, the six moments, the painted hero art and calm behaviour in the car and at bedtime.
 9. **Deliverables per batch:** `reports/Bxx.md` (template), owner phone steps when there is a test APK, updated ROADMAP / REQUIREMENTS / DECISIONS / DEVELOPMENT_LOG, and a short ChatGPT review prompt.
 

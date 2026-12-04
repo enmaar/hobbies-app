@@ -475,7 +475,7 @@ private fun VersionCard() = Column(verticalArrangement = Arrangement.spacedBy(Sp
 }
 
 /** The newest build is always published here (see .github/workflows/build.yml). */
-const val UPDATE_URL = "https://github.com/enmaar/hobby-tracker/releases/download/latest/Hobbies.apk"
+const val UPDATE_URL = "https://github.com/enmaar/hobbies-app/releases/download/latest/Hobbies.apk"
 
 @Composable
 internal fun Row2(title: String, subtitle: String?, trailing: @Composable () -> Unit) {

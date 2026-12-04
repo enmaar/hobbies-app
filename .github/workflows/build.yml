@@ -29,7 +29,9 @@ env:
   TEST_CERT: 6abcf06883f9f6433393e785afb1665b7fe55a89888d6cbfb18cff44bd0e9e7c
   # B05a: public certificate digest of the PRODUCTION key (the app on the phone). Pinned: a real app with any
   # other certificate stops the run before anything is published. Never change this (it would break updates).
-  PROD_CERT: 791948e751f91e017b8305cf3b868cdc32dab424e9ebfba35eb85f58ba1bc3c4
+  # D71 (2026-12-04): the one deliberate change. The old key was in the old private repository's history, so this
+  # public repository uses a NEW production key; the first real app from here is a one-time reinstall (see D71).
+  PROD_CERT: 44df7f95234d45fbf93ea839d7b3fb01a649815fe3bc67889866dc518cf8c9f4
 
 jobs:
   build:
@@ -45,6 +47,11 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+
+      # D71: this repository started over at run 1. Build numbers continue after the old repository (last build 196),
+      # so versions keep going up and Hobbies Test still installs over the old test builds (same test key).
+      - name: Build number
+        run: echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 200))" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -110,8 +117,8 @@ jobs:
       - name: Build the real app and Hobbies Test
         id: build
         env:
-          VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 1.0.${{ github.run_number }}
+          VERSION_CODE: ${{ env.BUILD_NUMBER }}
+          VERSION_NAME: 1.0.${{ env.BUILD_NUMBER }}
           HEAD_MSG: ${{ github.event.head_commit.message }}
           # B05a: the production key file and its password come ONLY from repository secrets (never printed).
           # There is no fallback in the repository any more: without them the real app is not built (fails closed).
@@ -254,9 +261,9 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/claude/')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: hobbies-test-${{ github.run_number }}
+          tag_name: hobbies-test-${{ env.BUILD_NUMBER }}
           target_commitish: ${{ github.sha }}
-          name: Hobbies TEST ${{ github.run_number }} · ${{ steps.check.outputs.batch }} (not the real app)
+          name: Hobbies TEST ${{ env.BUILD_NUMBER }} · ${{ steps.check.outputs.batch }} (not the real app)
           prerelease: true
           make_latest: false
           body: |
@@ -265,8 +272,8 @@ jobs:
             | | |
             |---|---|
             | Batch | ${{ steps.check.outputs.batch }} |
-            | Version | 1.0.${{ github.run_number }}-test |
-            | Build number | ${{ github.run_number }} |
+            | Version | 1.0.${{ env.BUILD_NUMBER }}-test |
+            | Build number | ${{ env.BUILD_NUMBER }} |
             | Git commit | ${{ github.sha }} (${{ github.ref_name }}) |
             | SHA-256 of Hobbies-Test.apk | ${{ steps.check.outputs.test_sha }} |
             | Signing certificate (test key) | ${{ steps.check.outputs.test_cert }} |
@@ -289,6 +296,6 @@ jobs:
           name: Hobbies (latest build)
           body: |
             Download **Hobbies.apk** below and open it on your phone to install or update.
-            Build 1.0.${{ github.run_number }}.
+            Build 1.0.${{ env.BUILD_NUMBER }}.
           files: Hobbies.apk
           make_latest: true
