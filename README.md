@@ -1,6 +1,10 @@
 # Hobbies 🌙
 
 A cozy Android app that replaces mindless scrolling with your own hobbies.
+
+A personal project, public so its builds run for free. Test builds ("Hobbies Test", a separate app) are on the
+[releases page](https://github.com/enmaar/hobbies-app/releases). No keys, passwords or personal data live in this
+repository: the production signing key exists only as repository secrets (see `CLAUDE.md`, D71).
 Six moments, each with exactly one current pick and a queue:
 
 | Moment | What | Opens |
