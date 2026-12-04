@@ -1,0 +1,171 @@
+package com.hobbies.tracker.widget
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.Text
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.system.WindDown
+
+/** The big widget: every moment with its cover, progress and a +1 button. */
+class HobbyWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(180.dp, 110.dp), DpSize(250.dp, 200.dp), DpSize(250.dp, 320.dp), DpSize(320.dp, 420.dp), DpSize(320.dp, 520.dp))
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val initial = WidgetData.load(context)
+        provideContent {
+            val flow = remember { WidgetData.flow(context) }
+            val st by flow.collectAsState(initial)
+            GlanceTheme { Content(st) }
+        }
+    }
+
+    @Composable
+    private fun Content(st: WidgetState) {
+        val c = LocalContext.current
+        val size = LocalSize.current
+        val part = DayPart.of(st.now)
+        val rowH = if (size.height < 380.dp) 56.dp else 70.dp
+        val headerH = 30.dp
+        val room = ((size.height - headerH - 24.dp - (if (st.undoVisible) 36.dp else 0.dp)) / (rowH + 6.dp)).toInt().coerceIn(1, 6)
+        val goal = st.settings.dailyGoal
+        val today = st.snap.momentsToday
+        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg)) {
+            Image(ImageProvider(Art.background(part)), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+            Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().height(headerH).clickable(actionStartActivity(whatNowIntent(c))),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(part.greeting, style = style(WText, 15, true), maxLines = 1)
+                    Spacer(GlanceModifier.defaultWeight())
+                    Text("🔥 ${st.snap.currentStreak}" + (if (st.snap.freezeUsedThisWeek) "❄️" else ""), style = style(WAmber, 13, true))
+                    Spacer(GlanceModifier.width(10.dp))
+                    Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) Color(0xFF7BE495) else WMuted, 13, true))
+                }
+                if (st.undoVisible) {
+                    Row(modifier = GlanceModifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UndoPill(st.settings.undoLabel, part.accent)
+                    }
+                }
+                Spacer(GlanceModifier.height(4.dp))
+                // When there isn't room for all six, show the filled moments first.
+                val rows = Moment.entries.sortedBy { if (st.item(it) == null) 1 else 0 }.take(room).sortedBy { it.ordinal }
+                rows.forEachIndexed { n, m ->
+                    MomentRow(st, m, rowH)
+                    if (n < rows.size - 1) Spacer(GlanceModifier.height(6.dp))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MomentRow(st: WidgetState, m: Moment, rowH: androidx.compose.ui.unit.Dp) {
+        val c = LocalContext.current
+        val item = st.item(m)
+        val accent = Color(m.color)
+        val compact = rowH < 64.dp
+        Box(
+            modifier = GlanceModifier.fillMaxWidth().height(rowH).cornerRadius(18.dp).background(WCard)
+                .clickable(actionStartActivity(openItemIntent(c, item?.id))),
+        ) {
+            val blur = item?.let { st.blurred[it.id] }
+            if (blur != null) {
+                Image(ImageProvider(blur), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                Box(modifier = GlanceModifier.fillMaxSize().background(Color(0xC8140F1C))) {}
+            }
+            Row(modifier = GlanceModifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val coverH = rowH - 12.dp
+                val cover = item?.let { st.covers[it.id] }
+                Box(
+                    modifier = GlanceModifier.size(coverH * 0.7f, coverH).cornerRadius(10.dp).background(accent.copy(alpha = 0.25f))
+                        .let { if (item != null) it.clickable(coverAction(c, item, st.settings)) else it },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (cover != null) Image(ImageProvider(cover), contentDescription = item?.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(10.dp))
+                    else Text(m.emoji, style = style(WText, 16))
+                }
+                Spacer(GlanceModifier.width(10.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Text("${m.emoji} ${m.label}".uppercase(), style = style(accent, 11, true), maxLines = 1)
+                    Text(item?.title ?: "Nothing picked yet", style = style(if (item != null) WText else WMuted, 14, true), maxLines = 1)
+                    if (item != null) {
+                        val night = m == Moment.BEDTIME && WindDown.isNight(st.now)
+                        val sub = if (night) {
+                            val t = st.snap.bedtimeEpisodesTonight
+                            val goalEps = st.settings.bedtimeEpisodes
+                            if (t >= goalEps) "✓ $t of $goalEps tonight · sleep well" else "Episode ${t + 1} of $goalEps tonight · ${Progress.short(item)}"
+                        } else Progress.short(item) + (item.achievementPct?.let { " · 🏆 $it%" } ?: "")
+                        Text(sub, style = style(if (night) accent else WMuted, 11), maxLines = 1)
+                        val f = Progress.fraction(item)
+                        if (f != null && !compact) {
+                            Spacer(GlanceModifier.height(4.dp))
+                            LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
+                        }
+                    }
+                }
+                if (item != null) {
+                    Spacer(GlanceModifier.width(8.dp))
+                    PlusCircle(item, accent, if (compact) 36.dp else 42.dp)
+                }
+            }
+        }
+    }
+}
+
+class HobbyWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = HobbyWidget()
+}
+
+object WidgetUpdater {
+    suspend fun update(c: Context) {
+        val m = GlanceAppWidgetManager(c)
+        suspend fun <T : GlanceAppWidget> run(cls: Class<T>, w: () -> GlanceAppWidget) {
+            runCatching { if (m.getGlanceIds(cls).isNotEmpty()) w().updateAll(c) }
+        }
+        run(HobbyWidget::class.java) { HobbyWidget() }
+        run(NowWidget::class.java) { NowWidget() }
+        run(MomentWidget::class.java) { MomentWidget() }
+        run(StreakWidget::class.java) { StreakWidget() }
+        run(HeroWidget::class.java) { HeroWidget() }
+        run(BlockerWidget::class.java) { BlockerWidget() }
+    }
+}

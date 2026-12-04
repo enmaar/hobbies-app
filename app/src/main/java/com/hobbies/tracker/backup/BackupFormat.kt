@@ -1,0 +1,344 @@
+package com.hobbies.tracker.backup
+
+import com.hobbies.tracker.data.BackupData
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.rpg.RpgState
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import java.security.MessageDigest
+
+/**
+ * B02b: the backup file format, checks and fingerprints. Pure Kotlin (no Android), so every rule
+ * here is covered by unit tests.
+ *
+ * Format history:
+ * - v1: items and logs.
+ * - v2: + the hero (`rpg`, the whole rpg_state.json).
+ * - v3: + `format`, `environment` (production/test), `createdAt`, `appVersion`, portable `settings`
+ *   (incl. achievements, milestones and break days), `extras` (room for future sections) and a
+ *   SHA-256 `checksum` over everything else, so a damaged or cut-off file is always noticed.
+ * - v4 (B03a): the same layout; the hero now carries `rpg.stable` (freezes with their dates, XP per title, fixed quests,
+ *   golden days, boss tiers, surprise bookkeeping, the freeze compensation). The version goes up so that an app from
+ *   before B03a refuses the file ("made by a newer version", before anything changes) instead of reading the hero
+ *   without these records and later saving it without them. v1–v3 files still restore; their hero is migrated once.
+ *   (v3 files written by the B03a test builds 102–107 may already hold `rpg.stable`; they restore exactly as well.)
+ * - v5 (B03b): the same layout; `rpg.stable` also holds the one day rule: the switch-over moment (`dayRule`, `dayRuleAt`),
+ *   the time zones the phone was in (`zones`, so a settled game day never moves after travelling) and when each rolled
+ *   log happened (`surpriseDays.*.times`, for redo just after 04:00). The B03a test builds (format 4) read hero JSON
+ *   leniently and would drop these fields without a word, so the version goes up and they refuse the file instead.
+ *   v1–v4 files still restore; their hero switches to the day rule once, from the restore on.
+ * - v6 (B04b): the same layout; logs carry the operation that made them (`opId`, also Claude's operation_id) and items
+ *   and logs keep fields from the online profile this app doesn't know (`extra`); `extras.operations` holds the phone's
+ *   operation records. An app from before B04b would drop all of these without a word (and could then count a retried
+ *   operation twice), so the version goes up and those apps refuse the file. v1–v5 files still restore.
+ *   NOT in backups, on purpose: the outbox (operations not yet sent), sync cursors and the device id: they belong to one
+ *   phone and one save history, and are never carried into another one.
+ * - v7 (B17 closeout F06): the same layout; titles may carry a favourite `quote`. A title without one is written exactly
+ *   as before (`@EncodeDefault(NEVER)`), so older files and their seals are unchanged. An app from before B17 would drop a
+ *   quote without a word (and its recomputed seal could not match), so the version goes up and those apps refuse the file
+ *   ("made by a newer version", before anything changes). v1–v6 files still restore (including v6 files from Hobbies
+ *   Test build 163, which could already hold a quote).
+ * - v8 (B18): the same layout; titles may carry a `shelf` (Someday / abandoned, for ON_HOLD titles) and a `favorite`.
+ *   Titles without them are written exactly as before, so older files and their seals are unchanged. An app from before
+ *   B18 would drop both without a word (a Someday title would come back as a plain paused one), so the version goes up
+ *   and those apps refuse the file. v1–v7 files still restore; their ON_HOLD titles read as Paused.
+ * - v9 (B20, D63/D64, owner-approved 2026-12-03): the same layout; titles may carry a `length` estimate and the hero's
+ *   stable rewards may hold `bosses` (one boss run per title). Titles without a length are written exactly as before, so
+ *   older files and their seals are unchanged. An app from before B20 would drop both without a word, so the version
+ *   goes up and those apps refuse the file. v1–v8 files still restore (no lengths; bosses get a run on the next round).
+ */
+object BackupFormat {
+    const val CURRENT = 9
+    const val FORMAT_ID = "hobbies-backup"
+    const val ENV_PRODUCTION = "production"
+    const val ENV_TEST = "test"
+    /** Far above any real save (a few MB at most), low enough to never run the phone out of memory. */
+    const val MAX_BYTES = 50L * 1024 * 1024
+
+    /** For reading: tolerant of fields an older app didn't write. */
+    val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    /** For checksums and fingerprints: one fixed, compact spelling. */
+    private val canon = Json { encodeDefaults = true; explicitNulls = true }
+
+    fun environment(isTestApp: Boolean) = if (isTestApp) ENV_TEST else ENV_PRODUCTION
+
+    /** A complete, sealed backup in the current format. */
+    fun make(
+        items: List<Item>,
+        logs: List<LogEntry>,
+        hero: RpgState,
+        settings: PortableSettings,
+        isTestApp: Boolean,
+        appVersion: String,
+        now: Long,
+        extras: Map<String, JsonElement> = emptyMap(),
+    ): BackupData = seal(
+        BackupData(
+            version = CURRENT,
+            items = items.sortedBy { it.id },
+            logs = logs.sortedBy { it.id },
+            rpg = canon.encodeToJsonElement(RpgState.serializer(), hero),
+            format = FORMAT_ID,
+            environment = environment(isTestApp),
+            createdAt = now,
+            appVersion = appVersion,
+            settings = settings,
+            extras = extras,
+        )
+    )
+
+    /**
+     * B04a (B03b carry-forward): the one-day-rule switch-over moment of a save WITHOUT a hero (`Settings.dayRuleAt`).
+     * It goes in `extras` on purpose, without a new format number: B03b builds (format 5) keep `extras` as they are, so
+     * their seal still matches and they restore such a file exactly as before (they just don't use this value, which is
+     * what they did anyway). B04a builds put it back on restore. Heroes keep their own moment in `rpg.stable.dayRuleAt`.
+     */
+    const val EXTRA_DAY_RULE_AT = "dayRuleAt"
+
+    fun dayRuleExtras(dayRuleAt: Long): Map<String, JsonElement> =
+        if (dayRuleAt > 0) mapOf(EXTRA_DAY_RULE_AT to kotlinx.serialization.json.JsonPrimitive(dayRuleAt)) else emptyMap()
+
+    fun dayRuleAtOf(d: BackupData): Long? =
+        (d.extras[EXTRA_DAY_RULE_AT] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 }
+
+    /**
+     * B12: the appearance preferences ([com.hobbies.tracker.data.UiPrefs]) in `extras.ui`, without a new format number,
+     * like [EXTRA_DAY_RULE_AT]: older builds keep `extras` as it is, so their seal still matches and they restore such a
+     * file exactly as before (they just don't use the look). A backup without it leaves the current look unchanged.
+     */
+    const val EXTRA_UI = "ui"
+
+    fun uiExtras(uiText: String?): Map<String, JsonElement> =
+        if (uiText == null) emptyMap() else mapOf(EXTRA_UI to json.parseToJsonElement(uiText))
+
+    /** The look a backup holds, in its fixed spelling, or null when it has none (older backups). */
+    fun uiOf(d: BackupData): String? =
+        com.hobbies.tracker.data.UiPrefs.fromJson(d.extras[EXTRA_UI])?.let { com.hobbies.tracker.data.UiPrefs.encode(it) }
+
+    /** B04b: the phone's operation records in `extras.operations`. */
+    const val EXTRA_OPERATIONS = "operations"
+    private val opsSerializer = kotlinx.serialization.builtins.ListSerializer(com.hobbies.tracker.data.OpRecord.serializer())
+
+    fun opsExtras(ops: List<com.hobbies.tracker.data.OpRecord>): Map<String, JsonElement> =
+        if (ops.isEmpty()) emptyMap() else mapOf(EXTRA_OPERATIONS to canon.encodeToJsonElement(opsSerializer, ops.sortedBy { it.opId }))
+
+    fun opsOf(d: BackupData): List<com.hobbies.tracker.data.OpRecord>? =
+        d.extras[EXTRA_OPERATIONS]?.let { runCatching { json.decodeFromJsonElement(opsSerializer, it) }.getOrNull() }
+
+    fun seal(d: BackupData): BackupData = d.copy(checksum = checksumOf(d))
+
+    fun checksumOf(d: BackupData): String = sha256(canon.encodeToString(BackupData.serializer(), d.copy(checksum = null)))
+
+    fun encode(d: BackupData): String = json.encodeToString(BackupData.serializer(), d)
+
+    fun decode(text: String): BackupData = json.decodeFromString(BackupData.serializer(), text)
+
+    fun decodeHero(e: JsonElement): RpgState = json.decodeFromJsonElement(RpgState.serializer(), e)
+
+    internal fun sha256(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    /**
+     * One number for "the whole save": items, logs, hero and settings, in a fixed order.
+     * Used to prove that what was restored is exactly what the backup holds.
+     */
+    fun fingerprint(items: List<Item>, logs: List<LogEntry>, hero: RpgState?, settings: PortableSettings?): String {
+        val sb = StringBuilder()
+        items.sortedBy { it.id }.forEach { sb.append(canon.encodeToString(Item.serializer(), it)).append('\n') }
+        sb.append("--logs\n")
+        logs.sortedBy { it.id }.forEach { sb.append(canon.encodeToString(LogEntry.serializer(), it)).append('\n') }
+        sb.append("--hero\n")
+        if (hero != null) sb.append(canon.encodeToString(RpgState.serializer(), hero.normalized()))
+        sb.append("\n--settings\n")
+        if (settings != null) sb.append(canon.encodeToString(PortableSettings.serializer(), settings.normalized()))
+        return sha256(sb.toString())
+    }
+
+    private fun RpgState.normalized() = copy(
+        perks = perks.toSortedMap(), stickers = stickers.toSortedMap(), claimed = claimed.toSortedSet(),
+        recentSurprises = recentSurprises.toSortedMap(),
+        // B03a: the stable reward inputs travel inside the hero; their maps get a fixed order too.
+        stable = stable.copy(
+            xp = stable.xp.toSortedMap(), quests = stable.quests.toSortedMap(), golden = stable.golden.toSortedMap(),
+            tiers = stable.tiers.toSortedMap(), surpriseDays = stable.surpriseDays.toSortedMap(),
+        ),
+    )
+}
+
+/**
+ * The settings that belong to "your save" and are the same on any phone. What is NOT here, on purpose:
+ * - secrets (game-info key, Steam key, Trakt and PlayStation tokens): they live in the separate secret store;
+ * - this phone only: car Bluetooth, chosen backup file or folder, widget choices, running timer, undo, snooze;
+ * - permissions (notification access, accessibility, usage access): Android asks for them again on a new phone.
+ * Every field is optional, so newer apps can add fields and older backups still read.
+ */
+@Serializable
+data class PortableSettings(
+    val dailyGoal: Int? = null,
+    val bedtimeEnabled: Boolean? = null,
+    val bedtimeHour: Int? = null,
+    val bedtimeMinute: Int? = null,
+    val bedtimeEpisodes: Int? = null,
+    val streakFreeze: Boolean? = null,
+    val windDown: Boolean? = null,
+    val windDownDnd: Boolean? = null,
+    val autoOpenListen: Boolean? = null,
+    val driveEndPrompt: Boolean? = null,
+    val listenPackage: String? = null,
+    val mihonPackage: String? = null,
+    val anilistUser: String? = null,
+    val steamId: String? = null,
+    val listenSync: Boolean? = null,
+    val shortsBlock: Boolean? = null,
+    val weeklyRecap: Boolean? = null,
+    val scrollApps: List<String>? = null,
+    /** Achievements unlocked (ids). */
+    val achievements: List<String>? = null,
+    /** "at|emoji|text" lines. */
+    val milestones: List<String>? = null,
+    val pauseDays: String? = null,
+    val pausedSince: String? = null,
+    val caught: Int? = null,
+    val caughtWeek: String? = null,
+    val caughtPrevWeek: String? = null,
+    val choseHobby: Int? = null,
+    val blockCount: Int? = null,
+) {
+    fun normalized() = copy(
+        scrollApps = scrollApps?.sorted(), achievements = achievements?.sorted(),
+        milestones = milestones?.sortedWith(compareByDescending<String> { it.substringBefore('|').toLongOrNull() ?: 0L }.thenBy { it }),
+    )
+
+    /** These values, with [base] filling in every field this one doesn't have. */
+    fun over(base: PortableSettings) = PortableSettings(
+        dailyGoal = dailyGoal ?: base.dailyGoal, bedtimeEnabled = bedtimeEnabled ?: base.bedtimeEnabled,
+        bedtimeHour = bedtimeHour ?: base.bedtimeHour, bedtimeMinute = bedtimeMinute ?: base.bedtimeMinute,
+        bedtimeEpisodes = bedtimeEpisodes ?: base.bedtimeEpisodes, streakFreeze = streakFreeze ?: base.streakFreeze,
+        windDown = windDown ?: base.windDown, windDownDnd = windDownDnd ?: base.windDownDnd,
+        autoOpenListen = autoOpenListen ?: base.autoOpenListen, driveEndPrompt = driveEndPrompt ?: base.driveEndPrompt,
+        listenPackage = listenPackage ?: base.listenPackage, mihonPackage = mihonPackage ?: base.mihonPackage,
+        anilistUser = anilistUser ?: base.anilistUser, steamId = steamId ?: base.steamId,
+        listenSync = listenSync ?: base.listenSync, shortsBlock = shortsBlock ?: base.shortsBlock,
+        weeklyRecap = weeklyRecap ?: base.weeklyRecap, scrollApps = scrollApps ?: base.scrollApps,
+        achievements = achievements ?: base.achievements, milestones = milestones ?: base.milestones,
+        pauseDays = pauseDays ?: base.pauseDays, pausedSince = pausedSince ?: base.pausedSince,
+        caught = caught ?: base.caught, caughtWeek = caughtWeek ?: base.caughtWeek,
+        caughtPrevWeek = caughtPrevWeek ?: base.caughtPrevWeek, choseHobby = choseHobby ?: base.choseHobby,
+        blockCount = blockCount ?: base.blockCount,
+    )
+
+    companion object {
+        fun from(s: Settings) = PortableSettings(
+            dailyGoal = s.dailyGoal, bedtimeEnabled = s.bedtimeEnabled, bedtimeHour = s.bedtimeHour, bedtimeMinute = s.bedtimeMinute,
+            bedtimeEpisodes = s.bedtimeEpisodes, streakFreeze = s.streakFreeze, windDown = s.windDown, windDownDnd = s.windDownDnd,
+            autoOpenListen = s.autoOpenListen, driveEndPrompt = s.driveEndPrompt, listenPackage = s.listenPackage,
+            mihonPackage = s.mihonPackage, anilistUser = s.anilistUser, steamId = s.steamId, listenSync = s.listenSync,
+            shortsBlock = s.shortsBlock, weeklyRecap = s.weeklyRecap, scrollApps = s.scrollApps.sorted(),
+            achievements = s.unlocked.sorted(), milestones = s.milestones.toList(), pauseDays = s.pauseDays,
+            pausedSince = s.pausedSince, caught = s.caught, caughtWeek = s.caughtWeek, caughtPrevWeek = s.caughtPrevWeek,
+            choseHobby = s.choseHobby, blockCount = s.blockCount,
+        ).normalized()
+    }
+}
+
+/** What a backup file holds, shown before anything is restored. */
+data class BackupPreview(
+    val version: Int,
+    /** "production", "test" or null for older backups without a label. */
+    val environment: String?,
+    val createdAt: Long?,
+    val appVersion: String?,
+    val items: Int,
+    val logs: Int,
+    val hasHero: Boolean,
+    /** The backup has a hero file, even if no hero was chosen yet in it; restoring then replaces the current hero too. */
+    val heroIncluded: Boolean,
+    val heroName: String?,
+    val gold: Int?,
+    val stickers: Int?,
+    val hasSettings: Boolean,
+    val verified: Boolean,
+)
+
+sealed interface Inspection {
+    data class Ok(val data: BackupData, val preview: BackupPreview, val warnings: List<String>) : Inspection
+    data class Problem(val reason: String) : Inspection
+}
+
+/**
+ * Every check happens here, on the file's text, before anything on the phone is changed.
+ * The seal (checksum) only proves a file wasn't damaged or edited by accident: anyone can recompute it, so it is
+ * not proof of who made the file. The environment label inside it is what separates real and test backups.
+ */
+object BackupCheck {
+    /** Test fixtures carry `"synthetic": true`; older ones are recognised by their made-up titles. */
+    fun isSynthetic(text: String, data: BackupData): Boolean {
+        val marked = runCatching {
+            (kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)
+                ?.get("synthetic")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" } == true
+        }.getOrDefault(false)
+        val madeUp = data.items.isNotEmpty() && data.items.all { it.title.startsWith("Test ") && it.description == "Synthetic test title" }
+        return marked || madeUp
+    }
+
+    /** [current]: the newest format this app reads (a parameter only so tests can play an older app; always [BackupFormat.CURRENT]). */
+    fun inspect(text: String, isTestApp: Boolean, current: Int = BackupFormat.CURRENT): Inspection {
+        if (text.length.toLong() > BackupFormat.MAX_BYTES) return Inspection.Problem("This file is too big to be a Hobbies backup.")
+        if (text.isBlank()) return Inspection.Problem("This file is empty.")
+        val data = try { BackupFormat.decode(text) } catch (e: Exception) {
+            return Inspection.Problem("This file isn't a Hobbies backup, or it is damaged or incomplete.")
+        }
+        if (data.version < 1) return Inspection.Problem("This file isn't a Hobbies backup.")
+        if (data.version > current) return Inspection.Problem("This backup was made by a newer version of Hobbies. Update the app first.")
+        val warnings = mutableListOf<String>()
+        var verified = false
+        if (data.version >= 3) {
+            if (data.format != BackupFormat.FORMAT_ID) return Inspection.Problem("This file isn't a Hobbies backup.")
+            val sum = data.checksum ?: return Inspection.Problem("This backup is incomplete (its seal is missing).")
+            if (sum != BackupFormat.checksumOf(data)) return Inspection.Problem("This backup is damaged or incomplete: its contents don't match its seal.")
+            verified = true
+            when (data.environment) {
+                BackupFormat.ENV_TEST -> if (!isTestApp) return Inspection.Problem("This backup comes from Hobbies Test, the test app. It can't be restored into your real Hobbies app.")
+                BackupFormat.ENV_PRODUCTION -> if (isTestApp) warnings += "This backup comes from your real Hobbies app. Restoring it here only changes Hobbies Test."
+                else -> return Inspection.Problem("This backup has an unknown label.")
+            }
+        } else {
+            warnings += "This is an older backup (format ${data.version}). It has no label and no seal, so Hobbies can't tell which app made it or whether it was changed. Check that it is the file you meant."
+        }
+        // Made-up test saves (fixtures) are marked, and the real app never accepts them, whatever their format.
+        if (!isTestApp && isSynthetic(text, data)) return Inspection.Problem("This is a made-up test save for Hobbies Test. It can't be restored into your real Hobbies app.")
+        // The contents must make sense on their own.
+        if (data.items.any { it.id <= 0 }) return Inspection.Problem("This backup has titles without a valid number.")
+        if (data.items.map { it.id }.toSet().size != data.items.size) return Inspection.Problem("This backup has the same title number twice.")
+        if (data.logs.any { it.id <= 0 }) return Inspection.Problem("This backup has history entries without a valid number.")
+        if (data.logs.map { it.id }.toSet().size != data.logs.size) return Inspection.Problem("This backup has the same history entry twice.")
+        val ids = data.items.map { it.id }.toSet()
+        val orphans = data.logs.count { it.itemId !in ids }
+        if (orphans > 0) warnings += "$orphans history entr${if (orphans == 1) "y belongs" else "ies belong"} to titles that are no longer in the backup. They are kept as they are."
+        val hero = data.rpg?.let { e ->
+            try { BackupFormat.decodeHero(e) } catch (x: Exception) { return Inspection.Problem("The hero in this backup is damaged.") }
+        }
+        if (data.items.isEmpty() && data.logs.isEmpty()) warnings += "This backup has no titles and no history."
+        if (data.version < 2 || data.rpg == null) warnings += "This backup has no hero. Your current hero stays as it is."
+        if (data.settings == null) warnings += "This backup has no settings or achievements. Your current ones stay as they are."
+        val preview = BackupPreview(
+            version = data.version,
+            environment = data.environment,
+            createdAt = data.createdAt.takeIf { it > 0 },
+            appVersion = data.appVersion,
+            items = data.items.size,
+            logs = data.logs.size,
+            hasHero = hero?.heroClass != null,
+            heroIncluded = hero != null,
+            heroName = hero?.takeIf { it.heroClass != null }?.name,
+            gold = hero?.gold,
+            stickers = hero?.stickers?.values?.count { it > 0 },
+            hasSettings = data.settings != null,
+            verified = verified,
+        )
+        return Inspection.Ok(data, preview, warnings)
+    }
+}

@@ -1,0 +1,412 @@
+{
+ "set": "FFX",
+ "title": "Final Fantasy X",
+ "stickers": [
+  {
+   "id": "FFX:auron",
+   "name": "Auron",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "auron.webp"
+  },
+  {
+   "id": "FFX:kimahri_ronso",
+   "name": "Kimahri Ronso",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "kimahri_ronso.webp"
+  },
+  {
+   "id": "FFX:lulu",
+   "name": "Lulu",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "lulu.webp"
+  },
+  {
+   "id": "FFX:rikku",
+   "name": "Rikku",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "rikku.webp"
+  },
+  {
+   "id": "FFX:tidus",
+   "name": "Tidus",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "tidus.webp"
+  },
+  {
+   "id": "FFX:wakka",
+   "name": "Wakka",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "wakka.webp"
+  },
+  {
+   "id": "FFX:yuna",
+   "name": "Yuna",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "yuna.webp"
+  },
+  {
+   "id": "FFX:belgemine",
+   "name": "Belgemine",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "belgemine.webp"
+  },
+  {
+   "id": "FFX:brother",
+   "name": "Brother",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "brother.webp"
+  },
+  {
+   "id": "FFX:cid",
+   "name": "Cid",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "cid.webp"
+  },
+  {
+   "id": "FFX:dona",
+   "name": "Dona",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "dona.webp"
+  },
+  {
+   "id": "FFX:isaaru",
+   "name": "Isaaru",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "isaaru.webp"
+  },
+  {
+   "id": "FFX:jecht",
+   "name": "Jecht",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "jecht.webp"
+  },
+  {
+   "id": "FFX:kinoc",
+   "name": "Kinoc",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "kinoc.webp"
+  },
+  {
+   "id": "FFX:lord_braska",
+   "name": "Lord Braska",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "lord_braska.webp"
+  },
+  {
+   "id": "FFX:maester_mika",
+   "name": "Maester Mika",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "maester_mika.webp"
+  },
+  {
+   "id": "FFX:o_aka_xxiii",
+   "name": "O'aka XXIII",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "o_aka_xxiii.webp"
+  },
+  {
+   "id": "FFX:rin",
+   "name": "Rin",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "rin.webp"
+  },
+  {
+   "id": "FFX:chocobo_eater",
+   "name": "Chocobo Eater",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "chocobo_eater.webp"
+  },
+  {
+   "id": "FFX:extractor",
+   "name": "Extractor",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "extractor.webp"
+  },
+  {
+   "id": "FFX:klikk",
+   "name": "Klikk",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "klikk.webp"
+  },
+  {
+   "id": "FFX:lord_ochu",
+   "name": "Lord Ochu",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "lord_ochu.webp"
+  },
+  {
+   "id": "FFX:oblitzerator",
+   "name": "Oblitzerator",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "oblitzerator.webp"
+  },
+  {
+   "id": "FFX:sinspawn_ammes",
+   "name": "Sinspawn Ammes",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "FFX:sinspawn_echuilles",
+   "name": "Sinspawn Echuilles",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "sinspawn_echuilles.webp"
+  },
+  {
+   "id": "FFX:sinspawn_geneaux",
+   "name": "Sinspawn Geneaux",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "sinspawn_geneaux.webp"
+  },
+  {
+   "id": "FFX:sinspawn_gui",
+   "name": "Sinspawn Gui",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "sinspawn_gui.webp"
+  },
+  {
+   "id": "FFX:tros",
+   "name": "Tros",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "tros.webp"
+  },
+  {
+   "id": "FFX:seymour_guado",
+   "name": "Seymour Guado",
+   "kind": "CHARACTER",
+   "rarity": "VERY_RARE",
+   "file": "seymour_guado.webp"
+  },
+  {
+   "id": "FFX:crawler",
+   "name": "Crawler",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "crawler.webp"
+  },
+  {
+   "id": "FFX:defender_x",
+   "name": "Defender X",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "defender_x.webp"
+  },
+  {
+   "id": "FFX:evrae",
+   "name": "Evrae",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "evrae.webp"
+  },
+  {
+   "id": "FFX:evrae_altana",
+   "name": "Evrae Altana",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "evrae_altana.webp"
+  },
+  {
+   "id": "FFX:sanctuary_keeper",
+   "name": "Sanctuary Keeper",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "sanctuary_keeper.webp"
+  },
+  {
+   "id": "FFX:seymour_natus",
+   "name": "Seymour Natus",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "seymour_natus.webp"
+  },
+  {
+   "id": "FFX:sinspawn_genais",
+   "name": "Sinspawn Genais",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "sinspawn_genais.webp"
+  },
+  {
+   "id": "FFX:spectral_keeper",
+   "name": "Spectral Keeper",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "spectral_keeper.webp"
+  },
+  {
+   "id": "FFX:spherimorph",
+   "name": "Spherimorph",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "FFX:wendigo",
+   "name": "Wendigo",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "wendigo.webp"
+  },
+  {
+   "id": "FFX:dark_ifrit",
+   "name": "Dark Ifrit",
+   "kind": "SUPERBOSS",
+   "rarity": "EPIC",
+   "file": "dark_ifrit.webp"
+  },
+  {
+   "id": "FFX:dark_ixion",
+   "name": "Dark Ixion",
+   "kind": "SUPERBOSS",
+   "rarity": "EPIC",
+   "file": "dark_ixion.webp"
+  },
+  {
+   "id": "FFX:dark_shiva",
+   "name": "Dark Shiva",
+   "kind": "SUPERBOSS",
+   "rarity": "EPIC",
+   "file": "dark_shiva.webp"
+  },
+  {
+   "id": "FFX:dark_valefor",
+   "name": "Dark Valefor",
+   "kind": "SUPERBOSS",
+   "rarity": "EPIC",
+   "file": "dark_valefor.webp"
+  },
+  {
+   "id": "FFX:geosgaeno",
+   "name": "Geosgaeno",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "geosgaeno.webp"
+  },
+  {
+   "id": "FFX:omega_weapon",
+   "name": "Omega Weapon",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "omega_weapon.webp"
+  },
+  {
+   "id": "FFX:seymour_flux",
+   "name": "Seymour Flux",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "seymour_flux.webp"
+  },
+  {
+   "id": "FFX:seymour_omnis",
+   "name": "Seymour Omnis",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "seymour_omnis.webp"
+  },
+  {
+   "id": "FFX:ultima_weapon",
+   "name": "Ultima Weapon",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "ultima_weapon.webp"
+  },
+  {
+   "id": "FFX:yunalesca",
+   "name": "Yunalesca",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "yunalesca.webp"
+  },
+  {
+   "id": "FFX:braska_s_final_aeon",
+   "name": "Braska's Final Aeon",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": "braska_s_final_aeon.webp"
+  },
+  {
+   "id": "FFX:dark_anima",
+   "name": "Dark Anima",
+   "kind": "SUPERBOSS",
+   "rarity": "LEGENDARY",
+   "file": "dark_anima.webp"
+  },
+  {
+   "id": "FFX:dark_magus_sisters",
+   "name": "Dark Magus Sisters",
+   "kind": "SUPERBOSS",
+   "rarity": "LEGENDARY",
+   "file": "dark_magus_sisters.webp"
+  },
+  {
+   "id": "FFX:dark_yojimbo",
+   "name": "Dark Yojimbo",
+   "kind": "SUPERBOSS",
+   "rarity": "LEGENDARY",
+   "file": "dark_yojimbo.webp"
+  },
+  {
+   "id": "FFX:sin",
+   "name": "Sin",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": "sin.webp"
+  },
+  {
+   "id": "FFX:yu_yevon",
+   "name": "Yu Yevon",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": null
+  },
+  {
+   "id": "FFX:dark_bahamut",
+   "name": "Dark Bahamut",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "dark_bahamut.webp"
+  },
+  {
+   "id": "FFX:nemesis",
+   "name": "Nemesis",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "nemesis.webp"
+  },
+  {
+   "id": "FFX:penance",
+   "name": "Penance",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "penance.webp"
+  }
+ ]
+}

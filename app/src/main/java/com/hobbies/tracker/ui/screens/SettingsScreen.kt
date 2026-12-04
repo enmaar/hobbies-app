@@ -1,0 +1,488 @@
+package com.hobbies.tracker.ui.screens
+
+import com.hobbies.tracker.system.CrashLog
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhonelinkErase
+import androidx.compose.material.icons.outlined.SettingsBackupRestore
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.hobbies.tracker.BuildConfig
+import com.hobbies.tracker.cloud
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.system.AppLinks
+import com.hobbies.tracker.system.Bedtime
+import com.hobbies.tracker.system.Launcher
+import com.hobbies.tracker.system.ScrollCatcherService
+import com.hobbies.tracker.ui.AppState
+import com.hobbies.tracker.ui.components.CardDivider
+import com.hobbies.tracker.ui.components.CardTitle
+import com.hobbies.tracker.ui.components.Field
+import com.hobbies.tracker.ui.components.GroupLabel
+import com.hobbies.tracker.ui.components.HCard
+import com.hobbies.tracker.ui.components.LocalCardTitles
+import com.hobbies.tracker.ui.components.NavRow
+import com.hobbies.tracker.ui.components.Note
+import com.hobbies.tracker.ui.components.PageScaffold
+import com.hobbies.tracker.ui.components.PrimaryButton
+import com.hobbies.tracker.ui.components.SecondaryButton
+import com.hobbies.tracker.ui.components.SettingRow
+import com.hobbies.tracker.ui.components.Status
+import com.hobbies.tracker.ui.components.StatusPill
+import com.hobbies.tracker.ui.components.StepperRow
+import com.hobbies.tracker.ui.components.SwitchRow
+import com.hobbies.tracker.ui.components.TextAction
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.Space
+import com.hobbies.tracker.ui.theme.accent
+import kotlinx.coroutines.launch
+
+private data class BtDevice(val name: String, val address: String)
+
+/**
+ * B11: Settings is an overview of categories; each one opens its own page (route "settings/<key>").
+ * Every control of the old single long page lives on exactly one page (inventory: master-kit/reports/B11.md).
+ */
+enum class SettingsPage(val key: String, val title: String, val icon: ImageVector, val tint: Color) {
+    PROFILE("profile", "Online profile", Icons.Outlined.Cloud, Color(0xFF8EA2FF)),
+    APPEARANCE("appearance", "Appearance", Icons.Outlined.ColorLens, C.Rose),
+    HOME("home", "Home & moments", Icons.Outlined.Dashboard, C.Amber),
+    GOALS("goals", "Goals & streaks", Icons.Outlined.EmojiEvents, C.Amber),
+    CAR("car", "Car", Icons.Outlined.DirectionsCar, Moment.CAR.accent),
+    BEDTIME("bedtime", "Bedtime", Icons.Outlined.Bedtime, Moment.BEDTIME.accent),
+    SCROLL("scroll", "Scroll catcher", Icons.Outlined.PhonelinkErase, Moment.QUICK.accent),
+    APPS("apps", "Connected apps", Icons.Outlined.Link, Color(0xFF5EEAD4)),
+    WIDGETS("widgets", "Widgets & shortcuts", Icons.Outlined.Widgets, C.Violet),
+    BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
+    ABOUT("about", "About & diagnostics", Icons.Outlined.Info, C.Muted),
+    DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet);
+
+    companion object {
+        /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
+        fun of(key: String?, isTest: Boolean = BuildConfig.IS_TEST): SettingsPage? =
+            SettingsRoutes.pageKey(key, isTest)?.let { k -> entries.first { it.key == k } }
+    }
+}
+
+private fun notificationsAllowed(ctx: android.content.Context) =
+    Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+/** The Settings tab: version, anything that needs attention, then the categories in four groups. */
+@Composable
+fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPage) -> Unit) {
+    val ctx = LocalContext.current
+    val repo = ctx.repo
+    val s by repo.prefs.flow.collectAsState(initial = Settings())
+    val cloud = ctx.cloud
+    val session by cloud.auth.flow.collectAsState(initial = com.hobbies.tracker.cloud.CloudSession())
+    var refresh by remember { mutableStateOf(0) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val notifOk = refresh >= 0 && notificationsAllowed(ctx)
+    val crashed = remember { CrashLog.lastCrash(ctx) != null || CrashLog.lastError(ctx) != null }
+
+    // B11 review: the list starts below the status bar and is clipped there, so nothing scrolls behind the clock.
+    LazyColumn(
+        Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).clipToBounds(),
+        contentPadding = PaddingValues(start = Space.screen, end = Space.screen, top = Space.s, bottom = padding.calculateBottomPadding() + Space.xl),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        item {
+            Text("Settings", style = MaterialTheme.typography.headlineMedium, color = C.Text, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(Space.xxs))
+            Text(
+                "Version ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}" + if (BuildConfig.IS_TEST) " · Hobbies Test" else "",
+                style = MaterialTheme.typography.bodyMedium, color = C.Muted,
+            )
+        }
+
+        if (!notifOk) item {
+            HCard {
+                SettingRow("Allow notifications", "Needed for car time, bedtime reminders, the session timer and achievements.", icon = Icons.Outlined.NotificationsActive, tint = C.Amber) {
+                    TextAction("Allow", { if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) })
+                }
+            }
+        }
+        if (crashed) item {
+            HCard {
+                SettingRow("Something went wrong earlier", "A short report is waiting in About & diagnostics.", onClick = { onOpen(SettingsPage.ABOUT) }) {
+                    StatusPill("Report", Status.WARN)
+                }
+            }
+        }
+
+        val bedtime = if (s.bedtimeEnabled) "Reminder %02d:%02d · %d episode%s".format(s.bedtimeHour, s.bedtimeMinute, s.bedtimeEpisodes, if (s.bedtimeEpisodes == 1) "" else "s") else "Reminder off · ${s.bedtimeEpisodes} episodes"
+        val groups = listOf(
+            "You" to listOf(
+                SettingsPage.PROFILE to when {
+                    cloud.isTestServer -> "Isolated test server"
+                    session.signedIn -> "Signed in · sync, web version and Claude"
+                    else -> "Not signed in · sync, web version and Claude"
+                },
+                SettingsPage.APPEARANCE to appearanceSummary(s.ui),
+                SettingsPage.HOME to homeSummary(s.ui),
+                SettingsPage.GOALS to "${s.dailyGoal} moments a day · streak freeze ${if (s.streakFreeze) "on" else "off"} · weekly recap ${if (s.weeklyRecap) "on" else "off"}",
+            ),
+            "Moments" to listOf(
+                SettingsPage.CAR to ((if (s.carBtAddress != null) "Car is set" else "No car chosen yet") + " · open Listen ${if (s.autoOpenListen) "on" else "off"}"),
+                SettingsPage.BEDTIME to bedtime,
+                SettingsPage.SCROLL to (if (ScrollCatcherService.isEnabled(ctx)) "On" else "Off") + " · Shorts blocker ${if (s.shortsBlock) "on" else "off"}",
+            ),
+            "Apps" to listOf(
+                SettingsPage.APPS to "Listen, Mihon, Nuvio, AniList, Trakt, Steam, PlayStation, game info",
+                SettingsPage.WIDGETS to "Home screen widgets, shortcuts and the +1 tile",
+            ),
+            "Data" to listOf(
+                SettingsPage.BACKUP to if (s.lastBackupAt > 0) "Last checked copy " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.lastBackupAt)) else "Backups, history and restore",
+                SettingsPage.ABOUT to if (BuildConfig.IS_TEST) "Version, crash reports, design system" else "Version, updates and crash reports",
+            ),
+        )
+        groups.forEach { (label, pages) ->
+            item { Spacer(Modifier.height(Space.xs)); GroupLabel(label) }
+            item {
+                HCard(padding = PaddingValues(Space.xxs)) {
+                    pages.forEachIndexed { i, (page, summary) ->
+                        if (i > 0) CardDivider(Modifier.padding(horizontal = Space.s))
+                        NavRow(page.icon, page.tint, page.title, summary) { onOpen(page) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One Settings category on its own page. */
+@SuppressLint("MissingPermission")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+    val ctx = LocalContext.current
+    val repo = ctx.repo
+    val s by repo.prefs.flow.collectAsState(initial = Settings())
+    val scope = rememberCoroutineScope()
+    var btList by remember { mutableStateOf<List<BtDevice>?>(null) }
+    var showTime by remember { mutableStateOf(false) }
+
+    fun loadDevices() {
+        val bm = ctx.getSystemService(BluetoothManager::class.java)
+        btList = runCatching { bm?.adapter?.bondedDevices?.map { BtDevice(it.name ?: it.address, it.address) }?.sortedBy { it.name } }.getOrNull() ?: emptyList()
+    }
+    val btPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) loadDevices() else state.toast("Bluetooth permission is needed to spot your car")
+    }
+
+    // A page that is one card: its top bar is the title, so the card doesn't repeat it.
+    CompositionLocalProvider(LocalCardTitles provides false) {
+        PageScaffold(page.title, onBack) {
+            when (page) {
+                SettingsPage.PROFILE -> item { CloudSection(state) }
+
+                SettingsPage.APPEARANCE -> appearanceItems()
+
+                SettingsPage.HOME -> homeItems()
+
+                SettingsPage.GOALS -> item {
+                    HCard {
+                        StepperRow("Moments per day", "How many different hobby moments count as a good day.", s.dailyGoal, "moments per day",
+                            onMinus = { scope.launch { repo.prefs.setGoal(s.dailyGoal - 1) } }, onPlus = { scope.launch { repo.prefs.setGoal(s.dailyGoal + 1) } })
+                        CardDivider()
+                        SwitchRow("Streak freeze ❄️", "One missed day a week won't break your streak.", s.streakFreeze) { scope.launch { repo.prefs.setStreakFreeze(it) } }
+                        SwitchRow("Weekly recap 🗓️", "Sunday at 19:00: your hobby time this week and the scrolling that was caught.", s.weeklyRecap) { scope.launch { repo.prefs.setWeeklyRecap(it) } }
+                    }
+                }
+
+                SettingsPage.CAR -> item {
+                    HCard {
+                        SettingRow("Car Bluetooth", s.carBtName?.let { "Connected to $it → audiobook notification" } ?: "Pick your car so the app knows when you start driving.") {
+                            TextAction(if (s.carBtName == null) "Choose" else "Change", {
+                                if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+                                    btPerm.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                else loadDevices()
+                            })
+                        }
+                        CardDivider()
+                        SwitchRow("Open Listen automatically", "When the car connects, jump straight into Listen. Needs the \"display over other apps\" permission.", s.autoOpenListen) { on ->
+                            scope.launch {
+                                repo.prefs.setAutoOpen(on)
+                                if (on && !AndroidSettings.canDrawOverlays(ctx)) {
+                                    ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            }
+                        }
+                        SwitchRow("Ask after the drive", "When the car disconnects, offer to log the drive time (or +1 chapter).", s.driveEndPrompt) { scope.launch { repo.prefs.setDriveEnd(it) } }
+                    }
+                }
+
+                SettingsPage.BEDTIME -> item {
+                    HCard {
+                        SwitchRow("Bedtime reminder", "A gentle nudge with your current episode.", s.bedtimeEnabled) { on ->
+                            scope.launch { repo.prefs.setBedtime(on, s.bedtimeHour, s.bedtimeMinute); Bedtime.schedule(ctx) }
+                        }
+                        SettingRow("Reminder time", "%02d:%02d".format(s.bedtimeHour, s.bedtimeMinute)) { TextAction("Change", { showTime = true }) }
+                        CardDivider()
+                        BedtimeExtras(s)
+                    }
+                }
+
+                SettingsPage.SCROLL -> item { ScrollCatcherSection(s, state) }
+
+                SettingsPage.APPS -> {
+                    item { AppsCard(s, state) }
+                    item { CompositionLocalProvider(LocalCardTitles provides true) { AppLinksSection(s, state) } }
+                    item { GameInfoCard(state) }
+                }
+
+                SettingsPage.WIDGETS -> item { WidgetsCard() }
+
+                SettingsPage.BACKUP -> item { BackupSection(state, s) }
+
+                SettingsPage.ABOUT -> {
+                    item { VersionCard() }
+                    if (BuildConfig.IS_TEST) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.DESIGN.icon, SettingsPage.DESIGN.tint, "Design system", "Every shared color, text style and control (Hobbies Test only)") { onOpen(SettingsPage.DESIGN) }
+                        }
+                    }
+                }
+
+                SettingsPage.DESIGN -> if (BuildConfig.IS_TEST) designSystemItems() else Unit  // never drawn in the real app (D52)
+            }
+        }
+    }
+
+    btList?.let { list ->
+        AlertDialog(
+            onDismissRequest = { btList = null },
+            title = { Text("Which one is your car?") },
+            text = {
+                Column {
+                    if (list.isEmpty()) Text("No paired Bluetooth devices found. Pair your phone with the car first.")
+                    list.forEach { d ->
+                        Text(d.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                            scope.launch { repo.prefs.setCar(d.address, d.name) }; btList = null
+                        }.padding(vertical = 12.dp), color = C.Text)
+                    }
+                    if (s.carBtAddress != null) Text("Forget car", style = MaterialTheme.typography.bodyLarge, color = C.Rose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        scope.launch { repo.prefs.setCar(null, null) }; btList = null
+                    }.padding(vertical = 12.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { btList = null }) { Text("Close") } },
+            containerColor = C.Surface2,
+        )
+    }
+
+    if (showTime) {
+        val tp = rememberTimePickerState(s.bedtimeHour, s.bedtimeMinute, true)
+        AlertDialog(
+            onDismissRequest = { showTime = false },
+            title = { Text("Bedtime reminder") },
+            text = { TimePicker(tp) },
+            confirmButton = { TextButton(onClick = {
+                showTime = false
+                scope.launch { repo.prefs.setBedtime(true, tp.hour, tp.minute); Bedtime.schedule(ctx); state.toast("Reminder at %02d:%02d".format(tp.hour, tp.minute)) }
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } },
+            containerColor = C.Surface2,
+        )
+    }
+}
+
+/** Listen, Mihon and Nuvio: are they installed, open them, and the package names for forks. */
+@Composable
+private fun AppsCard(s: Settings, state: AppState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var listen by remember(s.listenPackage) { mutableStateOf(s.listenPackage) }
+    var mihon by remember(s.mihonPackage) { mutableStateOf(s.mihonPackage) }
+    HCard {
+        CardTitle("Your apps", "Hobbies opens these for you.")
+        SettingRow("Listen Audiobook Player", if (Launcher.isInstalled(ctx, s.listenPackage)) "Installed ✓" else "Not found. Tap Open to get it from the Play Store.") {
+            TextAction("Open", { Launcher.open(ctx, s.listenPackage) })
+        }
+        SettingRow("Mihon", if (Launcher.isInstalled(ctx, s.mihonPackage)) "Installed ✓" else "Not found. If you use a Mihon fork, put its package name below.") {
+            TextAction("Open", { Launcher.open(ctx, s.mihonPackage) })
+        }
+        SettingRow("Nuvio", if (AppLinks.nuvioPackage(ctx) != null) "Installed ✓ The bedtime button opens your show's page." else "Not found. Tap Get for its download page.") {
+            TextAction(if (AppLinks.nuvioPackage(ctx) != null) "Open" else "Get", { scope.launch { AppLinks.openNuvio(ctx, null) } })
+        }
+        CardDivider()
+        Field(listen, { listen = it }, "Listen package name")
+        Spacer(Modifier.height(Space.xs))
+        Field(mihon, { mihon = it }, "Mihon package name")
+        if (listen != s.listenPackage || mihon != s.mihonPackage) {
+            Spacer(Modifier.height(Space.xs))
+            PrimaryButton("Save app names", { scope.launch { ctx.repo.prefs.setPackages(listen, mihon); state.toast("Saved") } })
+        }
+    }
+}
+
+/** The optional RAWG key for better game info. B05a: kept with the other secrets (never in a backup), shown as dots. */
+@Composable
+private fun GameInfoCard(state: AppState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sec by ctx.repo.prefs.secrets.flow.collectAsState(initial = com.hobbies.tracker.data.SecretValues())
+    var key by remember(sec.rawgKey) { mutableStateOf(sec.rawgKey) }
+    HCard {
+        CardTitle("Game info (optional)")
+        Note("Game covers come from Steam and Wikipedia for free. For even better game info, you can add a free RAWG key from rawg.io/apidocs.")
+        Spacer(Modifier.height(Space.xs))
+        Field(key, { key = it }, "RAWG key", secret = true)
+        if (key != sec.rawgKey) {
+            Spacer(Modifier.height(Space.xs))
+            PrimaryButton("Save key", { scope.launch { ctx.repo.prefs.setRawg(key); state.toast("Saved") } })
+        }
+        // B20: game lengths. IGDB "time to beat" is the only official source of real game lengths (HowLongToBeat has no API).
+        var igId by remember(sec.igdbId) { mutableStateOf(sec.igdbId) }
+        var igSecret by remember(sec.igdbSecret) { mutableStateOf(sec.igdbSecret) }
+        CardDivider()
+        Note("Game lengths (\"time to beat\"): make a free app at dev.twitch.tv/console (category: Application Integration), then paste its Client ID and Client Secret here. Without them, you can still type a game's length yourself, and a RAWG key gives a rough average.")
+        Spacer(Modifier.height(Space.xs))
+        Field(igId, { igId = it }, "IGDB / Twitch Client ID", secret = true)
+        Spacer(Modifier.height(Space.xs))
+        Field(igSecret, { igSecret = it }, "IGDB / Twitch Client Secret", secret = true)
+        if (igId != sec.igdbId || igSecret != sec.igdbSecret) {
+            Spacer(Modifier.height(Space.xs))
+            PrimaryButton("Save IGDB key", { scope.launch { ctx.repo.prefs.secrets.setIgdb(igId, igSecret); state.toast(if (igId.isBlank() || igSecret.isBlank()) "Removed" else "Saved") } })
+        }
+    }
+}
+
+/** How to add the four widgets, the shortcuts and the Quick Settings tile. */
+@Composable
+private fun WidgetsCard() {
+    HCard {
+        Note("Long-press your home screen › Widgets › Hobbies. There are four:")
+        listOf(
+            "All moments" to "Every pick with its cover and a +1 button. Make it tall to see all six.",
+            "Now" to "One big cover that follows your day.",
+            "One moment" to "A small cover tile, like your manga next to the Mihon icon.",
+            "Streak" to "Your goal ring, streak and week.",
+        ).forEach { (t, d) -> SettingRow(t, d) }
+        CardDivider()
+        Note("Tap a cover to jump into Listen or Mihon. After a +1 the widget shows Undo for a few seconds.")
+        Note("Long-press the Hobbies icon for shortcuts, and add the \"Hobbies +1\" tile to your Quick Settings (pull down twice › edit).")
+        CardDivider()
+        // B19: the "+" Quick add shortcut as its own home-screen icon (the launcher asks to confirm).
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        Note("Quick add: share a link from Steam, YouTube, a store, Goodreads or AniList to Hobbies, or tap the + shortcut and type a title.")
+        SecondaryButton("Put a + Quick add icon on your home screen", onClick = {
+            if (!com.hobbies.tracker.system.Shortcuts.pinQuickAdd(ctx))
+                android.widget.Toast.makeText(ctx, "Your launcher can't add it from here. Long-press the Hobbies icon and drag \"Quick add\" to your home screen.", android.widget.Toast.LENGTH_LONG).show()
+        }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Old building blocks, kept so existing sections (Online profile, Backup, Scroll catcher, App links, Hero) use the design system. */
+@Composable
+internal fun Section(title: String, content: @Composable () -> Unit) {
+    val showTitle = LocalCardTitles.current
+    HCard {
+        if (showTitle) CardTitle(title)
+        content()
+    }
+}
+
+/** The app's version, with a button that opens the download link of the newest build, and the last crash report. */
+@Composable
+private fun VersionCard() = Column(verticalArrangement = Arrangement.spacedBy(Space.cards)) {
+    val ctx = LocalContext.current
+    HCard {
+        SettingRow("Version ${BuildConfig.VERSION_NAME}", "Build ${BuildConfig.VERSION_CODE}") {
+            // Hobbies Test never offers the real app's update (that APK is a different app).
+            if (BuildConfig.IS_TEST) StatusPill("Test version", Status.INFO)
+        }
+        if (BuildConfig.IS_TEST) Note("Hobbies Test is a separate app: it never changes your real app or its data.")
+        else PrimaryButton("Check for update", {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }, Modifier.fillMaxWidth())
+    }
+    val report = remember { mutableStateOf(listOfNotNull(CrashLog.lastCrash(ctx)?.let { "Last crash:\n$it" }, CrashLog.lastError(ctx)?.let { "Last error:\n$it" }).joinToString("\n\n").ifBlank { null }) }
+    HCard {
+        CardTitle("Crash reports")
+        val text = report.value
+        if (text == null) {
+            SettingRow("No problems noted", "If something goes wrong, a short report shows up here.") { StatusPill("All good", Status.OK) }
+        } else {
+            Note("This report is sent to your online profile, so Claude can read it and fix the problem.")
+            Text(text.lineSequence().take(6).joinToString("\n"), color = C.Faint, style = MaterialTheme.typography.bodySmall, maxLines = 6)
+            Row {
+                TextAction("Copy", {
+                    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Hobbies crash", text))
+                })
+                TextAction("Clear", { CrashLog.clear(ctx); report.value = null })
+            }
+        }
+    }
+}
+
+/** The newest build is always published here (see .github/workflows/build.yml). */
+const val UPDATE_URL = "https://github.com/enmaar/hobby-tracker/releases/download/latest/Hobbies.apk"
+
+@Composable
+internal fun Row2(title: String, subtitle: String?, trailing: @Composable () -> Unit) {
+    SettingRow(title, subtitle) { trailing() }
+}
+
+@Composable
+internal fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    SwitchRow(title, subtitle, checked, onChange = onChange)
+}

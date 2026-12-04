@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hobbies Test only (B04b): plain http is allowed to the emulator's host alone, for the isolated test server of the
+     emulator check (supabase/tests/test-server.mjs). Everything else stays https-only, as in the real app. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

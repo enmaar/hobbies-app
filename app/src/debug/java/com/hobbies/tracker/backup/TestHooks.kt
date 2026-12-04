@@ -1,0 +1,827 @@
+package com.hobbies.tracker.backup
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.hobbies.tracker.BuildConfig
+import com.hobbies.tracker.appScope
+import com.hobbies.tracker.cloud
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
+import kotlinx.coroutines.async
+import com.hobbies.tracker.data.QuickAddRules
+import com.hobbies.tracker.data.QuickDest as B19Dest
+import com.hobbies.tracker.data.Moment as B19Moment
+import com.hobbies.tracker.data.MediaType as B19Type
+import com.hobbies.tracker.data.Place as B19Place
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * Hobbies Test only (B02b): lets the emulator smoke test make, restore and compare backups without tapping.
+ *
+ * Locked down:
+ * - This file and its receiver exist only in the debug build (src/debug); the real app doesn't contain them (CI checks).
+ * - The receiver requires android.permission.DUMP, which only the system and `adb shell` have; other apps can't call it.
+ * - A file name must be a plain name of a file in Hobbies Test's own private folder: no paths, no other apps' files.
+ *
+ *   adb shell am broadcast -n com.hobbies.tracker.test/com.hobbies.tracker.backup.TestHookReceiver --es <extra> <value>
+ *   test_backup_now 1 · test_restore_file <name> · test_fingerprint 1     → files/test_hook_result.txt
+ *   test_create_hero MONK (like "Begin the adventure") · test_plus_one 1 (one +1 on the first title that is going, like the +1 button) · test_buy_freeze 1 (the shop's freeze)
+ *   test_progress 1 (B04a: adds two test e-books in "Kobo reading" and runs the progress rules through the real app:
+ *   +5%, a double tap, Undo twice, the same timer twice, Finish twice; see [progressScenario])
+ *   B04b, with the isolated test server of the emulator check (files/test_cloud.json, see cloud/TestCloud.kt):
+ *   test_sync now|status|replace|recover (sync now / only report / the two choices of the Online profile screen)
+ *   test_notif_plus <opId> (the notification's +1 button: the same call as ActionReceiver.PLUS_ONE)
+ *   test_log_time <opId> (the "log this drive" button: ActionReceiver.LOG_TIME, 20 minutes)
+ *   test_timer_stop <start ms> (a session timer that started at <start> is stopped: Repository.stopTimer)
+ *   B05a: test_security plant (an old-style RAWG key in the backed-up settings + an error text with made-up secrets)
+ *   test_security check (after a restart: key moved, error text, phone status and a new backup hold no secret)
+ *   B12–B14: test_ui get | set:key=value,… (lists with |) (look and Home preferences, as Settings saves them; also what sync would send)
+ *   B14: test_bar get | set:key=value,… (the Continue bar's own choices, this phone only; "today" = today's date)
+ *   B18: test_b18 run (Someday / Paused / Abandoned, favourites, queue reorder, search through the real app, see
+ *        [b18Step]) | state (the B18 titles after a backup round trip)
+ *   B19: test_b19 run (Quick add through the real repository: Up next, Now, Someday, duplicates in every place, a batch
+ *        that is all or nothing, see [b19Step]) | live (the real link look-ups against the real services, no mocks)
+ *        | count (titles, for the cancel checks) | state (the B19 titles after a backup round trip)
+ *   B20: test_b20 run (lengths and the boss of a game through the real repository and reward round: a longer, a shorter
+ *        and a cleared length never give HP back or pay a drop twice, see [b20Step]) | state (after a backup round trip)
+ *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
+ */
+class TestHookReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, intent: Intent) = TestHooks.handle(c, intent)
+}
+
+object TestHooks {
+    private val plainName = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.json$")
+
+    fun handle(c: Context, intent: Intent) {
+        if (!BuildConfig.IS_TEST) return
+        val backup = intent.getStringExtra("test_backup_now")
+        val restore = intent.getStringExtra("test_restore_file")
+        val fp = intent.getStringExtra("test_fingerprint")
+        val plus = intent.getStringExtra("test_plus_one")
+        val buy = intent.getStringExtra("test_buy_freeze")
+        val create = intent.getStringExtra("test_create_hero")
+        val progress = intent.getStringExtra("test_progress")
+        val sync = intent.getStringExtra("test_sync")
+        val notifPlus = intent.getStringExtra("test_notif_plus")
+        val logTime = intent.getStringExtra("test_log_time")
+        val timerStop = intent.getStringExtra("test_timer_stop")
+        val metaRace = intent.getStringExtra("test_meta_race")
+        val security = intent.getStringExtra("test_security")
+        val ui = intent.getStringExtra("test_ui")
+        val bar = intent.getStringExtra("test_bar")
+        val b17 = intent.getStringExtra("test_b17")
+        val b18 = intent.getStringExtra("test_b18")
+        val b19 = intent.getStringExtra("test_b19")
+        val b20 = intent.getStringExtra("test_b20")
+        if (b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+            sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
+        val app = c.applicationContext
+        app.appScope.launch {
+            val out = StringBuilder()
+            // B04b closeout: the checks start only after the app's own start-up work (cover look-ups, rewards) has
+            // finished, so a check compares what it did, not what start-up happened to do at the same moment.
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching {
+                if (ui != null) {
+                    // B12–B14: "set:<json>" saves look/Home preferences the way Settings does; every call reports them.
+                    // "set:density=COMPACT,covers=false,momentOrder=BEDTIME|CAR" (no quotes, so adb passes it as is).
+                    if (ui.startsWith("set:")) {
+                        val obj = kotlinx.serialization.json.buildJsonObject {
+                            ui.removePrefix("set:").split(',').filter { '=' in it }.forEach { kv ->
+                                val (k, v) = kv.split('=', limit = 2)
+                                when {
+                                    v == "true" || v == "false" -> put(k, kotlinx.serialization.json.JsonPrimitive(v == "true"))
+                                    '|' in v || k in setOf("momentOrder", "hidden", "barScreens") ->
+                                        put(k, kotlinx.serialization.json.JsonArray(v.split('|').filter { it.isNotEmpty() }.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                                    else -> put(k, kotlinx.serialization.json.JsonPrimitive(v))
+                                }
+                            }
+                        }
+                        app.repo.prefs.setUi(com.hobbies.tracker.data.UiPrefs.fromJson(obj) ?: com.hobbies.tracker.data.UiPrefs())
+                    }
+                    out.append("UI=").append(app.repo.prefs.uiText()).append('\n')
+                    // B15 review: the break (pause) state, so a check can prove a dialog changed nothing.
+                    out.append("PAUSED=").append(app.repo.prefs.get().pausedSince.ifEmpty { "none" }).append('\n')
+                    // What the online profile would get (the prefs row's "ui.*" fields), read back the way another phone reads it.
+                    val sent = com.hobbies.tracker.cloud.AndroidLocalSave.prefsJson(app.repo.prefs.get())
+                    out.append("UI_SYNC=").append(com.hobbies.tracker.data.UiPrefs.encode(com.hobbies.tracker.data.UiPrefs.fromSyncFields(sent, com.hobbies.tracker.data.UiPrefs()))).append('\n')
+                    out.append("UI_SYNC_FIELDS=").append(sent.keys.count { it.startsWith("ui.") }).append(if (sent.containsKey("ui")) " +nested" else "").append('\n')
+                }
+                if (bar != null) {
+                    if (bar.startsWith("set:")) {
+                        val kv = bar.removePrefix("set:").split(',').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+                        val today = java.time.LocalDate.now().toString()
+                        app.repo.prefs.updateBar {
+                            com.hobbies.tracker.data.BarPrefs(
+                                onHome = kv["onHome"]?.let { it == "true" } ?: true,
+                                onHero = kv["onHero"]?.let { it == "true" } ?: true,
+                                small = kv["small"]?.let { it == "true" } ?: false,
+                                hiddenOn = kv["hiddenOn"]?.let { if (it == "today") today else it } ?: "",
+                            )
+                        }
+                    }
+                    out.append("BAR=").append(com.hobbies.tracker.data.BarPrefs.encode(app.repo.prefs.get().bar)).append('\n')
+                    // The bar's choices must never reach the online profile or a backup.
+                    out.append("BAR_SYNCED=").append(com.hobbies.tracker.cloud.AndroidLocalSave.prefsJson(app.repo.prefs.get()).toString().contains("hiddenOn")).append('\n')
+                }
+                if (create != null) {
+                    // The same call as "Begin the adventure" on the class picker.
+                    val cls = runCatching { com.hobbies.tracker.rpg.HeroClass.valueOf(create) }.getOrNull()
+                    if (cls == null) out.append("CREATE=Refused: unknown class\n")
+                    else { app.rpgStore.create(cls, "Test"); out.append("CREATE=").append(app.rpgStore.state.value.cls?.name ?: "none").append('\n') }
+                }
+                if (plus != null) {
+                    // The same path as the +1 button: one progress step, then the reward round.
+                    val item = app.repo.activeNow().minByOrNull { it.id }
+                    val r = item?.let { app.repo.plusOne(it.id) }
+                    runCatching { app.rpgStore.process() }
+                    out.append("PLUS=").append(if (r != null) "ok" else "none").append('\n')
+                    out.append("LOGS=").append(app.repo.snapshotNow().logs.size).append('\n')
+                    if (sync == null) out.append("PENDING=").append(app.cloud.pendingNow()).append('\n')
+                }
+                if (progress != null) progressScenario(app, out)
+                if (b17 != null) b17Step(app, b17, out)
+                if (b18 != null) b18Step(app, b18, out)
+                if (b19 != null) b19Step(app, b19, out)
+                if (b20 != null) b20Step(app, b20, out)
+                if (notifPlus != null || logTime != null || timerStop != null) {
+                    val item = app.repo.activeNow().minByOrNull { it.id }
+                    if (item == null) out.append("ACTION=none\n")
+                    else {
+                        if (notifPlus != null) {
+                            // (A refused duplicate still answers with the title, as the button shows it; so count the sessions.)
+                            val n0 = app.repo.allLogsOnce().size
+                            app.repo.addProgress(item.id, null, notifPlus)
+                            out.append("NOTIF_PLUS=").append(if (app.repo.allLogsOnce().size > n0) "ok" else "refused").append('\n')
+                        }
+                        if (logTime != null) { app.repo.logTime(item.id, 20, logTime); out.append("LOG_TIME=sent\n") }
+                        if (timerStop != null) {
+                            app.repo.prefs.setTimer(item.id, timerStop.toLong())
+                            out.append("TIMER_SAVED=").append(app.repo.stopTimer()).append('\n')
+                        }
+                        runCatching { app.rpgStore.process() }
+                    }
+                }
+                if (metaRace != null) {
+                    // B04b closeout: a cover look-up starts for a title, a backup is restored before it finishes, then the
+                    // look-up's result arrives. It must not land on the restored save (same id, another save).
+                    val before = app.repo.allItemsOnce().minByOrNull { it.id }
+                    val gen = RestoreGuard.generation
+                    val ok = if (plainName.matches(metaRace)) Backups.inspectFile(File(app.filesDir, metaRace)) as? Inspection.Ok else null
+                    if (before == null || ok == null) out.append("META_RACE=not run\n")
+                    else {
+                        out.append("RESTORE=").append(Backups.restore(app, ok.data).javaClass.simpleName).append('\n')
+                        val restored = fingerprintNow(app)
+                        val wrote = app.repo.applyLookup(before, gen, com.hobbies.tracker.net.MetaResult(title = "Looked up", source = "test",
+                            coverUrl = "https://example.invalid/cover.jpg", description = "from a look-up that started before the restore"), keepTitle = true)
+                        out.append("META_RACE=").append(if (wrote) "applied" else "refused").append('\n')
+                        out.append("RESTORED_FINGERPRINT=").append(restored).append('\n')
+                        out.append("AFTER_LOOKUP_FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+                    }
+                }
+                if (security != null) securityStep(app, security, out)
+                if (sync != null) syncStep(app, sync, out)
+                if (buy != null) out.append("BUY=").append(app.rpgStore.buyFreeze().javaClass.simpleName).append('\n')
+                if (backup != null) {
+                    out.append("BACKUP=").append(if (Backups.backupNow(app).isSuccess) "ok" else "failed").append('\n')
+                    // The save right after the backup (what the backup holds, unless something changed it in between).
+                    out.append("BACKUP_FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+                    // And what the newest daily backup file itself holds.
+                    val f = File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
+                    val i = f?.let { Backups.inspectFile(it) }
+                    if (i is Inspection.Ok) out.append("BACKUP_FILE_FINGERPRINT=").append(BackupFormat.fingerprint(
+                        i.data.items, i.data.logs, i.data.rpg?.let { BackupFormat.decodeHero(it) }, i.data.settings)).append('\n')
+                    out.append("PARTS=").append(partsNow(app)).append('\n')
+                }
+                if (restore != null) {
+                    if (!plainName.matches(restore)) {
+                        out.append("RESTORE=Refused: not a plain file name\n")
+                    } else {
+                        when (val i = Backups.inspectFile(File(app.filesDir, restore))) {
+                            is Inspection.Problem -> out.append("RESTORE=Rejected: ").append(i.reason).append('\n')
+                            is Inspection.Ok -> out.append("RESTORE=").append(Backups.restore(app, i.data).javaClass.simpleName).append('\n')
+                        }
+                    }
+                }
+                if (fp != null || restore != null) {
+                    out.append("FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+                    out.append("PARTS=").append(partsNow(app)).append('\n')
+                }
+                out.append("HOLD=").append(app.repo.prefs.get().cloudHoldSince > 0).append('\n')
+                if (sync != null || notifPlus != null || logTime != null || timerStop != null) {
+                    val a = app.repo.activeNow().minByOrNull { it.id }
+                    out.append("LOGS=").append(app.repo.snapshotNow().logs.size).append('\n')
+                    if (sync == null) out.append("PENDING=").append(app.cloud.pendingNow()).append('\n')
+                    out.append("TITLES=").append(app.repo.allNow().size).append('\n')
+                    out.append("ITEM=").append(a?.id ?: -1).append('\n')
+                    out.append("TITLE=").append(a?.title ?: "").append('\n')
+                    out.append("PROGRESS=").append(a?.let { "${it.chapter}/${it.season}x${it.episode}/${it.percent}/${it.minutesLeft}/${it.hoursPlayed}" } ?: "").append('\n')
+                }
+            }.onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    // B05a: made-up secrets only (never real ones). They must end up nowhere outside the secrets store.
+    private const val FAKE_KEY = "b05a-fake-rawg-KEY123"
+    private const val FAKE_TOKEN = "b05aBearerTOKEN123456"
+    private suspend fun securityStep(app: Context, step: String, out: StringBuilder) {
+        val prefs = app.repo.prefs
+        fun clean(text: String?) = if (text == null) "none" else if ("KEY123" in text || "TOKEN123" in text) "LEAK" else "clean"
+        when (step) {
+            "plant" -> {
+                prefs.testPlantLegacyRawg(FAKE_KEY)
+                com.hobbies.tracker.system.CrashLog.error(app, "b05a probe",
+                    Exception("java.io.FileNotFoundException: https://api.rawg.io/api/games?key=$FAKE_KEY&search=x (Authorization: Bearer $FAKE_TOKEN)"))
+                out.append("SECURITY=").append(if (prefs.testLegacyRawg() == FAKE_KEY) "planted" else "not planted").append('\n')
+            }
+            "check" -> {
+                out.append("LEGACY_RAWG=").append(if (prefs.testLegacyRawg() == null) "gone" else "present").append('\n')
+                out.append("SECRET_RAWG=").append(if (prefs.secrets.get().rawgKey == FAKE_KEY) "kept" else "missing").append('\n')
+                out.append("LAST_ERROR=").append(clean(com.hobbies.tracker.system.CrashLog.lastError(app))).append('\n')
+                out.append("STATUS=").append(clean(app.cloud.statusTextForTest())).append('\n')
+                Backups.backupNow(app)
+                val f = File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
+                out.append("BACKUP=").append(if (f == null) "none" else clean(f.readText())).append('\n')
+            }
+            else -> out.append("SECURITY=unknown step\n")
+        }
+    }
+
+
+    /**
+     * B04a: the same calls as the buttons (+1, Undo, the session timer's end, Finish) on two new test e-books.
+     * Writes one line per result; the smoke script compares them with what the contract says.
+     */
+    private suspend fun progressScenario(app: Context, out: StringBuilder) {
+        val repo = app.repo
+        val stamp = System.currentTimeMillis()
+        val book = repo.add("B04a Book $stamp", com.hobbies.tracker.data.MediaType.EBOOK, com.hobbies.tracker.data.Moment.KOBO)
+        val next = repo.add("B04a Next $stamp", com.hobbies.tracker.data.MediaType.EBOOK, com.hobbies.tracker.data.Moment.KOBO)
+        repo.makeActive(book)
+        // "Next" goes to the front of Up next, before any other queued e-book.
+        repo.moveToTop(next)
+        suspend fun logsOf(id: Long) = repo.allLogsOnce().filter { it.itemId == id }
+        // 1. One +5%: 5 units and 20 minutes (the Android reference the web and Claude now share).
+        repo.plusOne(book)
+        val l1 = logsOf(book)
+        out.append("EBOOK_LOG=").append(l1.firstOrNull()?.let { "${it.kind}/${it.units.toInt()}/${it.minutes}" } ?: "none").append('\n')
+        out.append("EBOOK_PERCENT=").append(repo.get(book)?.percent).append('\n')
+        // 2. A double tap (two +1 within 600 ms) counts once.
+        kotlinx.coroutines.delay(800)
+        // Two taps 150 ms apart, as a real double tap arrives (the second while the first may still be saving).
+        kotlinx.coroutines.coroutineScope {
+            val first = async { repo.plusOne(book) }
+            kotlinx.coroutines.delay(150)
+            val second = async { repo.plusOne(book) }
+            first.await(); second.await()
+        }
+        out.append("DOUBLE_TAP_LOGS=").append(logsOf(book).size).append('\n')
+        out.append("AFTER_DOUBLE_PERCENT=").append(repo.get(book)?.percent).append('\n')
+        // 3. Undo puts back the last +5% and its log; a second Undo does nothing.
+        val u1 = repo.undoLast()
+        val u2 = repo.undoLast()
+        out.append("UNDO=").append(u1?.percent ?: "none").append('/').append(logsOf(book).size).append('\n')
+        out.append("UNDO_AGAIN=").append(if (u2 == null) "nothing" else "undid").append('\n')
+        // 3b. B04a closeout: a +1 right after Undo is a new tap, not a double tap.
+        repo.plusOne(book)
+        out.append("PLUS_AFTER_UNDO=").append(repo.get(book)?.percent).append('/').append(logsOf(book).size).append('\n')
+        // 4. The session timer, stopped twice (notification + app): saved once, and only then cleared.
+        repo.prefs.setTimer(book, System.currentTimeMillis() - 15 * 60_000L)
+        val m1 = com.hobbies.tracker.system.Timer.stop(app); val m2 = com.hobbies.tracker.system.Timer.stop(app)
+        out.append("TIMER_STOPS=").append(m1).append('/').append(m2).append('/').append(repo.prefs.get().timerItemId).append('\n')
+        out.append("TIMER_LOGS=").append(logsOf(book).count { it.kind == "TIMER" }).append('/').append(logsOf(book).filter { it.kind == "TIMER" }.sumOf { it.minutes }).append('\n')
+        // 5. Finish: one FINISH log; B17: the next title becomes the current pick in the same save (nothing is opened);
+        //    twice = once.
+        val s1 = repo.finish(book)
+        val s2 = repo.finish(book)
+        out.append("FINISH=").append(repo.get(book)?.status).append('/').append(logsOf(book).count { it.kind == "FINISH" }).append('\n')
+        out.append("SUGGESTED=").append(if ((s1?.promoted ?: s1?.suggested)?.id == next) "next" else ((s1?.promoted ?: s1?.suggested)?.title ?: "none")).append('\n')
+        out.append("FINISH_AGAIN=").append(if (s2 == null) "nothing" else "suggested").append('\n')
+        out.append("NEXT_STATUS=").append(repo.get(next)?.status).append('\n')
+        out.append("KOBO_ACTIVE=").append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.KOBO }).append('\n')
+        runCatching { app.rpgStore.process() }
+        // Leave Kobo reading as it would be after the owner picks the next book.
+        repo.makeActive(next)
+    }
+
+    /**
+     * B17 on the device, through the same calls as the screens (Hobbies Test only):
+     * run   - a Steam Deck boss with a queued title: finished at an exact earlier time (one FINISH log, the queued title is
+     *         the new current pick in the same save, nothing opened), finished again (nothing), one recap queued, the boss
+     *         reward claimed once and kept for that recap; a Bedtime show with a queued show (nothing promoted, recap waits
+     *         for the next game day); rating, note and quote saved without touching the completion; a linked app reaching
+     *         the last chapter asks once, and "Yes" finishes it at the time the app reported.
+     * state - the saved recap inbox (for the restart check: nothing lost, nothing twice).
+     * quote - the B17 boss's quote and status (after a backup round trip).
+     */
+    /**
+     * B18 through the real repository (the same calls as the Library and title screens):
+     * run   - old ON_HOLD titles read as Paused; Add to Someday never makes a current pick; one tap Someday → end of Up
+     *         next and back; favourite on/off/on; abandoning the current pick keeps its progress and leaves no pick;
+     *         a dragged queue order is saved; one current pick per moment everywhere; global search finds the test
+     *         titles in several moments.
+     * state - the B18 titles (after a backup and restore).
+     */
+    private suspend fun b19Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        // ack = "Add it anyway" for the duplicates the library has right now (as the screen gives it, closeout F02).
+        suspend fun save(title: String, type: B19Type, m: B19Moment, dest: B19Dest, ack: Boolean = false, meta: com.hobbies.tracker.net.MetaResult? = null) =
+            QuickAddRules.Save(title, type, m, dest, meta, if (ack) QuickAddRules.duplicates(repo.allItemsOnce(), title, meta).map { it.id }.toSet() else emptySet())
+        suspend fun mine() = repo.allItemsOnce().filter { it.title.startsWith("B19 ") }
+        when (step) {
+            "sync-add" -> {
+                // Quick add saves through the normal library path, so the online profile gets it with the next sync.
+                val t = "B19 Synced ${System.currentTimeMillis()}"
+                val r = repo.quickAdd(listOf(save(t, B19Type.SERIES, B19Moment.BEDTIME, B19Dest.UP_NEXT)))
+                out.append("SYNC_ADD=").append(if (r is com.hobbies.tracker.data.Repository.QuickResult.Added) "ok" else r.javaClass.simpleName).append('\n')
+                out.append("SYNC_TITLE=").append(t).append('\n')
+            }
+            "count" -> {
+                out.append("TITLES=").append(repo.allItemsOnce().size).append('\n')
+                out.append("B19_TITLES=").append(mine().size).append('\n')
+            }
+            "run" -> {
+                val stamp = System.currentTimeMillis()
+                out.append("STAMP=").append(stamp).append('\n')
+                // 1. Up next on a moment that has a current pick (Steam Deck gets one first if it has none).
+                if (repo.activeNow().none { it.moment == B19Moment.DECK }) repo.quickAdd(listOf(save("B19 Deck pick $stamp", B19Type.GAME, B19Moment.DECK, B19Dest.NOW)))
+                val pick = repo.activeNow().first { it.moment == B19Moment.DECK }
+                val r1 = repo.quickAdd(listOf(save("B19 Steam game $stamp", B19Type.GAME, B19Moment.DECK, B19Dest.UP_NEXT,
+                    meta = com.hobbies.tracker.net.MetaResult(title = "From Steam", source = "steam", externalId = "B19$stamp", coverUrl = "https://example.invalid/c.jpg"))))
+                val up = (r1 as? com.hobbies.tracker.data.Repository.QuickResult.Added)?.ids?.firstOrNull()?.let { repo.get(it) }
+                val q = repo.queued(B19Moment.DECK)
+                out.append("UP_NEXT=").append(up?.place).append('/').append(if (q.lastOrNull()?.id == up?.id) "last" else "not last").append('\n')
+                out.append("UP_NEXT_KEEPS_TITLE=").append(up?.title == "B19 Steam game $stamp" && up.source == "steam" && up.coverUrl != null).append('\n')
+                out.append("UP_NEXT_PICK_KEPT=").append(repo.activeNow().first { it.moment == B19Moment.DECK }.id == pick.id).append('\n')
+                // 2. Now: the new title is the pick; the old pick is the first of Up next with its progress untouched.
+                repo.save(repo.get(pick.id)!!.copy(hoursPlayed = 3.5, percent = 12))
+                val logs0 = repo.allLogsOnce().size
+                val oldPick = repo.get(pick.id)!!
+                val r2 = repo.quickAdd(listOf(save("B19 New pick $stamp", B19Type.GAME, B19Moment.DECK, B19Dest.NOW)))
+                val now = (r2 as? com.hobbies.tracker.data.Repository.QuickResult.Added)?.ids?.firstOrNull()?.let { repo.get(it) }
+                val old = repo.get(pick.id)
+                out.append("NOW=").append(now?.place).append('/').append(repo.activeNow().count { it.moment == B19Moment.DECK }).append('\n')
+                out.append("OLD_PICK=").append(old?.place).append('/').append(if (repo.queued(B19Moment.DECK).firstOrNull()?.id == pick.id) "first" else "not first").append('\n')
+                out.append("OLD_PICK_PROGRESS_KEPT=").append(old?.hoursPlayed == oldPick.hoursPlayed && old?.percent == oldPick.percent && old?.startedAt == oldPick.startedAt).append('\n')
+                out.append("NO_LOG_WRITTEN=").append(repo.allLogsOnce().size == logs0).append('\n')
+                // 3. Someday: on the Someday shelf, never the pick (also on a moment with no pick).
+                val carHadPick = repo.activeNow().any { it.moment == B19Moment.CAR }
+                val r3 = repo.quickAdd(listOf(save("B19 Wish $stamp", B19Type.AUDIOBOOK, B19Moment.CAR, B19Dest.SOMEDAY)))
+                val wish = (r3 as? com.hobbies.tracker.data.Repository.QuickResult.Added)?.ids?.firstOrNull()?.let { repo.get(it) }
+                out.append("SOMEDAY=").append(wish?.place).append('/').append(wish?.status).append('\n')
+                out.append("SOMEDAY_NOT_PICK=").append(repo.activeNow().any { it.moment == B19Moment.CAR } == carHadPick).append('\n')
+                // 4. Duplicates are found in every place (Up next, Now, Someday, Paused, Abandoned, Finished) and across moments.
+                val paused = repo.add("B19 Paused $stamp", B19Type.MANGA, B19Moment.QUICK); repo.moveTo(paused, B19Place.PAUSED)
+                val dropped = repo.add("B19 Dropped $stamp", B19Type.MANGA, B19Moment.QUICK); repo.moveTo(dropped, B19Place.ABANDONED)
+                // Finished 5 days ago (as an old finish: no Boss defeated recap that would cover the screen in later checks).
+                val done = repo.add("B19 Done $stamp", B19Type.ANIME, B19Moment.BEDTIME, someday = true)
+                repo.save(repo.get(done)!!.copy(status = com.hobbies.tracker.data.Status.FINISHED, shelf = "", finishedAt = stamp - 5 * 86_400_000L))
+                val lib = repo.allItemsOnce()
+                fun placeOf(t: String) = QuickAddRules.duplicates(lib, t, null).firstOrNull()?.place
+                out.append("DUP_PLACES=").append(listOf("B19 Steam game $stamp", "B19 New pick $stamp", "B19 Wish $stamp", "B19 Paused $stamp", "B19 Dropped $stamp", "B19 Done $stamp").joinToString("/") { "${placeOf(it)}" }).append('\n')
+                out.append("DUP_OTHER_MOMENT=").append(QuickAddRules.duplicates(lib, "b19 wish $stamp!", null).firstOrNull()?.moment).append('\n')
+                out.append("DUP_SAME_SOURCE=").append(QuickAddRules.duplicates(lib, "A different name", com.hobbies.tracker.net.MetaResult(title = "x", source = "steam", externalId = "B19$stamp")).firstOrNull()?.sameSource).append('\n')
+                // 5. A duplicate is never added silently: refused without "Add anyway", added as a separate title with it.
+                val n0 = repo.allItemsOnce().size
+                val r5 = repo.quickAdd(listOf(save("B19 Done $stamp", B19Type.ANIME, B19Moment.BEDTIME, B19Dest.UP_NEXT)))
+                out.append("DUP_REFUSED=").append(if (r5 is com.hobbies.tracker.data.Repository.QuickResult.NewDuplicate && repo.allItemsOnce().size == n0) "refused" else "added").append('\n')
+                val doneBefore = repo.get(done)
+                val r6 = repo.quickAdd(listOf(save("B19 Done $stamp", B19Type.ANIME, B19Moment.BEDTIME, B19Dest.SOMEDAY, ack = true)))
+                out.append("DUP_ANYWAY=").append(if (r6 is com.hobbies.tracker.data.Repository.QuickResult.Added && repo.allItemsOnce().size == n0 + 1) "added" else "not added").append('\n')
+                out.append("DUP_ORIGINAL_UNCHANGED=").append(repo.get(done) == doneBefore).append('\n')
+                // 6. Several titles: all saved together, or none when one of them has an unconfirmed duplicate.
+                val n1 = repo.allItemsOnce().size
+                val bad = repo.quickAdd(listOf(save("B19 Batch A $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.UP_NEXT), save("B19 Paused $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.UP_NEXT)))
+                out.append("BATCH_ALL_OR_NOTHING=").append(if (bad is com.hobbies.tracker.data.Repository.QuickResult.NewDuplicate && repo.allItemsOnce().size == n1) "nothing saved" else "partly saved").append('\n')
+                val good = repo.quickAdd(listOf(save("B19 Batch A $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.UP_NEXT), save("B19 Batch B $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.SOMEDAY), save("B19 Batch C $stamp", B19Type.SERIES, B19Moment.BEDTIME, B19Dest.UP_NEXT)))
+                out.append("BATCH=").append((good as? com.hobbies.tracker.data.Repository.QuickResult.Added)?.ids?.size ?: 0).append('/').append(repo.allItemsOnce().size - n1).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+                // 6b (closeout F02). "Add anyway" holds exactly the duplicates it was given for: a duplicate synced in after
+                // the confirmation stops the save; nothing of the save is written. A repeat inside one save needs its own
+                // confirmation; with it, both are saved.
+                // (Own title, so the later "B19 Paused" share on the screen still shows exactly one duplicate.)
+                repo.add("B19 Ack $stamp", B19Type.MANGA, B19Moment.QUICK)
+                val acked = save("B19 Ack $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.UP_NEXT, ack = true)
+                repo.add("B19 Ack $stamp", B19Type.MANGA, B19Moment.QUICK) // arrives "from a sync" after the tick
+                val n2 = repo.allItemsOnce().size
+                val late = repo.quickAdd(listOf(save("B19 Batch D $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.UP_NEXT), acked))
+                out.append("ACK_STALE_REFUSED=").append(if (late is com.hobbies.tracker.data.Repository.QuickResult.NewDuplicate && repo.allItemsOnce().size == n2) "nothing saved" else "saved").append('\n')
+                val rep1 = save("B19 Twice $stamp", B19Type.MANGA, B19Moment.QUICK, B19Dest.UP_NEXT)
+                val noAck = repo.quickAdd(listOf(rep1, rep1))
+                out.append("REPEAT_UNCONFIRMED=").append(if (noAck is com.hobbies.tracker.data.Repository.QuickResult.NewDuplicate && repo.allItemsOnce().size == n2) "nothing saved" else "saved").append('\n')
+                val withAck = repo.quickAdd(listOf(rep1, rep1.copy(ackRepeat = true)))
+                out.append("REPEAT_CONFIRMED=").append((withAck as? com.hobbies.tracker.data.Repository.QuickResult.Added)?.ids?.size ?: 0).append('/').append(repo.allItemsOnce().size - n2).append('\n')
+                // 7. The shared-text reader on the device (the same code as the Share screen).
+                val parsed = com.hobbies.tracker.net.ShareLinks.parse("Check out https://store.steampowered.com/app/1245620/ELDEN_RING/ and https://anilist.co/anime/21 and javascript:alert(1) and https://user:pw@evil.example/x")
+                out.append("PARSE=").append(parsed.entries.joinToString("/") { it.link?.kind?.name ?: if (it.malformed) "BROKEN" else "TEXT" }).append('\n')
+            }
+            "live" -> {
+                // Real services, real network: no mocked answers. Each line says what came back.
+                // The same transport as the screen: the search by name runs on HttpFetch too (closeout F03).
+                val lookup = com.hobbies.tracker.net.LinkLookup(search = { q, t -> com.hobbies.tracker.net.Metadata.search(q, t, "", net = com.hobbies.tracker.net.HttpFetch) })
+                val cases = listOf(
+                    "STEAM" to "https://store.steampowered.com/app/1245620/ELDEN_RING/",
+                    "STEAM_SHORT" to "https://s.team/a/292030",
+                    "ANILIST_ANIME" to "https://anilist.co/anime/21/ONE-PIECE/",
+                    "ANILIST_MANGA" to "https://anilist.co/manga/30013/ONE-PIECE/",
+                    "MAL" to "https://myanimelist.net/anime/5114/Fullmetal_Alchemist__Brotherhood",
+                    "YOUTUBE" to "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    "YOUTUBE_SHORT" to "https://youtu.be/dQw4w9WgXcQ",
+                    "GOODREADS" to "https://www.goodreads.com/book/show/2767052-the-hunger-games",
+                    "IMDB" to "https://www.imdb.com/title/tt0944947/",
+                    "STORE_GOG" to "https://www.gog.com/en/game/the_witcher_3_wild_hunt",
+                    "STORE_KOBO" to "https://www.kobo.com/us/en/ebook/project-hail-mary",
+                    "ANILIST_MISSING" to "https://anilist.co/anime/999999999",
+                )
+                // All at once (each with its own 20 s limit), so the hook answers in time.
+                val lines = kotlinx.coroutines.coroutineScope {
+                    cases.map { (name, url) ->
+                        async {
+                            val link = com.hobbies.tracker.net.ShareLinks.classify(url)
+                            val info = link?.let { kotlinx.coroutines.withTimeoutOrNull(20_000) { lookup.lookup(it, null, it.type) } }
+                            val line = when {
+                                link == null -> "unreadable link"
+                                info == null -> "timeout"
+                                info.meta != null -> "found|${info.meta?.title}|${info.meta?.source}|${if (info.meta?.coverUrl != null) "cover" else "no cover"}"
+                                info.offline -> "offline|${info.note}"
+                                else -> "no data|${info.title}|${info.note}"
+                            }
+                            "LIVE_$name=" + line.replace('\n', ' ')
+                        }
+                    }.map { it.await() }
+                }
+                lines.forEach { out.append(it).append('\n') }
+            }
+            "state" -> {
+                val m = mine()
+                out.append("B19_TITLES=").append(m.size).append('\n')
+                out.append("B19_SOMEDAY=").append(m.count { it.place == B19Place.SOMEDAY }).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+        }
+    }
+
+    private suspend fun b18Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        suspend fun mine() = repo.allItemsOnce().filter { it.title.startsWith("B18 ") }
+        when (step) {
+            "run" -> {
+                val before = repo.allItemsOnce()
+                out.append("OLD_ON_HOLD_PAUSED=").append(before.filter { it.status == com.hobbies.tracker.data.Status.ON_HOLD && it.shelf == null }.all { it.place == com.hobbies.tracker.data.Place.PAUSED }).append('\n')
+                val stamp = System.currentTimeMillis()
+                // A moment with no current pick: a Someday title must still not become the pick.
+                val wish = repo.add("B18 Wish $stamp", com.hobbies.tracker.data.MediaType.AUDIOBOOK, com.hobbies.tracker.data.Moment.CAR, someday = true)
+                val w = repo.get(wish)
+                out.append("SOMEDAY_ADD=").append(w?.place).append('/').append(w?.status).append('\n')
+                val queueBefore = repo.queued(com.hobbies.tracker.data.Moment.CAR).map { it.id }
+                repo.moveTo(wish, com.hobbies.tracker.data.Place.UP_NEXT)
+                val q = repo.queued(com.hobbies.tracker.data.Moment.CAR)
+                out.append("TO_UP_NEXT=").append(repo.get(wish)?.place).append('/').append(if (q.lastOrNull()?.id == wish) "last" else "not last").append('/').append(repo.get(wish)?.shelf == "").append('\n')
+                out.append("QUEUE_KEPT=").append(q.map { it.id }.filter { it != wish } == queueBefore).append('\n')
+                repo.moveTo(wish, com.hobbies.tracker.data.Place.SOMEDAY)
+                out.append("BACK_TO_SOMEDAY=").append(repo.get(wish)?.place).append('\n')
+                // B18 closeout F04: a Someday title takes no +1 and no new timer; F01: it stays Someday in another moment.
+                val l0 = repo.allLogsOnce().size
+                val p = repo.addProgress(wish, null)
+                out.append("SOMEDAY_PLUS=").append(if (p == null && repo.allLogsOnce().size == l0) "refused" else "added").append('\n')
+                out.append("SOMEDAY_TIMER=").append(if (com.hobbies.tracker.system.Timer.start(app, wish)) "started" else "refused").append('\n')
+                repo.changeMoment(wish, com.hobbies.tracker.data.Moment.QUICK)
+                val wq = repo.get(wish)
+                out.append("SOMEDAY_MOMENT=").append(wq?.moment).append('/').append(wq?.place).append('\n')
+                repo.changeMoment(wish, com.hobbies.tracker.data.Moment.CAR)
+                repo.toggleFavorite(wish); val f1 = repo.get(wish)?.favorite
+                repo.toggleFavorite(wish); val f2 = repo.get(wish)?.favorite
+                repo.toggleFavorite(wish); val f3 = repo.get(wish)?.favorite
+                out.append("FAVORITE=").append("$f1/$f2/$f3").append('\n')
+                // Paused vs abandoned on a current pick (Big screen): progress stays, no pick is left behind.
+                val boss = repo.add("B18 Dropped $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.BIG_SCREEN)
+                repo.makeActive(boss)
+                repo.save(repo.get(boss)!!.copy(hoursPlayed = 7.5, percent = 30))
+                val logs0 = repo.allLogsOnce().size
+                repo.moveTo(boss, com.hobbies.tracker.data.Place.ABANDONED)
+                val d = repo.get(boss)
+                out.append("ABANDONED=").append(d?.place).append('/').append(d?.hoursPlayed).append('/').append(d?.percent).append('\n')
+                out.append("ABANDON_NO_LOG=").append(repo.allLogsOnce().size == logs0).append('\n')
+                out.append("BIG_ACTIVE_AFTER_ABANDON=").append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.BIG_SCREEN }).append('\n')
+                val l1 = repo.allLogsOnce().size
+                out.append("ABANDONED_PLUS=").append(if (repo.addProgress(boss, null) == null && repo.allLogsOnce().size == l1) "refused" else "added").append('\n')
+                repo.changeMoment(boss, com.hobbies.tracker.data.Moment.DECK)
+                val bd = repo.get(boss)
+                out.append("ABANDONED_MOMENT=").append(bd?.moment).append('/').append(bd?.place).append('/').append(bd?.hoursPlayed).append('\n')
+                repo.changeMoment(boss, com.hobbies.tracker.data.Moment.BIG_SCREEN)
+                val held = repo.add("B18 Paused $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.BIG_SCREEN)
+                repo.makeActive(held); repo.putOnHold(held)
+                out.append("PAUSED=").append(repo.get(held)?.place).append('\n')
+                repo.changeMoment(held, com.hobbies.tracker.data.Moment.DECK)
+                out.append("PAUSED_MOMENT=").append(repo.get(held)?.moment).append('/').append(repo.get(held)?.place).append('\n')
+                out.append("PAUSED_PLUS=").append(if (repo.addProgress(held, null) != null) "added" else "refused").append('\n')
+                repo.changeMoment(held, com.hobbies.tracker.data.Moment.BIG_SCREEN)
+                repo.moveTo(boss, com.hobbies.tracker.data.Place.NOW)
+                out.append("ANOTHER_GO=").append(repo.get(boss)?.place).append('/').append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.BIG_SCREEN }).append('\n')
+                // Drag reorder of a queue (Kobo): three new titles in reverse order.
+                val k = (1..3).map { repo.add("B18 Queue $it $stamp", com.hobbies.tracker.data.MediaType.EBOOK, com.hobbies.tracker.data.Moment.KOBO) }
+                val kq = repo.queued(com.hobbies.tracker.data.Moment.KOBO).map { it.id }
+                val wanted = kq.filter { it !in k } + k.reversed()
+                repo.reorderQueue(com.hobbies.tracker.data.Moment.KOBO, wanted)
+                out.append("REORDERED=").append(repo.queued(com.hobbies.tracker.data.Moment.KOBO).map { it.id } == wanted).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+                val hits = com.hobbies.tracker.data.LibraryQuery.apply(repo.allItemsOnce(), com.hobbies.tracker.data.LibraryQuery.Filter(text = "b18 $stamp", moment = com.hobbies.tracker.data.Moment.QUICK))
+                out.append("SEARCH=").append(hits.size).append('/').append(hits.map { it.moment }.distinct().size).append('\n')
+            }
+            "state" -> {
+                val m = mine()
+                out.append("SOMEDAY=").append(m.count { it.place == com.hobbies.tracker.data.Place.SOMEDAY }).append('\n')
+                out.append("SOMEDAY_FAV=").append(m.firstOrNull { it.place == com.hobbies.tracker.data.Place.SOMEDAY }?.favorite).append('\n')
+                out.append("ABANDONED_OR_NOW=").append(m.count { it.title.startsWith("B18 Dropped") && it.place == com.hobbies.tracker.data.Place.NOW }).append('\n')
+                out.append("PAUSED=").append(m.count { it.place == com.hobbies.tracker.data.Place.PAUSED }).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+        }
+    }
+
+    /**
+     * B20 (D63–D65) on the device: a game boss through the real repository and the real reward round. Its length changes
+     * (longer, shorter, cleared); the boss's max HP stays, its HP never comes back, and no drop is paid twice. A title
+     * without a length stays fully usable ("Length unknown", no date). "state" reads it all back after a restore.
+     */
+    private suspend fun b20Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val store = app.rpgStore
+        suspend fun mine() = repo.allItemsOnce().firstOrNull { it.title.startsWith("B20 Boss ") }
+        suspend fun bossOf(id: Long) = store.hero().bosses.firstOrNull { it.item.id == id }
+        suspend fun round() { runCatching { store.process() } }
+        fun drops(id: Long) = store.state.value.claimed.filter { it.startsWith("drop:$id:") }.toSet()
+        when (step) {
+            "run" -> {
+                val now = System.currentTimeMillis()
+                val id = repo.add("B20 Boss $now", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.BIG_SCREEN)
+                repo.makeActive(id)
+                repo.save(repo.get(id)!!.copy(hoursPlayed = 3.0))
+                round()
+                val b0 = bossOf(id)
+                out.append("ITEM=").append(id).append('\n')
+                out.append("BOSS=").append(if (b0 != null) "yes" else "no").append('\n')
+                out.append("RUN_SAVED=").append(store.state.value.stable.bosses.containsKey(id.toString())).append('\n')
+                val d0 = drops(id)
+                // Longer: the HP stays where it was (±1 for rounding), the max HP never changes.
+                repo.setLength(id) { it.copy(length = com.hobbies.tracker.data.LengthEstimate.manual(600, now)) }
+                round()
+                val b1 = bossOf(id)
+                val l = repo.get(id)?.length
+                out.append("LENGTH_SAVED=").append(l?.minutes).append('/').append(l?.isManual).append('\n')
+                out.append("LONGER_HP_KEPT=").append(b0 != null && b1 != null && kotlin.math.abs(b1.hp - b0.hp) <= 1).append('\n')
+                out.append("MAX_HP_FIXED=").append(b1?.maxHp == b0?.maxHp).append('\n')
+                // Shorter (2 h, below the 3 h already played; closeout F02): no jump forward, and later progress still hits.
+                repo.setLength(id) { it.copy(length = com.hobbies.tracker.data.LengthEstimate.manual(120, now)) }
+                round()
+                val b2 = bossOf(id)
+                out.append("SHORTER_NO_JUMP=").append(b1 != null && b2 != null && kotlin.math.abs(b2.hp - b1.hp) <= 1).append('\n')
+                // Final closeout C02: shorter again (1 h): still no jump, and the boss keeps the work it really had.
+                repo.setLength(id) { it.copy(length = com.hobbies.tracker.data.LengthEstimate.manual(60, now, it.length)) }
+                round()
+                val b2b = bossOf(id)
+                out.append("SHORTER_AGAIN_NO_JUMP=").append(b2 != null && b2b != null && kotlin.math.abs(b2b.hp - b2.hp) <= 1).append('\n')
+                // Real progress still moves it, by a normal hour (7 h of work were left), not a burst.
+                repo.save(repo.get(id)!!.copy(hoursPlayed = 4.0))
+                round()
+                val b3 = bossOf(id)
+                out.append("PROGRESS_HITS=").append(b2b != null && b3 != null && b3.hp < b2b.hp).append('\n')
+                out.append("NO_BURST=").append(b2b != null && b3 != null && b3.hp > b2b.hp * 0.75).append('\n')
+                // Cleared: the HP never comes back.
+                repo.setLength(id) { it.copy(length = com.hobbies.tracker.data.LengthEstimate.CLEARED) }
+                round()
+                val b4 = bossOf(id)
+                out.append("CLEARED_NO_HEAL=").append(b3 != null && b4 != null && b4.hp <= b3.hp + 1).append('\n')
+                out.append("CLEARED_SAVED=").append(repo.get(id)?.length?.isSet == false).append('\n')
+                val d4 = drops(id)
+                out.append("DROPS_KEPT=").append(d4.containsAll(d0)).append('\n')
+                out.append("DROPS_ONCE=").append(store.state.value.claimed.size == store.state.value.claimed.toSet().size).append('\n')
+                // Leave a length of your own for the backup round trip.
+                repo.setLength(id) { it.copy(length = com.hobbies.tracker.data.LengthEstimate.manual(600, now)) }
+                round()
+                out.append("HP_BEFORE_BACKUP=").append(bossOf(id)?.hp).append('\n')
+                // A title with no length: fully usable, says "unknown", gives no date and no zero.
+                val u = repo.add("B20 Unknown $now", com.hobbies.tracker.data.MediaType.MANGA, com.hobbies.tracker.data.Moment.QUICK)
+                val ui = repo.get(u)!!
+                val lines = com.hobbies.tracker.data.LengthText.of(ui, emptyList(), now)
+                out.append("UNKNOWN=").append(com.hobbies.tracker.data.Durations.whole(ui.copy(totalChapters = null), now)?.whole?.minutes ?: "none").append('\n')
+                out.append("NO_SESSIONS_DATE=").append(lines.finish ?: "none").append('\n')
+                out.append("NO_SESSIONS_PACE=").append(com.hobbies.tracker.data.PaceRules.of(ui.copy(status = com.hobbies.tracker.data.Status.ACTIVE), emptyList(), now).state).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+            "state" -> {
+                val i = mine()
+                out.append("LENGTH_SAVED=").append(i?.length?.minutes).append('/').append(i?.length?.isManual).append('\n')
+                out.append("RUN_SAVED=").append(i != null && store.state.value.stable.bosses.containsKey(i.id.toString())).append('\n')
+                out.append("HP=").append(i?.let { bossOf(it.id)?.hp }).append('\n')
+            }
+        }
+    }
+
+    private suspend fun b17Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val inbox = (app.applicationContext as com.hobbies.tracker.HobbiesApp).completions
+        fun keysOf(id: Long) = inbox.state.value.recaps.count { it.itemId == id }
+        suspend fun boss() = repo.allItemsOnce().firstOrNull { it.title.startsWith("B17 Boss") }
+        when (step) {
+            "run" -> {
+                val stamp = System.currentTimeMillis()
+                val a = repo.add("B17 Boss $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK)
+                val b = repo.add("B17 Next $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK)
+                repo.makeActive(a); repo.moveToTop(b)
+                val logs0 = repo.allLogsOnce().count { it.itemId == a }
+                val at = System.currentTimeMillis() - 90_000
+                val f1 = repo.finish(a, at)
+                val f2 = repo.finish(a)
+                val ai = repo.get(a)
+                out.append("FINISH_A=").append(ai?.status).append('/').append(repo.allLogsOnce().count { it.itemId == a && it.kind == "FINISH" } - logs0).append('\n')
+                out.append("FINISHED_AT_EXACT=").append(ai?.finishedAt == at).append('\n')
+                out.append("FINISH_LOG_AT_EXACT=").append(repo.allLogsOnce().firstOrNull { it.itemId == a && it.kind == "FINISH" }?.at == at).append('\n')
+                out.append("PROMOTED=").append(if (f1?.promoted?.id == b) "next" else (f1?.promoted?.title ?: "none")).append('\n')
+                out.append("NEXT_STATUS=").append(repo.get(b)?.status).append('\n')
+                out.append("DECK_ACTIVE=").append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.DECK }).append('\n')
+                out.append("FINISH_AGAIN=").append(if (f2 == null) "nothing" else "finished").append('\n')
+                runCatching { app.rpgStore.process() }
+                out.append("RECAPS_A=").append(keysOf(a) + if (a in inbox.state.value.shownItems) 1 else 0).append('\n')
+                val expectBed = com.hobbies.tracker.data.CompletionRules.quietAt(at, java.time.ZoneId.systemDefault())
+                out.append("RECAP_BEDTIME_OK=").append(inbox.state.value.recaps.firstOrNull { it.itemId == a }?.let { it.bedtime == expectBed } ?: "shown").append('\n')
+                val hero = app.rpgStore.state.value
+                out.append("HERO=").append(hero.cls != null).append('\n')
+                out.append("KILL_CLAIMED=").append(hero.claimed.count { it == "kill:$a" }).append('\n')
+                out.append("REWARD_FOR_RECAP=").append(if (hero.cls == null) "no hero" else if (hero.pending.any { it.item == a } || a in inbox.state.value.shownItems) "kept" else "missing").append('\n')
+                out.append("SEPARATE_KILL_MOMENTS=").append(hero.pending.count { it.item == null && it.kind == "kill" && it.text.contains("B17 Boss") }).append('\n')
+                // Bedtime: nothing promoted, nothing started; the recap waits for the next game day.
+                val sh = repo.add("B17 Show $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
+                val sq = repo.add("B17 Show Next $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
+                repo.makeActive(sh); repo.moveToTop(sq)
+                val fb = repo.finish(sh)
+                out.append("BEDTIME_PROMOTED=").append(fb?.promoted?.title ?: "none").append('\n')
+                out.append("BEDTIME_NEXT_STATUS=").append(repo.get(sq)?.status).append('\n')
+                out.append("BEDTIME_ACTIVE=").append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.BEDTIME }).append('\n')
+                val br = inbox.state.value.recaps.firstOrNull { it.itemId == sh }
+                out.append("BEDTIME_RECAP=").append(br?.let { "${it.bedtime}/${com.hobbies.tracker.data.CompletionRules.due(it, System.currentTimeMillis(), java.time.ZoneId.systemDefault())}" } ?: "none").append('\n')
+                // Memories: saved on the title, the completion and the rewards untouched.
+                val gold0 = app.rpgStore.state.value.gold
+                val before = repo.get(a)!!
+                val logsBefore = repo.allLogsOnce().count { it.itemId == a }
+                val claimsBefore = app.rpgStore.state.value.claimed.size
+                repo.rate(a, 4, "B17 note", "B17 quote")
+                val rated = repo.get(a)!!
+                out.append("RATED=").append("${rated.rating}/${rated.note}/${rated.quote}").append('\n')
+                out.append("RATING_KEEPS_COMPLETION=").append(rated.status == before.status && rated.finishedAt == before.finishedAt && repo.allLogsOnce().count { it.itemId == a } == logsBefore && app.rpgStore.state.value.gold == gold0 && app.rpgStore.state.value.claimed.size == claimsBefore).append('\n')
+                repo.rate(a, null, null, "")
+                val cleared = repo.get(a)!!
+                out.append("CLEARED=").append("${cleared.rating}/${cleared.note}/[${cleared.quote}]").append('\n')
+                repo.rate(a, 5, "Loved it", "Kept quote")
+                // A linked app reaches the last chapter: asked once; "Yes" finishes at the reported time.
+                val mg = repo.add("B17 Manga $stamp", com.hobbies.tracker.data.MediaType.MANGA, com.hobbies.tracker.data.Moment.QUICK)
+                val m0 = repo.get(mg)!!.copy(chapter = 9, totalChapters = 10)
+                repo.save(m0)
+                val m1 = repo.get(mg)!!
+                repo.recordSync(m1, m1.copy(chapter = 10), 6, 1.0)
+                val ask = inbox.state.value.asks.firstOrNull { it.itemId == mg }
+                out.append("SYNC_ASK=").append(if (ask != null) "asked" else "none").append('\n')
+                out.append("SYNC_DID_NOT_FINISH=").append(repo.get(mg)?.status != com.hobbies.tracker.data.Status.FINISHED).append('\n')
+                if (ask != null) {
+                    // As the screen does (closeout F05): finished at the report's time, and only then is the question forgotten.
+                    val reportAt = repo.get(mg)?.lastActivityAt
+                    repo.finish(mg, reportAt)
+                    inbox.answered(mg)
+                    out.append("SYNC_FINISHED_AT_REPORT=").append(reportAt != null && repo.get(mg)?.finishedAt == reportAt).append('\n')
+                }
+                // "Not yet" is remembered: the same title reaching its end again is not asked again (F05).
+                val mn = repo.add("B17 Manga No $stamp", com.hobbies.tracker.data.MediaType.MANGA, com.hobbies.tracker.data.Moment.QUICK)
+                repo.save(repo.get(mn)!!.copy(chapter = 9, totalChapters = 10))
+                val n1 = repo.get(mn)!!
+                repo.recordSync(n1, n1.copy(chapter = 10), 6, 1.0)
+                inbox.declined(mn)
+                val n2 = repo.get(mn)!!
+                repo.save(n2.copy(chapter = 9))
+                val n3 = repo.get(mn)!!
+                repo.recordSync(n3, n3.copy(chapter = 10), 6, 1.0)
+                out.append("DECLINED_NOT_ASKED_AGAIN=").append(inbox.state.value.asks.none { it.itemId == mn }).append('\n')
+            }
+            "life" -> {
+                // Closeout F02/F03: the recap's life through the screen's own steps (RecapFlow with the phone's real parts;
+                // only the night/driving rule is fixed to "day", so the check doesn't depend on the emulator's clock).
+                val ports = object : com.hobbies.tracker.ui.RecapFlow.Ports by com.hobbies.tracker.ui.screens.AndroidRecapPorts(app) {
+                    override suspend fun style() = com.hobbies.tracker.ui.fx.CelebrationStyle.FULL
+                }
+                val a = boss()
+                val r = a?.let { b -> inbox.state.value.recaps.firstOrNull { it.itemId == b.id } }
+                if (a == null || r == null) out.append("LIFE=shown\n") else {
+                    out.append("LIFE=tested\n")
+                    val hasHero = app.rpgStore.state.value.cls != null
+                    val p1 = com.hobbies.tracker.ui.RecapFlow(ports).prepare(r)
+                    out.append("LIFE_PREPARED=").append(p1 != null && !p1.replay && p1.style == com.hobbies.tracker.ui.fx.CelebrationStyle.FULL).append('\n')
+                    out.append("LIFE_OPENED_SAVED=").append(inbox.state.value.recaps.firstOrNull { it.key == r.key }?.opened != null).append('\n')
+                    out.append("LIFE_REWARD=").append(if (!hasHero) "no hero" else if (p1?.reward != null) "with loot" else "missing").append('\n')
+                    // The app stops while the recap is on screen: it comes back once more, quietly, with the same rewards.
+                    val r2 = inbox.state.value.recaps.first { it.key == r.key }
+                    val p2 = com.hobbies.tracker.ui.RecapFlow(ports).prepare(r2)
+                    out.append("LIFE_REPLAY=").append("${p2?.replay}/${p2?.style}").append('\n')
+                    out.append("LIFE_SAME_REWARD=").append(p2?.reward == p1?.reward).append('\n')
+                    com.hobbies.tracker.ui.RecapFlow(ports).close(p2!!, null)
+                    out.append("LIFE_ACKED=").append(inbox.state.value.recaps.none { it.itemId == a.id } && a.id in inbox.state.value.shownItems).append('\n')
+                    out.append("LIFE_REWARD_TAKEN=").append(app.rpgStore.state.value.pending.none { it.item == a.id }).append('\n')
+                    out.append("LIFE_KILL_ONCE=").append(app.rpgStore.state.value.claimed.count { it == "kill:${a.id}" } == if (hasHero) 1 else 0).append('\n')
+                }
+                // Bedtime: the next-day recap (shown here directly; its 04:00 wait is unit-tested with a clock) is where the
+                // next show becomes the pick. A stop before it was closed promotes nothing; closing it later promotes once.
+                val all = repo.allItemsOnce()
+                val sh = all.lastOrNull { it.title.startsWith("B17 Show ") && !it.title.startsWith("B17 Show Next") }
+                val sq = all.lastOrNull { it.title.startsWith("B17 Show Next") }
+                val rb = sh?.let { s -> inbox.state.value.recaps.firstOrNull { it.itemId == s.id } }
+                if (sh == null || sq == null || rb == null) out.append("BED_LIFE=shown\n") else {
+                    out.append("BED_LIFE=tested\n")
+                    com.hobbies.tracker.ui.RecapFlow(ports).prepare(rb)
+                    out.append("BED_BEFORE_CLOSE=").append(repo.get(sq.id)?.status).append('\n')
+                    val rb2 = inbox.state.value.recaps.first { it.key == rb.key }
+                    val pb = com.hobbies.tracker.ui.RecapFlow(ports).prepare(rb2)!!
+                    val promoted = com.hobbies.tracker.ui.RecapFlow(ports).close(pb, com.hobbies.tracker.ui.RecapFlow.Memories(5, "B17 bedtime", null))
+                    out.append("BED_PROMOTED=").append(if (promoted?.id == sq.id) "next" else promoted?.title ?: "none").append('\n')
+                    out.append("BED_NEXT_STATUS=").append(repo.get(sq.id)?.status).append('\n')
+                    out.append("BED_PROMOTE_AGAIN=").append(if (repo.promoteNext(com.hobbies.tracker.data.Moment.BEDTIME) == null) "nothing" else "promoted").append('\n')
+                    out.append("BED_ACTIVE=").append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.BEDTIME }).append('\n')
+                    out.append("BED_RATED=").append(repo.get(sh.id)?.rating).append('\n')
+                }
+            }
+            "state", "quote" -> Unit
+            else -> out.append("B17=unknown step\n")
+        }
+        val st = inbox.state.value
+        val a = boss()
+        out.append("INBOX_FROM_SET=").append(st.from > 0).append('\n')
+        out.append("RECAPS=").append(st.recaps.size).append('\n')
+        if (a != null) {
+            out.append("BOSS_RECAP_TOTAL=").append(st.recaps.count { it.itemId == a.id } + if (a.id in st.shownItems) 1 else 0).append('\n')
+            out.append("BOSS_SEEN=").append(st.seen.count { it == com.hobbies.tracker.data.CompletionRules.key(a.id, a.finishedAt ?: 0) }).append('\n')
+            out.append("BOSS=").append("${a.status}/${a.rating}/${a.note}/${a.quote}").append('\n')
+        }
+        out.append("ASKS=").append(st.asks.size).append('\n')
+    }
+
+    /** B04b: one step of the sync check, then what the Online profile screen would show and what this phone holds. */
+    private suspend fun syncStep(app: Context, step: String, out: StringBuilder) {
+        val cloud = app.cloud
+        out.append("TEST_SERVER=").append(cloud.isTestServer).append('\n')
+        when (step) {
+            "now" -> out.append("SYNC=").append(cloud.syncNow(sendStatus = true)).append('\n')
+            "replace", "recover" -> {
+                val p = cloud.preview()
+                if (p == null) out.append("CHOICE=no preview\n")
+                else {
+                    out.append("PREVIEW=").append(p.localTitles).append('/').append(p.localLogs).append(" here, ").append(p.onlineTitles).append('/').append(p.onlineLogs).append(" online\n")
+                    val r = if (step == "replace") cloud.replaceOnline(p) else cloud.recoverOnline(p)
+                    out.append("CHOICE=").append(r.javaClass.simpleName).append('\n')
+                    out.append("CHOICE_TEXT=").append(r.toString().replace('\n', ' ')).append('\n')
+                    // B19 final closeout: when the read-back check fails, show exactly which fields differ, with both
+                    // values (synthetic test data only; Hobbies Test), from the copy the check kept on this phone.
+                    if (r is com.hobbies.tracker.cloud.SyncEngine.Choice.Failed) runCatching {
+                        val f = Backups.dir(app).listFiles()?.filter { it.name.startsWith("recovery-replace-check-") }?.maxByOrNull { it.lastModified() }
+                        val opened = f?.let { RecoveryCopy.open(it.readText()) } as? RecoveryCopy.Opened.Ok
+                        val rows = opened?.let { com.hobbies.tracker.cloud.CloudRows.json.parseToJsonElement(it.data) as? kotlinx.serialization.json.JsonArray }
+                        rows?.forEach { e ->
+                            val o = e as kotlinx.serialization.json.JsonObject
+                            val paths = com.hobbies.tracker.cloud.CloudRows.diffPaths(o["sent"]!!, o["online"]!!, max = 40, values = true)
+                            out.append("MISMATCH_KEY=").append(o["key"]).append('\n')
+                            paths.forEach { out.append("MISMATCH=").append(it.replace('\n', ' ')).append('\n') }
+                        }
+                    }
+                }
+            }
+            else -> kotlinx.coroutines.delay(1500) // "status": the screen's state after the app's own start
+        }
+        val st = cloud.state.value
+        out.append("STATUS=").append(st.status.name).append('\n')
+        out.append("PENDING=").append(cloud.pendingNow()).append('\n')
+        out.append("NEEDS=").append(st.needs ?: "").append('\n')
+        out.append("HERO_ELSEWHERE=").append(st.heroElsewhere).append('\n')
+        out.append("HERO_READ_ONLY=").append(app.rpgStore.readOnly.value).append('\n')
+        out.append("NOTES=").append(st.notes.size).append('\n')
+        out.append("LAST_GOOD=").append(if (st.lastSync > 0) "yes" else "no").append('\n')
+        out.append("ERROR_TEXT=").append(st.error ?: "").append('\n')
+        out.append("UNREADABLE=").append(st.unreadable).append('\n')
+    }
+
+    /** Which part of the save differs: one short hash each for items, logs, hero and settings. */
+    suspend fun partsNow(c: Context): String {
+        val s = AndroidSaveStores(c)
+        val items = s.readItems(); val logs = s.readLogs(); val hero = s.readHero(); val settings = s.readSettings()
+        fun h(x: String) = x.take(8)
+        return "items:" + h(BackupFormat.fingerprint(items, emptyList(), null, null)) +
+            " logs:" + h(BackupFormat.fingerprint(emptyList(), logs, null, null)) + "(${logs.size})" +
+            " hero:" + (if (hero == null) "none" else h(BackupFormat.fingerprint(emptyList(), emptyList(), hero, null))) +
+            " settings:" + (if (settings == null) "none" else h(BackupFormat.fingerprint(emptyList(), emptyList(), null, settings)))
+    }
+
+    suspend fun fingerprintNow(c: Context): String {
+        val s = AndroidSaveStores(c)
+        return BackupFormat.fingerprint(s.readItems(), s.readLogs(), s.readHero(), s.readSettings())
+    }
+}

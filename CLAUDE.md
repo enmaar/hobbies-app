@@ -1,0 +1,47 @@
+# Hobbies — rules for every change
+
+A personal Android hobby tracker (`app/`), a web version (`web/`) and a Supabase backend (`supabase/`).
+The full plan lives in [`master-kit/`](master-kit/README.md): roadmap, requirements, decisions, batch prompts and reports.
+For work on a roadmap batch, also read `master-kit/CLAUDE.md` and the batch prompt in `master-kit/prompts/`.
+
+## Releasing
+1. **Merging into `main` is a production release.** `.github/workflows/build.yml` publishes `Hobbies.apk` to the `latest` release, and the app's "Check for update" button installs it. Never merge without the owner's explicit approval (the owner says "merge").
+2. Unit tests must pass before anything is published. Never skip, disable or weaken a test to get green.
+3. Test on **Hobbies Test** (the debug build: package `com.hobbies.tracker.test`, own test signing key, no online profile, no update button, no background reminders or backups). It installs next to the real app and never touches its data. Never install a test build over the real app, and never reset or uninstall the real app.
+
+## Testing policy (permanent; D32, amended by the owner 2026-12-01)
+Supersedes all earlier conflicting testing instructions.
+- Classify every implementation batch as **RISKY** or **LOW-RISK** (in its report).
+  - **RISKY:** batches that affect save data, backup/restore, migrations, synchronization, updates, releases or signing.
+  - **LOW-RISK:** all other batches.
+- Run the unit tests on every change.
+- RISKY batches get **one targeted emulator check** at the end of each batch, on its final code.
+- LOW-RISK batches may be grouped in sets of 3–5, with **one combined targeted emulator check** at the end of the group.
+- Every targeted emulator run includes the relevant batch checks plus the short **core set**: (1) installation, (2) update over the previous build, (3) app startup, (4) a +1 action, (5) a backup and restore round trip.
+- Unreliable emulator taps are fixed or replaced by reliable equivalent checks (for example the Hobbies Test-only test hooks); redundant flaky actions are removed instead of re-running them. Meaningful regression coverage is kept.
+- If a closeout changes no application code, the last successful emulator evidence stays valid and is not re-run.
+- **Ultimate Bug Check** before any production release (see `master-kit/RELEASE_GATE.md`): all unit tests, the full emulator regression suite, every earlier batch's phone checklist, an upgrade from the current real app using an isolated copy of the owner's real save (never connected to live sync), verification of migration, progression, inventories, rewards, backups, restore, sync and signing, a final owner phone test, and the owner's explicit approval.
+- All existing backup, save-data protection, documentation and owner-approval safeguards stay in force.
+
+## Data and rewards
+4. Never re-key or mass-migrate existing item or log IDs. New kinds of records may get new ID schemes.
+5. Rewards are derived from history and paid once per stable event ID (`RpgState.claimed`). Any change to how XP, quests, loot or surprises are calculated must keep claimed IDs and apply only from a "from" timestamp (like `surprisesFrom`), so old history never pays out again or gets taken away.
+6. The phone is the only writer of the hero (`rpg_state.json`, cloud row `rpg/hero`). Web and Claude only read it. Never round-trip the hero JSON through JavaScript (its `seed` is a 64-bit number).
+7. Room schema changes need a version bump, a migration and the exported schema in `app/schemas/`.
+8. No changes to the live Supabase project (schema, functions, data) without the owner's explicit approval.
+
+## Secrets and privacy
+9. Never create a new production signing key: a different key can't update the app on the phone. Hobbies Test is signed only with its own test key (`app/hobbies-test.keystore`), never with the production key. Never print or copy signing passwords, API keys, tokens or personal data into reports, logs, commits or comments.
+   Since B05a the production key file and its password exist only as GitHub repository secrets (`HOBBIES_KEYSTORE_BASE64`, `HOBBIES_SIGNING_PASSWORD`); there is no fallback in the code. Missing or wrong secrets stop the build (fail closed), and CI compares the real app with the pinned production certificate (`PROD_CERT` in `build.yml`). Development branches don't use the production key unless a commit message contains `[signing-check]`. Keys and tokens on the phone live only in the `secrets` store, which every backup leaves out; error texts pass through `system/Redact.kt`.
+
+## Development process (owner, 2026-12-01; permanent)
+- **Shorter prompts.** Batch prompts list only what is new or specific to the batch; the permanent rules live in these repo docs and are not repeated.
+- **Direct acceptance.** A batch that scores **9.5 or higher** in the independent review, with no real defects and no missing required checks, is accepted directly; small follow-ups become carry-forwards. A closeout round only for a real defect or a missing required check.
+- **LOW-RISK batches get one review only:** accept, or accept with a short fix list that Claude applies without a second review.
+- **Limited repeat phone testing:** one owner phone test per batch; repeated in a closeout only when visible behaviour or save/sync logic changed.
+- **Phase handover files:** `master-kit/CHATGPT_HANDOVER.md` (copy in the project files) is the source of truth for a fresh reviewer chat. Claude updates it after every accepted batch (status table, decisions, blockers); the owner starts a new reviewer chat per phase with it.
+- Each batch still delivers: `reports/Bxx.md`, a short ChatGPT review prompt, owner phone steps when there is a test APK, and updated ROADMAP / REQUIREMENTS / DECISIONS / DEVELOPMENT_LOG / RELEASE_GATE.
+
+## Style
+10. Keep the dark, cozy look, the six moments (one active title each, plus Up next), the painted hero art and calm behaviour in the car and at bedtime.
+11. Edge-to-edge scrolling on Home and Hero is intentional (D57, owner 2026-12-02): content may scroll behind the Android status bar. Don't add an opaque status-bar background or change the scrolling insets to prevent it, and don't report it as a defect.

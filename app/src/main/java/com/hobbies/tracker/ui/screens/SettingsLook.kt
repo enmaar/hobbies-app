@@ -1,0 +1,203 @@
+package com.hobbies.tracker.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.hobbies.tracker.data.AccentChoice
+import com.hobbies.tracker.data.CardDensity
+import com.hobbies.tracker.data.HoloPref
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.MotionPref
+import com.hobbies.tracker.data.StartTab
+import com.hobbies.tracker.data.TextSize
+import com.hobbies.tracker.data.UiPrefs
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.ui.components.CardDivider
+import com.hobbies.tracker.ui.components.CardTitle
+import com.hobbies.tracker.ui.components.ChoiceRow
+import com.hobbies.tracker.ui.components.HCard
+import com.hobbies.tracker.ui.components.HoloSticker
+import com.hobbies.tracker.ui.components.Note
+import com.hobbies.tracker.ui.components.SecondaryButton
+import com.hobbies.tracker.ui.components.SwitchRow
+import com.hobbies.tracker.ui.fx.Motion
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.LocalUi
+import com.hobbies.tracker.ui.theme.Space
+import kotlinx.coroutines.launch
+
+/** The overview summary of Settings › Appearance. */
+fun appearanceSummary(u: UiPrefs): String =
+    "${u.cardDensity.label} cards · text ${u.text.label.lowercase()} · motion ${u.motionPref.label.lowercase()} · ${u.accentChoice.label}"
+
+/**
+ * B12: Settings › Appearance. Every change is saved at once and shows straight away in the live preview at the top
+ * (and everywhere else in the app). "Back to the default look" puts back exactly the look from before B12.
+ */
+fun LazyListScope.appearanceItems() {
+    item { LookPreview() }
+    item { LookCards() }
+    item { LookMotion() }
+    item { LookColorAndStart() }
+    item { LookReset() }
+}
+
+@Composable
+private fun rememberLookChange(): ((UiPrefs) -> UiPrefs) -> Unit {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return { change -> scope.launch { ctx.repo.prefs.updateUi(change) } }
+}
+
+@Composable
+private fun LookPreview() {
+    val ui = LocalUi.current
+    HCard {
+        CardTitle("Live preview", "This is how a moment looks on Home with your choices. Its buttons do nothing here.")
+        Spacer(Modifier.height(Space.s))
+        Box(Modifier.semantics(mergeDescendants = false) { }) {
+            MomentCard(
+                moment = Moment.BEDTIME, item = previewItem(Moment.BEDTIME),
+                info = CardInfo(next = previewItem(Moment.QUICK).copy(title = "Next in line"), episodesGoal = 2),
+                actions = CardActions(), onOpen = {}, onAdd = {},
+                density = ui.cardDensity, covers = ui.covers,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LookCards() {
+    val ui = LocalUi.current
+    val change = rememberLookChange()
+    val system = LocalDensity.current.fontScale / ui.text.scale
+    HCard {
+        CardTitle("Cards and text")
+        ChoiceRow("Card size", ui.cardDensity.hint, CardDensity.entries.map { it.label }, ui.cardDensity.ordinal) { i ->
+            change { it.copy(density = CardDensity.entries[i].name) }
+        }
+        CardDivider()
+        ChoiceRow(
+            "Text size",
+            "On top of Android's own font size (now %.2f×), so both settings count.".format(system).replace(".00×", "×"),
+            TextSize.entries.map { it.label }, ui.text.ordinal,
+        ) { i -> change { it.copy(textSize = TextSize.entries[i].name) } }
+        CardDivider()
+        SwitchRow("Cover artwork", "Show cover pictures on Home. Off gives a calmer, text-first Home.", ui.covers) { on -> change { it.copy(covers = on) } }
+    }
+}
+
+@Composable
+private fun LookMotion() {
+    val ui = LocalUi.current
+    val ctx = LocalContext.current
+    val change = rememberLookChange()
+    val systemOff = Motion.systemOff(ctx)
+    HCard {
+        CardTitle("Motion and shine")
+        ChoiceRow("Motion", ui.motionPref.hint, MotionPref.entries.map { it.label }, ui.motionPref.ordinal) { i ->
+            change { it.copy(motion = MotionPref.entries[i].name) }
+        }
+        if (systemOff) Note("Android's \"Remove animations\" is on, so nothing moves whatever you pick here.")
+        else Note("At night and while driving the app is always calm, whatever you pick here.")
+        CardDivider()
+        // B16: optional sound and buzz for big moments. Kept on this phone only (not in backups, not synced).
+        var sound by remember { mutableStateOf(com.hobbies.tracker.ui.fx.Feedback.soundOn(ctx)) }
+        var buzz by remember { mutableStateOf(com.hobbies.tracker.ui.fx.Feedback.vibrateOn(ctx)) }
+        SwitchRow("Celebration sound", "A short fanfare for a level-up, boss or rare sticker. Never at night, in the car or on a silent phone.", sound) {
+            sound = it; com.hobbies.tracker.ui.fx.Feedback.setSound(ctx, it)
+        }
+        SwitchRow("Celebration buzz", "A short vibration for a level-up, boss or new home. Never at night or in the car.", buzz) {
+            buzz = it; com.hobbies.tracker.ui.fx.Feedback.setVibrate(ctx, it)
+        }
+        CardDivider()
+        ChoiceRow("Holographic stickers", ui.holoPref.hint, HoloPref.entries.map { it.label }, ui.holoPref.ordinal) { i ->
+            change { it.copy(holo = HoloPref.entries[i].name) }
+        }
+        val sample = com.hobbies.tracker.rpg.Stickers.all.firstOrNull { it.rarity == com.hobbies.tracker.rpg.Rarity.EPIC && it.asset != null }
+            ?: com.hobbies.tracker.rpg.Stickers.all.firstOrNull()
+        if (sample != null) {
+            Spacer(Modifier.height(Space.xs))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HoloSticker(sample, unlocked = true, modifier = Modifier.size(72.dp))
+                Spacer(Modifier.padding(start = Space.s))
+                Note("A sample sticker with this setting. Tilt the phone to see the Full shine move.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LookColorAndStart() {
+    val ui = LocalUi.current
+    val change = rememberLookChange()
+    HCard {
+        CardTitle("Accent and start")
+        Text("Accent color", style = MaterialTheme.typography.bodyLarge, color = C.Text)
+        Text("Buttons, switches and the selected tab. The six moment colors stay the same.", style = MaterialTheme.typography.bodyMedium, color = C.Muted)
+        Spacer(Modifier.height(Space.xs))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            AccentChoice.entries.forEach { a ->
+                val on = a == ui.accentChoice
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(a.argb))
+                        .border(if (on) 3.dp else 0.dp, if (on) C.Text else Color.Transparent, CircleShape)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { change { it.copy(accent = a.name) } })
+                        .semantics { contentDescription = a.label },
+                    contentAlignment = Alignment.Center,
+                ) { if (on) Icon(Icons.Filled.Check, null, tint = C.Bg) }
+            }
+        }
+        Text(ui.accentChoice.label, style = MaterialTheme.typography.bodySmall, color = C.Muted, modifier = Modifier.padding(top = Space.xxs))
+        CardDivider()
+        ChoiceRow("Open the app on", "The tab you see first when Hobbies starts.", StartTab.entries.map { it.label }, ui.start.ordinal) { i ->
+            change { it.copy(startTab = StartTab.entries[i].name) }
+        }
+    }
+}
+
+@Composable
+private fun LookReset() {
+    val ui = LocalUi.current
+    val change = rememberLookChange()
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.xs)) {
+        SecondaryButton("Back to the default look", { change { it.resetLook() } }, Modifier.fillMaxWidth(), enabled = !ui.isDefaultLook)
+        Note(
+            if (ui.isDefaultLook) "You're using the default look." else "Normal cards, default text, covers on, full motion and holo, Twilight violet, opens on Home.",
+            Modifier.padding(top = Space.xxs),
+        )
+    }
+}

@@ -1,0 +1,426 @@
+{
+ "set": "FF9",
+ "title": "Final Fantasy IX",
+ "stickers": [
+  {
+   "id": "FF9:adelbert_steiner",
+   "name": "Adelbert Steiner",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "adelbert_steiner.webp"
+  },
+  {
+   "id": "FF9:amarant_coral",
+   "name": "Amarant Coral",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "amarant_coral.webp"
+  },
+  {
+   "id": "FF9:eiko_carol",
+   "name": "Eiko Carol",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "eiko_carol.webp"
+  },
+  {
+   "id": "FF9:freya_crescent",
+   "name": "Freya Crescent",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "freya_crescent.webp"
+  },
+  {
+   "id": "FF9:garnet_dagger_",
+   "name": "Garnet (Dagger)",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "garnet_dagger_.webp"
+  },
+  {
+   "id": "FF9:quina_quen",
+   "name": "Quina Quen",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "quina_quen.webp"
+  },
+  {
+   "id": "FF9:vivi_ornitier",
+   "name": "Vivi Ornitier",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "vivi_ornitier.webp"
+  },
+  {
+   "id": "FF9:zidane_tribal",
+   "name": "Zidane Tribal",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "zidane_tribal.webp"
+  },
+  {
+   "id": "FF9:baku",
+   "name": "Baku",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "baku.webp"
+  },
+  {
+   "id": "FF9:beatrix",
+   "name": "Beatrix",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "beatrix.webp"
+  },
+  {
+   "id": "FF9:blank",
+   "name": "Blank",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "blank.webp"
+  },
+  {
+   "id": "FF9:cid_fabool_ix",
+   "name": "Cid Fabool IX",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "cid_fabool_ix.webp"
+  },
+  {
+   "id": "FF9:cinna",
+   "name": "Cinna",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "cinna.webp"
+  },
+  {
+   "id": "FF9:marcus",
+   "name": "Marcus",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "marcus.webp"
+  },
+  {
+   "id": "FF9:mikoto",
+   "name": "Mikoto",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "mikoto.webp"
+  },
+  {
+   "id": "FF9:puck",
+   "name": "Puck",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "puck.webp"
+  },
+  {
+   "id": "FF9:queen_brahne",
+   "name": "Queen Brahne",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "queen_brahne.webp"
+  },
+  {
+   "id": "FF9:ruby",
+   "name": "Ruby",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "ruby.webp"
+  },
+  {
+   "id": "FF9:stiltzkin",
+   "name": "Stiltzkin",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "stiltzkin.webp"
+  },
+  {
+   "id": "FF9:antlion",
+   "name": "Antlion",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "antlion.webp"
+  },
+  {
+   "id": "FF9:black_waltz_no_1",
+   "name": "Black Waltz No. 1",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "black_waltz_no_1.webp"
+  },
+  {
+   "id": "FF9:black_waltz_no_2",
+   "name": "Black Waltz No. 2",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "black_waltz_no_2.webp"
+  },
+  {
+   "id": "FF9:black_waltz_no_3",
+   "name": "Black Waltz No. 3",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "black_waltz_no_3.webp"
+  },
+  {
+   "id": "FF9:gizamaluke",
+   "name": "Gizamaluke",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "gizamaluke.webp"
+  },
+  {
+   "id": "FF9:king_leo",
+   "name": "King Leo",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "king_leo.webp"
+  },
+  {
+   "id": "FF9:masked_man",
+   "name": "Masked Man",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "masked_man.webp"
+  },
+  {
+   "id": "FF9:plant_brain",
+   "name": "Plant Brain",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "plant_brain.webp"
+  },
+  {
+   "id": "FF9:prison_cage",
+   "name": "Prison Cage",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "prison_cage.webp"
+  },
+  {
+   "id": "FF9:ralvurahva",
+   "name": "Ralvurahva",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "ralvurahva.webp"
+  },
+  {
+   "id": "FF9:sealion",
+   "name": "Sealion",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "sealion.webp"
+  },
+  {
+   "id": "FF9:ark",
+   "name": "Ark",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "ark.webp"
+  },
+  {
+   "id": "FF9:armodullahan",
+   "name": "Armodullahan",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "armodullahan.webp"
+  },
+  {
+   "id": "FF9:beatrix_boss_",
+   "name": "Beatrix (boss)",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "beatrix_boss_.webp"
+  },
+  {
+   "id": "FF9:earth_guardian",
+   "name": "Earth Guardian",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "earth_guardian.webp"
+  },
+  {
+   "id": "FF9:hilgigars",
+   "name": "Hilgigars",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "hilgigars.webp"
+  },
+  {
+   "id": "FF9:lani",
+   "name": "Lani",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "lani.webp"
+  },
+  {
+   "id": "FF9:meltigemini",
+   "name": "Meltigemini",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "meltigemini.webp"
+  },
+  {
+   "id": "FF9:ralvuimago",
+   "name": "Ralvuimago",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "ralvuimago.webp"
+  },
+  {
+   "id": "FF9:red_dragon",
+   "name": "Red Dragon",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "red_dragon.webp"
+  },
+  {
+   "id": "FF9:scarlet_hair",
+   "name": "Scarlet Hair",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "scarlet_hair.webp"
+  },
+  {
+   "id": "FF9:shell_dragon",
+   "name": "Shell Dragon",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "shell_dragon.webp"
+  },
+  {
+   "id": "FF9:silver_dragon",
+   "name": "Silver Dragon",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "silver_dragon.webp"
+  },
+  {
+   "id": "FF9:soulcage",
+   "name": "Soulcage",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "soulcage.webp"
+  },
+  {
+   "id": "FF9:taharka",
+   "name": "Taharka",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "taharka.webp"
+  },
+  {
+   "id": "FF9:valia_pira",
+   "name": "Valia Pira",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "valia_pira.webp"
+  },
+  {
+   "id": "FF9:zorn_thorn",
+   "name": "Zorn & Thorn",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "zorn_thorn.webp"
+  },
+  {
+   "id": "FF9:deathguise",
+   "name": "Deathguise",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "deathguise.webp"
+  },
+  {
+   "id": "FF9:garland",
+   "name": "Garland",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "garland.webp"
+  },
+  {
+   "id": "FF9:kraken",
+   "name": "Kraken",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "kraken.webp"
+  },
+  {
+   "id": "FF9:kuja",
+   "name": "Kuja",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "kuja.webp"
+  },
+  {
+   "id": "FF9:lich",
+   "name": "Lich",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "lich.webp"
+  },
+  {
+   "id": "FF9:maliris",
+   "name": "Maliris",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "maliris.webp"
+  },
+  {
+   "id": "FF9:nova_dragon",
+   "name": "Nova Dragon",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "nova_dragon.webp"
+  },
+  {
+   "id": "FF9:quale",
+   "name": "Quale",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "quale.webp"
+  },
+  {
+   "id": "FF9:tantarian",
+   "name": "Tantarian",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "tantarian.webp"
+  },
+  {
+   "id": "FF9:tiamat",
+   "name": "Tiamat",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "tiamat.webp"
+  },
+  {
+   "id": "FF9:hades",
+   "name": "Hades",
+   "kind": "SUPERBOSS",
+   "rarity": "LEGENDARY",
+   "file": "hades.webp"
+  },
+  {
+   "id": "FF9:necron",
+   "name": "Necron",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": "necron.webp"
+  },
+  {
+   "id": "FF9:trance_kuja",
+   "name": "Trance Kuja",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": "trance_kuja.webp"
+  },
+  {
+   "id": "FF9:ozma",
+   "name": "Ozma",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "ozma.webp"
+  }
+ ]
+}

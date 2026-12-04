@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Hobbies</string>
+    <string name="widget_description">Every moment with its cover, progress, quick +1 buttons and your streak</string>
+    <string name="now_widget_description">One big cover for right now: it follows your day, with +1 and Open buttons</string>
+    <string name="moment_widget_description">A small cover tile for one moment, like your manga</string>
+    <string name="hero_widget_description">Your RPG hero and their home. Gear and home grow as you level up</string>
+    <string name="blocker_widget_description">One button: pause the Shorts blocker for banking (red PAUSED) or turn it back on (green WORKING)</string>
+    <string name="streak_widget_description">Your streak, daily goal and this week at a glance</string>
+    <string name="scroll_catcher_name">Hobbies scroll catcher</string>
+    <string name="scroll_catcher_description">When you open an app you picked (like Instagram or TikTok), Hobbies shows a calm card offering your manga instead. In YouTube (also Morphe) and Reddit it looks at the screen only to spot Shorts and the video feed, then steps out and suggests a hobby. Nothing on your screen is saved or sent anywhere.</string>
+    <string name="tile_label">Hobbies +1</string>
+    <string name="listen_sync_name">Hobbies: Listen progress</string>
+</resources>

@@ -1,0 +1,227 @@
+# Ultimate Bug Check — production release gate (cumulative)
+
+Required before **any** production release (merge into `main`). Owner decision: D32 amendment, 2026-12-01.
+Nothing here is skipped because an earlier batch passed. Each batch adds its own lines below when it is accepted.
+
+## How to run it
+1. **All unit tests** pass in CI on the release commit (`build.yml`, step "Unit tests").
+2. **Full emulator regression suite** (`smoke.yml` on the release commit): every step of `scripts/smoke.sh`, 0 failures.
+3. **Every earlier batch's phone checklist** (list below) on Hobbies Test built from the release commit.
+4. **Upgrade from the current real app with an isolated copy of the owner's real save:**
+   - Make a backup in the real app; copy it only to the owner's own phone/computer (never into logs, reports or the repo).
+   - Restore it into Hobbies Test (separate package, own key, **no online profile**, so it can never reach live sync).
+   - Install the release-candidate Hobbies Test over the previous one and check the data is unchanged.
+5. **Verify:** migration, progression (XP, level), inventories (gold, gear, house, stickers, freezes), rewards (nothing paid
+   twice, nothing taken), backups and restore (round trip exact), synchronization (B04b checks, isolated only) and signing
+   (production certificate unchanged; Hobbies Test only with the test key).
+6. **Final owner phone test** of the release candidate.
+7. **Explicit owner approval** ("merge") before the release.
+
+Never expose the copied save to live production synchronization. Never install a test build over the real app.
+
+## Cumulative checklist (add per accepted batch)
+
+### B02a — Hobbies Test and CI gate
+- [ ] Hobbies Test installs next to the real app; the real app and its data are untouched.
+- [ ] Update over the previous Hobbies Test build keeps the data (same test key).
+- [ ] CI blocks publishing when a unit test fails.
+
+### B02b — Backup and restore
+- [ ] Back up now → restore → the save is exactly the same (fingerprint).
+- [ ] Older backup formats (v1–v4) restore; a newer format is refused with a clear message.
+- [ ] After a restore the online profile waits for a tap (sync hold), also after a restart.
+- [ ] Interrupted restore recovers the save from before.
+- [ ] Folder backup to a real Google Drive folder (still to be checked on a phone).
+
+### B03a — Stable rewards
+- [ ] An older hero is migrated once: XP, level, gold, gear, house, stickers and claimed rewards unchanged.
+- [ ] D29: freezes wrongly spent by the old rules are given back once, never again after restarts/restores.
+- [ ] Exact XP preservation: the migration's XP equals what the old rules showed at that moment (`StableRewardsTest` on the pinned B03a fixture, plus the isolated copy of the owner's real save); the emulator check on the aging fixture only checks a range (B12–B14 final review).
+- [ ] A bought freeze protects only days from its purchase on.
+- [ ] Quests, golden days, boss tiers and surprises stay fixed; Undo/Redo never rolls again.
+- [ ] Max 3 surprises per game day including pity; owed pity is paid once.
+
+### B03b — One day rule (04:00)
+- [ ] The update itself pays nothing and changes nothing earned; the streak shown is not lower than before.
+- [ ] Hero, Home, Stats and widgets show the same streak; texts say "safe until 04:00" / "Next daily quests at 04:00".
+- [ ] An episode after midnight counts for the evening before (streak, goal); history shows its real date.
+- [ ] Backup format 5 is made and restores exactly; B03a builds refuse it.
+- [ ] A time-zone change is recorded and moves no settled day.
+- [ ] Mandatory carry-forward (B03b acceptance): a save **without a hero** keeps its switch-over moment (`Settings.dayRuleAt`) through backup and restore (fixed in B04a: backup `extras.dayRuleAt`; verify here).
+
+### B04a — Same progress rules everywhere
+- [ ] E-book +5% logs 20 minutes on the phone, the web and Claude; at 100% nothing is logged.
+- [ ] Today's goal shows the same number (different moments) on the phone, the web and Claude.
+- [ ] Finishing twice logs one FINISH; the phone only suggests the next title; the web and Claude never start a Bedtime show.
+- [ ] Undo puts back the last +1 once and never overwrites a newer change; the same timer session is logged once.
+- [ ] Claimed rewards, gold, XP and the day rule are unchanged after the update; no old log rewritten.
+- [ ] Before deploying the web version or connector: the shared cases (`node scripts/progression-check.mjs`, `node supabase/tests/connector-db.test.mjs` on an isolated database) pass.
+- [ ] Closeout: stopping the timer when the save fails keeps the timer running (nothing lost); Undo after a failed save still works once; a +1 right after Undo counts.
+
+### Production blockers carried to B04b (from the B04a review; all must be done and checked here)
+Implemented in B04b (reports/B04b.md §13 maps each to its tests); re-check each one in the Ultimate Bug Check.
+- [ ] Durable operation IDs across app restarts.
+- [ ] Claude `operation_id` and other unknown log fields kept by phone synchronization.
+- [ ] Concurrent retries of the same remote operation applied once.
+- [ ] Atomic, conflict-safe progress across phone, web and Claude.
+- [ ] Remote writes during local progress transactions handled safely.
+- [ ] One current pick per moment enforced across clients.
+- [ ] Reward state, claimed IDs and inventory reconciled together.
+- [ ] Time-zone history consistent across clients (daily goal after travel).
+- [ ] Safe post-restore synchronization; new-device recovery.
+- [ ] Sync cursors, tombstones and remote deletions.
+- [ ] Real database integration tests in an isolated environment.
+- [ ] All B02b, B03a and B03b safeguards still pass.
+
+### B04b — Reliable, recoverable sync (check only against an isolated or staging profile, never the live one before approval)
+- [ ] Deployment order followed: migration → connector + website → phone app → strict step last (reports/B04b.md §12), each with the owner's approval; checked first on a Supabase branch/staging project.
+- [ ] Offline: +1, timer and drive time wait on the phone ("Offline — changes saved"), survive a restart, and arrive online exactly once.
+- [ ] The same notification button or timer delivered again (also after a restart) adds nothing.
+- [ ] A +1 on the phone and on the web at the same time: both count. A rename on the web and a +1 on the phone: both stay.
+- [ ] A title deleted on one device does not come back from another.
+- [ ] After a restore: sync paused; "Replace my online profile" shows a preview, asks to confirm, keeps a copy of the old online profile, and the online profile then equals the phone. "Use my online profile" makes a safety backup first.
+- [ ] A new phone signing in recovers the profile (titles, history, hero with the same seed, claimed rewards, gold, stickers, freezes); nothing is paid twice; the old phone then shows the hero read-only.
+- [ ] The web and Claude can't change the hero; their "today" goal equals the phone's after travelling.
+- [ ] Backup format 6 restores exactly; format 1–5 backups still restore (their seals still match); B04a builds refuse format 6.
+- [ ] The real app has no plain-http permission and no test server (only Hobbies Test, only 10.0.2.2).
+- [ ] B04b closeout: every item below in "B04b closeout — mandatory staging checklist" done and recorded.
+
+### B04b closeout — deployment window, legacy clients and rollback (owner-approved review, 2026-12-01)
+**Order (each step only with the owner's approval, first on staging):** (1) additive migration `20261201120000_b04b_reliable_sync.sql`; (2) connector + website (they need step 1); (3) the phone app release; (4) the strict step `supabase/deploy-later/20261201130000_b04b_strict.sql` last, only after every client writes through the `hobbies_*` functions.
+
+**While older clients still write `records` directly (between steps 1 and 4), checked by the isolated database tests (sync-db "8 closeout", "12 closeout"):**
+- Older clients have no operation ids or save histories: their writes keep working on a profile that was never replaced, get change numbers (so B04b clients receive them) and can never bring a deleted row back (the trigger ignores it).
+- After a profile was replaced on purpose (it has a save history), direct writes from older clients are ignored, like the functions refuse a stale history (`epoch`). Old devices must update before they can sync into it.
+- The hero: once a B04b phone is the hero's writer, direct hero writes from anyone else (older phones included) are ignored, and B04b hero writes also carry the ownership generation (a write from before a transfer is refused).
+- Known and accepted until step 4: two *older* clients writing the same row directly can still overwrite each other (today's behaviour, not made worse). Step 4 removes direct writes and adds the one-pick rule.
+
+**Rollback:** before any B04b client has written, `supabase/deploy-later/20261201140000_b04b_rollback.sql` removes the functions and the trigger (tested: migrate → roll back → old behaviour → migrate again). It refuses to run once B04b clients have written (operation records, a save history, a hero writer, archive or staged rows exist): then roll **forward** with a corrected `create or replace function`, tested on an isolated database first, because removing the trigger would reopen deleted-row resurrection, lost updates and hero overwrites. Rolling back step 4: see the header of the strict file.
+
+### Recovery copies (closeout §7) — procedure
+- **On the phone:** before "Use my online profile" a sealed backup `before-recover-…json` is made (listed in Backup history as "Before using the online profile"; restorable like any backup; it holds unsent changes, D45). Before a restore: `before-restore-…json` (unsent changes are put back automatically if the restore is undone). Copies made by the sync (`recovery-online-profile-before-replace-…`, `recovery-deleted-elsewhere-…`, `recovery-hero-not-sent-…`) are sealed with a SHA-256 of their exact content (`RecoveryCopy.open` reports damage).
+- **Online:** a replacement archives the previous profile row for row in `records_archive` (with its save history).
+- **Putting a replaced profile back:** take the live rows of the copy (or of `records_archive` for that history), stage them with `hobbies_restore_stage`, commit with `hobbies_restore_commit` against the current change number. The old profile comes back exactly (hero seed digit for digit); retrying the same commit is answered `duplicate` and creates no extra history. Tested: SyncEngineDbTest `closeout7_…`, sync-db "7 closeout".
+
+### B04b closeout — mandatory staging checklist (NOT run yet; must not be reported as passed until it is)
+Run on a separate staging Supabase project or branch with synthetic data only (no paid staging, account changes or deploys without the owner's approval; never the live profile):
+- [ ] Real Supabase Auth and PostgREST (not the isolated test database): sign-in by email link and by computer code.
+- [ ] Real JWT identity and account isolation: user A can't read or write user B's rows, functions or archive (direct table access and every `hobbies_*` function).
+- [ ] RPC permissions: grants/revokes as in the migration; `security definer` functions with `search_path = ''`; `anon` refused; `service_role` only from the connector.
+- [ ] The real website and the real connector against staging: +1, finish, reorder, delete, the stale-history message.
+- [ ] Realtime: disconnect and reconnect (airplane mode, app in background) without missed or doubled changes.
+- [ ] Concurrent writes and lost responses on real HTTP: phone + web + Claude +1 at once; a dropped answer retried.
+- [ ] The migration on a copy of representative **synthetic** legacy data (old-style rows, tombstone-free, hero present), then the strict step; the one-pick check.
+- [ ] New and old client compatibility during the window (old phone build + new web; new phone + old web), as described above.
+- [ ] Backup, restore and new-device recovery end to end against staging (replace online, use online, hero transfer).
+- [ ] Production secrets handled safely: no keys in the app, reports, logs or commits; staging keys separate from production.
+
+### B05a — Security and privacy (signing, secrets, privacy; reports/B05a.md)
+**Signing (every item before the first release from this branch):**
+- [x] The owner added `HOBBIES_KEYSTORE_BASE64` (and keeps `HOBBIES_SIGNING_PASSWORD`); a `[signing-check]` run said "production-signed with the key file and password from the repository secrets" and the real APK carried the pinned certificate `791948e7…ba1bc3c4`. *(2026-12-01: secret added by the owner; check run 46706162626 (manual run on claude/project-thread-u0d7ni) printed that line and the real APK carried `791948e7…ba1bc3c4`, same as the published app.)*
+- [x] `app/hobbies.keystore` removed from the repository only after that run (history keeps it, see D48); the owner confirmed a safe offline copy of the key file and password. *(2026-12-01: removed after run 46706162626; the owner keeps a private copy of the key file and password (Google Drive).)*
+- [ ] On the release commit: the CI step "Fail-closed check (B05a)" passes (no secrets → the real app is refused); the main run builds with the secrets and the certificate check passes (pinned + published).
+- [ ] The release APK installs as an **update** over the current real app on the phone (same certificate; never uninstall).
+- [ ] Hobbies Test still carries only the test certificate `6abcf068…bd0e9e7c`.
+
+**Privacy on the phone (check on the release candidate, real app after update):**
+- [ ] A RAWG key saved before the update still works for game search, is shown as dots, and is no longer in the backed-up settings (emulator "B05a secrets and logs").
+- [ ] Settings › last error and the online status show no keys, tokens or e-mail addresses; the status says "Car Bluetooth: set", not the car's name.
+- [ ] A new backup holds no keys or tokens; Google's device backup rules still leave out `secrets` and `cloud` (PrivacyRulesTest).
+
+**Server side (with the B04b deployment, each step with the owner's approval, first on staging):**
+- [ ] Deploy the hardened connector (`hobbies-mcp`: encoded queries, secret format check) and `hobbies-pair` (no internal error text) together with the B04b connector.
+- [ ] Every `hobbies_*` function on hosted Supabase: another account's `p_user` refused, `anon` refused (repeat the sync-db "B05a" checks with real JWTs; also in the B04b staging list).
+- [ ] Supabase Security Advisor on staging and live: no table without RLS, no function executable by `anon`, no mutable `search_path` warnings.
+- [ ] Supabase Auth URL settings: redirect URLs only `hobbies://login` and the pages.dev site; no others.
+- [ ] Edge function logs: check whether request paths (the Claude link secret is in the path) are kept; if so, make a new Claude link after the log retention period and turn the old one off.
+- [ ] Pairing codes: decide on a rate limit for `redeem` (today: 8 characters from 31, one use, 5 minutes, one live code per account; guessing is not practical, see reports/B05a.md §5.6).
+- [ ] The repository stays private (D48); the old source export in the project files (`exports/hobbies-source-code.zip`, has the old password but not the key) is deleted or replaced, by the owner's choice.
+
+### B05a closeout — carry-forwards from the independent review (9.3/10, 2026-12-01)
+SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` trigger now refuses a direct write into another profile before any privileged step. Re-check on staging with real JWTs:
+- [ ] SEC-01 on hosted Supabase: user B's direct `insert`/`upsert` into user A's `records` (hero, item, log) and anonymous inserts are refused with an error; A's `sync_heads` (change number, history, hero writer) and rows are unchanged. Own legacy writes, the functions and the connector still work.
+- [ ] **Secret injection only for signing runs:** pass `HOBBIES_SIGNING_PASSWORD` / `HOBBIES_KEYSTORE_BASE64` to the build step only on `main`, on a manual run and on `[signing-check]` (today they reach the step on every branch run and the script removes them in unsigned mode). Consider a protected GitHub environment if the plan allows it.
+- [ ] **Manual runs (D47):** "Run workflow" by hand is a signing run on any branch. Only people with write access can start it (today: the owner and this assistant's GitHub app). Keep it that way, or limit signing runs on manual dispatch to `main`.
+- [ ] **Connector secret in hosted logs** (B05a acceptance: the final fix must stop continuing exposure of usable secrets, not only hide them): the Claude link secret is in the URL path. Check Supabase edge-function and API logs; if paths are kept, move the secret to an `Authorization: Bearer` header in Claude's connector settings (supported by `hobbies-mcp`) or make a new link after the old logs expire, and turn the old one off.
+- [ ] **Redaction coverage:** add URL fragments (`#access_token=…`, used by sign-in links), `refresh_token`/`code` in fragments, and any new linked-app formats to `system/Redact.kt` with tests (app change; carried into B11 per the B05a acceptance).
+- [ ] **Historical backups and diagnostics:** older backups made before B05a, the old single daily backup file and `last_error.txt`/status rows written before B05a may contain a RAWG key (Google device backup) or an unredacted error text. Review once: clear the online `status` row's old error (it is replaced on the next sync), and decide whether old Google device backups need anything (they stay in the owner's Google account).
+- [ ] **Connector link revocation:** turning a link off in the web version removes its hash; verify on staging that the old link is refused immediately (no cache).
+- [ ] **Pairing:** concurrent redeem of the same code gives one sign-in only (the code is deleted in one statement; verify on staging), plus the rate-limit decision above.
+- [ ] **Realtime isolation:** user B's Realtime subscription never receives user A's `records` changes (row level security on Realtime, staging).
+
+### B11 — Design system and categorized Settings (reports/B11.md)
+- [ ] Every Settings category page opens and Back returns to the overview; every control of the old page is reachable (inventory in reports/B11.md §4).
+- [ ] Settings at the largest font size and on a narrow phone: nothing cut off; bottom tab labels on one line.
+- [ ] Keys and tokens in Connected apps show as dots; the eye button reveals them only on demand.
+- [ ] An error text that contains a sign-in link with `#access_token=…` shows the token hidden (Redact.kt).
+- [ ] The real app keeps all its settings after the update (same summaries on the overview as before).
+- [ ] (B11 review) The real app refuses the Design system page (`settings/design` deep link opens nothing of it).
+- [ ] (B11 review) Secret fields open the password keyboard with no suggestions; a key typed there never appears in keyboard suggestions afterwards.
+- [ ] (B11 review) **TalkBack by a person:** the Settings overview, a page with switches and a stepper, and the bottom bar read clearly.
+
+
+### B12–B14 — Appearance, Home order, Continue bar (reports/B12-B14.md)
+- [ ] The real app after the update looks exactly as before (default look, classic order, all six moments shown).
+- [ ] A backup from before B12 restores on the new build and keeps the current look; a backup with a look restores it exactly; older builds still restore a new backup.
+- [ ] The look and Home order sync between phone and web profile (top-level prefs fields `ui.*`, closeout) without changing other settings; the web keeps the fields.
+- [ ] On **hosted staging** with two devices: different appearance / Home-order changes made at the same time both survive, a reset to default reaches the other device, and an older client keeps the `ui.*` fields (closeout; checked locally on the real SQL functions only).
+- [ ] Restricted motion (Reduced/Off, Remove animations, night, driving): no full-screen celebration, confetti or fanfare; rewards still paid once.
+- [ ] Remove animations together with night or driving: big moments wait (nothing pops up) until the night or drive is over (B12-C01).
+- [ ] Every card size, largest text and covers off: every moment card keeps +1 and its other actions.
+- [ ] Hidden moments: titles in Library and search, not in the Continue bar; showing them again changes nothing else.
+- [ ] Continue bar: never covers Home cards, Hero stats or the tabs (small phone, largest text, landscape, gesture navigation); a running timer always shows Stop and save.
+- [ ] TalkBack by a person: Appearance choices, Move up/down on moments, the Continue bar ⋮ menu.
+
+### B15–B16 — Hero navigation and motion (reports/B15-B16.md)
+- [ ] Hero: all six parts reachable as tiles at the smallest and largest text on the owner's phone; nothing cut off; Back returns to the overview first.
+- [ ] Break and streak freezes reachable from the Hero screen (link + dialog, or the break card while on a break).
+- [ ] TalkBack by a person: Hero tiles (name, count, "showing"), the break dialog, the bottom tabs.
+- [ ] Predictive back on a real Android 14+ phone: the page follows the swipe and Back still works everywhere.
+- [ ] Motion Full / Reduced / Off and Android's Remove animations: screens change in ≤ 300 ms, instantly with Off; no action waits for an animation.
+- [ ] Weapon flight, level glow and house crossfade: only with Motion Full, never at night or in the car; rewards paid once whatever is shown.
+- [ ] Celebration sound and buzz: off at night, in the car and (sound) on a silent phone; the switches stay on the phone only.
+
+### B17 — Completion and queue flow (reports/B17.md)
+- [ ] Update from the real app on the isolated copy of the real save: Room 3 → 4 migration, all titles and logs unchanged, **no flood of old Boss defeated recaps**.
+- [ ] One finish on the phone, the web and Claude (after the connector deploy): exactly one recap on the phone each, loot once, the first Up next title becomes current, nothing launched.
+- [ ] Bedtime: "Saved. Goodnight." only, nothing promoted or started; the recap and promotion come after 04:00, once, also after a restart.
+- [ ] Ratings, notes and quotes survive a backup/restore and sync to the web; editing them never changes gold, XP or logs.
+- [ ] A restore never replays recaps or celebrations.
+- [ ] `app/schemas/.../4.json` matches the generated schema.
+- [ ] B17 closeout: a finish made offline arrives online with its promotion in one step (no finished title without a new pick, never two picks); a recap open when the app is closed comes back once, quietly, with the same loot; the next-day Bedtime pick happens after 04:00 even after a restart; an older app refuses a format 7 backup without changing anything.
+- [ ] B17 final closeout: a promoted title put on hold or finished before the sync keeps that state on the phone and online; closing a recap left open across a restore changes nothing in the restored save; boss loot of a recap that disappears is cleaned up without a hero change; a linked-app "Did you finish it?" appears once its report is saved.
+
+### B18 — Library search and Someday backlog (reports/B18.md)
+- [ ] Update from the real app on the isolated copy of the real save: Room 4 → 5 migration, every title keeps its id, status and history; old On hold titles show as Paused.
+- [ ] Someday and Abandoned titles are never promoted by a finish (phone, web, Claude after the connector deploy) and never become a second current pick.
+- [ ] Someday / Paused / Abandoned and favourites survive a backup/restore (format 8) and sync to the web and back; an older app refuses a format 8 backup without changing anything.
+- [ ] Library search, filters, Cover grid and drag reorder on the owner's phone at normal and very large text; TalkBack Move up / Move down / favourite / Move to Up next.
+- [ ] (B18 closeout) Someday / Abandoned titles show no +1, timer or "Open in" on the phone, and a timer already running for one can still be stopped; changing the moment keeps Someday / Paused / Abandoned.
+- [ ] (B18 closeout) **Older-client limitations** (documented, accepted; no new statuses, D62). Clients that don't know `shelf`: Android Hobbies before B18 (build ≤ 169 and the current real app), a web version from before B18, and the Claude connector as deployed today. Plain edits merge field by field, so they keep a shelf they don't know. To them a Someday or Abandoned title is plain "On hold": not in Up next, never promoted by a finish (D60), never a second current pick. But:
+  1. they may still log a +1 / session on it (the B18 phone, web and connector refuse it);
+  2. if one of them moves such a title out of On hold and later back into it, the old Someday / Abandoned shelf comes back (B18 clients clear it);
+  3. they don't show Someday / Abandoned / favourites, and an app before B18 refuses a format 8 backup.
+  Before release: install the phone app and deploy the web version together, and deploy the connector with the owner's OK, so no old client keeps writing; verify on the isolated copy of the real save that every title still has its status and no title shows a shelf it shouldn't.
+
+### B19 — Quick add and metadata enrichment (reports/B19.md)
+- [ ] On the real phone, share a link from each source the owner uses (Steam app, YouTube, AniList/MyAnimeList, Goodreads, a store) to the **real** Hobbies after the update: the preview fills in, Cancel adds nothing, Add puts the title in the chosen moment and place (Now / Up next / Someday), and it appears on the web.
+- [ ] Duplicate check on the isolated copy of the real save: sharing a title that is already current, in Up next, Someday, Paused, Abandoned or Finished shows the warning and adds nothing without "Add it anyway".
+- [ ] "Now" on a moment with a pick: the old pick is first in Up next with its progress, dates and history unchanged; Bedtime and finished titles untouched.
+- [ ] Quick add offline and with a service down: the name from the link stays, Add still works.
+- [ ] The Quick add long-press shortcut and the home-screen "+" on the owner's launcher (the real app's shortcut opens the real app, never Hobbies Test).
+- [ ] The public services (Steam, AniList, YouTube oEmbed, Open Library, TVmaze) still answer as in the B19 live check; a changed answer only falls back to manual entry.
+- [ ] (B19 closeout) On the real phone: editing a title after its info arrived drops that info ("tap a match"); the "Add it anyway" tick clears when the title or its matches change; Add can't be tapped twice and Cancel is off while saving.
+- [ ] (B19 closeout) "Replace my online profile" on the isolated copy of the real save reads back identical, including the hero row (one unreproduced hero read-back mismatch in CI run 47154917261).
+- [ ] (B19 acceptance, 2026-12-03) The owner phone checks of B19 (reports/B19_phone_steps.md, B19-closeout_phone_steps.md and the optional B19-final-closeout_phone_steps.md) were not confirmed before acceptance: run them on the owner's phone before release.
+- [ ] **UNRESOLVED PRODUCTION RELEASE BLOCKER (B19 final closeout, 2026-12-03):** in CI run 47154917261 (build 184) "Replace my online profile" read back an `rpg:hero` row different from the one sent. Cause unknown, not reproduced (runs 47161697928, 47179366565 and earlier B19 runs passed; deterministic Postgres test `SyncEngineDbTest.b19_heroWithEveryKindOfValueReadsBackIdentical` passes). No production release until it is explained, or until the Ultimate Bug Check replace on the isolated copy of the real save passes and any mismatch report (field list in the error, `replace-check-*.json` recovery copy) is examined. The integrity comparison must not be weakened.
+
+### B20 — Duration, pace and stable boss HP (reports/B20.md)
+- [ ] Room v5 → v6 and backup format 9 on the isolated copy of the real save: every title, log and id kept; the hero's bosses show the same HP right after the update (runs created from today's values, no loot paid or lost).
+- [ ] Changing a real game's length (look-up and your own) never gives boss HP back, never moves loot already paid, never pays twice.
+- [ ] Release the phone app and web version together (the web keeps `length` untouched; an app before B20 refuses a format 9 backup).
+- [ ] The owner's IGDB key (if added) stays only in the secrets store: not in backups, online rows, logs or error texts.
+- [ ] Look-up services (IGDB, RAWG, AniList, TVmaze, Open Library, Google Books) still answer as on the owner's phone test; a failure only says "No length found".
+- [ ] (B20 closeout) **Older phones and the boss-run map.** The hero file gains `stable.bosses` (one run per title: unit, denominator, progress, anchor). Older apps read the hero with unknown keys ignored, so an app before B20 opens it but drops the map on its next save and shows bosses with the old formula (HP can then move with a length or count change again); nothing earned is lost, because loot and kills stay paid once by their claimed ids and XP never used lengths. The phone is the only writer of the hero (rule 6): release the phone app first and don't run an older phone app on the same profile afterwards. A run saved by the first B20 test builds (190–192) has no unit yet and simply starts again from the boss as it is (max HP kept; unit-tested).
+- [ ] (B20 closeout) Looked-up counts (aired / planned episodes, chapters, minutes per episode) live only inside `length`; on the isolated copy of the real save, confirm a look-up leaves every title's own counts, XP, tiers and claimed rewards unchanged.
+- [ ] (B20 final closeout C01) **Backup seals across B20 builds.** Unset length counts (`episodes`, `planned`, `episodeMinutes`, `chapters`, `found`) are never written, so format 9 backups from **build 192** keep their seal (unit test on a backup sealed by build 192's own code, accepted for development). **The device restore of a backup made on the previous build was NOT RUN** (emulator run 47286633577: the hook on build 192 timed out after its cold start; the rerun with the fix `05d8fbf` was refused by GitHub billing). **Build-194 backups are NOT established as compatible:** build 194 wrote the then-new count fields as explicit nulls (`"episodes": null`), which newer builds no longer spell, so a build-194 backup holding a length may be refused as "damaged". Going back to an earlier B20 test build is not supported (accepted): a backup made now can fail the seal on builds 190–194 when a title holds counts or a remembered look-up, and builds 190–192 can't read the new boss-run shape. No production build ever had B20, and apps before B20 refuse format 9, so production is not affected.
+- [ ] (B20 carry-forward, Ultimate Bug Check) **Run the previous-build device backup restore:** on the emulator, make a backup on the previous released/test build with lengths and boss runs, update, restore that file unchanged ("Restored", same length and boss run, file unchanged; `scripts/smoke.sh` B20 step). Also restore a fresh format 9 backup on the release candidate itself.

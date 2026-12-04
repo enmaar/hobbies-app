@@ -1,0 +1,750 @@
+// Hobbies connector for Claude (a remote MCP server).
+//
+// Claude reaches it at  https://<project>.supabase.co/functions/v1/hobbies-mcp/<secret>
+// The secret is made in the Hobbies web version (Settings › Connect Claude). Only its SHA-256
+// fingerprint is stored, in the claude_keys table. Every change Claude makes lands in the
+// same `records` table the phone and the web version sync with, so it shows up there live.
+//
+// Deploy with JWT verification OFF (Claude doesn't have a Supabase login; the secret is the key).
+// No npm packages: it talks to the database over plain HTTP with the service key, always
+// filtered to the one user the secret belongs to.
+
+import { gameDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
+// B04a: the same progression rules as the phone and the web version (checked against shared cases in CI).
+import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday } from "./progress.ts";
+import { runOperation, newOpId, mergeWrite, opHash } from "./syncwrite.ts";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SOURCE = "claude";
+
+// ---------------------------------------------------------------- app model
+
+const MOMENTS: Record<string, { label: string; emoji: string; types: string[] }> = {
+  CAR: { label: "In the car", emoji: "🚗", types: ["AUDIOBOOK"] },
+  QUICK: { label: "Quick moments", emoji: "📖", types: ["MANGA"] },
+  KOBO: { label: "Kobo reading", emoji: "📚", types: ["EBOOK"] },
+  DECK: { label: "Steam Deck", emoji: "🎮", types: ["GAME"] },
+  BIG_SCREEN: { label: "Big screen", emoji: "📺", types: ["GAME"] },
+  BEDTIME: { label: "Bedtime", emoji: "🌙", types: ["ANIME", "SERIES"] },
+};
+const TYPES = ["AUDIOBOOK", "MANGA", "EBOOK", "GAME", "ANIME", "SERIES"];
+const STATUSES = ["ACTIVE", "UP_NEXT", "ON_HOLD", "FINISHED"];
+
+// Fields of an item that may be changed. Everything else (id) is fixed.
+const ITEM_FIELDS: Record<string, string> = {
+  title: "string", type: "enum:type", moment: "enum:moment", status: "enum:status", queueOrder: "int",
+  coverUrl: "string?", bannerUrl: "string?", description: "string?", creator: "string?", year: "string?",
+  source: "string?", externalId: "string?",
+  chapter: "int", totalChapters: "int?", minutesLeft: "int?", totalMinutes: "int?",
+  hoursPlayed: "number", percent: "int",
+  season: "int", episode: "int", seasonEpisodes: "string?", episodeMinutes: "int?",
+  addedAt: "int", startedAt: "int?", finishedAt: "int?", lastActivityAt: "int?",
+  rating: "int?", note: "string?", linkSource: "string?", linkId: "string?", achievementPct: "int?",
+  // B17: favourite quote (only written once set; "" = cleared).
+  quote: "string?",
+  // B18: for ON_HOLD titles, which shelf: "SOMEDAY" (wishlist, apart from Up next), "ABANDONED" (stopped on purpose),
+  // "" = paused. Favourite: true/false.
+  shelf: "enum:shelf",
+  favorite: "bool",
+};
+const SHELVES = ["SOMEDAY", "ABANDONED", ""];
+
+const SETTINGS_FIELDS: Record<string, string> = {
+  dailyGoal: "int", bedtimeEnabled: "bool", bedtimeHour: "int", bedtimeMinute: "int", bedtimeEpisodes: "int",
+  streakFreeze: "bool", windDown: "bool", windDownDnd: "bool", autoOpenListen: "bool", driveEndPrompt: "bool",
+  listenPackage: "string", mihonPackage: "string", anilistUser: "string", steamId: "string", listenSync: "bool",
+};
+
+type Item = Record<string, any> & { id: number; title: string; type: string; moment: string; status: string };
+
+function newItem(p: Partial<Item>): Item {
+  return {
+    id: newId(), title: "", type: "GAME", moment: "DECK", status: "UP_NEXT", queueOrder: 0,
+    coverUrl: null, bannerUrl: null, description: null, creator: null, year: null, source: null, externalId: null,
+    chapter: 0, totalChapters: null, minutesLeft: null, totalMinutes: null, hoursPlayed: 0, percent: 0,
+    season: 1, episode: 0, seasonEpisodes: null, episodeMinutes: null,
+    addedAt: Date.now(), startedAt: null, finishedAt: null, lastActivityAt: null,
+    rating: null, note: null, linkSource: null, linkId: null, achievementPct: null,
+    ...p,
+  } as Item;
+}
+
+/** Ids made here are large and time-based so they never clash with ids the phone makes. */
+function newId(): number {
+  return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+}
+
+// ---------------------------------------------------------------- database
+
+async function db(path: string, init: RequestInit = {}): Promise<any> {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`Database error ${r.status}: ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+async function sha256(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function userForSecret(secret: string): Promise<string | null> {
+  // B05a: the secret is 32 characters (24 random bytes) from the web version; anything else is refused before a lookup.
+  if (!secret || secret.length < 20 || secret.length > 200 || !/^[A-Za-z0-9_-]+$/.test(secret)) return null;
+  const hash = await sha256(secret);
+  const rows = await db(`claude_keys?token_hash=eq.${hash}&select=user_id`);
+  if (!rows?.length) return null;
+  db(`claude_keys?token_hash=eq.${hash}`, { method: "PATCH", body: JSON.stringify({ last_used: new Date().toISOString() }) }).catch(() => {});
+  return rows[0].user_id;
+}
+
+/**
+ * B04b: the profile through the database function hobbies_write (never direct upserts): edits send only the fields that
+ * changed since they were read, progress is an operation with an id (applied once; re-planned on the newest title when
+ * the phone changed it meanwhile), deleted titles stay deleted, and nothing is written into a replaced profile.
+ */
+class Store {
+  readonly user: string;
+  /** Each row as read in this request ({ data, rev }): the base for safe writes. */
+  readonly seen = new Map<string, { data: any; rev: number }>();
+  private epochCache: string | null | undefined = undefined;
+  constructor(user: string) { this.user = user; }
+
+  private keep(kind: string, rows: any[]) {
+    for (const r of rows ?? []) this.seen.set(`${kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+    return rows;
+  }
+  async rows(kind: string): Promise<{ id: string; data: any; updated_at: string; rev: number }[]> {
+    // B05a: every value in a query is encoded, so no text can add filters (the user filter always applies).
+    return this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=id,data,rev,updated_at`));
+  }
+  async items(): Promise<Item[]> {
+    return (await this.rows("item")).map((r) => r.data as Item);
+  }
+  async item(id: number | string): Promise<Item> {
+    const rows = this.keep("item", await db(`records?user_id=eq.${this.user}&kind=eq.item&id=eq.${encodeURIComponent(String(id))}&deleted=is.false&select=id,data,rev`));
+    if (!rows?.length) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
+    return rows[0].data;
+  }
+  async one(kind: string, id: string): Promise<any | null> {
+    const rows = this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&id=eq.${encodeURIComponent(id)}&deleted=is.false&select=id,data,rev,updated_at`));
+    return rows?.[0] ?? null;
+  }
+  async rpc(fn: string, args: Record<string, unknown>): Promise<any> {
+    return await db(`rpc/${fn}`, { method: "POST", body: JSON.stringify({ ...args, p_user: this.user }) });
+  }
+  async epoch(): Promise<string | null> {
+    if (this.epochCache === undefined) this.epochCache = (await this.rpc("hobbies_head", {}))?.epoch ?? null;
+    return this.epochCache!;
+  }
+  async write(writes: any[], o: { atomic?: boolean; opId?: string | null; opHash?: string | null } = {}): Promise<any> {
+    const res = await this.rpc("hobbies_write", {
+      p_writes: writes, p_atomic: !!o.atomic, p_op_id: o.opId ?? null, p_op_hash: o.opHash ?? null,
+      p_epoch: await this.epoch(), p_device: SOURCE, p_source: SOURCE,
+    });
+    if (res?.status === "epoch") throw new UserError("The online profile was just replaced from the phone. Please try again.");
+    for (const r of res?.results ?? res?.result?.results ?? []) if (r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+    return res;
+  }
+  async put(kind: string, list: { id: string | number; data: any; deleted?: boolean }[]) {
+    if (!list.length) return;
+    const writes = list.map((x) => {
+      const id = String(x.id); const prev = this.seen.get(`${kind}:${id}`);
+      if (x.deleted) return { kind, id, mode: "delete" };
+      if (!prev) return { kind, id, mode: "create", data: x.data };
+      return { ...mergeWrite(kind, prev.data, x.data), id };
+    });
+    for (let n = 0; n < writes.length; n += 200) {
+      const res = await this.write(writes.slice(n, n + 200));
+      const bad = (res.results ?? []).filter((r: any) => r.status !== "applied" && r.status !== "demoted");
+      if (bad.some((r: any) => r.status === "deleted")) throw new UserError("That title was deleted on another device.");
+      if (bad.length) throw new Error(`Some changes were refused (${[...new Set(bad.map((r: any) => r.status))].join(", ")}). Read the title again and retry.`);
+    }
+  }
+  async putItems(items: Item[]) {
+    await this.put("item", items.map((i) => ({ id: i.id, data: i })));
+  }
+  /** One progress operation (see syncwrite.ts). */
+  async operation(opId: string, intent: Record<string, unknown>, itemId: number | string, plan: (cur: any) => any): Promise<any> {
+    const cur = this.seen.get(`item:${itemId}`);
+    const res = await runOperation({
+      call: (args: any) => this.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
+      opId, intent, current: cur ? { data: cur.data, rev: cur.rev, deleted: false } : null, plan, source: SOURCE,
+    });
+    if (res.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
+    if (res.status === "deleted") throw new UserError("That title was deleted.");
+    // B04b closeout: this operation_id was applied before the online profile was replaced, and its effect isn't part of
+    // the profile now. Nothing was written; say so instead of reporting it as done.
+    if (res.status === "stale") throw new UserError(res.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
+    if (res.status === "failed" || res.status === "invalid" || res.status === "conflict") throw new Error(res.why ?? res.message ?? `Not saved (${res.status}). Try again.`);
+    return res;
+  }
+}
+
+class UserError extends Error {}
+
+// ---------------------------------------------------------------- helpers
+
+function momentOf(v: unknown): string {
+  const s = String(v ?? "").toUpperCase().replace(/[\s-]+/g, "_");
+  const aliases: Record<string, string> = {
+    BIGSCREEN: "BIG_SCREEN", BIG: "BIG_SCREEN", TV: "BIG_SCREEN", STEAM_DECK: "DECK", STEAMDECK: "DECK",
+    QUICK_MOMENTS: "QUICK", MANGA: "QUICK", AUDIOBOOK: "CAR", IN_THE_CAR: "CAR", BED: "BEDTIME", KOBO_READING: "KOBO",
+  };
+  const m = aliases[s] ?? s;
+  if (!MOMENTS[m]) throw new UserError(`Unknown moment "${v}". Use one of: ${Object.keys(MOMENTS).join(", ")}.`);
+  return m;
+}
+function check(name: string, v: unknown, list: string[]): string {
+  const s = String(v ?? "").toUpperCase().replace(/[\s-]+/g, "_");
+  if (!list.includes(s)) throw new UserError(`Unknown ${name} "${v}". Use one of: ${list.join(", ")}.`);
+  return s;
+}
+
+function coerce(fields: Record<string, string>, key: string, v: unknown): any {
+  const kind = fields[key];
+  if (!kind) throw new UserError(`"${key}" can't be changed. Allowed: ${Object.keys(fields).join(", ")}.`);
+  const optional = kind.endsWith("?");
+  const base = kind.replace("?", "");
+  if (v === null || v === undefined || v === "") {
+    if (optional) return null;
+    if (base === "string" || base === "enum:shelf") return "";
+    throw new UserError(`"${key}" needs a value.`);
+  }
+  switch (base) {
+    case "string": return String(v);
+    case "int": { const n = Math.round(Number(v)); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`); return n; }
+    case "number": { const n = Number(v); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`); return n; }
+    case "bool": return v === true || v === "true" || v === 1;
+    case "enum:type": return check("type", v, TYPES);
+    case "enum:moment": return momentOf(v);
+    case "enum:status": return check("status", v, STATUSES);
+    case "enum:shelf": return check("shelf", String(v).toUpperCase(), SHELVES);
+  }
+  return v;
+}
+
+function seasonCounts(i: Item): number[] {
+  return (i.seasonEpisodes ?? "").split(",").map((s: string) => parseInt(s.trim())).filter((n: number) => n > 0);
+}
+
+function progressText(i: Item): string {
+  switch (i.type) {
+    case "AUDIOBOOK": return `chapter ${i.chapter}${i.totalChapters ? `/${i.totalChapters}` : ""}${i.minutesLeft != null ? `, ${Math.round(i.minutesLeft / 6) / 10} h left` : ""}`;
+    case "MANGA": return `chapter ${i.chapter}${i.totalChapters ? `/${i.totalChapters}` : ""}`;
+    case "EBOOK": return `${i.percent}% read${i.minutesLeft != null ? `, ${Math.round(i.minutesLeft / 6) / 10} h left` : ""}`;
+    case "GAME": return `${Math.round(i.hoursPlayed * 10) / 10} h played${i.percent ? `, ${i.percent}%` : ""}`;
+    default: {
+      const c = seasonCounts(i)[i.season - 1];
+      return `season ${i.season}, episode ${i.episode}${c ? `/${c}` : ""}`;
+    }
+  }
+}
+
+function brief(i: Item) {
+  return {
+    id: i.id, title: i.title, type: i.type, moment: i.moment, status: i.status,
+    progress: progressText(i), queueOrder: i.queueOrder, creator: i.creator ?? undefined,
+    rating: i.rating ?? undefined,
+    quote: i.quote ? i.quote : undefined,
+    // B18: Someday / Paused / Abandoned for ON_HOLD titles; favourites.
+    shelf: i.status === "ON_HOLD" ? (i.shelf === "SOMEDAY" ? "SOMEDAY" : i.shelf === "ABANDONED" ? "ABANDONED" : "PAUSED") : undefined,
+    favorite: i.favorite === true ? true : undefined,
+  };
+}
+
+// B17: a quote is only written once set; clearing a set quote stores "" so the removal syncs (blank = no quote).
+function memQuote(quote: unknown, cur: Item | null): Record<string, string> {
+  if (quote == null) return {};
+  const q = String(quote).trim().slice(0, 280);
+  if (q) return { quote: q };
+  return cur && cur.quote != null ? { quote: "" } : {};
+}
+
+function byQueue(a: Item, b: Item) {
+  return (a.queueOrder - b.queueOrder) || (a.addedAt - b.addedAt);
+}
+
+/**
+ * B18 closeout F03: the shelf only counts while a title is ON_HOLD (phone Item.place). A title that leaves ON_HOLD, or
+ * comes into it without a shelf being asked for, gets shelf "" (when one was set, so the change syncs): plain On hold is
+ * then Paused and an old Someday or Abandoned never comes back by itself. Asking only for a shelf moves the title there.
+ */
+function withShelf(item: Item, before: Item, changes: Record<string, unknown>): Item {
+  const out = { ...item };
+  const asked = Object.prototype.hasOwnProperty.call(changes, "shelf");
+  const statusAsked = Object.prototype.hasOwnProperty.call(changes, "status");
+  if (asked && out.shelf && !statusAsked) out.status = "ON_HOLD";
+  const stale = out.shelf != null && out.shelf !== "";
+  if (out.status !== "ON_HOLD") { if (stale) out.shelf = ""; }
+  // Final closeout C01: an explicit status ON_HOLD without a shelf means Paused, also for a title that is already
+  // Someday or Abandoned. Edits that don't name the status (title, note, favourite...) keep the shelf.
+  else if (!asked && stale && (statusAsked || before.status !== "ON_HOLD")) out.shelf = "";
+  return out;
+}
+
+/** Final closeout C02: Someday and Abandoned titles are set aside (phone Item.setAside): no session is logged on them. */
+const setAside = (i: Item) => i.status === "ON_HOLD" && (i.shelf === "SOMEDAY" || i.shelf === "ABANDONED");
+
+/** Strictly one active pick per moment: the old one goes to the front of Up next. */
+function demoteOthers(all: Item[], keep: Item): Item[] {
+  const queue = all.filter((x) => x.moment === keep.moment && x.status === "UP_NEXT");
+  const front = Math.min(0, ...queue.map((x) => x.queueOrder)) - 1;
+  return all
+    .filter((x) => x.moment === keep.moment && x.status === "ACTIVE" && x.id !== keep.id)
+    .map((x) => ({ ...x, status: "UP_NEXT", queueOrder: front }));
+}
+
+
+// ---------------------------------------------------------------- tools
+
+type Tool = {
+  description: string;
+  inputSchema: any;
+  annotations?: any;
+  run: (s: Store, a: any) => Promise<any>;
+};
+
+const momentEnum = { type: "string", enum: Object.keys(MOMENTS) };
+const idSchema = { type: "number", description: "The item's id (from list_items or get_overview)." };
+
+const tools: Record<string, Tool> = {
+  get_overview: {
+    description:
+      "Start here. Shows the user's current pick for every moment (car audiobook, quick-moment manga, Kobo e-book, Steam Deck game, big-screen game, bedtime show) with progress, the first few titles in each Up next queue, today's activity, the streak, and what the phone last reported.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async (s) => {
+      const [items, logs, status, prefs] = await Promise.all([s.items(), s.rows("log"), s.one("status", "phone"), s.one("prefs", "main")]);
+      const moments = Object.entries(MOMENTS).map(([key, m]) => {
+        const active = items.find((i) => i.moment === key && i.status === "ACTIVE");
+        const next = items.filter((i) => i.moment === key && i.status === "UP_NEXT").sort(byQueue);
+        return {
+          moment: key, label: `${m.emoji} ${m.label}`,
+          current: active ? brief(active) : null,
+          upNext: next.slice(0, 5).map((i) => ({ id: i.id, title: i.title })),
+          upNextCount: next.length,
+          onHold: items.filter((i) => i.moment === key && i.status === "ON_HOLD").length,
+          finished: items.filter((i) => i.moment === key && i.status === "FINISHED").length,
+        };
+      });
+      const reported = status?.data?.timeZone ?? "Europe/Brussels";
+      // B03b: "today" is the game day (04:00 to 04:00) as on the phone (dayrules.ts). B04b: each session in the zone the
+      // phone was in at that moment (the hero's zone history); without one, the zone the phone reported.
+      const zones = (await s.one("rpg", "hero"))?.data?.stable?.zones ?? null;
+      const zoneOf = (t: number) => zoneAt(zones, t, reported);
+      const tz = zoneOf(Date.now());
+      const today = gameDay(Date.now(), tz);
+      const all = logs.map((l) => l.data);
+      const todayLogs = all.filter((l) => l.kind !== "FINISH" && gameDay(l.at, zoneOf(l.at)) === today);
+      return {
+        moments,
+        // B04a: the daily goal counts DIFFERENT moments, as the phone does (momentsDone); sessions is the number of logs.
+        today: { gameDay: today, resetsAt: `${String(RESET_HOUR).padStart(2, "0")}:00 (${tz})`, momentsDone: momentsToday(all, zoneOf, Date.now()), dailyGoal: prefs?.data?.dailyGoal ?? 2, sessions: todayLogs.length, minutes: todayLogs.reduce((n, l) => n + (l.minutes ?? 0), 0) },
+        streak: status?.data?.streak ?? null,
+        phone: status ? { lastSeen: status.updated_at, appVersion: status.data?.appVersion } : "The phone hasn't reported yet (sign in on the phone first).",
+      };
+    },
+  },
+
+  get_hero: {
+    description:
+      "The user's RPG hero (synced from the phone): class, level, XP, HP, stats, gold, home, gear, title, sticker count and missed days. Bosses, quests and loot are worked out on the phone from the user's progress.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async (s) => {
+      const hero = await s.one("rpg", "hero");
+      if (!hero?.data?.summary) return "No hero yet: the user hasn't picked a class in the app (Hero tab).";
+      const d = hero.data;
+      return { ...d.summary, name: d.name, perks: d.perks ?? {}, lastUpdated: hero.updated_at };
+    },
+  },
+
+  list_items: {
+    description: "Lists titles, optionally filtered by moment, status, type or a search text. Up next lists come back in queue order.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        moment: momentEnum,
+        status: { type: "string", enum: STATUSES },
+        type: { type: "string", enum: TYPES },
+        search: { type: "string", description: "Part of a title (case-insensitive)." },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: async (s, a) => {
+      let items = await s.items();
+      if (a.moment) items = items.filter((i) => i.moment === momentOf(a.moment));
+      if (a.status) items = items.filter((i) => i.status === check("status", a.status, STATUSES));
+      if (a.type) items = items.filter((i) => i.type === check("type", a.type, TYPES));
+      if (a.search) items = items.filter((i) => i.title.toLowerCase().includes(String(a.search).toLowerCase()));
+      const order = (i: Item) => Object.keys(MOMENTS).indexOf(i.moment) * 10 + STATUSES.indexOf(i.status);
+      items.sort((x, y) => order(x) - order(y) || byQueue(x, y));
+      return { count: items.length, items: items.map(brief) };
+    },
+  },
+
+  get_item: {
+    description: "Every detail of one title, including all progress fields and its recent sessions.",
+    inputSchema: { type: "object", properties: { id: idSchema }, required: ["id"] },
+    annotations: { readOnlyHint: true },
+    run: async (s, a) => {
+      const item = await s.item(a.id);
+      const logs = (await s.rows("log")).map((r) => r.data).filter((l) => l.itemId === item.id).sort((x, y) => y.at - x.at).slice(0, 15);
+      return { item, progress: progressText(item), recentSessions: logs.map((l) => ({ at: new Date(l.at).toISOString(), minutes: l.minutes, units: l.units, kind: l.kind })) };
+    },
+  },
+
+  add_item: {
+    description:
+      "Adds a title. With no status it becomes the current pick if the moment has none, otherwise it goes to the end of Up next (or the front with position='top'). The phone fills in the cover and info by itself when it next opens.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        moment: momentEnum,
+        type: { type: "string", enum: TYPES, description: "Only needed for Bedtime (ANIME or SERIES). Defaults to the moment's type." },
+        status: { type: "string", enum: STATUSES },
+        position: { type: "string", enum: ["top", "bottom"], description: "Where in Up next. Default bottom." },
+        fields: { type: "object", description: "Optional extra fields, e.g. {\"chapter\": 12} or {\"season\": 2, \"episode\": 3} or {\"creator\": \"...\"}." },
+      },
+      required: ["title", "moment"],
+    },
+    run: async (s, a) => {
+      const moment = momentOf(a.moment);
+      const type = a.type ? check("type", a.type, TYPES) : MOMENTS[moment].types[0];
+      const all = await s.items();
+      const hasActive = all.some((i) => i.moment === moment && i.status === "ACTIVE");
+      const status = a.status ? check("status", a.status, STATUSES) : hasActive ? "UP_NEXT" : "ACTIVE";
+      const queue = all.filter((i) => i.moment === moment && i.status === "UP_NEXT").map((i) => i.queueOrder);
+      const queueOrder = a.position === "top" ? Math.min(0, ...queue) - 1 : Math.max(0, ...queue) + 1;
+      let item = newItem({ title: String(a.title).trim(), moment, type, status, queueOrder, startedAt: status === "ACTIVE" ? Date.now() : null, finishedAt: status === "FINISHED" ? Date.now() : null });
+      for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
+      const changes = status === "ACTIVE" ? demoteOthers(all, item) : [];
+      await s.putItems([item, ...changes]);
+      return { added: brief(item), movedToUpNext: changes.map((c) => c.title) };
+    },
+  },
+
+  update_item: {
+    description:
+      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY or ABANDONED) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
+    inputSchema: {
+      type: "object",
+      properties: { id: idSchema, changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}.` } },
+      required: ["id", "changes"],
+    },
+    run: async (s, a) => {
+      const before = await s.item(a.id);
+      // B17: one completion path: finishing goes through finish_item (FINISH log, next pick, finished once).
+      if (a.changes?.status === "FINISHED" && before.status !== "FINISHED") throw new UserError(`Use finish_item to mark ${before.title} finished.`);
+      let item: Item = { ...before };
+      for (const [k, v] of Object.entries(a.changes ?? {})) {
+        if (k === "quote") item = { ...item, ...memQuote(v, before) };
+        else if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
+      }
+      if (!MOMENTS[item.moment].types.includes(item.type)) item.type = MOMENTS[item.moment].types[0];
+      if (item.status === "ACTIVE" && before.status !== "ACTIVE") item.startedAt ??= Date.now();
+      if (item.status === "FINISHED" && before.status !== "FINISHED") item.finishedAt ??= Date.now();
+      if (item.status !== "FINISHED" && before.status === "FINISHED") item.finishedAt = null;
+      item = withShelf(item, before, a.changes ?? {});
+      const all = await s.items();
+      // B18 closeout F03: a title that joins Up next (from Someday, Paused, another moment...) goes to its end, as on the phone.
+      const joins = item.status === "UP_NEXT" && (before.status !== "UP_NEXT" || before.moment !== item.moment);
+      if (joins && !Object.prototype.hasOwnProperty.call(a.changes ?? {}, "queueOrder")) {
+        item.queueOrder = Math.max(0, ...all.filter((x) => x.moment === item.moment && x.status === "UP_NEXT" && String(x.id) !== String(item.id)).map((x) => x.queueOrder)) + 1;
+      }
+      const changes = item.status === "ACTIVE" ? demoteOthers(all, item) : [];
+      await s.putItems([item, ...changes]);
+      return { updated: brief(item), movedToUpNext: changes.map((c) => c.title) };
+    },
+  },
+
+  set_current_pick: {
+    description: "Makes a title the current pick for its moment. The previous pick goes to the front of Up next (or on hold / finished if you say so).",
+    inputSchema: {
+      type: "object",
+      properties: { id: idSchema, previous: { type: "string", enum: ["UP_NEXT", "ON_HOLD", "FINISHED"], description: "What happens to the old pick. Default UP_NEXT." } },
+      required: ["id"],
+    },
+    run: async (s, a) => {
+      const all = await s.items();
+      const target = all.find((i) => String(i.id) === String(a.id));
+      if (!target) throw new UserError(`No item with id ${a.id}.`);
+      // B18 closeout F03: from Someday, Paused or Abandoned the shelf is cleared ("" so it syncs).
+      const item = withShelf({ ...target, status: "ACTIVE", startedAt: target.startedAt ?? Date.now(), finishedAt: null }, target, {});
+      let old = demoteOthers(all, item);
+      const prev = a.previous ? check("previous", a.previous, ["UP_NEXT", "ON_HOLD", "FINISHED"]) : "UP_NEXT";
+      // B17: one completion path: finish the old pick with finish_item first.
+      if (prev === "FINISHED" && old.length) throw new UserError(`Use finish_item for ${old.map((o) => o.title).join(", ")} first, then set_current_pick.`);
+      // B18 closeout F03: an old pick put on hold here is Paused (never a stale Someday or Abandoned shelf).
+      if (prev !== "UP_NEXT") old = old.map((o) => withShelf({ ...o, status: prev, finishedAt: prev === "FINISHED" ? Date.now() : o.finishedAt }, o, {}));
+      await s.putItems([item, ...old]);
+      return { current: brief(item), previous: old.map((o) => `${o.title} → ${o.status}`) };
+    },
+  },
+
+  finish_item: {
+    description: "Marks a title finished (optionally with a 1-5 star rating, a one-line note and a favourite quote). As on the phone and the web (D60), the first Up next title of that moment then becomes the new current pick, except for the Bedtime moment: there the next show waits first in Up next and becomes the pick the next day, on the phone. Nothing is ever started or opened. Finishing an already finished title changes nothing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: idSchema,
+        rating: { type: "number", minimum: 1, maximum: 5 },
+        note: { type: "string" },
+        quote: { type: "string", description: "Optional favourite quote." },
+      },
+      required: ["id"],
+    },
+    run: async (s, a) => {
+      const all = await s.items();
+      const i = all.find((x) => String(x.id) === String(a.id));
+      if (!i) throw new UserError(`No item with id ${a.id}.`);
+      const now = Date.now();
+      // B04a: shared rules; a repeated finish does nothing (no second FINISH log, no second promotion).
+      const plan = planFinish(i, now);
+      if (plan.refused) return { finished: i.title, alreadyFinished: true, newCurrentPick: null };
+      const done = { ...plan.after, rating: a.rating ? Math.round(a.rating) : i.rating, note: a.note ?? i.note, ...memQuote(a.quote, i) };
+      // B17 closeout F04 (D60): the same rule on every client; no option to skip it or to promote at Bedtime.
+      const promote = promotesOnFinish(i.moment);
+      const next = nextAfterFinish(i, all, promote === true, now);
+      const promoted = next && promote === true ? next : null;
+      const logId = newId();
+      const opId = newOpId("claude:finish");
+      // B04b: one operation (title, new pick, FINISH log): all saved or none, planned again on the newest title if needed.
+      const res = await s.operation(opId, { kind: "FINISH", itemId: i.id }, i.id, (cur: any) => {
+        const p = planFinish(cur, now);
+        if (p.refused) return { refused: p.refused };
+        const prev = promoted ? s.seen.get(`item:${promoted.id}`) : null;
+        return { writes: [
+          { kind: "item", id: String(i.id), data: { ...p.after, rating: a.rating ? Math.round(a.rating) : cur.rating, note: a.note ?? cur.note, ...memQuote(a.quote, cur) } },
+          ...(promoted && prev ? [{ ...mergeWrite("item", prev.data, promoted), id: String(promoted.id) }] : []),
+          { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
+        ] };
+      });
+      if (res.status === "refused") return { finished: i.title, alreadyFinished: true, newCurrentPick: null };
+      return { finished: done.title, newCurrentPick: promoted?.title ?? null, upNext: !promoted && next ? next.title : undefined };
+    },
+  },
+
+  reorder_up_next: {
+    description: "Sets the order of a moment's Up next queue. Give the ids in the new order; titles you leave out keep their order after them.",
+    inputSchema: { type: "object", properties: { moment: momentEnum, ids: { type: "array", items: { type: "number" } } }, required: ["moment", "ids"] },
+    run: async (s, a) => {
+      const moment = momentOf(a.moment);
+      const queue = (await s.items()).filter((i) => i.moment === moment && i.status === "UP_NEXT").sort(byQueue);
+      const wanted = (a.ids as any[]).map(String);
+      const unknown = wanted.filter((id) => !queue.some((q) => String(q.id) === id));
+      if (unknown.length) throw new UserError(`These ids are not in the ${moment} Up next queue: ${unknown.join(", ")}.`);
+      const ordered = [...wanted.map((id) => queue.find((q) => String(q.id) === id)!), ...queue.filter((q) => !wanted.includes(String(q.id)))];
+      const changed = ordered.map((q, n) => ({ ...q, queueOrder: n })).filter((q, n) => queue.find((x) => x.id === q.id)!.queueOrder !== n);
+      await s.putItems(changed);
+      return { order: ordered.map((q) => q.title) };
+    },
+  },
+
+  log_progress: {
+    description:
+      "Logs a session like the +1 button on the phone: moves progress forward and counts for today's goal and the streak. amount is in the title's own unit (chapters, episodes, hours, or percent for e-books); default is the usual step (+1, or +5% for e-books). E-books stop at 100%. Pass a fresh operation_id (any unique text) so a retried call is not counted twice. Someday and abandoned titles (status ON_HOLD with shelf SOMEDAY or ABANDONED) take no sessions: move them back first. Paused titles do.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: idSchema,
+        amount: { type: "number", description: "Positive. Default: the usual step." },
+        minutes: { type: "number", description: "How long it took (1-1440). Estimated as on the phone if left out." },
+        operation_id: { type: "string", description: "Optional unique id for this call; the same id twice logs once." },
+      },
+      required: ["id"],
+    },
+    run: async (s, a) => {
+      const op = a.operation_id != null ? String(a.operation_id).slice(0, 100) : null;
+      const i = await s.item(a.id);
+      const now = Date.now();
+      const first = planPlus(i, a.amount ?? null, now, a.minutes ?? null);
+      if (first.refused === "INVALID") throw new UserError("amount must be a positive number (at most 10000) and minutes between 1 and 1440.");
+      // B04b: an operation with an id: a retried call with the same operation_id is applied once (checked by the
+      // database), the same id with a different request is refused, and a +1 made on the phone meanwhile still counts.
+      const opId = op ? `claude:${op}` : newOpId("claude:log");
+      const logId = newId();
+      let after: any = null; let logged: any = null;
+      const intent = { kind: "PLUS", itemId: i.id, amount: a.amount ?? null, minutes: a.minutes ?? null };
+      const res = await s.operation(opId, intent, i.id, (cur: any) => {
+        // Final closeout C02: checked on the title as the server has it, so also on every conflict retry (the title may
+        // have been set aside on the phone meanwhile). Nothing is written: no progress, no log, so no reward.
+        if (setAside(cur)) return { refused: "SET_ASIDE" };
+        const p = planPlus(cur, a.amount ?? null, now, a.minutes ?? null);
+        if (p.refused) return { refused: p.refused };
+        after = p.after; logged = p.log;
+        return { writes: [{ kind: "item", id: String(i.id), data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }] };
+      });
+      if (res.status === "duplicate") return { duplicate: true, item: brief(await s.item(a.id)) };
+      if (res.status === "refused") {
+        if (res.reason === "SET_ASIDE") {
+          // Final closeout C03: a retry of a session logged before the title was set aside stays "done once". Whether it
+          // is that same request is decided by the database's own operation check (B04b: operation id + request hash +
+          // save history), never by the id alone: a write that can only conflict is sent with this operation's id and
+          // hash. A known operation answers duplicate / mismatch / stale before any write; an unknown one conflicts, and an
+          // atomic call that conflicts writes nothing and records no operation. So nothing changes in any case.
+          if (op) {
+            const probe = await s.write([{ kind: "item", id: String(i.id), mode: "replace", base_rev: -1, data: res.item ?? i }], { atomic: true, opId, opHash: opHash(intent) });
+            if (probe?.status === "duplicate") return { duplicate: true, item: brief(await s.item(a.id)) };
+            if (probe?.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
+            if (probe?.status === "stale") throw new UserError(probe.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
+          }
+          throw new UserError(`${i.title} is ${res.item?.shelf === "SOMEDAY" ? "on Someday" : "abandoned"}, so no session is logged. Move it to Up next, make it the current pick or pause it first (update_item / set_current_pick).`);
+        }
+        if (res.reason === "AT_END") throw new UserError(`${i.title} is already at 100%. Use finish_item if it is done.`);
+        throw new UserError("amount must be a positive number (at most 10000) and minutes between 1 and 1440.");
+      }
+      return { item: brief(after), logged: { minutes: logged.minutes, units: logged.units } };
+    },
+  },
+
+  delete_item: {
+    description: "Removes a title and its sessions for good. Prefer finish_item or status ON_HOLD unless the user really wants it gone.",
+    inputSchema: { type: "object", properties: { id: idSchema }, required: ["id"] },
+    annotations: { destructiveHint: true },
+    run: async (s, a) => {
+      const i = await s.item(a.id);
+      const logs = (await s.rows("log")).filter((l) => l.data.itemId === i.id);
+      await s.put("item", [{ id: i.id, data: i, deleted: true }]); // B04b: its sessions are deleted with it, in the same step
+      return { deleted: i.title, sessionsRemoved: logs.length };
+    },
+  },
+
+  list_sessions: {
+    description: "Recent logged sessions (newest first), with title and minutes.",
+    inputSchema: { type: "object", properties: { days: { type: "number", description: "How far back. Default 7." } } },
+    annotations: { readOnlyHint: true },
+    run: async (s, a) => {
+      const since = Date.now() - (a.days ?? 7) * 86400000;
+      const [logs, items] = await Promise.all([s.rows("log"), s.items()]);
+      const title = new Map(items.map((i) => [i.id, i.title]));
+      const list = logs.map((l) => l.data).filter((l) => l.at >= since).sort((x, y) => y.at - x.at);
+      return { count: list.length, sessions: list.map((l) => ({ at: new Date(l.at).toISOString(), title: title.get(l.itemId) ?? "(deleted)", moment: l.moment, minutes: l.minutes, units: l.units, kind: l.kind })) };
+    },
+  },
+
+  get_settings: {
+    description: "The app's settings (daily goal, bedtime reminder and wind-down, streak freeze, Listen/Mihon apps, AniList user, Steam id) and the phone's status: which app links are connected (Steam, PlayStation, Trakt, AniList, Listen), the last sync results, the car Bluetooth device, achievements and milestones.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async (s) => {
+      const [prefs, status] = await Promise.all([s.one("prefs", "main"), s.one("status", "phone")]);
+      return {
+        settings: prefs?.data ?? "Not uploaded yet (sign in on the phone first).",
+        phoneStatus: status ? { ...status.data, reportedAt: status.updated_at } : "The phone hasn't reported yet.",
+        note: "Passwords and keys (Steam key, PlayStation, Trakt) stay on the phone and can only be entered there.",
+      };
+    },
+  },
+
+  update_settings: {
+    description: `Changes app settings. Allowed: ${Object.keys(SETTINGS_FIELDS).join(", ")}. bedtimeHour/bedtimeMinute are the bedtime reminder time (24h).`,
+    inputSchema: { type: "object", properties: { changes: { type: "object" } }, required: ["changes"] },
+    run: async (s, a) => {
+      const cur = (await s.one("prefs", "main"))?.data ?? {};
+      const next = { ...cur };
+      for (const [k, v] of Object.entries(a.changes ?? {})) next[k] = coerce(SETTINGS_FIELDS, k, v);
+      await s.put("prefs", [{ id: "main", data: next }]);
+      return { settings: next };
+    },
+  },
+};
+
+// ---------------------------------------------------------------- MCP over HTTP (JSON-RPC)
+
+const SERVER_INFO = { name: "hobbies", title: "Hobbies", version: "1.0.0" };
+const INSTRUCTIONS =
+  "This is the user's Hobbies app (an Android hobby tracker with a web version). Changes you make appear on their phone within seconds. " +
+  "Moments: CAR (audiobook in the car), QUICK (manga in quick moments), KOBO (e-book on the Kobo), DECK (Steam Deck RPG at home), BIG_SCREEN (unplayed shelf game), BEDTIME (1-2 anime or series episodes before sleep). " +
+  "Each moment has strictly one current pick (status ACTIVE) and an ordered Up next queue. Call get_overview first, and use ids from it.";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type, mcp-session-id, mcp-protocol-version, x-client-info, apikey",
+  "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE",
+  "Access-Control-Expose-Headers": "mcp-session-id",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+}
+
+async function handle(store: Store, msg: any): Promise<any | null> {
+  const { id, method, params } = msg ?? {};
+  const isNotification = id === undefined || id === null;
+  const ok = (result: any) => ({ jsonrpc: "2.0", id, result });
+  const fail = (code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
+  try {
+    switch (method) {
+      case "initialize":
+        return ok({
+          protocolVersion: params?.protocolVersion ?? "2025-06-18",
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: SERVER_INFO,
+          instructions: INSTRUCTIONS,
+        });
+      case "ping":
+        return ok({});
+      case "tools/list":
+        return ok({
+          tools: Object.entries(tools).map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })),
+        });
+      case "tools/call": {
+        const tool = tools[params?.name];
+        if (!tool) return fail(-32602, `Unknown tool ${params?.name}`);
+        try {
+          const out = await tool.run(store, params?.arguments ?? {});
+          return ok({ content: [{ type: "text", text: JSON.stringify(out, null, 1) }], structuredContent: out });
+        } catch (e) {
+          const text = e instanceof UserError ? e.message : `Something went wrong: ${(e as Error).message}`;
+          return ok({ content: [{ type: "text", text }], isError: true });
+        }
+      }
+      case "resources/list": return ok({ resources: [] });
+      case "prompts/list": return ok({ prompts: [] });
+      default:
+        if (isNotification) return null;
+        return fail(-32601, `Method not found: ${method}`);
+    }
+  } catch (e) {
+    return isNotification ? null : fail(-32603, (e as Error).message);
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+
+  // The secret is the last part of the path, or a Bearer token.
+  const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+  const fromPath = parts.length >= 2 ? parts[parts.length - 1] : "";
+  const auth = req.headers.get("authorization") ?? "";
+  const secret = fromPath || (auth.startsWith("Bearer ") ? auth.slice(7) : "");
+  const user = await userForSecret(secret).catch(() => null);
+  if (!user) return json({ error: "This Hobbies link is not valid. Make a new one in the Hobbies web version under Settings › Connect Claude." }, 401);
+
+  if (req.method === "GET") return new Response("Use POST for MCP messages.", { status: 405, headers: { ...CORS, Allow: "POST" } });
+  if (req.method === "DELETE") return new Response(null, { status: 204, headers: CORS });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  let body: any;
+  try { body = await req.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
+
+  const store = new Store(user);
+  if (Array.isArray(body)) {
+    const out = (await Promise.all(body.map((m) => handle(store, m)))).filter(Boolean);
+    return out.length ? json(out) : new Response(null, { status: 202, headers: CORS });
+  }
+  const out = await handle(store, body);
+  return out ? json(out) : new Response(null, { status: 202, headers: CORS });
+});

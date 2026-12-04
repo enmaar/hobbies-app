@@ -1,0 +1,192 @@
+package com.hobbies.tracker.widget
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.Color
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.size.Scale
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.data.Snapshot
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.repo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** Everything a widget needs to draw itself. */
+data class WidgetState(
+    val active: List<Item>,
+    val snap: Snapshot,
+    val settings: Settings,
+    val covers: Map<Long, Bitmap?>,
+    val blurred: Map<Long, Bitmap?>,
+    val now: LocalDateTime,
+) {
+    fun item(m: Moment) = active.firstOrNull { it.moment == m }
+    /** Show the widget Undo button for 12 seconds after a +1. */
+    val undoVisible: Boolean get() = settings.undoJson != null && System.currentTimeMillis() - settings.undoAt < 12_000
+}
+
+/** The widget's mood changes with the time of day. */
+enum class DayPart(val top: Int, val bottom: Int, val glow: Int, val greeting: String) {
+    MORNING(0xFF2A1830.toInt(), 0xFF120E19.toInt(), 0x55FF9EC7, "Good morning"),
+    AFTERNOON(0xFF1C1630.toInt(), 0xFF110E19.toInt(), 0x44A78BFA, "Good afternoon"),
+    EVENING(0xFF33201A.toInt(), 0xFF140F16.toInt(), 0x66FFB454, "Good evening"),
+    NIGHT(0xFF161C40.toInt(), 0xFF0A0A17.toInt(), 0x558EA2FF, "Cozy night");
+
+    val accent: Color get() = Color(glow.toLong() or 0xFF000000L)
+
+    companion object {
+        fun of(t: LocalDateTime) = when (t.hour) {
+            in 5..11 -> MORNING
+            in 12..17 -> AFTERNOON
+            in 18..21 -> EVENING
+            else -> NIGHT
+        }
+    }
+}
+
+object WidgetData {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun flow(c: Context): Flow<WidgetState> =
+        combine(c.repo.snapshot, c.repo.prefs.flow) { s, p -> s to p }.mapLatest { (s, p) -> build(c, s, p) }
+
+    suspend fun load(c: Context): WidgetState = build(c, c.repo.snapshotNow(), c.repo.prefs.get())
+
+    private suspend fun build(c: Context, snap: Snapshot, settings: Settings): WidgetState {
+        val active = snap.items.filter { it.status == Status.ACTIVE }
+        val covers = active.associate { it.id to (it.coverUrl ?: it.bannerUrl)?.let { u -> CoverCache.get(c, u) } }
+        val blurred = covers.mapValues { (_, b) -> b?.let(CoverCache::blur) }
+        return WidgetState(active, snap, settings, covers, blurred, LocalDateTime.now())
+    }
+}
+
+/** Covers are kept on the phone, so the widget still looks good without internet. */
+object CoverCache {
+    private val mem = HashMap<String, Bitmap>()
+    private var loader: ImageLoader? = null
+
+    private fun key(url: String): String = MessageDigest.getInstance("MD5").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    suspend fun get(c: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
+        synchronized(mem) { mem[url] }?.let { return@withContext it }
+        val dir = File(c.filesDir, "covers").apply { mkdirs() }
+        val file = File(dir, key(url) + ".png")
+        if (file.exists()) {
+            BitmapFactory.decodeFile(file.path)?.let { b -> synchronized(mem) { mem[url] = b }; return@withContext b }
+        }
+        val l = loader ?: ImageLoader(c.applicationContext).also { loader = it }
+        val bmp = runCatching {
+            val req = ImageRequest.Builder(c).data(url).size(150, 225).scale(Scale.FILL).allowHardware(false).build()
+            ((l.execute(req) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+        }.getOrNull()?.let { centerCrop(it, 150, 225) } ?: return@withContext null
+        runCatching { file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        synchronized(mem) { mem[url] = bmp }
+        bmp
+    }
+
+    private fun centerCrop(src: Bitmap, w: Int, h: Int): Bitmap {
+        val scale = maxOf(w.toFloat() / src.width, h.toFloat() / src.height)
+        val sw = (w / scale).toInt().coerceAtMost(src.width)
+        val sh = (h / scale).toInt().coerceAtMost(src.height)
+        val x = (src.width - sw) / 2
+        val y = (src.height - sh) / 2
+        return Bitmap.createScaledBitmap(Bitmap.createBitmap(src, x, y, sw, sh), w, h, true)
+    }
+
+    /** A tiny version that the launcher stretches into a soft, blurry backdrop. */
+    fun blur(src: Bitmap): Bitmap {
+        val tiny = Bitmap.createScaledBitmap(src, 8, 12, true)
+        return Bitmap.createScaledBitmap(tiny, 48, 72, true)
+    }
+}
+
+/** Little images drawn in code, since widgets can't draw gradients or rings themselves. */
+object Art {
+    fun background(part: DayPart, w: Int = 120, h: Int = 240): Bitmap {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, h.toFloat(), part.top, part.bottom, Shader.TileMode.CLAMP) })
+        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = RadialGradient(w * 0.85f, h * 0.05f, w * 0.9f, part.glow, 0x00000000, Shader.TileMode.CLAMP) })
+        return b
+    }
+
+    /** Dark fade from the bottom, laid over a cover so text on it stays readable. */
+    fun scrim(w: Int = 20, h: Int = 120, from: Int = 0x00000000, to: Int = 0xF0100C16.toInt()): Bitmap {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, h * 0.25f, 0f, h.toFloat(), from, to, Shader.TileMode.CLAMP) })
+        return b
+    }
+
+    /** Daily goal ring. */
+    fun ring(c: Context, done: Int, goal: Int, sizeDp: Int = 44): Bitmap {
+        val d = c.resources.displayMetrics.density
+        val px = (sizeDp * d).toInt()
+        val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        val stroke = 5 * d
+        val r = RectF(stroke, stroke, px - stroke, px - stroke)
+        cv.drawArc(r, 0f, 360f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; color = 0x26FFFFFF })
+        val f = (done.toFloat() / goal.coerceAtLeast(1)).coerceIn(0f, 1f)
+        if (f > 0f) cv.drawArc(r, -90f, 360f * f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND
+            shader = LinearGradient(0f, 0f, px.toFloat(), px.toFloat(), 0xFFFF7AB6.toInt(), 0xFFFFB454.toInt(), Shader.TileMode.CLAMP)
+        })
+        return b
+    }
+
+    /** The last 7 days as glowing dots: brighter when more moments were enjoyed. */
+    fun week(c: Context, snap: Snapshot, widthDp: Int = 196, heightDp: Int = 34): Bitmap {
+        val d = c.resources.displayMetrics.density
+        val w = (widthDp * d).toInt(); val h = (heightDp * d).toInt()
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        val days = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
+        val cell = w / 7f
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFA79DB5.toInt(); textSize = 10 * d; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        days.forEachIndexed { n, day ->
+            val cx = cell * n + cell / 2
+            val cy = h * 0.36f
+            val moments = snap.momentsOn(day)
+            val frozen = day in snap.frozenDays
+            val rad = 7.5f * d
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            when {
+                moments.isNotEmpty() -> {
+                    val top = moments.maxByOrNull { it.value }!!.key
+                    val col = top.color.toInt()
+                    p.shader = RadialGradient(cx, cy, rad * 1.9f, col, col and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                    cv.drawCircle(cx, cy, rad * 1.9f, p)
+                    p.shader = null; p.color = col
+                    cv.drawCircle(cx, cy, rad * (0.7f + 0.1f * moments.size.coerceAtMost(3)), p)
+                }
+                frozen -> { p.color = 0xFF8ECFFF.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; cv.drawCircle(cx, cy, rad * 0.8f, p) }
+                else -> { p.color = 0x22FFFFFF; cv.drawCircle(cx, cy, rad * 0.8f, p) }
+            }
+            val label = day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault())
+            text.color = if (day == LocalDate.now()) 0xFFF3EEF8.toInt() else 0xFF8F86A3.toInt()
+            cv.drawText(label, cx, h - 2 * d, text)
+        }
+        return b
+    }
+}

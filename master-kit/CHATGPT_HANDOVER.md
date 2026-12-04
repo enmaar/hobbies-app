@@ -1,0 +1,170 @@
+# Hobbies — ChatGPT handover (source of truth for a new chat)
+
+**Last updated:** 2026-12-04 (**Phase 3 in progress**: B20 ACCEPTED 9.7/10, owner phone test of build 196 passed, build 196 (`53b1d76`, script `05d8fbf`) = accepted development baseline; B21 started on the owner's explicit go; the B04b hero read-back mismatch is an unresolved production release blocker).
+**Your role in this chat:** independent reviewer and batch-prompt writer for the "Hobbies Ultimate Master Development Kit". Claude is the lead developer. The owner (Enmaar) decides and approves. When this file and an older chat disagree, this file wins. When this file and the repository docs disagree, the repository docs win (they are updated with each batch); please point out the difference.
+
+Repository: `enmaar/Hobby-Tracker` (private). Kit docs live in `master-kit/` on the latest batch branch (today `claude/project-thread-e01iqn`, B12–B14, ready for review): `CLAUDE.md`, `ROADMAP.md`, `DECISIONS.md`, `REQUIREMENTS.md`, `TESTING.md`, `RELEASE_GATE.md`, `DEVELOPMENT_LOG.md`, `prompts/Bxx.md`, `reports/Bxx.md`. The root `CLAUDE.md` holds the 10 permanent rules.
+
+---
+
+## 1. What the app is
+
+Hobbies is a personal Android hobby tracker (Kotlin, Jetpack Compose, Room, Glance widgets), with a web version and a Supabase online profile plus a Claude connector. Its purpose is to replace mindless scrolling with real hobbies. It is for personal use only (no public release, Q6/D17).
+
+- **Six moments, one current title each, plus an ordered Up next queue:** In the car (audiobook), Quick moments (manga), Kobo reading (e-book), Steam Deck (RPG at home), Big screen (unplayed shelf game), Bedtime (1–2 anime or series episodes).
+- Detailed progress per type, +1 buttons, a session timer, linked-app syncs (Steam, PSN, AniList, Trakt, audiobook player), "What now?", scroll catcher, widgets, streaks and stats.
+- **RPG layer:** a painted Monk hero, house and time-of-day backgrounds, XP and levels, gold, gear, a holo sticker book, quests, bosses (titles are bosses), surprises and streak freezes. Rewards are derived from real hobby history and paid once per stable event ID.
+- **Look:** dark and cozy, big cover art, soft glowing accents. Calm in the car and at bedtime (no distracting pop-ups).
+- Data lives on the phone, with backups (daily folder copies, manual backups) and an optional online profile.
+
+## 2. Roadmap and where we are
+
+49 batches in 7 phases: Phase 0 (B01), Phase 1 technical foundation, Phase 2 premium UI/UX (B11–B16), Phase 3 hobby tracker (B17–B25), Phase 4 RPG progression (B26–B32), Phase 5 collectibles (B33–B37), Phase 6 personal fantasy world (B38–B44), Phase 7 ecosystem (B45–B49).
+
+After B01 the owner replaced the original B02–B10 with a **revised Phase 1** (Q2): B02a, B02b, B03a, B03b, B04a, B04b, B05a. Nothing was dropped; old dependencies map as B02→B02b, B03→B04a, B04→B04b, B05→B04a, B06→B03a+B04a, B07→B03b, B08→B03a, B09→B05a, B10→B02a. B11 and everything later start after B05a. Deferred but tracked: B03 (globally unique IDs), B04 (operation-level hero merge, before B45), B06 (full reward ledger, before B32/B34/B36).
+
+| Batch | Topic | Status | Final score / evidence |
+|---|---|---|---|
+| B01 | Baseline and independent audit (read-only) | ACCEPTED 2026-11-30, with amendments Q1–Q6 | reports/B01.md |
+| B02a | Safety net: tests gate releases, separate Hobbies Test app, signing secret | ACCEPTED 2026-11-30 | 9.5/10, build 86 |
+| B02b | Exact backup and restore (backup v3, one-step restore, dated folder copies, preview) | ACCEPTED 2026-11-30 | 9.7/10, owner phone test build 101 |
+| B03a | Stable rewards (frozen inputs, pity carried forward, forward-only freezes, prospective XP bonuses) | ACCEPTED 2026-12-01 | 9.7/10 (after a 9.0 correction round), phone tests builds 107 + 109, final build 110, 139 tests |
+| B03b | One day rule (game day 04:00, calendar day, quiet hours, bedtime) | ACCEPTED 2026-12-01 | 9.8/10, 173 tests, emulator run 66, phone test build 112, final build 114 |
+| B04a | Same progress rules on phone, web and Claude; atomic logging and Undo; ID tests | ACCEPTED 2026-12-01 | 9.8/10, 207 tests, emulator run 69, phone test build 115, final build 117 |
+| B04b | Reliable, recoverable sync (RISKY) | **ACCEPTED** 2026-12-01 (owner phone check passed) | 9.8/10, 273 unit tests + isolated DB suites, phone test build 127, final build 133, reports/B04b.md + B04b-closeout.md |
+| B05a | Security and privacy (RISKY): fail-closed signing from secrets, pinned certificate, key file out of the repo, RAWG key out of device backups, redacted error texts, authorization tests | **ACCEPTED** 2026-12-01 | 9.8/10 (after a 9.3 round: SEC-01 fixed), 279 unit tests, sync-db 48/48, emulator run 46693753407, owner phone test build 134 PASS, reports/B05a.md + B05a-closeout.md |
+| **Phase 1 (B01–B05a)** | | **COMPLETE** 2026-12-01 | |
+| B11 | Design system (tokens + shared components) and categorized Settings (overview + 9 pages); URL-fragment redaction | **ACCEPTED** 2026-12-01 with 4 small fixes (applied, no second review) | 9.2/10 (LOW-RISK, one review), 287 unit tests, emulator run 46746050363 PASS, review build 144, final build 145, reports/B11.md + B11-closeout.md |
+| B12 | Appearance (card sizes, text size, covers, motion, holo, accents, start tab; live preview, reset; backup extras.ui + sync prefs.ui) | **ACCEPTED** 2026-12-02 (9.8/10; reviews 9.1 → 9.5 → 9.8; final build 157, 339 unit tests, emulator run 46851995709 PASS; owner phone retest build 156 PASS) | reports/B12-B14.md + B12-B14-closeout.md; before the closeout: 328 unit tests; emulator run 46762347748 (B12 end) + final 46769591319 PASS; build 152 |
+| B13 | Home & moments (Smart vs your order, drag + Move actions, hide/show; ProgressView) | **ACCEPTED** 2026-12-02 (9.8/10; reviews 9.3 → 9.4 → 9.8; final build 157) | reports/B12-B14.md + B12-B14-closeout.md; run 46764053819 (B13 end) + final run PASS |
+| B14 | Continue bar (solid, own space, 64/48 dp, one line, Hide for today, per-screen, redundancy, timer) | **ACCEPTED** 2026-12-02 with minor fixes (9.6/10; fixes in final build 157) | reports/B12-B14.md; fixes in closeout build 156; final run 46769591319 PASS, 0 failures |
+| B15 | Hero and primary navigation (Hero tiles with counts instead of the clipped chip row, break as a secondary action, big-text tab bar; tabs kept, D58) | **ACCEPTED** 2026-12-02 with test corrections (9.5/10) | reports/B15-B16.md, owner phone test build 161 PASS, final build 162, 355 unit tests, emulator run 46899661045 PASS |
+| B16 | Motion and celebration polish (≤ 300 ms transitions, predictive back, list moves, weapon flight, level glow, house crossfade, optional sound/buzz) | **ACCEPTED** 2026-12-02 with fixes F01–F03 + house per upgrade (9.2/10) | reports/B15-B16.md §10, final build 162 |
+| **Phase 2 (B11–B16)** | | **COMPLETE** 2026-12-02 | |
+| B17 | Consolidated completion and queue flow (one finish transaction + D60 promotion, atomic online; recoverable Boss defeated recap; Bedtime "Saved. Goodnight." + next-day recap; ratings, notes, quotes; backup format 7) | **ACCEPTED** 2026-12-02 (9.8/10; RISKY; reviews 8.0 → 9.0 → 9.8) | reports/B17.md + B17-closeout.md + B17-final-closeout.md; final build 169 (`e59e642`) = accepted development baseline; 402 unit tests, emulator 191/191, DB suites; owner phone check OK |
+| B18 | Library search and Someday backlog (global search across all six moments, place chips, filters/sort, List / Compact / Cover grid, favourites, Someday shelf apart from Up next with one-tap → Up next, Paused vs Abandoned, accessible drag reorder; Room v5 `shelf` + `favorite`, backup format 8; Someday/Abandoned not actionable on phone, web and Claude) | **ACCEPTED** 2026-12-03 (9.9/10; RISKY; reviews 8.8 → 9.3 → 9.4 → 9.9) | reports/B18.md + B18-closeout.md + B18-final-closeout.md + B18-C03.md; build 180 (`11dc41b`) = accepted development baseline (app code = build 178); 427 unit tests, emulator run 47071197838 PASS 0 failures (update 175→178), sync-db 55/55, connector suite; owner phone check OK |
+| B19 | Quick add and metadata enrichment (share links from Steam, YouTube, AniList/MAL, Goodreads, IMDb, stores; preview with source; duplicate check; manual fallback; + shortcut; no new fields) | **ACCEPTED** 2026-12-03 (9.8/10; RISKY; reviews 8.8 → 9.3 → 9.8) | reports/B19.md + B19-closeout.md + B19-final-closeout.md; build 187 (`eb26f4b`) = accepted development baseline; 480 unit tests, emulator run 47179366565 PASS; owner phone retests **not confirmed** (moved to RELEASE_GATE B19) |
+| B20 | Duration, pace and stable boss HP (item length with source/confidence, IGDB/RAWG/AniList/TVmaze/page counts, manual override, pace and finish range, stable boss HP runs; Room v6, backup format 9; D63–D65) | **ACCEPTED** 2026-12-04 (9.7/10; RISKY; reviews 8.5 → 9.2 → 9.7; owner phone test of build 196 passed) | reports/B20.md + B20-closeout.md + B20-final-closeout.md, branch `claude/project-thread-rto7xi`, Hobbies Test build 196 |
+| B21 | Ongoing titles, replay and personal history (Caught up, replay runs, completion history) | **IN PROGRESS** (RISKY; owner go 2026-12-04; decisions proposed) | — |
+| B22–B49 | Later batches | NOT STARTED | — |
+
+**Branches:** each batch has its own `claude/project-thread-*` branch built on the previous one. **Nothing has been merged into `main`**, so the owner's real app still runs the pre-kit production build. Each push to a batch branch publishes a numbered "Hobbies Test" pre-release (`hobbies-test-<n>`).
+
+## 3. Decisions (one line each)
+
+Kit defaults D01–D19 are recommendations until the owner approves them for a batch. Owner-approved or accepted entries:
+
+- **Q1** Short root `CLAUDE.md` with permanent rules plus a link to the kit.
+- **Q2** Revised Phase 1 (B02a–B05a) replaces B02–B10.
+- **Q3 / D04** Class and perk bonuses apply only from now on; earned XP is kept; no duplicate rewards.
+- **Q4 / D05** Pity rewards carry forward to the next eligible day, never above the daily cap of 3.
+- **Q5** Bought streak freezes protect only future days; freezes wrongly spent on old days are restored once.
+- **Q6 / D17** No public release; personal use only.
+- **D01** Keep the dark cozy look, the six moments and all planned visual and RPG features.
+- **D15** Defer mass ID migration; add ID tests (done in B04a).
+- **D19** Test builds are the separate app "Hobbies Test" (`com.hobbies.tracker.test`) with no real online profile.
+- **D20** Keep derived rewards; store stable inputs and outcomes instead of a full ledger for now.
+- **D21** The phone is the only writer of the hero; web and Claude only read it.
+- **D22** Merging into `main` is a production release, only on the owner's explicit "merge".
+- **D23** Light approval for low-risk visual batches; full independent review for data, migration, sync, security and reward changes.
+- **D24** The old single backup file (build 86 and earlier) is kept, still restorable, deleted only by an explicit owner action.
+- **D25** Folder backups stay daily, 7 checked generations; manual and pre-operation safety copies kept.
+- **D26** After a restore, online sync stays held until B04b provides safe reconciliation.
+- **D27** Faster test rhythm (superseded by D32).
+- **D28** B02b accepted; real Google Drive folder check carried forward; B04b reconciliation required before any release.
+- **D29** (option B) Freezes spent on past missed days by the old rules are given back once as new freezes (`comp:freeze:b03a`), once per save history.
+- **D30** Level floor: corrections and undo may lower XP but never below the start of the highest level reached; the Hero screen explains it.
+- **D31** Stable reward inputs live in the hero (`RpgState.stable`); backup v4; undo + redo of the same title reuses the first roll (tier, golden flag, gold).
+- **D32** (amended 2026-12-01) Permanent testing policy, see section 4.
+- **D33** One day rule: calendar day for history/stats; game day 04:00–04:00 local time for streak, goal, freezes, quests, surprise cap, pity, golden days and RPG weeks; explicit switch-over; cross-day redo within 60 min reuses the roll; backup v5.
+- **D34** On web and in Claude, finishing a title starts the first Up next title of that moment, except Bedtime; the phone only suggests.
+- **D35** (B04a implementation choice, reviewed with B04a) Progression contract: logs record real progress; e-book 20 min per +5%; log kinds TIMER/SYNC/PLUS; invalid amounts refused; old logs never recalculated.
+- **D36–D45** (B04b, APPROVED with B04b; D44 revised by the owner):
+  - D36 no automatic merge of two save histories (keep offline / replace online / use online);
+  - D37 "use online" makes this phone the hero writer, after a safety backup;
+  - D38 the latest typed progress correction wins (progress fields only);
+  - D39 deletion wins over an edit, unsent changes go to a recovery copy with a note;
+  - D40 operation records and tombstones are kept forever;
+  - D41 web and Claude game-day zone = the hero's zone history (fallback: the zone the phone reported);
+  - D42 backup format 6;
+  - D43 after recovery or replacement, new IDs continue in the next block of 1e9;
+  - D44 an offline session whose title was deleted online keeps its progress online, with a note;
+  - D45 "use online" discards this phone's unsent changes (kept in the safety backup).
+- **D46** (owner, permanent) The development process in section 7.
+- **D57** (owner, PERMANENT 2026-12-02): edge-to-edge scrolling on Home and Hero is intentional; content may scroll behind the status bar; never add an opaque status-bar background or change the insets, and don't report it as a defect.
+- **D58** (owner, APPROVED 2026-12-02): keep the tabs Home / Hero / Library / Stats / Settings; no Collection tab for now (sticker book = Hero tile, deep link `hero/stickers`); revisit in B33.
+- **D60** (B17, APPROVED 2026-12-02, revises D34): finishing a title promotes the first Up next title of that moment to current pick on phone, web and Claude alike; never at Bedtime (the next show becomes the pick when the next-day recap is closed); never autoplay or open an app.
+- **D62** (B18, APPROVED by the reviewer and the owner 2026-12-03): Someday and Abandoned are shelves of ON_HOLD (`Item.shelf` SOMEDAY / ABANDONED; null or "" = Paused), not new statuses; old On hold = Paused; favourites = `Item.favorite`; both in backups (format 8) and sync, cleared as "" / false. Changing a moment keeps the shelf; every client clears a stale shelf when a title leaves On hold, and an explicit On hold is Paused; Someday/Abandoned take no +1, session, new timer or app launch.
+- **D61** (B17, ACCEPTED with B17 2026-12-02): Boss defeated recaps are derived from the library (one per `itemId:finishedAt`) in a phone-only file (not in backups or sync); old, pre-update or restored completions are recorded without a recap; ratings, notes and quotes live on the title, travel with backups and sync, and never change rewards. Backups are format 7 since the B17 closeout.
+- **D59** (B16, APPROVED 2026-12-02): celebration sound and buzz are phone-only switches (not in backups or sync); sound on, buzz on by default; never at night, in the car or for a quiet card; no sound on a silent phone.
+- **D53–D56** (B12–B14, ALL APPROVED 2026-12-02): D53, D54 (incl. B12-C01: night/driving always win), D55, D56 WITH CLARIFICATION (bar choices are left out of Hobbies JSON backups and sync; Android's own system backup may keep them). D53 look/order/hidden = one `UiPrefs` in backup `extras.ui` (explicit `{}` when default) and sync as top-level `ui.*` prefs fields (no format bump); D54 in-app Motion only calms, accents never change moment colors; D55 hidden moments are left out of Continue; D56 Continue bar choices phone-only, steps aside on Home when the top card is the same moment, timer always shows.
+- **D50–D52** (B11, APPROVED 2026-12-01): D50 Appearance and Home & moments Settings pages appear with B12/B13's first settings (no empty pages); D51 no tab bar on Settings pages, Back returns to the overview, deep links `settings/<page>`; D52 the Design system page is a Hobbies Test-only review tool (the real app refuses its route).
+- **D47–D49** (B05a, APPROVED 2026-12-01, including the D47 clarification: manual runs and `[signing-check]` pushes are signing runs): D47 production signing only from secrets, fail closed, pinned certificate, dev branches unsigned unless `[signing-check]`; D48 keep the repo private and don't rewrite history (old key and password are in it), identity unchanged; D49 RAWG key in the secrets store, redacted error texts, no car Bluetooth name in the status.
+
+## 4. Testing policy (D32, amended 2026-12-01) and the release gate
+
+- Every implementation batch is classified in its report. **RISKY** means it touches save data, backup/restore, migrations, sync, updates, releases or signing. **LOW-RISK** means everything else.
+- Unit tests run on every change (CI on every push).
+- **RISKY:** one targeted emulator check at the end of the batch, on its final code.
+- **LOW-RISK:** grouped in sets of 3–5, with one combined targeted emulator check at the end of the group.
+- Each targeted run = the batch's own checks + the **core set**: install, update over the previous build, startup, a +1, and a backup/restore round trip.
+- Flaky taps are fixed or replaced by reliable checks (Hobbies Test-only test hooks), not re-run. If a closeout changes no app code, the last emulator evidence stays valid.
+- The emulator check is `smoke.yml` (`scripts/smoke.sh`), started with `[smoke]` in a commit message. Docs-only commits use `[skip ci]`.
+
+**Ultimate Bug Check** (`master-kit/RELEASE_GATE.md`), required before **any** production release: all unit tests; the full emulator regression suite; every earlier batch's phone checklist on Hobbies Test from the release commit; an upgrade from the current real app using an isolated copy of the owner's real save (restored into Hobbies Test, never connected to live sync); verification of migration, progression, inventories, rewards, backup/restore, sync and signing; a final owner phone test; and the owner's explicit "merge". Each accepted batch adds its own checklist lines to that file.
+
+## 5. Standing rules (do not repeat these in every prompt)
+
+1. **Never merge into `main`** without the owner's explicit "merge". A merge publishes the APK that the phone's update button installs.
+2. **No production changes** without the owner's approval: no live Supabase schema, functions or data, no website or connector deploys.
+3. **Hobbies Test isolation:** all testing on Hobbies Test (separate package, own test key, no online profile, no update button, no background backups/reminders). Never install a test build over the real app; never reset or uninstall the real app. Sync tests use an isolated throwaway database only.
+4. **One batch at a time.** Each batch needs accepted dependencies and the owner's explicit OK before the next starts. Never run future batches automatically.
+5. **Owner approval** for every acceptance, decision and release. A ChatGPT acceptance is a review verdict; the owner confirms it.
+6. **Data safety:** never re-key existing item or log IDs; rewards are paid once per stable event ID and changes apply only from a "from" timestamp; Room changes need a version bump, migration and exported schema; backup format bumps make older builds refuse newer files.
+7. **Signing and secrets:** never create a new production signing key; Hobbies Test only uses its test key; never put passwords, keys, tokens or personal data in reports, logs or commits.
+8. **Style:** keep the dark cozy look, the six moments, the painted hero art and calm behaviour in the car and at bedtime.
+9. **Deliverables per batch:** `reports/Bxx.md` (template), owner phone steps when there is a test APK, updated ROADMAP / REQUIREMENTS / DECISIONS / DEVELOPMENT_LOG, and a short ChatGPT review prompt.
+
+## 6. Open carry-forwards and production release blockers
+
+**Before any production release (all must pass in the Ultimate Bug Check):**
+- B04b's server parts must be deployed in this order, each with the owner's approval: migration `20261201120000_b04b_reliable_sync.sql` → Claude connector + website → phone app → strict step `deploy-later/20261201130000_b04b_strict.sql` only after every client is updated. Check once on a Supabase branch or staging project first (real PostgREST and hosted auth were only imitated in tests; Realtime is not covered).
+- Until then, a phone with the B04b build that meets the old live profile says "The online profile needs its B04b update first" and keeps everything on the phone.
+- All B04a-review blockers are implemented in B04b and must be re-checked: durable operation IDs, unknown log fields kept, concurrent retries applied once, atomic progress across clients, remote writes during local transactions, one current pick per moment across clients, rewards/claims/inventory reconciled together, time-zone history across clients, safe post-restore sync, new-device recovery, cursors and tombstones, isolated database tests.
+- Hero-less switch-over moment (`dayRuleAt`) in backups: fixed in B04a, verify in the gate.
+- **Real Google Drive folder backup** has never been verified on a phone (only fake folders in unit tests). Verify on the owner's phone before releasing backup features.
+- Earlier connector changes (B03b game day, B04a progression) are not deployed either; they ship with the B04b deploy.
+
+- **B05a (RELEASE_GATE "B05a — Security and privacy" and "B05a closeout"):** SEC-01 re-checked on staging with real JWTs; secret injection only for signing runs; the connector secret out of hosted logs (the fix must stop continuing exposure of usable secrets); review of older backups and diagnostics; connector revocation, pairing concurrency and Realtime isolation; deploy the hardened connector and pairing function with the B04b deploy; on staging: real-JWT authorization of every `hobbies_*` function, Security Advisor, Auth redirect URLs, edge-function logs (Claude link secret in the path), a decision on a pairing rate limit; the repository stays private (D48).
+
+**Later:**
+- B04b noted one emulator round-trip mismatch (run 78) that did not repeat; the check is kept strict and now prints which part changed.
+- **B12–B14 review carry-forwards:** B15 clipped Hero navigation + accessibility; B16 motion polish; B46 widget/notification wording; hosted-staging cross-device UI-pref sync; human TalkBack before release.
+- **B12–B14:** widgets/notifications still use the older progress texts (B46); the web keeps and syncs the look and Home order but doesn't apply them yet; drag, rotation and TalkBack checked on the owner's phone.
+- **B15 (done):** navigation at very large text: Hero tiles wrap, tab icons grow, labels stay one line (B11 cap).
+- **B15–B16 carry-forwards:** B33: revisit the Collection tab (D58) and build the true shared-element card → detail transition (remaining part of O05). Release gate: human TalkBack (Hero tiles, break dialog, tabs), predictive Back on a real phone, celebration restrictions (night/car/silent), low-end rendering.
+- **B17 carry-forwards:** connector (`hobbies-mcp`) B17 changes not deployed (ship with the owner-approved connector deploy); web has no Boss defeated screen (B45); a brand-new title inserted at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent); restored untagged pending moments can still show after a restore (pre-existing); sticker refund not in recap gold; backfilled Claude finishes may get a recap; O13 rest in B21 (history) and B38 (Trophy Room). Release gate: RELEASE_GATE "B17" incl. the closeout lines (Room 3→4 on the real-save copy, no recap flood, Bedtime next-day promotion, format 7 refused by older apps).
+- **B18 carry-forwards:** mood filter → B22 (with moods/tags); real game lengths → B20 (games are "length unknown" until then); replay / caught-up → B21; web Library view and full web parity → B45; connector (`hobbies-mcp`) B18 changes (shelf, favourite, normalisation, set-aside guard, C03 retry check) not deployed (ship with the owner-approved connector deploy). Release gate: RELEASE_GATE "B18" (Room 4→5 on the real-save copy, old On hold = Paused, format 8 refused by older apps, no promotion from Someday/Abandoned, the older-client limitations: release phone + web together and deploy the connector).
+- **B19 carry-forwards:** web share target → B45; import/export → B47. **Unresolved production release blocker:** the B04b hero read-back mismatch in CI run 47154917261 (RELEASE_GATE B19). The B19 owner phone retests were not confirmed; they are part of the release gate.
+- **Connected apps** page: organize each service and its setup instructions better (B11 review; a later UI batch).
+- **TalkBack:** an actual TalkBack check by a person before any production release (in RELEASE_GATE).
+- UI batches: visual review screenshots come from the owner's phone in Hobbies Test (owner, 2026-12-01); Claude gives a short screenshot checklist instead of capturing emulator screenshots.
+- Deferred: B03 (global IDs), B04 (hero merge, before B45), B06 (full ledger, before B32/B34/B36).
+
+## 7. Review process (owner, D46, permanent; also in the root CLAUDE.md)
+
+1. **Shorter prompts.** The permanent rules above stay in force through the repo docs. Batch prompts only list what is new or specific to the batch.
+2. **Fewer review rounds.** If a batch scores 9.5 or higher and has no real defects, accept it directly and list small follow-ups as carry-forwards. Ask for a closeout only for a real defect or a missing required check.
+3. **LOW-RISK batches** get one review only: accept, or accept with a short list of fixes that Claude applies without a second review.
+4. **Owner phone tests** happen once per batch. They repeat in a closeout only when visible behaviour or save/sync logic changed.
+5. **Fresh chats.** The owner starts a new ChatGPT chat at each new phase with this handover file. Treat it as the source of truth.
+
+Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → Claude implements on a new branch, tests, writes the report, phone steps and a review prompt → owner phone test → ChatGPT review (score, defects, carry-forwards) → acceptance or one closeout → owner confirms → next batch.
+
+## 8. How to update this file
+
+- Claude updates this file at the end of each accepted batch (or when the owner asks): the status table in section 2, new decisions in section 3, carry-forwards and blockers in section 6, and the "Last updated" line.
+- Keep it short (2–4 pages). Move details into the repo docs and point to them instead of copying them here.
+- Never put secrets, passwords, keys or personal data in this file.
+- The owner uploads the newest version as the first message of each new ChatGPT chat.
+- ChatGPT: if you notice something here that conflicts with a report or repo doc, say so in your review so it can be corrected.

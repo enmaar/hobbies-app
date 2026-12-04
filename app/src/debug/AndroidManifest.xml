@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hobbies Test only. The real app's manifest never contains this receiver (checked in CI). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- B04b: plain http only to the emulator's host, for the isolated test server (res/xml/test_network.xml). -->
+    <application android:networkSecurityConfig="@xml/test_network">
+        <!-- B02b test hooks for the emulator smoke test. android.permission.DUMP: only the system and adb shell may call it. -->
+        <receiver
+            android:name="com.hobbies.tracker.backup.TestHookReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

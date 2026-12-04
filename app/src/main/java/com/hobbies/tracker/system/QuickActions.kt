@@ -1,0 +1,131 @@
+package com.hobbies.tracker.system
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Bundle
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import android.widget.Toast
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import com.hobbies.tracker.MainActivity
+import com.hobbies.tracker.R
+import com.hobbies.tracker.appScope
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.data.Suggest
+import com.hobbies.tracker.repo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Long-press the app icon: Quick add (B19), What now?, +1 manga, a bedtime episode, a Deck session. */
+object Shortcuts {
+    const val QUICK_ADD_ID = "quick_add"
+
+    /** B19: the "+" shortcut: opens Quick Add (type a title or paste a link). Also offered as a home-screen icon. */
+    fun quickAdd(c: Context): ShortcutInfoCompat =
+        ShortcutInfoCompat.Builder(c, QUICK_ADD_ID).setShortLabel("Quick add").setLongLabel("Quick add a title")
+            .setIcon(IconCompat.createWithResource(c, R.drawable.ic_plus))
+            .setIntent(Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_QUICK_ADD)).build()
+
+    /** B19: asks the launcher to put the "+" on the home screen (the launcher shows its own confirmation). */
+    fun pinQuickAdd(c: Context): Boolean =
+        runCatching { ShortcutManagerCompat.isRequestPinShortcutSupported(c) && ShortcutManagerCompat.requestPinShortcut(c, quickAdd(c), null) }.getOrDefault(false)
+
+    fun publish(c: Context) {
+        fun quick(action: String, moment: Moment?) = Intent(c, QuickActionActivity::class.java)
+            .setAction(action).apply { moment?.let { putExtra(QuickActionActivity.EXTRA_MOMENT, it.name) } }
+        val list = listOf(
+            quickAdd(c),
+            ShortcutInfoCompat.Builder(c, "whatnow").setShortLabel("What now?").setLongLabel("What should I do now?")
+                .setIcon(IconCompat.createWithResource(c, R.drawable.ic_notification))
+                .setIntent(Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)).build(),
+            ShortcutInfoCompat.Builder(c, "plus_manga").setShortLabel("+1 manga").setLongLabel("+1 manga chapter")
+                .setIcon(IconCompat.createWithResource(c, R.drawable.ic_plus))
+                .setIntent(quick(QuickActionActivity.ACTION_PLUS, Moment.QUICK)).build(),
+            ShortcutInfoCompat.Builder(c, "plus_bedtime").setShortLabel("Bedtime episode").setLongLabel("+1 bedtime episode")
+                .setIcon(IconCompat.createWithResource(c, R.drawable.ic_plus))
+                .setIntent(quick(QuickActionActivity.ACTION_PLUS, Moment.BEDTIME)).build(),
+            ShortcutInfoCompat.Builder(c, "deck_timer").setShortLabel("Deck session").setLongLabel("Start a Steam Deck session")
+                .setIcon(IconCompat.createWithResource(c, R.drawable.ic_notification))
+                .setIntent(quick(QuickActionActivity.ACTION_TIMER, Moment.DECK)).build(),
+        )
+        // B19: never more than the launcher allows (too many would make Android refuse the whole list); Quick add is first.
+        val max = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(c) }.getOrDefault(4).coerceAtLeast(1)
+        runCatching { ShortcutManagerCompat.setDynamicShortcuts(c, list.take(max)) }
+    }
+}
+
+/** Invisible screen that runs a shortcut and closes right away. */
+class QuickActionActivity : Activity() {
+    companion object {
+        const val ACTION_PLUS = "com.hobbies.tracker.QUICK_PLUS"
+        const val ACTION_TIMER = "com.hobbies.tracker.QUICK_TIMER"
+        const val EXTRA_MOMENT = "moment"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val moment = intent.getStringExtra(EXTRA_MOMENT)?.let { runCatching { Moment.valueOf(it) }.getOrNull() }
+        val action = intent.action
+        val ctx = applicationContext
+        ctx.appScope.launch {
+            val item = moment?.let { m -> ctx.repo.activeNow().firstOrNull { it.moment == m } }
+            val msg = when {
+                item == null -> "Nothing picked for ${moment?.label ?: "that moment"} yet"
+                action == ACTION_TIMER -> { Timer.start(ctx, item.id); "⏱️ ${item.title}: session started" }
+                else -> ctx.repo.plusOne(item.id)?.let { "${moment.emoji} ${it.item.title} · ${Progress.short(it.item)}" } ?: "Couldn't add"
+            }
+            withContext(Dispatchers.Main) { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+        }
+        finish()
+    }
+}
+
+/** Quick Settings tile: shows the pick for right now; tap for +1. */
+class HobbyTileService : TileService() {
+    override fun onStartListening() {
+        super.onStartListening()
+        refresh()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        val ctx = applicationContext
+        ctx.appScope.launch {
+            val item = current(ctx) ?: return@launch
+            ctx.repo.plusOne(item.id)
+            withContext(Dispatchers.Main) { refresh() }
+        }
+    }
+
+    private suspend fun current(ctx: Context) = run {
+        val active = ctx.repo.activeNow()
+        val pick = Suggest.pick(active.map { it.moment }.toSet(), ctx.repo.snapshotNow().logs)
+        active.firstOrNull { it.moment == pick.moment }
+    }
+
+    private fun refresh() {
+        val ctx = applicationContext
+        ctx.appScope.launch {
+            val item = current(ctx)
+            withContext(Dispatchers.Main) {
+                val t = qsTile ?: return@withContext
+                t.icon = Icon.createWithResource(ctx, R.drawable.ic_plus)
+                if (item == null) {
+                    t.label = "Hobbies"; t.state = Tile.STATE_INACTIVE
+                    if (android.os.Build.VERSION.SDK_INT >= 29) t.subtitle = "Nothing picked"
+                } else {
+                    t.label = "${item.moment.emoji} ${item.type.plusLabel}"
+                    t.state = Tile.STATE_ACTIVE
+                    if (android.os.Build.VERSION.SDK_INT >= 29) t.subtitle = "${item.title.take(18)} · ${Progress.short(item)}"
+                }
+                t.updateTile()
+            }
+        }
+    }
+}

@@ -1,0 +1,167 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.PauseDays
+import com.hobbies.tracker.data.Snapshot
+import com.hobbies.tracker.data.Status
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Builds the B03a legacy-hero fixtures with the PRE-B03a engine (commit 6390524) and records what that engine showed.
+ * Run once in the JVM harness against the old code; the output is committed as test-fixtures/b03a/legacy-heroes.json.
+ */
+@Serializable
+data class Expected(
+    val xp: Int, val level: Int, val gold: Int, val shards: Int, val home: Int, val weaponTier: Int, val armorTier: Int,
+    val skillPoints: Int, val freezesLeft: Int, val missedDays: List<String>, val hp: Int, val stickers: Map<String, Int>,
+    val claimedCount: Int, val bossTiers: Map<String, Int>, val todayQuestIds: List<String>, val streak: Int,
+)
+
+@Serializable
+data class LegacyHero(
+    val name: String, val about: String, val now: Long, val freezeOn: Boolean, val pauseDays: String,
+    val unlocked: List<String>, val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val expected: Expected,
+)
+
+@Serializable
+data class LegacyFile(val note: String, val engine: String, val zone: String, val heroes: List<LegacyHero>)
+
+class FixtureGen {
+    private val zone = ZoneId.systemDefault()
+    private val now = System.currentTimeMillis()
+    private val today = Rpg.gameDay(now)
+    private fun at(d: LocalDate, h: Int, m: Int = 0) = d.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+
+    private class B(val today: LocalDate, val at: (LocalDate, Int, Int) -> Long) {
+        val items = mutableListOf<Item>(); val logs = mutableListOf<LogEntry>()
+        var nextLog = 1L
+        fun item(i: Item) { items += i }
+        fun log(item: Long, back: Long, hour: Int, minutes: Int, units: Double, kind: String = "PLUS", min: Int = 0) {
+            val i = items.firstOrNull { it.id == item }
+            logs += LogEntry(nextLog++, item, i?.moment ?: Moment.QUICK, i?.type ?: MediaType.MANGA, at(today.minusDays(back), hour, min), minutes, units, kind)
+        }
+    }
+
+    private fun build(name: String, about: String, b: B, st0: RpgState, freezeOn: Boolean = true, pause: Set<LocalDate> = emptySet(), unlocked: Set<String> = emptySet()): LegacyHero {
+        val snap = Snapshot(b.items, b.logs, freezeOn, 0, pause)
+        // Pretend the old app processed rewards all along: everything earned so far is claimed.
+        val h0 = Rpg.hero(snap, st0, unlocked, freezeOn)
+        val events = Rpg.events(h0, snap)
+        val st = st0.copy(claimed = st0.claimed + events.map { it.id }, lastLevel = h0.level)
+        val h = Rpg.hero(snap, st, unlocked, freezeOn)
+        val left = Rpg.events(h, snap).filter { it.id !in st.claimed }
+        check(left.isEmpty()) { "unclaimed: $left" }
+        val e = Expected(
+            h.xp, h.level, st.gold, st.shards, st.home, h.weaponTier, h.armorTier, h.skillPoints, h.freezesLeft,
+            h.missedDays.map { it.toString() }, h.hp, st.stickers, st.claimed.size,
+            h.bosses.associate { it.item.id.toString() to it.tier }, h.quests.map { it.id }, h.streak,
+        )
+        return LegacyHero(name, about, now, freezeOn, PauseDays.format(pause), unlocked.sorted(), b.items, b.logs, st, e)
+    }
+
+    @Test fun generate() {
+        val heroes = mutableListOf<LegacyHero>()
+        val r = java.util.Random(20261130)
+
+        // ---------------------------------------------------------------- 1. Veteran Monk: 150 days, everything
+        run {
+            val b = B(today, ::at)
+            val d150 = at(today.minusDays(150), 9, 0)
+            b.item(Item(1, "Test Manga Saga", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, chapter = 420, addedAt = d150, startedAt = d150))
+            b.item(Item(2, "Test Road Audiobook", MediaType.AUDIOBOOK, Moment.CAR, Status.FINISHED, chapter = 40, totalChapters = 40, totalMinutes = 1200, addedAt = d150, finishedAt = at(today.minusDays(30), 18, 0)))
+            b.item(Item(3, "Test Deck RPG", MediaType.GAME, Moment.DECK, Status.ACTIVE, hoursPlayed = 31.0, percent = 40, addedAt = d150))
+            b.item(Item(4, "Test Shelf Game", MediaType.GAME, Moment.BIG_SCREEN, Status.ACTIVE, hoursPlayed = 6.0, addedAt = d150))
+            b.item(Item(5, "Test Bedtime Series", MediaType.SERIES, Moment.BEDTIME, Status.ACTIVE, season = 2, episode = 5, seasonEpisodes = "10,8", episodeMinutes = 45, addedAt = d150))
+            b.item(Item(6, "Test Kobo Novel", MediaType.EBOOK, Moment.KOBO, Status.ACTIVE, percent = 60, totalMinutes = 600, addedAt = d150))
+            b.item(Item(7, "Test Old Anime", MediaType.ANIME, Moment.BEDTIME, Status.FINISHED, season = 1, episode = 12, seasonEpisodes = "12", episodeMinutes = 24, addedAt = d150, finishedAt = at(today.minusDays(90), 23, 0)))
+            b.item(Item(8, "Test Next Manga", MediaType.MANGA, Moment.QUICK, Status.UP_NEXT, addedAt = d150))
+            for (back in 149L downTo 0L) {
+                // Missed days: a few singles and one two-day gap; a 3-day break 60 days ago.
+                if (back in setOf(140L, 121L, 120L, 97L, 75L, 44L, 20L, 6L)) continue
+                if (back in 58L..60L) continue
+                b.log(1, back, 8 + r.nextInt(3), 6, 1.0, min = r.nextInt(50))
+                if (back % 2 == 0L) b.log(1, back, 13, 6, 1.0)
+                if (back % 3 == 0L) b.log(3, back, 20, 60, 1.0)
+                if (back % 4 == 1L) b.log(5, back, 22, 45, 1.0, min = 30)
+                if (back % 5 == 2L) b.log(4, back, 19, 45, 0.75, kind = "TIMER")
+                if (back % 7 == 3L) b.log(6, back, 21, 20, 5.0)
+                if (back > 30 && back % 6 == 0L) b.log(2, back, 7, 30, 1.0)
+                if (back in 90L..100L) b.log(7, back, 23, 24, 1.0, min = 15)
+                if (back % 10 == 4L) b.log(3, back, 15, 30, 0.0, kind = "SYNC")
+            }
+            // A late-night episode at 01:30, which counts for the day before in the hero's 04:00 day.
+            b.log(5, 10, 1, 45, 1.0, min = 30)
+            b.log(2, 30, 18, 0, 0.0, kind = "FINISH"); b.log(7, 90, 23, 0, 0.0, kind = "FINISH", min = 50)
+            val st = RpgState(
+                heroClass = "MONK", name = "Test Monk", startedAt = at(today.minusDays(150), 9, 30), seed = 9_007_199_254_740_993L,
+                gold = 1840, goldEarned = 6200, shards = 27, home = 3, freezesBought = 3, packsOpened = 4,
+                perks = mapOf("SCHOLAR" to 2, "FLAME" to 1, "FROST" to 1, "TREASURE" to 1, "IRON" to 1),
+                stickers = mapOf("TEST:alpha" to 2, "TEST:beta" to 1, "TEST:gamma" to 1, "TEST:delta" to 3, "TEST:epic" to 1),
+                title = "lvl10", surprisesFrom = at(today.minusDays(40), 12, 0),
+            )
+            heroes += build("veteran-monk", "150 days, 6 moments, finished titles, perks incl. Frost, 3 bought freezes, old missed days, a break, timers, syncs, a late-night episode", b, st,
+                pause = PauseDays.range(today.minusDays(60), today.minusDays(58)), unlocked = setOf("first", "streak3", "streak7", "finish1"))
+        }
+
+        // ---------------------------------------------------------------- 2. Knight at a level edge, freezes eaten by old days
+        run {
+            val b = B(today, ::at)
+            val d = at(today.minusDays(25), 9, 0)
+            b.item(Item(11, "Test Edge RPG", MediaType.GAME, Moment.DECK, Status.ACTIVE, hoursPlayed = 0.0, addedAt = d))
+            b.item(Item(12, "Test Edge Manga", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, chapter = 0, totalChapters = 200, addedAt = d))
+            for (back in 24L downTo 0L) {
+                if (back in setOf(22L, 18L, 17L, 9L)) continue
+                b.log(11, back, 20, 60, 1.0)
+                b.log(12, back, 8, 6, 1.0)
+            }
+            b.items[0] = b.items[0].copy(hoursPlayed = 21.0); b.items[1] = b.items[1].copy(chapter = 21)
+            val st = RpgState(heroClass = "KNIGHT", name = "Test Knight", startedAt = at(today.minusDays(25), 9, 30), seed = 77_777L,
+                gold = 30, goldEarned = 900, shards = 6, home = 1, freezesBought = 2, perks = mapOf("SCHOLAR" to 1),
+                stickers = mapOf("TEST:alpha" to 1), surprisesFrom = at(today.minusDays(10), 12, 0))
+            heroes += build("edge-knight", "Weekly free freeze OFF, 2 bought freezes that the old engine spent on the two oldest missed days (22 and 18 days ago); days 17 and 9 stay missed", b, st, freezeOn = false)
+        }
+
+        // ---------------------------------------------------------------- 3. Fresh Mage, no freezes
+        run {
+            val b = B(today, ::at)
+            val d = at(today.minusDays(3), 9, 0)
+            b.item(Item(21, "Test Car Book", MediaType.AUDIOBOOK, Moment.CAR, Status.ACTIVE, chapter = 3, addedAt = d))
+            b.log(21, 2, 8, 30, 1.0); b.log(21, 1, 8, 30, 1.0); b.log(21, 0, 8, 30, 1.0)
+            val st = RpgState(heroClass = "MAGE", name = "Test Mage", startedAt = at(today.minusDays(2), 7, 0), seed = 5L, surprisesFrom = at(today.minusDays(2), 7, 0))
+            heroes += build("fresh-mage", "Three days, no freezes, no perks", b, st)
+        }
+
+        // ---------------------------------------------------------------- 4. Paladin with a moved title and orphan logs
+        run {
+            val b = B(today, ::at)
+            val d = at(today.minusDays(14), 9, 0)
+            b.item(Item(31, "Test Moved Series", MediaType.SERIES, Moment.BEDTIME, Status.ACTIVE, season = 1, episode = 9, seasonEpisodes = "20", episodeMinutes = 30, addedAt = d))
+            b.item(Item(32, "Test Long Game", MediaType.GAME, Moment.BIG_SCREEN, Status.ACTIVE, hoursPlayed = 12.0, percent = 10, addedAt = d))
+            for (back in 13L downTo 0L) { if (back == 5L) continue; b.log(31, back, 22, 30, 1.0); b.log(32, back, 19, 60, 1.0) }
+            // Some of the series' logs were made while it sat in Quick moments (moved later).
+            b.logs.replaceAll { if (it.itemId == 31L && it.id % 3 == 0L) it.copy(moment = Moment.QUICK) else it }
+            // Logs of a title that no longer exists (deleted on another device before B02b, say).
+            b.log(99, 12, 12, 60, 1.0); b.log(99, 11, 12, 60, 1.0)
+            val st = RpgState(heroClass = "PALADIN", name = "Test Paladin", startedAt = at(today.minusDays(14), 9, 30), seed = -123_456_789_012L,
+                gold = 410, goldEarned = 1300, shards = 9, home = 2, freezesBought = 0, perks = mapOf("FLAME" to 2, "FROST" to 2),
+                stickers = mapOf("TEST:beta" to 2), surprisesFrom = at(today.minusDays(14), 9, 30))
+            heroes += build("paladin-moved", "Moved title (logs in two moments), orphan logs of a deleted title, Frost 2, no bought freezes", b, st)
+        }
+
+        val out = LegacyFile(
+            "Synthetic heroes made with the pre-B03a engine (branch commit 6390524). 'expected' is what that engine showed at 'now'. All data is made up.",
+            "6390524", zone.id, heroes,
+        )
+        val json = Json { prettyPrint = true; encodeDefaults = true }
+        File(System.getenv("FIXTURE_OUT") ?: "/tmp/legacy-heroes.json").writeText(json.encodeToString(LegacyFile.serializer(), out))
+        heroes.forEach { println("${it.name}: xp=${it.expected.xp} lvl=${it.expected.level} freezesLeft=${it.expected.freezesLeft} missed=${it.expected.missedDays.size} hp=${it.expected.hp} claimed=${it.expected.claimedCount} streak=${it.expected.streak}") }
+    }
+}

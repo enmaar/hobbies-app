@@ -1,0 +1,236 @@
+package com.hobbies.tracker.ui
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.appScope
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.data.Suggest
+import com.hobbies.tracker.rpg.Rpg
+import java.time.LocalTime
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.system.AppLinks
+import com.hobbies.tracker.system.ShortsDetector
+import com.hobbies.tracker.ui.components.Cover
+import com.hobbies.tracker.ui.components.glow
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.HobbiesTheme
+import com.hobbies.tracker.ui.theme.accent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+
+/** The sentence that buys a 2-minute pass for Shorts and Reddit videos. */
+object UnlockPhrase {
+    const val TEXT = "i should not waste my time scrolling, i am better than that. Just do something else"
+    const val PASS_MS = 2 * 60_000L
+
+    private fun norm(s: String) = s.lowercase()
+        .replace('’', '\'')
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .trimEnd('.', '!', '?', ',', ';', ':', ' ')
+
+    fun matches(typed: String) = norm(typed) == norm(TEXT)
+}
+
+/**
+ * Shown after the scroll catcher steps out of YouTube Shorts or Reddit's video feed.
+ * Recommends manga, and every fourth time the Steam Deck game or the Kobo book instead.
+ */
+class BlockActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_PKG = "pkg"
+        const val EXTRA_COUNT = "count"
+
+        /** When the pop-up was last closed, so the blocker can check again right away. */
+        @Volatile var closedAt = 0L
+
+        /** The pop-up always recommends manga. */
+        @Suppress("UNUSED_PARAMETER")
+        fun momentFor(n: Int): Moment = Moment.QUICK
+
+        /** Your current manga, or the top of your manga queue when you are between manga. Never a random one. */
+        suspend fun android.content.Context.mangaPick(): Item? =
+            repo.activeNow().firstOrNull { it.moment == Moment.QUICK } ?: repo.queued(Moment.QUICK).firstOrNull()
+
+        /** "Next: chapter 710", or "Start: chapter 1". */
+        fun nextChapterLabel(m: Item): String {
+            val next = m.chapter + 1
+            val total = m.totalChapters?.let { " of $it" } ?: ""
+            return if (m.chapter == 0) "Start with chapter 1$total" else "Next: chapter $next$total"
+        }
+    }
+
+    private fun goHome() {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
+    override fun onDestroy() {
+        closedAt = System.currentTimeMillis()
+        super.onDestroy()
+    }
+
+    override fun onStop() {
+        // Swiped away or Home pressed: also counts as closed.
+        closedAt = System.currentTimeMillis()
+        super.onStop()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val pkg = intent.getStringExtra(EXTRA_PKG) ?: ""
+        val n = intent.getIntExtra(EXTRA_COUNT, 1)
+        val what = if (pkg == ShortsDetector.REDDIT) "Reddit videos" else "YouTube Shorts"
+        // Back or Close returns to the app, which is already off Shorts (YouTube is on its Home tab), so long videos still work.
+        // If YouTube goes back to a Short after that, the blocker catches it again within a second.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = finish()
+        })
+        setContent {
+            HobbiesTheme {
+                var moment by remember { mutableStateOf(momentFor(n)) }
+                var pick by remember { mutableStateOf<Item?>(null) }
+                var mihonPkg by remember { mutableStateOf("") }
+                var unlocking by remember { mutableStateOf(false) }
+                var typed by remember { mutableStateOf("") }
+                var wrong by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    val s = repo.prefs.get()
+                    mihonPkg = s.mihonPackage
+                    // By day: your manga. After your bedtime: your Kobo book, or just putting the phone down.
+                    val kobo = repo.activeNow().firstOrNull { it.moment == Moment.KOBO }
+                    moment = Suggest.interceptMoment(LocalTime.now(), s.bedtimeHour, s.bedtimeMinute, kobo != null)
+                    pick = when (moment) {
+                        Moment.KOBO -> kobo
+                        Moment.BEDTIME -> null
+                        else -> mangaPick()
+                    }
+                }
+                val accent = moment.accent
+                Box(
+                    Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xF20D0A12), Color(0xFF0D0A12)))).padding(28.dp).imePadding(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        // Lead with the story you're on, not with what's blocked.
+                        Text(
+                            when {
+                                moment == Moment.BEDTIME -> "🌙 Time to wind down"
+                                pick != null -> "${moment.emoji} ${Rpg.shortTitle(pick!!.title)} is waiting"
+                                else -> "📖 A chapter beats a feed"
+                            },
+                            style = MaterialTheme.typography.headlineSmall, color = C.Text, textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            when (moment) {
+                                Moment.BEDTIME -> "$what keep your brain switched on. Phone down, lights off. Tomorrow's story will still be there."
+                                Moment.KOBO -> "It's late. A few pages wind you down; $what keep you up."
+                                Moment.DECK -> "Shorts can wait. Your RPG on the Steam Deck is a lot more fun."
+                                else -> pick?.let { "$what are off. ${Suggest.nextStep(it)} takes about ${Suggest.stepMinutes(it)} minutes, and it actually ends." }
+                                    ?: "That feed never ends. A chapter does, and it feels better."
+                            },
+                            color = C.Muted, textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(22.dp))
+                        pick?.let { m ->
+                            Cover(m, Modifier.width(140.dp).height(200.dp).glow(accent, 24.dp, 0.55f).clip(RoundedCornerShape(20.dp)), emojiSize = 44)
+                            Spacer(Modifier.height(14.dp))
+                            Text(m.title, style = MaterialTheme.typography.titleLarge, color = C.Text, textAlign = TextAlign.Center)
+                            Text(if (moment == Moment.QUICK) "📖 ${nextChapterLabel(m)}" else "${moment.emoji} ${moment.label} · ${Progress.main(m)}", color = C.Muted, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(20.dp))
+                        }
+                        Button(
+                            onClick = {
+                                applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
+                                if (moment == Moment.QUICK) lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, pick); finish() } else goHome()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                when (moment) {
+                                    Moment.DECK -> "🎮 I'm grabbing my Steam Deck"
+                                    Moment.KOBO -> "📚 I'm grabbing my Kobo"
+                                    Moment.BEDTIME -> "🌙 Phone down"
+                                    else -> "📖 Read a chapter instead"
+                                },
+                                fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { finish() }) { Text(if (pkg == ShortsDetector.REDDIT) "Back to Reddit" else "Back to YouTube (long videos)", color = C.Text) }
+                        Spacer(Modifier.height(18.dp))
+                        if (!unlocking) {
+                            TextButton(onClick = { unlocking = true }) { Text("Unlock for 2 minutes…", color = C.Faint, fontSize = 13.sp) }
+                        } else {
+                            Text("Type this sentence exactly to unlock $what for 2 minutes:", color = C.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(6.dp))
+                            Text("\"${UnlockPhrase.TEXT}\"", color = C.Text, fontSize = 14.sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = typed,
+                                onValueChange = { typed = it; wrong = false },
+                                modifier = Modifier.fillMaxWidth(),
+                                isError = wrong,
+                                supportingText = if (wrong) ({ Text("Not quite. Every word has to match.") }) else null,
+                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = C.Text, unfocusedTextColor = C.Text),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = {
+                                if (UnlockPhrase.matches(typed)) {
+                                    applicationContext.appScope.launch { repo.prefs.setShortsPass(System.currentTimeMillis() + UnlockPhrase.PASS_MS) }
+                                    finish()
+                                } else wrong = true
+                            }) { Text("Unlock 2 minutes", color = C.Faint) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

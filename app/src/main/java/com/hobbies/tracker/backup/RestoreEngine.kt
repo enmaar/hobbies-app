@@ -1,0 +1,263 @@
+package com.hobbies.tracker.backup
+
+import com.hobbies.tracker.data.BackupData
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.rpg.RpgState
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * The places a save lives. On the phone these are three separate stores that can't share one
+ * transaction: Room (items + history, one transaction), DataStore (settings) and rpg_state.json (hero).
+ */
+interface SaveStores {
+    suspend fun readItems(): List<Item>
+    suspend fun readLogs(): List<LogEntry>
+    /** Items and logs together, in one transaction. */
+    suspend fun replaceItemsAndLogs(items: List<Item>, logs: List<LogEntry>)
+    suspend fun readSettings(): PortableSettings
+    /** Sets exactly these values (fields that are null are left as they are). */
+    suspend fun writeSettings(s: PortableSettings)
+    suspend fun readHero(): RpgState
+    /** Replaces the hero exactly (no merging of claimed rewards). */
+    suspend fun writeHero(s: RpgState)
+    /** B04a: the one-day-rule switch-over moment of a save without a hero (`Settings.dayRuleAt`, 0 = not set). */
+    suspend fun readDayRuleAt(): Long = 0L
+    suspend fun writeDayRuleAt(at: Long) {}
+    /** B12: the appearance preferences as their fixed JSON text (null = this store has none, e.g. in older tests). */
+    suspend fun readUi(): String? = null
+    suspend fun writeUi(text: String) {}
+    /** B04b: the phone's operation records (so a restored save still recognises operations it already applied). */
+    suspend fun readOps(): List<com.hobbies.tracker.data.OpRecord> = emptyList()
+    /** B04b: adds operation records (never removes any: forgetting one could let an operation apply twice). */
+    suspend fun addOps(ops: List<com.hobbies.tracker.data.OpRecord>) {}
+    /**
+     * B04b closeout: the operations waiting to be sent to the online profile (device-only, never in a backup). A restore
+     * replaces them with nothing (they belong to the save that is left), but a restore that is undone puts them back.
+     */
+    suspend fun readOutbox(): List<com.hobbies.tracker.data.OutboxEntry> = emptyList()
+    suspend fun putBackOutbox(entries: List<com.hobbies.tracker.data.OutboxEntry>) {}
+}
+
+sealed interface RestoreResult {
+    /** Done and checked: what's on the phone now matches the backup exactly. */
+    data class Restored(val safetyCopy: String) : RestoreResult
+    /** Something failed; the phone was put back exactly as it was before. */
+    data class RolledBack(val why: String, val safetyCopy: String) : RestoreResult
+    /** Nothing was changed (e.g. the safety copy couldn't be made). */
+    data class NotStarted(val why: String) : RestoreResult
+    /** Putting things back failed too; it is retried the next time the app starts. */
+    data class NeedsRecovery(val why: String) : RestoreResult
+}
+
+/**
+ * Exact restore with a way back. Steps:
+ * 1. A full safety copy of the phone's current save is written and read back to check it.
+ * 2. A small journal file says "a restore is running, the way back is <safety copy>".
+ * 3. Items + history (one Room transaction), then settings, then the hero are replaced.
+ * 4. The result is read back and its fingerprint must equal the backup's.
+ * 5. The journal is removed.
+ * If step 3 or 4 fails, the safety copy is put back the same way. If the app is closed in the middle,
+ * [recoverIfNeeded] finds the journal on the next start and puts the safety copy back.
+ *
+ * Older backups: v1 has no hero and v1/v2 have no settings. For those, the current hero and/or
+ * settings stay as they are (the preview says so).
+ */
+class RestoreEngine(
+    private val stores: SaveStores,
+    private val dir: File,
+    private val isTestApp: Boolean,
+    private val appVersion: String,
+    /** The same clean-up the app applies when it loads a hero (renamed/removed stickers). */
+    private val normalizeHero: (RpgState) -> RpgState = { it },
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Tests only: called at each step ("journal-written", "committed") so a kill can be simulated there. */
+    private val checkpoint: (String) -> Unit = {},
+) {
+    /**
+     * The restore notes. [committed] is set only after the restored save was read back and matched the backup,
+     * so a restore that was killed right after that point is finished on the next start, not undone.
+     */
+    @Serializable
+    data class Journal(
+        val safetyCopy: String, val startedAt: Long, val committed: Boolean = false,
+        /**
+         * B04b closeout: the changes that were waiting to be sent when the restore started. Device-only (the journal is
+         * never exported); put back with the safety copy if the restore is undone, so none of them is lost.
+         */
+        val outbox: List<com.hobbies.tracker.data.OutboxEntry> = emptyList(),
+    )
+
+    private val journalJson = Json { ignoreUnknownKeys = true }
+    private val journal get() = File(dir, JOURNAL)
+
+    fun restoreInProgress(): Boolean = journal.exists()
+
+    /** The safety copy the restore notes point to: it must never be pruned while they exist. */
+    fun protectedCopy(): String? = if (!journal.exists()) null
+        else runCatching { journalJson.decodeFromString(Journal.serializer(), journal.readText()).safetyCopy }.getOrNull()
+
+    private class Reading(val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings, val dayRuleAt: Long, val ui: String?) {
+        val fp by lazy { BackupFormat.fingerprint(items, logs, hero, settings) + ":" + dayRuleAt + ":" + ui }
+    }
+
+    private suspend fun readAll() = Reading(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings(), stores.readDayRuleAt(), stores.readUi())
+
+    /**
+     * Builds a sealed v3 backup of what's on the phone now. The three stores can't be read in one transaction, so
+     * everything is read twice: only when both readings are identical is the save known to be one consistent moment
+     * (nothing changed while it was being read). Otherwise it waits briefly and tries again.
+     */
+    suspend fun snapshot(): BackupData {
+        repeat(SNAPSHOT_TRIES) { attempt ->
+            val a = readAll()
+            val b = readAll()
+            if (a.fp == b.fp) return BackupFormat.make(b.items, b.logs, b.hero, b.settings, isTestApp, appVersion, clock(),
+                BackupFormat.dayRuleExtras(b.dayRuleAt) + BackupFormat.opsExtras(stores.readOps()) + BackupFormat.uiExtras(b.ui))
+            if (attempt < SNAPSHOT_TRIES - 1) kotlinx.coroutines.delay(150L * (attempt + 1))
+        }
+        throw IllegalStateException("Your save kept changing while the backup was being made. Try again in a moment.")
+    }
+
+    suspend fun restore(data: BackupData): RestoreResult {
+        dir.mkdirs()
+        if (journal.exists()) return RestoreResult.NotStarted("An earlier restore still needs to be finished. Restart the app first.")
+        // 1. Safety copy, checked.
+        val safetyName = "before-restore-${clock()}.json"
+        val safety = try {
+            val snap = snapshot()
+            LocalFiles.writeVerified(File(dir, safetyName), BackupFormat.encode(snap), isTestApp)
+            snap
+        } catch (e: Exception) {
+            return RestoreResult.NotStarted("Couldn't make a safety copy first, so nothing was changed (${e.message ?: "error"}).")
+        }
+        // 2. Journal (with the changes still waiting to be sent: the way back includes them).
+        val started = clock()
+        val pending = try { stores.readOutbox() } catch (e: Exception) {
+            return RestoreResult.NotStarted("Couldn't prepare the restore, so nothing was changed (${e.message ?: "error"}).")
+        }
+        try {
+            LocalFiles.writeAtomic(journal, journalJson.encodeToString(Journal.serializer(), Journal(safetyName, started, outbox = pending)))
+        } catch (e: Exception) {
+            return RestoreResult.NotStarted("Couldn't prepare the restore, so nothing was changed (${e.message ?: "error"}).")
+        }
+        checkpoint("journal-written")
+        // 3 + 4. Apply and check, then mark it finished before the notes are removed.
+        return try {
+            applyExactly(data, safety)
+            LocalFiles.writeAtomic(journal, journalJson.encodeToString(Journal.serializer(), Journal(safetyName, started, committed = true)))
+            checkpoint("committed")
+            journal.delete()
+            RestoreResult.Restored(safetyName)
+        } catch (e: Exception) {
+            try {
+                applyExactly(safety, safety)
+                stores.putBackOutbox(pending)
+                checkpoint("rolled-back")
+                journal.delete()
+                RestoreResult.RolledBack(e.message ?: "error", safetyName)
+            } catch (e2: Exception) {
+                RestoreResult.NeedsRecovery("${e.message ?: "error"}; putting it back failed too: ${e2.message ?: "error"}")
+            }
+        }
+    }
+
+    /** After an interrupted restore: puts the safety copy back. Returns null when there was nothing to do. */
+    suspend fun recoverIfNeeded(): RestoreResult? {
+        if (!journal.exists()) return null
+        val j = runCatching { journalJson.decodeFromString(Journal.serializer(), journal.readText()) }.getOrNull()
+            ?: return RestoreResult.NeedsRecovery("The restore notes are unreadable.")
+        // The restore had already been checked and finished; only removing the notes was left.
+        if (j.committed) {
+            journal.delete()
+            return RestoreResult.Restored(j.safetyCopy)
+        }
+        val text = runCatching { File(dir, j.safetyCopy).readText() }.getOrNull()
+            ?: return RestoreResult.NeedsRecovery("The safety copy ${j.safetyCopy} is missing.")
+        val ok = BackupCheck.inspect(text, isTestApp) as? Inspection.Ok
+            ?: return RestoreResult.NeedsRecovery("The safety copy ${j.safetyCopy} is damaged.")
+        return try {
+            applyExactly(ok.data, ok.data)
+            stores.putBackOutbox(j.outbox)
+            journal.delete()
+            RestoreResult.RolledBack("The app was closed during a restore", j.safetyCopy)
+        } catch (e: Exception) {
+            RestoreResult.NeedsRecovery(e.message ?: "error")
+        }
+    }
+
+    /**
+     * Writes [data] into the stores and checks the result. [fallback] supplies the hero and settings
+     * when [data] (an older backup) has none.
+     */
+    private suspend fun applyExactly(data: BackupData, fallback: BackupData) {
+        val hero = (data.rpg ?: fallback.rpg)?.let { normalizeHero(BackupFormat.decodeHero(it)) }
+        // Settings a backup doesn't mention keep their current value.
+        val settings = (data.settings ?: fallback.settings)?.over(stores.readSettings())
+        // B04a: the switch-over moment of a hero-less save travels in `extras` (older backups: the current one stays).
+        val dayRuleAt = BackupFormat.dayRuleAtOf(data) ?: BackupFormat.dayRuleAtOf(fallback)
+        // B12: the look travels in `extras.ui` too (older backups: the current look stays).
+        val ui = BackupFormat.uiOf(data) ?: BackupFormat.uiOf(fallback)
+        stores.replaceItemsAndLogs(data.items, data.logs)
+        BackupFormat.opsOf(data)?.let { stores.addOps(it) }
+        if (settings != null) stores.writeSettings(settings)
+        if (hero != null) stores.writeHero(hero)
+        if (dayRuleAt != null) stores.writeDayRuleAt(dayRuleAt)
+        if (ui != null) stores.writeUi(ui)
+        val expected = BackupFormat.fingerprint(data.items, data.logs, hero, settings)
+        val actual = BackupFormat.fingerprint(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings())
+        if (expected != actual) throw IllegalStateException("The restored save didn't match the backup when checked.")
+        if (dayRuleAt != null && stores.readDayRuleAt() != dayRuleAt) throw IllegalStateException("The restored save didn't match the backup when checked.")
+        if (ui != null && stores.readUi() != ui) throw IllegalStateException("The restored save didn't match the backup when checked.")
+    }
+
+    companion object {
+        const val JOURNAL = "restore-journal.json"
+        const val SNAPSHOT_TRIES = 5
+    }
+}
+
+/**
+ * Writing files in the app's own folder safely: temp file, flushed to the disk, read back, checked, then renamed.
+ * [open] is only replaced in tests, to simulate a full disk or a revoked permission.
+ */
+object LocalFiles {
+    @Volatile var open: (File) -> java.io.OutputStream = { java.io.FileOutputStream(it) }
+
+    private fun writeDurably(f: File, text: String) {
+        open(f).use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.flush()
+            (out as? java.io.FileOutputStream)?.fd?.sync()
+        }
+    }
+
+    private fun replace(tmp: File, target: File) {
+        if (!tmp.renameTo(target)) {
+            // Some file systems won't rename over an existing file. The checked temp file stays until this works.
+            target.delete()
+            if (!tmp.renameTo(target)) throw IllegalStateException("Couldn't save ${target.name}.")
+        }
+    }
+
+    fun writeAtomic(target: File, text: String) {
+        val tmp = File(target.path + ".tmp")
+        try {
+            writeDurably(tmp, text)
+            if (tmp.readText() != text) throw IllegalStateException("The file didn't save correctly.")
+        } catch (e: Exception) { tmp.delete(); throw e }
+        replace(tmp, target)
+    }
+
+    /** Like [writeAtomic], and the file must also pass every backup check before it counts. */
+    fun writeVerified(target: File, text: String, isTestApp: Boolean) {
+        val tmp = File(target.path + ".tmp")
+        try {
+            writeDurably(tmp, text)
+            if (BackupCheck.inspect(tmp.readText(), isTestApp) !is Inspection.Ok) throw IllegalStateException("The new backup didn't pass its check.")
+        } catch (e: Exception) { tmp.delete(); throw e }
+        replace(tmp, target)
+    }
+}

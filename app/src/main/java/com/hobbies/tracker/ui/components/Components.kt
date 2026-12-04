@@ -1,0 +1,162 @@
+package com.hobbies.tracker.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.accent
+
+/** A soft colored halo behind a component. */
+fun Modifier.glow(color: Color, radius: Dp = 24.dp, alpha: Float = 0.35f): Modifier = drawBehind {
+    val r = radius.toPx()
+    drawRoundRect(
+        brush = Brush.radialGradient(
+            colors = listOf(color.copy(alpha = alpha), Color.Transparent),
+            center = center,
+            radius = maxOf(size.width, size.height) / 2 + r,
+        ),
+        topLeft = Offset(-r, -r),
+        size = Size(size.width + 2 * r, size.height + 2 * r),
+        cornerRadius = CornerRadius(r * 2),
+    )
+}
+
+/** Progress bar with a glowing fill. Null means unknown total: shows a gentle shimmer stub. */
+@Composable
+fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp) {
+    // B16: the bar fills smoothly; shorter when calm, instant with Motion Off (in-app or Android's Remove animations).
+    val ms = com.hobbies.tracker.ui.fx.HeroMotion.barFillMs(com.hobbies.tracker.ui.fx.LocalMotion.current)
+    val anim by animateFloatAsState(fraction ?: 0f, if (ms == 0) snap() else tween(ms), label = "bar")
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))) {
+        if (fraction != null) {
+            Box(
+                Modifier.fillMaxWidth(anim.coerceAtLeast(0.02f)).fillMaxSize().clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color)))
+            )
+        } else if (com.hobbies.tracker.ui.fx.LocalMotion.current != com.hobbies.tracker.ui.fx.MotionLevel.FULL) {
+            // B12: Reduced or Off motion: a still, faint stub instead of the moving shimmer.
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent))))
+        } else {
+            val t = rememberInfiniteTransition(label = "s")
+            val x by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "x")
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent, x to color.copy(alpha = 0.45f), 1f to Color.Transparent
+                    )
+                )
+            )
+        }
+    }
+}
+
+/** Cover art with a tasteful fallback (moment emoji on a tinted gradient). */
+@Composable
+fun Cover(item: Item?, modifier: Modifier = Modifier, emojiSize: Int = 28, fallbackUrl: String? = null, alignment: Alignment = Alignment.Center) {
+    val accent = item?.moment?.accent ?: C.Violet
+    val placeholder: @Composable BoxScope.() -> Unit = {
+        Box(
+            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), C.Surface2))),
+            contentAlignment = Alignment.Center,
+        ) { Text(item?.moment?.emoji ?: "✨", fontSize = emojiSize.sp) }
+    }
+    Box(modifier.background(C.Surface2)) {
+        val url = item?.coverUrl ?: fallbackUrl
+        if (url == null) placeholder()
+        else SubcomposeAsyncImage(
+            model = url,
+            contentDescription = item?.title,
+            contentScale = ContentScale.Crop,
+            alignment = alignment,
+            modifier = Modifier.fillMaxSize(),
+            loading = { placeholder() },
+            error = {
+                val alt = item?.bannerUrl
+                if (alt != null && alt != url) SubcomposeAsyncImage(model = alt, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = { placeholder() })
+                else placeholder()
+            },
+        )
+    }
+}
+
+/** A burst of falling confetti, played once. */
+@Composable
+fun Confetti(modifier: Modifier = Modifier) {
+    // B12 closeout: confetti only at the FULL motion level (not with Motion Reduced/Off, Android's "Remove
+    // animations", at night or while driving), wherever it is used.
+    if (com.hobbies.tracker.ui.fx.LocalMotion.current != com.hobbies.tracker.ui.fx.MotionLevel.FULL) return
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(2600, easing = LinearEasing)) }
+    val pieces = remember {
+        val rnd = kotlin.random.Random(7)
+        val colors = listOf(C.Amber, C.Rose, C.Violet, Color(0xFF5EEAD4), Color(0xFF9BE38B), Color(0xFF8EA2FF))
+        List(70) {
+            floatArrayOf(rnd.nextFloat(), rnd.nextFloat() * 0.5f, 0.6f + rnd.nextFloat() * 0.9f, rnd.nextFloat() * 360f, (rnd.nextFloat() - 0.5f) * 0.4f, colors.indices.random(rnd).toFloat())
+        }.map { it to colors[it[5].toInt()] }
+    }
+    val t = progress.value
+    if (t >= 1f) return
+    Canvas(modifier) {
+        pieces.forEach { (p, color) ->
+            val x = (p[0] + p[4] * t) * size.width
+            val y = (-0.1f - p[1] + t * p[2] * 1.6f) * size.height
+            if (y < -20f || y > size.height + 20f) return@forEach
+            rotate(p[3] + t * 720f * p[2], Offset(x, y)) {
+                drawRect(color.copy(alpha = (1f - t).coerceIn(0f, 1f) * 0.95f + 0.05f), topLeft = Offset(x - 5f, y - 9f), size = Size(10f, 18f))
+            }
+        }
+    }
+}
+
+/** Text that rolls up when it changes, like a counter ticking over. */
+@Composable
+fun RollingText(text: String, color: Color, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+        label = "roll",
+        modifier = modifier,
+    ) { t -> Text(t, color = color, style = style, maxLines = maxLines) }
+}

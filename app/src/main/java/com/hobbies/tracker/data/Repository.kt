@@ -1,0 +1,660 @@
+package com.hobbies.tracker.data
+
+import androidx.room.withTransaction
+import kotlinx.coroutines.sync.withLock
+
+import android.content.Context
+import com.hobbies.tracker.net.MetaResult
+import com.hobbies.tracker.net.Metadata
+import com.hobbies.tracker.system.Notifier
+import com.hobbies.tracker.system.WindDown
+import kotlinx.serialization.json.Json
+import com.hobbies.tracker.widget.WidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+data class PlusResult(val item: Item, val reachedEnd: Boolean)
+
+/** B17: a finished title, the title that became the new current pick in the same save (or null), and else the first of Up next. */
+data class FinishResult(val finished: Item, val promoted: Item?, val suggested: Item?)
+
+const val NOTE_MAX = 140
+const val QUOTE_MAX = 280
+
+class Repository(
+    private val context: Context,
+    private val db: AppDatabase,
+    val prefs: Prefs,
+    private val scope: CoroutineScope,
+) {
+    private val items = db.items()
+    private val logs = db.logs()
+
+    val allItems: Flow<List<Item>> = items.all()
+    val activeItems: Flow<List<Item>> = items.active()
+    val allLogs: Flow<List<LogEntry>> = logs.all()
+    /** The hero's state, read when collected (the hero store is made after this repository). */
+    private val heroFlow: Flow<com.hobbies.tracker.rpg.RpgState?> = kotlinx.coroutines.flow.flow {
+        val app = context.applicationContext as? com.hobbies.tracker.HobbiesApp
+        if (app == null) emit(null) else emitAll(app.rpg.state)
+    }
+    /** Worked out off the main thread: the B03a freeze walk reads the whole history (and migrates an older hero once). */
+    val snapshot: Flow<Snapshot> = combine(allItems, allLogs, prefs.flow, heroFlow) { i, l, p, h -> withSavedDays(Snapshot(i, l, p.streakFreeze, p.choseHobby, PauseDays.of(p)), h, p.dayRuleAt) }
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
+
+    fun item(id: Long): Flow<Item?> = items.byId(id)
+    suspend fun get(id: Long) = items.get(id)
+    suspend fun activeNow() = items.activeOnce()
+    suspend fun snapshotNow(): Snapshot {
+        val p = prefs.get()
+        val hero = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.state.value }.getOrNull()
+        val s = Snapshot(items.allOnce(), logs.allOnce(), p.streakFreeze, p.choseHobby, PauseDays.of(p))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withSavedDays(s, hero, p.dayRuleAt) }
+    }
+
+    /**
+     * B03a: days the hero's streak freezes saved count in the streak everywhere (Home, Stats, widgets, Hero),
+     * so a bought freeze really protects it. B03b: the streak also uses the hero's day clock (game days 04:00 to 04:00,
+     * in the zone each moment happened), so every screen counts exactly the days the hero counts.
+     * Without a hero: game days in the phone's current zone, no saved days, and the same switch-over rule as a hero
+     * (from [Settings.dayRuleAt]), so the update never shrinks a streak there either.
+     */
+    private fun withSavedDays(s: Snapshot, hero: com.hobbies.tracker.rpg.RpgState?, dayRuleAt: Long): Snapshot {
+        if (hero?.cls == null) return s.copy(dayClock = Snapshot.herolessClock(dayRuleAt))
+        val (clock, saved) = runCatching { com.hobbies.tracker.rpg.Rpg.streakInputs(s, hero, s.freeze) }.getOrNull() ?: return s
+        return s.copy(dayClock = clock, savedDays = saved)
+    }
+
+    private val undoJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private suspend fun changed() {
+        WidgetUpdater.update(context)
+    }
+
+    // ---------- Progress ----------
+
+    suspend fun plusOne(id: Long): PlusResult? = addProgress(id, null)
+
+    private val opDao = db.ops()
+
+    /**
+     * B04b: whether progress operations go to the outbox (this phone syncs with an online profile). A small file, so it
+     * is known at once, also when a widget or notification starts the app. Switched by [com.hobbies.tracker.cloud.CloudSync].
+     */
+    private val outboxFlag = java.io.File(context.filesDir, "cloud_outbox_on")
+    fun setOutbox(on: Boolean) { if (on) runCatching { outboxFlag.writeText("1") } else outboxFlag.delete() }
+    val outboxOn: Boolean get() = outboxFlag.exists()
+
+    /** B04a: title + log in one Room transaction, one change at a time (see [ProgressOps]). B04b: with durable operation ids and the outbox. */
+    private val ops = ProgressOps(object : ProgressStore {
+        override suspend fun <T> transaction(block: suspend () -> T): T = db.withTransaction { block() }
+        override suspend fun item(id: Long) = items.get(id)
+        override suspend fun update(item: Item) = items.update(item)
+        override suspend fun insertLog(log: LogEntry) = logs.insert(log)
+        override suspend fun logExists(id: Long) = logs.count(id) > 0
+        override suspend fun deleteLog(id: Long) = logs.deleteById(id)
+        override suspend fun log(id: Long) = logs.get(id)
+        override suspend fun findOp(opId: String) = opDao.get(opId)
+        override suspend fun saveOp(r: OpRecord) { opDao.insert(r) }
+        override suspend fun enqueue(e: OutboxEntry) { if (outboxOn) opDao.enqueue(e) }
+        override suspend fun cancelQueuedPlus(logId: Long) = opDao.cancelPlus(logId) > 0
+        override suspend fun pickAndQueue(moment: Moment) = items.byMomentStatus(moment, Status.ACTIVE) + items.byMomentStatus(moment, Status.UP_NEXT)
+    })
+
+    /** B04b: the operations waiting for the online profile. */
+    val outboxCount: Flow<Int> = opDao.outboxCount()
+
+    /**
+     * B02b closeout: library edits count themselves in here. A restore or recovery first stops new ones
+     * ([com.hobbies.tracker.backup.RestoreGuard]) and then waits for the ones already running ([awaitEditsDone]).
+     */
+    val edits = com.hobbies.tracker.backup.EditGate { com.hobbies.tracker.backup.RestoreGuard.active }
+
+    suspend fun awaitEditsDone(timeoutMs: Long = 10_000): Boolean = edits.awaitIdle(timeoutMs)
+
+    /**
+     * Adds progress. [amount] is in the item's own unit (chapters, %, hours, episodes);
+     * null means the usual +1 step. Remembers the change so it can be undone for a little while.
+     * A double tap returns the title unchanged; an e-book at 100% logs nothing and returns it as finished-looking.
+     */
+    suspend fun addProgress(id: Long, amount: Double?, opId: String? = null): PlusResult? {
+        // B04b: the moment of the tap, taken before waiting for an earlier +1 to finish (its rewards can take a moment), so a
+        // double tap is still recognised as one when the first tap is slow.
+        val tapAt = System.currentTimeMillis()
+        return edits.run(null) {
+        when (val r = ops.plus(id, amount, opId, tapAt)) {
+            is ProgressOps.Result.Refused -> when (r.reason) {
+                ProgressRules.Reason.DUPLICATE, ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it)) }
+                else -> null
+            }
+            is ProgressOps.Result.Done -> {
+                val logId = r.logId ?: return null
+                prefs.setUndo(undoJson.encodeToString(UndoData.serializer(), UndoData(r.before, logId, r.after)), Progress.short(r.after))
+                checkMilestones(r.before, r.after)
+                afterLog()
+                if (r.before.moment == Moment.BEDTIME) WindDown.afterEpisode(context)
+                PlusResult(r.after, r.reachedEnd)
+            }
+        }
+    } }
+
+    private val undoNote = object : PendingNote<UndoNote> {
+        override suspend fun peek(): UndoNote? = prefs.peekUndo()?.let { (json, at) ->
+            UndoNote(runCatching { undoJson.decodeFromString(UndoData.serializer(), json) }.getOrNull(), at, json)
+        }
+        override suspend fun clearIf(expected: UndoNote) { prefs.clearUndoIf(expected.raw, expected.at) }
+    }
+
+    /**
+     * Puts the item back the way it was before the last +1, if that was in the last few minutes and nothing changed
+     * the same fields since (B04a: otherwise the newer change wins and nothing is undone). Two Undo taps undo once
+     * (the second finds the log gone). B04a closeout: the note is cleared only after Undo is settled, so a failed or
+     * interrupted save keeps a still-valid Undo.
+     */
+    suspend fun undoLast(maxAgeMs: Long = 5 * 60_000L): Item? { return edits.run(null) {
+        val r = ops.undoFromNote(undoNote, maxAgeMs) as? ProgressOps.Result.Done ?: return null
+        changed()
+        // B03a: the reward round sees the log is gone (frees the surprise slot, keeps the roll for a redo).
+        rpgUpdate()
+        return r.after
+    } }
+
+    suspend fun clearUndo() = prefs.setUndo(null, null)
+
+    /** Little celebrations along the way: every 100 manga chapters, 10 game hours, a quarter of a book, a season. */
+    private suspend fun checkMilestones(old: Item, new: Item) {
+        val hit: Pair<String, String>? = when (new.type) {
+            MediaType.MANGA -> (new.chapter / 100).takeIf { it > old.chapter / 100 && new.chapter >= 100 }?.let { "🥊" to "Chapter ${it * 100} of ${new.title}" }
+            MediaType.AUDIOBOOK -> (new.chapter / 10).takeIf { it > old.chapter / 10 && new.chapter >= 10 }?.let { "🎧" to "${it * 10} chapters into ${new.title}" }
+            MediaType.GAME -> (new.hoursPlayed / 10).toInt().takeIf { it > (old.hoursPlayed / 10).toInt() && new.hoursPlayed >= 10 }?.let { "⚔️" to "${it * 10} hours in ${new.title}" }
+            MediaType.EBOOK -> (new.percent / 25).takeIf { it > old.percent / 25 && new.percent in 25..99 }?.let { "📚" to "${it * 25}% through ${new.title}" }
+            MediaType.ANIME, MediaType.SERIES -> if (new.season > old.season) "🎬" to "Season ${old.season} of ${new.title} done" else null
+        }
+        hit?.let { (emoji, text) ->
+            prefs.addMilestone(emoji, text)
+            Notifier.milestone(context, emoji, text, new.moment)
+        }
+    }
+
+    /**
+     * Progress that came from a linked app (Steam, PlayStation, AniList, Trakt, Listen). [old] is the title as the
+     * sync read it. B04a: written onto the current title in one transaction; if the same fields changed meanwhile
+     * (a +1, Undo, or the same report already applied) nothing is written and the next sync reads again.
+     */
+    suspend fun recordSync(old: Item, new: Item, minutes: Int, units: Double) { edits.run(Unit) {
+        // B17 closeout F05: the "Did you finish it?" question is recorded BEFORE the report is saved, so a stop in between
+        // can't lose it. If the report isn't saved (refused, or the app stopped first), the question is dropped again by
+        // the next look at the library (CompletionRules.reconcile: the title isn't at its end) and is never shown.
+        if (new.status != Status.FINISHED && Progress.atEnd(new) && !Progress.atEnd(old))
+            runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.ask(new.id, System.currentTimeMillis()) }
+        when (val r = ops.sync(old, new, minutes, units)) {
+            is ProgressOps.Result.Refused -> Unit
+            is ProgressOps.Result.Done -> {
+                if (r.logId != null) {
+                    checkMilestones(r.before, r.after)
+                    afterLog()
+                } else changed()
+                // B17: a sync never finishes a title by itself; "Yes" goes through the same finish as every other path.
+                // (A title that reached its end some other way is asked about too: once, and never again after "Not yet".)
+                if (r.after.status != Status.FINISHED && Progress.atEnd(r.after) && !Progress.atEnd(r.before))
+                    runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.ask(r.after.id, System.currentTimeMillis()) }
+            }
+        }
+    } }
+
+    /** Links an item to a title in another app, so syncing finds it even when the names differ. */
+    suspend fun link(id: Long, source: String?, linkId: String?) { edits.run(Unit) {
+        val i = items.get(id) ?: return
+        items.update(i.copy(linkSource = source, linkId = linkId))
+        changed()
+    } }
+
+    suspend fun allNow() = items.allOnce()
+
+    /**
+     * Session timer finished (measured minutes): one TIMER log at the end time, and for games the hours played.
+     * [opId] makes a repeated submission of the same session (a notification button firing twice) count once.
+     */
+    suspend fun logTime(id: Long, minutes: Int, opId: String? = null) { edits.run(Unit) {
+        if (ops.timer(id, minutes, opId) is ProgressOps.Result.Done) afterLog()
+    } }
+
+    /**
+     * Stops the running session timer and saves its measured minutes (B04a closeout: the timer is cleared only once
+     * the session is saved, so a failed or interrupted save never loses it). Returns the minutes saved, 0 if there was
+     * nothing to save or it is already saved, null if it could not be saved now (Stop can be tapped again).
+     */
+    suspend fun stopTimer(): Int? { return edits.run(null) {
+        var minutes = 0
+        val r = ops.stopTimer(prefs.timerNote) { n -> ((System.currentTimeMillis() - n.start) / 60000.0).roundToInt().coerceAtLeast(1).also { minutes = it } }
+        if (r is ProgressOps.Result.Done) { afterLog(); minutes } else 0
+    } }
+
+    /** B04b: a changed progress field (a typed correction) also goes to the online profile as an operation. */
+    suspend fun save(item: Item) { edits.run(Unit) {
+        ops.set(item)
+        changed()
+    } }
+
+    private suspend fun afterLog() {
+        changed()
+        checkAchievements()
+        rpgUpdate()
+    }
+
+    /** Hands out RPG rewards (loot, kills, quests, level-ups) for the new progress. */
+    suspend fun rpgUpdate() {
+        runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.process() }
+    }
+
+    suspend fun checkAchievements() {
+        val s = snapshotNow()
+        val already = prefs.get().unlocked
+        val newly = Achievements.all.filter { it.id !in already && it.unlocked(s) }
+        if (newly.isNotEmpty()) {
+            prefs.addUnlocked(newly.map { it.id }.toSet())
+            newly.forEach { Notifier.achievement(context, it) }
+        }
+    }
+
+    // ---------- Status & queue ----------
+
+    /** Adds a title. If the moment has nothing active yet it becomes the active pick, otherwise it joins the end of the queue. */
+    suspend fun add(title: String, type: MediaType, moment: Moment, meta: MetaResult? = null, someday: Boolean = false): Long { return edits.run(-1L) {
+        // B04a: checking for a current pick and adding happen together, so two quick adds never make two picks.
+        val id = ops.exclusive { addLocked(title, type, moment, meta, someday) }
+        changed()
+        return id
+    } }
+
+    private suspend fun addLocked(title: String, type: MediaType, moment: Moment, meta: MetaResult?, someday: Boolean = false): Long {
+        // B18: a Someday title goes to the wishlist, never to Up next and never becomes the current pick.
+        val hasActive = someday || items.byMomentStatus(moment, Status.ACTIVE).isNotEmpty()
+        val queue = items.byMomentStatus(moment, Status.UP_NEXT)
+        val base = Item(
+            title = title.trim(),
+            type = type,
+            moment = moment,
+            status = if (someday) Status.ON_HOLD else if (hasActive) Status.UP_NEXT else Status.ACTIVE,
+            shelf = if (someday) Shelf.SOMEDAY else null,
+            queueOrder = (queue.maxOfOrNull { it.queueOrder } ?: 0) + 1,
+            startedAt = if (hasActive) null else System.currentTimeMillis(),
+            chapter = if (type == MediaType.AUDIOBOOK || type == MediaType.MANGA) 0 else 0,
+            episode = 0,
+        )
+        return items.insert(meta?.let { applyMeta(base, it) } ?: base)
+    }
+
+    /** B19: the outcome of a Quick Add. */
+    sealed class QuickResult {
+        data class Added(val ids: List<Long>) : QuickResult()
+        /**
+         * The duplicates of [title] are not exactly the ones the person confirmed (one was added or synced meanwhile, or
+         * removed), or it repeats another title of the same save without confirmation: nothing was saved (B19 F02).
+         */
+        data class NewDuplicate(val title: String) : QuickResult()
+        /** A backup is being restored: nothing was saved. */
+        object Busy : QuickResult()
+    }
+
+    /**
+     * B19: saves the titles confirmed in Quick Add, all in ONE locked transaction (all or nothing). Right before writing,
+     * every title is checked again against the whole library and against the other titles of this save
+     * ([QuickAddRules.saveProblem], closeout F02): its duplicates must be exactly the ones the person confirmed with
+     * "Add anyway", so a duplicate is never made silently, and no title is skipped or saved partly. The widget refresh
+     * after the commit can't turn a saved result into an error (F04).
+     * Uses the same rules as every add ([QuickAddRules.place]); no existing title's progress, history or info changes,
+     * except that "Now" moves the old current pick to the top of Up next (as "Make current").
+     */
+    suspend fun quickAdd(saves: List<QuickAddRules.Save>): QuickResult { return edits.run(QuickResult.Busy) {
+        if (saves.isEmpty()) return QuickResult.Added(emptyList())
+        val result = ops.exclusive<QuickResult> {
+            val all = items.allOnce()
+            QuickAddRules.saveProblem(all, saves)?.let { return@exclusive QuickResult.NewDuplicate(it) }
+            val ids = mutableListOf<Long>()
+            for (s in saves) {
+                val inMoment = Status.entries.flatMap { items.byMomentStatus(s.moment, it) }
+                val base = Item(title = s.title.trim().take(200), type = s.type, moment = s.moment)
+                val (new, demoted) = QuickAddRules.place(inMoment, s.meta?.let { applyMeta(base, it, keepTitle = true) } ?: base, s.dest, System.currentTimeMillis())
+                demoted.forEach { items.update(it) }
+                ids += items.insert(new)
+            }
+            QuickResult.Added(ids)
+        }
+        if (result is QuickResult.Added && result.ids.isNotEmpty()) runCatching { changed() }
+        return result
+    } }
+
+    /** Adds many titles at once and fills in their covers in the background. */
+    suspend fun addMany(titles: List<String>, type: MediaType, moment: Moment, someday: Boolean = false): Int {
+        val clean = titles.map { it.trim().trimStart('-', '•', '*', ' ').trim() }.filter { it.isNotEmpty() }.distinct()
+        val ids = clean.map { add(it, type, moment, someday = someday) }
+        scope.launch {
+            ids.forEach { id -> runCatching { enrich(id) } }
+            changed()
+        }
+        return ids.size
+    }
+
+    /** Looks up the best match online and fills cover and info, keeping the user's progress. */
+    suspend fun enrich(id: Long): Boolean {
+        val i = items.get(id) ?: return false
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        val results = Metadata.search(i.title, i.type, prefs.secrets.get().rawgKey)
+        val best = results.firstOrNull() ?: return false
+        val full = Metadata.details(best)
+        return applyLookup(i, gen, full, keepTitle = true)
+    }
+
+    suspend fun attachMeta(id: Long, meta: MetaResult) {
+        val i = items.get(id) ?: return
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        val full = Metadata.details(meta)
+        if (applyLookup(i, gen, full, keepTitle = false)) changed()
+    }
+
+    /**
+     * Writes the result of a cover/info lookup that was started for [before] (read when the lookup began, restore
+     * generation [gen]). The title is read again right before writing (the lookup can take a while, B02b closeout), and
+     * B04b closeout: nothing is written if a restore happened meanwhile or the title under this id is now another one
+     * (a lookup for the old save must never land on a restored title that happens to have the same id). See [MetaGuard].
+     */
+    suspend fun applyLookup(before: Item, gen: Long, full: MetaResult, keepTitle: Boolean): Boolean = edits.run(false) {
+        val cur = items.get(before.id) ?: return false
+        if (!MetaGuard.stillFor(before, cur, gen, com.hobbies.tracker.backup.RestoreGuard.generation)) return false
+        items.update(applyMeta(cur, full, keepTitle))
+        true
+    }
+
+    suspend fun enrichPrefillOnce() {
+        if (prefs.get().enrichedPrefill) return
+        // B04b closeout: the list is from this moment's save; if a backup is restored meanwhile, the rest is left for the
+        // next start (it would be the old save's list).
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        var ok = 0
+        for (it in items.allOnce().filter { it.coverUrl == null }) {
+            if (com.hobbies.tracker.backup.RestoreGuard.generation != gen || com.hobbies.tracker.backup.RestoreGuard.active) break
+            if (runCatching { enrich(it.id) }.getOrDefault(false)) ok++
+        }
+        if (ok > 0) prefs.setEnriched()
+        changed()
+    }
+
+    /** Adds the user's lists once (see [Seed]) and fetches covers in the background. */
+    suspend fun seedOnce() {
+        if (prefs.get().seedVersion >= Seed.VERSION) return
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return // tried again at the next start
+        fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+        // Version 1 put the Kobo books in the car queue: move them to Kobo reading.
+        val kobo = Seed.entries.filter { it.moment == Moment.KOBO }
+        val koboTitles = kobo.associateBy { norm(it.title) }
+        items.allOnce().filter { it.moment == Moment.CAR && it.status == Status.UP_NEXT && norm(it.title) in koboTitles }.forEach { old ->
+            items.delete(old)
+        }
+        val existing = items.allOnce().map { norm(it.title) }.toMutableSet()
+        val added = mutableListOf<Long>()
+        for (e in Seed.entries) {
+            if (norm(e.title) in existing) continue
+            existing += norm(e.title)
+            val queue = items.byMomentStatus(e.moment, Status.UP_NEXT)
+            val hasActive = items.byMomentStatus(e.moment, Status.ACTIVE).isNotEmpty()
+            val left = e.hoursToGo?.let { it * 60 }
+            val total = if (left != null && e.percentRead != null && e.percentRead < 100)
+                (left / (1 - e.percentRead / 100.0)).toInt() else null
+            added += items.insert(
+                Item(
+                    title = e.title, type = e.type, moment = e.moment, creator = e.creator,
+                    status = if (hasActive) Status.UP_NEXT else Status.ACTIVE,
+                    queueOrder = (queue.maxOfOrNull { it.queueOrder } ?: 0) + 1,
+                    minutesLeft = left, totalMinutes = total, percent = e.percentRead ?: 0, chapter = e.chapter,
+                )
+            )
+        }
+        for ((title, ch) in Seed.chapterFixes) {
+            items.allOnce().firstOrNull { norm(it.title) == norm(title) && it.chapter < ch }?.let { items.update(it.copy(chapter = ch)) }
+        }
+        prefs.setSeedVersion(Seed.VERSION)
+        changed()
+        added.forEach { runCatching { enrich(it) } }
+        changed()
+    }
+
+    private fun applyMeta(i: Item, m: MetaResult, keepTitle: Boolean = false) = i.copy(
+        title = if (keepTitle) i.title else m.title,
+        coverUrl = m.coverUrl ?: i.coverUrl,
+        bannerUrl = m.bannerUrl ?: i.bannerUrl,
+        description = m.description ?: i.description,
+        creator = m.creator ?: i.creator,
+        year = m.year ?: i.year,
+        source = m.source,
+        externalId = m.externalId,
+        totalChapters = m.totalChapters ?: i.totalChapters,
+        seasonEpisodes = m.seasonEpisodes?.joinToString(",") ?: i.seasonEpisodes,
+        episodeMinutes = m.episodeMinutes ?: i.episodeMinutes,
+    )
+
+    /** B04a: the old pick moves to Up next and this one becomes the pick in one transaction (never two picks). */
+    suspend fun makeActive(id: Long) { edits.run(Unit) {
+        val done = ops.exclusive {
+            val i = items.get(id) ?: return@exclusive false
+            val current = items.byMomentStatus(i.moment, Status.ACTIVE)
+            val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
+            val front = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1
+            current.filter { it.id != id }.forEach { items.update(it.copy(status = Status.UP_NEXT, queueOrder = front)) }
+            items.update(i.copy(status = Status.ACTIVE, shelf = if (i.shelf != null) "" else null, startedAt = i.startedAt ?: System.currentTimeMillis(), finishedAt = null))
+            true
+        }
+        if (done) changed()
+    } }
+
+    /**
+     * B17: the one completion path on the phone (Detail, "looks finished" after a +1 or a linked app, every screen).
+     * Title, FINISH log and (outside Bedtime, D34 rev. B17) the next Up next title as the new current pick are saved in ONE
+     * transaction ([ProgressOps.finish]); nothing is opened or played. [at]: when it was really finished (default now).
+     * Finishing an already finished title does nothing and returns null. The Boss defeated recap is derived afterwards
+     * from the library ([CompletionInbox]), the same way for finishes made on the web or in Claude.
+     */
+    suspend fun finish(id: Long, at: Long? = null): FinishResult? { return edits.run(null) {
+        val r = ops.finish(id, at) { ProgressRules.phonePromotesOnFinish(it) } as? ProgressOps.Result.Done ?: return null
+        // The recap is queued before the reward round runs, so the round can hand its boss rewards to that recap.
+        runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.reconcile(items.allOnce()) }
+        afterLog()
+        val suggested = if (r.next == null) suggestNext(r.before.moment) else null
+        return FinishResult(r.after, r.next, suggested)
+    } }
+
+    /**
+     * B17: after a Bedtime title's recap (the next day), the first Up next show becomes the current pick, if the moment
+     * has none yet. Never opens or plays anything. Returns the new pick, or null.
+     */
+    suspend fun promoteNext(moment: Moment, restoreGen: Long? = null): Item? { return edits.run(null) {
+        // Final closeout C02: from a recap, only on the save the recap was shown on (no restore since).
+        if (restoreGen != null && restoreGen != com.hobbies.tracker.backup.RestoreGuard.generation) return null
+        val next = ops.exclusive {
+            val all = items.byMomentStatus(moment, Status.ACTIVE) + items.byMomentStatus(moment, Status.UP_NEXT)
+            ProgressRules.promoteAfterRecap(all, moment, System.currentTimeMillis())?.also { items.update(it) }
+        }
+        if (next != null) changed()
+        return next
+    } }
+
+    /** Pauses the current pick without losing it. Returns the suggested next pick. */
+    suspend fun putOnHold(id: Long): Item? { return edits.run(null) {
+        val i = items.get(id) ?: return null
+        // B18: "Put on hold" = Paused (never Someday or Abandoned, even if an old shelf value is left over).
+        items.update(i.copy(status = Status.ON_HOLD, shelf = if (i.shelf != null) "" else null))
+        changed()
+        return suggestNext(i.moment)
+    } }
+
+    /**
+     * B18: moves a title to another place of its moment (Now, Up next, Someday, Paused, Abandoned) in one locked step:
+     * still one current pick per moment, nothing launched, progress and history untouched. Finishing goes through
+     * [finish]. Returns the suggested next pick when the current pick left (as [putOnHold]), else null.
+     */
+    suspend fun moveTo(id: Long, to: Place, top: Boolean = false): Item? { return edits.run(null) {
+        val moved = ops.exclusive {
+            val i = items.get(id) ?: return@exclusive null
+            val all = Status.entries.flatMap { items.byMomentStatus(i.moment, it) }
+            val changes = PlaceRules.move(all, id, to, System.currentTimeMillis(), top)
+            changes.forEach { items.update(it) }
+            if (changes.isEmpty()) null else i
+        } ?: return null
+        changed()
+        return if (moved.status == Status.ACTIVE && to != Place.NOW) suggestNext(moved.moment) else null
+    } }
+
+    /** B18: the Up next queue of [moment] in the order of [ids] (a drag in the Library). */
+    suspend fun reorderQueue(moment: Moment, ids: List<Long>) { edits.run(Unit) {
+        val changes = ops.exclusive { PlaceRules.reorder(items.byMomentStatus(moment, Status.UP_NEXT), ids).onEach { items.update(it) } }
+        if (changes.isNotEmpty()) changed()
+    } }
+
+    /** B18: favourite on or off. Never changes anything else. */
+    /**
+     * B20 (D63): set a title's length (a confirmed look-up, a typed length, or clearing your own). Read and written inside
+     * the progress lock and transaction, so a +1 or finish landing at the same time is never overwritten. Lengths never
+     * change rewards directly: the boss keeps its HP and only spreads what is left over the new length (D64).
+     */
+    suspend fun setLength(id: Long, change: (Item) -> Item) { edits.run(Unit) {
+        ops.exclusive { items.get(id)?.let { items.update(change(it)) } } ?: return
+        changed()
+        rpgUpdate()
+    } }
+
+    /** B20: the keys for length look-ups (all optional, from the secrets store). */
+    suspend fun lengthKeys(): com.hobbies.tracker.net.Lengths.Keys = runCatching {
+        prefs.secrets.get().let { com.hobbies.tracker.net.Lengths.Keys(it.rawgKey, it.igdbId, it.igdbSecret) }
+    }.getOrDefault(com.hobbies.tracker.net.Lengths.Keys())
+
+    suspend fun toggleFavorite(id: Long) { edits.run(Unit) {
+        // B18 closeout F02: read and write inside the progress lock and transaction, so a +1, a finish or a move that
+        // lands at the same time is never overwritten by an older copy of the title.
+        ops.exclusive { items.get(id)?.let { items.update(PlaceRules.toggleFavorite(it)) } } ?: return
+        changed()
+    } }
+
+    /**
+     * B17: rating (1-5 or null), short note and favourite quote of a title. Never changes its status, finish time or
+     * rewards; can be changed again at any time. A quote that was set and is cleared is stored as "" (see [Item.quote]).
+     */
+    suspend fun rate(id: Long, rating: Int?, note: String?, quote: String? = null, finishedAt: Long? = null, restoreGen: Long? = null) { edits.run(Unit) {
+        // Final closeout C02: from a recap, only on the save it was shown on and only on that same completion.
+        if (restoreGen != null && restoreGen != com.hobbies.tracker.backup.RestoreGuard.generation) return
+        val i = items.get(id) ?: return
+        if (finishedAt != null && (i.status != Status.FINISHED || i.finishedAt != finishedAt)) return
+        val q = quote?.trim()?.take(QUOTE_MAX)?.takeIf { it.isNotEmpty() } ?: if (i.quote != null) "" else null
+        val updated = i.copy(rating = rating?.takeIf { it in 1..5 }, note = note?.trim()?.take(NOTE_MAX)?.takeIf { it.isNotEmpty() }, quote = q)
+        if (updated == i) return
+        items.update(updated)
+        checkAchievements()
+        changed()
+    } }
+
+    /** Swaps a random title from the queue in as the current pick. */
+    suspend fun randomQueued(moment: Moment): Item? = items.byMomentStatus(moment, Status.UP_NEXT).randomOrNull()
+
+    suspend fun queued(moment: Moment): List<Item> = items.byMomentStatus(moment, Status.UP_NEXT)
+
+    suspend fun suggestNext(moment: Moment): Item? = items.byMomentStatus(moment, Status.UP_NEXT).firstOrNull()
+
+    suspend fun move(id: Long, up: Boolean) { edits.run(Unit) {
+        val i = items.get(id) ?: return
+        val queue = items.byMomentStatus(i.moment, Status.UP_NEXT).toMutableList()
+        val idx = queue.indexOfFirst { it.id == id }
+        val target = if (up) idx - 1 else idx + 1
+        if (idx < 0 || target !in queue.indices) return
+        queue.add(target, queue.removeAt(idx))
+        queue.forEachIndexed { n, it -> if (it.queueOrder != n) items.update(it.copy(queueOrder = n)) }
+        changed()
+    } }
+
+    suspend fun moveToTop(id: Long) { edits.run(Unit) {
+        val i = items.get(id) ?: return
+        val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
+        items.update(i.copy(queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
+        changed()
+    } }
+
+    suspend fun backToQueue(id: Long) { edits.run(Unit) {
+        val i = items.get(id) ?: return
+        val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
+        items.update(i.copy(status = Status.UP_NEXT, shelf = if (i.shelf != null) "" else null, finishedAt = null, queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
+        changed()
+    } }
+
+    /** B18 closeout F01: Someday, Paused and Abandoned titles keep their place in the new moment ([PlaceRules.changeMoment]). */
+    suspend fun changeMoment(id: Long, moment: Moment) { edits.run(Unit) {
+        ops.exclusive {
+            val i = items.get(id) ?: return@exclusive null
+            if (i.moment == moment) return@exclusive null
+            val target = items.byMomentStatus(moment, Status.ACTIVE) + items.byMomentStatus(moment, Status.UP_NEXT)
+            PlaceRules.changeMoment(i, moment, target).also { items.update(it) }
+        } ?: return
+        changed()
+    } }
+
+    suspend fun delete(id: Long) { edits.run(Unit) {
+        val i = items.get(id) ?: return
+        db.withTransaction {
+            logs.deleteForItem(id)
+            // B04b: its waiting progress operations go too (the deletion itself is sent to the online profile).
+            opDao.clearOutboxFor(id)
+            items.delete(i)
+        }
+        changed()
+    } }
+
+    // ---------- Backup ----------
+    suspend fun allItemsOnce(): List<Item> = items.allOnce()
+    suspend fun allLogsOnce(): List<LogEntry> = logs.allOnce()
+    suspend fun allOpsOnce(): List<OpRecord> = opDao.all()
+    suspend fun addOps(ops: List<OpRecord>) = opDao.insertAll(ops)
+    suspend fun outboxOnce(): List<OutboxEntry> = opDao.outbox()
+    /** Closeout §3: the unsent operations of the save that was put back (rollback of a failed or interrupted restore). */
+    suspend fun putBackOutbox(entries: List<OutboxEntry>) { if (entries.isNotEmpty()) db.withTransaction { opDao.putBack(entries) } }
+
+    /** Replaces items and history in one Room transaction: if anything fails, neither changes. */
+    suspend fun replaceAll(newItems: List<Item>, newLogs: List<LogEntry>, newOps: List<OpRecord>? = null) {
+        db.withTransaction {
+            logs.clear(); items.clear()
+            items.insertAll(newItems)
+            logs.insertAll(newLogs)
+            // B04b: operations waiting to be sent belong to the save that was replaced: never sent into the new one.
+            opDao.clearOutbox()
+            if (newOps != null) opDao.insertAll(newOps)
+        }
+        changed()
+    }
+
+    /** Runs [block] while no +1, timer or other progress change can happen (used by restore). */
+    suspend fun <T> withProgressPaused(block: suspend () -> T): T = ops.lock.withLock { block() }
+}
+
+@kotlinx.serialization.Serializable
+data class BackupData(
+    val version: Int,
+    val items: List<Item>,
+    val logs: List<LogEntry>,
+    /** Hero, gear, gold, stickers (rpg_state.json). Missing in backups made before version 2. */
+    val rpg: kotlinx.serialization.json.JsonElement? = null,
+    // Version 3 (B02b), see backup/BackupFormat.kt. All optional so older files still read.
+    val format: String? = null,
+    /** "production" (the real app) or "test" (Hobbies Test). */
+    val environment: String? = null,
+    val createdAt: Long = 0,
+    val appVersion: String? = null,
+    val settings: com.hobbies.tracker.backup.PortableSettings? = null,
+    /** Room for future sections (appearance, seasons, companions, ...): name -> data. */
+    val extras: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+    /** SHA-256 over everything above (with checksum = null). */
+    val checksum: String? = null,
+) {
+    companion object { const val VERSION = 4 }
+}
+

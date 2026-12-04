@@ -1,0 +1,4 @@
+<!-- Hobbies Test: an amber icon with a red band, so it can't be mistaken for the real (purple) app. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:type="radial" android:gradientRadius="80%p" android:centerX="0.5" android:centerY="0.35" android:startColor="#FFFFB454" android:endColor="#FF8A4B00"/>
+</shape>

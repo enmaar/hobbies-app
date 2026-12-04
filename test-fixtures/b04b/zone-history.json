@@ -1,0 +1,232 @@
+{
+ "resetHour": 4,
+ "cases": [
+  {
+   "name": "before travelling, 23:30 Brussels",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1796855400000,
+   "fallback": "America/New_York",
+   "zone": "Europe/Brussels",
+   "gameDay": "2026-12-09"
+  },
+  {
+   "name": "before travelling, 00:30 Brussels belongs to the day before",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1796859000000,
+   "fallback": "America/New_York",
+   "zone": "Europe/Brussels",
+   "gameDay": "2026-12-09"
+  },
+  {
+   "name": "exactly at the Tokyo mark",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1796860800000,
+   "fallback": "America/New_York",
+   "zone": "Asia/Tokyo",
+   "gameDay": "2026-12-10"
+  },
+  {
+   "name": "in Tokyo, 02:00 local (still the previous game day)",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1797008400000,
+   "fallback": "America/New_York",
+   "zone": "Asia/Tokyo",
+   "gameDay": "2026-12-11"
+  },
+  {
+   "name": "in Tokyo, 04:00 local (new game day)",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1797015600000,
+   "fallback": "America/New_York",
+   "zone": "Asia/Tokyo",
+   "gameDay": "2026-12-12"
+  },
+  {
+   "name": "one ms before coming home",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1797526799999,
+   "fallback": "America/New_York",
+   "zone": "Asia/Tokyo",
+   "gameDay": "2026-12-17"
+  },
+  {
+   "name": "home again",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Europe/Brussels"
+    },
+    {
+     "from": 1796860800000,
+     "zone": "Asia/Tokyo"
+    },
+    {
+     "from": 1797526800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1797559200000,
+   "fallback": "America/New_York",
+   "zone": "Europe/Brussels",
+   "gameDay": "2026-12-17"
+  },
+  {
+   "name": "before the first mark uses the first mark's zone",
+   "zones": [
+    {
+     "from": 1796122800000,
+     "zone": "Europe/Brussels"
+    }
+   ],
+   "at": 1795136400000,
+   "fallback": "America/New_York",
+   "zone": "Europe/Brussels",
+   "gameDay": "2026-11-19"
+  },
+  {
+   "name": "no marks: the fallback zone",
+   "zones": [],
+   "at": 1796457600000,
+   "fallback": "America/New_York",
+   "zone": "America/New_York",
+   "gameDay": "2026-12-04"
+  },
+  {
+   "name": "unknown zone name: the fallback zone",
+   "zones": [
+    {
+     "from": 0,
+     "zone": "Not/AZone"
+    }
+   ],
+   "at": 1796457600000,
+   "fallback": "America/New_York",
+   "zone": "America/New_York",
+   "gameDay": "2026-12-04"
+  }
+ ],
+ "goal": {
+  "zones": [
+   {
+    "from": 0,
+    "zone": "Europe/Brussels"
+   },
+   {
+    "from": 1796860800000,
+    "zone": "Asia/Tokyo"
+   },
+   {
+    "from": 1797526800000,
+    "zone": "Europe/Brussels"
+   }
+  ],
+  "fallback": "America/New_York",
+  "now": 1797076800000,
+  "logs": [
+   {
+    "moment": "QUICK",
+    "at": 1797019200000,
+    "by": "phone"
+   },
+   {
+    "moment": "QUICK",
+    "at": 1797026400000,
+    "by": "web"
+   },
+   {
+    "moment": "BEDTIME",
+    "at": 1797013800000,
+    "by": "phone (offline, sent later)"
+   },
+   {
+    "moment": "KOBO",
+    "at": 1797073200000,
+    "by": "claude"
+   },
+   {
+    "moment": "CAR",
+    "at": 1797026400000,
+    "by": "web"
+   }
+  ],
+  "momentsToday": 3
+ }
+}

@@ -1,0 +1,345 @@
+package com.hobbies.tracker.backup
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.hobbies.tracker.BuildConfig
+import com.hobbies.tracker.cloud
+import com.hobbies.tracker.data.BackupData
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.widget.WidgetUpdater
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** While true: no rewards, no cloud sync, no background backups or linked-app syncs (B02b). */
+object RestoreGuard {
+    /**
+     * For the screen: a blocking "Restoring…" overlay only while a restore or recovery is actually running.
+     * (If recovery fails, [active] stays on to protect the save, but the app stays usable and shows the problem.)
+     */
+    val running = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val flow: kotlinx.coroutines.flow.StateFlow<Boolean> get() = running
+    @Volatile var active: Boolean = false
+        set(v) { if (v) generation++; field = v }
+    /** Goes up every time a restore starts, so work that began before it can tell its data is stale. */
+    @Volatile var generation: Long = 0
+        private set
+}
+
+/** The phone's real stores behind [SaveStores]. */
+class AndroidSaveStores(private val c: Context) : SaveStores {
+    override suspend fun readItems() = c.repo.allItemsOnce()
+    override suspend fun readLogs() = c.repo.allLogsOnce()
+    override suspend fun replaceItemsAndLogs(items: List<com.hobbies.tracker.data.Item>, logs: List<com.hobbies.tracker.data.LogEntry>) = c.repo.replaceAll(items, logs)
+    override suspend fun readSettings() = PortableSettings.from(c.repo.prefs.get())
+    override suspend fun writeSettings(s: PortableSettings) { c.repo.prefs.applyPortable(s) }
+    override suspend fun readHero(): RpgState = c.rpgStore.state.value
+    override suspend fun writeHero(s: RpgState) = c.rpgStore.replaceExact(s)
+    override suspend fun readDayRuleAt() = c.repo.prefs.get().dayRuleAt
+    override suspend fun writeDayRuleAt(at: Long) { c.repo.prefs.setDayRuleAt(at) }
+    override suspend fun readUi(): String? = c.repo.prefs.uiText()
+    override suspend fun writeUi(text: String) { c.repo.prefs.setUi(com.hobbies.tracker.data.UiPrefs.decode(text)) }
+    override suspend fun readOps() = c.repo.allOpsOnce()
+    override suspend fun addOps(ops: List<com.hobbies.tracker.data.OpRecord>) = c.repo.addOps(ops)
+    override suspend fun readOutbox() = c.repo.outboxOnce()
+    override suspend fun putBackOutbox(entries: List<com.hobbies.tracker.data.OutboxEntry>) = c.repo.putBackOutbox(entries)
+}
+
+/** One backup you can go back to, kept on the phone. */
+data class RecoveryPoint(val file: File, val kind: Kind, val at: Long, val preview: BackupPreview?, val problem: String?) {
+    enum class Kind(val label: String) { DAILY("Daily backup"), BEFORE_RESTORE("Before a restore"), BEFORE_SIGNIN("Before signing in"), BEFORE_IMPORT("Before an import"), BEFORE_RECOVER("Before using the online profile") }
+}
+
+/**
+ * B02b: making, checking, keeping and restoring backups.
+ * - On the phone: one checked copy per day in files/backups (also covered by Android's own backup in the real app),
+ *   7 kept; safety copies before restores and sign-ins, 3 of each kept.
+ * - In a picked folder (e.g. Google Drive): a new dated file each time, read back and checked, older ones
+ *   (only our own dated files) removed afterwards. A file is never overwritten in place.
+ */
+object Backups {
+    const val KEEP_FOLDER = 7
+    private val isTest get() = BuildConfig.IS_TEST
+
+    /** File names: the real app and Hobbies Test never share a name, so neither can replace the other's files. */
+    val prefix: String get() = if (isTest) "hobbies-TEST-backup" else "hobbies-backup"
+
+    fun dir(c: Context) = File(c.filesDir, "backups").apply { mkdirs() }
+
+    fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) })
+
+    suspend fun build(c: Context): BackupData = engine(c).snapshot()
+
+    fun datedName(now: Long = System.currentTimeMillis()): String =
+        "$prefix-" + DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(now)) + ".json"
+
+    // ------------------------------------------------------------------ making backups
+
+    /** "Create backup now" and the daily job: a checked copy on the phone, plus one in the folder if one is chosen. */
+    suspend fun backupNow(c: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        val prefs = c.repo.prefs
+        val text = BackupFormat.encode(build(c))
+        val local = runCatching { writeDailyLocal(c, text) }
+        if (local.isFailure) {
+            prefs.setBackupError("The backup on this phone failed: ${friendly(local.exceptionOrNull())}")
+            return@withContext Result.failure(local.exceptionOrNull()!!)
+        }
+        val folder = prefs.get().backupFolderUri
+        if (folder != null) {
+            // The copy on the phone worked, so it counts even if the folder fails; the folder problem is shown apart.
+            prefs.setLastBackup(System.currentTimeMillis())
+            val r = runCatching { writeToFolder(c, Uri.parse(folder), text) }
+            if (r.isFailure) {
+                prefs.setFolderError("The copy in your backup folder failed: ${friendly(r.exceptionOrNull())}")
+                return@withContext Result.failure(r.exceptionOrNull()!!)
+            }
+            prefs.setLastFolderBackup(System.currentTimeMillis())
+            return@withContext Result.success(Unit)
+        }
+        prefs.setLastBackup(System.currentTimeMillis())
+        Result.success(Unit)
+    }
+
+    /** Today's checked copy on the phone. Old copies are only removed after the new one passed its check. */
+    private fun writeDailyLocal(c: Context, text: String) {
+        val f = File(dir(c), "hobbies-${LocalDate.now()}.json")
+        LocalFiles.writeVerified(f, text, isTest)
+        pruneLocal(c, keep = f)
+    }
+
+    /** A safety copy of everything on the phone, before something replaces or merges data. */
+    suspend fun safetyCopy(c: Context, tag: String) = withContext(Dispatchers.IO) {
+        val f = File(dir(c), "before-$tag-${System.currentTimeMillis()}.json")
+        LocalFiles.writeVerified(f, BackupFormat.encode(build(c)), isTest)
+        pruneLocal(c, keep = f)
+        f.name
+    }
+
+    /**
+     * B04b: a recovery copy made by the cloud sync (the online profile before it was replaced, or your unsent changes to
+     * a title deleted elsewhere). Written and read back; kept in the same folder as the safety copies (newest 20 kept).
+     */
+    suspend fun recoveryCopy(c: Context, name: String, text: String): String = withContext(Dispatchers.IO) {
+        val safe = name.filter { it.isLetterOrDigit() || it in "-_." }.take(120)
+        val f = File(dir(c), "recovery-$safe")
+        // Not a backup (a copy of online rows or of unsent changes): sealed with a checksum (closeout §7), written safely,
+        // then read back and opened; a copy that doesn't open intact counts as not made.
+        LocalFiles.writeAtomic(f, RecoveryCopy.seal(name, text, System.currentTimeMillis()))
+        val back = RecoveryCopy.open(f.readText())
+        if (back !is RecoveryCopy.Opened.Ok || back.data != text) { f.delete(); error("The recovery copy didn't pass its check") }
+        dir(c).listFiles()?.filter { it.name.startsWith("recovery-") }?.sortedByDescending { it.lastModified() }?.drop(20)?.forEach { it.delete() }
+        f.name
+    }
+
+    private fun pruneLocal(c: Context, keep: File) {
+        // The safety copy that unfinished restore notes point to is never removed.
+        val guarded = engine(c).protectedCopy()
+        com.hobbies.tracker.system.Backup.pruneOld(dir(c).listFiles()?.toList().orEmpty())
+            .filter { it != keep && it.name != guarded }.forEach { it.delete() }
+    }
+
+    /** Saves to a file the user just picked (Save a copy…). It is read back and checked. */
+    suspend fun writeToPickedFile(c: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val text = BackupFormat.encode(build(c))
+        // Never truncate a file that already has something in it (it could be a real backup).
+        val existing = runCatching { c.contentResolver.openInputStream(uri)?.let { readLimited(it) } }.getOrNull()
+        PickedFile.problemWith(existing)?.let { error(it) }
+        c.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Couldn't open that file")
+        val back = readLimited(c.contentResolver.openInputStream(uri) ?: error("Couldn't read the file back"))
+        if (BackupCheck.inspect(back, isTest) !is Inspection.Ok) error("The saved file didn't pass its check")
+        c.repo.prefs.setLastBackup(System.currentTimeMillis())
+    }
+
+    /** A new dated file in the folder, read back and checked; then older backups of ours are removed (see [FolderBackup]). */
+    private fun writeToFolder(c: Context, tree: Uri, text: String) {
+        FolderBackup.write(SafFolder(c, tree), text, prefix, isTest, KEEP_FOLDER)
+    }
+
+    /** A picked folder through Android's document picker. */
+    private class SafFolder(private val c: Context, private val tree: Uri) : DocStore {
+        private val cr get() = c.contentResolver
+        private fun uri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        override fun list(): List<DocStore.Doc> {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val out = mutableListOf<DocStore.Doc>()
+            cr.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cur ->
+                while (cur.moveToNext()) out += DocStore.Doc(cur.getString(0), cur.getString(1) ?: "")
+            } ?: error("Couldn't open the backup folder")
+            return out
+        }
+        override fun create(name: String): DocStore.Doc {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val doc = DocumentsContract.createDocument(cr, parent, "application/json", name) ?: error("Couldn't create a file in the backup folder")
+            return DocStore.Doc(DocumentsContract.getDocumentId(doc), name)
+        }
+        override fun write(id: String, bytes: ByteArray) {
+            cr.openOutputStream(uri(id), "wt")?.use { it.write(bytes); it.flush() } ?: error("Couldn't write to the backup folder")
+        }
+        override fun read(id: String): String = readLimited(cr.openInputStream(uri(id)) ?: error("Couldn't read the backup back"))
+        override fun delete(id: String) { DocumentsContract.deleteDocument(cr, uri(id)) }
+    }
+
+    /** The old single backup file (build 86 and earlier): only ever deleted when the owner asks, never automatically. */
+    suspend fun deleteOldFile(c: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        val old = c.repo.prefs.get().backupUri ?: return@withContext Result.success(Unit)
+        runCatching {
+            val uri = Uri.parse(old)
+            if (!DocumentsContract.deleteDocument(c.contentResolver, uri)) error("The storage app didn't allow it")
+            runCatching { c.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            c.repo.prefs.setBackupUri(null)
+            Unit
+        }
+    }
+
+    // ------------------------------------------------------------------ reading and checking
+
+    fun readLimited(input: InputStream): String = input.use { s ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = s.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > BackupFormat.MAX_BYTES) error("This file is too big to be a Hobbies backup")
+            out.write(buf, 0, n)
+        }
+        out.toString(Charsets.UTF_8.name())
+    }
+
+    suspend fun inspectUri(c: Context, uri: Uri): Inspection = withContext(Dispatchers.IO) {
+        val text = try { readLimited(c.contentResolver.openInputStream(uri) ?: error("Couldn't open the file")) }
+        catch (e: Exception) { return@withContext Inspection.Problem(friendly(e)) }
+        BackupCheck.inspect(text, isTest)
+    }
+
+    suspend fun inspectFile(f: File): Inspection = withContext(Dispatchers.IO) {
+        val text = try { readLimited(f.inputStream()) } catch (e: Exception) { return@withContext Inspection.Problem(friendly(e)) }
+        BackupCheck.inspect(text, isTest)
+    }
+
+    /** Copies on the phone you can go back to, newest first. */
+    suspend fun recoveryPoints(c: Context): List<RecoveryPoint> = withContext(Dispatchers.IO) {
+        dir(c).listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull { f ->
+            val kind = when {
+                f.name.startsWith("hobbies-") -> RecoveryPoint.Kind.DAILY
+                f.name.startsWith("before-restore-") -> RecoveryPoint.Kind.BEFORE_RESTORE
+                f.name.startsWith("before-signin-") -> RecoveryPoint.Kind.BEFORE_SIGNIN
+                f.name.startsWith("before-import-") -> RecoveryPoint.Kind.BEFORE_IMPORT
+                f.name.startsWith("before-recover-") -> RecoveryPoint.Kind.BEFORE_RECOVER // D45: unsent changes live here
+                else -> return@mapNotNull null
+            }
+            when (val i = inspectFile(f)) {
+                is Inspection.Ok -> RecoveryPoint(f, kind, i.preview.createdAt ?: f.lastModified(), i.preview, null)
+                is Inspection.Problem -> RecoveryPoint(f, kind, f.lastModified(), null, i.reason)
+            }
+        }.sortedByDescending { it.at }
+    }
+
+    // ------------------------------------------------------------------ restoring
+
+    /** A message about a restore that the next screen should show (e.g. after recovering on start). */
+    val notice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    fun showNotice(r: RestoreResult?) { notice.value = r?.let { describe(it) } }
+
+    /** Plain words for a restore result. */
+    fun describe(r: RestoreResult): String = when (r) {
+        is RestoreResult.Restored -> "Restored ✓ Everything was checked and matches the backup. Your save from just before is kept under Backup history."
+        is RestoreResult.RolledBack -> "The restore didn't finish (${r.why}), so Hobbies put everything back exactly as it was. Nothing was lost."
+        is RestoreResult.NotStarted -> "Nothing was changed. ${r.why}"
+        is RestoreResult.NeedsRecovery -> "The restore and the way back both ran into a problem (${r.why}). Hobbies will try again the next time it opens. Please don't delete the app's data."
+    }
+
+    /**
+     * Restores a checked backup exactly. Rewards, cloud sync, background backups and +1s wait meanwhile.
+     * Afterwards syncing with the online profile waits until you choose (see [CloudSync]).
+     */
+    suspend fun restore(c: Context, data: BackupData): RestoreResult = withContext(Dispatchers.IO) {
+        val prefs = c.repo.prefs
+        val heldBefore = prefs.get().cloudHoldSince
+        // 1. The online-profile hold is saved first, so even if the app is killed halfway, no sync can run on a
+        //    half-restored save, now or after a restart.
+        if (heldBefore <= 0) prefs.setCloudHold(System.currentTimeMillis())
+        RestoreGuard.active = true
+        RestoreGuard.running.value = true
+        val r = try {
+            // 2. Syncs that are already running finish first (they hold these locks); new ones see the guard and stop.
+            //    +1s from widgets and notifications wait too. Then the restore itself.
+            c.cloud.drained {
+                com.hobbies.tracker.sync.Sync.drained {
+                    // Library edits that had already started (finish, reorder, covers…) finish first; new ones wait out.
+                    if (!c.repo.awaitEditsDone()) RestoreResult.NotStarted("Hobbies was still saving a change. Try again in a moment.")
+                    else c.repo.withProgressPaused { engine(c).restore(data) }
+                }
+            }
+        } finally {
+            // If even the way back failed, everything stays paused until it is recovered.
+            RestoreGuard.active = engine(c).restoreInProgress()
+            RestoreGuard.running.value = false
+        }
+        // Nothing changed (not started, or put back exactly): the hold goes back to what it was.
+        if ((r is RestoreResult.NotStarted || r is RestoreResult.RolledBack) && heldBefore <= 0) prefs.setCloudHold(0)
+        WidgetUpdater.update(c)
+        r
+    }
+
+    /** On app start: finishes an interrupted restore by putting the safety copy back. */
+    suspend fun recoverOnStart(c: Context): RestoreResult? = withContext(Dispatchers.IO) {
+        val e = engine(c)
+        if (!e.restoreInProgress()) return@withContext null
+        RestoreGuard.active = true
+        if (c.repo.prefs.get().cloudHoldSince <= 0) c.repo.prefs.setCloudHold(System.currentTimeMillis())
+        RestoreGuard.running.value = true
+        val r = try {
+            c.cloud.drained {
+                com.hobbies.tracker.sync.Sync.drained {
+                    c.repo.awaitEditsDone(30_000) // at start there are hardly any; recovery goes ahead regardless
+                    c.repo.withProgressPaused { e.recoverIfNeeded() }
+                }
+            }
+        } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }
+        WidgetUpdater.update(c)
+        r
+    }
+
+    /** Plain words for what went wrong. */
+    fun friendly(e: Throwable?): String {
+        val m = e?.message.orEmpty()
+        return when {
+            e is SecurityException -> "Hobbies no longer has permission to use that place. Choose it again."
+            m.contains("ENOSPC", true) || m.contains("No space", true) -> "There isn't enough free space."
+            e is java.io.FileNotFoundException -> "The file or folder can't be found any more."
+            m.isNotBlank() -> m
+            else -> "Something went wrong."
+        }
+    }
+}
+
+/** Names and contents of our files in a backup folder (pure, unit tested). */
+object FolderNames {
+    /** Only our own dated files ("<prefix>-2026-11-30-143005-a1b2.json", older "-1430" or none, maybe with " (1)"). */
+    fun isOurs(name: String, prefix: String): Boolean =
+        Regex("^" + Regex.escape(prefix) + "-\\d{4}-\\d{2}-\\d{2}(-\\d{4}(\\d{2})?)?(-[0-9a-f]{4})?( \\(\\d+\\))?\\.json$").matches(name)
+
+    /** The names to remove so that [keep] of ours remain (the newest by name). */
+    fun toPrune(ours: List<String>, keep: Int): List<String> = ours.sortedDescending().drop(keep.coerceAtLeast(0))
+
+    /**
+     * A file is only ever removed when its own contents say it is a sealed backup made by this same app (real or test).
+     * The name alone is never enough: a renamed real backup, a damaged file or anything else stays.
+     */
+    fun safeToDelete(text: String, isTestApp: Boolean): Boolean {
+        val i = BackupCheck.inspect(text, isTestApp) as? Inspection.Ok ?: return false
+        return i.data.version >= 3 && i.data.environment == BackupFormat.environment(isTestApp)
+    }
+}

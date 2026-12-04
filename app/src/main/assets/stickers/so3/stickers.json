@@ -1,0 +1,510 @@
+{
+ "set": "SO3",
+ "title": "Star Ocean: Till the End of Time",
+ "stickers": [
+  {
+   "id": "SO3:adray_lasbard",
+   "name": "Adray Lasbard",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "adray_lasbard.webp"
+  },
+  {
+   "id": "SO3:albel_nox",
+   "name": "Albel Nox",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "albel_nox.webp"
+  },
+  {
+   "id": "SO3:cliff_fittir",
+   "name": "Cliff Fittir",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "cliff_fittir.webp"
+  },
+  {
+   "id": "SO3:fayt_leingod",
+   "name": "Fayt Leingod",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "fayt_leingod.webp"
+  },
+  {
+   "id": "SO3:maria_traydor",
+   "name": "Maria Traydor",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "maria_traydor.webp"
+  },
+  {
+   "id": "SO3:mirage_koas",
+   "name": "Mirage Koas",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "mirage_koas.webp"
+  },
+  {
+   "id": "SO3:nel_zelpher",
+   "name": "Nel Zelpher",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "nel_zelpher.webp"
+  },
+  {
+   "id": "SO3:peppita_rossetti",
+   "name": "Peppita Rossetti",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "peppita_rossetti.webp"
+  },
+  {
+   "id": "SO3:roger_s_huxley",
+   "name": "Roger S. Huxley",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "roger_s_huxley.webp"
+  },
+  {
+   "id": "SO3:sophia_esteed",
+   "name": "Sophia Esteed",
+   "kind": "CHARACTER",
+   "rarity": "COMMON",
+   "file": "sophia_esteed.webp"
+  },
+  {
+   "id": "SO3:airyglyph_xiii",
+   "name": "Airyglyph XIII",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "airyglyph_xiii.webp"
+  },
+  {
+   "id": "SO3:ameena_leffeld",
+   "name": "Ameena Leffeld",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:aquaria_xxvii",
+   "name": "Aquaria XXVII",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:blair_lansfeld",
+   "name": "Blair Lansfeld",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "blair_lansfeld.webp"
+  },
+  {
+   "id": "SO3:clair_lasbard",
+   "name": "Clair Lasbard",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "clair_lasbard.webp"
+  },
+  {
+   "id": "SO3:count_woltar",
+   "name": "Count Woltar",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "count_woltar.webp"
+  },
+  {
+   "id": "SO3:dion_landers",
+   "name": "Dion Landers",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:elena_frahm",
+   "name": "Elena Frahm",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "elena_frahm.webp"
+  },
+  {
+   "id": "SO3:farleen",
+   "name": "Farleen",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "farleen.webp"
+  },
+  {
+   "id": "SO3:glou_nox",
+   "name": "Glou Nox",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "glou_nox.webp"
+  },
+  {
+   "id": "SO3:lieber",
+   "name": "Lieber",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:nevelle_zelpher",
+   "name": "Nevelle Zelpher",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "nevelle_zelpher.webp"
+  },
+  {
+   "id": "SO3:robert_leingod",
+   "name": "Robert Leingod",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "robert_leingod.webp"
+  },
+  {
+   "id": "SO3:ryoko_leingod",
+   "name": "Ryoko Leingod",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "ryoko_leingod.webp"
+  },
+  {
+   "id": "SO3:tynave",
+   "name": "Tynave",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "tynave.webp"
+  },
+  {
+   "id": "SO3:welch_vineyard",
+   "name": "Welch Vineyard",
+   "kind": "CHARACTER",
+   "rarity": "RARE",
+   "file": "welch_vineyard.webp"
+  },
+  {
+   "id": "SO3:albel_nox_boss_",
+   "name": "Albel Nox (boss)",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "albel_nox_boss_.webp"
+  },
+  {
+   "id": "SO3:battlecopter",
+   "name": "Battlecopter",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:cockatrice",
+   "name": "Cockatrice",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:earth_smasher",
+   "name": "Earth Smasher",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:flying_knight",
+   "name": "Flying Knight",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:giant_crab",
+   "name": "Giant Crab",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "giant_crab.webp"
+  },
+  {
+   "id": "SO3:moonshadow_clan_chief",
+   "name": "Moonshadow Clan Chief",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:mudman",
+   "name": "Mudman",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:norton",
+   "name": "Norton",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:robin_wind",
+   "name": "Robin Wind",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "robin_wind.webp"
+  },
+  {
+   "id": "SO3:shelby",
+   "name": "Shelby",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "shelby.webp"
+  },
+  {
+   "id": "SO3:stone_golem",
+   "name": "Stone Golem",
+   "kind": "BOSS",
+   "rarity": "RARE",
+   "file": "stone_golem.webp"
+  },
+  {
+   "id": "SO3:aquaregia",
+   "name": "Aquaregia",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "aquaregia.webp"
+  },
+  {
+   "id": "SO3:azazer",
+   "name": "Azazer",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "azazer.webp"
+  },
+  {
+   "id": "SO3:belzeber",
+   "name": "Belzeber",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "belzeber.webp"
+  },
+  {
+   "id": "SO3:berial",
+   "name": "Berial",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:biwig",
+   "name": "Biwig",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:chimera",
+   "name": "Chimera",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:convictor",
+   "name": "Convictor",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:crosell",
+   "name": "Crosell",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "crosell.webp"
+  },
+  {
+   "id": "SO3:crystal_cerberus",
+   "name": "Crystal Cerberus",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:crystal_statue",
+   "name": "Crystal Statue",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:dark_armor",
+   "name": "Dark Armor",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "dark_armor.webp"
+  },
+  {
+   "id": "SO3:demetrio",
+   "name": "Demetrio",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "demetrio.webp"
+  },
+  {
+   "id": "SO3:enforcer",
+   "name": "Enforcer",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "enforcer.webp"
+  },
+  {
+   "id": "SO3:lesser_eye",
+   "name": "Lesser Eye",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "lesser_eye.webp"
+  },
+  {
+   "id": "SO3:luther_sphere_211_",
+   "name": "Luther (Sphere 211)",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "luther_sphere_211_.webp"
+  },
+  {
+   "id": "SO3:proclaimer",
+   "name": "Proclaimer",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:pseudo_blair",
+   "name": "Pseudo Blair",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "pseudo_blair.webp"
+  },
+  {
+   "id": "SO3:schweimer",
+   "name": "Schweimer",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": null
+  },
+  {
+   "id": "SO3:vox",
+   "name": "Vox",
+   "kind": "BOSS",
+   "rarity": "VERY_RARE",
+   "file": "vox.webp"
+  },
+  {
+   "id": "SO3:amoeba_giant",
+   "name": "Amoeba Giant",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": null
+  },
+  {
+   "id": "SO3:angry_azazer",
+   "name": "Angry Azazer",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "angry_azazer.webp"
+  },
+  {
+   "id": "SO3:arch_demon",
+   "name": "Arch Demon",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "arch_demon.webp"
+  },
+  {
+   "id": "SO3:aurora_monster",
+   "name": "Aurora Monster",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": null
+  },
+  {
+   "id": "SO3:blue_dragon_zombie",
+   "name": "Blue Dragon Zombie",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": null
+  },
+  {
+   "id": "SO3:dark_eye",
+   "name": "Dark Eye",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "dark_eye.webp"
+  },
+  {
+   "id": "SO3:raging_belzeber",
+   "name": "Raging Belzeber",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "raging_belzeber.webp"
+  },
+  {
+   "id": "SO3:sculpture_lord",
+   "name": "Sculpture Lord",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": null
+  },
+  {
+   "id": "SO3:succubus",
+   "name": "Succubus",
+   "kind": "BOSS",
+   "rarity": "EPIC",
+   "file": "succubus.webp"
+  },
+  {
+   "id": "SO3:gabriel_celesta",
+   "name": "Gabriel Celesta",
+   "kind": "SUPERBOSS",
+   "rarity": "LEGENDARY",
+   "file": "gabriel_celesta.webp"
+  },
+  {
+   "id": "SO3:luther_urssa_temple_",
+   "name": "Luther (Urssa Temple)",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": "luther_urssa_temple_.webp"
+  },
+  {
+   "id": "SO3:luther_lansfeld",
+   "name": "Luther Lansfeld",
+   "kind": "BOSS",
+   "rarity": "LEGENDARY",
+   "file": "luther_lansfeld.webp"
+  },
+  {
+   "id": "SO3:ethereal_queen",
+   "name": "Ethereal Queen",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "ethereal_queen.webp"
+  },
+  {
+   "id": "SO3:freya",
+   "name": "Freya",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "freya.webp"
+  },
+  {
+   "id": "SO3:lenneth",
+   "name": "Lenneth",
+   "kind": "SUPERBOSS",
+   "rarity": "DEITY",
+   "file": "lenneth.webp"
+  }
+ ]
+}

@@ -1,0 +1,387 @@
+package com.hobbies.tracker.ui.screens
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.hobbies.tracker.data.Place
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.system.Timer
+import com.hobbies.tracker.ui.AppState
+import com.hobbies.tracker.ui.components.Cover
+import com.hobbies.tracker.ui.components.GlowBar
+import com.hobbies.tracker.ui.components.glow
+import com.hobbies.tracker.ui.externalAppName
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.accent
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: (Long) -> Unit) {
+    val ctx = LocalContext.current
+    val repo = ctx.repo
+    val item by repo.item(itemId).collectAsState(initial = null)
+    val settings by repo.prefs.flow.collectAsState(initial = Settings())
+    val scope = rememberCoroutineScope()
+    var confirmDelete by remember { mutableStateOf(false) }
+    var momentMenu by remember { mutableStateOf(false) }
+    var memories by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
+    var linkDialog by remember { mutableStateOf(false) }
+    val i = item ?: run {
+        Box(Modifier.fillMaxSize().background(C.Bg))
+        return
+    }
+    val accent = i.moment.accent
+
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            // Hero
+            Box(Modifier.fillMaxWidth().height(340.dp)) {
+                Cover(i, Modifier.fillMaxSize(), fallbackUrl = i.bannerUrl, emojiSize = 64)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Bg.copy(alpha = 0.55f), C.Bg.copy(alpha = 0.75f), C.Bg))))
+                Row(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalAlignment = Alignment.Bottom) {
+                    Cover(i, Modifier.width(120.dp).height(172.dp).glow(accent, 18.dp, 0.5f).clip(RoundedCornerShape(18.dp)), emojiSize = 40)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${i.moment.emoji}  ${i.moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent)
+                        Spacer(Modifier.height(4.dp))
+                        Text(i.title, style = MaterialTheme.typography.headlineSmall, color = C.Text)
+                        Text(listOfNotNull(i.type.label, i.creator, i.year).joinToString(" · "), color = C.Muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill(i)
+                            Spacer(Modifier.width(8.dp))
+                            // B18: favourite on or off (filter "★ Favourites" in the Library).
+                            Text(
+                                if (i.isFavorite) "★ Favourite" else "☆ Favourite",
+                                color = if (i.isFavorite) C.Amber else C.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { scope.launch { repo.toggleFavorite(i.id) } }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .semantics { stateDescription = if (i.isFavorite) "Favourite" else "Not a favourite" },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Progress
+                Surface(shape = RoundedCornerShape(22.dp), color = C.Surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("PROGRESS", style = MaterialTheme.typography.labelSmall, color = C.Faint)
+                        Spacer(Modifier.height(6.dp))
+                        // B13: the same words as Home: season vs series, current vs next, unknown vs not started.
+                        val v = com.hobbies.tracker.data.ProgressView.of(i)
+                        Text(v.main, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        v.current?.let { Text(it, color = C.Muted) }
+                        v.next?.let { Text(it, color = C.Text.copy(alpha = 0.85f)) }
+                        v.extra?.let { Text(it, color = C.Muted) }
+                        i.achievementPct?.let { Text("🏆 $it% of trophies / achievements", color = C.Muted) }
+                        Spacer(Modifier.height(10.dp))
+                        ProgressBarLine(v, accent, 8.dp, caption = false)
+                        Text(v.barLabel, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Spacer(Modifier.height(14.dp))
+                        ProgressEditor(i) { scope.launch { repo.save(it) } }
+                    }
+                }
+
+                // B20: length, time left and expected finish (with "Find length" and your own length).
+                LengthCard(i, state)
+
+                // Main actions
+                // B18 closeout F04: a Someday or Abandoned title has no +1, no new timer and no "Open in" until it is moved
+                // back on purpose (its own actions below). A timer that was already running for it can still be stopped.
+                val running = settings.timerItemId == i.id
+                if (i.status != Status.FINISHED && (!i.setAside || running)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!i.setAside) PlusButton(i.type.plusLabel, accent, onLongClick = { state.amountFor = i }) { state.plusOne(i) }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                if (running) { val m = Timer.stop(ctx); state.toast(if (m == null) com.hobbies.tracker.ui.NOT_SAVED else "Saved ${Progress.duration(m)}") } else Timer.start(ctx, i.id)
+                            }
+                        }, border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))) {
+                            Icon(if (running) Icons.Filled.Stop else Icons.Filled.Timer, null, tint = accent)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (running) "Stop timer" else "Start timer", color = accent)
+                        }
+                    }
+                }
+                if (!i.setAside) i.moment.externalAppName()?.let { name ->
+                    ActionRow(Icons.AutoMirrored.Filled.OpenInNew, "Open in $name", accent) { state.openExternal(i.moment, settings, i) }
+                }
+
+                Surface(shape = RoundedCornerShape(22.dp), color = C.Surface) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        when (i.status) {
+                            Status.ACTIVE -> {
+                                ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                                ActionRow(Icons.Filled.Pause, "Pause (put on hold, keep your place)", C.Text) { state.hold(i) }
+                                // B18: stopping on purpose is not the same as pausing; progress and history stay.
+                                ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                            }
+                            Status.ON_HOLD -> when (i.place) {
+                                Place.SOMEDAY -> {
+                                    ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Move to Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
+                                    ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
+                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                                }
+                                Place.ABANDONED -> {
+                                    ActionRow(Icons.Filled.PlayArrow, "Give it another go (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
+                                    ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Put back in Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
+                                    ActionRow(Icons.Filled.AutoAwesome, "Move to Someday", C.Text) { state.moveTo(i, Place.SOMEDAY) }
+                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                                }
+                                else -> {
+                                    ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
+                                    ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
+                                    ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                                }
+                            }
+                            Status.UP_NEXT -> {
+                                ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Now the current ${i.moment.label.lowercase()} pick") } }
+                                ActionRow(Icons.Filled.VerticalAlignTop, "Move to top of queue", C.Text) { scope.launch { repo.moveToTop(i.id) } }
+                                ActionRow(Icons.Filled.AutoAwesome, "Move to Someday (not now)", C.Text) { state.moveTo(i, Place.SOMEDAY) }
+                                ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                            }
+                            Status.FINISHED -> {
+                                ActionRow(Icons.Filled.PlayArrow, "Start again", C.Text) { scope.launch { repo.makeActive(i.id) } }
+                                ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
+                            }
+                        }
+                        Box {
+                            ActionRow(Icons.Filled.SwapHoriz, "Move to another moment", C.Text) { momentMenu = true }
+                            DropdownMenu(expanded = momentMenu, onDismissRequest = { momentMenu = false }) {
+                                Moment.entries.filter { it != i.moment }.forEach { m ->
+                                    DropdownMenuItem(text = { Text("${m.emoji} ${m.label}") }, onClick = {
+                                        momentMenu = false; scope.launch { repo.changeMoment(i.id, m) }
+                                    })
+                                }
+                            }
+                        }
+                        if (i.moment == Moment.BEDTIME) {
+                            val other = if (i.type == MediaType.ANIME) MediaType.SERIES else MediaType.ANIME
+                            ActionRow(Icons.Filled.SwapHoriz, "It's actually ${if (other == MediaType.ANIME) "an anime" else "a series"}", C.Text) { scope.launch { repo.save(i.copy(type = other)) } }
+                        }
+                        ActionRow(Icons.Filled.ImageSearch, "Find cover & info", C.Text) { onFindInfo(i.id) }
+                        if (com.hobbies.tracker.sync.SyncLinks.sourcesFor(i).isNotEmpty())
+                            ActionRow(Icons.Filled.Link, i.linkSource?.let { "Linked to ${com.hobbies.tracker.sync.SyncLinks.label(it)} · change" } ?: "Link to your app (Steam, PlayStation…)", C.Text) { linkDialog = true }
+                        ActionRow(Icons.Filled.Delete, "Delete", Color(0xFFFF6B6B)) { confirmDelete = true }
+                    }
+                }
+
+                // B17: rating, note and favourite quote (also for B38's Trophy room); editable any time, never touches rewards.
+                if (i.status == Status.FINISHED || i.rating != null || i.note != null || i.quoteText != null) {
+                    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.clickable { memories = true }) {
+                        Column(Modifier.padding(16.dp).fillMaxWidth()) {
+                            Text("YOUR VERDICT · EDIT", style = MaterialTheme.typography.labelSmall, color = C.Faint)
+                            Spacer(Modifier.height(6.dp))
+                            i.rating?.let { r -> Text("★".repeat(r) + "☆".repeat(5 - r), color = C.Amber, fontSize = 24.sp) }
+                            i.note?.let { n -> Text("“$n”", color = C.Text) }
+                            i.quoteText?.let { q -> Text("❝ $q ❞", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                            if (i.rating == null && i.note == null && i.quoteText == null) Text("Add a rating, a note or a favourite quote", color = C.Muted, fontSize = 14.sp)
+                        }
+                    }
+                }
+                if (memories) MemoriesDialog(i) { memories = false }
+                i.description?.let { d ->
+                    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.animateContentSize().clickable { expanded = !expanded }) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = C.Faint)
+                            Spacer(Modifier.height(6.dp))
+                            Text(d, color = C.Muted, maxLines = if (expanded) Int.MAX_VALUE else 5, fontSize = 14.sp, lineHeight = 20.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+        IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(8.dp).clip(CircleShape).background(C.Bg.copy(alpha = 0.5f))) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text)
+        }
+    }
+
+    if (linkDialog) com.hobbies.tracker.sync.LinkDialog(i, onDismiss = { linkDialog = false })
+
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete ${i.title}?") },
+        text = { Text("Its progress and history will be removed.") },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { repo.delete(i.id); onBack() } }) { Text("Delete", color = Color(0xFFFF6B6B)) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
+        containerColor = C.Surface2,
+    )
+}
+
+@Composable
+private fun StatusPill(i: Item) {
+    val (label, color) = when (i.status) {
+        Status.ACTIVE -> "Current pick" to i.moment.accent
+        Status.UP_NEXT -> "Up next" to C.Muted
+        Status.ON_HOLD -> when (i.place) {
+            Place.SOMEDAY -> "Someday" to C.Muted
+            Place.ABANDONED -> "Abandoned" to C.Faint
+            else -> "Paused" to C.Amber
+        }
+        Status.FINISHED -> "Finished" to Color(0xFF7BE495)
+    }
+    Box(Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = tint.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = tint)
+    }
+}
+
+/** Steppers and fields tailored to each type of hobby. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProgressEditor(i: Item, onChange: (Item) -> Unit) {
+    val accent = i.moment.accent
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (i.type) {
+            MediaType.AUDIOBOOK -> {
+                Stepper("Chapter", i.chapter, accent) { onChange(i.copy(chapter = it)) }
+                NumberField("Chapters total", i.totalChapters) { onChange(i.copy(totalChapters = it)) }
+                NumberField("Time left (min)", i.minutesLeft) { onChange(i.copy(minutesLeft = it, totalMinutes = i.totalMinutes ?: it)) }
+                NumberField("Total length (min)", i.totalMinutes) { onChange(i.copy(totalMinutes = it)) }
+            }
+            MediaType.EBOOK -> {
+                Stepper("% read", i.percent, accent, step = 1, max = 100) { p ->
+                    onChange(i.copy(percent = p, minutesLeft = i.totalMinutes?.let { (it * (100 - p) / 100.0).toInt() } ?: i.minutesLeft))
+                }
+                NumberField("Time left (min)", i.minutesLeft) { m ->
+                    val total = if (m != null && i.percent in 0..99) (m / (1 - i.percent / 100.0)).toInt() else i.totalMinutes
+                    onChange(i.copy(minutesLeft = m, totalMinutes = total))
+                }
+            }
+            MediaType.MANGA -> {
+                Stepper("Chapter", i.chapter, accent) { onChange(i.copy(chapter = it)) }
+                NumberField("Chapters total", i.totalChapters) { onChange(i.copy(totalChapters = it)) }
+            }
+            MediaType.GAME -> {
+                Stepper("Hours", i.hoursPlayed.toInt(), accent) { onChange(i.copy(hoursPlayed = it + (i.hoursPlayed - i.hoursPlayed.toInt()))) }
+                Stepper("Complete %", i.percent, accent, step = 5, max = 100) { onChange(i.copy(percent = it)) }
+            }
+            MediaType.ANIME, MediaType.SERIES -> {
+                Stepper("Season", i.season, accent, min = 1) { onChange(i.copy(season = it)) }
+                Stepper("Episode", i.episode, accent) { onChange(i.copy(episode = it)) }
+                NumberField("Episodes this season", i.episodesThisSeason) { n ->
+                    val counts = i.seasonCounts.toMutableList()
+                    while (counts.size < i.season) counts.add(0)
+                    counts[i.season - 1] = n ?: 0
+                    onChange(i.copy(seasonEpisodes = counts.joinToString(",")))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(label: String, value: Int, accent: Color, step: Int = 1, min: Int = 0, max: Int = 100000, onChange: (Int) -> Unit) {
+    Column {
+        Text(label, color = C.Faint, fontSize = 12.sp)
+        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(C.Surface2), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange((value - step).coerceIn(min, max)) }) { Icon(Icons.Filled.Remove, "Less", tint = C.Muted) }
+            Text("$value", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            IconButton(onClick = { onChange((value + step).coerceIn(min, max)) }) { Icon(Icons.Filled.Add, "More", tint = accent) }
+        }
+    }
+}
+
+@Composable
+private fun NumberField(label: String, value: Int?, onChange: (Int?) -> Unit) {
+    var text by remember(value) { mutableStateOf(value?.toString() ?: "") }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { t -> text = t.filter { it.isDigit() }.take(6); onChange(text.toIntOrNull()) },
+        label = { Text(label, fontSize = 12.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.width(150.dp),
+    )
+}

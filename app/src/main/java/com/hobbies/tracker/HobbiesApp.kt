@@ -1,0 +1,88 @@
+package com.hobbies.tracker
+
+import android.app.Application
+import android.content.Context
+import com.hobbies.tracker.data.AppDatabase
+import com.hobbies.tracker.data.Prefs
+import com.hobbies.tracker.data.Repository
+import com.hobbies.tracker.system.BackupWorker
+import com.hobbies.tracker.system.Bedtime
+import com.hobbies.tracker.system.Midnight
+import com.hobbies.tracker.system.Notifier
+import com.hobbies.tracker.system.CrashLog
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class HobbiesApp : Application() {
+    /** Background work. An error in one job is written down instead of closing the app (and the Shorts blocker with it). */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> CrashLog.error(this, "background", e) })
+    lateinit var repo: Repository
+        private set
+    lateinit var cloud: com.hobbies.tracker.cloud.CloudSync
+        private set
+    lateinit var rpg: com.hobbies.tracker.rpg.RpgStore
+        private set
+    /** B17: Boss defeated recaps and "did you finish it?" questions (see data/Completions.kt). */
+    lateinit var completions: com.hobbies.tracker.data.CompletionInbox
+        private set
+    /** Completed when the start-up work below (recovery, seeding, cover look-ups, rewards) has finished. */
+    val startupDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    override fun onCreate() {
+        super.onCreate()
+        CrashLog.install(this)
+        val db = AppDatabase.build(this)
+        repo = Repository(this, db, Prefs(this), scope)
+        runCatching { com.hobbies.tracker.rpg.Stickers.load(this) }.onFailure { CrashLog.error(this, "stickers", it) }
+        rpg = com.hobbies.tracker.rpg.RpgStore(this)
+        // B17: made before a restore may be found unfinished below, so a recovered save is recorded without recaps.
+        completions = com.hobbies.tracker.data.CompletionInbox(this)
+        // B02b: if the app was closed during a restore, nothing may sync or pay out until the safety copy is back.
+        val interrupted = com.hobbies.tracker.backup.Backups.engine(this).restoreInProgress()
+        if (interrupted) com.hobbies.tracker.backup.RestoreGuard.active = true
+        cloud = com.hobbies.tracker.cloud.CloudSync(this, db, repo, scope)
+        cloud.start()
+        Notifier.createChannels(this)
+        // B17: every change to the library (a finish here, on the web, in Claude, a sync, a restore) is checked for new
+        // completions, so each one gets exactly one recap, whichever way it was finished.
+        // Closeout F02: also read again the moment a restore ends. Reads during a restore are skipped, and a restored library
+        // that looks the same emits nothing new, so without this a recap from before the restore could survive it.
+        scope.launch {
+            kotlinx.coroutines.flow.combine(repo.allItems, com.hobbies.tracker.backup.RestoreGuard.running) { items, running -> items to running }
+                .collect { (items, running) -> if (!running) runCatching { completions.reconcile(items) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "recaps", e) } }
+        }
+        scope.launch { try {
+            if (interrupted) {
+                val r = runCatching { com.hobbies.tracker.backup.Backups.recoverOnStart(this@HobbiesApp) }
+                    .getOrElse { com.hobbies.tracker.backup.RestoreResult.NeedsRecovery(it.message ?: "error") }
+                com.hobbies.tracker.backup.Backups.showNotice(r)
+            }
+            // B03b: remember once when the one day rule arrived (saves without a hero use it for their streak).
+            runCatching { repo.prefs.markDayRule(System.currentTimeMillis()) }
+            // B05a: a RAWG key from an older version moves out of the backed-up settings into the secrets.
+            runCatching { repo.prefs.moveRawgKeyToSecrets() }.onFailure { CrashLog.error(this@HobbiesApp, "move RAWG key", it) }
+            Midnight.schedule(this@HobbiesApp)
+            com.hobbies.tracker.system.Shortcuts.publish(this@HobbiesApp)
+            // Hobbies Test (BuildConfig.IS_TEST) has no background reminders, linked-app syncs or daily backups,
+            // so it never nudges you twice next to the real app. Everything can still be tried by hand.
+            if (!BuildConfig.IS_TEST) {
+                Bedtime.schedule(this@HobbiesApp)
+                com.hobbies.tracker.system.WeeklyRecap.schedule(this@HobbiesApp)
+                com.hobbies.tracker.sync.SyncWorker.ensureScheduled(this@HobbiesApp)
+                BackupWorker.ensureScheduled(this@HobbiesApp)
+            }
+            runCatching { repo.seedOnce() }
+            runCatching { repo.enrichPrefillOnce() }
+            runCatching { rpg.process() }
+        } finally { startupDone.complete(Unit) } }
+    }
+}
+
+val Context.repo: Repository get() = (applicationContext as HobbiesApp).repo
+val Context.cloud: com.hobbies.tracker.cloud.CloudSync get() = (applicationContext as HobbiesApp).cloud
+val Context.rpgStore: com.hobbies.tracker.rpg.RpgStore get() = (applicationContext as HobbiesApp).rpg
+val Context.completions: com.hobbies.tracker.data.CompletionInbox get() = (applicationContext as HobbiesApp).completions
+val Context.appScope: CoroutineScope get() = (applicationContext as HobbiesApp).scope

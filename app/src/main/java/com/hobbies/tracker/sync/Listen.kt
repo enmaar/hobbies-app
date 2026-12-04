@@ -1,0 +1,118 @@
+package com.hobbies.tracker.sync
+
+import android.content.ComponentName
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import com.hobbies.tracker.appScope
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.repo
+import kotlinx.coroutines.launch
+
+/**
+ * Listen has no online account, so Hobbies watches what Listen is playing (title, chapter, position)
+ * through Android's media controls. Needs "notification access", which is how Android grants this.
+ */
+class ListenSyncService : NotificationListenerService() {
+    private var msm: MediaSessionManager? = null
+    private val watched = HashMap<MediaController, MediaController.Callback>()
+    private var playingSince = 0L
+    private var lastMeta: MediaMetadata? = null
+    private var lastPosition = 0L
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> attach(list ?: emptyList()) }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        val m = getSystemService(MediaSessionManager::class.java) ?: return
+        msm = m
+        val me = ComponentName(this, ListenSyncService::class.java)
+        runCatching {
+            m.addOnActiveSessionsChangedListener(sessionsListener, me)
+            attach(m.getActiveSessions(me))
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        watched.forEach { (c, cb) -> runCatching { c.unregisterCallback(cb) } }
+        watched.clear()
+        super.onListenerDisconnected()
+    }
+
+    private fun attach(list: List<MediaController>) {
+        applicationContext.appScope.launch {
+            val s = repo.prefs.get()
+            if (!s.listenSync) return@launch
+            val listen = list.filter { it.packageName == s.listenPackage }
+            android.os.Handler(mainLooper).post {
+                watched.keys.filter { it !in listen }.forEach { c -> runCatching { c.unregisterCallback(watched.remove(c)!!) } }
+                listen.filter { it !in watched }.forEach { c ->
+                    val cb = object : MediaController.Callback() {
+                        override fun onPlaybackStateChanged(state: PlaybackState?) = onState(c, state)
+                        override fun onMetadataChanged(metadata: MediaMetadata?) { if (metadata != null) lastMeta = metadata }
+                    }
+                    c.registerCallback(cb)
+                    watched[c] = cb
+                    c.metadata?.let { lastMeta = it }
+                    onState(c, c.playbackState)
+                }
+            }
+        }
+    }
+
+    private fun onState(c: MediaController, state: PlaybackState?) {
+        c.metadata?.let { lastMeta = it }
+        state?.position?.takeIf { it > 0 }?.let { lastPosition = it }
+        val playing = state?.state == PlaybackState.STATE_PLAYING
+        if (playing && playingSince == 0L) playingSince = System.currentTimeMillis()
+        if (!playing && playingSince > 0L) {
+            val minutes = ((System.currentTimeMillis() - playingSince) / 60_000L).toInt()
+            playingSince = 0L
+            val meta = lastMeta ?: return
+            val pos = lastPosition
+            applicationContext.appScope.launch { record(applicationContext, meta, pos, minutes) }
+        }
+    }
+
+    companion object {
+        fun isEnabled(c: Context): Boolean {
+            val flat = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners") ?: return false
+            val me = ComponentName(c, ListenSyncService::class.java)
+            return flat.split(':').any { ComponentName.unflattenFromString(it) == me }
+        }
+
+        fun settingsIntent() = android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** Saves where Listen is: matches the book by title, then updates the chapter, time left and listening time. */
+        suspend fun record(c: Context, meta: MediaMetadata, position: Long, minutes: Int) {
+            val album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM)
+            val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
+            val track = meta.getLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER).toInt()
+            val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION)
+            val books = c.repo.allNow().filter { it.type == MediaType.AUDIOBOOK && it.status != Status.FINISHED }
+            val names = listOfNotNull(album, title).filter { it.isNotBlank() }
+            if (names.isEmpty()) return
+            val item = books.firstOrNull { it.linkSource == "listen" && it.linkId != null && names.any { n -> Match.score(n, it.linkId ?: "") > 0.9 } }
+                ?: Match.best(names.first(), books, 0.6) { listOf(it.title) }
+                ?: names.getOrNull(1)?.let { n -> Match.best(n, books, 0.6) { listOf(it.title) } }
+                ?: books.firstOrNull { b -> names.any { n -> Match.compact(n).contains(Match.compact(b.title)) && Match.compact(b.title).length >= 5 } }
+                ?: return
+            var next = item
+            if (track > 0 && track != item.chapter) next = next.copy(chapter = track)
+            // One long file means the position is the whole book: we can tell how much is left.
+            if (duration > 2 * 3600_000L && position in 1..duration) {
+                next = next.copy(minutesLeft = ((duration - position) / 60_000L).toInt(), totalMinutes = (duration / 60_000L).toInt())
+            }
+            if (item.linkSource == null) next = next.copy(linkSource = "listen", linkId = names.first())
+            val units = (next.chapter - item.chapter).coerceAtLeast(0).toDouble()
+            if (next == item && minutes < 1) return
+            c.repo.recordSync(item, next, minutes.coerceIn(0, 600), units)
+        }
+    }
+}

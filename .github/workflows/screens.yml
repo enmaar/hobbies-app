@@ -1,0 +1,94 @@
+name: Screenshots for visual review
+
+# B11: screenshots of the running Hobbies Test app (synthetic save, no credentials) for the owner and the reviewer.
+# Runs only when asked: "[screens]" in the commit message (the build before the batch AND this build), "[screens-before]"
+# (only the build before), or "Run workflow" by hand. Visual evidence only, not a regression test (see TESTING.md).
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+permissions:
+  # contents: write only to publish the screenshots as a pre-release (b11-screens-<run>), like the test builds.
+  contents: write
+
+env:
+  # The accepted B05a final Hobbies Test build: the "before" of B11.
+  BEFORE_TAG: hobbies-test-139
+
+jobs:
+  screens:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]') || contains(github.event.head_commit.message, '[screens-before]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: This commit's Hobbies Test APK (the exact test build the owner installs)
+        if: ${{ !contains(github.event.head_commit.message, '[screens-before]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Wait for build.yml to publish hobbies-test-<run> for this commit (unit tests first); build here only as a fallback.
+          mkdir -p after-apk
+          for i in $(seq 1 50); do
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq "[.[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish == \"$GITHUB_SHA\")][0].tag_name // empty")
+            [ -n "$tag" ] && gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir after-apk && break
+            sleep 30
+          done
+          if [ -f after-apk/Hobbies-Test.apk ]; then echo "Using $tag"
+          else chmod +x gradlew && ./gradlew assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk after-apk/Hobbies-Test.apk; fi
+          echo "AFTER=1" >> "$GITHUB_ENV"
+
+      - name: Download the build before the batch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p before-apk
+          gh release download "$BEFORE_TAG" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir before-apk
+
+      - name: Free disk space and enable KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Take the screenshots on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          disk-size: 3000M
+          ram-size: 3072M
+          script: |
+            bash scripts/screens.sh before-apk/Hobbies-Test.apk screens/before before 2>&1 | tee screens-before.txt
+            if [ "${AFTER:-}" = 1 ]; then bash scripts/screens.sh after-apk/Hobbies-Test.apk screens/after after 2>&1 | tee screens-after.txt; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            screens/
+            screens-*.txt
+
+      - name: Publish the screenshots as a pre-release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d screens ] || exit 0
+          cp screens-*.txt screens/ 2>/dev/null || true
+          (cd screens && zip -qr ../B11_screenshots.zip .)
+          tag="b11-screens-${{ github.run_number }}"
+          gh release create "$tag" B11_screenshots.zip --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "B11 screenshots (run ${{ github.run_number }})" --notes "Hobbies Test screenshots for visual review. Synthetic data only."

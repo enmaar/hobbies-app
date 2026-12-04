@@ -1,0 +1,79 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.data.Snapshot
+
+/**
+ * One reward round without Android (B03a): the part of [RpgStore.process] that decides what is paid, so the unit
+ * tests run exactly the code the phone runs. The store adds the banners, sounds and notifications.
+ */
+object RewardRound {
+    /** The hero for [now] (migrated once and with its stable inputs up to date) and the rewards not paid yet. */
+    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Pair<Hero, List<RpgEvent>> {
+        // Surprises only count logs made from now on, so old history never pays out all at once.
+        var st0 = if (start.surprisesFrom == 0L) start.copy(surprisesFrom = now) else start
+        // A surprise whose log was undone within a few minutes is taken back.
+        // (A new log that stands in for an undone one keeps that roll alive: B03a corrections.)
+        st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now)
+        val hero = Rpg.hero(snap, st0, unlocked, freezeOn, now, zone)
+        return hero to Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
+    }
+
+    class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>)
+
+    /** Pays [events] once each onto [base]. [roll] draws the sticker of a pull (null in tests without stickers). */
+    fun pay(base: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {
+        val tokens = base.stable.tokens.toMutableList()
+        val stickers = base.stickers.toMutableMap()
+        var gold = base.gold; var earned = base.goldEarned; var shards = base.shards; var freezes = base.freezesBought
+        val gifts = base.recentSurprises.toMutableMap()
+        val got = mutableListOf<Pair<RpgEvent, Sticker?>>()
+        for (e in events) {
+            gold += e.gold; earned += e.gold; shards += e.shards; freezes += e.freezes
+            // A freeze from a chest protects days from now on (B03a), like a bought one.
+            if (e.freezes > 0 && base.stable.version >= Stable.VERSION) repeat(e.freezes) { n -> tokens += FreezeToken(if (n == 0) e.id else "${e.id}#$n", now) }
+            var s: Sticker? = null
+            var refund = 0
+            e.pull?.let { pull ->
+                s = roll(pull, e.id)
+                s?.let { st ->
+                    if ((stickers[st.id] ?: 0) > 0) { refund = st.rarity.refund; gold += refund; earned += refund }
+                    stickers[st.id] = (stickers[st.id] ?: 0) + 1
+                }
+            }
+            if (Surprises.isSurprise(e.id) && !firstTime) {
+                gifts[e.id] = SurpriseGift(now, gold = e.gold + refund, shards = e.shards, freezes = e.freezes, sticker = s?.id, day = e.day, pity = e.pity)
+            }
+            got += e to s
+        }
+        val log = (events.map { "${it.label} · +${it.gold} gold" } + base.log).take(60)
+        val st = base.copy(
+            gold = gold, goldEarned = earned, shards = shards, freezesBought = freezes, stickers = stickers,
+            claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
+            stable = base.stable.copy(tokens = tokens),
+        )
+        return Payout(st, got)
+    }
+
+    /**
+     * A hero arriving from the online profile (the phone's own earlier upload, or another device) is applied over [local]
+     * (B03a corrections): claims are united, and the phone's own bookkeeping (pending moments, surprise state, and the
+     * stable reward data once migrated) is kept, so a remote hero can never replace or drop the stable records.
+     */
+    fun mergeRemote(local: RpgState, remote: RpgState): RpgState = remote.copy(
+        pending = local.pending, claimed = local.claimed + remote.claimed,
+        surprisesFrom = if (local.surprisesFrom > 0) local.surprisesFrom else remote.surprisesFrom,
+        recentSurprises = local.recentSurprises, stash = local.stash,
+        stable = if (local.stable.version > 0) local.stable else remote.stable,
+    )
+
+    /**
+     * Buys a streak freeze, or null without enough gold. B03a: it is recorded with its purchase time and only protects
+     * missed days from today on, so buying one never spends it on an old missed day.
+     */
+    fun buyFreeze(st: RpgState, now: Long): RpgState? {
+        if (st.gold < Gear.FREEZE_COST) return null
+        val s = st.stable
+        val stable = if (s.version >= Stable.VERSION) s.copy(tokens = s.tokens + FreezeToken("buy:$now:${st.freezesBought + 1}", now)) else s
+        return st.copy(gold = st.gold - Gear.FREEZE_COST, freezesBought = st.freezesBought + 1, stable = stable)
+    }
+}

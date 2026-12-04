@@ -1,0 +1,8 @@
+# Only the bits of the Supabase setup that matter for deploying from this folder.
+[functions.hobbies-mcp]
+# Claude has no Supabase login; the secret link is the key, checked inside the function.
+verify_jwt = false
+
+[functions.hobbies-pair]
+# "redeem" is used before signing in; "create" checks the phone's login itself.
+verify_jwt = false

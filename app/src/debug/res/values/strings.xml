@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Names for the separate "Hobbies Test" app (debug build). The real app keeps the names in main/res. -->
+<resources>
+    <string name="app_name">Hobbies Test</string>
+    <string name="scroll_catcher_name">Hobbies Test scroll catcher</string>
+    <string name="listen_sync_name">Hobbies Test: Listen progress</string>
+    <string name="tile_label">Hobbies Test +1</string>
+</resources>

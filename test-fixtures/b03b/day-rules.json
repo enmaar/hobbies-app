@@ -1,0 +1,222 @@
+{
+ "description": "B03b shared day-rule cases. Phone (DayRulesTest), web (web/dayrules.js) and Claude connector (supabase/functions/hobbies-mcp/dayrules.ts) must give these calendarDay and gameDay answers. Expected values were computed independently (Python zoneinfo). legacyGameDay is the pre-B03b phone rule (4 hours earlier, then the date), kept only for days settled before B03b; it differs on DST days.",
+ "resetHour": 4,
+ "cases": [
+  {
+   "name": "winter 23:59 (before midnight)",
+   "zone": "Europe/Brussels",
+   "at": 1796165940000,
+   "local": "2026-12-01T23:59:00+01:00",
+   "calendarDay": "2026-12-01",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "winter 00:00 (midnight)",
+   "zone": "Europe/Brussels",
+   "at": 1796166000000,
+   "local": "2026-12-02T00:00:00+01:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "winter 00:30 (late episode)",
+   "zone": "Europe/Brussels",
+   "at": 1796167800000,
+   "local": "2026-12-02T00:30:00+01:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "winter 03:59 (last minute of the game day)",
+   "zone": "Europe/Brussels",
+   "at": 1796180340000,
+   "local": "2026-12-02T03:59:00+01:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "winter 04:00 (reset)",
+   "zone": "Europe/Brussels",
+   "at": 1796180400000,
+   "local": "2026-12-02T04:00:00+01:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-02",
+   "legacyGameDay": "2026-12-02"
+  },
+  {
+   "name": "summer 00:30",
+   "zone": "Europe/Brussels",
+   "at": 1784068200000,
+   "local": "2026-07-15T00:30:00+02:00",
+   "calendarDay": "2026-07-15",
+   "gameDay": "2026-07-14",
+   "legacyGameDay": "2026-07-14"
+  },
+  {
+   "name": "summer 03:59",
+   "zone": "Europe/Brussels",
+   "at": 1784080740000,
+   "local": "2026-07-15T03:59:00+02:00",
+   "calendarDay": "2026-07-15",
+   "gameDay": "2026-07-14",
+   "legacyGameDay": "2026-07-14"
+  },
+  {
+   "name": "summer 04:00",
+   "zone": "Europe/Brussels",
+   "at": 1784080800000,
+   "local": "2026-07-15T04:00:00+02:00",
+   "calendarDay": "2026-07-15",
+   "gameDay": "2026-07-15",
+   "legacyGameDay": "2026-07-15"
+  },
+  {
+   "name": "spring DST day 01:30 (before the jump)",
+   "zone": "Europe/Brussels",
+   "at": 1774744200000,
+   "local": "2026-03-29T01:30:00+01:00",
+   "calendarDay": "2026-03-29",
+   "gameDay": "2026-03-28",
+   "legacyGameDay": "2026-03-28"
+  },
+  {
+   "name": "spring DST day 03:30 (after the jump 02:00->03:00)",
+   "zone": "Europe/Brussels",
+   "at": 1774747800000,
+   "local": "2026-03-29T03:30:00+02:00",
+   "calendarDay": "2026-03-29",
+   "gameDay": "2026-03-28",
+   "legacyGameDay": "2026-03-28"
+  },
+  {
+   "name": "spring DST day 04:00",
+   "zone": "Europe/Brussels",
+   "at": 1774749600000,
+   "local": "2026-03-29T04:00:00+02:00",
+   "calendarDay": "2026-03-29",
+   "gameDay": "2026-03-29",
+   "legacyGameDay": "2026-03-28"
+  },
+  {
+   "name": "spring DST day 04:30 (the old rule said the day before)",
+   "zone": "Europe/Brussels",
+   "at": 1774751400000,
+   "local": "2026-03-29T04:30:00+02:00",
+   "calendarDay": "2026-03-29",
+   "gameDay": "2026-03-29",
+   "legacyGameDay": "2026-03-28"
+  },
+  {
+   "name": "autumn DST day 02:30 summer time (first time)",
+   "zone": "Europe/Brussels",
+   "at": 1792888200000,
+   "local": "2026-10-25T02:30:00+02:00",
+   "calendarDay": "2026-10-25",
+   "gameDay": "2026-10-24",
+   "legacyGameDay": "2026-10-24"
+  },
+  {
+   "name": "autumn DST day 02:30 winter time (second time)",
+   "zone": "Europe/Brussels",
+   "at": 1792891800000,
+   "local": "2026-10-25T02:30:00+01:00",
+   "calendarDay": "2026-10-25",
+   "gameDay": "2026-10-24",
+   "legacyGameDay": "2026-10-24"
+  },
+  {
+   "name": "autumn DST day 03:30 (the old rule said the next day)",
+   "zone": "Europe/Brussels",
+   "at": 1792895400000,
+   "local": "2026-10-25T03:30:00+01:00",
+   "calendarDay": "2026-10-25",
+   "gameDay": "2026-10-24",
+   "legacyGameDay": "2026-10-25"
+  },
+  {
+   "name": "autumn DST day 04:00",
+   "zone": "Europe/Brussels",
+   "at": 1792897200000,
+   "local": "2026-10-25T04:00:00+01:00",
+   "calendarDay": "2026-10-25",
+   "gameDay": "2026-10-25",
+   "legacyGameDay": "2026-10-25"
+  },
+  {
+   "name": "same instant in Tokyo",
+   "zone": "Asia/Tokyo",
+   "at": 1796178600000,
+   "local": "2026-12-02T11:30:00+09:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-02",
+   "legacyGameDay": "2026-12-02"
+  },
+  {
+   "name": "same instant in New York",
+   "zone": "America/New_York",
+   "at": 1796178600000,
+   "local": "2026-12-01T21:30:00-05:00",
+   "calendarDay": "2026-12-01",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "same instant in London",
+   "zone": "Europe/London",
+   "at": 1796178600000,
+   "local": "2026-12-02T02:30:00+00:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "UTC 03:59",
+   "zone": "UTC",
+   "at": 1796183940000,
+   "local": "2026-12-02T03:59:00+00:00",
+   "calendarDay": "2026-12-02",
+   "gameDay": "2026-12-01",
+   "legacyGameDay": "2026-12-01"
+  },
+  {
+   "name": "year end: 31 Dec 23:30",
+   "zone": "Europe/Brussels",
+   "at": 1798756200000,
+   "local": "2026-12-31T23:30:00+01:00",
+   "calendarDay": "2026-12-31",
+   "gameDay": "2026-12-31",
+   "legacyGameDay": "2026-12-31"
+  },
+  {
+   "name": "year end: 1 Jan 02:00 counts for 31 Dec",
+   "zone": "Europe/Brussels",
+   "at": 1798765200000,
+   "local": "2027-01-01T02:00:00+01:00",
+   "calendarDay": "2027-01-01",
+   "gameDay": "2026-12-31",
+   "legacyGameDay": "2026-12-31"
+  },
+  {
+   "name": "leap day 2028-02-29 01:00 counts for 28 Feb",
+   "zone": "Europe/Brussels",
+   "at": 1835395200000,
+   "local": "2028-02-29T01:00:00+01:00",
+   "calendarDay": "2028-02-29",
+   "gameDay": "2028-02-28",
+   "legacyGameDay": "2028-02-28"
+  },
+  {
+   "name": "1 March 2028 03:00 counts for leap day",
+   "zone": "Europe/Brussels",
+   "at": 1835488800000,
+   "local": "2028-03-01T03:00:00+01:00",
+   "calendarDay": "2028-03-01",
+   "gameDay": "2028-02-29",
+   "legacyGameDay": "2028-02-29"
+  }
+ ]
+}

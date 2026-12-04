@@ -1,0 +1,376 @@
+package com.hobbies.tracker
+
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.navigation.NavHostController
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.ui.AppState
+import com.hobbies.tracker.ui.screens.AddScreen
+import com.hobbies.tracker.ui.screens.AmountSheet
+import com.hobbies.tracker.ui.screens.HallOfFameScreen
+import com.hobbies.tracker.ui.screens.RecapScreen
+import com.hobbies.tracker.ui.screens.WeekScreen
+import com.hobbies.tracker.ui.screens.BulkScreen
+import com.hobbies.tracker.ui.screens.DetailScreen
+import com.hobbies.tracker.ui.screens.HomeScreen
+import com.hobbies.tracker.ui.screens.LibraryScreen
+import com.hobbies.tracker.ui.screens.PromptDialog
+import com.hobbies.tracker.completions
+import com.hobbies.tracker.ui.screens.SettingsScreen
+import com.hobbies.tracker.ui.screens.StatsScreen
+import com.hobbies.tracker.ui.screens.WhatNowSheet
+import com.hobbies.tracker.ui.theme.C
+import androidx.compose.foundation.background
+import com.hobbies.tracker.ui.theme.HobbiesTheme
+import com.hobbies.tracker.ui.fx.FxHost
+import androidx.compose.foundation.layout.fillMaxSize
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_ITEM = "open_item"
+        const val EXTRA_ROUTE = "open_route"
+        const val ACTION_WHAT_NOW = "com.hobbies.tracker.WHAT_NOW"
+        /** B19: the "+" launcher shortcut: opens Quick Add with an empty title. */
+        const val ACTION_QUICK_ADD = "com.hobbies.tracker.QUICK_ADD"
+    }
+
+    private var pendingWhatNow by mutableStateOf(false)
+
+    private var pendingItem by mutableStateOf<Long?>(null)
+    private var pendingRoute by mutableStateOf<String?>(null)
+    private var pendingShare by mutableStateOf<String?>(null)
+    /** B19: a Quick Add session to open (its token), and whether it came from another app's Share (then Add returns there). */
+    private var pendingQuick by mutableStateOf<Int?>(null)
+    private var quickFromShare = false
+
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0), navigationBarStyle = SystemBarStyle.dark(0))
+        super.onCreate(savedInstanceState)
+        handle(intent)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        // B12: the look and the start tab, read once before the first frame (so it never flashes the default look).
+        val firstSettings = runCatching { kotlinx.coroutines.runBlocking { repo.prefs.get() } }.getOrNull() ?: com.hobbies.tracker.data.Settings()
+        val startRoute = startRouteFor(firstSettings.ui.start)
+        setContent {
+            val live by repo.prefs.flow.collectAsState(initial = firstSettings)
+            HobbiesTheme(live.ui) {
+                val nav = rememberNavController()
+                val scope = rememberCoroutineScope()
+                val ctx = LocalContext.current
+                val state = remember { AppState(ctx, scope) }
+
+                LaunchedEffect(pendingRoute) {
+                    pendingRoute?.let {
+                        // B15: "hero/<part>" opens the Hero tab on that part (for example the sticker book).
+                        val heroPart = com.hobbies.tracker.ui.screens.HeroSections.sectionOfRoute(it)
+                        if (heroPart != null) {
+                            state.heroSection = heroPart
+                            nav.navigate("hero") { launchSingleTop = true }
+                            pendingRoute = null
+                            return@LaunchedEffect
+                        }
+                        // A Settings page opens on top of the Settings overview, so Back lands there.
+                        if (it.startsWith("settings/")) nav.navigate("settings") { launchSingleTop = true }
+                        nav.navigate(it) { launchSingleTop = true }
+                        pendingRoute = null
+                    }
+                }
+                LaunchedEffect(pendingItem) { pendingItem?.let { nav.navigate("item/$it"); pendingItem = null } }
+                LaunchedEffect(pendingWhatNow) { if (pendingWhatNow) { state.showWhatNow = true; pendingWhatNow = false } }
+                LaunchedEffect(Unit) { runCatching { com.hobbies.tracker.sync.Sync.autoSyncIfDue(ctx) } }
+                LaunchedEffect(pendingShare) { if (pendingShare != null) nav.navigate("bulk?moment=${Moment.QUICK.name}") }
+                LaunchedEffect(pendingQuick) {
+                    pendingQuick?.let { t -> nav.navigate("quick?t=$t") { popUpTo("quick?t={t}") { inclusive = true }; launchSingleTop = true }; pendingQuick = null }
+                }
+
+                com.hobbies.tracker.ui.fx.ProvideMotion { AppNav(nav, state, startRoute) }
+                // B02b: while a backup is restored or recovered, nothing in the app can be changed by hand.
+                val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
+                if (restoring) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {},
+                    properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+                    title = { androidx.compose.material3.Text("Restoring your save…") },
+                    text = { androidx.compose.material3.Text("This takes a few seconds. Please keep Hobbies open.") },
+                    confirmButton = {},
+                    containerColor = C.Surface2,
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        intent ?: return
+        val id = intent.getLongExtra(EXTRA_ITEM, -1)
+        if (id > 0) pendingItem = id
+        // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
+        intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
+            it == "week" || it == "library" || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST)
+        }?.let { pendingRoute = it }
+        if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
+        // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
+        // "Paste a list" screen as before. The shared text is only read, never opened (see ShareLinks).
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val text = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
+                runCatching { intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)?.joinToString("\n") }.getOrNull()
+            else runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
+            val subject = runCatching { intent.getStringExtra(Intent.EXTRA_SUBJECT) }.getOrNull()
+            val input = com.hobbies.tracker.net.ShareLinks.parse(text, subject)
+            val lines = text.orEmpty().lines().count { it.isNotBlank() }
+            val hasLink = input.entries.any { it.link != null || it.malformed }
+            if (!hasLink && lines > 1) pendingShare = text
+            else if (!input.isEmpty) {
+                quickFromShare = true
+                pendingQuick = com.hobbies.tracker.ui.screens.QuickAddSession.start(input, Moment.QUICK)
+            }
+        }
+        if (intent.action == ACTION_QUICK_ADD) {
+            quickFromShare = false
+            pendingQuick = com.hobbies.tracker.ui.screens.QuickAddSession.start(com.hobbies.tracker.net.ShareInput(emptyList()), Moment.QUICK)
+        }
+        intent.data?.takeIf { it.scheme == "hobbies" && it.host == "login" }?.let { uri ->
+            lifecycleScope.launch {
+                val msg = runCatching { cloud.auth.handleRedirect(uri) }
+                    .fold({ "Signed in to your online profile ✓" }, { it.message ?: "Sign-in didn't work" })
+                android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        setIntent(Intent(this, MainActivity::class.java))
+    }
+
+    /** Plays level-ups, boss kills and rare stickers one after another, with an animation and a sound. */
+    @androidx.compose.runtime.Composable
+    private fun BigMoments() {
+        val ctx = LocalContext.current
+        val rpgState by ctx.rpgStore.state.collectAsState()
+        // Final closeout C03: also react when a waiting recap goes away (dropped, restored over, acknowledged) without any
+        // change to the hero, so its boss reward is cleaned up then and never stranded.
+        val inbox by ctx.completions.state.collectAsState()
+        val held = remember(inbox.recaps) { inbox.recaps.map { it.itemId }.toSet() }
+        val queue = remember { androidx.compose.runtime.mutableStateListOf<com.hobbies.tracker.rpg.BigMoment>() }
+        LaunchedEffect(rpgState.pending, held) {
+            if (!com.hobbies.tracker.rpg.RecapRewards.needsSettle(rpgState.pending, held)) return@LaunchedEffect
+            // At night the rewards are already saved; the big celebration waits until morning.
+            // While driving too: nothing pops up on the screen in the car.
+            // (B12 closeout: the same rule with the Motion choice, so it can never make a pop-up appear in the car.)
+            while (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) == com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) kotlinx.coroutines.delay(60_000)
+            // B17: boss rewards kept for a Boss defeated recap that is still waiting stay for that recap.
+            queue += ctx.rpgStore.takePending(ctx.completions.heldItems())
+        }
+        // Surprises found at night or in the car (the night stash): one chest banner the next time the app is lively.
+        val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
+        LaunchedEffect(rpgState.stash.size, motion) {
+            if (rpgState.stash.isEmpty() || motion != com.hobbies.tracker.ui.fx.MotionLevel.FULL) return@LaunchedEffect
+            val lines = ctx.rpgStore.takeStash()
+            if (lines.isEmpty()) return@LaunchedEffect
+            com.hobbies.tracker.ui.fx.FxBus.emit(
+                com.hobbies.tracker.ui.fx.FxEvent.Surprise(
+                    "chest", 0xFFFFB454,
+                    if (lines.size == 1) "Saved for you: 1 surprise" else "Saved for you: ${lines.size} surprises",
+                    lines.joinToString(" · ") { it.substringAfter(" · ") },
+                )
+            )
+        }
+        // B16-F01: the night/driving policy is checked again right before EACH queued moment shows (a queue taken in
+        // the evening must not keep playing once quiet hours or a drive start). Night and driving always win.
+        val head = queue.firstOrNull()
+        var ready by remember { mutableStateOf<com.hobbies.tracker.rpg.BigMoment?>(null) }
+        LaunchedEffect(head) {
+            ready = null
+            if (head == null) return@LaunchedEffect
+            while (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) == com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) kotlinx.coroutines.delay(60_000)
+            ready = head
+        }
+        // B17: never on top of a Boss defeated recap (it waits until the recap is closed).
+        if (com.hobbies.tracker.ui.screens.RecapGate.showing) return
+        ready?.takeIf { it == head }?.let { m -> com.hobbies.tracker.rpg.BigMomentOverlay(m) { queue.remove(m) } }
+    }
+
+    private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+    /** B12: the NavHost route of the tab chosen in Settings › Appearance (Library has an optional filter). */
+    private fun startRouteFor(t: com.hobbies.tracker.data.StartTab): String =
+        if (t == com.hobbies.tracker.data.StartTab.LIBRARY) "library?moment={moment}" else t.route
+
+    @androidx.compose.runtime.Composable
+    private fun AppNav(nav: NavHostController, state: AppState, startRoute: String) {
+        val tabs = listOf(
+            Tab("home", "Home", Icons.Outlined.Home),
+            Tab("hero", "Hero", Icons.Outlined.Shield),
+            Tab("library", "Library", Icons.AutoMirrored.Outlined.LibraryBooks),
+            Tab("stats", "Stats", Icons.Outlined.Insights),
+            Tab("settings", "Settings", Icons.Outlined.Settings),
+        )
+        val entry by nav.currentBackStackEntryAsState()
+        val route = entry?.destination?.route?.substringBefore("?") ?: "home"
+        val showBar = tabs.any { it.route == route }
+
+        // B16: a double tap on a card opens its page once, not twice.
+        fun openItem(id: Long) {
+            val top = nav.currentBackStackEntry
+            if (com.hobbies.tracker.ui.fx.NavGuard.shouldOpenItem(top?.destination?.route, top?.arguments?.getLong("id"), id)) nav.navigate("item/$id")
+        }
+        val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
+        fun settingsPage(p: com.hobbies.tracker.ui.screens.SettingsPage) = nav.navigate("settings/${p.key}") { launchSingleTop = true }
+        fun add(m: Moment) = nav.navigate("add?moment=${m.name}")
+        fun bulk(m: Moment) = nav.navigate("bulk?moment=${m.name}")
+        // B12: tabs pop back to the start tab (Home unless another start tab was chosen), as Android's tabs do.
+        fun library(m: Moment) = nav.navigate("library?moment=${m.name}") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) }
+
+        Scaffold(
+            containerColor = C.Bg,
+            snackbarHost = { SnackbarHost(state.snackbar) },
+            bottomBar = {
+                // B14: a solid backing, so nothing scrolls visibly behind the Continue bar or the tabs. The screen's
+                // content ends above this whole column (Scaffold reserves its height), so the bar never covers it.
+                if (showBar) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(C.Bg)) {
+                // The Continue bar sits right above the tabs, in easy reach of the thumb.
+                if (route == "home" || route == "hero") com.hobbies.tracker.ui.screens.NowBar(
+                    state,
+                    screen = if (route == "hero") com.hobbies.tracker.data.BarScreen.HERO else com.hobbies.tracker.data.BarScreen.HOME,
+                    onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
+                    modifier = androidx.compose.ui.Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                )
+                NavigationBar(containerColor = C.Surface) {
+                    tabs.forEach { t ->
+                        NavigationBarItem(
+                            selected = route == t.route,
+                            onClick = { nav.navigate(t.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                            // B15: with big system text the icons grow too (up to 28 dp), so the bar stays easy to read
+                            // while the labels stop at 1.3x to stay on one line.
+                            icon = {
+                                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                                Icon(t.icon, null, modifier = androidx.compose.ui.Modifier.size(com.hobbies.tracker.ui.screens.NavBarRules.iconDp(scale).dp))
+                            },
+                            // B11: one line always. With very large system text the label stops growing at 1.3x
+                            // (still larger than normal) instead of breaking "Settings" over two lines.
+                            label = {
+                                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                                Text(t.label, maxLines = 1, softWrap = false, fontSize = com.hobbies.tracker.ui.screens.NavBarRules.labelSp(scale).sp)
+                            },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = C.Violet, selectedTextColor = C.Violet, indicatorColor = C.Violet.copy(alpha = 0.15f), unselectedIconColor = C.Muted, unselectedTextColor = C.Muted),
+                        )
+                    }
+                }
+                }
+            },
+        ) { pad ->
+            // B16: short screen changes that follow the Motion choice (see NavMotion); none with Motion Off.
+            NavHost(
+                nav, startDestination = startRoute,
+                enterTransition = { com.hobbies.tracker.ui.fx.NavMotion.enter(motion, this) },
+                exitTransition = { com.hobbies.tracker.ui.fx.NavMotion.exit(motion, this) },
+                popEnterTransition = { com.hobbies.tracker.ui.fx.NavMotion.popEnter(motion, this) },
+                popExitTransition = { com.hobbies.tracker.ui.fx.NavMotion.popExit(motion, this) },
+            ) {
+                composable("home") { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) }) }
+                composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                    val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
+                    LibraryScreen(pad, m, ::openItem, ::add, ::bulk)
+                }
+                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }) }
+                composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
+                composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
+                composable("week") { WeekScreen(onBack = { nav.popBackStack() }) }
+                composable("settings") { SettingsScreen(pad, state, onOpen = ::settingsPage) }
+                // B11: one page per Settings category. Back returns to the overview.
+                composable("settings/{page}", arguments = listOf(navArgument("page") { type = NavType.StringType })) {
+                    val page = com.hobbies.tracker.ui.screens.SettingsPage.of(it.arguments?.getString("page")) ?: com.hobbies.tracker.ui.screens.SettingsPage.ABOUT
+                    com.hobbies.tracker.ui.screens.SettingsPageScreen(page, state, onBack = { if (!nav.popBackStack()) nav.navigate("settings") }, onOpen = ::settingsPage)
+                }
+                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state) }
+                composable("item/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    DetailScreen(it.arguments!!.getLong("id"), state, onBack = { nav.popBackStack() }, onFindInfo = { id -> nav.navigate("add?moment=QUICK&attach=$id") })
+                }
+                composable(
+                    "add?moment={moment}&attach={attach}",
+                    arguments = listOf(
+                        navArgument("moment") { type = NavType.StringType; defaultValue = Moment.QUICK.name },
+                        navArgument("attach") { type = NavType.LongType; defaultValue = -1L },
+                    ),
+                ) {
+                    val m = Moment.valueOf(it.arguments?.getString("moment") ?: Moment.QUICK.name)
+                    val attach = it.arguments?.getLong("attach")?.takeIf { a -> a > 0 }
+                    AddScreen(m, attach, state, onBack = { nav.popBackStack() }, onBulk = ::bulk)
+                }
+                // B19: Quick add (shared links, the "+" shortcut). Nothing is saved until Add; Cancel changes nothing.
+                composable("quick?t={t}", arguments = listOf(navArgument("t") { type = NavType.IntType; defaultValue = -1 })) {
+                    com.hobbies.tracker.ui.screens.QuickAddScreen(it.arguments?.getInt("t") ?: -1, state, onOpenItem = ::openItem) { added ->
+                        val fromShare = quickFromShare
+                        quickFromShare = false
+                        if (fromShare) added?.let { msg -> android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_SHORT).show() }
+                        else added?.let { msg -> state.toast(msg) }
+                        // From another app's Share (opened on top of that app): go back to that app. Otherwise back in Hobbies.
+                        if (fromShare && !isTaskRoot) finish()
+                        else if (!nav.popBackStack()) nav.navigate("home")
+                    }
+                }
+                composable("bulk?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; defaultValue = Moment.QUICK.name })) {
+                    val m = Moment.valueOf(it.arguments?.getString("moment") ?: Moment.QUICK.name)
+                    val text = remember { pendingShare.orEmpty().also { pendingShare = null } }
+                    BulkScreen(m, text, state, onBack = { nav.popBackStack() })
+                }
+            }
+            if (state.showWhatNow) WhatNowSheet(state, ::openItem) { state.showWhatNow = false }
+            PromptDialog(state, onChooseOther = ::library)
+            // B17: the one Boss defeated recap of every completion (any device), and "did you finish it?" from linked apps.
+            com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
+            AmountSheet(state)
+            BigMoments()
+            // Small banners (loot, streak) on top of everything; they never catch taps outside themselves.
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { FxHost() }
+        }
+    }
+}

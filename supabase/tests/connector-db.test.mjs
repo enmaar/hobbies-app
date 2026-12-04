@@ -1,0 +1,341 @@
+// B04b: runs the REAL Claude connector (supabase/functions/hobbies-mcp/index.ts) against the REAL database functions on
+// an ISOLATED, throwaway PostgreSQL (made-up user, synthetic data). Only the HTTP layer of PostgREST is imitated here:
+// "records?..." reads become SQL selects, "rpc/<fn>" calls become SQL function calls as the service role (as the
+// connector's service key does). Never point this at the live project: it creates and drops its own database.
+//   PGHOST/PGPORT/PGUSER/PGPASSWORD — a throwaway server (CI: the postgres:16 service container).
+//   node supabase/tests/connector-db.test.mjs        (replaces the B04a in-memory scripts/connector-check.mjs)
+import pg from "pg";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..");
+const DB = `hobbies_b04b_conn_${process.pid}`;
+const base = { host: process.env.PGHOST ?? "localhost", port: +(process.env.PGPORT ?? 5432), user: process.env.PGUSER ?? "postgres", password: process.env.PGPASSWORD };
+const U = "33333333-3333-4333-8333-333333333333";
+
+const admin = new pg.Client({ ...base, database: "postgres" });
+await admin.connect();
+await admin.query(`drop database if exists ${DB}`);
+await admin.query(`create database ${DB}`);
+const pool = new pg.Pool({ ...base, database: DB, max: 4 });
+const su = (q, p) => pool.query(q, p);
+await su(readFileSync(join(root, "tests/supabase-shim.sql"), "utf8"));
+for (const f of readdirSync(join(root, "migrations")).filter((f) => f.endsWith(".sql")).sort()) await su(readFileSync(join(root, "migrations", f), "utf8"));
+await su("insert into auth.users(id, email) values ($1, 'c@test.invalid')", [U]);
+
+// ------------------------------------------------------------------ PostgREST stand-in (HTTP → SQL), service role
+const TYPES = { p_writes: "jsonb", p_rows: "jsonb", p_atomic: "boolean", p_expected_rev: "bigint", p_expected_gen: "integer", p_expected_count: "integer", p_user: "uuid" };
+let failNextRpc = false;
+let rpcCalls = 0;
+async function asService(fn) {
+  const c = await pool.connect();
+  try {
+    await c.query("begin"); await c.query("set local role service_role");
+    await c.query("select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true)");
+    const r = await fn(c); await c.query("commit"); return r;
+  } catch (e) { await c.query("rollback").catch(() => {}); throw e; } finally { c.release(); }
+}
+let handler = null;
+globalThis.Deno = { env: { get: (k) => (k === "SUPABASE_URL" ? "http://db.invalid" : "service-key") }, serve: (h) => { handler = h; } };
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(url);
+  const path = u.pathname.replace("/rest/v1/", "");
+  const q = u.searchParams;
+  const ok = (body) => new Response(body == null ? "" : JSON.stringify(body), { status: 200 });
+  const err = (status, text) => new Response(text, { status });
+  if (path === "claude_keys") return ok(init.method === "PATCH" ? null : [{ user_id: U }]);
+  if (path.startsWith("rpc/")) {
+    rpcCalls++;
+    if (failNextRpc) { failNextRpc = false; return err(500, "injected failure"); }
+    const fn = path.slice(4); const args = JSON.parse(init.body || "{}");
+    const names = Object.keys(args);
+    const sql = `select public.${fn}(${names.map((n, i) => `${n} => $${i + 1}::${TYPES[n] ?? "text"}`).join(", ")}) as r`;
+    try {
+      const r = await asService((c) => c.query(sql, names.map((n) => (args[n] !== null && typeof args[n] === "object" ? JSON.stringify(args[n]) : args[n]))));
+      return ok(r.rows[0].r);
+    } catch (e) { return err(400, JSON.stringify({ message: e.message })); }
+  }
+  if (path !== "records") return err(404, "no");
+  const where = []; const vals = [];
+  for (const [k, v] of q) {
+    if (k === "select") continue;
+    const m = /^(eq|is)\.(.*)$/.exec(v); if (!m) continue;
+    if (m[1] === "is") where.push(`${k} is ${m[2] === "false" ? "false" : "true"}`);
+    else { vals.push(decodeURIComponent(m[2])); where.push(`${k}::text = $${vals.length}`); }
+  }
+  const r = await asService((c) => c.query(`select kind, id, data, deleted, rev, updated_at from public.records ${where.length ? "where " + where.join(" and ") : ""} order by rev`, vals));
+  return ok(r.rows.map((x) => ({ ...x, rev: +x.rev })));
+};
+
+await import("../functions/hobbies-mcp/index.ts");
+let n = 0;
+async function call(name, args) {
+  const res = await handler(new Request("http://x/functions/v1/hobbies-mcp/secret-secret-secret-123", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }) }));
+  const out = (await res.json()).result;
+  return out.isError ? { error: out.content[0].text } : out.structuredContent;
+}
+async function listTools() {
+  const res = await handler(new Request("http://x/functions/v1/hobbies-mcp/secret-secret-secret-123", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/list", params: {} }) }));
+  return (await res.json()).result?.tools;
+}
+const item = (p) => ({ id: 1, title: "T", type: "MANGA", moment: "QUICK", status: "ACTIVE", queueOrder: 0, chapter: 0, totalChapters: null, minutesLeft: null, totalMinutes: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, seasonEpisodes: null, episodeMinutes: null, addedAt: 1, startedAt: 1, finishedAt: null, lastActivityAt: null, rating: null, note: null, ...p });
+const put = (kind, data) => su("insert into public.records(user_id, kind, id, data, updated_by) values ($1, $2, $3, $4, 'phone') on conflict (user_id, kind, id) do update set data = excluded.data", [U, kind, String(data.id), JSON.stringify(data)]);
+const logs = async () => (await su("select data from public.records where user_id = $1 and kind = 'log' and not deleted", [U])).rows.map((r) => r.data);
+const get = async (id) => (await su("select data from public.records where user_id = $1 and kind = 'item' and id = $2 and not deleted", [U, String(id)])).rows[0]?.data;
+/** The phone (B04b) making a +1 on its own: compare-and-set with its operation id. */
+async function phonePlus(id) {
+  const row = (await su("select data, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [U, String(id)])).rows[0];
+  const after = { ...row.data, chapter: row.data.chapter + 1 };
+  const head = (await su("select epoch from public.sync_heads where user_id = $1", [U])).rows[0];
+  return asService((c) => c.query("select public.hobbies_write(p_writes => $1::jsonb, p_atomic => true, p_op_id => $2, p_op_hash => 'h', p_epoch => $3, p_device => 'phoneA', p_source => 'phone', p_user => $4::uuid) as r",
+    [JSON.stringify([{ kind: "item", id: String(id), mode: "replace", base_rev: +row.rev, data: after }]), `phone:plus:${Math.random()}`, head?.epoch ?? null, U])).then((r) => r.rows[0].r.status);
+}
+
+let fail = 0;
+const check = (name, cond, extra = "") => { console.log(`${cond ? "PASS" : "FAIL"} ${name}${cond ? "" : " " + extra}`); if (!cond) fail++; };
+
+// ------------------------------------------------------------------ B04a behaviour, now through the safe writes
+await put("item", item({ id: 10, title: "Book", type: "EBOOK", moment: "KOBO", percent: 12, totalMinutes: 600 }));
+let r = await call("log_progress", { id: 10 });
+check("e-book +5% logs 20 minutes and 5 units (same as the phone)", r.logged?.minutes === 20 && r.logged?.units === 5 && (await get(10)).percent === 17, JSON.stringify(r));
+r = await call("log_progress", { id: 10, operation_id: "op-1" });
+const before = (await logs()).length;
+r = await call("log_progress", { id: 10, operation_id: "op-1" });
+check("4 a retried call with the same operation_id adds nothing (checked by the database)", r.duplicate === true && (await logs()).length === before && (await get(10)).percent === 22, JSON.stringify(r));
+r = await call("log_progress", { id: 10, operation_id: "op-1", amount: 3 });
+check("5 the same operation_id for a different request is refused", /different request/.test(r.error ?? "") && (await get(10)).percent === 22, JSON.stringify(r));
+r = await call("log_progress", { id: 10, amount: -3 });
+check("a negative amount is refused and changes nothing", !!r.error && (await get(10)).percent === 22 && (await logs()).length === before);
+await put("item", item({ id: 11, title: "Done book", type: "EBOOK", moment: "KOBO", percent: 100, status: "UP_NEXT" }));
+r = await call("log_progress", { id: 11 });
+check("an e-book at 100% logs nothing", !!r.error && (await logs()).filter((l) => l.itemId === 11).length === 0);
+await put("item", item({ id: 12, title: "Last", type: "EBOOK", moment: "KOBO", percent: 98, status: "UP_NEXT" }));
+r = await call("log_progress", { id: 12 });
+check("partial final step: 98% + 5 = 2% and 8 minutes", r.logged?.units === 2 && r.logged?.minutes === 8 && (await get(12)).percent === 100, JSON.stringify(r));
+
+failNextRpc = true;
+const c0 = (await logs()).length, p0 = (await get(10)).percent;
+r = await call("log_progress", { id: 10 });
+check("12 a failed write leaves neither the progress nor a log", !!r.error && (await logs()).length === c0 && (await get(10)).percent === p0);
+
+// ------------------------------------------------------------------ B04b: concurrency with the phone
+await put("item", item({ id: 15, title: "Manga X", status: "UP_NEXT", chapter: 10, queueOrder: 5 }));
+const origFetch = globalThis.fetch;
+let raced = false;
+globalThis.fetch = async (url, init) => {
+  // The phone's +1 lands between Claude's read and Claude's write.
+  if (!raced && String(url).includes("rpc/hobbies_write")) { raced = true; await phonePlus(15); }
+  return origFetch(url, init);
+};
+r = await call("log_progress", { id: 15 });
+globalThis.fetch = origFetch;
+check("8 a +1 from the phone between Claude's read and write: both count", (await get(15)).chapter === 12, JSON.stringify(await get(15)));
+
+await put("item", item({ id: 16, title: "Gone", status: "UP_NEXT", queueOrder: 6 }));
+await asService((c) => c.query("select public.hobbies_write(p_writes => $1::jsonb, p_atomic => false, p_device => 'phoneA', p_user => $2::uuid)", [JSON.stringify([{ kind: "item", id: "16", mode: "delete" }]), U]));
+r = await call("update_item", { id: 16, changes: { title: "Back?" } });
+check("19 a deleted title can't be brought back by Claude", !!r.error && !(await get(16)), JSON.stringify(r));
+
+await put("item", item({ id: 17, title: "Rename me", status: "UP_NEXT", queueOrder: 7, chapter: 3 }));
+r = await call("update_item", { id: 17, changes: { title: "Renamed" } });
+await phonePlus(17);
+check("11 Claude's edit and the phone's +1 both stay", (await get(17)).title === "Renamed" && (await get(17)).chapter === 4, JSON.stringify(await get(17)));
+
+// ------------------------------------------------------------------ finish
+await put("item", item({ id: 20, title: "Manga A", status: "ACTIVE" }));
+await put("item", item({ id: 21, title: "Manga B", status: "UP_NEXT", queueOrder: 2, startedAt: null }));
+await put("item", item({ id: 22, title: "Manga C", status: "UP_NEXT", queueOrder: 1, startedAt: null }));
+r = await call("finish_item", { id: 20 });
+check("finish promotes the first of Up next", r.newCurrentPick === "Manga C" && (await get(22)).status === "ACTIVE" && (await get(21)).status === "UP_NEXT", JSON.stringify(r));
+const f0 = (await logs()).filter((l) => l.kind === "FINISH").length;
+r = await call("finish_item", { id: 20 });
+check("finishing again: no second FINISH log, no second promotion", r.alreadyFinished === true && (await logs()).filter((l) => l.kind === "FINISH").length === f0 && (await get(21)).status === "UP_NEXT", JSON.stringify(r));
+const actives = (await su("select count(*)::int n from public.records where user_id = $1 and kind = 'item' and not deleted and data->>'moment' = 'QUICK' and data->>'status' = 'ACTIVE'", [U])).rows[0].n;
+check("10 one current pick per moment after finishing", actives === 1, String(actives));
+
+await put("item", item({ id: 30, title: "Show", type: "SERIES", moment: "BEDTIME", status: "ACTIVE" }));
+await put("item", item({ id: 31, title: "Next show", type: "SERIES", moment: "BEDTIME", status: "UP_NEXT", startedAt: null }));
+r = await call("finish_item", { id: 30 });
+check("Bedtime: the next show is not started, it waits in Up next", r.newCurrentPick === null && r.upNext === "Next show" && (await get(31)).status === "UP_NEXT", JSON.stringify(r));
+
+await put("item", item({ id: 40, title: "Empty", moment: "DECK", type: "GAME", status: "ACTIVE" }));
+r = await call("finish_item", { id: 40 });
+check("finish with an empty queue", r.newCurrentPick === null && (await get(40)).status === "FINISHED" && (await get(40)).percent === 100, JSON.stringify(r));
+
+// B17: the favourite quote travels with the finish, can be cleared later ("" so the removal syncs), and finishing only
+// goes through finish_item (update_item / set_current_pick never finish a title without its FINISH log).
+await put("item", item({ id: 50, title: "Quote book", moment: "KOBO", type: "EBOOK", status: "ACTIVE" }));
+r = await call("finish_item", { id: 50, rating: 5, note: "Lovely", quote: "  So it goes.  " });
+check("B17 finish keeps rating, note and quote", (await get(50)).quote === "So it goes." && (await get(50)).rating === 5 && (await get(50)).note === "Lovely", JSON.stringify(await get(50)));
+r = await call("update_item", { id: 50, changes: { quote: "" } });
+check("B17 a cleared quote is stored as an empty text", (await get(50)).quote === "" && (await get(50)).status === "FINISHED", JSON.stringify(await get(50)));
+await put("item", item({ id: 51, title: "No quote", moment: "KOBO", type: "EBOOK", status: "UP_NEXT", startedAt: null }));
+r = await call("update_item", { id: 51, changes: { quote: "" } });
+check("B17 no quote field appears on a title that never had one", !("quote" in (await get(51))), JSON.stringify(await get(51)));
+const fin51 = (await logs()).filter((l) => l.kind === "FINISH").length;
+r = await call("update_item", { id: 51, changes: { status: "FINISHED" } });
+check("B17 update_item refuses to finish (finish_item is the one path)", !!r.error && (await get(51)).status === "UP_NEXT" && (await logs()).filter((l) => l.kind === "FINISH").length === fin51, JSON.stringify(r));
+await put("item", item({ id: 52, title: "Current book", moment: "KOBO", type: "EBOOK", status: "ACTIVE" }));
+r = await call("set_current_pick", { id: 51, previous: "FINISHED" });
+check("B17 set_current_pick won't finish the old pick without finish_item", !!r.error && (await get(51)).status === "UP_NEXT" && (await get(52)).status === "ACTIVE", JSON.stringify(r));
+// B17 closeout F04 (D60): start_next no longer exists. An ordinary moment always promotes, Bedtime never promotes at finish.
+await put("item", item({ id: 53, title: "Deck boss", moment: "DECK", type: "GAME", status: "ACTIVE" }));
+await put("item", item({ id: 54, title: "Deck next", moment: "DECK", type: "GAME", status: "UP_NEXT", queueOrder: 0, startedAt: null }));
+r = await call("finish_item", { id: 53, start_next: false });
+check("B17 F04 start_next:false can't stop the D60 promotion", (await get(53)).status === "FINISHED" && (await get(54)).status === "ACTIVE" && r.newCurrentPick === "Deck next", JSON.stringify(r));
+await put("item", item({ id: 55, title: "Bed show", moment: "BEDTIME", type: "SERIES", status: "ACTIVE" }));
+await put("item", item({ id: 56, title: "Bed next", moment: "BEDTIME", type: "SERIES", status: "UP_NEXT", queueOrder: 0, startedAt: null }));
+r = await call("finish_item", { id: 55, start_next: true });
+check("B17 F04 start_next:true can't start a show at Bedtime", (await get(55)).status === "FINISHED" && (await get(56)).status === "UP_NEXT" && r.newCurrentPick === null, JSON.stringify(r));
+// B18: Someday titles are ON_HOLD with shelf SOMEDAY: never promoted by a finish; shelf and favourite round-trip.
+await put("item", item({ id: 60, title: "Car book", moment: "CAR", type: "AUDIOBOOK", status: "ACTIVE" }));
+await put("item", item({ id: 61, title: "Someday book", moment: "CAR", type: "AUDIOBOOK", status: "ON_HOLD", shelf: "SOMEDAY", startedAt: null }));
+r = await call("finish_item", { id: 60 });
+check("B18 a Someday title is never promoted to current pick", r.newCurrentPick === null && (await get(61)).status === "ON_HOLD" && (await get(61)).shelf === "SOMEDAY", JSON.stringify(r));
+r = await call("list_items", { moment: "CAR" });
+check("B18 briefs show the shelf (Someday)", r.items?.find((x) => x.id === 61)?.shelf === "SOMEDAY", JSON.stringify(r));
+r = await call("update_item", { id: 61, changes: { favorite: true, status: "UP_NEXT", shelf: "" } });
+check("B18 favourite and leaving Someday are saved", (await get(61)).favorite === true && (await get(61)).status === "UP_NEXT" && (await get(61)).shelf === "", JSON.stringify(await get(61)));
+r = await call("update_item", { id: 61, changes: { shelf: "LATER" } });
+check("B18 an unknown shelf is refused", !!r.error && (await get(61)).shelf === "", JSON.stringify(r));
+r = await call("update_item", { id: 61, changes: { favorite: false } });
+check("B18 un-favouriting stores false (so it syncs)", (await get(61)).favorite === false, JSON.stringify(await get(61)));
+// B18 closeout F03: shelves are normalised without the caller sending shelf: "" by hand.
+await put("item", item({ id: 62, title: "Car queue 1", moment: "CAR", type: "AUDIOBOOK", status: "UP_NEXT", queueOrder: 5, startedAt: null }));
+await put("item", item({ id: 63, title: "Car someday", moment: "CAR", type: "AUDIOBOOK", status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null }));
+r = await call("update_item", { id: 63, changes: { status: "UP_NEXT" } });
+check("B18 F03 Someday to Up next via Claude clears the shelf and goes to the end of the queue", (await get(63)).status === "UP_NEXT" && (await get(63)).shelf === "" && (await get(63)).queueOrder > (await get(62)).queueOrder, JSON.stringify(await get(63)));
+r = await call("update_item", { id: 63, changes: { status: "ON_HOLD" } });
+check("B18 F03 plain On hold is Paused (no old shelf comes back)", (await get(63)).status === "ON_HOLD" && (await get(63)).shelf === "", JSON.stringify(await get(63)));
+r = await call("update_item", { id: 63, changes: { shelf: "ABANDONED" } });
+check("B18 F03 asking only for a shelf moves the title there", (await get(63)).status === "ON_HOLD" && (await get(63)).shelf === "ABANDONED", JSON.stringify(await get(63)));
+r = await call("set_current_pick", { id: 63 });
+check("B18 F03 set_current_pick from Abandoned clears the shelf", (await get(63)).status === "ACTIVE" && (await get(63)).shelf === "", JSON.stringify(await get(63)));
+await put("item", item({ id: 64, title: "Stale shelf", moment: "CAR", type: "AUDIOBOOK", status: "UP_NEXT", shelf: "SOMEDAY", queueOrder: 9, startedAt: null }));
+await put("item", { ...(await get(63)), shelf: "ABANDONED" }); // a stale shelf left by an older client
+r = await call("set_current_pick", { id: 64, previous: "ON_HOLD" });
+const g63 = await get(63), g64 = await get(64);
+check("B18 F03 an old pick put on hold by set_current_pick is Paused; the new pick has no stale shelf", g63.status === "ON_HOLD" && g63.shelf === "" && g64.status === "ACTIVE" && g64.shelf === "", JSON.stringify([g63, g64]));
+r = await call("update_item", { id: 64, changes: { status: "UP_NEXT" } });
+check("B18 F03 leaving the current pick for Up next goes to the end of the queue", (await get(64)).status === "UP_NEXT" && (await get(64)).queueOrder > (await get(62)).queueOrder, JSON.stringify(await get(64)));
+// B18 final closeout C01: an explicit status ON_HOLD (no shelf given) is Paused, also from Someday or Abandoned.
+await put("item", item({ id: 70, title: "C01 someday", moment: "KOBO", type: "EBOOK", status: "ON_HOLD", shelf: "SOMEDAY", startedAt: null }));
+await put("item", item({ id: 71, title: "C01 abandoned", moment: "KOBO", type: "EBOOK", status: "ON_HOLD", shelf: "ABANDONED", startedAt: null }));
+r = await call("update_item", { id: 70, changes: { status: "ON_HOLD" } });
+check("B18 C01 Someday -> Paused with status ON_HOLD alone", (await get(70)).status === "ON_HOLD" && (await get(70)).shelf === "", JSON.stringify(await get(70)));
+r = await call("update_item", { id: 71, changes: { status: "ON_HOLD", note: "later" } });
+check("B18 C01 Abandoned -> Paused with status ON_HOLD alone", (await get(71)).status === "ON_HOLD" && (await get(71)).shelf === "" && (await get(71)).note === "later", JSON.stringify(await get(71)));
+await put("item", item({ id: 72, title: "C01 keep", moment: "KOBO", type: "EBOOK", status: "ON_HOLD", shelf: "SOMEDAY", startedAt: null }));
+r = await call("update_item", { id: 72, changes: { note: "a note", favorite: true, title: "C01 kept", percent: 10 } });
+check("B18 C01 edits that don't name the status keep the shelf", (await get(72)).shelf === "SOMEDAY" && (await get(72)).status === "ON_HOLD" && (await get(72)).title === "C01 kept" && (await get(72)).percent === 10, JSON.stringify(await get(72)));
+
+// B18 final closeout C02: log_progress takes no session on Someday or Abandoned titles; Paused still does.
+const rowOf = async (id) => (await su("select data, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [U, String(id)])).rows[0];
+await put("item", item({ id: 73, title: "C02 someday", status: "ON_HOLD", shelf: "SOMEDAY", chapter: 4, startedAt: null }));
+await put("item", item({ id: 74, title: "C02 abandoned", status: "ON_HOLD", shelf: "ABANDONED", chapter: 9 }));
+for (const id of [73, 74]) {
+  const before = await rowOf(id); const n0 = (await logs()).length;
+  r = await call("log_progress", { id, operation_id: `c02-${id}` });
+  const after = await rowOf(id);
+  check(`B18 C02 log_progress refused on ${before.data.shelf}: title, change number and logs unchanged`, !!r.error && JSON.stringify(after.data) === JSON.stringify(before.data) && +after.rev === +before.rev && (await logs()).length === n0 && !(await logs()).some((l) => l.itemId === id), JSON.stringify(r));
+  r = await call("log_progress", { id, amount: 3, minutes: 30 });
+  check(`B18 C02 an amount with minutes is refused too (${before.data.shelf})`, !!r.error && (await get(id)).chapter === before.data.chapter && (await logs()).length === n0, JSON.stringify(r));
+}
+await put("item", item({ id: 75, title: "C02 paused", status: "ON_HOLD", shelf: "", chapter: 1 }));
+r = await call("log_progress", { id: 75, operation_id: "c02-replay" });
+check("B18 C02 a Paused title still takes a session", !r.error && (await get(75)).chapter === 2 && (await logs()).filter((l) => l.itemId === 75).length === 1, JSON.stringify(r));
+r = await call("update_item", { id: 75, changes: { shelf: "ABANDONED" } });
+// B18 final closeout C03: after the title is set aside, only the SAME request (operation id + request hash, as the
+// database checks it) is a duplicate; the same id for another amount, other minutes or another title is refused.
+// None of these writes anything: same titles, logs, operation records and change number (so no reward either).
+const state = async () => JSON.stringify([
+  (await su("select id, data, rev from public.records where user_id = $1 and not deleted order by kind, id", [U])).rows,
+  (await su("select op_id, op_hash, epoch from public.sync_ops where user_id = $1 order by op_id", [U])).rows,
+  (await su("select rev from public.sync_heads where user_id = $1", [U])).rows,
+]);
+let s0 = await state();
+r = await call("log_progress", { id: 75, operation_id: "c02-replay" });
+check("B18 C03 the identical retry after abandonment is a duplicate and changes nothing", r.duplicate === true && (await state()) === s0, JSON.stringify(r));
+r = await call("log_progress", { id: 75, operation_id: "c02-replay", amount: 2 });
+check("B18 C03 same id with a different amount is refused, nothing changes", !!r.error && /different request/.test(r.error) && (await state()) === s0, JSON.stringify(r));
+r = await call("log_progress", { id: 75, operation_id: "c02-replay", minutes: 30 });
+check("B18 C03 same id with different minutes is refused, nothing changes", !!r.error && /different request/.test(r.error) && (await state()) === s0, JSON.stringify(r));
+r = await call("log_progress", { id: 73, operation_id: "c02-replay" });
+check("B18 C03 same id for a different (Someday) title is refused, nothing changes", !!r.error && /different request/.test(r.error) && (await state()) === s0, JSON.stringify(r));
+r = await call("log_progress", { id: 62, operation_id: "c02-replay" });
+check("B18 C03 same id for a different title that is not set aside is refused too", !!r.error && /different request/.test(r.error), JSON.stringify(r));
+s0 = await state();
+r = await call("log_progress", { id: 75, operation_id: "c02-new" });
+check("B18 C02 a new session on it is refused and records no operation", !!r.error && /abandoned/.test(r.error) && (await state()) === s0, JSON.stringify(r));
+r = await call("log_progress", { id: 75, operation_id: "c02-new" });
+check("B18 C03 ...so the same new id is still refused the same way (not a duplicate)", !!r.error && /abandoned/.test(r.error) && (await state()) === s0, JSON.stringify(r));
+// Conflict retry: the phone sets the title aside between Claude's read and Claude's write; the replanned write is refused.
+await put("item", item({ id: 76, title: "C02 race", status: "UP_NEXT", chapter: 5, queueOrder: 7 }));
+async function phoneSetAside(id) {
+  const row = await rowOf(id);
+  const head = (await su("select epoch from public.sync_heads where user_id = $1", [U])).rows[0];
+  return asService((c) => c.query("select public.hobbies_write(p_writes => $1::jsonb, p_atomic => true, p_op_id => $2, p_op_hash => 'h', p_epoch => $3, p_device => 'phoneA', p_source => 'phone', p_user => $4::uuid) as r",
+    [JSON.stringify([{ kind: "item", id: String(id), mode: "replace", base_rev: +row.rev, data: { ...row.data, status: "ON_HOLD", shelf: "SOMEDAY" } }]), `phone:move:${Math.random()}`, head?.epoch ?? null, U])).then((x) => x.rows[0].r.status);
+}
+let racedC02 = false; let raceWrites = 0;
+globalThis.fetch = async (url, init) => {
+  if (String(url).includes("rpc/hobbies_write")) { raceWrites++; if (!racedC02) { racedC02 = true; await phoneSetAside(76); } }
+  return origFetch(url, init);
+};
+const n76 = (await logs()).length;
+r = await call("log_progress", { id: 76 });
+globalThis.fetch = origFetch;
+check("B18 C02 set aside during Claude's write: the conflict retry is refused, no progress and no log", !!r.error && (await get(76)).chapter === 5 && (await get(76)).shelf === "SOMEDAY" && (await logs()).length === n76 && raceWrites === 1, JSON.stringify([r, raceWrites]));
+r = await call("finish_item", { id: 74 });
+check("B18 C02 a deliberate finish of an abandoned title still works", (await get(74)).status === "FINISHED" && (await logs()).filter((l) => l.itemId === 74 && l.kind === "FINISH").length === 1, JSON.stringify(r));
+r = await call("update_item", { id: 73, changes: { chapter: 6 } });
+check("B18 C02 a progress correction on a Someday title still works (no session)", (await get(73)).chapter === 6 && (await get(73)).shelf === "SOMEDAY" && !(await logs()).some((l) => l.itemId === 73), JSON.stringify(await get(73)));
+const tools = await listTools();
+check("B17 F04 finish_item has no start_next option", tools && !JSON.stringify(tools.find((t) => t.name === "finish_item")?.inputSchema ?? {}).includes("start_next"), "schema");
+
+// get_overview: the daily goal counts different moments (B03b rule), on the time zone the phone reported.
+await su("delete from public.records where user_id = $1 and kind = 'log'", [U]);
+const now = Date.now();
+for (const [i, m] of [[1, "QUICK"], [2, "QUICK"], [3, "QUICK"], [4, "KOBO"]]) await put("log", { id: 900 + i, itemId: 1, moment: m, type: "MANGA", at: now - i * 1000, minutes: 6, units: 1, kind: "PLUS" });
+await put("status", { id: "phone", timeZone: "UTC" });
+r = await call("get_overview", {});
+const sameGameDay = new Date(now).getUTCHours() >= 4 || new Date(now - 5000).getUTCHours() < 4;
+check("get_overview: daily goal counts 2 different moments for 4 logs", !sameGameDay || (r.today?.momentsDone === 2 && r.today?.sessions === 4), JSON.stringify(r.today));
+
+// ------------------------------------------------------------------ the hero stays the phone's
+await put("rpg", { id: "hero", heroClass: "MONK", seed: 9007199254740993n.toString(), gold: 5 });
+await asService((c) => c.query("update public.sync_heads set hero_writer = 'phoneA' where user_id = $1", [U]));
+const heroBefore = (await su("select data::text t from public.records where user_id = $1 and kind = 'rpg'", [U])).rows[0].t;
+r = await call("get_hero", {});
+check("6 Claude reads the hero, never writes it", (await su("select data::text t from public.records where user_id = $1 and kind = 'rpg'", [U])).rows[0].t === heroBefore);
+
+// ------------------------------------------------------------------ settings and deleting
+r = await call("update_settings", { changes: { dailyGoal: 4 } });
+const prefs = (await su("select data from public.records where user_id = $1 and kind = 'prefs'", [U])).rows[0]?.data;
+check("settings are saved through the safe writes", prefs?.dailyGoal === 4, JSON.stringify(r));
+r = await call("delete_item", { id: 10 });
+const left = (await su("select count(*)::int n from public.records where user_id = $1 and kind = 'log' and not deleted and data->>'itemId' = '10'", [U])).rows[0].n;
+check("deleting a title deletes its sessions in the same step", !r.error && left === 0 && !(await get(10)), JSON.stringify(r));
+
+// ------------------------------------------------------------------ B04b closeout: a retry across a replaced profile
+await put("item", item({ id: 50, title: "Across", moment: "CAR", type: "AUDIOBOOK", status: "ACTIVE", chapter: 3 }));
+r = await call("log_progress", { id: 50, operation_id: "op-across" });
+check("closeout: Claude's +1 applied", (await get(50))?.chapter === 4, JSON.stringify(r));
+// The phone replaces the online profile with a save from before that +1 (e.g. a restored backup).
+const headNow = (await su("select rev from public.sync_heads where user_id = $1", [U])).rows[0];
+await asService((c) => c.query("select public.hobbies_restore_stage(p_restore_id => 'restore-conn-1', p_rows => $1::jsonb, p_user => $2::uuid)", [JSON.stringify([{ kind: "item", id: "50", data: item({ id: 50, title: "Across", moment: "CAR", type: "AUDIOBOOK", status: "ACTIVE", chapter: 3 }) }]), U]));
+const commit = await asService((c) => c.query("select public.hobbies_restore_commit(p_restore_id => 'restore-conn-1', p_expected_rev => $1, p_expected_count => 1, p_new_epoch => 'conn-history-2', p_device => 'phoneA', p_user => $2::uuid) as r", [+headNow.rev, U]));
+check("closeout: profile replaced", commit.rows[0].r.status === "replaced", JSON.stringify(commit.rows[0].r));
+r = await call("log_progress", { id: 50, operation_id: "op-across" });
+check("closeout: Claude retrying that operation_id afterwards is told it isn't part of the profile now (not 'done', not applied twice)",
+  /before your online profile was replaced/.test(r.error ?? "") && (await get(50)).chapter === 3, JSON.stringify(r));
+r = await call("log_progress", { id: 50, operation_id: "op-across-2" });
+check("closeout: a new operation after the replacement works normally", (await get(50)).chapter === 4, JSON.stringify(r));
+
+await pool.end();
+await admin.query(`drop database if exists ${DB}`);
+await admin.end();
+console.log(fail === 0 ? `PASS: connector on the isolated database (${rpcCalls} database function calls)` : `${fail} FAILURES`);
+process.exit(fail ? 1 : 0);

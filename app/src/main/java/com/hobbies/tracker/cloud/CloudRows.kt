@@ -1,0 +1,131 @@
+package com.hobbies.tracker.cloud
+
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.ProgressFields
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * B04b: titles and logs as rows of the online profile, and back. Pure (no Android).
+ * - Fields the online profile has but this app version doesn't know are kept in `extra` and sent back unchanged
+ *   (e.g. Claude's `opId` on older apps, or fields a newer web version adds). Nothing is lost by a round trip.
+ * - The phone's own `extra` column itself never appears online.
+ */
+object CloudRows {
+    val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }
+    // B17/B18: "quote", "shelf" and "favorite" are only written once set, so it is added by name (a quote online is a known field, never "extra").
+    private val itemKeys: Set<String> by lazy { json.encodeToJsonElement(Item.serializer(), Item(title = "", type = com.hobbies.tracker.data.MediaType.GAME, moment = com.hobbies.tracker.data.Moment.DECK)).jsonObject.keys + "quote" + "shelf" + "favorite" + "length" }
+    private val logKeys: Set<String> by lazy { json.encodeToJsonElement(LogEntry.serializer(), LogEntry(itemId = 0, moment = com.hobbies.tracker.data.Moment.DECK, type = com.hobbies.tracker.data.MediaType.GAME, minutes = 0, units = 0.0, kind = "PLUS")).jsonObject.keys }
+
+    private fun withExtra(known: JsonObject, extra: String?): JsonObject {
+        val e = extra?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: return JsonObject(known - "extra")
+        return JsonObject(e + (known - "extra"))
+    }
+
+    private fun extraOf(o: JsonObject, known: Set<String>): String? {
+        val unknown = o.filterKeys { it !in known && it != "extra" }
+        return if (unknown.isEmpty()) null else JsonObject(unknown).toString()
+    }
+
+    fun item(i: Item): JsonObject = withExtra(json.encodeToJsonElement(Item.serializer(), i).jsonObject, i.extra)
+
+    fun log(l: LogEntry): JsonObject {
+        val o = withExtra(json.encodeToJsonElement(LogEntry.serializer(), l).jsonObject, l.extra)
+        // Logs without an operation id are sent without the field (as before B04b), so nothing changes for them online.
+        return if (l.opId == null) JsonObject(o - "opId") else o
+    }
+
+    /** A row's data as a title; null when it can't be read (counted and retried, never silently skipped). */
+    fun itemOf(e: JsonElement, id: Long): Item? = runCatching {
+        val o = e.jsonObject
+        json.decodeFromJsonElement(Item.serializer(), JsonObject(o - "extra")).copy(id = id, extra = extraOf(o, itemKeys))
+    }.getOrNull()
+
+    fun logOf(e: JsonElement, id: Long): LogEntry? = runCatching {
+        val o = e.jsonObject
+        json.decodeFromJsonElement(LogEntry.serializer(), JsonObject(o - "extra")).copy(id = id, extra = extraOf(o, logKeys))
+    }.getOrNull()
+
+    /**
+     * The phone's version of a row after a newer online version arrived: the online version, plus the fields this phone
+     * changed since it last saw the row ([base]) and hasn't sent yet. With [keepProgress] false the progress fields always
+     * come from online (used once every progress operation of the title has been confirmed).
+     */
+    fun rebase(local: JsonObject, base: JsonObject?, remote: JsonObject, keepProgress: Boolean = true): JsonObject {
+        if (base == null) return remote
+        val out = remote.toMutableMap()
+        for ((k, v) in local) {
+            if (k == "id" || k == "extra") continue
+            if (!keepProgress && k in ProgressFields.NAMES) continue
+            if (!same(base[k] ?: JsonNull, v)) out[k] = v
+        }
+        return JsonObject(out)
+    }
+
+    /** The fields of [local] that differ from [base] (what a merge write sends). */
+    fun changed(local: JsonObject, base: JsonObject?, skipProgress: Boolean): JsonObject =
+        JsonObject(local.filter { (k, v) -> k != "id" && (base == null || !same(base[k] ?: JsonNull, v)) && !(skipProgress && k in ProgressFields.NAMES) })
+
+    /**
+     * The same JSON value, ignoring how numbers are written and the order of keys (the database stores JSON in its own
+     * form: 5.0 may come back as 5.0 or 5, 1.0E-5 as 0.00001).
+     */
+    fun same(a: JsonElement, b: JsonElement): Boolean = canon(a) == canon(b)
+
+    /**
+     * B19 final closeout (B04b read-back diagnostics): where two JSON values differ after [canon], as paths such as
+     * "gold", "summary.hp", "claimed (273 vs 274 entries)" or "claimed[12]". Only names and sizes, never values, unless
+     * [values] (test builds) asks for them. At most [max] paths. Empty when they are the same.
+     */
+    fun diffPaths(a: JsonElement, b: JsonElement, max: Int = 12, values: Boolean = false): List<String> {
+        val out = mutableListOf<String>()
+        fun show(e: JsonElement?) = if (e == null) "(missing)" else e.toString().take(80)
+        // Walks the values as sent (canon only to compare), so test builds show "10", not "1E+1".
+        fun walk(x: JsonElement?, y: JsonElement?, path: String) {
+            if (out.size >= max) return
+            val cx = x?.let { canon(it) }; val cy = y?.let { canon(it) }
+            if (cx == cy) return
+            val here = path.ifEmpty { "(whole value)" }
+            when {
+                cx is JsonObject && cy is JsonObject -> (cx.keys + cy.keys).sorted().forEach { k -> walk((x as JsonObject)[k], (y as JsonObject)[k], if (path.isEmpty()) k else "$path.$k") }
+                cx is kotlinx.serialization.json.JsonArray && cy is kotlinx.serialization.json.JsonArray -> {
+                    if (cx.size != cy.size) out += "$here (${cx.size} vs ${cy.size} entries)" + if (values) ": only in one: " + show(kotlinx.serialization.json.JsonArray((cx - cy.toSet()) + (cy - cx.toSet()))) else ""
+                    else cx.indices.forEach { i -> walk((x as kotlinx.serialization.json.JsonArray)[i], (y as kotlinx.serialization.json.JsonArray)[i], "$path[$i]") }
+                }
+                else -> out += here + if (values) ": ${show(x)} vs ${show(y)}" else " (${kind(cx)} vs ${kind(cy)})"
+            }
+        }
+        walk(a, b, "")
+        return out
+    }
+
+    private fun kind(e: JsonElement?): String = when (e) {
+        null -> "missing"; JsonNull -> "null"; is JsonObject -> "object"; is kotlinx.serialization.json.JsonArray -> "list"
+        is JsonPrimitive -> if (e.isString) "text" else if (e.content == "true" || e.content == "false") "yes/no" else "number"
+    }
+
+    fun canon(e: JsonElement): JsonElement = when (e) {
+        is JsonObject -> JsonObject(e.mapValues { canon(it.value) })
+        is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { canon(it) })
+        JsonNull -> JsonNull
+        is JsonPrimitive -> if (e.isString || e.content == "true" || e.content == "false") e
+            else e.content.toBigDecimalOrNull()?.let { JsonPrimitive(it.stripTrailingZeros()) } ?: e
+    }
+
+    /** What a log fingerprint is made of: the log as this app reads and writes it (never the database's own spelling). */
+    fun logHash(data: JsonElement, id: Long): Int? = logOf(data, id)?.let { fingerprint(log(it)) }
+
+    fun fingerprint(e: JsonElement): Int = e.toString().hashCode()
+
+    fun prim(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        else -> JsonPrimitive(v.toString())
+    }
+}

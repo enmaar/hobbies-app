@@ -1,0 +1,1036 @@
+package com.hobbies.tracker.cloud
+
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.OutboxEntry
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+
+/** A row of the online profile. */
+data class RemoteRow(val kind: String, val id: String, val data: JsonElement, val deleted: Boolean, val rev: Long, val updatedBy: String?) {
+    val key get() = "$kind:$id"
+}
+
+/** No connection (or the server couldn't be reached): changes stay on this phone and are sent later. */
+class OfflineError(message: String) : Exception(message)
+/** The sign-in has expired or was refused: changes stay on this phone until you sign in again. */
+class AuthError(message: String) : Exception(message)
+/** The server answered with an error. */
+class ServerError(message: String) : Exception(message)
+
+/** The online profile, through the hobbies_* database functions (see supabase/migrations/20261201120000_b04b_reliable_sync.sql). */
+interface Remote {
+    suspend fun head(): JsonObject
+    /** Rows with a change number above [since], in order, at most [limit]. */
+    suspend fun pull(since: Long, limit: Int): List<RemoteRow>
+    suspend fun get(kind: String, id: String): RemoteRow?
+    /** [heroGen]: for a hero write, the ownership generation this phone holds (the server refuses it after a transfer). */
+    suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int? = null): JsonObject
+    suspend fun claimHero(device: String, expectedGen: Int): JsonObject
+    suspend fun stage(restoreId: String, rows: JsonArray): JsonObject
+    suspend fun commit(restoreId: String, expectedRev: Long, expectedCount: Int, newEpoch: String, device: String): JsonObject
+}
+
+/** This phone's save, as the sync engine sees it. On the phone: [AndroidLocalSave]; in tests: an in-memory save. */
+interface LocalSave {
+    /** Runs [block] while no progress operation can run, as one database transaction (no network inside). */
+    suspend fun <T> exclusive(block: suspend () -> T): T
+    suspend fun items(): List<Item>
+    suspend fun logs(): List<LogEntry>
+    suspend fun item(id: Long): Item?
+    suspend fun putItem(i: Item)
+    /** Deletes the title, its logs and its waiting operations. */
+    suspend fun deleteItem(id: Long)
+    suspend fun log(id: Long): LogEntry?
+    suspend fun putLog(l: LogEntry)
+    suspend fun deleteLog(id: Long)
+    suspend fun outbox(): List<OutboxEntry>
+    suspend fun outboxDone(seq: Long)
+    suspend fun prefs(): JsonObject
+    suspend fun applyPrefs(o: JsonObject)
+    /** Whether the hero exists (has a class). */
+    fun heroHasClass(): Boolean
+    /** The hero as it goes online (with its summary), or null if it can't be made now. */
+    suspend fun heroCloud(): JsonElement?
+    fun heroFingerprint(): Int
+    /** Whether an online hero can be read by this app version. */
+    fun heroReadable(e: JsonElement): Boolean
+    /** Replaces the hero exactly with an online one (never merged). */
+    suspend fun replaceHero(e: JsonElement): Boolean
+    /** True while another device is the hero's writer: rewards and the shop wait, the hero is shown as it is online. */
+    fun setHeroReadOnly(readOnly: Boolean)
+    /**
+     * New titles and sessions made here get ids from the next block of a billion above [above] (after recovering on a
+     * new phone, so the two phones never pick the same new number).
+     */
+    suspend fun reserveIds(above: Long)
+    /** Replaces titles and logs exactly (also clears the outbox). */
+    suspend fun replaceAll(items: List<Item>, logs: List<LogEntry>)
+    suspend fun status(): JsonElement?
+    /** Called after changes from online were saved (widgets, achievements, rewards). */
+    suspend fun changedFromRemote()
+    /** Writes a recovery copy (read back and checked). Returns its name. */
+    suspend fun keepCopy(name: String, text: String): String
+    /** A checked local backup of the whole save before it is replaced. Returns its name; throws if it can't be made. */
+    suspend fun safetyBackup(label: String): String
+}
+
+/** What this phone remembers about the online profile (cloud_sync_state.json; device-specific, never in backups). */
+@Serializable
+data class SyncState(
+    val userId: String = "",
+    /** Before B04b: a time cursor (no longer used). */
+    val cursor: String = "",
+    /** Fingerprints of what was last sent or received, per row ("log:12", "prefs:main", "rpg:hero"). */
+    val hashes: Map<String, Int> = emptyMap(),
+    /** 2 = the B04b protocol (change numbers). */
+    val version: Int = 0,
+    /** Every change up to this change number has been received and saved here. */
+    val rev: Long = 0,
+    /** Change number of each row as last seen online. */
+    val revs: Map<String, Long> = emptyMap(),
+    /** Each title (and the settings) as last seen online (JSON), the base for merging edits. */
+    val bases: Map<String, String> = emptyMap(),
+    /** The online profile's save history this phone belongs to. */
+    val epoch: String? = null,
+    /** Set when syncing must wait for your choice: "recovery" (empty phone), "reconcile" (two different saves), "epoch" (the profile was replaced elsewhere). */
+    val needs: String? = null,
+    /** Rows that couldn't be read; fetched again on every sync until they can. */
+    val unreadable: List<String> = emptyList(),
+    val lastGood: Long = 0,
+    /** Another device is the hero's writer. */
+    val heroElsewhere: Boolean = false,
+    /** Closeout §6: the hero ownership generation this phone holds as the writer (null: not the writer, or not known yet). */
+    val heroGen: Int? = null,
+    /** Short notes about conflicts that were settled (shown once in Settings). */
+    val notes: List<String> = emptyList(),
+    /** A replacement of the online profile that was sent but not yet confirmed here: [restoreId] to [newEpoch]. */
+    val pendingReplace: PendingReplace? = null,
+    /**
+     * Sessions kept on this phone only: their number was already used online by a session that was deleted (e.g. after
+     * a backup from before them was restored on a fresh install). Their progress was sent; the session itself can't be.
+     */
+    val localOnly: List<String> = emptyList(),
+) {
+    /** [rows]: the save as it was uploaded (JSON list), [outboxSeq]: operations up to here are part of it. */
+    @Serializable data class PendingReplace(val restoreId: String, val newEpoch: String, val expectedRev: Long, val count: Int, val rows: String = "[]", val outboxSeq: Long = 0)
+}
+
+/** Where [SyncState] is kept. */
+interface StateStore {
+    fun load(): SyncState
+    fun save(s: SyncState)
+}
+
+/** What a preview before a replacement or recovery shows. */
+data class Preview(
+    val localTitles: Int, val localLogs: Int, val localHero: String?,
+    val onlineTitles: Int, val onlineLogs: Int, val onlineHero: String?,
+    val onlineRev: Long, val heroGen: Int, val heroWriter: String?, val epoch: String?,
+)
+
+sealed interface Outcome {
+    data object Done : Outcome
+    data class Needs(val what: String) : Outcome
+    data class Failed(val why: String, val offline: Boolean = false, val auth: Boolean = false) : Outcome
+}
+
+/**
+ * B04b: the sync engine. One call of [sync] = (first contact) → hero writer → outbox operations → edits → incoming
+ * changes. Pure Kotlin: the phone wires it to Room, DataStore, the hero file and HTTP ([CloudSync]); the tests wire it to
+ * an in-memory save and the real database functions.
+ *
+ * Guarantees (each is tested, see app/src/test/.../cloud):
+ * - Nothing is lost offline: progress operations wait in the outbox (written with the change itself) and edits are
+ *   found by comparing with the last online version. Only a confirmed answer removes an operation; a failed upload
+ *   leaves everything to be sent again with the same operation id.
+ * - Incoming changes are read by change number, page by page; the cursor moves only after a page was saved here.
+ *   A row that can't be read is counted and fetched again, never skipped.
+ * - Deleted rows stay deleted (tombstones); this phone never brings them back by reconnecting.
+ * - The hero is written only by its writer device and is always replaced whole, never merged.
+ * - When the phone and the online profile are two different saves (a restore, an empty new phone, a replacement made
+ *   elsewhere), nothing is merged or overwritten until you choose ([preview], [replaceOnline], [recoverOnline]).
+ */
+class SyncEngine(
+    private val remote: Remote,
+    private val local: LocalSave,
+    private val store: StateStore,
+    private val device: String,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
+    /** Rows per page when reading changes (smaller in tests, to test paging). */
+    private val page: Int = PAGE,
+) {
+    var state: SyncState = store.load()
+        private set
+
+    private fun save(s: SyncState) { state = s; store.save(s) }
+
+    /**
+     * D44 (revised, owner-approved): a change that can't be applied whole (its session number is taken online by a
+     * different or deleted session, or it belongs to a replaced save history) is never sent in part, never brings a
+     * deleted session back and is never dropped. Everything stays on this phone exactly as it is (title, progress,
+     * session and the waiting operation, so reward ids stay the same) and syncing waits for your choice: "Replace my
+     * online profile with this phone" keeps them; "Use my online profile" keeps them in the backup made first (D45).
+     */
+    private fun pause(note: String): Outcome {
+        save(state.copy(needs = "reconcile", notes = (state.notes + note).takeLast(10)))
+        return Outcome.Needs("reconcile")
+    }
+
+    private fun parse(s: String?): JsonObject? = s?.let { runCatching { CloudRows.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+    private fun str(o: JsonObject?, k: String) = o?.get(k)?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull }
+    private fun lng(o: JsonObject?, k: String) = o?.get(k)?.let { if (it is JsonNull) null else it.jsonPrimitive.longOrNull }
+
+    // ------------------------------------------------------------------ the sync
+
+    suspend fun sync(userId: String, sendStatus: Boolean = false): Outcome = try {
+        syncOrThrow(userId, sendStatus)
+    } catch (e: OfflineError) {
+        Outcome.Failed(e.message ?: "offline", offline = true)
+    } catch (e: AuthError) {
+        Outcome.Failed(e.message ?: "sign in again", auth = true)
+    } catch (e: Exception) {
+        Outcome.Failed(e.message ?: e.toString())
+    }
+
+    private suspend fun syncOrThrow(userId: String, sendStatus: Boolean): Outcome {
+        val head = remote.head()
+        val sameUser = state.userId == userId
+        if (!sameUser) save(SyncState(userId = userId))
+        state.pendingReplace?.let { return Outcome.Needs("replace") }
+        if (state.needs != null) return Outcome.Needs(state.needs!!)
+
+        if (state.version < 2) {
+            firstContact(head, upgrade = sameUser && state.hashes.isNotEmpty())?.let { return it }
+        }
+        if (str(head, "epoch") != state.epoch) {
+            save(state.copy(needs = "epoch"))
+            return Outcome.Needs("epoch")
+        }
+        val writer = str(head, "heroWriter")
+        val elsewhere = writer != null && writer != device
+        val gen = if (writer == device) lng(head, "heroGen")?.toInt() else null
+        if (elsewhere && !state.heroElsewhere) heroLost() // its ownership moved away since the last sync
+        if (elsewhere != state.heroElsewhere || gen != state.heroGen) save(state.copy(heroElsewhere = elsewhere, heroGen = gen))
+        local.setHeroReadOnly(elsewhere)
+
+        pull()
+        state.needs?.let { return Outcome.Needs(it) }
+        pushOutbox()?.let { return it }
+        pushEdits(sendStatus)?.let { return it }
+        if (local.outbox().isEmpty()) save(state.copy(lastGood = clock()))
+        return Outcome.Done
+    }
+
+    /**
+     * The first sync with this profile on this phone (or the first after updating to B04b).
+     * - Upgrade of a phone that already synced: everything is read once by change number; rows equal to the phone's are
+     *   just remembered, rows the phone didn't change since its last sync are taken from online, the phone's own changes
+     *   are sent with the next steps.
+     * - Empty online profile: this phone's save becomes the profile.
+     * - Populated profile and an empty phone (no history, no hero): waits for "Recover my online profile" (never wipes it).
+     * - Populated profile and a phone with its own history: waits for your choice (never merged by itself).
+     */
+    private suspend fun firstContact(head: JsonObject, upgrade: Boolean): Outcome? {
+        val onlineTitles = lng(head, "items") ?: 0
+        val onlineHero = head["hero"]?.takeIf { it !is JsonNull }
+        if (upgrade) {
+            save(state.copy(version = 2, rev = 0, epoch = str(head, "epoch")))
+            pull(adoptOnly = true)
+            return null
+        }
+        if (onlineTitles == 0L && onlineHero == null) {
+            save(state.copy(version = 2, rev = 0, epoch = str(head, "epoch"), hashes = emptyMap()))
+            return null
+        }
+        val fresh = local.logs().isEmpty() && !local.heroHasClass()
+        val needs = if (fresh) "recovery" else "reconcile"
+        save(state.copy(needs = needs, epoch = str(head, "epoch")))
+        return Outcome.Needs(needs)
+    }
+
+    // ------------------------------------------------------------------ incoming changes
+
+    /** Reads every change above the cursor, page by page; each page is saved here before the cursor moves. */
+    private suspend fun pull(adoptOnly: Boolean = false) {
+        // Rows that couldn't be read last time are fetched again first.
+        if (state.unreadable.isNotEmpty()) {
+            val still = mutableListOf<String>()
+            for (key in state.unreadable) {
+                val (kind, id) = key.split(':', limit = 2)
+                val r = remote.get(kind, id)
+                val bad = if (r == null) listOf(key) else applyPage(listOf(r), adoptOnly, recount = false) ?: return
+                if (bad.isNotEmpty()) still += key
+            }
+            save(state.copy(unreadable = still))
+        }
+        while (true) {
+            val rows = remote.pull(state.rev, page)
+            if (rows.isEmpty()) break
+            // A page that can't be applied whole (D44) is not applied at all, and the cursor stays before it.
+            val bad = applyPage(rows, adoptOnly, recount = true) ?: return
+            save(state.copy(rev = rows.maxOf { it.rev }, unreadable = (state.unreadable + bad).distinct()))
+            if (rows.size < page) break
+        }
+    }
+
+    /**
+     * Saves one page of online rows here (one transaction). Returns the keys of rows that couldn't be read, or null when
+     * the page holds a title or session whose number this phone already uses for a different, never-sent one (D44):
+     * then nothing of the page is applied and syncing waits for your choice.
+     */
+    private suspend fun applyPage(rows: List<RemoteRow>, adoptOnly: Boolean, recount: Boolean): List<String>? {
+        val bad = mutableListOf<String>()
+        var changed = false
+        val heroRows = mutableListOf<RemoteRow>()
+        var s = state
+        val revs = s.revs.toMutableMap(); val bases = s.bases.toMutableMap(); val hashes = s.hashes.toMutableMap()
+        val notes = s.notes.toMutableList()
+        var collision: String? = null
+        local.exclusive {
+            if (!adoptOnly) collision = collisionIn(rows, s)
+            if (collision != null) return@exclusive
+            val pending = local.outbox().map { it.itemId }.toSet()
+            for (r in rows) {
+                val key = r.key
+                when (r.kind) {
+                    "item" -> {
+                        val id = r.id.toLongOrNull() ?: run { bad += key; null } ?: continue
+                        val cur = local.item(id)
+                        if (r.deleted) {
+                            if (cur != null) {
+                                val base = parse(bases[key])
+                                if (base != null && !CloudRows.same(CloudRows.item(cur), base)) {
+                                    local.keepCopy("deleted-elsewhere-$id-${clock()}.json", CloudRows.item(cur).toString())
+                                    notes += "“${cur.title}” was deleted on another device. Your unsent changes to it were kept in a recovery copy."
+                                }
+                                local.deleteItem(id); changed = true
+                            }
+                            revs[key] = r.rev; bases.remove(key)
+                            continue
+                        }
+                        val online = r.data as? JsonObject
+                        val decoded = online?.let { CloudRows.itemOf(it, id) }
+                        if (online == null || decoded == null) { bad += key; continue }
+                        val base = parse(bases[key])
+                        // This exact version was already known here and the title is gone here: it was deleted on this
+                        // phone and the deletion is about to be sent. Never put it back (closeout §5).
+                        if (cur == null && s.revs[key] == r.rev) continue
+                        val next = when {
+                            cur == null -> decoded
+                            adoptOnly && s.hashes[key] != null && s.hashes[key] != CloudRows.fingerprint(oldItemJson(cur)) -> cur // changed here since the last sync: sent next
+                            adoptOnly -> decoded
+                            else -> CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), base, online, keepProgress = id in pending || base == null), id) ?: decoded
+                        }
+                        if (next != cur) { local.putItem(next); changed = true }
+                        revs[key] = r.rev; bases[key] = online.toString()
+                    }
+                    "log" -> {
+                        val id = r.id.toLongOrNull() ?: run { bad += key; null } ?: continue
+                        if (r.deleted) {
+                            if (local.log(id) != null) {
+                                // Known online before: deleted elsewhere. Never seen online: a different session that happens to
+                                // have the number of a deleted one; it stays here untouched, and sending it pauses syncing (D44).
+                                if (hashes[key] != null && key !in s.localOnly) { local.deleteLog(id); changed = true }
+                            }
+                            revs[key] = r.rev; hashes.remove(key)
+                            continue
+                        }
+                        val log = CloudRows.logOf(r.data, id)
+                        if (log == null) { bad += key; continue }
+                        val cur = local.log(id)
+                        // Same for a session: e.g. Undo right after the +1 was synced brings its own row back in this pull;
+                        // the session stays removed here and the Undo is sent (found by the D44 pause, closeout §5).
+                        if (cur == null && s.revs[key] == r.rev) continue
+                        if (cur != log && local.item(log.itemId) != null) { local.putLog(log); changed = true }
+                        revs[key] = r.rev; hashes[key] = CloudRows.fingerprint(CloudRows.log(log))
+                    }
+                    "prefs" -> {
+                        val online = r.data as? JsonObject ?: run { bad += key; null } ?: continue
+                        if (r.id == "main" && !r.deleted) {
+                            val mine = local.prefs()
+                            val base = parse(bases[key])
+                            val next = if (adoptOnly && s.hashes[key] != null && s.hashes[key] != CloudRows.fingerprint(mine)) mine
+                                else CloudRows.rebase(mine, base, online)
+                            if (next != mine) { local.applyPrefs(next); changed = true }
+                            bases[key] = online.toString(); hashes[key] = CloudRows.fingerprint(local.prefs())
+                        }
+                        revs[key] = r.rev
+                    }
+                    "rpg" -> { heroRows += r; revs[key] = r.rev }
+                    else -> revs[key] = r.rev
+                }
+            }
+        }
+        // The hero, outside the progress lock: replaced whole when another device is its writer, otherwise only noted.
+        for (r in heroRows.filter { it.id == "hero" && !it.deleted }) {
+            if (state.heroElsewhere) {
+                if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true } else bad += r.key
+            } else if (local.heroHasClass() && r.updatedBy != "phone") {
+                notes += "A hero change from ${r.updatedBy ?: "elsewhere"} was ignored: this phone keeps your hero."
+            }
+        }
+        collision?.let { pause(it); return null }
+        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = s.localOnly))
+        if (changed) local.changedFromRemote()
+        return bad
+    }
+
+    /** D44: an online title or session that has the number of a different one made here and never sent. */
+    private suspend fun collisionIn(rows: List<RemoteRow>, s: SyncState): String? {
+        for (r in rows) {
+            if (r.deleted) continue
+            val id = r.id.toLongOrNull() ?: continue
+            when (r.kind) {
+                "item" -> {
+                    val cur = local.item(id) ?: continue
+                    val online = r.data as? JsonObject ?: continue
+                    if (s.bases[r.key] == null && s.revs[r.key] == null && !CloudRows.same(CloudRows.item(cur), online))
+                        return "“${cur.title}” on this phone has the same number as a different title from another device. Nothing was overwritten; syncing waits for your choice."
+                }
+                "log" -> {
+                    val cur = local.log(id) ?: continue
+                    val theirs = CloudRows.logOf(r.data, id) ?: continue
+                    if (s.hashes[r.key] == null && !CloudRows.same(CloudRows.log(cur), CloudRows.log(theirs)))
+                        return "A session on this phone has the same number as a different session from another device. Nothing was overwritten; syncing waits for your choice."
+                }
+            }
+        }
+        return null
+    }
+
+    /** Before B04b titles were fingerprinted without the extra column. */
+    private fun oldItemJson(i: Item): JsonElement = CloudRows.item(i)
+
+    // ------------------------------------------------------------------ outgoing operations (the outbox)
+
+    private suspend fun pushOutbox(): Outcome? {
+        val entries = local.outbox()
+        if (entries.isEmpty()) return null
+        val byItem = LinkedHashMap<Long, MutableList<OutboxEntry>>()
+        entries.forEach { byItem.getOrPut(it.itemId) { mutableListOf() } += it }
+        for ((itemId, list) in byItem) {
+            val key = "item:$itemId"
+            val baseJson = parse(state.bases[key])
+            var rev = state.revs[key]
+            if (baseJson == null || rev == null) {
+                // Never online yet: the title and its logs go up as they are with the edits (nothing to merge with).
+                local.exclusive { list.forEach { local.outboxDone(it.seq) } }
+                continue
+            }
+            var online: Item = CloudRows.itemOf(baseJson, itemId) ?: continue
+            var onlineJson: JsonObject = baseJson
+            for (e in list) {
+                var tries = 0
+                // B17 closeout F01: the online rows of other titles this operation read or changed (its promotion), newer
+                // than the last pull; and titles found deleted online meanwhile.
+                val fresh = HashMap<Long, Pair<JsonObject, Long>>()
+                val gone = HashSet<Long>()
+                val finishParam = if (e.kind == "FINISH") OpReplay.param(e) else null
+                while (true) {
+                    if (++tries > 6) throw ServerError("Too many changes to the same title at once; trying again later.")
+                    val plan = if (finishParam?.promote == true) OpReplay.planFinish(e, online, onlineMoment(online.moment, fresh, gone, itemId)) else OpReplay.plan(e, online)
+                    when (val p = plan) {
+                        is OpReplay.Plan.Drop -> {
+                            // B17 closeout F01: the operation's own session is already online (it was applied, its answer
+                            // got lost, and the pull brought it back): it is done, and its session is never removed.
+                            val already = p.removeLocalLog != null && state.hashes["log:${p.removeLocalLog}"] != null
+                            local.exclusive {
+                                if (!already) p.removeLocalLog?.let { local.deleteLog(it) }
+                                p.restoreLog?.let { l -> if (local.item(l.itemId) != null) local.putLog(l) }
+                                // A finish that isn't sent (already finished online): the pick here follows the online one.
+                                if (finishParam != null) settlePromotion(finishParam.promoted,
+                                    onlineMoment(online.moment, fresh, gone, itemId).firstOrNull { it.status == com.hobbies.tracker.data.Status.ACTIVE }?.id, fresh)
+                                local.outboxDone(e.seq)
+                            }
+                            break
+                        }
+                        is OpReplay.Plan.Send -> {
+                            // F01: the promotion goes in the same atomic request (compare-and-set on the promoted title too).
+                            val promo = p.promoted?.let { n -> onlineRow(n.id, fresh)?.let { (js, r) -> Triple(n, js, r) } }
+                            val writes = buildJsonArray {
+                                add(buildJsonObject { put("kind", "item"); put("id", itemId.toString()); put("mode", "replace"); put("base_rev", rev); put("data", withExtraOf(CloudRows.item(p.after), onlineJson)) })
+                                promo?.let { (n, js, r) -> add(buildJsonObject { put("kind", "item"); put("id", n.id.toString()); put("mode", "replace"); put("base_rev", r); put("data", withExtraOf(CloudRows.item(n), js)) }) }
+                                p.log?.let { l -> add(buildJsonObject { put("kind", "log"); put("id", l.id.toString()); put("mode", "create"); put("data", CloudRows.log(l)) }) }
+                                p.deleteLogId?.let { add(buildJsonObject { put("kind", "log"); put("id", it.toString()); put("mode", "delete") }) }
+                            }
+                            val res = remote.write(writes, true, e.opId, e.hash, state.epoch, device)
+                            when (str(res, "status")) {
+                                "applied" -> {
+                                    val rows = results(res)
+                                    rows.firstOrNull { it.kind == "item" && it.id == itemId.toString() }?.let { onlineJson = it.data as JsonObject; online = CloudRows.itemOf(it.data, itemId) ?: online; rev = it.rev }
+                                    val revs = state.revs.toMutableMap(); val hashes = state.hashes.toMutableMap()
+                                    rows.filter { it.kind == "log" }.forEach { revs[it.key] = it.rev; if (it.deleted) hashes.remove(it.key) else CloudRows.logHash(it.data, it.id.toLong())?.let { h -> hashes[it.key] = h } }
+                                    revs[key] = rev!!
+                                    // F01: the promoted title (and any pick the server moved back to Up next) as they are online now.
+                                    val others = rows.filter { it.kind == "item" && it.id != itemId.toString() && it.data is JsonObject }
+                                    others.forEach { revs[it.key] = it.rev; fresh[it.id.toLong()] = (it.data as JsonObject) to it.rev }
+                                    save(state.copy(revs = revs, hashes = hashes, bases = state.bases + (key to onlineJson.toString()) + others.associate { it.key to it.data.toString() }))
+                                    local.exclusive {
+                                        p.log?.let { l -> val mine = local.log(l.id); if (mine != null && mine != l) local.putLog(l) }
+                                        if (finishParam != null) settlePromotion(finishParam.promoted, p.promoted?.id, fresh)
+                                        local.outboxDone(e.seq)
+                                    }
+                                    break
+                                }
+                                "duplicate" -> {
+                                    // Applied before (the answer got lost): read the title as it is now.
+                                    val now = remote.get("item", itemId.toString())
+                                    if (now != null && !now.deleted) { onlineJson = now.data as JsonObject; online = CloudRows.itemOf(now.data, itemId) ?: online; rev = now.rev }
+                                    // F01: and the titles its promotion may have changed, so they are not sent again as edits.
+                                    val touched = setOfNotNull(finishParam?.promoted, p.promoted?.id).mapNotNull { id -> remote.get("item", id.toString())?.takeIf { !it.deleted && it.data is JsonObject } }
+                                    touched.forEach { fresh[it.id.toLong()] = (it.data as JsonObject) to it.rev }
+                                    save(state.copy(revs = state.revs + (key to rev!!) + touched.associate { it.key to it.rev }, bases = state.bases + (key to onlineJson.toString()) + touched.associate { it.key to it.data.toString() }))
+                                    local.exclusive {
+                                        if (finishParam != null) settlePromotion(finishParam.promoted, touched.firstOrNull { (it.data as JsonObject)["status"]?.jsonPrimitive?.contentOrNull == "ACTIVE" }?.id?.toLong(), fresh)
+                                        local.outboxDone(e.seq)
+                                    }
+                                    break
+                                }
+                                "conflict" -> {
+                                    // F01: another title of this request (the promoted one) changed online: read it again and plan again.
+                                    results(res).filter { it.kind == "item" && it.id != itemId.toString() && it.data is JsonObject && !it.deleted }
+                                        .forEach { fresh[it.id.toLong()] = (it.data as JsonObject) to it.rev }
+                                    val mine = results(res).firstOrNull { it.kind == "item" && it.id == itemId.toString() }
+                                    if (mine == null || mine.deleted || mine.data !is JsonObject) {
+                                        val logConflict = results(res).firstOrNull { it.kind == "log" && it.data is JsonObject }
+                                        if (logConflict != null) {
+                                            // D44: the session's number is taken online by a different session. Nothing was
+                                            // applied (one transaction); the change waits here whole until you choose.
+                                            local.changedFromRemote()
+                                            return pause("A +1 on this phone has a session number that another device already used. Nothing was sent or lost; syncing waits for your choice.")
+                                        }
+                                        throw ServerError("The online profile refused a change (conflict).")
+                                    }
+                                    onlineJson = mine.data; online = CloudRows.itemOf(mine.data, itemId) ?: online; rev = mine.rev
+                                }
+                                "deleted" -> {
+                                    val rs = results(res)
+                                    val itemGone = rs.any { it.kind == "item" && it.id == itemId.toString() && it.updatedBy == "deleted" }
+                                    // F01: only the title to promote was deleted online: the finish goes without it (planned again).
+                                    val promoGone = rs.filter { it.kind == "item" && it.id != itemId.toString() && it.updatedBy == "deleted" }
+                                    if (!itemGone && promoGone.isNotEmpty()) { promoGone.forEach { gone += it.id.toLong() }; continue }
+                                    val logKey = p.log?.let { "log:${it.id}" }
+                                    if (!itemGone && logKey != null && state.hashes[logKey] == null) {
+                                        // D44: the session's number belongs to a session deleted online. Its progress is never
+                                        // sent without it, and the deleted session is never brought back by itself.
+                                        local.changedFromRemote()
+                                        return pause("A +1 on this phone has the number of a session that was deleted online. Nothing was sent or lost; syncing waits for your choice.")
+                                    }
+                                    local.exclusive { local.outboxDone(e.seq) }
+                                    break
+                                }
+                                "epoch" -> { save(state.copy(needs = "epoch")); return Outcome.Needs("epoch") }
+                                "stale" -> {
+                                    // Closeout §4: this operation id was used in a save history that was replaced, and its
+                                    // effect isn't in the profile now. It is not acknowledged; it waits here until you choose.
+                                    local.changedFromRemote()
+                                    return pause("A change on this phone belongs to an online profile that was replaced. Nothing was sent or lost; syncing waits for your choice.")
+                                }
+                                "mismatch", "invalid" -> {
+                                    local.exclusive { local.outboxDone(e.seq) }
+                                    save(state.copy(notes = (state.notes + "A change couldn't be sent (${str(res, "status")}) and was kept on this phone only.").takeLast(10)))
+                                    break
+                                }
+                                else -> throw ServerError(str(res, "message") ?: "The online profile refused a change.")
+                            }
+                        }
+                    }
+                }
+            }
+            // Every operation of this title is confirmed: its progress now comes from online; other unsent edits stay.
+            local.exclusive {
+                if (local.outbox().none { it.itemId == itemId }) {
+                    val cur = local.item(itemId)
+                    if (cur != null) {
+                        val next = CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), baseJson, onlineJson, keepProgress = false), itemId)
+                        if (next != null && next != cur) local.putItem(next)
+                    }
+                }
+            }
+        }
+        local.changedFromRemote()
+        return null
+    }
+
+    /** F01: a title as last read from the online profile ([fresh] first, then the last pull), with its change number. */
+    private fun onlineRow(id: Long, fresh: Map<Long, Pair<JsonObject, Long>>): Pair<JsonObject, Long>? =
+        fresh[id] ?: run { val k = "item:$id"; val js = parse(state.bases[k]); val r = state.revs[k]; if (js != null && r != null) js to r else null }
+
+    /** F01: the online titles of [moment] (to plan a promotion on), without titles deleted online. */
+    private fun onlineMoment(moment: com.hobbies.tracker.data.Moment, fresh: Map<Long, Pair<JsonObject, Long>>, gone: Set<Long>, finishing: Long): List<Item> {
+        val ids = state.bases.keys.filter { it.startsWith("item:") }.mapNotNull { it.removePrefix("item:").toLongOrNull() }.toSet() + fresh.keys
+        return ids.filter { it != finishing && it !in gone }.mapNotNull { id -> onlineRow(id, fresh)?.let { CloudRows.itemOf(it.first, id) } }.filter { it.moment == moment }
+    }
+
+    /**
+     * F01: after the finish is online, this phone's pick follows what the online profile decided: the title promoted here
+     * ([localPick]) goes back to the online state if online chose differently (a queue changed on the web meanwhile), and
+     * the title promoted online ([onlinePick]) becomes the pick here. Only the status, queue place and start time move,
+     * and only if this phone hasn't changed them since. Runs inside [LocalSave.exclusive].
+     */
+    private suspend fun settlePromotion(localPick: Long?, onlinePick: Long?, fresh: Map<Long, Pair<JsonObject, Long>>) {
+        // Final closeout C01: online promoted the same title as this phone, so there is nothing to follow. Whatever this
+        // phone did with it since (put it on hold, finished it, ...) is newer and goes online with the next edits.
+        if (localPick == onlinePick) return
+        for (id in setOfNotNull(localPick, onlinePick)) {
+            val cur = local.item(id) ?: continue
+            val o = onlineRow(id, fresh)?.let { CloudRows.itemOf(it.first, id) } ?: continue
+            val mayFollow = if (id == localPick && id != onlinePick) cur.status == com.hobbies.tracker.data.Status.ACTIVE else cur.status == com.hobbies.tracker.data.Status.UP_NEXT || id == localPick
+            if (mayFollow && (cur.status != o.status || cur.queueOrder != o.queueOrder || cur.startedAt != o.startedAt))
+                local.putItem(cur.copy(status = o.status, queueOrder = o.queueOrder, startedAt = o.startedAt))
+        }
+    }
+
+    /** Fields the online row has but this write doesn't (e.g. added by a newer web version) are kept. */
+    private fun withExtraOf(data: JsonObject, online: JsonObject): JsonObject = JsonObject(online + data)
+
+    private fun results(res: JsonObject): List<RemoteRow> =
+        (res["results"] as? JsonArray ?: (res["result"] as? JsonObject)?.get("results") as? JsonArray ?: JsonArray(emptyList())).mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            RemoteRow(str(o, "kind") ?: return@mapNotNull null, str(o, "id") ?: return@mapNotNull null, o["data"] ?: JsonNull,
+                o["deleted"]?.jsonPrimitive?.booleanOrNull ?: false, lng(o, "rev") ?: 0, str(o, "status"))
+        }
+
+    // ------------------------------------------------------------------ outgoing edits
+
+    private suspend fun pushEdits(sendStatus: Boolean): Outcome? {
+        val writes = mutableListOf<JsonObject>()
+        val pendingItems = local.outbox().map { it.itemId }.toSet()
+        val items = local.items()
+        val present = HashSet<String>()
+        for (i in items) {
+            val key = "item:${i.id}"; present += key
+            val mine = CloudRows.item(i)
+            val base = parse(state.bases[key])
+            if (base == null && state.revs[key] != null) continue // deleted online meanwhile; the next pull settles it
+            // A title that was never online is created: if another device already used its id, nothing is overwritten.
+            if (base == null) { writes += write("item", i.id.toString(), "create", mine, null); continue }
+            val diff = CloudRows.changed(mine, base, skipProgress = i.id in pendingItems)
+            if (diff.isNotEmpty()) writes += write("item", i.id.toString(), "merge", JsonObject(base + diff), base)
+        }
+        // Titles deleted here.
+        state.revs.keys.filter { it.startsWith("item:") && it !in present && state.bases.containsKey(it) }.forEach { key ->
+            writes += buildJsonObject { put("kind", "item"); put("id", key.removePrefix("item:")); put("mode", "delete") }
+        }
+        // Settings: the fields that differ from the online version last seen are sent (field by field).
+        val prefs = local.prefs()
+        val prefsBase = parse(state.bases["prefs:main"])
+        if (prefsBase == null) {
+            if (state.hashes["prefs:main"] != CloudRows.fingerprint(prefs)) writes += write("prefs", "main", "merge", prefs, null)
+        } else {
+            val diff = CloudRows.changed(prefs, prefsBase, skipProgress = false)
+            if (diff.isNotEmpty()) writes += write("prefs", "main", "merge", JsonObject(prefsBase + diff), prefsBase)
+        }
+        var heroWrite: JsonObject? = null
+        if (!state.heroElsewhere && local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint()) {
+            local.heroCloud()?.let { h -> heroWrite = buildJsonObject { put("kind", "rpg"); put("id", "hero"); put("mode", "replace"); put("base_rev", state.revs["rpg:hero"]?.let { JsonPrimitive(it) } ?: JsonNull); put("data", h) } }
+        }
+        if (sendStatus) local.status()?.let { writes += write("status", "phone", "put", it as? JsonObject ?: JsonObject(emptyMap()), null) }
+
+        send(writes)?.let { return it }
+        // Sessions go after their titles, and only for titles that are online now: a session is never sent while its
+        // title's number could still turn out to belong to a different title online (closeout §5, references stay right).
+        val logWrites = mutableListOf<JsonObject>()
+        val itemIds = local.items().map { it.id }.toSet()
+        val logsHere = HashSet<String>()
+        for (l in local.logs()) {
+            val key = "log:${l.id}"; logsHere += key
+            if (l.itemId !in itemIds || key in state.localOnly || state.bases["item:${l.itemId}"] == null) continue
+            val data = CloudRows.log(l)
+            if (state.hashes[key] != CloudRows.fingerprint(data)) logWrites += write("log", l.id.toString(), "create", data, null)
+        }
+        state.hashes.keys.filter { it.startsWith("log:") && it !in logsHere }.forEach { key ->
+            logWrites += buildJsonObject { put("kind", "log"); put("id", key.removePrefix("log:")); put("mode", "delete") }
+        }
+        send(logWrites)?.let { return it }
+        heroWrite?.let { pushHero(it) }
+        return null
+    }
+
+    private suspend fun send(writes: List<JsonObject>): Outcome? {
+        for (chunk in writes.chunked(200)) {
+            val res = remote.write(JsonArray(chunk), false, null, null, state.epoch, device)
+            when (str(res, "status")) {
+                "applied", "partial" -> { settle(results(res)); state.needs?.let { return Outcome.Needs(it) } }
+                "epoch" -> { save(state.copy(needs = "epoch")); return Outcome.Needs("epoch") }
+                else -> throw ServerError(str(res, "message") ?: "The online profile refused the changes (${str(res, "status")}).")
+            }
+        }
+        return null
+    }
+
+    /**
+     * Closeout §6: this phone learned that another device is the hero's writer now. From here it only shows the hero
+     * (no rewards, shop or gear: [LocalSave.setHeroReadOnly]). Hero changes made here that never reached the online
+     * profile are kept in a recovery copy, and the online hero (the one that counts) is shown.
+     */
+    private suspend fun heroLost() {
+        local.setHeroReadOnly(true)
+        val unsent = local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint()
+        val notes = state.notes.toMutableList()
+        if (unsent) local.heroCloud()?.let {
+            local.keepCopy("hero-not-sent-${clock()}.json", it.toString())
+            notes += "Your hero moved to another phone before this phone's latest hero changes were sent. They were kept in a recovery copy (Backup history)."
+        } else notes += "Your hero now lives on another phone; this phone shows it but doesn't change it."
+        val online = remote.get("rpg", "hero")
+        val hashes = state.hashes.toMutableMap(); val revs = state.revs.toMutableMap()
+        if (online != null && !online.deleted && local.replaceHero(online.data)) {
+            hashes["rpg:hero"] = local.heroFingerprint(); revs["rpg:hero"] = online.rev
+            local.changedFromRemote()
+        }
+        save(state.copy(heroElsewhere = true, heroGen = null, hashes = hashes, revs = revs, notes = notes.takeLast(10)))
+    }
+
+    private suspend fun pushHero(w: JsonObject, attempt: Int = 0) {
+        val res = remote.write(JsonArray(listOf(w)), true, null, null, state.epoch, device, heroGen = state.heroGen)
+        when (str(res, "status")) {
+            "applied" -> {
+                val r = results(res).first()
+                save(state.copy(revs = state.revs + ("rpg:hero" to r.rev), hashes = state.hashes + ("rpg:hero" to local.heroFingerprint())))
+            }
+            "not_writer" -> heroLost()
+            "conflict" -> {
+                // Only this phone may write the hero (the server checks), so the newer row is its own earlier write whose
+                // answer got lost, or one from before there was a writer: this phone's hero is sent again over it.
+                val cur = results(res).firstOrNull()
+                if (attempt < 2 && cur != null) pushHero(buildJsonObject { w.forEach { (k, v) -> put(k, if (k == "base_rev") JsonPrimitive(cur.rev) else v) } }, attempt + 1)
+            }
+            "invalid" -> save(state.copy(notes = (state.notes + "The hero couldn't be sent (refused).").takeLast(10)))
+            else -> throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
+        }
+    }
+
+    private fun write(kind: String, id: String, mode: String, data: JsonObject, base: JsonObject?) = buildJsonObject {
+        put("kind", kind); put("id", id); put("mode", mode); put("data", data)
+        if (mode == "merge") put("base", base ?: JsonNull)
+    }
+
+    /** Records what the online profile now has for each written row, and takes it over here where it differs. */
+    private suspend fun settle(rows: List<RemoteRow>) {
+        val revs = state.revs.toMutableMap(); val bases = state.bases.toMutableMap(); val hashes = state.hashes.toMutableMap()
+        val localOnly = state.localOnly.toMutableList()
+        val notes = state.notes.toMutableList()
+        var changed = false
+        var collision: String? = null
+        local.exclusive {
+            val pending = local.outbox().map { it.itemId }.toSet()
+            for (r in rows) {
+                val key = r.key
+                when (r.updatedBy) { // here: the per-row status
+                    "applied", "demoted" -> {
+                        revs[key] = r.rev
+                        when (r.kind) {
+                            "item" -> if (r.deleted) bases.remove(key) else {
+                                val id = r.id.toLong(); val online = r.data as JsonObject
+                                val cur = local.item(id)
+                                val oldBase = parse(bases[key])
+                                bases[key] = online.toString()
+                                if (cur != null) {
+                                    val next = CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), if (r.updatedBy == "demoted") oldBase else CloudRows.item(cur), online, keepProgress = id in pending), id)
+                                    if (next != null && next != cur) { local.putItem(next); changed = true }
+                                }
+                            }
+                            "log" -> if (r.deleted) hashes.remove(key) else CloudRows.logHash(r.data, r.id.toLong())?.let { hashes[key] = it }
+                            "prefs" -> { bases[key] = r.data.toString(); hashes[key] = CloudRows.fingerprint(local.prefs())
+                                val mine = local.prefs(); val next = JsonObject(mine + (r.data as JsonObject))
+                                if (next != mine) { local.applyPrefs(next); hashes[key] = CloudRows.fingerprint(local.prefs()); changed = true } }
+                            "status" -> Unit
+                        }
+                    }
+                    "deleted" -> when (r.kind) {
+                        "item" -> {
+                            val id = r.id.toLong()
+                            local.item(id)?.let { cur ->
+                                local.keepCopy("deleted-elsewhere-$id-${clock()}.json", CloudRows.item(cur).toString())
+                                notes += "“${cur.title}” was deleted on another device; your changes to it were kept in a recovery copy."
+                                local.deleteItem(id); changed = true
+                            }
+                            revs[key] = r.rev; bases.remove(key)
+                        }
+                        "log" -> {
+                            if (hashes[key] != null) local.log(r.id.toLong())?.let { local.deleteLog(it.id); changed = true }
+                            else if (key !in localOnly) collision = collision ?: "A session on this phone has the number of a session that was deleted online. It wasn't sent or lost; syncing waits for your choice."
+                            hashes.remove(key)
+                        }
+                    }
+                    "conflict" -> if (r.kind == "log" && r.data is JsonObject && !r.deleted && hashes[key] != null) {
+                        // A session this phone sent before was changed here and online at once: the online one is taken and
+                        // this phone's version is kept in a recovery copy.
+                        val id = r.id.toLong()
+                        local.log(id)?.let { mine -> local.keepCopy("same-id-session-$id-${clock()}.json", CloudRows.log(mine).toString()) }
+                        notes += "A session was changed here and elsewhere at once. Yours was kept in a recovery copy (Backup history)."
+                        CloudRows.logOf(r.data, id)?.let { l -> if (local.item(l.itemId) != null) local.putLog(l) else local.deleteLog(id); changed = true }
+                        revs[key] = r.rev; CloudRows.logHash(r.data, id)?.let { hashes[key] = it }
+                    } else if (r.data is JsonObject && !r.deleted && (r.kind == "log" || r.kind == "item")) {
+                        // D44: a different title or session already has this number online (another device). Neither is
+                        // overwritten: this phone keeps its own (and its sessions keep pointing at it) and syncing waits.
+                        collision = collision ?: if (r.kind == "item") "“${local.item(r.id.toLong())?.title ?: "A title"}” on this phone has the same number as a different title from another device. Nothing was overwritten; syncing waits for your choice."
+                            else "A session on this phone has the same number as a different session from another device. Nothing was overwritten; syncing waits for your choice."
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = localOnly.distinct()))
+        if (changed) local.changedFromRemote()
+        collision?.let { pause(it) }
+    }
+
+    // ------------------------------------------------------------------ your choice: preview, replace, recover
+
+    suspend fun preview(heroSummary: (JsonElement?) -> String?): Preview {
+        val head = remote.head()
+        return Preview(
+            localTitles = local.items().size, localLogs = local.logs().size, localHero = if (local.heroHasClass()) heroSummary(local.heroCloud()) else null,
+            onlineTitles = (lng(head, "items") ?: 0).toInt(), onlineLogs = (lng(head, "logs") ?: 0).toInt(), onlineHero = heroSummary(head["hero"]?.takeIf { it !is JsonNull }),
+            onlineRev = lng(head, "rev") ?: 0, heroGen = (lng(head, "heroGen") ?: 0).toInt(), heroWriter = str(head, "heroWriter"), epoch = str(head, "epoch"),
+        )
+    }
+
+    /** Every live row of the online profile (by change number, so nothing is missed). */
+    private suspend fun readAll(): List<RemoteRow> {
+        val out = LinkedHashMap<String, RemoteRow>()
+        var since = 0L
+        while (true) {
+            val rows = remote.pull(since, page)
+            rows.forEach { out[it.key] = it }
+            if (rows.size < page) break
+            since = rows.maxOf { it.rev }
+        }
+        return out.values.toList()
+    }
+
+    sealed interface Choice {
+        data class Done(val message: String) : Choice
+        data class Changed(val message: String) : Choice
+        data class Failed(val message: String) : Choice
+    }
+
+    /**
+     * "Replace the online profile with this phone's save" (after a restore, or a phone with its own save):
+     * 1. a recovery copy of the online profile is saved on this phone (and the server keeps its own archive);
+     * 2. the phone's whole save (titles, logs, settings, hero) is uploaded in parts (nothing online changes yet);
+     * 3. one atomic commit replaces the profile, only if it is still exactly the one in [p] (the preview);
+     * 4. the online profile is read back and compared with this phone; only then is syncing resumed.
+     * If anything fails or the app is closed, nothing is half-done: trying again continues safely ([SyncState.pendingReplace]).
+     */
+    suspend fun replaceOnline(userId: String, p: Preview): Choice {
+        try {
+            if (state.userId != userId) save(SyncState(userId = userId))
+            var pr = state.pendingReplace
+            if (pr == null) {
+                val before = readAll()
+                // Closeout §7: the copy is exactly the profile in the preview. A change after the preview would make it a
+                // different profile (and the commit below would refuse anyway): nothing is replaced, preview again.
+                if ((before.maxOfOrNull { it.rev } ?: 0) > p.onlineRev) return Choice.Changed("The online profile changed after the preview. Nothing was replaced. Look at the new preview and confirm again.")
+                local.keepCopy("online-profile-before-replace-${clock()}.json", JsonArray(before.map { buildJsonObject { put("kind", it.kind); put("id", it.id); put("deleted", it.deleted); put("data", it.data) } }).toString())
+                // The save as it is at this moment (no progress can happen while it is read). Operations made up to now are
+                // part of it; later ones are sent normally after the replacement.
+                val (rows, seq) = local.exclusive {
+                    // New titles and sessions from now on get numbers above every one ever used online (deleted ones too).
+                    local.reserveIds(maxOf(maxId(before), local.items().map { it.id }.filter { it < WEB_IDS }.maxOrNull() ?: 0, local.logs().map { it.id }.filter { it < WEB_IDS }.maxOrNull() ?: 0))
+                    localRows() to (local.outbox().maxOfOrNull { it.seq } ?: 0L)
+                }
+                pr = SyncState.PendingReplace(newId(), newId(), p.onlineRev, rows.size, JsonArray(rows).toString(), seq)
+                save(state.copy(pendingReplace = pr))
+            }
+            val staged = (CloudRows.json.parseToJsonElement(pr.rows) as JsonArray).map { it as JsonObject }
+            suspend fun upload() = staged.chunked(300).forEach { chunk ->
+                val r = remote.stage(pr.restoreId, JsonArray(chunk))
+                if (str(r, "status") != "staged") throw ServerError("Uploading the save failed (${str(r, "status")}).")
+            }
+            var res = remote.commit(pr.restoreId, pr.expectedRev, pr.count, pr.newEpoch, device)
+            if (str(res, "status") == "incomplete") {
+                // Not (all) uploaded yet: upload (safe to repeat), then commit.
+                upload()
+                res = remote.commit(pr.restoreId, pr.expectedRev, pr.count, pr.newEpoch, device)
+            }
+            when (str(res, "status")) {
+                "replaced", "duplicate" -> Unit
+                "changed" -> { save(state.copy(pendingReplace = null)); return Choice.Changed("The online profile changed after the preview. Nothing was replaced. Look at the new preview and confirm again.") }
+                "incomplete" -> return Choice.Failed("The upload didn't arrive completely. Nothing was replaced. Try again.")
+                else -> return Choice.Failed(str(res, "message") ?: "The online profile wasn't replaced (${str(res, "status")}).")
+            }
+            // Read back and check before syncing resumes.
+            val all = readAll()
+            val online = all.filter { !it.deleted }
+            val problem = compareRows(online, staged)
+            if (problem != null) {
+                // B19 final closeout: keep both versions of the differing rows on this phone (a recovery copy, never
+                // sent anywhere), so the difference can be examined; the check itself is unchanged.
+                runCatching { local.keepCopy("replace-check-${clock()}.json", mismatchCopy(online, staged).toString()) }
+                save(state.copy(pendingReplace = null, needs = "reconcile"))
+                return Choice.Failed("The online profile was replaced, but checking it found a difference ($problem). Syncing stays paused.")
+            }
+            local.exclusive { local.outbox().filter { it.seq <= pr.outboxSeq }.forEach { local.outboxDone(it.seq) } }
+            adopt(online, all.maxOfOrNull { it.rev } ?: 0, pr.newEpoch, heroElsewhere = false)
+            return Choice.Done("Your online profile now matches this phone. A copy of the old online profile is kept on this phone and online.")
+        } catch (e: OfflineError) {
+            return Choice.Failed("No connection. Nothing was replaced yet; try again when you're online.")
+        } catch (e: Exception) {
+            return Choice.Failed(e.message ?: "Something went wrong. Try again.")
+        }
+    }
+
+    /** Null when the online rows are exactly the uploaded ones (titles, sessions, settings, hero). */
+    private fun compareRows(online: List<RemoteRow>, staged: List<JsonObject>): String? {
+        val want = staged.associate { "${str(it, "kind")}:${str(it, "id")}" to (it["data"] ?: JsonNull) }
+        val have = online.filter { it.kind == "item" || it.kind == "log" || it.key in want }.associate { it.key to it.data }
+        val missing = want.keys - have.keys
+        if (missing.isNotEmpty()) return "${missing.size} missing online, e.g. ${missing.first()}"
+        val extra = have.keys - want.keys
+        if (extra.isNotEmpty()) return "${extra.size} more online, e.g. ${extra.first()}"
+        // B19 final closeout: the key and the fields that differ (names only), e.g. "rpg:hero: gold, claimed (3 vs 4 entries)".
+        want.forEach { (k, v) -> val o = have[k] ?: JsonNull; if (!CloudRows.same(v, o)) return "$k: " + CloudRows.diffPaths(v, o).joinToString(", ") }
+        return null
+    }
+
+    /** The rows that differ after a replacement: what was sent and what came back ({key, sent, online}). */
+    private fun mismatchCopy(online: List<RemoteRow>, staged: List<JsonObject>): JsonArray {
+        val have = online.associate { it.key to it.data }
+        return JsonArray(staged.mapNotNull { r ->
+            val k = "${str(r, "kind")}:${str(r, "id")}"
+            val v = r["data"] ?: JsonNull
+            val o = have[k] ?: JsonNull
+            if (CloudRows.same(v, o)) null else buildJsonObject { put("key", k); put("sent", v); put("online", o) }
+        })
+    }
+
+    /**
+     * "Use my online profile on this phone" (an empty new phone, after a restore, or after the profile was replaced
+     * elsewhere): a checked local backup first, then the whole online save (titles, logs, settings, hero) replaces this
+     * phone's, read back and compared, and this phone becomes the hero's writer (the old phone then only shows the hero).
+     */
+    suspend fun recoverOnline(userId: String, p: Preview): Choice {
+        try {
+            if (state.userId != userId) save(SyncState(userId = userId))
+            val all = readAll()
+            val online = all.filter { !it.deleted }
+            val items = online.filter { it.kind == "item" }.map { r -> CloudRows.itemOf(r.data, r.id.toLongOrNull() ?: -1) ?: return Choice.Failed("A title online can't be read (${r.id}). Nothing was changed.") }
+            val logs = online.filter { it.kind == "log" }.map { r -> CloudRows.logOf(r.data, r.id.toLongOrNull() ?: -1) ?: return Choice.Failed("A session online can't be read (${r.id}). Nothing was changed.") }
+                .filter { l -> items.any { it.id == l.itemId } }
+            val prefs = online.firstOrNull { it.kind == "prefs" && it.id == "main" }?.data as? JsonObject
+            val hero = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }?.data
+            if (hero != null && !local.heroReadable(hero)) return Choice.Failed("The hero online can't be read. Nothing was changed.")
+            // An empty online profile never empties this phone (choose "Replace my online profile" instead).
+            if (items.isEmpty() && logs.isEmpty() && hero == null) return Choice.Failed("Your online profile is empty, so there is nothing to bring to this phone. Nothing was changed.")
+            local.safetyBackup("recover")
+            // Replaced and checked in one go: no +1 or edit can slip in between.
+            val problem = local.exclusive {
+                local.replaceAll(items, logs)
+                prefs?.let { local.applyPrefs(it) }
+                if (hero != null) local.replaceHero(hero)
+                compare(online)
+            }
+            problem?.let {
+                save(state.copy(needs = "recovery"))
+                return Choice.Failed("Checking the recovered save found a difference ($it). Syncing stays paused; your backup from just before is kept.")
+            }
+            // New titles and sessions made on this phone get numbers far from the ones other devices use.
+            local.reserveIds(maxOf(maxId(all), items.maxOfOrNull { it.id }?.takeIf { it < WEB_IDS } ?: 0))
+            var elsewhere = false
+            if (hero != null && p.heroWriter != device) {
+                val c = remote.claimHero(device, p.heroGen)
+                elsewhere = str(c, "status") != "claimed"
+            }
+            adopt(online, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere)
+            local.setHeroReadOnly(elsewhere)
+            local.changedFromRemote()
+            return Choice.Done(if (elsewhere) "Your online profile is on this phone now. The hero is kept by another phone." else "Your online profile is on this phone now, hero included.")
+        } catch (e: OfflineError) {
+            return Choice.Failed("No connection. Nothing was changed; try again when you're online.")
+        } catch (e: Exception) {
+            return Choice.Failed(e.message ?: "Something went wrong. Try again.")
+        }
+    }
+
+    /** The highest phone-style id (the web version and Claude use time-based ids from 10^14 up, which never meet these). */
+    private fun maxId(rows: List<RemoteRow>): Long =
+        rows.filter { it.kind == "item" || it.kind == "log" }.mapNotNull { it.id.toLongOrNull() }.filter { it < WEB_IDS }.maxOrNull() ?: 0
+
+    /** The phone's save as online rows. */
+    private suspend fun localRows(): List<JsonObject> {
+        val out = mutableListOf<JsonObject>()
+        local.items().forEach { out += row("item", it.id.toString(), CloudRows.item(it)) }
+        val ids = local.items().map { it.id }.toSet()
+        local.logs().filter { it.itemId in ids }.forEach { out += row("log", it.id.toString(), CloudRows.log(it)) }
+        out += row("prefs", "main", local.prefs())
+        if (local.heroHasClass()) local.heroCloud()?.let { out += row("rpg", "hero", it as JsonObject) }
+        return out
+    }
+
+    private fun row(kind: String, id: String, data: JsonObject) = buildJsonObject { put("kind", kind); put("id", id); put("data", data) }
+
+    /** Null when the online rows and this phone's save are the same (titles, logs, settings that sync, hero). */
+    private suspend fun compare(online: List<RemoteRow>): String? {
+        val items = local.items().associateBy { it.id }
+        val onlineItems = online.filter { it.kind == "item" }
+        if (onlineItems.size != items.size) return "titles: ${onlineItems.size} online, ${items.size} here"
+        for (r in onlineItems) {
+            val mine = items[r.id.toLongOrNull()] ?: return "title ${r.id}"
+            val theirs = CloudRows.itemOf(r.data, mine.id) ?: return "title ${r.id}"
+            if (!CloudRows.same(CloudRows.item(theirs), CloudRows.item(mine))) return "title ${r.id}"
+        }
+        val logs = local.logs().filter { it.itemId in items.keys }.associateBy { it.id }
+        val onlineLogs = online.filter { it.kind == "log" && (it.data as? JsonObject)?.get("itemId")?.jsonPrimitive?.longOrNull in items.keys }
+        if (onlineLogs.size != logs.size) return "sessions: ${onlineLogs.size} online, ${logs.size} here"
+        for (r in onlineLogs) {
+            val mine = logs[r.id.toLongOrNull()] ?: return "session ${r.id}"
+            val theirs = CloudRows.logOf(r.data, mine.id) ?: return "session ${r.id}"
+            if (!CloudRows.same(CloudRows.log(theirs), CloudRows.log(mine))) return "session ${r.id}"
+        }
+        val heroRow = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }
+        if (local.heroHasClass() && heroRow == null) return "the hero is missing online"
+        if (heroRow != null) {
+            val mine = local.heroCloud() as? JsonObject
+            if (mine == null || !CloudRows.same(JsonObject(mine - "summary"), JsonObject((heroRow.data as? JsonObject ?: JsonObject(emptyMap())) - "summary"))) return "the hero"
+        }
+        return null
+    }
+
+    /** After a replacement or recovery: everything online is known here, nothing is waiting, syncing can resume. */
+    private suspend fun adopt(online: List<RemoteRow>, rev: Long, epoch: String?, heroElsewhere: Boolean) {
+        val revs = HashMap<String, Long>(); val bases = HashMap<String, String>(); val hashes = HashMap<String, Int>()
+        online.forEach { r ->
+            revs[r.key] = r.rev
+            when (r.kind) {
+                "item" -> bases[r.key] = r.data.toString()
+                "log" -> CloudRows.logHash(r.data, r.id.toLong())?.let { hashes[r.key] = it }
+                "prefs" -> { bases[r.key] = r.data.toString(); hashes[r.key] = CloudRows.fingerprint(local.prefs()) }
+                "rpg" -> hashes[r.key] = local.heroFingerprint()
+            }
+        }
+        // The cursor is the last change actually read, so a change made meanwhile is still received by the next sync.
+        save(state.copy(version = 2, rev = rev, revs = revs, bases = bases, hashes = hashes,
+            epoch = epoch, needs = null, pendingReplace = null, unreadable = emptyList(), heroElsewhere = heroElsewhere, lastGood = clock()))
+    }
+
+    /** "Keep using this phone's save without the online profile": nothing is sent or received until you choose again. */
+    fun forget() { save(SyncState()) }
+
+    fun clearNotes() { save(state.copy(notes = emptyList())) }
+
+    companion object {
+        const val PAGE = 500
+        const val ID_BLOCK = 1_000_000_000L
+        const val WEB_IDS = 100_000_000_000_000L
+        /** The first id of the next block above [above]. */
+        fun idBlock(above: Long): Long = (above / ID_BLOCK + 1) * ID_BLOCK
+    }
+}

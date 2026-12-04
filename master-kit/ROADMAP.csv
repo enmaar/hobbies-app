@@ -1,0 +1,57 @@
+﻿Batch,Phase,Title,Dependencies,Original ideas,Audit requirements,Status,Evidence,Owner approval
+B01,0,Baseline and independent audit,,,"A01,A45",ACCEPTED,reports/B01.md,"Owner, 2026-11-30, with amendments"
+B02a,1,"Development safety net: tests gate releases, separate Hobbies Test app, signing secret migration",B01,,"A01,A08,A45",ACCEPTED,reports/B02a.md; reports/B02a-followup.md,"Owner + independent review, 2026-11-30"
+B02b,1,"Exact backup and restore (backup v3 with settings, one-step exact restore, dated cloud-drive copies, preview)",B02a,"O07,O20",A02,ACCEPTED (owner phone test build 101 + review 9.7/10),reports/B02b.md + B02b-followup.md + B02b-closeout.md,
+B03a,1,"Stable rewards: frozen past inputs, pity carried forward, forward-only purchased freezes, prospective class/perk XP",B02b,"O10,O28","A05,A06,A22,A27",ACCEPTED,"reports/B03a.md, reports/B03a-followup.md, reports/B03a-closeout.md","Owner + independent review, 2026-12-01"
+B03b,1,"One day rule: game day, calendar day, quiet hours and bedtime in one module for phone, web and Claude",B03a,,"A06,A43",READY FOR REVIEW - closeout done (RISKY; not merged; Hobbies Test build 114),"reports/B03b.md, reports/B03b-closeout.md",
+B04a,1,"Same rules everywhere: golden fixtures for +1/timer/finish/queue, web parity fixes, atomic logging and undo, ID tests",B03b,,"A03,A04,A05",NOT STARTED,,
+B04b,1,"Sync visibility: no silent skips, last good sync vs old errors, phone as single hero writer",B04a,,"A03,A07",ACCEPTED,reports/B04b.md; reports/B04b-closeout.md,"Independent review 9.8/10, 2026-12-01; final after the owner's build-133 phone check"
+B05a,1,"Security and privacy review (RLS, connector scope, status payload, credential masking)",B04b,,"A07,A45",ACCEPTED,reports/B05a.md + reports/B05a-closeout.md,"Owner, 2026-12-01 (review 9.8/10)"
+B02,1,"Versioned backup, restore and recovery",B01,"O07,O20",A02,SUPERSEDED,→ B02b,"Owner, 2026-11-30"
+B03,1,Stable record and event identifiers,B02,,A03,DEFERRED,→ ID tests in B04a; full scheme deferred,"Owner, 2026-11-30"
+B04,1,Conflict-safe synchronization,B03,,"A03,A07",SUPERSEDED,→ B04b (scoped); rest deferred,"Owner, 2026-11-30"
+B05,1,Unified progress and reward transaction contract,"B03,B04",,A04,SUPERSEDED,→ B04a,"Owner, 2026-11-30"
+B06,1,"Undo, reward ledger and corrections",B05,,A05,SUPERSEDED,→ B03a + B04a; full ledger deferred,"Owner, 2026-11-30"
+B07,1,"Calendar, game-day and quiet-hours rules",B05,,"A06,A43",SUPERSEDED,→ B03b,"Owner, 2026-11-30"
+B08,1,"Stable XP, historical quests and reward cap","B06,B07",,"A05,A06",SUPERSEDED,→ B03a,"Owner, 2026-11-30"
+B09,1,"Security, privacy and permission hardening",B04,,"A07,A45",SUPERSEDED,→ B05a (+ signing in B02a),"Owner, 2026-11-30"
+B10,1,Regression harness and safe release gates,"B02,B03,B04,B05,B06,B07,B08,B09",,"A01,A08",SUPERSEDED,→ B02a + fixtures in B02b/B04a; perf baseline in B48,"Owner, 2026-11-30"
+B11,2,Design system and categorized Settings,B10,O07,"A09,A44",NOT STARTED,,
+B12,2,Appearance and card density,B11,O07,"A09,A10",NOT STARTED,,
+B13,2,Home order and progress clarity,B12,O12,"A10,A11,A44",NOT STARTED,,
+B14,2,Continue bar and session controls,"B12,B13",,A12,NOT STARTED,,
+B15,2,Hero and primary navigation,"B11,B14",,"A13,A44",ACCEPTED 2026-12-02 (9.5),reports/B15-B16.md,
+B16,2,Motion and celebration polish,"B12,B15","O05,O06",A14,ACCEPTED 2026-12-02 (9.2),reports/B15-B16.md,
+B17,3,Consolidated completion and queue flow,"B05,B06,B07,B16","O01,O13",A15,ACCEPTED 2026-12-02 (9.8/10; final build 169),reports/B17.md; reports/B17-closeout.md; reports/B17-final-closeout.md,
+B18,3,Library search and Someday backlog,"B13,B17",O16,A16,ACCEPTED 2026-12-03 (9.9/10; build 180),reports/B18.md; reports/B18-closeout.md; reports/B18-final-closeout.md; reports/B18-C03.md,
+B19,3,Quick add and metadata enrichment,B18,O17,A17,ACCEPTED 2026-12-03 (9.8/10; build 187; owner phone retest not confirmed),reports/B19.md; reports/B19_phone_steps.md; reports/B19-closeout.md; reports/B19-final-closeout.md,
+B20,3,"Duration, pace and stable boss HP","B05,B17,B18",O14,A11,ACCEPTED 9.7 (owner phone check of build 196 passed),reports/B20-final-closeout.md,
+B21,3,"Ongoing titles, replay and personal history","B17,B20",O13,A16,NOT STARTED,,
+B22,3,"Tags, mood and adaptive What Now?","B18,B20,B21","O03,O19",A18,NOT STARTED,,
+B23,3,Scroll catcher outcome learning,"B22,B07",O02,A18,NOT STARTED,,
+B24,3,"Statistics, recaps and measured wellbeing","B23,B20",O03,A19,NOT STARTED,,
+B25,3,Release tracking and gentle notifications,"B21,B22",O15,A20,NOT STARTED,,
+B26,4,Progression economy and difficulty design,"B08,B20","O21,O24,O28","A21,A22,A42,A43",NOT STARTED,,
+B27,4,Equipment gallery and cosmetic wardrobe,"B26,B16",,"A23,A24",NOT STARTED,,
+B28,4,Next milestones and personal quests,"B26,B20","O21,O23","A24,A25",NOT STARTED,,
+B29,4,Adaptive quest and raid refinement,"B28,B22,B08",O23,A25,NOT STARTED,,
+B30,4,Milestone bosses and bestiary,"B20,B21,B26",O27,"A26,A42",NOT STARTED,,
+B31,4,"First-win, combos and streak tiers","B07,B08,B26,B29","O10,O28","A06,A22,A27",NOT STARTED,,
+B32,4,Crafting and reward economy controls,"B06,B26,B27",O26,A28,NOT STARTED,,
+B33,5,Premium sticker book and collection navigation,"B15,B16",O04,"A13,A29",NOT STARTED,,
+B34,5,Acquisition history and reward transparency,"B06,B33",,A30,NOT STARTED,,
+B35,5,Collection favorites and spoiler protection,"B33,B34",,A31,NOT STARTED,,
+B36,5,Fair collection completion,"B34,B32",,A28,NOT STARTED,,
+B37,5,Importable collectible content packs,"B35,B36",,A32,NOT STARTED,,
+B38,6,Unified Trophy Room and Hall of Fame,"B17,B21,B30,B34","O11,O13,O27",A33,NOT STARTED,,
+B39,6,Adventure journal and personal museum,"B38,B34",O11,"A19,A33",NOT STARTED,,
+B40,6,Illustrated Monk story and adventure map,"B28,B30,B38",O23,A34,NOT STARTED,,
+B41,6,Companion pet and home customization,"B27,B40",O25,"A24,A35",NOT STARTED,,
+B42,6,Yearly goals and annual review,"B24,B38,B39",O18,"A19,A36",NOT STARTED,,
+B43,6,Replayable themed seasons,"B28,B36,B38,B40",O22,A37,NOT STARTED,,
+B44,6,Endgame cosmetics and optional ascension,"B26,B27,B40,B43",O24,"A21,A23",NOT STARTED,,
+B45,7,Web feature parity and responsive experience,"B04,B05,B17,B33,B38,B40,B44",O04,"A04,A38",NOT STARTED,,
+B46,7,Widget themes and scene-only widget,"B12,B14,B31,B41","O08,O09,O28",A39,NOT STARTED,,
+B47,7,Portable import and export,"B02,B03,B05,B21,B39",O20,"A02,A17",NOT STARTED,,
+B48,7,"Performance, accessibility and battery hardening","B45,B46,B47",,"A08,A40,A44,A45",NOT STARTED,,
+B49,7,"Final reconciliation, regression and product audit","B01,B02,B03,B04,B05,B06,B07,B08,B09,B10,B11,B12,B13,B14,B15,B16,B17,B18,B19,B20,B21,B22,B23,B24,B25,B26,B27,B28,B29,B30,B31,B32,B33,B34,B35,B36,B37,B38,B39,B40,B41,B42,B43,B44,B45,B46,B47,B48",,"A01,A08,A41,A45",NOT STARTED,,

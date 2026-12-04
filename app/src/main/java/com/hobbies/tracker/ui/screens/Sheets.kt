@@ -1,0 +1,294 @@
+package com.hobbies.tracker.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.data.Suggest
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.ui.AppState
+import com.hobbies.tracker.ui.Prompt
+import com.hobbies.tracker.ui.components.Confetti
+import com.hobbies.tracker.ui.components.Cover
+import com.hobbies.tracker.ui.components.GlowBar
+import com.hobbies.tracker.ui.components.glow
+import com.hobbies.tracker.ui.externalAppName
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.accent
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val snap by ctx.repo.snapshot.collectAsState(initial = null)
+    val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
+    val scope = rememberCoroutineScope()
+    val all = snap?.items ?: emptyList()
+    val active = all.filter { it.status == Status.ACTIVE }
+    val pick = remember(active.size, snap != null) { Suggest.pick(active.map { it.moment }.toSet(), snap?.logs ?: emptyList()) }
+    var chosen by remember(pick) { mutableStateOf(pick.moment) }
+    var surprise by remember(chosen) { mutableStateOf<Item?>(null) }
+    val item = active.firstOrNull { it.moment == chosen }
+    val accent = chosen.accent
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("✨ What now?", style = MaterialTheme.typography.titleLarge, color = C.Text)
+            Spacer(Modifier.height(4.dp))
+            Text(if (chosen == pick.moment) pick.reason else Suggest.reason(chosen), color = C.Muted, textAlign = TextAlign.Center)
+            item?.let { Text(Suggest.story(it), color = accent, textAlign = TextAlign.Center) }
+            Spacer(Modifier.height(18.dp))
+            val shown = surprise ?: item
+            if (shown != null) {
+                Cover(shown, Modifier.width(150.dp).height(214.dp).glow(accent, 24.dp, 0.55f).clip(RoundedCornerShape(20.dp)), emojiSize = 48)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    if (surprise != null) "🎲 FROM YOUR QUEUE" else "${chosen.emoji} ${chosen.label.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall, color = accent,
+                )
+                Text(shown.title, style = MaterialTheme.typography.headlineSmall, color = C.Text, textAlign = TextAlign.Center)
+                if (surprise == null) {
+                    Text(Progress.main(shown), color = C.Muted)
+                    Spacer(Modifier.height(10.dp))
+                    GlowBar(Progress.fraction(shown), accent, Modifier.padding(horizontal = 40.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (surprise != null) {
+                        Button(onClick = { state.startNext(surprise!!); onDismiss() }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg)) {
+                            Text("Swap it in", fontWeight = FontWeight.Bold)
+                        }
+                        Button(onClick = { surprise = null }, colors = ButtonDefaults.buttonColors(containerColor = C.Surface2, contentColor = C.Text)) { Text("Keep current") }
+                    } else {
+                        chosen.externalAppName()?.let { app ->
+                            Button(onClick = { state.openExternal(chosen, settings); onDismiss() }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg)) {
+                                Text("Open $app", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (chosen.externalAppName() == null) {
+                            // No app to open (games, Kobo): "Let's go" starts the session right away.
+                            Button(
+                                onClick = { state.start(shown); onDismiss() },
+                                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
+                            ) { Text("▶ Start session", fontWeight = FontWeight.Bold) }
+                        }
+                        Button(
+                            onClick = { onDismiss(); onOpenItem(shown.id) },
+                            colors = ButtonDefaults.buttonColors(containerColor = C.Surface2, contentColor = C.Text),
+                        ) { Text("Details") }
+                    }
+                }
+            } else {
+                Text("Nothing picked for ${chosen.label} yet.", color = C.Muted)
+            }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = {
+                scope.launch {
+                    val r = ctx.repo.randomQueued(chosen)
+                    if (r == null) state.toast("Your ${chosen.label.lowercase()} queue is empty") else surprise = r
+                }
+            }) { Text("🎲 Surprise me", color = accent) }
+            Spacer(Modifier.height(6.dp))
+            Text("Something else?", color = C.Faint, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Moment.CAR to "Driving",
+                    Moment.QUICK to "Just a few minutes",
+                    Moment.KOBO to "Reading time",
+                    Moment.DECK to "Deck time",
+                    Moment.BIG_SCREEN to "TV is free",
+                    Moment.BEDTIME to "In bed",
+                ).forEach { (m, label) ->
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(if (m == chosen) m.accent.copy(alpha = 0.25f) else C.Surface2)
+                            .clickable { chosen = m }.padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) { Text("${m.emoji} $label", color = if (m == chosen) m.accent else C.Muted, fontSize = 13.sp) }
+                }
+            }
+        }
+    }
+}
+
+/** Long-press on +1: choose how much to add, or set the exact number. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AmountSheet(state: AppState) {
+    val item = state.amountFor ?: return
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val accent = item.moment.accent
+    val options: List<Pair<String, Double>> = when (item.type) {
+        MediaType.MANGA, MediaType.AUDIOBOOK -> listOf("+1 chapter" to 1.0, "+2" to 2.0, "+3" to 3.0, "+5" to 5.0, "+10" to 10.0)
+        MediaType.EBOOK -> listOf("+1%" to 1.0, "+2%" to 2.0, "+5%" to 5.0, "+10%" to 10.0)
+        MediaType.GAME -> listOf("+15 min" to 0.25, "+30 min" to 0.5, "+1 hour" to 1.0, "+2 hours" to 2.0, "+3 hours" to 3.0)
+        MediaType.ANIME, MediaType.SERIES -> listOf("+1 episode" to 1.0, "+2" to 2.0, "+3" to 3.0)
+    }
+    var exact by remember(item.id) { mutableStateOf("") }
+    val exactLabel = when (item.type) {
+        MediaType.MANGA, MediaType.AUDIOBOOK -> "I'm on chapter…"
+        MediaType.EBOOK -> "I'm at …%"
+        MediaType.GAME -> "Total hours played"
+        MediaType.ANIME, MediaType.SERIES -> "I've watched episode…"
+    }
+    ModalBottomSheet(onDismissRequest = { state.amountFor = null }, containerColor = C.Surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
+            Text("${item.moment.emoji} ${item.title}", style = MaterialTheme.typography.titleMedium, color = C.Text)
+            Text("Now: ${Progress.main(item)}", color = C.Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                options.forEach { (label, amount) ->
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.18f))
+                            .clickable { state.amountFor = null; state.addAmount(item, amount) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) { Text(label, color = accent, fontWeight = FontWeight.Bold) }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    exact, { exact = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                    label = { Text(exactLabel) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(10.dp))
+                Button(
+                    enabled = exact.toDoubleOrNull() != null,
+                    onClick = {
+                        val v = exact.toDoubleOrNull() ?: return@Button
+                        state.amountFor = null
+                        scope.launch {
+                            val i = ctx.repo.get(item.id) ?: return@launch
+                            val diff = when (i.type) {
+                                MediaType.MANGA, MediaType.AUDIOBOOK -> v - i.chapter
+                                MediaType.EBOOK -> v.coerceAtMost(100.0) - i.percent
+                                MediaType.GAME -> v - i.hoursPlayed
+                                MediaType.ANIME, MediaType.SERIES -> v - i.episode
+                            }
+                            if (diff > 0) state.addAmount(i, diff)
+                            else {
+                                ctx.repo.save(
+                                    when (i.type) {
+                                        MediaType.MANGA, MediaType.AUDIOBOOK -> i.copy(chapter = v.toInt())
+                                        MediaType.EBOOK -> i.copy(percent = v.toInt().coerceIn(0, 100))
+                                        MediaType.GAME -> i.copy(hoursPlayed = v)
+                                        MediaType.ANIME, MediaType.SERIES -> i.copy(episode = v.toInt())
+                                    }
+                                )
+                                state.toast("Set to ${v.toInt()}")
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
+                ) { Text("Set") }
+            }
+        }
+    }
+}
+
+@Composable
+fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    when (val p = state.prompt) {
+        null -> {}
+        is Prompt.LooksDone -> AlertDialog(
+            onDismissRequest = { state.prompt = null },
+            title = { Text("🎉 Did you finish ${p.item.title}?") },
+            text = { Text("That looks like the end. Mark it finished and pick what's next?") },
+            confirmButton = { TextButton(onClick = { state.prompt = null; state.finish(p.item, p.at) }) { Text("Yes, finished!") } },
+            dismissButton = { TextButton(onClick = { state.prompt = null }) { Text("Not yet") } },
+            containerColor = C.Surface2,
+        )
+        is Prompt.Next -> {
+            val next: Item? = p.next
+            // At night the next show is set up for tomorrow, never started now.
+            val night = remember(p) { com.hobbies.tracker.system.QuietHours.isQuiet() }
+            AlertDialog(
+                onDismissRequest = { state.prompt = null },
+                title = {
+                    Text(
+                        when {
+                            p.abandoned -> "${p.finished.title} is set aside for good"
+                            p.paused -> "⏸️ ${p.finished.title} is on hold"
+                            night -> "🌙 Saved. Goodnight"
+                            else -> "🏁 ${p.finished.title} finished!"
+                        }
+                    )
+                },
+                text = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        if (next != null) {
+                            Text(if (night) "Ready for tomorrow:" else "Up next for ${p.finished.moment.label.lowercase()}:", color = C.Muted)
+                            Spacer(Modifier.height(12.dp))
+                            Cover(next, Modifier.width(110.dp).height(158.dp).glow(next.moment.accent, 16.dp, 0.5f).clip(RoundedCornerShape(16.dp)))
+                            Spacer(Modifier.height(10.dp))
+                            Text(next.title, fontWeight = FontWeight.Bold, color = C.Text, textAlign = TextAlign.Center)
+                        } else {
+                            Text("Nothing queued for ${p.finished.moment.label.lowercase()} yet. Add one when you feel like it.", color = C.Muted)
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (next != null && night) TextButton(onClick = { state.prompt = null; state.startNext(next, quiet = true) }) { Text("Tomorrow", color = next.moment.accent, fontWeight = FontWeight.Bold) }
+                    else if (next != null) TextButton(onClick = { state.prompt = null; state.startNext(next) }) { Text("Start it", color = next.moment.accent, fontWeight = FontWeight.Bold) }
+                    else if (night) TextButton(onClick = { state.prompt = null }) { Text("Goodnight") }
+                    else TextButton(onClick = { state.prompt = null; onChooseOther(p.finished.moment) }) { Text("Add something") }
+                },
+                dismissButton = {
+                    if (next != null) TextButton(onClick = { state.prompt = null; onChooseOther(p.finished.moment) }) { Text("Choose another", color = C.Muted) }
+                    else if (!night) TextButton(onClick = { state.prompt = null }) { Text("Later", color = C.Muted) }
+                },
+                containerColor = C.Surface2,
+            )
+        }
+    }
+}

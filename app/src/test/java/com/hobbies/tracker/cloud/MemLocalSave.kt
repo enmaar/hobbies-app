@@ -1,0 +1,77 @@
+package com.hobbies.tracker.cloud
+
+import com.hobbies.tracker.data.FakeProgressStore
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.OutboxEntry
+import com.hobbies.tracker.data.ProgressOps
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * B04b: a phone's save in memory, for the sync tests: titles, sessions, operations and the outbox in a
+ * [FakeProgressStore] (real transaction rollback), progress through the real [ProgressOps], settings and a hero as JSON.
+ * "Restarting the app" = a new [ProgressOps] and a new [SyncEngine] on the same save and state.
+ */
+class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock: () -> Long = { 1_800_000_000_000L }) : LocalSave {
+    private var n = 0
+    var ops = newOps()
+    fun newOps() = ProgressOps(store, { "op-${++n}-${System.nanoTime()}" }) { clock() }
+    /** Like closing and opening the app: everything in memory (double-tap guard, locks) is gone; the save stays. */
+    fun restart() { ops = newOps() }
+
+    var prefsObj: JsonObject = buildJsonObject { put("dailyGoal", 2); put("bedtimeHour", 22) }
+    /** B12/B13 closeout: the look and Home choices, sent and applied with the real app code (UiPrefs sync fields). */
+    var ui: com.hobbies.tracker.data.UiPrefs = com.hobbies.tracker.data.UiPrefs()
+    var hero: JsonObject? = null
+    var heroRO = false
+    val copies = LinkedHashMap<String, String>()
+    val safety = mutableListOf<String>()
+    var remoteChanges = 0
+    var reservedAbove = -1L
+
+    override suspend fun <T> exclusive(block: suspend () -> T): T = store.transaction { block() }
+    override suspend fun items(): List<Item> = store.items.values.toList()
+    override suspend fun logs(): List<LogEntry> = store.logs.values.toList()
+    override suspend fun item(id: Long): Item? = store.items[id]
+    override suspend fun putItem(i: Item) { store.items[i.id] = i }
+    override suspend fun deleteItem(id: Long) {
+        store.items.remove(id); store.logs.values.removeAll { it.itemId == id }; store.outbox.removeAll { it.itemId == id }
+    }
+    override suspend fun log(id: Long): LogEntry? = store.logs[id]
+    override suspend fun putLog(l: LogEntry) { store.logs[l.id] = l }
+    override suspend fun deleteLog(id: Long) { store.logs.remove(id) }
+    override suspend fun outbox(): List<OutboxEntry> = store.outbox.toList()
+    override suspend fun outboxDone(seq: Long) { store.outbox.removeAll { it.seq == seq } }
+    override suspend fun prefs(): JsonObject = JsonObject(prefsObj + com.hobbies.tracker.data.UiPrefs.toSyncFields(ui))
+    override suspend fun applyPrefs(o: JsonObject) {
+        prefsObj = JsonObject(prefsObj + o.filterKeys { it in prefsObj.keys || it == "dailyGoal" })
+        ui = com.hobbies.tracker.data.UiPrefs.fromSyncFields(o, ui)
+    }
+    override fun heroHasClass(): Boolean = hero?.get("heroClass")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
+    override suspend fun heroCloud(): JsonElement? = hero?.let { JsonObject(it + ("summary" to buildJsonObject { put("level", 3) })) }
+    override fun heroFingerprint(): Int = hero.toString().hashCode()
+    override fun heroReadable(e: JsonElement): Boolean = e is JsonObject
+    override suspend fun replaceHero(e: JsonElement): Boolean { hero = JsonObject((e as JsonObject) - "summary"); return true }
+    override fun setHeroReadOnly(readOnly: Boolean) { heroRO = readOnly }
+    override suspend fun reserveIds(above: Long) { reservedAbove = above; store.reserve(SyncEngine.idBlock(above)) }
+    override suspend fun replaceAll(items: List<Item>, logs: List<LogEntry>) {
+        store.items.clear(); store.logs.clear(); store.outbox.clear()
+        items.forEach { store.items[it.id] = it }; logs.forEach { store.logs[it.id] = it }
+    }
+    override suspend fun status(): JsonElement? = buildJsonObject { put("appVersion", "test") }
+    override suspend fun changedFromRemote() { remoteChanges++ }
+    override suspend fun keepCopy(name: String, text: String): String { copies[name] = text; return name }
+    override suspend fun safetyBackup(label: String): String { safety += label; return "before-$label" }
+
+    /** A gain/progress hero, its 64-bit seed above 2^53 (must come back digit for digit). */
+    fun makeHero(gold: Int = 100) {
+        hero = CloudRows.json.parseToJsonElement("""{"heroClass":"MONK","name":"Hero","seed":9007199254740993,"gold":$gold,"claimed":["kill:1","chest:7"],"stable":{"zones":[{"from":0,"zone":"Europe/Brussels"}]}}""") as JsonObject
+    }
+    fun heroSeed(): String? = (hero?.get("seed") as? JsonPrimitive)?.content
+}

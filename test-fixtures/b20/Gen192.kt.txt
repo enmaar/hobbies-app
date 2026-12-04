@@ -1,0 +1,37 @@
+package gen
+
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.data.*
+import com.hobbies.tracker.rpg.*
+import org.junit.Test
+import java.io.File
+
+/** Writes a sealed format 9 backup with build 192's own code (commit 1863ed2): lengths + boss runs. */
+class Gen192 {
+    @Test fun write() {
+        val t = 1_796_299_200_000L // 2026-12-03 12:00 UTC
+        val day = 86_400_000L
+        val game0 = Item(id = 1, title = "Fixture Boss Game", type = MediaType.GAME, moment = Moment.BIG_SCREEN, status = Status.ACTIVE, hoursPlayed = 3.0, addedAt = t - 20 * day)
+        val anime = Item(id = 2, title = "Fixture Airing Anime", type = MediaType.ANIME, moment = Moment.BEDTIME, status = Status.ACTIVE, season = 1, episode = 4, addedAt = t - 20 * day,
+            length = LengthEstimate(12 * 24, null, null, "anilist", "HIGH", t - day, ongoing = true))
+        val manga = Item(id = 3, title = "Fixture Manga", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 12, totalChapters = 100, addedAt = t - 20 * day)
+        val book = Item(id = 4, title = "Fixture Book", type = MediaType.AUDIOBOOK, moment = Moment.CAR, status = Status.ACTIVE, totalMinutes = 600, minutesLeft = 400, addedAt = t - 20 * day,
+            length = LengthEstimate(620, 600, 640, "pages", "LOW", t - day, note = "400 pages"))
+        // The boss runs as build 192 kept them: made from the game as it was, then your own length of 10 h (anchored).
+        val r0 = Rpg.advanceRuns(emptyMap(), listOf(game0, anime, manga, book))
+        val game = game0.copy(length = LengthEstimate(600, null, null, "manual", "HIGH", t))
+        val runs = Rpg.advanceRuns(r0, listOf(game, anime, manga, book))
+        val hero = RpgState(heroClass = "MONK", name = "Fixture", startedAt = t - 20 * day, seed = 7_123_456_789_012_345_678L, gold = 420,
+            stable = StableRewards(bosses = runs))
+        val logs = listOf(
+            LogEntry(id = 1, itemId = 1, moment = Moment.BIG_SCREEN, type = MediaType.GAME, at = t - 2 * day, minutes = 60, units = 1.0, kind = "PLUS"),
+            LogEntry(id = 2, itemId = 3, moment = Moment.QUICK, type = MediaType.MANGA, at = t - day, minutes = 6, units = 1.0, kind = "PLUS"),
+        )
+        val d = BackupFormat.make(listOf(game, anime, manga, book), logs, hero, PortableSettings(dailyGoal = 3), isTestApp = true, appVersion = "1.0 (192)", now = t)
+        val text = BackupFormat.encode(d)
+        require(BackupFormat.checksumOf(BackupFormat.decode(text)) == d.checksum) { "192 can't read its own file" }
+        File(System.getProperty("out")).writeText(text)
+        println("BOSSES " + runs)
+    }
+}

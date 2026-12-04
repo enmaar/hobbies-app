@@ -1,0 +1,233 @@
+package com.hobbies.tracker.system
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.hobbies.tracker.MainActivity
+import com.hobbies.tracker.R
+import com.hobbies.tracker.data.Achievement
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+
+object Notifier {
+    // "car" was a heads-up channel; replaced by a silent one so nothing asks for a tap while driving.
+    private const val CH_CAR_OLD = "car"
+    const val CH_CAR = "car_quiet"
+    const val CH_DRIVE_END = "drive_end"
+    const val CH_BEDTIME = "bedtime"
+    const val CH_TIMER = "timer"
+    const val CH_ACH = "achievements"
+    const val CH_SYNC = "sync"
+
+    const val ID_CAR = 10
+    const val ID_BEDTIME = 11
+    const val ID_TIMER = 12
+    const val ID_DRIVE_END = 13
+    const val ID_GOODNIGHT = 14
+    const val ID_SYNC = 15
+    const val ID_WEEKLY = 1900
+
+    fun createChannels(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannels(
+            listOf(
+                NotificationChannel(CH_CAR, "Car time", NotificationManager.IMPORTANCE_LOW).apply { description = "Silent note when your car connects" },
+                NotificationChannel(CH_DRIVE_END, "After a drive", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Save your listening time after the car disconnects" },
+                NotificationChannel(CH_BEDTIME, "Bedtime reminder", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_TIMER, "Session timer", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CH_ACH, "Achievements & milestones", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_SYNC, "App links", NotificationManager.IMPORTANCE_LOW).apply { description = "When a link to Steam, PlayStation, Trakt or AniList needs attention" },
+            )
+        )
+        nm.deleteNotificationChannel(CH_CAR_OLD)
+    }
+
+    fun canPost(c: Context) = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun post(c: Context, id: Int, n: android.app.Notification) {
+        if (!canPost(c)) return
+        try { NotificationManagerCompat.from(c).notify(id, n) } catch (_: SecurityException) {}
+    }
+
+    fun cancel(c: Context, id: Int) = NotificationManagerCompat.from(c).cancel(id)
+
+    fun openApp(c: Context, itemId: Long? = null, req: Int = 0): PendingIntent {
+        val i = Intent(c, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            itemId?.let { putExtra(MainActivity.EXTRA_ITEM, it) }
+        }
+        return PendingIntent.getActivity(c, 1000 + req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    fun plusOneAction(c: Context, item: Item, req: Int): NotificationCompat.Action {
+        val i = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.PLUS_ONE).putExtra(ActionReceiver.EXTRA_ITEM, item.id).putExtra(ActionReceiver.EXTRA_NOTIF, req)
+            // B04b: one operation id per shown button: delivered twice (or retried after a restart) it still counts once.
+            .putExtra(ActionReceiver.EXTRA_OP, "notif:$req:${item.id}:${System.currentTimeMillis()}")
+        val pi = PendingIntent.getBroadcast(c, 2000 + req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Action(0, item.type.plusLabel, pi)
+    }
+
+    fun car(c: Context, item: Item, listenPkg: String) {
+        val listen = Launcher.launchIntent(c, listenPkg)
+        val content = listen?.let { PendingIntent.getActivity(c, 3000, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) } ?: openApp(c, item.id, 1)
+        val b = NotificationCompat.Builder(c, CH_CAR)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(Moment.CAR.color.toInt())
+            .setContentTitle("${item.title} is ready in Listen")
+            .setContentText(Progress.main(item))
+            .setContentIntent(content)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        post(c, ID_CAR, b.build())
+    }
+
+    fun driveEnded(c: Context, item: Item, minutes: Int) {
+        val b = NotificationCompat.Builder(c, CH_DRIVE_END)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(Moment.CAR.color.toInt())
+            .setContentTitle(if (minutes >= 3) "$minutes min with ${shortTitle(item.title)}. Save it?" else "Drive over. How far did you get?")
+            .setContentText("${item.title} · ${Progress.main(item)}")
+            .setContentIntent(openApp(c, item.id, 3))
+            .setAutoCancel(true)
+            .setTimeoutAfter(60 * 60 * 1000L)
+        if (minutes >= 3) {
+            val i = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.LOG_TIME)
+                .putExtra(ActionReceiver.EXTRA_ITEM, item.id).putExtra(ActionReceiver.EXTRA_MINUTES, minutes).putExtra(ActionReceiver.EXTRA_NOTIF, ID_DRIVE_END)
+                .putExtra(ActionReceiver.EXTRA_OP, "drive:${item.id}:${System.currentTimeMillis()}")
+            val pi = PendingIntent.getBroadcast(c, 2500, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(0, "Save $minutes min", pi)
+        }
+        b.addAction(plusOneAction(c, item, ID_DRIVE_END))
+        post(c, ID_DRIVE_END, b.build())
+    }
+
+    /** "Dungeon Crawler Carl: Book 2" -> "Dungeon Crawler Carl", capped so the title stays short. */
+    internal fun shortTitle(t: String): String {
+        val base = t.substringBefore(':').substringBefore(" - ").trim().ifEmpty { t }
+        return if (base.length <= 28) base else base.take(27).trimEnd() + "…"
+    }
+
+    fun goodnight(c: Context, episodes: Int, dnd: Boolean) {
+        val b = NotificationCompat.Builder(c, CH_BEDTIME)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(Moment.BEDTIME.color.toInt())
+            .setContentTitle(if (episodes == 1) "That's your episode. Goodnight 🌙" else "That's your $episodes. Goodnight 🌙")
+            .setContentText(if (dnd) "Do Not Disturb is on until 7:00. Sleep well." else "Phone down, lights off. Sleep well.")
+            .setAutoCancel(true)
+            .setTimeoutAfter(2 * 60 * 60 * 1000L)
+        post(c, ID_GOODNIGHT, b.build())
+    }
+
+    fun weeklyRecap(c: Context, w: com.hobbies.tracker.data.WeekSummary) {
+        val title = if (w.minutes > 0) "Your week: ${Progress.duration(w.minutes)} of hobbies ✨" else "A quiet week. Next week is yours ✨"
+        val parts = buildList {
+            if (w.caught > 0) add("Scroll catcher stopped you ${w.caught}× (about ${Progress.duration(w.scrollMinutesSaved)} of scrolling saved)")
+            if (w.minutesWeekBefore > 0 && w.minutes > 0) {
+                val diff = w.minutes - w.minutesWeekBefore
+                if (diff > 0) add("${Progress.duration(diff)} more than last week")
+            }
+            add("${w.activeDays.size} of 7 days")
+            if (w.streak > 0) add("🔥 ${w.streak} day streak")
+        }
+        val text = parts.joinToString(" · ")
+        val i = Intent(c, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_ROUTE, "week")
+        }
+        val pi = PendingIntent.getActivity(c, 1900, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(c, CH_ACH)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFFA78BFA.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+        post(c, ID_WEEKLY, b.build())
+    }
+
+    fun milestone(c: Context, emoji: String, text: String, moment: Moment, detail: String? = null) {
+        if (QuietHours.isQuiet()) return // the moment is still saved; it just doesn't buzz at night
+        val b = NotificationCompat.Builder(c, CH_ACH)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(moment.color.toInt())
+            .setContentTitle("$emoji $text")
+            .apply { detail?.let { setContentText(it) } }
+            .setContentIntent(openApp(c, null, 7))
+            .setAutoCancel(true)
+        post(c, 500 + text.hashCode() % 400, b.build())
+    }
+
+    fun syncProblem(c: Context, title: String, text: String) {
+        val b = NotificationCompat.Builder(c, CH_SYNC)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFFA78BFA.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(c, null, 8))
+            .setAutoCancel(true)
+        post(c, ID_SYNC + title.hashCode() % 50, b.build())
+    }
+
+    fun bedtime(c: Context, item: Item?) {
+        val b = NotificationCompat.Builder(c, CH_BEDTIME)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(Moment.BEDTIME.color.toInt())
+            .setContentTitle(if (item != null) "🌙 Bedtime: ${item.title}" else "🌙 Bedtime")
+            .setContentText(if (item != null) "${Progress.main(item)} · a couple of episodes, then sleep" else "Pick something cozy for tonight")
+            .setContentIntent(openApp(c, item?.id, 4))
+            .setAutoCancel(true)
+        if (item != null && AppLinks.nuvioPackage(c) != null) {
+            val pi = PendingIntent.getActivity(c, 4100, OpenAppActivity.intent(c, Moment.BEDTIME, item.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(0, "Open Nuvio", pi)
+        }
+        item?.let { b.addAction(plusOneAction(c, it, ID_BEDTIME)) }
+        post(c, ID_BEDTIME, b.build())
+    }
+
+    fun timer(c: Context, item: Item, start: Long) {
+        val stop = PendingIntent.getBroadcast(
+            c, 4000, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TIMER_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = NotificationCompat.Builder(c, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(item.moment.color.toInt())
+            .setContentTitle("${item.moment.emoji} ${item.title}")
+            .setContentText("${Progress.main(item)} · timer running, stop it in the app when you're done")
+            .setWhen(start)
+            .setUsesChronometer(true)
+            .setShowWhen(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openApp(c, item.id, 5))
+            .addAction(0, "Stop & save", stop)
+        if (item.type.name != "GAME") b.addAction(plusOneAction(c, item, ID_TIMER))
+        post(c, ID_TIMER, b.build())
+    }
+
+    fun achievement(c: Context, a: Achievement) {
+        if (QuietHours.isQuiet()) return // still unlocked and listed in the app, just no buzz at night
+        val b = NotificationCompat.Builder(c, CH_ACH)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFFFFB454.toInt())
+            .setContentTitle("${a.emoji} Achievement unlocked: ${a.title}")
+            .setContentText(a.description)
+            .setContentIntent(openApp(c, null, 6))
+            .setAutoCancel(true)
+        post(c, 100 + a.id.hashCode() % 1000, b.build())
+    }
+}

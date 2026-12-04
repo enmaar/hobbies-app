@@ -1,0 +1,1395 @@
+#!/usr/bin/env bash
+# Installs the debug APK on the emulator, opens the Hero tab without and with a hero,
+# adds the hero widget preview render, and prints any crash. Used by .github/workflows/smoke.yml.
+set -u
+# The debug build is the separate "Hobbies Test" app (B02a), with its own package.
+PKG=com.hobbies.tracker.test
+ACT=$PKG/com.hobbies.tracker.MainActivity
+APK=app/build/outputs/apk/debug/app-debug.apk
+mkdir -p smoke
+# Everything is also written to smoke/console.txt, so the log survives even if the job is stopped for taking too long.
+exec > >(tee smoke/console.txt) 2>&1
+step() { echo "===== [$(date -u +%H:%M:%S)] $*"; }
+# Prints what every thread of Hobbies Test is doing (shows where it hangs).
+traces() {
+  local pid f
+  pid=$(timeout 15 adb shell pidof $PKG | tr -d '\r')
+  if [ -z "$pid" ]; then echo "App not running during: $1"; return; fi
+  timeout 15 adb shell "kill -3 $pid"
+  sleep 3
+  f=$(timeout 15 adb shell "ls -t /data/anr/ 2>/dev/null | head -1" | tr -d '\r')
+  [ -n "$f" ] && timeout 30 adb shell "cat /data/anr/$f" > "smoke/$1-traces.txt"
+  echo "===== Threads of the app during: $1 ====="
+  grep -A25 -E '^"(main|DefaultDispatcher|.*IO)' "smoke/$1-traces.txt" 2>/dev/null | head -200
+}
+adb root
+sleep 3
+adb wait-for-device
+crashes=0
+
+# Test hooks (Hobbies Test only, backup/TestHooks.kt); defined here so every step below can use them.
+hook() {
+  adb shell "run-as $PKG rm -f files/test_hook_result.txt"
+  # The app must be running; the hooks are a broadcast receiver that only adb shell (DUMP permission) may call.
+  timeout 20 adb shell am start -n $ACT > /dev/null
+  sleep 2
+  timeout 20 adb shell am broadcast -n $PKG/com.hobbies.tracker.backup.TestHookReceiver "$@" > /dev/null || echo "broadcast did not return in time" >&2
+  local r=""
+  for i in $(seq 1 40); do
+    r=$(adb shell "run-as $PKG cat files/test_hook_result.txt 2>/dev/null" | tr -d '\r')
+    [ -n "$r" ] && break
+    sleep 2
+  done
+  [ -z "$r" ] && { echo "No answer from the test hook ($*)" >&2; traces "hook-timeout" >&2; }
+  echo "$r"
+}
+
+# 0. B02a: update test. Install the previous Hobbies Test build (from an earlier, separate CI run), put
+#    data in it, then install this build over it. It only works if both have the same test signing key,
+#    and the data must still be there afterwards.
+mkdir -p smoke/prev
+prev_tag=$(printf '%s' "${HEAD_MSG:-}" | grep -o 'smoke-from:hobbies-test-[0-9]*' | head -1 | cut -d: -f2)
+[ -n "$prev_tag" ] && echo "Update test starts from the build named in the commit message: $prev_tag"
+[ -z "$prev_tag" ] && prev_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\")][0].tag_name" 2>/dev/null)
+if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir smoke/prev 2>/dev/null; then
+  echo "Update test: from $prev_tag to this build"
+  adb install smoke/prev/Hobbies-Test.apk
+  timeout 60 adb shell am start -W -n $ACT > /dev/null
+  sleep 15
+  adb shell am force-stop $PKG
+  adb shell "run-as $PKG sh -c 'mkdir -p files && echo upgrade-marker-$prev_tag > files/upgrade_marker.txt'"
+  # B20 final closeout C01: a REAL sealed backup written by the previous build (with a hero, a title with a length and
+  # its boss run), kept untouched in smoke/prev-backup.json; the B20 step restores it on this build without resealing.
+  if [ "${prev_tag#hobbies-test-}" -ge 190 ] 2>/dev/null; then
+    # The first hook right after a cold start can time out (run 47286633577): give the app time, and ask again once.
+    sleep 10
+    r=$(hook --es test_create_hero MONK); [ -z "$r" ] && { sleep 10; r=$(hook --es test_create_hero MONK); }; echo "$r" | head -5
+    r=$(hook --es test_b20 run); echo "$r" | grep -E '^(ITEM|BOSS|RUN_SAVED|LENGTH_SAVED|ERROR)='
+    # Let the scenario finish writing (its answer can be read while it is still being written) before the backup.
+    sleep 20
+    r=$(hook --es test_backup_now 1); [ -z "$r" ] && { sleep 10; r=$(hook --es test_backup_now 1); }; echo "Backup hook on $prev_tag: $r"
+    adb shell "run-as $PKG sh -c 'ls -l files/backups/'" | tr -d '\r' | tail -5
+    pb=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+    [ -n "$pb" ] && adb exec-out "run-as $PKG cat files/backups/$pb" > smoke/prev-backup.json
+    echo "Backup made by $prev_tag: ${pb:-none} ($( [ -f smoke/prev-backup.json ] && wc -c < smoke/prev-backup.json || echo 0) bytes)"
+    timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
+  fi
+  adb shell am force-stop $PKG
+  before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
+  echo "Before update: $before"
+  out=$(adb install -r -d "$APK" 2>&1); echo "$out"
+  after=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
+  echo "After update:  $after"
+  if echo "$out" | grep -q Success && [ "$before" = "$after" ] && echo "$before" | grep -q upgrade-marker; then
+    echo "OK: update-over-previous-test-build"
+  else
+    echo "FAILED: update-over-previous-test-build"; crashes=$((crashes + 1))
+  fi
+  adb shell pm uninstall $PKG > /dev/null
+else
+  echo "NOT RUN: update test (no earlier hobbies-test-* build from another commit yet)"
+fi
+
+adb install -r "$APK"
+
+check() {
+  local name=$1
+  adb logcat -d > "smoke/$name.log"
+  if grep -E "Process: com.hobbies.tracker|ANR in com.hobbies.tracker" "smoke/$name.log" > /dev/null; then
+    echo "===== CRASH during: $name ====="
+    grep -B2 -A60 "Process: com.hobbies.tracker" "smoke/$name.log" | head -100
+    grep -A12 "ANR in com.hobbies.tracker" "smoke/$name.log" | head -20
+    crashes=$((crashes + 1))
+  else
+    echo "OK: $name"
+  fi
+  echo "--- app lines ($name) ---"
+  grep -E "hobbies|Fatal signal|lowmemorykiller|lmkd|OutOfMemory|has died|Kill|ANR|AndroidRuntime|DEBUG   :|libc    :" "smoke/$name.log" | grep -v JobScheduler | tail -70
+  adb logcat -c
+}
+
+open_hero() {
+  adb shell am start -n $ACT --es open_route hero > /dev/null
+  sleep 8
+  traces "$1"
+  adb exec-out screencap -p > "smoke/$1.png"
+}
+
+dump_ui() {
+  # Remove the previous dump first: a dump that fails (busy or restarting system UI) must not leave the last screen's
+  # text in place (the B12-B14 closeout run read a stale Hero screen as "the class picker is not shown").
+  # Five tries, 5 s apart: right after boot uiautomator sometimes can't dump for ~15 s (B19 gate run 47135048090).
+  for attempt in 1 2 3 4 5; do
+    adb shell rm -f /sdcard/ui.xml
+    timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb shell cat /sdcard/ui.xml > "smoke/$1-ui.xml" 2>/dev/null
+    grep -q '<hierarchy' "smoke/$1-ui.xml" && break
+    sleep 5
+  done
+  # Final closeout safeguard: if no attempt produced a valid screen dump, fail this run explicitly. The file is left
+  # empty, so a missing dump can never satisfy a check (positive or negative) that reads it.
+  if ! grep -q '<hierarchy' "smoke/$1-ui.xml" 2>/dev/null; then
+    : > "smoke/$1-ui.xml"
+    echo "FAILED: no valid screen dump for $1 after 5 attempts"
+    crashes=$((crashes + 1))
+    return 1
+  fi
+  echo "--- screen text ($1) ---"
+  grep -o 'text="[^"]*"' "smoke/$1-ui.xml" | grep -v 'text=""' | head -40
+}
+
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb logcat -c
+
+step "Hero tab"
+# 1. With a hero already made: open the app straight on the Hero tab (cold start).
+NOW=$(($(adb shell date +%s | tr -d '\r') * 1000))
+# An old save with old stickers (monsters, summons, aeons and renamed ones) to test the sticker migration.
+OLD_STICKERS='"FF9:zidane_tribal":2,"FF9:kuja":1,"FF9:bahamut":1,"FF9:goblin":3,"FF9:marilith":1,"SO3:peppita_rosetti":1,"SO3:iseria_queen":1,"SO3:ethereal_queen":1,"SO3:slime":1,"FFX:tidus":1,"FFX:penance":1,"FFX:valefor":1,"FFX:piranha":2'
+echo "{\"heroClass\":\"MONK\",\"name\":\"Test\",\"startedAt\":$NOW,\"seed\":42,\"gold\":100,\"stickers\":{$OLD_STICKERS}}" > smoke/rpg_state.json
+adb push smoke/rpg_state.json /data/local/tmp/rpg_state.json
+adb shell "run-as $PKG sh -c 'mkdir -p files && cp /data/local/tmp/rpg_state.json files/rpg_state.json && ls -la files'"
+timeout 60 adb shell am start -W -n $ACT --es open_route hero
+sleep 30
+check hero-cold
+dump_ui hero-cold
+echo "--- saved stickers and gold after the migration ---"
+adb shell "run-as $PKG cat files/rpg_state.json" | grep -o '"gold":[0-9]*\|"stickers":{[^}]*}\|New sticker album[^"]*'
+open_hero hero-again
+check hero-again
+dump_ui hero-again
+
+step "No hero yet"
+# 2. No hero yet: clear the app and open the Hero tab.
+adb shell pm clear $PKG
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb logcat -c
+timeout 60 adb shell am start -W -n $ACT --es open_route hero
+sleep 25
+check no-hero
+dump_ui no-hero
+
+# (hook() is defined at the top, before the update test, which also uses it.)
+val() { echo "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
+
+step "First adventure"
+# 3. Pick a class and tap "Begin the adventure", like a real first time.
+tap_text() {
+  for attempt in 1 2 3 4; do
+    timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb shell cat /sdcard/ui.xml > smoke/tap.xml 2>/dev/null
+    local b
+    b=$(grep -o "text=\"${1//&/&amp;}\"[^>]*bounds=\"[^\"]*\"" smoke/tap.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+    if [ -n "$b" ]; then
+      set -- "$1" $b
+      adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 ))
+      echo "Tapped: $1"
+      return 0
+    fi
+    adb shell input swipe 160 500 160 200 300
+    sleep 2
+  done
+  echo "Could not find: $1"
+  return 1
+}
+# The class picker must be on screen; the hero is then made with the same call as "Begin the adventure" (test hook).
+# (B03b closeout: replaces tapping the Monk card, which was often off screen or still animating and never counted.)
+firstrun() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; crashes=$((crashes + 1)); fi; }
+dump_ui class-picker
+firstrun "the class picker is shown" "$(grep -c 'Create your hero' smoke/class-picker-ui.xml | tr -d ' ')" "1"
+r=$(hook --es test_create_hero MONK); echo "$r"
+firstrun "a first hero is made (Begin the adventure)" "$(val "$r" CREATE)" "MONK"
+sleep 10
+check after-begin
+dump_ui after-begin
+pid=$(adb shell pidof $PKG | tr -d '\r')
+[ -z "$pid" ] && { echo "App closed after Begin"; crashes=$((crashes + 1)); }
+open_hero after-begin-again
+check after-begin-again
+dump_ui after-begin-again
+
+# 4. The sticker album with the picture stickers (scroll through it).
+# B15: the Hero parts are tiles now (no sideways row); the sticker book opens straight from its deep link.
+timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null
+sleep 6
+adb exec-out screencap -p > smoke/stickers.png
+for i in 1 2 3 4; do adb shell input swipe 500 1500 500 500 300; sleep 1; done
+adb exec-out screencap -p > smoke/stickers-scrolled.png
+check stickers
+dump_ui stickers
+
+# 5. B02b: backup, exact restore and recovery on the device, with synthetic saves only.
+#    Uses the Hobbies Test-only hooks (backup/TestHooks.kt); results land in files/test_hook_result.txt.
+step "B02b backup and restore"
+b02b_fail=0
+expect() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b02b_fail=$((b02b_fail + 1)); fi; }
+push_file() {
+  adb push "$1" /data/local/tmp/b02b.json > /dev/null
+  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/b02b.json files/$2'"
+}
+push_file test-fixtures/synthetic-save-v2.json fixture-v2.json
+push_file test-fixtures/synthetic-save-v3.json fixture-v3.json
+# These checks compare whole saves before and after a restart. They have always run without a hero (until the B03b
+# closeout the Monk tap above never made one). The v2 fixture has no hero part, so a restore keeps the current hero, and
+# its normal reward round at the next start would then pay for the restored history and change the save. Start them
+# without a hero, as before. (The hero flows are checked in the B03a and B03b steps.)
+adb shell am force-stop $PKG
+adb shell "run-as $PKG rm -f files/rpg_state.json"
+
+r=$(hook --es test_restore_file fixture-v2.json); echo "$r"
+expect "restore the v2 fixture" "$(val "$r" RESTORE)" "Restored"
+fpA=$(val "$r" FINGERPRINT)
+
+partsA=$(val "$r" PARTS)
+r=$(hook --es test_backup_now 1); echo "$r"
+expect "create a checked backup" "$(val "$r" BACKUP)" "ok"
+# The round trip must give back exactly what the backup holds (fpK). The save is also expected to be unchanged between
+# the restore and the backup; if it is not, the part that changed is shown (a reward round or a time-zone mark).
+fpK=$(val "$r" BACKUP_FILE_FINGERPRINT)
+expect "the backup file holds the save as it was when it was made" "$fpK" "$(val "$r" BACKUP_FINGERPRINT)"
+expect "nothing changed the restored save before the backup (was $partsA)" "$(val "$r" PARTS)" "$partsA"
+daily=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+echo "Daily backup on the device: $daily"
+adb shell "run-as $PKG sh -c 'cp files/backups/$daily files/daily.json'"
+adb shell "run-as $PKG head -c 400 files/daily.json"; echo
+
+r=$(hook --es test_restore_file fixture-v3.json); echo "$r"
+expect "restore the v3 fixture" "$(val "$r" RESTORE)" "Restored"
+fpB=$(val "$r" FINGERPRINT)
+[ -n "$fpB" ] && [ "$fpB" != "$fpA" ] && echo "OK: the v3 save differs from the v2 save" || { echo "FAILED: v3 save should differ"; b02b_fail=$((b02b_fail + 1)); }
+
+r=$(hook --es test_restore_file daily.json); echo "$r"
+expect "restore the backup made on the device" "$(val "$r" RESTORE)" "Restored"
+expect "the round trip gives exactly the same save" "$(val "$r" FINGERPRINT)" "$fpK"
+
+# B04b closeout: a cover look-up that started before a restore must not land on the restored save (same ids, another save).
+r=$(hook --es test_meta_race fixture-v3.json); echo "$r"
+expect "closeout: restore during a cover look-up" "$(val "$r" RESTORE)" "Restored"
+expect "closeout: the late look-up result is not written onto the restored save" "$(val "$r" META_RACE)" "refused"
+expect "closeout: the restored save stays exactly as restored" "$(val "$r" AFTER_LOOKUP_FINGERPRINT)" "$(val "$r" RESTORED_FINGERPRINT)"
+expect "closeout: it is exactly the v3 save" "$(val "$r" RESTORED_FINGERPRINT)" "$fpB"
+
+# Interrupted restore: put the v3 save on the phone, then leave restore notes behind as if the app was killed
+# halfway; on the next start the app must put the safety copy (the daily backup = save A) back by itself.
+r=$(hook --es test_restore_file fixture-v3.json)
+expect "back to the v3 save" "$(val "$r" FINGERPRINT)" "$fpB"
+adb shell am force-stop $PKG
+adb shell "run-as $PKG sh -c 'cp files/daily.json files/backups/before-restore-1.json'"
+echo '{"safetyCopy":"before-restore-1.json","startedAt":1}' > smoke/journal.json
+push_file smoke/journal.json backups/restore-journal.json
+adb shell "run-as $PKG sh -c 'ls files/backups'"
+adb logcat -c
+timeout 60 adb shell am start -W -n $ACT > /dev/null
+for i in $(seq 1 30); do
+  left=$(adb shell "run-as $PKG sh -c 'ls files/backups/restore-journal.json 2>/dev/null'" | tr -d '\r')
+  [ -z "$left" ] && break
+  sleep 2
+done
+expect "restore notes cleared after recovery" "$left" ""
+r=$(hook --es test_fingerprint 1); echo "$r"
+expect "recovery put the save from before back" "$(val "$r" FINGERPRINT)" "$fpK"
+check b02b-recovery
+adb exec-out screencap -p > smoke/b02b-after-recovery.png
+
+# Hold for the online profile survives a restart after a restore.
+adb shell am force-stop $PKG
+r=$(hook --es test_fingerprint 1); echo "$r"
+expect "online-profile hold still on after a restart" "$(val "$r" HOLD)" "true"
+# Test hooks only accept plain file names inside Hobbies Test's own folder.
+r=$(hook --es test_restore_file ../databases/hobbies.db); echo "$r"
+expect "test hook refuses paths" "$(val "$r" RESTORE)" "Refused: not a plain file name"
+
+step "B03a stable rewards"
+# 6. B03a: a hero saved by the pre-B03a app (build 101 format, no "stable" part) is migrated once on start,
+#    keeps its gold and stickers, and a freeze bought now is not spent on its old missed days.
+b03a_fail=0
+b03a() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b03a_fail=$((b03a_fail + 1)); fi; }
+heroval() { adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' | grep -o "\"$1\":[^,}]*" | head -1 | cut -d: -f2-; }
+push_file test-fixtures/b03a/synthetic-save-b03a-legacy-hero.json fixture-b03a.json
+r=$(hook --es test_restore_file fixture-b03a.json); echo "$r"
+b03a "restore the legacy-hero save" "$(val "$r" RESTORE)" "Restored"
+# The app runs a reward round right after a restore, so the hero may already be migrated here; what matters is
+# that nothing earned changed: the save's own gold (1840) and the old XP and level in the migration note.
+gold0=$(heroval gold)
+b03a "gold of the restored save kept" "$gold0" "1840"
+# Restart: the reward round at start migrates the hero once.
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null
+sleep 12
+adb shell "run-as $PKG cat files/rpg_state.json" > smoke/b03a-hero-1.json
+grep -o '"stable":{"version":[0-9]*' smoke/b03a-hero-1.json
+grep -o '"migration":{[^}]*}' smoke/b03a-hero-1.json
+b03a "migrated to stable version 1" "$(grep -o '"stable":{"version":[0-9]*' smoke/b03a-hero-1.json | grep -o '[0-9]*$')" "1"
+b03a "gold unchanged by the migration" "$(heroval gold)" "$gold0"
+# Again: nothing changes (idempotent).
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null
+sleep 10
+adb shell "run-as $PKG cat files/rpg_state.json" > smoke/b03a-hero-2.json
+b03a "second start: same migration record" "$(grep -o '"migration":{[^}]*}' smoke/b03a-hero-2.json)" "$(grep -o '"migration":{[^}]*}' smoke/b03a-hero-1.json)"
+# The old engine's XP for this fixed save depends on the run date: its last log is 2026-11-30, so from 2026-12-02 the
+# old Flame Keeper streak bonus has ended (12721 -> 12168) and later missed days lower it further, never below the
+# level-16 floor (12000). The exact before == after value is checked by StableRewardsTest; here: level 16 kept and
+# the XP within the old rules' range for this save.
+mig=$(grep -o '"migration":{[^}]*}' smoke/b03a-hero-2.json)
+mxp=$(echo "$mig" | grep -o '"xp":[0-9]*' | grep -o '[0-9]*$'); mlv=$(echo "$mig" | grep -o '"level":[0-9]*' | grep -o '[0-9]*$')
+b03a "migration kept the old level (16) and an old-rules XP (12000-12721)" "$([ "$mlv" = 16 ] && [ "${mxp:-0}" -ge 12000 ] && [ "${mxp:-0}" -le 12721 ] && echo ok || echo "xp=$mxp level=$mlv")" "ok"
+# D29: every freeze the old engine spent on past days is given back once. Like the XP above, how many it spent for this
+# fixed save depends on the run date (2 until 2026-12-02, 3 from the 2026-12-03 game day: one more missed day since the
+# fixture's last log), so the check compares with the migration record's own count (at least 2) instead of a fixed 2.
+# The exact count on a pinned date stays in StableRewardsTest.
+spent=$(echo "$mig" | grep -o '"freezesSpentOnPastDays":[0-9]*' | grep -o '[0-9]*$')
+b03a "D29: the freezes spent on old days are given back once (as many as the migration counted, at least 2)" "$(n=$(grep -o '"id":"comp:freeze:b03a[^"]*"' smoke/b03a-hero-2.json | wc -l | tr -d ' '); [ "$n" = "${spent:-x}" ] && [ "$n" -ge 2 ] && echo ok || echo "given back $n, counted ${spent:-none}")" "ok"
+b03a "second start: same freezes" "$(grep -o '"tokens":\[[^]]*\]' smoke/b03a-hero-2.json)" "$(grep -o '"tokens":\[[^]]*\]' smoke/b03a-hero-1.json)"
+check b03a-migrate
+dump_ui b03a-hero
+adb exec-out screencap -p > smoke/b03a-hero.png
+# Buy a streak freeze (synthetic gold) the way the shop does it, through the test hook: it must be recorded with its time
+# and stay unused. (B03b closeout: replaces the scroll-and-tap search for the shop row, which depended on the small
+# emulator screen; the shop's wording is covered by unit tests.)
+r=$(hook --es test_buy_freeze 1); echo "$r"
+b03a "the shop sells the freeze" "$(val "$r" BUY)" "Ok"
+adb shell "run-as $PKG cat files/rpg_state.json" > smoke/b03a-hero-3.json
+b03a "a bought freeze is recorded with its time" "$(grep -o '"id":"buy:[0-9]*:[0-9]*"' smoke/b03a-hero-3.json | wc -l | tr -d ' ')" "1"
+b03a "250 gold paid once" "$(heroval gold)" "$((gold0 - 250))"
+check b03a-shop
+echo "B03a device checks failed: $b03a_fail"
+crashes=$((crashes + b03a_fail))
+
+step "B03b one day rule"
+# 7. B03b: the hero switches to the 04:00 day rule once (a "dayRule" mark and the zone it saw), keeps everything it
+#    had, a new backup is the current format and opens again, and a time-zone change is noticed and recorded (no internet needed).
+b03b_fail=0
+b03b() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b03b_fail=$((b03b_fail + 1)); fi; }
+adb shell "run-as $PKG cat files/rpg_state.json" > smoke/b03b-hero-1.json
+grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b03b-hero-1.json
+grep -o '"zones":\[[^]]*\]' smoke/b03b-hero-1.json
+b03b "the hero uses day rule 1" "$(grep -o '"dayRule":[0-9]*' smoke/b03b-hero-1.json | head -1 | cut -d: -f2)" "1"
+b03b "the switch-over moment is saved" "$(grep -o '"dayRuleAt":[1-9][0-9]*' smoke/b03b-hero-1.json | wc -l | tr -d ' ')" "1"
+b03b "the zone it started in is saved" "$(grep -o '"zones":\[{"from":0,' smoke/b03b-hero-1.json | wc -l | tr -d ' ')" "1"
+b03b "gold unchanged by the switch-over" "$(heroval gold)" "$((gold0 - 250))"
+b03b "still the same migration record" "$(grep -o '"migration":{[^}]*}' smoke/b03b-hero-1.json)" "$(grep -o '"migration":{[^}]*}' smoke/b03a-hero-2.json)"
+r=$(hook --es test_backup_now 1); echo "$r"
+b03b "backup after the switch-over" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+# The file is pretty-printed ("version": 8 since B18 (Someday shelf, favourites); 7 was B17, 6 was B04b).
+b03b "the new backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b03b.json'"
+r=$(hook --es test_restore_file b03b.json); echo "$r"
+b03b "the new backup restores" "$(val "$r" RESTORE)" "Restored"
+adb shell "run-as $PKG cat files/rpg_state.json" > smoke/b03b-hero-2.json
+b03b "restore keeps the day rule and zones exactly" "$(grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b03b-hero-2.json)" "$(grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b03b-hero-1.json)"
+# Core check (D32): a +1, the same path as the +1 button, adds exactly one log and the reward round runs without error.
+logs0=$(hook --es test_plus_one 1)
+echo "$logs0"
+n1=$(val "$logs0" LOGS)
+r=$(hook --es test_plus_one 1); echo "$r"
+b03b "core: +1 works" "$(val "$r" PLUS)" "ok"
+b03b "core: +1 adds exactly one log" "$(val "$r" LOGS)" "$((n1 + 1))"
+b03b "core: no error from the +1" "$(val "$r" ERROR)" ""
+gold1=$(heroval gold)
+# Travel: change the emulator's time zone. The app hears TIMEZONE_CHANGED and records the new zone (best effort: if the
+# emulator refuses the change, this is reported, not counted).
+oldtz=$(adb shell getprop persist.sys.timezone | tr -d '\r')
+echo "Emulator zone: $oldtz"
+newtz=Asia/Tokyo; [ "$oldtz" = "Asia/Tokyo" ] && newtz=Europe/Brussels
+# A manual zone is only accepted with automatic time zone off.
+adb shell settings put global auto_time_zone 0
+adb shell cmd time_zone_detector suggest_manual_time_zone --zone_id $newtz; echo "zone change exit: $?"
+sleep 3
+[ "$(adb shell getprop persist.sys.timezone | tr -d '\r')" = "$newtz" ] || { adb shell setprop persist.sys.timezone $newtz; adb shell am broadcast -a android.intent.action.TIMEZONE_CHANGED --es time-zone $newtz > /dev/null 2>&1; }
+sleep 8
+if [ "$(adb shell getprop persist.sys.timezone | tr -d '\r')" = "$newtz" ]; then
+  adb shell "run-as $PKG cat files/rpg_state.json" > smoke/b03b-hero-3.json
+  grep -o '"zones":\[[^]]*\]' smoke/b03b-hero-3.json
+  b03b "a time-zone change is recorded" "$(grep -o "\"zone\":\"$newtz\"" smoke/b03b-hero-3.json | wc -l | tr -d ' ')" "1"
+  b03b "the change keeps gold" "$(heroval gold)" "$gold1"
+  adb shell cmd time_zone_detector suggest_manual_time_zone --zone_id "$oldtz" > /dev/null 2>&1 || adb shell service call alarm 3 s16 "$oldtz" > /dev/null 2>&1
+  sleep 4
+else
+  echo "NOTE: the emulator did not change its time zone; the travel check is covered by unit tests only"
+fi
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null
+sleep 6
+dump_ui b03b-hero
+grep -o 'safe until [0-9:APM ]*\|resets then\|Next daily quests at [0-9:APM ]*' smoke/b03b-hero-ui.xml | head -3
+adb exec-out screencap -p > smoke/b03b-hero.png
+check b03b
+echo "B03b device checks failed: $b03b_fail"
+crashes=$((crashes + b03b_fail))
+
+step "B04a progress rules"
+# 8. B04a: the progress contract on the device, through the same calls as the buttons (Hobbies Test hook): an e-book +5%
+#    logs 5 units and 20 minutes, a double tap counts once, Undo works once, the same timer session arriving twice is
+#    logged once, Finish twice finishes once and (B17) promotes the next title without opening it, and nothing
+#    the hero already earned is lost. Then a backup and restore round trip brings back exactly the same save.
+b04a_fail=0
+b04a() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b04a_fail=$((b04a_fail + 1)); fi; }
+adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' > smoke/b04a-hero-1.json
+claims_before=$(grep -o '"claimed":\[[^]]*\]' smoke/b04a-hero-1.json | grep -o '"[^"]*"' | grep -v '^"claimed"$' | sort)
+echo "Claimed reward ids before: $(echo "$claims_before" | grep -c .)"
+gold_b04a=$(heroval gold)
+r=$(hook --es test_progress 1); echo "$r"
+b04a "no error in the progress scenario" "$(val "$r" ERROR)" ""
+b04a "e-book +5% logs 5 units and 20 minutes" "$(val "$r" EBOOK_LOG)" "PLUS/5/20"
+b04a "e-book is at 5%" "$(val "$r" EBOOK_PERCENT)" "5"
+b04a "a double tap counts once" "$(val "$r" DOUBLE_TAP_LOGS)" "2"
+b04a "after the double tap the book is at 10%" "$(val "$r" AFTER_DOUBLE_PERCENT)" "10"
+b04a "Undo puts back the last +5% and its log" "$(val "$r" UNDO)" "5/1"
+b04a "a second Undo does nothing" "$(val "$r" UNDO_AGAIN)" "nothing"
+b04a "closeout: a +1 right after Undo counts" "$(val "$r" PLUS_AFTER_UNDO)" "10/2"
+b04a "closeout: the timer stopped twice saves 15 minutes once and is then cleared" "$(val "$r" TIMER_STOPS)" "15/0/-1"
+b04a "the same timer session twice is logged once" "$(val "$r" TIMER_LOGS)" "1/15"
+b04a "Finish: finished with one FINISH log" "$(val "$r" FINISH)" "FINISHED/1"
+b04a "Finish names the next title" "$(val "$r" SUGGESTED)" "next"
+b04a "Finish twice does nothing more" "$(val "$r" FINISH_AGAIN)" "nothing"
+# B17 (D34 revised): the next title becomes the current pick in the same save (nothing is opened or played).
+b04a "B17: the next title is the new current pick" "$(val "$r" NEXT_STATUS)" "ACTIVE"
+b04a "B17: exactly one current pick in Kobo reading after Finish" "$(val "$r" KOBO_ACTIVE)" "1"
+sleep 4
+adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' > smoke/b04a-hero-2.json
+claims_after=$(grep -o '"claimed":\[[^]]*\]' smoke/b04a-hero-2.json | grep -o '"[^"]*"' | grep -v '^"claimed"$' | sort)
+echo "Claimed reward ids after: $(echo "$claims_after" | grep -c .)"
+b04a "every reward id earned before is still claimed" "$(comm -23 <(echo "$claims_before") <(echo "$claims_after") | grep -c .)" "0"
+gold_now=$(heroval gold)
+b04a "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b04a:-0}" ] && echo yes || echo "no ($gold_b04a -> $gold_now)")" "yes"
+b04a "still the same migration record" "$(grep -o '"migration":{[^}]*}' smoke/b04a-hero-2.json)" "$(grep -o '"migration":{[^}]*}' smoke/b04a-hero-1.json)"
+b04a "still the same day rule" "$(grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b04a-hero-2.json)" "$(grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b04a-hero-1.json)"
+# Core check (D32): backup and restore round trip on the final save.
+fpr=$(hook --es test_fingerprint 1); fp0=$(val "$fpr" FINGERPRINT); parts0=$(val "$fpr" PARTS)
+r=$(hook --es test_backup_now 1); echo "$r"
+b04a "core: backup" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+# (The hero-less case, where the moment travels in the backup's extras, is covered by ProgressBackupTest.)
+b04a "the backup keeps the day-rule moment" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'dayRuleAt' && echo yes || echo no)" "yes"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b04a.json'"
+adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' > smoke/b04a-hero-before-restore.json
+r=$(hook --es test_restore_file b04a.json); echo "$r"
+b04a "core: restore" "$(val "$r" RESTORE)" "Restored"
+# The hero's "pending" list is a display queue of big moments not shown yet, not save data (RpgStore.fingerprintSource
+# leaves it out too). B17 closeout F03 (accepted): a boss moment kept for a recap that a restore replaced is dropped
+# quietly after the restore (its gold, gear and stickers stay paid). Whether the B04a finish's moment is still queued at
+# backup time depends on whether the app on screen already showed it, so the round trip is compared without that queue:
+# titles, history and settings exactly, and the hero exactly apart from "pending".
+adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' > smoke/b04a-hero-after-restore.json
+same_parts=$( [ "$(val "$r" PARTS | sed 's/ hero:[^ ]*//')" = "$(echo "$parts0" | sed 's/ hero:[^ ]*//')" ] && echo yes || echo no)
+same_hero=$(python3 -c 'import json,sys
+a,b=(json.load(open(f)) for f in sys.argv[1:3])
+[d.pop("pending",None) for d in (a,b)]
+print("yes" if a==b else "no")' smoke/b04a-hero-before-restore.json smoke/b04a-hero-after-restore.json 2>/dev/null || echo "no")
+if [ "$(val "$r" FINGERPRINT)" = "$fp0" ]; then rt=exact
+elif [ "$same_parts" = yes ] && [ "$same_hero" = yes ]; then rt=exact
+else
+  rt="differs (parts same: $same_parts, hero without the display queue same: $same_hero)"
+  echo "--- hero fields that differ after the B04a restore ---"
+  diff <(tr ',' '\n' < smoke/b04a-hero-before-restore.json) <(tr ',' '\n' < smoke/b04a-hero-after-restore.json) | head -40
+fi
+b04a "core: restore brings back exactly the same save (the hero's not-yet-shown moments queue aside)" "$rt" "exact"
+r=$(hook --es test_plus_one 1); echo "$r"
+b04a "core: +1 after the restore" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null
+sleep 6
+adb exec-out screencap -p > smoke/b04a-home.png
+check b04a
+echo "B04a device checks failed: $b04a_fail"
+crashes=$((crashes + b04a_fail))
+
+step "B17 completion flow"
+# 8b. B17: one completion transaction and one recap for every way of finishing (Hobbies Test hook, the same calls as the
+#     screens): exact finish time, one FINISH log, the queued title promoted in the same save and nothing opened, Finish
+#     twice = once, one recap and one boss reward kept for it (never a second "Boss defeated" moment), Bedtime promotes
+#     nothing and its recap waits for the next game day, rating/note/quote never touch the completion or rewards, a linked
+#     app reaching the end only asks. Then a restart and a backup round trip: nothing lost, nothing twice, quote kept.
+b17_fail=0
+b17() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b17_fail=$((b17_fail + 1)); fi; }
+gold_b17=$(heroval gold)
+r=$(hook --es test_b17 run); echo "$r"
+b17 "no error in the completion scenario" "$(val "$r" ERROR)" ""
+b17 "finished with exactly one FINISH log" "$(val "$r" FINISH_A)" "FINISHED/1"
+b17 "the finish time is exactly the time given" "$(val "$r" FINISHED_AT_EXACT)" "true"
+b17 "the FINISH log has that same time" "$(val "$r" FINISH_LOG_AT_EXACT)" "true"
+b17 "the first Up next title is the new current pick" "$(val "$r" PROMOTED)" "next"
+b17 "the promoted title is ACTIVE" "$(val "$r" NEXT_STATUS)" "ACTIVE"
+b17 "one current pick in Steam Deck" "$(val "$r" DECK_ACTIVE)" "1"
+b17 "Finish twice does nothing more" "$(val "$r" FINISH_AGAIN)" "nothing"
+b17 "one recap for the completion" "$(val "$r" RECAPS_A)" "1"
+b17 "the recap knows whether it was finished at bedtime" "$(val "$r" RECAP_BEDTIME_OK)" "$( [ "$(val "$r" RECAP_BEDTIME_OK)" = shown ] && echo shown || echo true)"
+b17 "the boss reward is claimed once" "$(val "$r" KILL_CLAIMED)" "$( [ "$(val "$r" HERO)" = true ] && echo 1 || echo 0)"
+b17 "the boss reward is kept for the recap" "$(val "$r" REWARD_FOR_RECAP)" "$( [ "$(val "$r" HERO)" = true ] && echo kept || echo 'no hero')"
+b17 "no separate Boss defeated moment for it" "$(val "$r" SEPARATE_KILL_MOMENTS)" "0"
+b17 "Bedtime: nothing promoted" "$(val "$r" BEDTIME_PROMOTED)" "none"
+b17 "Bedtime: the next show waits in Up next" "$(val "$r" BEDTIME_NEXT_STATUS)" "UP_NEXT"
+b17 "Bedtime: no current pick until the recap" "$(val "$r" BEDTIME_ACTIVE)" "0"
+b17 "Bedtime: the recap waits for the next game day" "$(val "$r" BEDTIME_RECAP)" "true/false"
+b17 "rating, note and quote are saved" "$(val "$r" RATED)" "4/B17 note/B17 quote"
+b17 "rating never changes the completion, logs, gold or claims" "$(val "$r" RATING_KEEPS_COMPLETION)" "true"
+b17 "clearing keeps an empty quote (so the removal syncs)" "$(val "$r" CLEARED)" "null/null/[]"
+b17 "a linked app at the last chapter asks once" "$(val "$r" SYNC_ASK)" "asked"
+b17 "a linked app never finishes a title by itself" "$(val "$r" SYNC_DID_NOT_FINISH)" "true"
+b17 "Yes finishes it at the time the app reported" "$(val "$r" SYNC_FINISHED_AT_REPORT)" "true"
+b17 "Not yet is remembered: not asked again" "$(val "$r" DECLINED_NOT_ASKED_AGAIN)" "true"
+# Closeout F02/F03: the recap's life (opened before it shows, shown again quietly after a stop, rewards taken and the
+# recap acknowledged only when it is closed), and the Bedtime promotion when its next-day recap closes (once).
+r=$(hook --es test_b17 life); echo "$r"
+if [ "$(val "$r" LIFE)" = tested ]; then
+  b17 "recap: prepared without a timeout, full celebration" "$(val "$r" LIFE_PREPARED)" "true"
+  b17 "recap: marked opened before it shows" "$(val "$r" LIFE_OPENED_SAVED)" "true"
+  b17 "recap: shows the loot it earned (or there is no hero)" "$( [ "$(val "$r" LIFE_REWARD)" != missing ] && echo ok || echo missing)" "ok"
+  b17 "recap: after a stop it comes back once, quietly" "$(val "$r" LIFE_REPLAY)" "true/QUIET"
+  b17 "recap: with the same loot" "$(val "$r" LIFE_SAME_REWARD)" "true"
+  b17 "recap: acknowledged only when closed" "$(val "$r" LIFE_ACKED)" "true"
+  b17 "recap: its loot leaves the queue (never shown twice)" "$(val "$r" LIFE_REWARD_TAKEN)" "true"
+  b17 "recap: the boss was paid once" "$(val "$r" LIFE_KILL_ONCE)" "true"
+else echo "(the recap was already shown on screen: lifecycle checks covered by the unit tests)"; fi
+if [ "$(val "$r" BED_LIFE)" = tested ]; then
+  b17 "Bedtime: a stop before the recap closed promotes nothing" "$(val "$r" BED_BEFORE_CLOSE)" "UP_NEXT"
+  b17 "Bedtime: closing the next-day recap promotes the next show" "$(val "$r" BED_PROMOTED)" "next"
+  b17 "Bedtime: the next show is the current pick" "$(val "$r" BED_NEXT_STATUS)" "ACTIVE"
+  b17 "Bedtime: promoting again does nothing" "$(val "$r" BED_PROMOTE_AGAIN)" "nothing"
+  b17 "Bedtime: one current pick" "$(val "$r" BED_ACTIVE)" "1"
+  b17 "Bedtime: the rating from the recap is saved" "$(val "$r" BED_RATED)" "5"
+else echo "(the Bedtime recap was already shown on screen)"; fi
+sleep 5
+# Restart: the recap is neither lost nor queued twice (it may already have been shown on screen).
+adb shell am force-stop $PKG
+sleep 2
+r=$(hook --es test_b17 state); echo "$r"
+b17 "after a restart: still exactly one recap for the boss" "$(val "$r" BOSS_RECAP_TOTAL)" "1"
+b17 "after a restart: the completion is known once" "$(val "$r" BOSS_SEEN)" "1"
+b17 "after a restart: no question left" "$(val "$r" ASKS)" "0"
+# Core check (D32): backup and restore round trip with the new completion data.
+r=$(hook --es test_backup_now 1); echo "$r"
+b17 "core: backup" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+b17 "the backup holds the quote" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'Kept quote' && echo yes || echo no)" "yes"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b17.json'"
+r=$(hook --es test_restore_file b17.json); echo "$r"
+b17 "core: restore" "$(val "$r" RESTORE)" "Restored"
+sleep 3
+r=$(hook --es test_b17 quote); echo "$r"
+b17 "rating, note and quote come back from the backup" "$(val "$r" BOSS)" "FINISHED/5/Loved it/Kept quote"
+b17 "a restore celebrates nothing again" "$(val "$r" BOSS_RECAP_TOTAL)" "1"
+b17 "a restore drops recaps waiting from before it" "$(val "$r" RECAPS)" "0"
+gold_now=$(heroval gold)
+b17 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b17:-0}" ] && echo yes || echo "no ($gold_b17 -> $gold_now)")" "yes"
+r=$(hook --es test_plus_one 1); echo "$r"
+b17 "core: +1 after the B17 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null
+sleep 6
+check b17
+echo "B17 device checks failed: $b17_fail"
+crashes=$((crashes + b17_fail))
+
+step "B18 library: Someday, paused vs abandoned, favourites, queue order, search"
+# 8c. B18 through the real repository (Hobbies Test hook, the same calls as the Library and title screens). The Room
+#     4 -> 5 migration already ran in the update step above (the app opened on the updated save).
+b18_fail=0
+b18() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b18_fail=$((b18_fail + 1)); fi; }
+gold_b18=$(heroval gold)
+r=$(hook --es test_b18 run); echo "$r"
+b18 "no error in the library scenario" "$(val "$r" ERROR)" ""
+b18 "old On hold titles read as Paused (no data migrated)" "$(val "$r" OLD_ON_HOLD_PAUSED)" "true"
+b18 "Add to Someday: on the Someday list, never the current pick" "$(val "$r" SOMEDAY_ADD)" "SOMEDAY/ON_HOLD"
+b18 "one tap: Someday to the end of Up next, shelf cleared" "$(val "$r" TO_UP_NEXT)" "UP_NEXT/last/true"
+b18 "the rest of the queue keeps its order" "$(val "$r" QUEUE_KEPT)" "true"
+b18 "and back to Someday" "$(val "$r" BACK_TO_SOMEDAY)" "SOMEDAY"
+b18 "closeout F04: no +1 on a Someday title" "$(val "$r" SOMEDAY_PLUS)" "refused"
+b18 "closeout F04: no new timer on a Someday title" "$(val "$r" SOMEDAY_TIMER)" "refused"
+b18 "closeout F01: a Someday title moved to another moment stays Someday" "$(val "$r" SOMEDAY_MOMENT)" "QUICK/SOMEDAY"
+b18 "favourite on, off (stored false), on" "$(val "$r" FAVORITE)" "true/false/true"
+b18 "abandoning keeps progress" "$(val "$r" ABANDONED)" "ABANDONED/7.5/30"
+b18 "abandoning writes no log" "$(val "$r" ABANDON_NO_LOG)" "true"
+b18 "abandoning the current pick leaves no pick" "$(val "$r" BIG_ACTIVE_AFTER_ABANDON)" "0"
+b18 "Put on hold is Paused, not Abandoned" "$(val "$r" PAUSED)" "PAUSED"
+b18 "closeout F04: no +1 on an Abandoned title" "$(val "$r" ABANDONED_PLUS)" "refused"
+b18 "closeout F01: an Abandoned title moved to another moment stays Abandoned, progress kept" "$(val "$r" ABANDONED_MOMENT)" "DECK/ABANDONED/7.5"
+b18 "closeout F01: a Paused title moved to another moment stays Paused" "$(val "$r" PAUSED_MOMENT)" "DECK/PAUSED"
+b18 "closeout F04: a Paused title still takes a +1" "$(val "$r" PAUSED_PLUS)" "added"
+b18 "give it another go: current pick again, one pick" "$(val "$r" ANOTHER_GO)" "NOW/1"
+b18 "a dragged queue order is saved" "$(val "$r" REORDERED)" "true"
+b18 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+b18 "search finds the test titles in all moments (Car, Big screen, Kobo)" "$(val "$r" SEARCH)" "6/3"
+# Core check (D32): backup and restore round trip with the new fields.
+r=$(hook --es test_backup_now 1); echo "$r"
+b18 "core: backup" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+b18 "the backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+b18 "the backup holds the Someday shelf" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q '"shelf": "SOMEDAY"' && echo yes || echo no)" "yes"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b18.json'"
+r=$(hook --es test_restore_file b18.json); echo "$r"
+b18 "core: restore" "$(val "$r" RESTORE)" "Restored"
+sleep 3
+r=$(hook --es test_b18 state); echo "$r"
+b18 "after restore: the Someday title is still on Someday" "$(val "$r" SOMEDAY)" "1"
+b18 "after restore: still a favourite" "$(val "$r" SOMEDAY_FAV)" "true"
+b18 "after restore: the paused title is still Paused" "$(val "$r" PAUSED)" "1"
+b18 "after restore: one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+gold_now=$(heroval gold)
+b18 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b18:-0}" ] && echo yes || echo "no ($gold_b18 -> $gold_now)")" "yes"
+r=$(hook --es test_plus_one 1); echo "$r"
+b18 "core: +1 after the B18 checks" "$(val "$r" PLUS)" "ok"
+# The Library screen opens with the new controls (search, Someday chip).
+timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null
+sleep 6
+dump_ui b18-library
+# A Boss defeated recap from an earlier section's finish can still be on top of the screen: close it (Back) and look again.
+if grep -q 'Boss defeated' smoke/b18-library-ui.xml; then
+  echo "(a recap covered the Library: closing it)"
+  adb shell input keyevent KEYCODE_BACK; sleep 3
+  timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null
+  sleep 5
+  dump_ui b18-library
+fi
+b18 "the Library shows global search" "$(grep -q 'Search all moments' smoke/b18-library-ui.xml && echo yes || echo no)" "yes"
+b18 "the Library shows the Someday list" "$(grep -q 'Someday' smoke/b18-library-ui.xml && echo yes || echo no)" "yes"
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null
+sleep 4
+check b18
+echo "B18 device checks failed: $b18_fail"
+crashes=$((crashes + b18_fail))
+
+step "B19 quick add: shared links, duplicates, the + shortcut, cancel, offline, live look-ups"
+# 8d. B19: Quick add through the real repository (Hobbies Test hook), then through the real screen with real Share
+#     intents, and the link look-ups against the REAL services (no mocked answers; reported apart, see below).
+b19_fail=0
+b19() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b19_fail=$((b19_fail + 1)); fi; }
+share() {  # $1 = the shared text (one argument), $2 = optional subject
+  if [ -n "${2:-}" ]; then
+    timeout 60 adb shell "am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$1' --es android.intent.extra.SUBJECT '$2' -n $ACT" > /dev/null
+  else
+    timeout 60 adb shell "am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$1' -n $ACT" > /dev/null
+  fi
+}
+has() { grep -c "$2" "smoke/$1-ui.xml" | tr -d ' '; }
+titles() { val "$(hook --es test_b19 count)" TITLES; }
+fp() { val "$(hook --es test_fingerprint 1)" FINGERPRINT; }
+gold_b19=$(heroval gold)
+
+r=$(hook --es test_b19 run); echo "$r"
+STAMP=$(val "$r" STAMP)
+b19 "no error in the quick add scenario" "$(val "$r" ERROR)" ""
+b19 "Up next: joins the end of the queue" "$(val "$r" UP_NEXT)" "UP_NEXT/last"
+b19 "Up next: the confirmed title and the looked-up info are saved" "$(val "$r" UP_NEXT_KEEPS_TITLE)" "true"
+b19 "Up next: the current pick stays" "$(val "$r" UP_NEXT_PICK_KEPT)" "true"
+b19 "Now: the new title is the one current pick" "$(val "$r" NOW)" "NOW/1"
+b19 "Now: the old pick is first in Up next" "$(val "$r" OLD_PICK)" "UP_NEXT/first"
+b19 "Now: the old pick's progress and dates are untouched" "$(val "$r" OLD_PICK_PROGRESS_KEPT)" "true"
+b19 "adding writes no progress log" "$(val "$r" NO_LOG_WRITTEN)" "true"
+b19 "Someday: on the Someday shelf" "$(val "$r" SOMEDAY)" "SOMEDAY/ON_HOLD"
+b19 "Someday: never becomes the current pick" "$(val "$r" SOMEDAY_NOT_PICK)" "true"
+b19 "duplicates found in Up next, Now, Someday, Paused, Abandoned and Finished" "$(val "$r" DUP_PLACES)" "UP_NEXT/NOW/SOMEDAY/PAUSED/ABANDONED/FINISHED"
+b19 "duplicates found across moments" "$(val "$r" DUP_OTHER_MOMENT)" "CAR"
+b19 "the same source page is a duplicate under another name" "$(val "$r" DUP_SAME_SOURCE)" "true"
+b19 "a duplicate is never added without Add anyway" "$(val "$r" DUP_REFUSED)" "refused"
+b19 "Add anyway adds a separate title" "$(val "$r" DUP_ANYWAY)" "added"
+b19 "the existing title is never merged or changed" "$(val "$r" DUP_ORIGINAL_UNCHANGED)" "true"
+b19 "several titles: nothing saved when one is an unconfirmed duplicate" "$(val "$r" BATCH_ALL_OR_NOTHING)" "nothing saved"
+b19 "several titles: all saved together" "$(val "$r" BATCH)" "3/3"
+b19 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+b19 "F02: a duplicate synced in after Add anyway stops the whole save" "$(val "$r" ACK_STALE_REFUSED)" "nothing saved"
+b19 "F02: a repeat inside one save needs its own confirmation" "$(val "$r" REPEAT_UNCONFIRMED)" "nothing saved"
+b19 "F02: with it, both are saved" "$(val "$r" REPEAT_CONFIRMED)" "2/2"
+# ("javascript:alert(1)" has no "//", so it is plain words, never an entry; the address with a user name and password is broken.)
+b19 "the share reader on the device (unsafe links refused)" "$(val "$r" PARSE)" "STEAM/ANILIST_ANIME/BROKEN"
+
+# The real services (real network, no mocks). These depend on outside services, so they are reported in their own
+# count (LIVE) and do not fail the gate by themselves; the report lists each result as it came back.
+live_fail=0
+r=$(hook --es test_b19 live); echo "$r"
+for k in STEAM STEAM_SHORT ANILIST_ANIME ANILIST_MANGA MAL IMDB GOODREADS STORE_GOG STORE_KOBO; do
+  v=$(val "$r" LIVE_$k)
+  case "$v" in found*) echo "LIVE OK: $k -> $v" ;; *) echo "LIVE NOT FOUND: $k -> $v"; live_fail=$((live_fail + 1)) ;; esac
+done
+v=$(val "$r" LIVE_YOUTUBE); case "$v" in "no data|Rick Astley"*|found*) echo "LIVE OK: YOUTUBE -> $v" ;; *) echo "LIVE NOT FOUND: YOUTUBE -> $v"; live_fail=$((live_fail + 1)) ;; esac
+v=$(val "$r" LIVE_YOUTUBE_SHORT); case "$v" in "no data|Rick Astley"*|found*) echo "LIVE OK: YOUTUBE_SHORT -> $v" ;; *) echo "LIVE NOT FOUND: YOUTUBE_SHORT -> $v"; live_fail=$((live_fail + 1)) ;; esac
+v=$(val "$r" LIVE_ANILIST_MISSING); case "$v" in "no data"*) echo "LIVE OK: ANILIST_MISSING -> $v" ;; *) echo "LIVE UNEXPECTED: ANILIST_MISSING -> $v"; live_fail=$((live_fail + 1)) ;; esac
+echo "B19 live look-ups not as expected: $live_fail"
+
+# Share a Steam link: Quick add opens with the preview filled in from Steam (real network), nothing saved yet.
+# Cancel (Back) leaves the library exactly as it was.
+fp0=$(fp); n0=$(titles)
+share "Check out ELDEN RING on Steam https://store.steampowered.com/app/1245620/ELDEN_RING/"
+sleep 10
+dump_ui b19-share-steam > /dev/null
+b19 "Share a Steam link opens Quick add" "$(has b19-share-steam 'text="Quick add"')" "1"
+b19 "the Steam link is recognised" "$(has b19-share-steam 'text="From Steam')" "1"
+b19 "the title is filled in" "$(has b19-share-steam 'text="ELDEN RING"')" "1"
+echo "B19 info: Steam preview state: $(grep -o 'text="From Steam[^"]*"' smoke/b19-share-steam-ui.xml | head -1)"
+b19 "the Add button is there" "$(has b19-share-steam 'text="Add"')" "1"
+adb exec-out screencap -p > smoke/b19-share-steam.png
+# Closeout F01: changing the title after the info arrived removes the info that no longer matches (offered again under
+# "Info from"; nothing used until tapped).
+if tap_text "ELDEN RING"; then
+  sleep 1; adb shell input keyevent KEYCODE_MOVE_END; adb shell input text "XQ"; sleep 2
+  dump_ui b19-edit-title > /dev/null
+  b19 "F01: an edited title drops the old info (tap a match)" "$(has b19-edit-title 'From Steam · tap a match')" "1"
+  adb exec-out screencap -p > smoke/b19-edit-title.png
+  adb shell input keyevent BACK; sleep 1 # closes the keyboard
+else
+  b19 "F01: an edited title drops the old info (tap a match)" "no title field" "1"
+fi
+adb shell input keyevent BACK; sleep 3
+b19 "Cancel: no title added" "$(titles)" "$n0"
+b19 "Cancel: the save is exactly as before" "$(fp)" "$fp0"
+
+# Cancel right away, before the look-up answers: a late answer must not add or change anything.
+share "https://anilist.co/anime/21/ONE-PIECE/"
+adb shell input keyevent BACK
+sleep 20
+b19 "late look-up after Cancel: no title added" "$(titles)" "$n0"
+b19 "late look-up after Cancel: the save is exactly as before" "$(fp)" "$fp0"
+
+# Several links at once, one of them unsupported and one broken: one draft each, confirmed together.
+share "https://anilist.co/manga/30013 https://www.gog.com/en/game/the_witcher_3_wild_hunt https://example.com/page https://exa"
+sleep 10
+dump_ui b19-share-many > /dev/null
+b19 "several links: one draft each" "$(has b19-share-many 'text="Quick add · 4 links"')" "1"
+adb exec-out screencap -p > smoke/b19-share-many.png
+# The cards are a lazy list: a card below the fold is not in the screen dump, so scroll (slowly) until the
+# unsupported link's card is on screen.
+unsup=$(has b19-share-many 'know links from example.com')
+WH=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${WH%x*}; H=${WH#*x}; [ -z "$W" ] && { W=320; H=640; }
+for i in 1 2 3 4 5; do
+  [ "$unsup" -ge 1 ] 2>/dev/null && break
+  adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H*2/5)) 600; sleep 2
+  dump_ui b19-share-many-$i > /dev/null
+  unsup=$(has b19-share-many-$i 'know links from example.com')
+done
+b19 "an unsupported link asks for the title" "$([ "${unsup:-0}" -ge 1 ] 2>/dev/null && echo 1 || echo 0)" "1"
+adb shell input keyevent BACK; sleep 3
+b19 "several links, Cancel: nothing added" "$(titles)" "$n0"
+
+# A title that is already in the library (from the scenario above): the warning shows and Add waits for a choice.
+share "B19 Paused $STAMP"
+sleep 5
+dump_ui b19-share-dup > /dev/null
+b19 "a duplicate shows the warning" "$(has b19-share-dup 'text="Already in your library?"')" "1"
+b19 "the duplicate is shown with its place" "$(has b19-share-dup "B19 Paused $STAMP · Paused")" "1"
+b19 "the Add anyway choice is offered" "$(has b19-share-dup 'text="Add it anyway as a separate title"')" "1"
+adb exec-out screencap -p > smoke/b19-share-dup.png
+tap_text "Add" > /dev/null; sleep 3
+b19 "Add does nothing until the duplicate is answered" "$(titles)" "$n0"
+adb shell input keyevent BACK; sleep 3
+
+# Offline: the title from the address stays, the look-up says so, and the title can still be added by hand (Add).
+adb shell svc wifi disable; adb shell svc data disable; sleep 4
+share "https://store.steampowered.com/app/504230/Celeste/"
+sleep 12
+dump_ui b19-offline > /dev/null
+b19 "offline: Quick add still opens" "$(has b19-offline 'text="Quick add"')" "1"
+b19 "offline: the name from the address is kept" "$(has b19-offline 'text="Celeste"')" "1"
+echo "B19 info: offline state: $(grep -o 'text="From Steam[^"]*"' smoke/b19-offline-ui.xml | head -1) / $(grep -o "text=\"Couldn[^\"]*\"" smoke/b19-offline-ui.xml | head -1)"
+adb exec-out screencap -p > smoke/b19-offline.png
+tap_text "Add" > /dev/null; sleep 4
+b19 "offline: added by hand with Add" "$(titles)" "$((n0 + 1))"
+adb shell svc wifi enable; adb shell svc data enable; sleep 4
+
+# The "+" launcher shortcut: published first, and it opens Quick add with an empty title.
+adb shell dumpsys shortcut > smoke/b19-shortcuts.txt 2>/dev/null
+b19 "the Quick add launcher shortcut is published" "$(grep -c 'id=quick_add' smoke/b19-shortcuts.txt | awk '{print ($1 > 0) ? "yes" : "no"}')" "yes"
+timeout 60 adb shell am start -W -a com.hobbies.tracker.QUICK_ADD -n $ACT > /dev/null; sleep 5
+dump_ui b19-plus > /dev/null
+b19 "the + shortcut opens Quick add" "$(has b19-plus 'text="Quick add"')" "1"
+b19 "with an empty title to type or paste" "$(has b19-plus 'Type a title or paste a link')" "1"
+adb exec-out screencap -p > smoke/b19-plus.png
+adb shell input keyevent BACK; sleep 2
+b19 "+ then Cancel: nothing added" "$(titles)" "$((n0 + 1))"
+
+# A shared list of plain lines (no links) still opens "Paste a list", as before B19.
+share "Berserk
+Vinland Saga"
+sleep 5
+dump_ui b19-list > /dev/null
+b19 "a shared list of lines keeps the Paste a list screen" "$(has b19-list 'text="Paste a list"')" "1"
+adb shell input keyevent BACK; sleep 2
+
+# Core (D32): backup and restore round trip with the quick-added titles, then a +1.
+r=$(hook --es test_backup_now 1); echo "$r"
+b19 "core: backup" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+b19 "the backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b19.json'"
+before=$(hook --es test_b19 state)
+fpb=$(fp)
+r=$(hook --es test_restore_file b19.json); echo "$r"
+b19 "core: restore" "$(val "$r" RESTORE)" "Restored"
+b19 "core: restore brings back exactly the same save" "$(val "$r" FINGERPRINT)" "$fpb"
+sleep 3
+after=$(hook --es test_b19 state); echo "$after"
+b19 "after restore: the same B19 titles" "$(val "$after" B19_TITLES)" "$(val "$before" B19_TITLES)"
+b19 "after restore: the Someday titles stay Someday" "$(val "$after" B19_SOMEDAY)" "$(val "$before" B19_SOMEDAY)"
+b19 "after restore: one current pick per moment" "$(val "$after" ONE_PICK_PER_MOMENT)" "true"
+gold_now=$(heroval gold)
+b19 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b19:-0}" ] && echo yes || echo "no ($gold_b19 -> $gold_now)")" "yes"
+r=$(hook --es test_plus_one 1); echo "$r"
+b19 "core: +1 after the B19 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 3
+check b19
+echo "B19 device checks failed: $b19_fail"
+crashes=$((crashes + b19_fail))
+scroll_to() {
+  # Screen size of the emulator (it can be small, e.g. 320x640), so swipes stay on the screen.
+  local W H
+  W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+  [ -z "$W" ] && { W=320; H=640; }
+  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+    timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb shell cat /sdcard/ui.xml > smoke/scroll.xml 2>/dev/null
+    local b
+    b=$(grep -o "text=\"${1//&/&amp;}\"[^>]*bounds=\"[^\"]*\"" smoke/scroll.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+    if [ -n "$b" ]; then
+      set -- "$1" $b
+      # Bring it near the top of the screen (slow swipe, no fling).
+      [ "$3" -gt $((H * 22 / 100)) ] && adb shell input swipe $((W / 2)) "$3" $((W / 2)) $((H * 14 / 100)) 1500
+      sleep 2; echo "Scrolled to: $1"; return 0
+    fi
+    adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 30 / 100)) 1200
+    sleep 1
+  done
+  echo "Could not find: $1"; return 1
+}
+
+step "B20 length, pace and stable boss HP"
+# 8e. B20 (D63-D65): a game boss through the real repository and reward round (Hobbies Test hook): a longer, a shorter and
+#     a cleared length never give HP back, never change the max HP and never pay a drop twice; a title without a length
+#     stays usable. Then the length card on the title page, and a backup (format 9) and restore round trip.
+#     The Room 5 -> 6 migration itself is covered by the update over the previous build at the start of this run.
+b20_fail=0
+b20() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b20_fail=$((b20_fail + 1)); fi; }
+gold_b20=$(heroval gold)
+r=$(hook --es test_b20 run); echo "$r"
+b20 "no error in the length scenario" "$(val "$r" ERROR)" ""
+b20 "the game is a boss" "$(val "$r" BOSS)" "yes"
+b20 "its boss run is saved in the hero" "$(val "$r" RUN_SAVED)" "true"
+b20 "your own length is saved" "$(val "$r" LENGTH_SAVED)" "600/true"
+b20 "a longer length gives no HP back" "$(val "$r" LONGER_HP_KEPT)" "true"
+b20 "the max HP never changes" "$(val "$r" MAX_HP_FIXED)" "true"
+b20 "a shorter length does not jump the HP forward" "$(val "$r" SHORTER_NO_JUMP)" "true"
+b20 "a second, even shorter length does not jump the HP either (C02)" "$(val "$r" SHORTER_AGAIN_NO_JUMP)" "true"
+b20 "real progress still hits the boss" "$(val "$r" PROGRESS_HITS)" "true"
+b20 "the next hour is an ordinary hit, no burst of loot (C02)" "$(val "$r" NO_BURST)" "true"
+b20 "clearing the length gives no HP back" "$(val "$r" CLEARED_NO_HEAL)" "true"
+b20 "a cleared length is stored as unknown" "$(val "$r" CLEARED_SAVED)" "true"
+b20 "earned drops are kept" "$(val "$r" DROPS_KEPT)" "true"
+b20 "no reward id is paid twice" "$(val "$r" DROPS_ONCE)" "true"
+b20 "a title without a length: unknown, not zero" "$(val "$r" UNKNOWN)" "none"
+b20 "zero sessions: no finish date" "$(val "$r" NO_SESSIONS_DATE)" "none"
+b20 "zero sessions: not enough history" "$(val "$r" NO_SESSIONS_PACE)" "NOT_ENOUGH_HISTORY"
+b20 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+b20_item=$(val "$r" ITEM)
+# The title page shows the length card with your own length.
+timeout 60 adb shell am start -W -n $ACT --el open_item "${b20_item:--1}" > /dev/null; sleep 5
+if scroll_to "LENGTH & PACE" > /dev/null; then
+  dump_ui b20-detail > /dev/null
+  b20 "the title page shows Length & pace" "$(has b20-detail 'LENGTH &amp; PACE')" "1"
+  b20 "with your own length" "$(has b20-detail 'text="About 10 h"')" "1"
+  b20 "and where it comes from" "$(has b20-detail 'your own estimate')" "1"
+  b20 "Find length is offered" "$(has b20-detail 'text="Find length"')" "1"
+  b20 "Clear mine is offered" "$(has b20-detail 'text="Clear mine"')" "1"
+  adb exec-out screencap -p > smoke/b20-detail.png
+else
+  b20 "the title page shows Length & pace" "not found" "1"
+fi
+adb shell input keyevent BACK; sleep 2
+# Core (D32): backup (format 9, with the length) and restore round trip, then a +1.
+r=$(hook --es test_backup_now 1); echo "$r"
+b20 "core: backup" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+b20 "the backup is format 9" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+b20 "the backup holds the length" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'manual' && echo yes || echo no)" "yes"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b20.json'"
+before=$(hook --es test_b20 state); echo "$before"
+fpb=$(fp)
+r=$(hook --es test_restore_file b20.json); echo "$r"
+b20 "core: restore" "$(val "$r" RESTORE)" "Restored"
+b20 "core: restore brings back exactly the same save" "$(val "$r" FINGERPRINT)" "$fpb"
+sleep 3
+after=$(hook --es test_b20 state); echo "$after"
+b20 "after restore: the length is back" "$(val "$after" LENGTH_SAVED)" "600/true"
+b20 "after restore: the boss run is back" "$(val "$after" RUN_SAVED)" "true"
+b20 "after restore: the boss HP is the same" "$(val "$after" HP)" "$(val "$before" HP)"
+gold_now=$(heroval gold)
+b20 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b20:-0}" ] && echo yes || echo "no ($gold_b20 -> $gold_now)")" "yes"
+# Final closeout C01: the previous build's own sealed backup (format 9 with a length and a boss run), restored exactly as
+# it was written (never resealed): its seal must still match. Then this run's own backup again, so later steps continue.
+if [ -s smoke/prev-backup.json ]; then
+  b20 "the previous build's backup is format 9" "$(head -c 300 smoke/prev-backup.json | tr -d ' \r\n' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+  b20 "the previous build's backup holds a length and a boss run" "$(grep -q '"manual"' smoke/prev-backup.json && grep -q '"bosses"' smoke/prev-backup.json && echo yes || echo no)" "yes"
+  sum_before=$(sha256sum smoke/prev-backup.json | cut -c1-64)
+  push_file smoke/prev-backup.json prev.json
+  r=$(hook --es test_restore_file prev.json); echo "$r"
+  b20 "C01: the previous build's sealed backup restores (seal still matches)" "$(val "$r" RESTORE)" "Restored"
+  sleep 3
+  st=$(hook --es test_b20 state); echo "$st"
+  b20 "C01: its length is back" "$(val "$st" LENGTH_SAVED)" "600/true"
+  b20 "C01: its boss run is back" "$(val "$st" RUN_SAVED)" "true"
+  b20 "C01: the file itself was not changed" "$(sha256sum smoke/prev-backup.json | cut -c1-64)" "$sum_before"
+  r=$(hook --es test_restore_file b20.json); echo "$r"
+  b20 "back to this run's own save" "$(val "$r" RESTORE)" "Restored"
+  sleep 3
+else
+  echo "NOT RUN: restore of the previous build's backup (the update test did not start from build 190 or later)"
+fi
+r=$(hook --es test_plus_one 1); echo "$r"
+b20 "core: +1 after the B20 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 3
+check b20
+echo "B20 device checks failed: $b20_fail"
+crashes=$((crashes + b20_fail))
+
+step "B04b reliable sync"
+# 9. B04b: the sync engine on the device against an ISOLATED test server (supabase/tests/test-server.mjs: a throwaway
+#    database with the real migrations and one made-up user, on this test machine; never the live project). Hobbies Test
+#    only syncs with it when the check asks (no automatic syncing), so every step is predictable.
+b04b_fail=0
+b04b() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b04b_fail=$((b04b_fail + 1)); fi; }
+srv() { curl -s -X "${2:-GET}" "http://127.0.0.1:54400/__control/$1"; }
+sstate() { srv state | jq -r "$1"; }
+rm -f smoke/test-server-token.txt
+node supabase/tests/test-server.mjs 54400 "$PWD/smoke/test-server-token.txt" > smoke/test-server.log 2>&1 &
+SERVER_PID=$!
+for i in $(seq 1 30); do [ -s smoke/test-server-token.txt ] && break; sleep 1; done
+cat smoke/test-server.log
+if [ ! -s smoke/test-server-token.txt ]; then
+  echo "FAILED: the isolated test server did not start"; b04b_fail=$((b04b_fail + 1))
+else
+  echo "{\"url\":\"http://10.0.2.2:54400\",\"token\":\"$(cat smoke/test-server-token.txt)\"}" > smoke/test_cloud.json
+  push_file smoke/test_cloud.json test_cloud.json
+  adb shell am force-stop $PKG
+  hero_seed() { adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' | grep -o '"seed":[0-9-]*' | head -1 | cut -d: -f2; }
+  claims() { adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' | grep -o '"claimed":\[[^]]*\]' | grep -o '"[^"]*"' | grep -v '^"claimed"$' | sort; }
+  seed0=$(hero_seed); claims0=$(claims); gold0=$(heroval gold)
+  echo "Hero before: seed $seed0, $(echo "$claims0" | grep -c .) claimed reward ids, gold $gold0"
+
+  # a. After the restore in the B04a step the phone is paused: nothing is sent or received until you choose.
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "Hobbies Test uses the isolated test server" "$(val "$r" TEST_SERVER)" "true"
+  b04b "paused after restore" "$(val "$r" STATUS)" "PAUSED_RESTORE"
+  b04b "paused: nothing reached the online profile" "$(sstate '.rev')" "0"
+  r=$(hook --es test_notif_plus "notif:held:1"); echo "$r"
+  b04b "a +1 while paused is kept to send later" "$(val "$r" PENDING)" "1"
+  # b. "Replace my online profile with this phone's save" (the empty test profile gets this phone's save).
+  logs_here=$(val "$r" LOGS); titles_here=$(val "$r" TITLES)
+  r=$(hook --es test_sync replace); echo "$r"
+  b04b "replace online: done" "$(val "$r" CHOICE)" "Done"
+  b04b "the pause ends after the choice" "$(val "$r" HOLD)" "false"
+  srv state; echo
+  b04b "online titles = this phone's" "$(sstate '.titles | length')" "$titles_here"
+  b04b "the hero's 64-bit seed arrives digit for digit" "$(sstate '.heroSeed')" "$seed0"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "then up to date" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "nothing waiting" "$(val "$r" PENDING)" "0"
+  b04b "online sessions = this phone's" "$(sstate '[.kinds[] | select(.kind == "log")][0].n - [.kinds[] | select(.kind == "log")][0].del')" "$(val "$r" LOGS)"
+  writer=$(sstate '.heroWriter'); echo "Hero writer: $writer"
+  b04b "this phone is the hero's writer" "$(echo "$writer" | grep -c '^phone-')" "1"
+
+  # c. Offline: progress is saved here and waits (notification +1, a drive's time, a session timer).
+  srv "offline?on=1" POST; echo
+  p0=$(val "$r" PROGRESS); l0=$(val "$r" LOGS)
+  r=$(hook --es test_notif_plus "notif:b04b:1"); echo "$r"
+  b04b "notification +1 offline" "$(val "$r" NOTIF_PLUS)" "ok"
+  r=$(hook --es test_log_time "drive:b04b:1"); echo "$r"
+  TSTART=$(( ($(adb shell date +%s | tr -d '\r') - 20 * 60) * 1000 ))
+  r=$(hook --es test_timer_stop "$TSTART"); echo "$r"
+  b04b "timer session saved offline" "$(val "$r" TIMER_SAVED)" "20"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "offline: changes saved on this phone" "$(val "$r" STATUS)" "OFFLINE"
+  b04b "3 changes waiting" "$(val "$r" PENDING)" "3"
+  b04b "the last good sync is kept apart from the error" "$(val "$r" LAST_GOOD)" "yes"
+  p1=$(val "$r" PROGRESS); l1=$(val "$r" LOGS)
+  b04b "3 sessions saved" "$l1" "$((l0 + 3))"
+
+  # d. Restart (Android closes the app): the waiting changes survive, and the same buttons delivered again count once.
+  adb shell am force-stop $PKG
+  r=$(hook --es test_sync status); echo "$r"
+  b04b "pending changes survive a restart" "$(val "$r" PENDING)" "3"
+  r=$(hook --es test_notif_plus "notif:b04b:1"); echo "$r"
+  b04b "the same notification +1 again adds nothing" "$(val "$r" NOTIF_PLUS)" "refused"
+  r=$(hook --es test_log_time "drive:b04b:1"); echo "$r"
+  r=$(hook --es test_timer_stop "$TSTART"); echo "$r"
+  b04b "the same timer session again adds nothing" "$(val "$r" TIMER_SAVED)" "0"
+  b04b "no duplicate sessions" "$(val "$r" LOGS)" "$l1"
+  b04b "no duplicate progress" "$(val "$r" PROGRESS)" "$p1"
+  b04b "still 3 waiting" "$(val "$r" PENDING)" "3"
+
+  # e. Back online: everything is sent once.
+  srv "offline?on=0" POST; echo
+  ops0=$(sstate '.ops')
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "back online: synced" "$(val "$r" SYNC)" "true"
+  b04b "up to date" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "nothing waiting" "$(val "$r" PENDING)" "0"
+  b04b "3 operations arrived online, once each" "$(( $(sstate '.ops') - ops0 ))" "3"
+  b04b "online sessions = this phone's" "$(sstate '[.kinds[] | select(.kind == "log")][0].n - [.kinds[] | select(.kind == "log")][0].del')" "$(val "$r" LOGS)"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "a second sync sends nothing again" "$(( $(sstate '.ops') - ops0 ))" "3"
+
+  # f. The web version renames the title while the phone adds +1: both stay.
+  item=$(val "$r" ITEM)
+  srv "web_edit?id=$item" POST; echo
+  r=$(hook --es test_notif_plus "notif:b04b:2"); echo "$r"
+  p2=$(val "$r" PROGRESS)
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "the web's rename arrives" "$(val "$r" TITLE)" "Renamed on the web"
+  b04b "the phone's +1 stays" "$(val "$r" PROGRESS)" "$p2"
+  b04b "up to date after the merge" "$(val "$r" STATUS)" "UP_TO_DATE"
+
+  # g. The web version tries to change the hero: refused; the phone stays the only writer.
+  w=$(srv web_hero POST); echo "$w"
+  b04b "a hero written by the web is refused" "$(echo "$w" | jq -r '.status')" "not_writer"
+  b04b "online hero unchanged" "$(sstate '.heroSeed')" "$seed0"
+  hb=$(hero_seed)/$(heroval gold)
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "the hero on this phone is unchanged" "$(hero_seed)/$(heroval gold)" "$hb"
+  b04b "the hero stays the phone's after the web's try" "$(val "$r" HERO_READ_ONLY)" "false"
+
+  # B19: a title added with Quick add reaches the online profile with the next sync (the normal library path).
+  t0=$(sstate '.titles | length')
+  r=$(hook --es test_b19 sync-add); echo "$r"
+  qt=$(val "$r" SYNC_TITLE)
+  b04b "B19: Quick add saved" "$(val "$r" SYNC_ADD)" "ok"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "B19: the quick-added title reaches the online profile" "$(srv state | jq -r --arg t "$qt" '[.titles[] | select(. == $t)] | length')" "1"
+  b04b "B19: one more title online" "$(sstate '.titles | length')" "$((t0 + 1))"
+  b04b "B19: up to date after the quick add" "$(val "$r" STATUS)" "UP_TO_DATE"
+
+  # h. Another phone replaces the online profile (a restore there): this phone stops and waits for your choice.
+  srv elsewhere POST; echo
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "another profile online: recovery needed" "$(val "$r" STATUS)" "RECOVERY"
+  b04b "recovery: nothing sent or received" "$(val "$r" SYNC)" "false"
+  # "Use my online profile on this phone": a safety copy first, then this phone takes the online save.
+  r=$(hook --es test_sync recover); echo "$r"
+  b04b "use the online profile: done" "$(val "$r" CHOICE)" "Done"
+  b04b "a safety copy was made first" "$(adb shell "run-as $PKG sh -c 'ls files/backups'" | tr -d '\r' | grep -c '^before-recover-')" "1"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "after recovery: up to date" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "this phone writes the hero again" "$(val "$r" HERO_READ_ONLY)" "false"
+  b04b "stable hero: same seed after recovery" "$(hero_seed)" "$seed0"
+  b04b "stable rewards: every claimed reward id kept" "$(comm -23 <(echo "$claims0") <(claims) | grep -c .)" "0"
+  b04b "gold did not go down" "$([ "$(heroval gold)" -ge "${gold0:-0}" ] && echo yes || echo no)" "yes"
+
+  # i. Core: backup and restore round trip; the restore pauses syncing again (until you choose).
+  fp0=$(val "$(hook --es test_fingerprint 1)" FINGERPRINT)
+  r=$(hook --es test_backup_now 1); echo "$r"
+  b04b "core: backup" "$(val "$r" BACKUP)" "ok"
+  newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+  b04b "the new backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+  adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b04b.json'"
+  r=$(hook --es test_restore_file b04b.json); echo "$r"
+  b04b "core: restore" "$(val "$r" RESTORE)" "Restored"
+  b04b "core: restore brings back exactly the same save" "$(val "$r" FINGERPRINT)" "$fp0"
+  adb shell am force-stop $PKG
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "after a restore and a restart: paused" "$(val "$r" STATUS)" "PAUSED_RESTORE"
+  r=$(hook --es test_plus_one 1); echo "$r"
+  b04b "core: +1 after the restore" "$(val "$r" PLUS)" "ok"
+  # B11: Settings is split into pages; the online profile has its own page.
+  timeout 60 adb shell am start -W -n $ACT --es open_route settings/profile > /dev/null
+  sleep 6
+  scroll_to "Hobbies Test · isolated test server"
+  adb exec-out screencap -p > smoke/b04b-sync-paused.png
+  dump_ui b04b-sync-paused
+fi
+check b04b
+kill $SERVER_PID 2>/dev/null
+echo "B04b device checks failed: $b04b_fail"
+crashes=$((crashes + b04b_fail))
+
+step "B05a secrets and logs"
+# 9. B05a (made-up secrets only): a RAWG key saved the old way (in the settings that Google's device backup copies)
+#    moves into the secrets store on the next start; error texts, the phone status that is sent online and a new
+#    backup never hold a key or token.
+b05a_fail=0
+b05a() { if [ "$2" = "$3" ]; then echo "PASS B05a: $1"; else echo "FAIL B05a: $1 (got '$2', expected '$3')"; b05a_fail=$((b05a_fail + 1)); fi; }
+r=$(hook --es test_security plant); echo "$r"
+b05a "an old-style RAWG key and an error with secrets were planted" "$(val "$r" SECURITY)" "planted"
+b05a "the error file on disk holds no key or token" "$(adb shell "run-as $PKG cat files/last_error.txt" | grep -a -c 'KEY123\|TOKEN123')" "0"
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT > /dev/null
+sleep 8
+r=$(hook --es test_security check); echo "$r"
+b05a "the RAWG key left the backed-up settings" "$(val "$r" LEGACY_RAWG)" "gone"
+b05a "the RAWG key is kept in the secrets store" "$(val "$r" SECRET_RAWG)" "kept"
+b05a "the settings file on disk holds no RAWG key" "$(adb shell "run-as $PKG cat files/datastore/settings.preferences_pb" | grep -a -c 'KEY123')" "0"
+b05a "error text shown and sent: keys and tokens hidden" "$(val "$r" LAST_ERROR)" "clean"
+b05a "phone status sent online: no secrets" "$(val "$r" STATUS)" "clean"
+b05a "a new backup: no secrets" "$(val "$r" BACKUP)" "clean"
+check b05a
+echo "B05a device checks failed: $b05a_fail"
+crashes=$((crashes + b05a_fail))
+
+step "B12-B14 look, Home and Continue bar"
+# 10. B12–B14 (synthetic save): the look is saved, kept after a restart, sent to the online profile (prefs.ui), travels in
+#     a backup and restores exactly; the chosen start tab opens first; every card density keeps the +1 button.
+b12_fail=0
+b12() { if [ "$2" = "$3" ]; then echo "PASS B12-B14: $1"; else echo "FAIL B12-B14: $1 (got '$2', expected '$3')"; b12_fail=$((b12_fail + 1)); fi; }
+plus_on_home() {
+  adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7
+  dump_ui "$1" > /dev/null
+  local n
+  n=$(grep -c 'text="+[0-9][^"]*"' "smoke/$1-ui.xml")
+  if [ "${n:-0}" -lt 1 ]; then
+    # Large cards on a small emulator screen: the first card's buttons can be just below the fold. Scroll once.
+    local W H
+    W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+    [ -z "$W" ] && { W=320; H=640; }
+    adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 35 / 100)) 1200; sleep 2
+    dump_ui "$1" > /dev/null
+    n=$(grep -c 'text="+[0-9][^"]*"' "smoke/$1-ui.xml")
+  fi
+  echo "$n"
+}
+r=$(hook --es test_ui get); echo "$r"
+b12 "the default look is stored as {}" "$(val "$r" UI)" "{}"
+LOOK='{"density":"COMPACT","textSize":"LARGER","covers":false,"motion":"REDUCED","holo":"SOFT","accent":"ROSE","startTab":"HERO"}'
+r=$(hook --es test_ui set:density=COMPACT,textSize=LARGER,covers=false,motion=REDUCED,holo=SOFT,accent=ROSE,startTab=HERO); echo "$r"
+b12 "the look is saved" "$(val "$r" UI)" "$LOOK"
+b12 "the look goes to the online profile (read back from its ui.* fields)" "$(val "$r" UI_SYNC)" "$LOOK"
+b12 "closeout: one settings field per choice (15), no nested ui object" "$(val "$r" UI_SYNC_FIELDS)" "15"
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT > /dev/null
+sleep 8
+r=$(hook --es test_ui get)
+b12 "the look is kept after a restart" "$(val "$r" UI)" "$LOOK"
+dump_ui b12-start-tab
+# The Hero tab's node(s), printed for the log (Compose may put the label and the selected state on different nodes).
+grep -o '<node[^>]*"Hero"[^>]*>' smoke/b12-start-tab-ui.xml | head -3
+# Opened on Hero = Home's "What now?" button is not on screen while the tab bar is.
+started_on_hero=no
+grep -q 'What now?' smoke/b12-start-tab-ui.xml || { grep -q '"Library' smoke/b12-start-tab-ui.xml && started_on_hero=yes; }
+b12 "the app opens on the chosen start tab (Hero)" "$started_on_hero" "yes"
+adb exec-out screencap -p > smoke/b12-start-hero.png
+r=$(hook --es test_backup_now 1); echo "$r"
+b12 "a backup with the look" "$(val "$r" BACKUP)" "ok"
+daily=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+adb shell "run-as $PKG sh -c 'cp files/backups/$daily files/b12.json'"
+b12 "the backup file holds extras.ui" "$(adb shell "run-as $PKG cat files/b12.json" | grep -c '"density": "COMPACT"')" "1"
+r=$(hook --es test_ui set:); echo "$r"
+b12 "back to the default look" "$(val "$r" UI)" "{}"
+r=$(hook --es test_restore_file b12.json); echo "$r"
+b12 "restore the backup" "$(val "$r" RESTORE)" "Restored"
+r=$(hook --es test_ui get)
+b12 "the restore brings the look back exactly" "$(val "$r" UI)" "$LOOK"
+r=$(hook --es test_plus_one 1); echo "$r"
+b12 "core: +1 after the restore" "$(val "$r" PLUS)" "ok"
+for d in COMPACT NORMAL LARGE; do
+  hook --es test_ui set:density=$d > /dev/null
+  n=$(plus_on_home b12-home-$d)
+  [ "${n:-0}" -ge 1 ] && b12 "$d cards keep the +1 button on Home" "yes" "yes" || b12 "$d cards keep the +1 button on Home" "none found" "yes"
+  adb exec-out screencap -p > smoke/b12-home-$d.png
+done
+hook --es test_ui set:density=COMPACT,textSize=LARGEST > /dev/null
+n=$(plus_on_home b12-home-largest)
+[ "${n:-0}" -ge 1 ] && b12 "largest text: +1 still on Home" "yes" "yes" || b12 "largest text: +1 still on Home" "none found" "yes"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/appearance > /dev/null
+sleep 5
+dump_ui b12-appearance > /dev/null
+b12 "Settings › Appearance opens with its live preview" "$(grep -c 'text="Live preview"' smoke/b12-appearance-ui.xml)" "1"
+# B13: your own Home order and a hidden moment are saved, synced, kept in a backup and restored exactly; Home shows
+#      the "hidden" line (titles stay in Library); Settings › Home & moments opens.
+ORDER='{"homeOrder":"PINNED","momentOrder":["BEDTIME","CAR","QUICK","KOBO","DECK","BIG_SCREEN"],"hidden":["DECK"]}'
+# (Single quotes inside, so the phone's shell passes the | through instead of reading it as a pipe.)
+r=$(hook --es test_ui "'set:homeOrder=PINNED,momentOrder=BEDTIME|CAR|QUICK|KOBO|DECK|BIG_SCREEN,hidden=DECK'"); echo "$r"
+b12 "B13: your order and a hidden moment are saved" "$(val "$r" UI)" "$ORDER"
+b12 "B13: they go to the online profile (ui.* fields)" "$(val "$r" UI_SYNC)" "$ORDER"
+n=$(plus_on_home b13-home-hidden)
+# The "hidden" line is at the end of Home: scroll to its "Change" link first.
+scroll_to "Change" > /dev/null
+dump_ui b13-home-hidden-end > /dev/null
+b12 "B13: Home says one moment is hidden" "$(grep -c '1 hidden: [^"]*Their titles stay in Library.' smoke/b13-home-hidden-end-ui.xml)" "1"
+[ "${n:-0}" -ge 1 ] && b12 "B13: +1 still on Home with your order" "yes" "yes" || b12 "B13: +1 still on Home with your order" "none found" "yes"
+adb exec-out screencap -p > smoke/b13-home-order.png
+r=$(hook --es test_backup_now 1); echo "$r"
+b12 "B13: a backup with the order" "$(val "$r" BACKUP)" "ok"
+daily=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+adb shell "run-as $PKG sh -c 'cp files/backups/$daily files/b13.json'"
+hook --es test_ui set: > /dev/null
+r=$(hook --es test_restore_file b13.json); echo "$r"
+b12 "B13: restore the backup" "$(val "$r" RESTORE)" "Restored"
+r=$(hook --es test_ui get)
+b12 "B13: the restore brings the order and hidden moment back" "$(val "$r" UI)" "$ORDER"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/home > /dev/null
+sleep 5
+dump_ui b13-home-settings > /dev/null
+b12 "B13: Settings › Home & moments opens" "$(grep -c 'text="Order on Home"' smoke/b13-home-settings-ui.xml)" "1"
+# B14: the Continue bar has its own space above the tabs; per-screen switches, Hide for today and one line work; on
+#      Home it steps aside while the top card is the same moment; its choices never reach sync or a backup.
+hook --es test_ui set: > /dev/null
+bar_on() {  # $1 = route, $2 = name: prints how many Continue bars are on screen
+  timeout 60 adb shell am start -W -n $ACT --es open_route $1 > /dev/null; sleep 5
+  dump_ui "$2" > /dev/null
+  grep -c 'content-desc="Continue bar options"' "smoke/$2-ui.xml"
+}
+r=$(hook --es test_bar get); echo "$r"
+b12 "B14: default bar choices are stored as {}" "$(val "$r" BAR)" "{}"
+b12 "B14: bar choices are not sent to the online profile" "$(val "$r" BAR_SYNCED)" "false"
+b12 "B14: the bar shows on Hero" "$(bar_on hero b14-hero)" "1"
+adb exec-out screencap -p > smoke/b14-hero-bar.png
+# At the top of Home the bar steps aside only when the top card is mostly on screen (depends on the emulator's screen
+# size), so that rule is covered by ContinueBarRulesTest; here it is printed for the report.
+echo "B14 info: Continue bars at the top of Home: $(bar_on home b14-home-top)"
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+[ -z "$W" ] && { W=320; H=640; }
+for i in 1 2 3 4 5 6; do adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 300; sleep 1; done; sleep 2
+dump_ui b14-home-scrolled > /dev/null
+b12 "B14: after scrolling down Home, the bar comes back" "$(grep -c 'content-desc="Continue bar options"' smoke/b14-home-scrolled-ui.xml)" "1"
+adb exec-out screencap -p > smoke/b14-home-scrolled.png
+hook --es test_bar set:onHero=false > /dev/null
+b12 "B14: switched off on Hero" "$(bar_on hero b14-hero-off)" "0"
+r=$(hook --es test_bar set:hiddenOn=today); echo "$r"
+b12 "B14: Hide for today hides it" "$(bar_on hero b14-hero-hidden)" "0"
+b12 "B14: Hide for today is not sent to the online profile" "$(val "$r" BAR_SYNCED)" "false"
+hook --es test_bar set:small=true > /dev/null
+b12 "B14: one-line bar on Hero" "$(bar_on hero b14-hero-small)" "1"
+adb exec-out screencap -p > smoke/b14-hero-small.png
+hook --es test_ui set:textSize=LARGEST > /dev/null
+hook --es test_bar set: > /dev/null
+b12 "B14: largest text still shows the bar (one line)" "$(bar_on hero b14-hero-largest)" "1"
+hook --es test_ui set: > /dev/null
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/home > /dev/null; sleep 5
+scroll_to "Continue bar" > /dev/null 2>&1
+dump_ui b14-settings > /dev/null
+b12 "B14: Settings › Home & moments has the Continue bar switches" "$(grep -c 'text="On Hero"' smoke/b14-settings-ui.xml)" "1"
+hook --es test_ui set: > /dev/null
+check b12
+echo "B12-B14 device checks failed: $b12_fail"
+crashes=$((crashes + b12_fail))
+
+step "B15-B16 Hero navigation and motion"
+# 11. B15: the Hero parts are tiles with their counts (no clipped sideways row), deep links open a part, Back returns
+#     to the overview first, the break is one tap away, and at the largest text every tile stays inside the screen.
+#     B16: screens change with Motion Full (animations switched on for this part), Motion Off and Remove animations
+#     without a crash, and the core +1 still works. (Sound, buzz, weapon flight and house crossfade: owner phone test.)
+b15_fail=0
+b15() { if [ "$2" = "$3" ]; then echo "PASS B15-B16: $1"; else echo "FAIL B15-B16: $1 (got '$2', expected '$3')"; b15_fail=$((b15_fail + 1)); fi; }
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+[ -z "$W" ] && { W=320; H=640; }
+tiles_found() {  # $1 = dump name: how many of the six tiles are in the dump
+  local n=0
+  for t in "Overview" "Bosses" "Quests" "Sticker book" "Skills" "Shop"; do grep -q "content-desc=\"$t, " "smoke/$1-ui.xml" && n=$((n + 1)); done
+  echo $n
+}
+tiles_inside() {  # $1 = dump name: "yes" when tiles were found and every one ends inside the screen width ("none" if no tile)
+  local ok=none
+  for b in $(grep -o 'content-desc="\(Overview\|Bosses\|Quests\|Sticker book\|Skills\|Shop\), [^"]*"[^>]*bounds="[^"]*"' "smoke/$1-ui.xml" | grep -o 'bounds="[^"]*"' | grep -o '\]\[[0-9]*' | tr -d '][' ); do
+    [ "$ok" = none ] && ok=yes
+    [ "$b" -gt "$W" ] && ok=no
+  done
+  echo $ok
+}
+hook --es test_ui set: > /dev/null
+r=$(hook --es test_ui get); PAUSED_BEFORE=$(val "$r" PAUSED); echo "B15 info: break state before: $PAUSED_BEFORE"
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
+# The painted hero card fills a small emulator screen: one slow swipe brings the tiles into view.
+adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 30 / 100)) 1200; sleep 2
+dump_ui b15-hero > /dev/null
+b15 "B15: all six Hero parts are tiles on screen" "$(tiles_found b15-hero)" "6"
+b15 "B15: the tiles stay inside the screen" "$(tiles_inside b15-hero)" "yes"
+b15 "B15: the sticker book tile shows its count" "$(grep -c 'content-desc="Sticker book, [0-9]* of [0-9]*' smoke/b15-hero-ui.xml)" "1"
+b15 "B15: the overview is open first" "$(grep -c 'content-desc="Overview, Stats &amp; titles, showing"' smoke/b15-hero-ui.xml)" "1"
+adb exec-out screencap -p > smoke/b15-hero.png
+timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
+dump_ui b15-stickers > /dev/null
+# The deep link scrolls to the part, so the sticker book's own heading is on screen.
+b15 "B15: hero/stickers opens the sticker book" "$(grep -c 'text="Sticker book: [0-9]* of [0-9]*"' smoke/b15-stickers-ui.xml)" "1"
+adb shell input keyevent BACK; sleep 3
+dump_ui b15-back > /dev/null
+b15 "B15: Back returns to the Hero overview first (still on Hero)" "$(grep -c 'content-desc="Overview, Stats &amp; titles, showing"' smoke/b15-back-ui.xml)" "1"
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 5
+# The break link sits right under the tiles: swipe slowly until it is on screen (no fling past it).
+link=""
+for attempt in 1 2 3 4; do
+  [ $attempt -gt 1 ] && { adb shell input swipe $((W / 2)) $((H * 65 / 100)) $((W / 2)) $((H * 40 / 100)) 1500; sleep 2; }
+  dump_ui b15-break-link > /dev/null
+  link=$(grep -o 'text="[^"]*Break &amp; streak freezes"[^>]*bounds="[^"]*"' smoke/b15-break-link-ui.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+  [ -n "$link" ] && break
+done
+echo "B15 info: break link bounds: ${link:-not found}"
+if [ -n "$link" ]; then set -- $link; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 3; fi
+dump_ui b15-break-dialog > /dev/null
+b15 "B15: the break is one tap away (its dialog opens)" "$(grep -c 'text="Take a break"' smoke/b15-break-dialog-ui.xml)" "1"
+adb exec-out screencap -p > smoke/b15-break-dialog.png
+adb shell input keyevent BACK; sleep 2
+r=$(hook --es test_ui get)
+b15 "B15: closing the dialog changes no look" "$(val "$r" UI)" "{}"
+b15 "B15: closing the dialog leaves the break (pause) state unchanged" "$(val "$r" PAUSED)" "$PAUSED_BEFORE"
+b15 "B15: the break state was read" "$( [ -n "$PAUSED_BEFORE" ] && echo yes || echo no)" "yes"
+hook --es test_ui set:textSize=LARGEST > /dev/null
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 7
+# Review fix: all six tiles must be found (one tile per row at this size, so they may need a few slow swipes; each
+# dump adds the tiles it sees) and every tile must end inside the screen width. Zero tiles can never pass.
+seen=""; inside=yes
+for attempt in 1 2 3 4 5; do
+  adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 40 / 100)) 1500; sleep 2
+  dump_ui b15-hero-largest > /dev/null
+  for t in "Overview" "Bosses" "Quests" "Sticker book" "Skills" "Shop"; do
+    grep -q "content-desc=\"$t, " smoke/b15-hero-largest-ui.xml && case "|$seen|" in *"|$t|"*) ;; *) seen="$seen|$t";; esac
+  done
+  [ "$(tiles_inside b15-hero-largest)" = no ] && inside=no
+  [ "$(echo "$seen" | tr '|' '\n' | grep -c .)" -ge 6 ] && break
+done
+n_seen=$(echo "$seen" | tr '|' '\n' | grep -c .)
+echo "B15 info: tiles seen at the largest text: $seen"
+b15 "B15: largest text: all six tiles reachable" "$n_seen" "6"
+b15 "B15: largest text: every tile stays inside the screen" "$inside" "yes"
+adb exec-out screencap -p > smoke/b15-hero-largest.png
+hook --es test_ui set: > /dev/null
+# B16: Motion Full needs Android's animations on (the emulator starts with them off).
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+adb shell am force-stop $PKG
+# Tab and detail screen changes (hero, a Hero part, Week, a Settings page) and Back, with full motion.
+for route in hero hero/stickers week settings/appearance hero; do
+  timeout 60 adb shell am start -W -n $ACT --es open_route $route > /dev/null; sleep 3
+done
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1
+check b16-full
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/appearance > /dev/null; sleep 4
+scroll_to "Celebration sound" > /dev/null 2>&1
+dump_ui b16-sound > /dev/null
+b15 "B16: Settings › Appearance has the Celebration sound switch" "$(grep -c 'text="Celebration sound"' smoke/b16-sound-ui.xml)" "1"
+scroll_to "Celebration buzz" > /dev/null 2>&1
+dump_ui b16-buzz > /dev/null
+b15 "B16: Settings › Appearance has the Celebration buzz switch" "$(grep -c 'text="Celebration buzz"' smoke/b16-buzz-ui.xml)" "1"
+r=$(hook --es test_plus_one 1)
+b15 "B16 core: +1 with animations on" "$(val "$r" PLUS)" "ok"
+hook --es test_ui set:motion=OFF > /dev/null
+for route in hero hero/stickers week settings/appearance; do timeout 60 adb shell am start -W -n $ACT --es open_route $route > /dev/null; sleep 3; done
+check b16-motion-off
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+hook --es test_ui set: > /dev/null
+for route in hero hero/stickers week; do timeout 60 adb shell am start -W -n $ACT --es open_route $route > /dev/null; sleep 3; done
+r=$(hook --es test_plus_one 1)
+b15 "B16 core: +1 with Remove animations" "$(val "$r" PLUS)" "ok"
+check b16-remove-animations
+check b15
+echo "B15-B16 device checks failed: $b15_fail"
+crashes=$((crashes + b15_fail))
+
+step "Screenshots"
+# Screenshots of the Backup & recovery screen and the restore preview, printed into the log (base64) for the report.
+show_png() { echo "=====PNG $1"; base64 -w0 "smoke/$1.png"; echo; echo "=====END $1"; }
+# B11: Backup & recovery is its own Settings page.
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/backup > /dev/null
+sleep 6
+scroll_to "Backup & recovery"
+adb exec-out screencap -p > smoke/b02b-backup-screen.png
+scroll_to "Backup history"
+adb exec-out screencap -p > smoke/b02b-backup-history.png
+dump_ui b02b-backup-history
+tap_text "Restore" && sleep 3
+adb exec-out screencap -p > smoke/b02b-restore-preview.png
+dump_ui b02b-restore-preview
+tap_text "Cancel"
+sleep 2
+check b02b-screens
+for n in b02b-backup-screen b02b-backup-history b02b-restore-preview b03a-hero b03b-hero b04a-home b04b-sync-paused; do show_png $n; done
+echo "B02b device checks failed: $b02b_fail"
+crashes=$((crashes + b02b_fail))
+
+echo "--- errors the app wrote down ---"
+adb shell "run-as $PKG sh -c 'cat files/last_crash.txt files/last_error.txt 2>/dev/null'" | head -60
+
+echo "Crashes: $crashes"
+exit $crashes
