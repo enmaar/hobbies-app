@@ -46,6 +46,8 @@ import java.io.File
  *        | count (titles, for the cancel checks) | state (the B19 titles after a backup round trip)
  *   B20: test_b20 run (lengths and the boss of a game through the real repository and reward round: a longer, a shorter
  *        and a cleared length never give HP back or pay a drop twice, see [b20Step]) | state (after a backup round trip)
+ *   B21: test_b21 run (Caught up, replay runs and completion history through the real repository and reward round, see
+ *        [b21Step]) | state (after a backup round trip)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -76,7 +78,8 @@ object TestHooks {
         val b18 = intent.getStringExtra("test_b18")
         val b19 = intent.getStringExtra("test_b19")
         val b20 = intent.getStringExtra("test_b20")
-        if (b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        val b21 = intent.getStringExtra("test_b21")
+        if (b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -148,6 +151,7 @@ object TestHooks {
                 if (b18 != null) b18Step(app, b18, out)
                 if (b19 != null) b19Step(app, b19, out)
                 if (b20 != null) b20Step(app, b20, out)
+                if (b21 != null) b21Step(app, b21, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -619,6 +623,141 @@ object TestHooks {
                 out.append("LENGTH_SAVED=").append(i?.length?.minutes).append('/').append(i?.length?.isManual).append('\n')
                 out.append("RUN_SAVED=").append(i != null && store.state.value.stable.bosses.containsKey(i.id.toString())).append('\n')
                 out.append("HP=").append(i?.let { bossOf(it.id)?.hp }).append('\n')
+            }
+        }
+    }
+
+    /**
+     * B21 (D66–D70) on the device, through the real repository and reward round: an ongoing manga reaches the newest
+     * chapter (Caught up, never a finish), more chapters out (badge, pick unchanged), Resume; a manga finished, rated and
+     * reread (run 2, the first run's record kept, kill not paid again, XP not lower, own reward ids only for logged
+     * progress); double/same-day replay refused; a correction withdraws a finish; a deleted title keeps its history.
+     */
+    private suspend fun b21Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val store = app.rpgStore
+        suspend fun round() { runCatching { store.process() } }
+        suspend fun named(prefix: String) = repo.allItemsOnce().firstOrNull { it.title.startsWith(prefix) }
+        fun claimed() = store.state.value.claimed
+        when (step) {
+            "run" -> {
+                val now = System.currentTimeMillis()
+                val Q = com.hobbies.tracker.data.Moment.QUICK
+                val M = com.hobbies.tracker.data.MediaType.MANGA
+                // --- Caught up (D66)
+                val og = repo.add("B21 Ongoing $now", M, Q)
+                repo.makeActive(og)
+                repo.save(repo.get(og)!!.copy(chapter = 4))
+                repo.setLength(og) { it.copy(length = com.hobbies.tracker.data.LengthEstimate(0, null, null, "anilist", "LOW", now, ongoing = true, chapters = 5)) }
+                val finishLogs0 = repo.allLogsOnce().count { it.itemId == og && it.kind == "FINISH" }
+                val plus = repo.addProgress(og, null)
+                round()
+                out.append("CAUGHT_PROMPT=").append(plus?.caughtUp).append('
+')
+                out.append("NOT_LOOKS_DONE=").append(plus?.reachedEnd == false).append('
+')
+                out.append("NO_FINISH_LOG=").append(repo.allLogsOnce().count { it.itemId == og && it.kind == "FINISH" } == finishLogs0).append('
+')
+                out.append("NO_KILL=").append("kill:$og" !in claimed()).append('
+')
+                val other = repo.add("B21 Waiting $now", M, Q)
+                repo.moveTo(og, com.hobbies.tracker.data.Place.CAUGHT_UP)
+                val c = repo.get(og)!!
+                out.append("CAUGHT_PLACE=").append(c.place).append('
+')
+                out.append("NO_AUTO_PROMOTE=").append(repo.get(other)?.status).append('
+')
+                val pick0 = repo.activeNow().firstOrNull { it.moment == Q }?.id
+                repo.setLength(og) { it.copy(length = it.length!!.copy(chapters = 7)) }
+                repo.setLength(og) { it.copy(length = it.length!!.copy(chapters = 7)) } // the same look-up again
+                round()
+                out.append("NEW_OUT=").append(com.hobbies.tracker.data.CaughtUp.newOut(repo.get(og)!!)).append('
+')
+                out.append("PICK_UNCHANGED=").append(repo.activeNow().firstOrNull { it.moment == Q }?.id == pick0).append('
+')
+                out.append("STILL_CAUGHT_UP=").append(repo.get(og)?.place).append('
+')
+                // --- Replay (D67/D68)
+                val rr = repo.add("B21 Reread $now", M, Q)
+                repo.save(repo.get(rr)!!.copy(totalChapters = 3))
+                repo.makeActive(rr)
+                repeat(3) { repo.addProgress(rr, null); kotlinx.coroutines.delay(1200) }
+                repo.finish(rr)
+                round()
+                repo.rate(rr, 5, "B21 note", "B21 quote")
+                round()
+                val xp0 = store.hero().xp
+                out.append("FIRST_KILL=").append("kill:$rr" in claimed()).append('
+')
+                val r1 = repo.replay(rr, "b21-op-$now")
+                round()
+                out.append("REPLAY=").append(if (r1 is com.hobbies.tracker.data.ReplayResult.Started) "started" else r1.toString()).append('
+')
+                val again = repo.replay(rr, "b21-op-$now")
+                out.append("SAME_OP=").append((again as? com.hobbies.tracker.data.ReplayResult.Refused)?.why).append('
+')
+                val tr = store.runsOf(rr)
+                out.append("RUN=").append(tr?.run).append('
+')
+                val first = tr?.records?.firstOrNull()
+                out.append("FIRST_RECORD=").append(first?.run).append('/').append(first?.final).append('/').append(first?.rating).append('/').append(first?.note).append('
+')
+                out.append("FIRST_LOOT_LISTED=").append(first?.rewards?.contains("kill:$rr")).append('
+')
+                val ri = repo.get(rr)!!
+                out.append("RESET=").append(ri.status).append('/').append(ri.chapter).append('/').append(ri.finishedAt == null).append('/').append(ri.rating).append('
+')
+                out.append("XP_NOT_LOWER=").append(store.hero().xp >= xp0).append('
+')
+                out.append("FRESH_BOSS=").append(store.hero().bosses.firstOrNull { it.item.id == rr }?.let { it.run == 2 && it.hp == it.maxHp }).append('
+')
+                // Typed progress pays nothing in a replay; logged progress does, under the run's own ids.
+                repo.save(repo.get(rr)!!.copy(chapter = 2)); round()
+                out.append("TYPED_NO_LOOT=").append(claimed().none { it.startsWith("drop:$rr:r2:") }).append('
+')
+                repo.save(repo.get(rr)!!.copy(chapter = 0))
+                repeat(3) { repo.addProgress(rr, null); kotlinx.coroutines.delay(1200) }
+                repo.finish(rr)
+                round()
+                out.append("REPLAY_KILL=").append("kill:$rr:r2" in claimed()).append('
+')
+                out.append("FIRST_KILL_ONCE=").append(claimed().count { it == "kill:$rr" }).append('
+')
+                out.append("RECORDS=").append(store.runsOf(rr)?.records?.count { !it.withdrawn }).append('
+')
+                val today = repo.replay(rr, "b21-op2-$now")
+                out.append("SAME_DAY=").append((today as? com.hobbies.tracker.data.ReplayResult.Refused)?.why).append('
+')
+                // --- Correction: a finish taken back is withdrawn, not a new run.
+                val cr = repo.add("B21 Correction $now", M, com.hobbies.tracker.data.Moment.QUICK)
+                repo.finish(cr); round()
+                repo.makeActive(cr); round()
+                out.append("CORRECTION=").append(store.runsOf(cr)?.let { "${it.run}/${it.records.single().withdrawn}" }).append('
+')
+                // --- Delete keeps history (D69).
+                val gone = repo.add("B21 Gone $now", M, com.hobbies.tracker.data.Moment.QUICK)
+                repo.finish(gone); round()
+                repo.delete(gone); round()
+                out.append("DELETED_HISTORY=").append(store.history().any { it.title == "B21 Gone $now" }).append('
+')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('
+')
+            }
+            "state" -> {
+                val og = named("B21 Ongoing ")
+                val rr = named("B21 Reread ")
+                out.append("CAUGHT_PLACE=").append(og?.place).append('
+')
+                out.append("RUN=").append(rr?.let { store.runsOf(it.id)?.run }).append('
+')
+                out.append("RECORDS=").append(rr?.let { store.runsOf(it.id)?.records?.count { r -> !r.withdrawn } }).append('
+')
+                out.append("FIRST_NOTE=").append(rr?.let { store.runsOf(it.id)?.records?.firstOrNull()?.note }).append('
+')
+                out.append("DELETED_HISTORY=").append(store.history().any { it.title.startsWith("B21 Gone ") }).append('
+')
+                out.append("REPLAY_KILL=").append(rr != null && "kill:${rr.id}:r2" in claimed()).append('
+')
             }
         }
     }

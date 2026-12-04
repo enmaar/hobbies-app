@@ -201,11 +201,13 @@ class Repository(
         // B21 (D67): after a replay, reports still at the old run's progress are stale (the app wasn't reset yet): ignored,
         // so they can't jump the new run ahead, log old minutes again or finish it twice. A lower report opens the gate.
         val rpg = runCatching { context.applicationContext as com.hobbies.tracker.HobbiesApp }.getOrNull()?.rpg
-        val tr = rpg?.runsOf(new.id)
-        if (tr?.syncGate != null) {
-            val (accept, gate) = com.hobbies.tracker.rpg.Runs.gate(tr, new)
-            if (!accept) return@run
-            if (gate == null) rpg.openGate(new.id)
+        if (rpg != null) {
+            val tr = rpg.runsOf(new.id)
+            if (tr?.syncGate != null) {
+                val (accept, gate) = com.hobbies.tracker.rpg.Runs.gate(tr, new)
+                if (!accept) return@run
+                if (gate == null) rpg.openGate(new.id)
+            }
         }
         // B21 (D66): a title still running is never asked "Did you finish it?" for reaching what is out.
         val ongoing = CaughtUp.ongoing(new)

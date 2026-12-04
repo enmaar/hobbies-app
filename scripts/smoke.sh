@@ -891,11 +891,11 @@ else
   b20 "the title page shows Length & pace" "not found" "1"
 fi
 adb shell input keyevent BACK; sleep 2
-# Core (D32): backup (format 9, with the length) and restore round trip, then a +1.
+# Core (D32): backup (format 10 since B21, with the length) and restore round trip, then a +1.
 r=$(hook --es test_backup_now 1); echo "$r"
 b20 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b20 "the backup is format 9" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+b20 "the backup is format 10 (B21)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
 b20 "the backup holds the length" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'manual' && echo yes || echo no)" "yes"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b20.json'"
 before=$(hook --es test_b20 state); echo "$before"
@@ -936,6 +936,71 @@ timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep
 check b20
 echo "B20 device checks failed: $b20_fail"
 crashes=$((crashes + b20_fail))
+
+step "B21 caught up, replay and history"
+# 8f. B21 (D66-D70): through the real repository and reward round (Hobbies Test hook): an ongoing manga reaching the newest
+#     chapter is "Caught up" (no finish, no kill), more chapters out show a badge without changing the pick; a manga is
+#     finished, rated and reread (run 2): the first run's record (date, stars, note, loot) is kept, its kill is not paid
+#     again, XP is not lower, typed progress pays no replay loot, logged progress pays the run's own kill once; a double or
+#     same-day replay is refused; a correction withdraws a finish; a deleted title keeps its history. Then the title page,
+#     and a backup (format 10) and restore round trip. The previous build's format 9 backup was restored in the B20 step.
+b21_fail=0
+b21() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; b21_fail=$((b21_fail + 1)); fi; }
+gold_b21=$(heroval gold)
+r=$(hook --es test_b21 run); echo "$r"
+b21 "no error in the B21 scenario" "$(val "$r" ERROR)" ""
+b21 "the newest chapter asks Caught up?" "$(val "$r" CAUGHT_PROMPT)" "true"
+b21 "not Did you finish it?" "$(val "$r" NOT_LOOKS_DONE)" "true"
+b21 "no finish is logged" "$(val "$r" NO_FINISH_LOG)" "true"
+b21 "no kill reward" "$(val "$r" NO_KILL)" "true"
+b21 "it is on the Caught up shelf" "$(val "$r" CAUGHT_PLACE)" "CAUGHT_UP"
+b21 "nothing is promoted by itself" "$(val "$r" NO_AUTO_PROMOTE)" "UP_NEXT"
+b21 "more chapters out: 2 new" "$(val "$r" NEW_OUT)" "2"
+b21 "the current pick did not change" "$(val "$r" PICK_UNCHANGED)" "true"
+b21 "it stays caught up until you resume" "$(val "$r" STILL_CAUGHT_UP)" "CAUGHT_UP"
+b21 "the first run paid its kill" "$(val "$r" FIRST_KILL)" "true"
+b21 "reread started" "$(val "$r" REPLAY)" "started"
+b21 "the same request again opens nothing" "$(val "$r" SAME_OP)" "DONE"
+b21 "now on run 2" "$(val "$r" RUN)" "2"
+b21 "the first run's record is kept with its stars and note" "$(val "$r" FIRST_RECORD)" "1/true/5/B21 note"
+b21 "the first run's loot is listed in its record" "$(val "$r" FIRST_LOOT_LISTED)" "true"
+b21 "the title starts again from the beginning" "$(val "$r" RESET)" "ACTIVE/0/true/null"
+b21 "XP is not lower after the reread" "$(val "$r" XP_NOT_LOWER)" "true"
+b21 "a fresh boss at full HP for run 2" "$(val "$r" FRESH_BOSS)" "true"
+b21 "typed progress pays no replay loot" "$(val "$r" TYPED_NO_LOOT)" "true"
+b21 "logged progress pays the run's own kill" "$(val "$r" REPLAY_KILL)" "true"
+b21 "the first kill is paid once" "$(val "$r" FIRST_KILL_ONCE)" "1"
+b21 "two finished runs in the history" "$(val "$r" RECORDS)" "2"
+b21 "a second reread the same day is refused" "$(val "$r" SAME_DAY)" "TODAY"
+b21 "a correction is no new run and withdraws the finish" "$(val "$r" CORRECTION)" "1/true"
+b21 "a deleted title keeps its history" "$(val "$r" DELETED_HISTORY)" "true"
+b21 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+# Core (D32): backup (format 10, with the runs) and restore round trip, then a +1.
+r=$(hook --es test_backup_now 1); echo "$r"
+b21 "core: backup" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+b21 "the backup is format 10" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
+b21 "the backup holds the history" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'B21 note' && echo yes || echo no)" "yes"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b21.json'"
+before=$(hook --es test_b21 state); echo "$before"
+fpb=$(fp)
+r=$(hook --es test_restore_file b21.json); echo "$r"
+b21 "core: restore" "$(val "$r" RESTORE)" "Restored"
+b21 "core: restore brings back exactly the same save" "$(val "$r" FINGERPRINT)" "$fpb"
+sleep 3
+after=$(hook --es test_b21 state); echo "$after"
+for k in CAUGHT_PLACE RUN RECORDS FIRST_NOTE DELETED_HISTORY REPLAY_KILL; do
+  b21 "after restore: $k unchanged" "$(val "$after" $k)" "$(val "$before" $k)"
+done
+b21 "after restore: the run is still 2" "$(val "$after" RUN)" "2"
+gold_now=$(heroval gold)
+b21 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b21:-0}" ] && echo yes || echo "no ($gold_b21 -> $gold_now)")" "yes"
+r=$(hook --es test_plus_one 1); echo "$r"
+b21 "core: +1 after the B21 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 3
+check b21
+echo "B21 device checks failed: $b21_fail"
+crashes=$((crashes + b21_fail))
 
 step "B04b reliable sync"
 # 9. B04b: the sync engine on the device against an ISOLATED test server (supabase/tests/test-server.mjs: a throwaway
