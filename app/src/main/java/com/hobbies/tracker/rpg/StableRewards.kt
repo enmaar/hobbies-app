@@ -72,6 +72,13 @@ data class StableRewards(
      * on the max HP is fixed, and a new length estimate keeps the HP where it is and spreads the rest over the new length.
      */
     val bosses: Map<String, BossRun> = emptyMap(),
+    /**
+     * B21 (D67): item id -> its runs and completion records (history; kept when the title is deleted, D69). Boss runs and
+     * tiers of a replay use the key `<id>:r<n>` ([Runs.key]); the first run keeps the plain item id.
+     */
+    val runs: Map<String, TitleRuns> = emptyMap(),
+    /** B21: when the runs were first set up on this hero (0 = not yet; then every finished title gets its run-1 record). */
+    val runsFrom: Long = 0,
 )
 
 /**
@@ -292,18 +299,28 @@ object Stable {
     // ------------------------------------------------------------------ XP
 
     /** Minutes each title has earned: its logs, or its own progress when that is more (progress from before the app). */
-    fun credited(snap: Snapshot): Map<String, Pair<Moment, Double>> {
+    fun credited(snap: Snapshot, runs: Map<String, TitleRuns> = emptyMap()): Map<String, Pair<Moment, Double>> {
         val byItem = snap.logs.groupBy { it.itemId }
         val out = LinkedHashMap<String, Pair<Moment, Double>>()
         snap.items.forEach { i ->
             val logged = byItem[i.id]?.sumOf { it.minutes }?.toDouble() ?: 0.0
-            out[i.id.toString()] = i.moment to (logged + Rpg.legacyMinutes(i, logged))
+            out[i.id.toString()] = i.moment to (logged + legacyOf(i, logged, byItem[i.id].orEmpty(), runs[i.id.toString()]))
         }
         // Logs of a title that no longer exists (deleted elsewhere) still count, as before.
         byItem.forEach { (id, l) ->
             if (out[id.toString()] == null) out[id.toString()] = l.maxBy { it.at }.moment to l.sumOf { it.minutes }.toDouble()
         }
         return out
+    }
+
+    /**
+     * B21 (D68): progress minutes no log covers. In a replay (run 2+) the earlier runs' share is frozen ([TitleRuns.frozenMin])
+     * and the current run only counts its own logs against its own progress, so going back to the start never lowers XP.
+     */
+    fun legacyOf(i: com.hobbies.tracker.data.Item, logged: Double, logs: List<LogEntry>, tr: TitleRuns?): Double {
+        if (tr == null || tr.run <= 1 || i.type == com.hobbies.tracker.data.MediaType.GAME) return Rpg.legacyMinutes(i, logged) + (tr?.frozenMin ?: 0.0)
+        val inRun = logs.filter { it.at >= tr.runStart }.sumOf { it.minutes }.toDouble()
+        return tr.frozenMin + Rpg.legacyMinutes(i, inRun)
     }
 
     /** XP per minute right now: class bonus for the class's moments, then Scholar and (on a 3+ day streak) Flame Keeper. */

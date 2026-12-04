@@ -49,9 +49,14 @@ import java.security.MessageDigest
  *   stable rewards may hold `bosses` (one boss run per title). Titles without a length are written exactly as before, so
  *   older files and their seals are unchanged. An app from before B20 would drop both without a word, so the version
  *   goes up and those apps refuse the file. v1–v8 files still restore (no lengths; bosses get a run on the next round).
+ * - v10 (B21, D66–D70, owner-approved 2026-12-04): the same layout; the hero's stable rewards may hold `runs` (each
+ *   title's runs and its completion records: dates, progress, rating, note, quote, rewards) and `runsFrom`, and replay
+ *   boss runs/tiers under `<id>:r<n>`; titles may be on the `CAUGHT_UP` shelf. An app from before B21 would drop the
+ *   history without a word (and read a caught-up title as paused), so the version goes up and those apps refuse the file.
+ *   v1–v9 files still restore; their finished titles get a run-1 record on the next round (nothing earned changes).
  */
 object BackupFormat {
-    const val CURRENT = 9
+    const val CURRENT = 10
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -164,6 +169,7 @@ object BackupFormat {
         stable = stable.copy(
             xp = stable.xp.toSortedMap(), quests = stable.quests.toSortedMap(), golden = stable.golden.toSortedMap(),
             tiers = stable.tiers.toSortedMap(), surpriseDays = stable.surpriseDays.toSortedMap(),
+            bosses = stable.bosses.toSortedMap(), runs = stable.runs.toSortedMap(),
         ),
     )
 }

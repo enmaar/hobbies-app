@@ -36,7 +36,7 @@ object RecapRewards {
         val levelFolded: Boolean,
     )
 
-    fun itemOfKill(e: RpgEvent): Long? = if (e.kind == "kill") e.id.removePrefix("kill:").toLongOrNull() else null
+    fun itemOfKill(e: RpgEvent): Long? = if (e.kind == "kill") e.id.removePrefix("kill:").substringBefore(':').toLongOrNull() else null
 
     fun split(got: List<Pair<RpgEvent, Sticker?>>, kills: List<RpgEvent>, held: Set<Long>, levelUpTo: Int?, now: Long = System.currentTimeMillis()): Split {
         val recapped = mutableSetOf<String>()

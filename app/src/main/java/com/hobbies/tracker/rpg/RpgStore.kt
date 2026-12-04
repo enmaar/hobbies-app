@@ -129,6 +129,8 @@ class RpgStore(private val context: Context) {
                 }
             }
             var st = payout.state.copy(stash = stash.takeLast(10))
+            // B21 (D67): each run's completion record lists the boss rewards that run earned.
+            st = st.copy(stable = Runs.noteRewards(st.stable, st.claimed.toSet()))
             val gold = st.gold
             val st0 = base
 
@@ -289,6 +291,44 @@ class RpgStore(private val context: Context) {
         update { it.copy(perks = it.perks + (p.name to it.perk(p) + 1)) }
         process()
         return true
+    }
+
+    // ------------------------------------------------------------------ B21 runs and history
+
+    /** The runs of a title (null = never finished and never replayed). */
+    fun runsOf(itemId: Long): TitleRuns? = _state.value.stable.runs[itemId.toString()]
+
+    /** Every completion record, newest first (withdrawn ones left out). */
+    fun history(): List<CompletionRecord> = Runs.history(_state.value.stable)
+
+    /**
+     * B21 (D67): asks for run n+1 of [i] (saved in the hero first; the title is reset afterwards and the next reward round
+     * commits the run). Refused while a restore runs, when another device writes the hero, or by [Runs.open]'s rules.
+     */
+    suspend fun openReplay(i: com.hobbies.tracker.data.Item, logs: List<com.hobbies.tracker.data.LogEntry>, opId: String, now: Long): Runs.Open = lock.withLock {
+        if (com.hobbies.tracker.backup.RestoreGuard.active || _readOnly.value) return@withLock Runs.Open.No(Runs.Refusal.BUSY)
+        val st = _state.value
+        // A hero that has no class yet (or isn't migrated) keeps no runs: the replay is then just the title reset.
+        if (st.cls == null || st.stable.version < Stable.VERSION) return@withLock Runs.Open.Ok(TitleRuns())
+        val k = i.id.toString()
+        val clock = Stable.clockOf(st, java.time.ZoneId.systemDefault())
+        val r = Runs.open(st.stable.runs[k], i, logs, opId, now, clock::gameDay)
+        if (r is Runs.Open.Ok) save(st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to r.runs))))
+        r
+    }
+
+    /** D67: the sync gate opened (the linked app was reset for the new run). */
+    suspend fun openGate(itemId: Long) {
+        update { st ->
+            val k = itemId.toString()
+            val tr = st.stable.runs[k] ?: return@update st
+            if (tr.syncGate == null) st else st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to tr.copy(syncGate = null))))
+        }
+    }
+
+    /** D69: "Also erase its history" when deleting a title: its completion records go (rewards already earned stay). */
+    suspend fun eraseHistory(itemId: Long) {
+        update { st -> if (st.stable.runs[itemId.toString()] == null) st else st.copy(stable = st.stable.copy(runs = st.stable.runs - itemId.toString())) }
     }
 
     suspend fun setTitle(id: String?) { update { it.copy(title = id) }; WidgetUpdater.update(context) }

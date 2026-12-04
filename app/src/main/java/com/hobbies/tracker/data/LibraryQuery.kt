@@ -126,6 +126,7 @@ object LibraryQuery {
         f.places == setOf(Place.SOMEDAY) -> "Your Someday list is empty. Save titles here that you don't want in Up next yet."
         f.places == setOf(Place.ABANDONED) -> "Nothing abandoned. Good taste, or great patience."
         f.places == setOf(Place.PAUSED) -> "Nothing paused. Pause something from its page."
+        f.places == setOf(Place.CAUGHT_UP) -> "Nothing caught up. When you reach the newest chapter or episode of something still running, it can wait here."
         f.places == setOf(Place.FINISHED) -> "Nothing finished yet. You've got this."
         f.count > 0 -> "No titles match these filters."
         else -> "Nothing here yet. Add a title or paste a whole list."
@@ -160,6 +161,8 @@ object PlaceRules {
             Place.SOMEDAY -> listOf(i.copy(status = Status.ON_HOLD, shelf = Shelf.SOMEDAY, finishedAt = null))
             Place.ABANDONED -> listOf(i.copy(status = Status.ON_HOLD, shelf = Shelf.ABANDONED, finishedAt = null))
             Place.PAUSED -> listOf(i.copy(status = Status.ON_HOLD, shelf = cleared, finishedAt = null))
+            // B21 (D66): waiting for more chapters/episodes. Like Pause: no promotion, progress and history untouched.
+            Place.CAUGHT_UP -> listOf(i.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP, finishedAt = null))
             // Finishing has its own transaction with rewards and the recap (Repository.finish).
             Place.FINISHED -> emptyList()
         }

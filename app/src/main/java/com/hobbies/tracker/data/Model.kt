@@ -55,6 +55,11 @@ enum class Status { ACTIVE, UP_NEXT, ON_HOLD, FINISHED }
 object Shelf {
     const val SOMEDAY = "SOMEDAY"
     const val ABANDONED = "ABANDONED"
+    /**
+     * B21 (D66): caught up with everything that is out of an ongoing manga or show; waiting for more. A shelf of ON_HOLD
+     * like Someday/Abandoned, so the web, Claude and older phones simply see "On hold" (never actionable, never promoted).
+     */
+    const val CAUGHT_UP = "CAUGHT_UP"
 }
 
 /** B18: the six places a title can be in the library. Only NOW and UP_NEXT are actionable. */
@@ -63,6 +68,7 @@ enum class Place(val label: String, val tag: String) {
     UP_NEXT("Up next", "UP NEXT"),
     SOMEDAY("Someday", "SOMEDAY"),
     PAUSED("Paused", "PAUSED"),
+    CAUGHT_UP("Caught up", "CAUGHT UP"),
     ABANDONED("Abandoned", "ABANDONED"),
     FINISHED("Finished", "FINISHED"),
 }
@@ -146,6 +152,7 @@ data class Item(
             Status.ON_HOLD -> when (shelf) {
                 Shelf.SOMEDAY -> Place.SOMEDAY
                 Shelf.ABANDONED -> Place.ABANDONED
+                Shelf.CAUGHT_UP -> Place.CAUGHT_UP
                 else -> Place.PAUSED
             }
         }

@@ -18,7 +18,17 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-data class PlusResult(val item: Item, val reachedEnd: Boolean)
+/**
+ * [reachedEnd]: looks finished ("Did you finish it?"). B21 (D66): [caughtUp] instead when the title is still running and
+ * the step reached what is out ("Caught up?"): never both.
+ */
+data class PlusResult(val item: Item, val reachedEnd: Boolean, val caughtUp: Boolean = false)
+
+/** B21 (D67): the outcome of a replay request. */
+sealed interface ReplayResult {
+    data class Started(val item: Item) : ReplayResult
+    data class Refused(val why: com.hobbies.tracker.rpg.Runs.Refusal) : ReplayResult
+}
 
 /** B17: a finished title, the title that became the new current pick in the same save (or null), and else the first of Up next. */
 data class FinishResult(val finished: Item, val promoted: Item?, val suggested: Item?)
@@ -129,7 +139,7 @@ class Repository(
         return edits.run(null) {
         when (val r = ops.plus(id, amount, opId, tapAt)) {
             is ProgressOps.Result.Refused -> when (r.reason) {
-                ProgressRules.Reason.DUPLICATE, ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it)) }
+                ProgressRules.Reason.DUPLICATE, ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it) && !CaughtUp.ongoing(it), CaughtUp.atLatest(it)) }
                 else -> null
             }
             is ProgressOps.Result.Done -> {
@@ -138,7 +148,8 @@ class Repository(
                 checkMilestones(r.before, r.after)
                 afterLog()
                 if (r.before.moment == Moment.BEDTIME) WindDown.afterEpisode(context)
-                PlusResult(r.after, r.reachedEnd)
+                val caught = CaughtUp.reached(r.before, r.after)
+                PlusResult(r.after, r.reachedEnd && !CaughtUp.ongoing(r.after), caught)
             }
         }
     } }
@@ -187,10 +198,21 @@ class Repository(
      * (a +1, Undo, or the same report already applied) nothing is written and the next sync reads again.
      */
     suspend fun recordSync(old: Item, new: Item, minutes: Int, units: Double) { edits.run(Unit) {
+        // B21 (D67): after a replay, reports still at the old run's progress are stale (the app wasn't reset yet): ignored,
+        // so they can't jump the new run ahead, log old minutes again or finish it twice. A lower report opens the gate.
+        val rpg = runCatching { context.applicationContext as com.hobbies.tracker.HobbiesApp }.getOrNull()?.rpg
+        val tr = rpg?.runsOf(new.id)
+        if (tr?.syncGate != null) {
+            val (accept, gate) = com.hobbies.tracker.rpg.Runs.gate(tr, new)
+            if (!accept) return@run
+            if (gate == null) rpg.openGate(new.id)
+        }
+        // B21 (D66): a title still running is never asked "Did you finish it?" for reaching what is out.
+        val ongoing = CaughtUp.ongoing(new)
         // B17 closeout F05: the "Did you finish it?" question is recorded BEFORE the report is saved, so a stop in between
         // can't lose it. If the report isn't saved (refused, or the app stopped first), the question is dropped again by
         // the next look at the library (CompletionRules.reconcile: the title isn't at its end) and is never shown.
-        if (new.status != Status.FINISHED && Progress.atEnd(new) && !Progress.atEnd(old))
+        if (!ongoing && new.status != Status.FINISHED && Progress.atEnd(new) && !Progress.atEnd(old))
             runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.ask(new.id, System.currentTimeMillis()) }
         when (val r = ops.sync(old, new, minutes, units)) {
             is ProgressOps.Result.Refused -> Unit
@@ -201,7 +223,7 @@ class Repository(
                 } else changed()
                 // B17: a sync never finishes a title by itself; "Yes" goes through the same finish as every other path.
                 // (A title that reached its end some other way is asked about too: once, and never again after "Not yet".)
-                if (r.after.status != Status.FINISHED && Progress.atEnd(r.after) && !Progress.atEnd(r.before))
+                if (!ongoing && r.after.status != Status.FINISHED && Progress.atEnd(r.after) && !Progress.atEnd(r.before))
                     runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.ask(r.after.id, System.currentTimeMillis()) }
             }
         }
@@ -599,8 +621,32 @@ class Repository(
         changed()
     } }
 
-    suspend fun delete(id: Long) { edits.run(Unit) {
+    /**
+     * B21 (D67/D68): Replay / Reread / Rewatch a finished title: run n+1 with progress back to the start, as the current
+     * pick. The run is saved in the hero first, then the title is reset in one transaction; the reward round commits it.
+     * [opId] makes a double tap or a retry open one run only. Undo, corrections and syncs never come here.
+     */
+    suspend fun replay(id: Long, opId: String = "phone:replay:" + java.util.UUID.randomUUID()): ReplayResult { return edits.run(ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.BUSY)) {
+        val i = items.get(id) ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+        val from = i.finishedAt ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+        val now = System.currentTimeMillis()
+        val app = context.applicationContext as com.hobbies.tracker.HobbiesApp
+        when (val o = app.rpg.openReplay(i, logs.forItemOnce(id), opId, now)) {
+            is com.hobbies.tracker.rpg.Runs.Open.No -> return ReplayResult.Refused(o.why)
+            is com.hobbies.tracker.rpg.Runs.Open.Ok -> Unit
+        }
+        val after = ops.replay(id, from) { com.hobbies.tracker.rpg.Runs.reset(it, now) }
+        // The recap of the finished run (if still waiting) goes; its key stays known, so it never comes back.
+        runCatching { app.completions.reconcile(items.allOnce()) }
+        changed()
+        rpgUpdate()
+        return if (after != null) ReplayResult.Started(after) else ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+    } }
+
+    /** D69: deleting keeps the title's completion history unless [eraseHistory]. */
+    suspend fun delete(id: Long, eraseHistory: Boolean = false) { edits.run(Unit) {
         val i = items.get(id) ?: return
+        if (eraseHistory) runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.eraseHistory(id) }
         db.withTransaction {
             logs.deleteForItem(id)
             // B04b: its waiting progress operations go too (the deletion itself is sent to the online profile).

@@ -248,6 +248,24 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
             dismissButton = { TextButton(onClick = { state.prompt = null }) { Text("Not yet") } },
             containerColor = C.Surface2,
         )
+        is Prompt.CaughtUp -> {
+            val unit = if (p.item.type == com.hobbies.tracker.data.MediaType.MANGA) "chapter" else "episode"
+            AlertDialog(
+                onDismissRequest = { state.prompt = null },
+                title = { Text("📚 Caught up with ${p.item.title}?") },
+                text = {
+                    Column {
+                        Text("That's the newest $unit that is out. It's still running, so this isn't the end.", color = C.Muted)
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = { state.prompt = null; state.moveTo(p.item, com.hobbies.tracker.data.Place.CAUGHT_UP) }) { Text("Wait for more (Caught up)", fontWeight = FontWeight.Bold) }
+                        TextButton(onClick = { state.prompt = null }) { Text("Keep it as my pick") }
+                        TextButton(onClick = { state.prompt = null; state.finish(p.item, p.at) }) { Text("It's really finished", color = C.Muted) }
+                    }
+                },
+                confirmButton = {},
+                containerColor = C.Surface2,
+            )
+        }
         is Prompt.Next -> {
             val next: Item? = p.next
             // At night the next show is set up for tomorrow, never started now.
@@ -258,6 +276,7 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
                     Text(
                         when {
                             p.abandoned -> "${p.finished.title} is set aside for good"
+                            p.caughtUp -> "📚 Caught up with ${p.finished.title}"
                             p.paused -> "⏸️ ${p.finished.title} is on hold"
                             night -> "🌙 Saved. Goodnight"
                             else -> "🏁 ${p.finished.title} finished!"

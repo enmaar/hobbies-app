@@ -19,8 +19,13 @@ import kotlinx.coroutines.launch
 sealed interface Prompt {
     /** The +1 reached the end at [at]: ask whether it's finished (B17: "Yes" finishes it at that time). */
     data class LooksDone(val item: Item, val at: Long = System.currentTimeMillis()) : Prompt
+    /**
+     * B21 (D66): the +1 reached the newest chapter/episode that is out of a title still running: "Caught up?" (wait for
+     * more / keep it as my pick / it's really finished). Never a completion by itself.
+     */
+    data class CaughtUp(val item: Item, val at: Long = System.currentTimeMillis()) : Prompt
     /** Put on hold: suggest the next pick from the queue. (B17: finishing has its own Boss defeated recap.) */
-    data class Next(val finished: Item, val next: Item?, val paused: Boolean = false, val abandoned: Boolean = false) : Prompt
+    data class Next(val finished: Item, val next: Item?, val paused: Boolean = false, val abandoned: Boolean = false, val caughtUp: Boolean = false) : Prompt
 }
 
 class AppState(val context: Context, val scope: CoroutineScope) {
@@ -49,6 +54,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
             val streak = repo.snapshotNow().currentStreak
             if (streak >= 2) com.hobbies.tracker.ui.fx.FxBus.emit(com.hobbies.tracker.ui.fx.FxEvent.StreakKept(streak))
         }
+        if (res.caughtUp) { prompt = Prompt.CaughtUp(res.item, res.item.lastActivityAt ?: System.currentTimeMillis()); return@launch }
         if (res.reachedEnd) { prompt = Prompt.LooksDone(res.item, res.item.lastActivityAt ?: System.currentTimeMillis()); return@launch }
         snackbar.currentSnackbarData?.dismiss()
         val r = snackbar.showSnackbar("${item.moment.emoji} ${Progress.short(res.item)}", actionLabel = "Undo", duration = SnackbarDuration.Long)
@@ -91,10 +97,34 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         val next = repo.moveTo(item.id, to)
         when {
             item.status == com.hobbies.tracker.data.Status.ACTIVE && to != com.hobbies.tracker.data.Place.NOW ->
-                prompt = Prompt.Next(item, next, paused = true, abandoned = to == com.hobbies.tracker.data.Place.ABANDONED)
+                prompt = Prompt.Next(item, next, paused = true, abandoned = to == com.hobbies.tracker.data.Place.ABANDONED, caughtUp = to == com.hobbies.tracker.data.Place.CAUGHT_UP)
             to == com.hobbies.tracker.data.Place.NOW -> toast("${item.moment.emoji} Now the current ${item.moment.label.lowercase()} pick")
             else -> toast("${item.title} → ${to.label}")
         }
+    }
+
+    /**
+     * B21 (D67): Replay / Reread / Rewatch: a new run of a finished title, as the current pick, progress from the start.
+     * Earlier runs, their dates, memories and loot stay as they are.
+     */
+    fun replay(item: Item) = scope.launch {
+        when (val r = repo.replay(item.id)) {
+            is com.hobbies.tracker.data.ReplayResult.Started -> toast("${item.moment.emoji} ${replayWord(item).replaceFirstChar { it.uppercase() }} #${runOf(item) ?: 2} started: ${item.title}")
+            is com.hobbies.tracker.data.ReplayResult.Refused -> toast(when (r.why) {
+                com.hobbies.tracker.rpg.Runs.Refusal.TODAY -> "You already started a new ${replayWord(item)} of ${item.title} today"
+                com.hobbies.tracker.rpg.Runs.Refusal.DONE -> "Already started"
+                com.hobbies.tracker.rpg.Runs.Refusal.BUSY -> "Not right now. Try again in a moment"
+                com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED -> "${item.title} isn't finished"
+            })
+        }
+    }
+
+    private fun runOf(item: Item): Int? = runCatching { context.rpgStoreRuns(item.id) }.getOrNull()
+
+    /** B21 (D66): a caught-up title goes to the top of Up next (D60 makes it the pick at the next finish). */
+    fun resume(item: Item) = scope.launch {
+        repo.moveTo(item.id, com.hobbies.tracker.data.Place.UP_NEXT, top = true)
+        toast("${item.title} is first in Up next")
     }
 
     fun startNext(next: Item, quiet: Boolean = false) = scope.launch {
@@ -139,3 +169,13 @@ fun Moment.externalAppName(): String? = when (this) {
 
 /** B04a closeout: the timer keeps running when its session couldn't be saved yet (e.g. during a restore). */
 const val NOT_SAVED = "Not saved yet. The timer keeps running; tap Stop again in a moment."
+
+/** B21: the word for a new run of this kind of title. */
+fun replayWord(i: Item): String = when (i.type) {
+    com.hobbies.tracker.data.MediaType.GAME -> "replay"
+    com.hobbies.tracker.data.MediaType.ANIME, com.hobbies.tracker.data.MediaType.SERIES -> "rewatch"
+    com.hobbies.tracker.data.MediaType.AUDIOBOOK -> "relisten"
+    else -> "reread"
+}
+
+private fun Context.rpgStoreRuns(itemId: Long): Int? = (applicationContext as com.hobbies.tracker.HobbiesApp).rpg.runsOf(itemId)?.let { it.run + (if (it.pending != null) 1 else 0) }

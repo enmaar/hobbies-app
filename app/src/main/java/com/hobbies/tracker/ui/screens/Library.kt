@@ -113,6 +113,7 @@ private enum class PlaceTab(val label: String, val places: Set<Place>) {
     ACTIONABLE("Now & up next", setOf(Place.NOW, Place.UP_NEXT)),
     SOMEDAY("✨ Someday", setOf(Place.SOMEDAY)),
     PAUSED("Paused", setOf(Place.PAUSED)),
+    CAUGHT_UP("Caught up", setOf(Place.CAUGHT_UP)),
     ABANDONED("Abandoned", setOf(Place.ABANDONED)),
     FINISHED("Finished", setOf(Place.FINISHED)),
     ALL("Everything", emptySet()),
@@ -389,6 +390,12 @@ private fun LibraryRow(
             else Text(listOfNotNull(item.type.label, item.creator, item.year).joinToString(" · "), color = C.Muted, fontSize = 12.sp, maxLines = 1)
             if (active && !compact) { Spacer(Modifier.height(6.dp)); GlowBar(Progress.fraction(item), accent, height = 4.dp) }
         }
+        // B21 (D66): a caught-up title with more out: one tap back to the top of Up next (never changes the pick by itself).
+        if (com.hobbies.tracker.data.CaughtUp.newOut(item) != null) {
+            TextButton(onClick = { actions.moveTo(item.id, Place.UP_NEXT, true) }, modifier = Modifier.semantics { contentDescription = "Resume ${item.title}: move it to the top of Up next" }) {
+                Text("Resume", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (item.place == Place.SOMEDAY) {
             // One tap from the wishlist into the actionable queue (end of Up next).
             TextButton(onClick = { actions.moveTo(item.id, Place.UP_NEXT, false) }, modifier = Modifier.semantics { contentDescription = "Move ${item.title} to Up next" }) {
@@ -438,6 +445,7 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
 private fun tagOf(item: Item, queuePos: Int?): String = when (item.place) {
     Place.UP_NEXT -> if (queuePos != null) "UP NEXT · #$queuePos" else "UP NEXT"
     Place.FINISHED -> "FINISHED" + (item.rating?.let { " · " + "★".repeat(it) } ?: "")
+    Place.CAUGHT_UP -> "CAUGHT UP" + (com.hobbies.tracker.data.CaughtUp.newOutText(item)?.let { " · " + it.uppercase() } ?: "")
     else -> item.place.tag
 }
 

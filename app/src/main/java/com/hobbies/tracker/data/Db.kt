@@ -57,6 +57,7 @@ interface LogDao {
     @Insert suspend fun insertAll(logs: List<LogEntry>)
     @Upsert suspend fun upsert(log: LogEntry)
     @Query("DELETE FROM logs WHERE itemId = :itemId") suspend fun deleteForItem(itemId: Long)
+    @Query("SELECT * FROM logs WHERE itemId = :itemId ORDER BY at") suspend fun forItemOnce(itemId: Long): List<LogEntry>
     @Query("DELETE FROM logs WHERE id = :id") suspend fun deleteById(id: Long)
     @Query("SELECT COUNT(*) FROM logs WHERE id = :id") suspend fun count(id: Long): Int
     @Query("DELETE FROM logs") suspend fun clear()

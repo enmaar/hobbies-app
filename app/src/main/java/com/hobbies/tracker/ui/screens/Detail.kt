@@ -38,6 +38,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Replay
+import com.hobbies.tracker.rpgStore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
@@ -105,6 +108,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     var memories by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var linkDialog by remember { mutableStateOf(false) }
+    var confirmReplay by remember { mutableStateOf(false) }
+    var eraseHistory by remember { mutableStateOf(false) }
+    val heroState by ctx.rpgStore.state.collectAsState()
     val i = item ?: run {
         Box(Modifier.fillMaxSize().background(C.Bg))
         return
@@ -138,6 +144,8 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                     .semantics { stateDescription = if (i.isFavorite) "Favourite" else "Not a favourite" },
                             )
                         }
+                        // B21 (D66): more is out of a caught-up title.
+                        com.hobbies.tracker.data.CaughtUp.newOutText(i)?.let { Text("✨ ${it.replaceFirstChar { c -> c.uppercase() }}", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp)) }
                     }
                 }
             }
@@ -196,12 +204,20 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                 ActionRow(Icons.Filled.Pause, "Pause (put on hold, keep your place)", C.Text) { state.hold(i) }
                                 // B18: stopping on purpose is not the same as pausing; progress and history stay.
                                 ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                // B21 (D66): a manga or show that is still running: wait for more instead of finishing.
+                                if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                             }
                             Status.ON_HOLD -> when (i.place) {
                                 Place.SOMEDAY -> {
                                     ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Move to Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
                                     ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                                }
+                                Place.CAUGHT_UP -> {
+                                    ActionRow(Icons.Filled.PlayArrow, "Resume (top of Up next)", C.Text) { state.resume(i) }
+                                    ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
+                                    ActionRow(Icons.Filled.Pause, "Pause instead", C.Text) { state.moveTo(i, Place.PAUSED) }
+                                    ActionRow(Icons.Filled.Check, "It's really finished", C.Text) { state.finish(i) }
                                 }
                                 Place.ABANDONED -> {
                                     ActionRow(Icons.Filled.PlayArrow, "Give it another go (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
@@ -213,6 +229,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                     ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
                                     ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
                                     ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                    if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 }
                             }
@@ -220,10 +237,13 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                 ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Now the current ${i.moment.label.lowercase()} pick") } }
                                 ActionRow(Icons.Filled.VerticalAlignTop, "Move to top of queue", C.Text) { scope.launch { repo.moveToTop(i.id) } }
                                 ActionRow(Icons.Filled.AutoAwesome, "Move to Someday (not now)", C.Text) { state.moveTo(i, Place.SOMEDAY) }
+                                if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                                 ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                             }
                             Status.FINISHED -> {
-                                ActionRow(Icons.Filled.PlayArrow, "Start again", C.Text) { scope.launch { repo.makeActive(i.id) } }
+                                // B21 (D67): a new run is its own explicit action; reopening (a correction) keeps the same run.
+                                ActionRow(Icons.Filled.Replay, "${com.hobbies.tracker.ui.replayWord(i).replaceFirstChar { it.uppercase() }} from the start", C.Text) { confirmReplay = true }
+                                ActionRow(Icons.Filled.PlayArrow, "Not finished yet (reopen)", C.Text) { scope.launch { repo.makeActive(i.id) } }
                                 ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
                             }
                         }
@@ -262,6 +282,10 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                     }
                 }
                 if (memories) MemoriesDialog(i) { memories = false }
+                // B21 (D67): every finished run of this title, kept for good (B38's Trophy Room builds on it).
+                val runs = heroState.stable.runs[i.id.toString()]
+                val records = runs?.records.orEmpty().filter { !it.withdrawn }
+                if (records.isNotEmpty() || (runs?.run ?: 1) > 1) HistoryCard(records, runs?.run ?: 1, i)
                 i.description?.let { d ->
                     Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.animateContentSize().clickable { expanded = !expanded }) {
                         Column(Modifier.padding(16.dp)) {
@@ -284,11 +308,54 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete ${i.title}?") },
-        text = { Text("Its progress and history will be removed.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { repo.delete(i.id); onBack() } }) { Text("Delete", color = Color(0xFFFF6B6B)) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
+        text = {
+            Column {
+                Text("Its progress will be removed. Rewards you earned stay.")
+                // B21 (D69): finished runs stay in your history unless you choose otherwise.
+                Row(Modifier.fillMaxWidth().clickable { eraseHistory = !eraseHistory }.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = eraseHistory, onCheckedChange = { eraseHistory = it })
+                    Text("Also erase its finished history", color = C.Text)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; val erase = eraseHistory; scope.launch { repo.delete(i.id, erase); onBack() } }) { Text("Delete", color = Color(0xFFFF6B6B)) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false; eraseHistory = false }) { Text("Keep") } },
         containerColor = C.Surface2,
     )
+
+    if (confirmReplay) {
+        val word = com.hobbies.tracker.ui.replayWord(i)
+        AlertDialog(
+            onDismissRequest = { confirmReplay = false },
+            title = { Text("Start a $word of ${i.title}?") },
+            text = { Text("Progress goes back to the start and it becomes your current ${i.moment.label.lowercase()} pick. Your earlier finish, its date, stars, notes and loot stay in its history. A fresh boss waits; its loot comes from what you log this time.") },
+            confirmButton = { TextButton(onClick = { confirmReplay = false; state.replay(i) }) { Text("Start ${word}", fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { confirmReplay = false }) { Text("Not now") } },
+            containerColor = C.Surface2,
+        )
+    }
+}
+
+/** B21 (D67): the finished runs of one title, newest first. */
+@Composable
+private fun HistoryCard(records: List<com.hobbies.tracker.rpg.CompletionRecord>, currentRun: Int, i: Item) {
+    val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy") }
+    fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(fmt)
+    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface) {
+        Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("HISTORY", style = MaterialTheme.typography.labelSmall, color = C.Faint)
+            if (i.status != Status.FINISHED && currentRun > 1) Text("Now on ${com.hobbies.tracker.ui.replayWord(i)} #$currentRun", color = i.moment.accent, fontSize = 14.sp)
+            records.sortedByDescending { it.finishedAt }.forEach { r ->
+                Column {
+                    Text((if (r.run > 1) "${com.hobbies.tracker.ui.replayWord(i).replaceFirstChar { it.uppercase() }} #${r.run}" else "First time") + " · finished ${day(r.finishedAt)}", color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    val line = listOfNotNull(r.startedAt?.let { "started ${day(it)}" }, r.progress.takeIf { it.isNotBlank() }, r.rating?.let { "★".repeat(it) }).joinToString(" · ")
+                    if (line.isNotBlank()) Text(line, color = C.Muted, fontSize = 13.sp)
+                    r.note?.let { Text("“$it”", color = C.Muted, fontSize = 13.sp) }
+                    r.quote?.let { Text("❝ $it ❞", color = C.Faint, fontSize = 13.sp) }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -299,6 +366,7 @@ private fun StatusPill(i: Item) {
         Status.ON_HOLD -> when (i.place) {
             Place.SOMEDAY -> "Someday" to C.Muted
             Place.ABANDONED -> "Abandoned" to C.Faint
+            Place.CAUGHT_UP -> "Caught up" to i.moment.accent
             else -> "Paused" to C.Amber
         }
         Status.FINISHED -> "Finished" to Color(0xFF7BE495)

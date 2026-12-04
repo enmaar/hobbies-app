@@ -30,7 +30,11 @@ data class Boss(
     val tier: Int,
     val drops: Int,
     val dead: Boolean,
+    /** B21 (D68): which run of the title this boss is (1 = the first time through; 2+ = a replay, its own reward ids). */
+    val run: Int = 1,
 ) {
+    /** Still to beat. B21: a finished replay that didn't qualify for a kill is neither fighting nor defeated. */
+    val fighting: Boolean get() = !dead && item.status != Status.FINISHED
     val tierName get() = Rpg.tierNames[tier - 1]
 }
 
@@ -251,10 +255,10 @@ object Rpg {
      * When the new estimate is already below what was done, the boss keeps the work it still had before (or, without
      * one, 15% of what was done: the headroom the old game guess always used, [totalMinutes]). Same inputs, same result.
      */
-    fun advanceRuns(runs: Map<String, BossRun>, bossItems: List<Item>): Map<String, BossRun> {
+    fun advanceRuns(runs: Map<String, BossRun>, bossItems: List<Item>, keyOf: (Item) -> String = { it.id.toString() }): Map<String, BossRun> {
         val out = runs.toMutableMap()
         bossItems.filter { it.status == Status.ACTIVE }.forEach { i ->
-            val k = i.id.toString()
+            val k = keyOf(i)
             val pt = parts(i)
             val r = out[k]
             out[k] = when {
@@ -358,6 +362,21 @@ object Rpg {
         return Raid("raid:$monday", l.sumOf { it.minutes }, l.filter { it.kind != "FINISH" }.map { it.moment }.toSet().size, 6 * 60, 3, monday.plusDays(6))
     }
 
+    /**
+     * B21 (D68, owner option A): a replay boss pays at the same rates as the first time, but only for progress LOGGED in
+     * this run (+1, timer, linked app): its damage is capped by the run's logged minutes over the boss's length, and it is
+     * defeated (kill reward) only when the title is finished and that logged progress covers [Runs.KILL_SHARE] of it.
+     * Typing progress in, or marking a fresh replay finished, records the completion but pays no loot.
+     */
+    fun replayBoss(b: Boss, loggedMinutes: Double, run: Int): Boss {
+        // The logged minutes a full run gives, in the +1 / timer scale (e-books log 4 min per % whatever their length).
+        val total = (bossMinutes(b.item) * com.hobbies.tracker.data.ProgressRules.minutesPerUnit(b.item) / minutesPerUnit(b.item).coerceAtLeast(0.01)).coerceAtLeast(1.0)
+        val cap = (loggedMinutes / total).toFloat().coerceIn(0f, 0.99f)
+        val qualifies = b.item.status == Status.FINISHED && loggedMinutes >= Runs.KILL_SHARE * total
+        val d = if (qualifies) 1f else minOf(b.fraction, cap)
+        return b.copy(hp = (b.maxHp * (1 - d)).roundToInt(), fraction = d, drops = (d * 10).toInt().coerceAtMost(9), dead = qualifies, run = run)
+    }
+
     // ------------------------------------------------------------------ the hero
 
     /**
@@ -382,6 +401,9 @@ object Rpg {
         val cls = st1.cls
         val start = if (st1.startedAt > 0) gameDay(st1.startedAt) else today
         val ironCut = 1 - 0.3 * st1.perk(Perk.IRON)
+        // B21 (D67): runs and completion records follow the library (first time: run-1 records for finished titles).
+        if (stable) sr = Runs.reconcile(sr, items, logs, now)
+        val runs = if (stable) sr.runs else emptyMap()
 
         // Missed days (since the hero was made, before today): HP and XP loss, unless a freeze saves the day.
         // A bought freeze only protects days from the day you got it (B03a).
@@ -393,7 +415,7 @@ object Rpg {
         // XP: one per minute of hobby time, with class and perk bonuses. Progress from before the app counts too.
         // B03a: each title keeps the XP it earned at the rate of that moment, so class and perk changes only count from now.
         val rawD = if (stable) {
-            sr = sr.copy(xp = Stable.advanceXp(sr.xp, Stable.credited(snap), st1, streak))
+            sr = sr.copy(xp = Stable.advanceXp(sr.xp, Stable.credited(snap, runs), st1, streak))
             Stable.rawXp(sr)
         } else Stable.legacyRawXp(snap, st1, streak)
         // A missed day costs XP, but never a level, and three active days after it give it back.
@@ -412,25 +434,33 @@ object Rpg {
         val loggedByItem = logs.groupBy { it.itemId }.mapValues { (_, l) -> l.sumOf { it.minutes }.toDouble() }
         val minutesByMoment = HashMap<Moment, Double>()
         logs.forEach { minutesByMoment[it.moment] = (minutesByMoment[it.moment] ?: 0.0) + it.minutes }
-        items.forEach { i -> minutesByMoment[i.moment] = (minutesByMoment[i.moment] ?: 0.0) + legacyMinutes(i, loggedByItem[i.id] ?: 0.0) }
+        val logsByItem = logs.groupBy { it.itemId }
+        items.forEach { i -> minutesByMoment[i.moment] = (minutesByMoment[i.moment] ?: 0.0) + Stable.legacyOf(i, loggedByItem[i.id] ?: 0.0, logsByItem[i.id].orEmpty(), runs[i.id.toString()]) }
         val stats = Stat.entries.associateWith { s -> 1 + (minutesByMoment.filterKeys { Stat.of(it) == s }.values.sum() / 60).toInt() }
 
         val active = items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet()
         // Bosses. B03a: a boss's tier is fixed when it first gives loot (a 10% drop, a kill or a surprise on its log).
         val fresh = if (stable) Stable.newSurpriseLogs(logs, st1, today, gameDay) else emptyList()
         val freshItems = fresh.map { it.itemId }.toSet()
+        // B21 (D68): a replay (run 2+) is its own boss under its own key, sized from the run's view of the title.
         val bossItems = items.filter { it.status == Status.ACTIVE || it.status == Status.FINISHED }
+        val keyOf = { i: Item -> Runs.key(i.id, Runs.runOf(runs, i.id)) }
+        val views = bossItems.map { Runs.view(it, runs[it.id.toString()]) }
         if (stable) {
             val tiers = sr.tiers.toMutableMap()
-            bossItems.forEach { i ->
-                val k = i.id.toString()
+            views.forEach { i ->
+                val k = keyOf(i)
                 if (tiers[k] == null && (i.status == Status.FINISHED || fraction(i) >= 0.1f || i.id in freshItems)) tiers[k] = tier(i)
             }
             sr = sr.copy(tiers = tiers)
         }
-        if (stable) sr = sr.copy(bosses = advanceRuns(sr.bosses, bossItems))
-        val bosses = bossItems.map { boss(it, if (stable) sr.tiers[it.id.toString()] else null, if (stable) sr.bosses[it.id.toString()] else null) }
-            .sortedWith(compareBy<Boss> { it.dead }.thenByDescending { it.item.lastActivityAt ?: 0L })
+        if (stable) sr = sr.copy(bosses = advanceRuns(sr.bosses, views, keyOf))
+        val bosses = views.map { v ->
+            val k = keyOf(v)
+            val b = boss(v, if (stable) sr.tiers[k] else null, if (stable) sr.bosses[k] else null)
+            val tr = runs[v.id.toString()]
+            if (tr == null || tr.run <= 1) b else replayBoss(b, Runs.runMinutes(logs, v.id, tr), tr.run)
+        }.sortedWith(compareBy<Boss> { it.dead }.thenByDescending { it.item.lastActivityAt ?: 0L })
 
         // Quests and the golden day: fixed once chosen (B03a), so changing your hobbies never rewrites a past day.
         val titlesNow = items.filter { it.status == Status.ACTIVE }.associate { it.moment to it.title }
@@ -555,12 +585,12 @@ object Rpg {
             val drops = if (b.dead) 9 else b.drops
             for (n in 1..drops) {
                 // Each 10% still drops loot (a steady milestone), but the size varies: x1, sometimes x2, now and then x5.
-                val id = "drop:${b.item.id}:$n"
+                val id = Runs.dropId(b.item.id, b.run, n)
                 val size = Surprises.dropMultiplier(st.seed, id)
                 val tag = when (size) { 5 -> " · rich vein ×5"; 2 -> " · double loot"; else -> "" }
                 out += RpgEvent(id, "drop", g(10 * t * size), 1, null, "${n * 10}% loot from ${b.item.title}$tag", t)
             }
-            if (b.dead) out += RpgEvent("kill:${b.item.id}", "kill", g(100 * t), 3 + st.perk(Perk.LOOT), "kill$t", "Defeated ${b.item.title}", t)
+            if (b.dead) out += RpgEvent(Runs.killId(b.item.id, b.run), "kill", g(100 * t), 3 + st.perk(Perk.LOOT), "kill$t", "Defeated ${b.item.title}", t)
         }
         // Quests and raids count from the day the hero was made. B03a: each day's quests are the ones fixed for it, and days
         // before the migration (or more than 35 days ago) are closed, so old days never pay out again.

@@ -212,6 +212,31 @@ class ProgressOps(
     }
 
     /**
+     * B21 (D67): the title reset for a replay (run n+1), in one locked transaction: only while it is still the finished
+     * run the replay was asked for ([fromFinishedAt]); the old current pick goes to the front of Up next (as Start now);
+     * the progress reset is sent to the online profile like any correction (SET). Returns the reset title, or null.
+     */
+    suspend fun replay(id: Long, fromFinishedAt: Long, reset: (Item) -> Item): Item? = lock.withLock {
+        val now = clock()
+        store.transaction {
+            val cur = store.item(id) ?: return@transaction null
+            if (cur.status != Status.FINISHED || cur.finishedAt != fromFinishedAt) return@transaction null
+            val after = reset(cur)
+            val picks = store.pickAndQueue(cur.moment)
+            val front = (picks.filter { it.status == Status.UP_NEXT }.minOfOrNull { it.queueOrder } ?: 0) - 1
+            picks.filter { it.status == Status.ACTIVE && it.id != id }.forEach { store.update(it.copy(status = Status.UP_NEXT, queueOrder = front)) }
+            store.update(after)
+            if (ProgressFields.of(cur) != ProgressFields.of(after)) {
+                val op = "phone:set:${newId()}"
+                val hash = hashOf("SET", id, ProgressFields.of(after).toString())
+                store.saveOp(OpRecord(op, hash, id, null, now))
+                store.enqueue(OutboxEntry(opId = op, hash = hash, kind = "SET", itemId = id, logId = null, param = json.encodeToString(OpParam.serializer(), OpParam(set = after)), at = now))
+            }
+            after
+        }
+    }
+
+    /**
      * Stops the session timer: one TIMER log with the measured minutes. The note is cleared once the session is saved,
      * or is known to be saved already (same operation id, B04b: remembered across restarts) or can never be saved (title
      * deleted). If the save fails or is interrupted, the note stays and Stop can be tapped again: a real session is never lost.

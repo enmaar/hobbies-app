@@ -134,7 +134,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState) {
 
     val all = Stickers.all
     val counts = HeroCounts(
-        bossesAlive = hero.bosses.count { !it.dead },
+        bossesAlive = hero.bosses.count { it.fighting },
         questsDone = hero.quests.count { it.done },
         questsTotal = hero.quests.size,
         stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 },
@@ -187,7 +187,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState) {
         when (tab) {
             HeroSection.OVERVIEW -> { item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
-                val alive = hero.bosses.filter { !it.dead }
+                val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
                 item(key = "b-info") { Text("Every 10% drops loot. Finishing a title is a kill with a big loot drop.", color = C.Muted, fontSize = 13.sp) }
                 alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b) } }
