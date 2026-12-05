@@ -40,6 +40,8 @@ object WhatNow {
     }
 
     private const val DAY = 24L * 3600 * 1000
+    /** A mood you asked for weighs a bit more than the strongest habit (max 3.2), so asking really changes the pick. */
+    private const val MATCH = 3.5
 
     /** The moments that may be suggested now (car and hidden moments out; at night only Bedtime/Kobo when they have a pick). */
     fun candidates(items: List<Item>, hidden: Set<Moment>, now: LocalDateTime, bedtimeMinutes: Int?): List<Item> {
@@ -81,7 +83,7 @@ object WhatNow {
         return cands.map { i ->
             val parts = ArrayList<Pair<Double, String?>>() // points, reason (null = no reason to show)
             val h = habit[i.moment] ?: 0.0
-            parts += min(h, 8.0) * 0.5 to (if (h >= 3.0) habitReason(i.moment, now) else null)
+            parts += min(h, 8.0) * 0.4 to (if (h >= 3.0) habitReason(i.moment, now) else null)
             parts += (prior[i.moment] ?: 0.0) to null
 
             val last = listOfNotNull(lastByItem[i.id], i.lastActivityAt).maxOrNull()
@@ -125,13 +127,13 @@ object WhatNow {
         val own = Tags.normalize(m.label) in tags
         return when (m) {
             Mood.COZY -> when {
-                has("cozy", "comfort rewatch") || own -> 3.0 to "Nice and cozy"
+                has("cozy", "comfort rewatch") || own -> MATCH to "Nice and cozy"
                 has("intense") -> -1.5 to null
                 else -> 0.0 to null
             }
-            Mood.INTENSE -> if (has("intense") || own) 3.0 to "Something intense" else 0.0 to null
+            Mood.INTENSE -> if (has("intense") || own) MATCH to "Something intense" else 0.0 to null
             Mood.LIGHT -> when {
-                has("funny", "short", "light") || own -> 3.0 to "Light and easy"
+                has("funny", "short", "light") || own -> MATCH to "Light and easy"
                 has("intense", "emotional") -> -1.5 to null
                 else -> 0.0 to null
             }
@@ -140,13 +142,14 @@ object WhatNow {
                 if (has("cozy", "comfort rewatch", "short", "funny") || own) p += 2.5
                 if (has("intense")) p -= 3.0
                 if (step <= 25) p += 1.0
+                if (step >= 30) p -= 0.5 // a whole game session asks more of a tired mind than an episode
                 p to (if (p > 0) "Easy on a tired mind" else null)
             }
             Mood.NEW -> when {
-                own -> 2.5 to "Something fresh"
-                Progress.fraction(i)?.let { it <= 0f } ?: (i.chapter == 0 && i.episode == 0 && i.hoursPlayed <= 0.0 && i.percent == 0) -> 2.5 to "Something fresh"
-                idleDays == null || idleDays >= 7 -> 2.5 to "Something fresh"
-                idleDays <= 1 -> -1.0 to null
+                own -> MATCH to "Something fresh"
+                Progress.fraction(i)?.let { it <= 0f } ?: (i.chapter == 0 && i.episode == 0 && i.hoursPlayed <= 0.0 && i.percent == 0) -> MATCH to "Something fresh"
+                idleDays == null || idleDays >= 7 -> MATCH to "Something fresh"
+                idleDays <= 1 -> -1.5 to null
                 else -> 0.0 to null
             }
         }

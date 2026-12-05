@@ -88,6 +88,16 @@ class TagsTest {
         assertNull(CloudRows.itemOf(CloudRows.item(manga(2)), 2)!!.tags)
     }
 
+    @Test fun aRowWhoseTagsAreNotTextStaysReadable_andKeepsThemUnchanged() {
+        // Found by the existing B04b round-trip test: another client could write "tags" as a list. The title must still
+        // be read (never skipped), its tags stay unknown here, and the list goes back online exactly as it came.
+        val online = CloudRows.json.parseToJsonElement(CloudRows.item(manga(1)).toString().dropLast(1) + ""","tags":["a","b"]}""")
+        val i = CloudRows.itemOf(online, 1)!!
+        assertNull(i.tags)
+        assertTrue(i.extra!!.contains("tags"))
+        assertTrue(CloudRows.same(online, CloudRows.item(i)))
+    }
+
     private val dir = Files.createTempDirectory("b22").toFile()
     private var tick = 0L
     private fun engine(s: BackupRestoreTest.FakeStores) = RestoreEngine(s, dir, true, "test", clock = { 1_800_000_000_000L + tick++ })

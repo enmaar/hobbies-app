@@ -43,7 +43,13 @@ object CloudRows {
     /** A row's data as a title; null when it can't be read (counted and retried, never silently skipped). */
     fun itemOf(e: JsonElement, id: Long): Item? = runCatching {
         val o = e.jsonObject
-        json.decodeFromJsonElement(Item.serializer(), JsonObject(o - "extra")).copy(id = id, extra = extraOf(o, itemKeys))
+        // B22: "tags" is known only as text. A row whose "tags" is something else (another client's list, say) keeps it as
+        // an unknown field, sent back unchanged, instead of making the whole title unreadable.
+        val tags = o["tags"]
+        val tagsText = tags == null || tags is JsonNull || (tags is JsonPrimitive && tags.isString)
+        val known = if (tagsText) itemKeys else itemKeys - "tags"
+        val data = if (tagsText) o - "extra" else o - "extra" - "tags"
+        json.decodeFromJsonElement(Item.serializer(), JsonObject(data)).copy(id = id, extra = extraOf(o, known))
     }.getOrNull()
 
     fun logOf(e: JsonElement, id: Long): LogEntry? = runCatching {

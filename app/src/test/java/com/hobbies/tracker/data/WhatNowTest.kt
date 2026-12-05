@@ -108,7 +108,7 @@ class WhatNowTest {
     }
 
     @Test fun weekdayHabitsCountLessOnWeekends() {
-        val weekdayKobo = habit(kobo(), wed19, 8)
+        val weekdayKobo = habit(kobo(), wed19, 4)
         assertEquals(Moment.KOBO, rank(everyday, weekdayKobo).first().moment)
         // Saturday 19:00, same logs: weekend clock prior (big screen) and the down-weighted weekday habit.
         val sat19 = LocalDateTime.of(2026, 12, 5, 19, 0)
@@ -128,7 +128,9 @@ class WhatNowTest {
         val r = rank(everyday, ask = Ask(time = Time.M5))
         assertEquals(Moment.QUICK, r.first().moment)
         assertTrue(r.first().reason, r.first().reason.contains("Fits 5 min"))
-        assertEquals(Moment.BIG_SCREEN, r.last().moment)
+        // Everything that needs more than a few minutes drops below zero (kept, never removed).
+        assertTrue(r.drop(1).all { it.score < 0 })
+        assertEquals(5, r.size)
     }
 
     @Test fun fifteenMinutesAllowsABookSession_thirtyAnEpisode_anHourTheBigScreen() {
