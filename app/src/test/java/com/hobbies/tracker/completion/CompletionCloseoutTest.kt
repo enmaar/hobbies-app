@@ -444,7 +444,7 @@ class CompletionCloseoutTest {
     @Test fun f06_newBackupsAreFormat7_andAnOlderAppRefusesThemBeforeChangingAnything() = runBlocking {
         assertEquals(10, BackupFormat.CURRENT) // B18 raised it to 8 (shelf, favourite), B20 to 9 (length, D63), B21 to 10 (runs, D70); an app from before B17 (6) still refuses
         val text = BackupFormat.encode(engine(BackupRestoreTest.FakeStores(library(), logs, PortableSettings(dailyGoal = 2), RpgState())).snapshot())
-        assertEquals(9, BackupFormat.decode(text).version)
+        assertEquals(10, BackupFormat.decode(text).version)
         val asOldApp = BackupCheck.inspect(text, true, current = 6)
         assertTrue(asOldApp is Inspection.Problem)
         assertTrue((asOldApp as Inspection.Problem).reason.contains("newer version"))
