@@ -1,6 +1,6 @@
 # B21 closeout: short phone retest (Hobbies Test only, about 5 minutes)
 
-Use **Hobbies Test build BUILD_N**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-BUILD_N (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
+Use **Hobbies Test build 209**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-209 (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
 
 1. **Caught up takes no +1.** Open a title in Library › Caught up. There is no +1 button, no timer and no "Open in…". Resume, Start now, Pause instead and It's really finished are still there. Tap **Resume**: the +1 is back.
 2. **Linked manga reaches the newest chapter** (if you have a running manga linked to Mihon): read up to the newest chapter in Mihon and let it sync. You get **"Caught up with …?"**, not "Did you finish it?". Tap **Keep it as my pick**: nothing moves.

@@ -2,8 +2,8 @@
 
 ## 1. Batch, commit, build
 - **B21 closeout** after the independent review of build 205 (`95724ce`, 8.3/10, focused closeout). Still **RISKY** (D32): hero state, replay reward eligibility, linked-app sync.
-- Repository `enmaar/hobbies-app`, branch `claude/project-thread-a4qk4t`. Closeout code `845ed4b` (one commit on top of the reviewed `e1ca1df`).
-- **Build to install:** Hobbies Test build **BUILD_N**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-BUILD_N · `Hobbies-Test.apk` · SHA-256 `APK_SHA` · package `com.hobbies.tracker.test` · test key only (cert `6abcf068…`).
+- Repository `enmaar/hobbies-app`, branch `claude/project-thread-a4qk4t`. Closeout code `845ed4b`, `5123d1b`, `bd12ffb` on top of the reviewed `e1ca1df`; build 209 is `bd12ffb`.
+- **Build to install:** Hobbies Test build **209**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-209 · `Hobbies-Test.apk` · SHA-256 `8a7e1442b2aeef2ca1af482bbdd1d3930f721d503d52253ac7777f41526afcac` · package `com.hobbies.tracker.test` · test key only (cert `6abcf068…`).
 - Preserved: D60, D62, D64, D66–D71, Room v6, backup format 10, every reward id and rate. No economy change, no Supabase change, nothing deployed, nothing merged.
 
 ## 2. Findings and fixes
@@ -35,13 +35,13 @@
 - `recordSync` no longer opens the gate before the report is saved: it remembers (run, gate) and calls `RpgStore.openGate(itemId, run, gate)` only after `ProgressOps.sync` returned Done; `Runs.opened` clears the gate only for the same run and the same gate value, so an old or overlapping report (or one read before a newer replay) can't open it. A refused lower report keeps the gate, so a late report at the old end is still ignored. The gate lives in the hero file (survives a restart).
 
 ## 3. Tests
-- **Unit tests** (`./gradlew testDebugUnitTest`, CI Build APK): UNIT_RESULT
+- **Unit tests** (`./gradlew testDebugUnitTest`, CI Build APK): **565 passed, 0 failed** (build 209, run 47538010500). Web and connector checks in the same run: all PASS (sync-db 56 passed, 0 failed; connector-db all B21 F04 checks PASS). Earlier rounds, kept for the record: build 207 (run 47534523297) had 1 failure, `CompletionCloseoutTest.f05_memoriesAndAnswersAreSavedOnTheAppScope` (a source-order check: the new Caught up dialog was placed before the finish dialog), fixed in `5123d1b` by moving it after.
   - New in `RunsTest` (14): F01 failed reset then unrelated reopen never commits; interruption after the database commit is committed from the operation record (also long after the window) and the same operation is refused twice; recovery without operation records uses the reset title; deleted before the reset drops the pending and keeps history; replay operations kept for good (25+). F02 shorter/longer totals and a look-up length unlock nothing, finish without enough logged progress pays no kill; manga timer sessions give no replay loot, Undo takes the step back, a fully logged run pays its kill once at the first rate; games (hours, a new length changes nothing) and audiobooks (listening minutes). F03 migrated records list loot earned before through the store path with nothing new paid; no hero means no reset. F04 Caught up takes no +1 but corrections, Resume and finishing work; a linked app at the newest chapter asks "Caught up?" once, the pick unchanged, repeated reports ask nothing, WAIT/DROP. F05 a refused lower report keeps the gate so a stale old report is still ignored, survives a restart, a saved lower report opens it; the gate belongs to its run.
   - The test helper now mirrors `RpgStore.process` exactly (same early return, no extra bookkeeping) and `Repository.replay`/`recordSync`.
   - One existing assertion changed on purpose: `caughtUp_shelfQueueAndNewContent` now expects Caught up to be set aside (F04 asked for it).
   - Web and connector checks (CI, local Postgres): `sync-db.test.mjs` "B21 closeout F04 web" and `connector-db.test.mjs` "B21 F04" (log_progress refused on CAUGHT_UP with nothing changed, shelf reported, kept by edits, explicit finish works).
   - Before CI: a local plain-JVM run of the pure suites passed (RunsTest 30/30, ProgressOps 18, DurableOps 8, Surprises 11, ProgressStep 5, ProgressRewards 3).
-- **Targeted emulator check (RISKY gate):** EMU_RESULT
+- **Targeted emulator check (RISKY gate):** **PASS** on build 209 (`bd12ffb`), run 47538010551: update from Hobbies Test 201 to this build, **374 OK, 0 failed (46 B21 checks), Crashes: 0**, core set (install, update, startup, +1, backup/restore round trip) included. Earlier round: build 208 run 47534926863 had 373 OK and 1 failure in the new 'no +1 while Caught up' device check; the app was right (the hook's second +1 fell inside the double-tap window and was answered DUPLICATE before the Caught up check), so only the test hook changed (`bd12ffb`, explicit amount).
   - New device checks: no +1 while Caught up; a linked app at the newest chapter asks "Caught up?", not "Did you finish it?", report saved, nothing moved.
 
 ## 4. Carry-overs recorded
