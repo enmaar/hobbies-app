@@ -980,7 +980,7 @@ b21 "a correction is no new run and withdraws the finish" "$(val "$r" CORRECTION
 b21 "a deleted title keeps its history" "$(val "$r" DELETED_HISTORY)" "true"
 b21 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
 # Core (D32): backup (format 10, with the runs) and restore round trip, then a +1.
-r=$(hook --es test_backup_now 1); echo "$r"
+r=$(hook --es test_backup_now 1); echo "$r"; b21_bk="$r"
 b21 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 b21 "the backup is format 10" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
@@ -993,6 +993,15 @@ b21 "core: restore" "$(val "$r" RESTORE)" "Restored"
 b21 "core: restore brings back exactly the same save" "$(val "$r" FINGERPRINT)" "$fpb"
 sleep 3
 after=$(hook --es test_b21 state); echo "$after"
+# B21 acceptance (diagnostics only, no check): which hero fields differ between the backup, the save read right after the
+# restore (the restore itself verified it against the backup) and the save a few seconds later.
+hero_diff() { diff <(echo "$1" | tr ',' '\n' | sed 's/ pendingN.*//') <(echo "$2" | tr ',' '\n' | sed 's/ pendingN.*//') | grep '^>' | cut -c3- | cut -d: -f1 | tr '\n' ' '; }
+echo "B21 HERO FIELDS backup:  $(val "$b21_bk" HERO_FIELDS)"
+echo "B21 HERO FIELDS restore: $(val "$r" HERO_FIELDS)"
+echo "B21 HERO FIELDS later:   $(val "$after" HERO_FIELDS)"
+echo "B21 HERO FIELDS CHANGED backup->restore: [$(hero_diff "$(val "$b21_bk" HERO_FIELDS)" "$(val "$r" HERO_FIELDS)")]"
+echo "B21 HERO FIELDS CHANGED backup->later: [$(hero_diff "$(val "$b21_bk" HERO_FIELDS)" "$(val "$after" HERO_FIELDS)")]"
+echo "B21 RECAPS WAITING before backup-restore: $(val "$before" RECAPS_WAITING), after: $(val "$after" RECAPS_WAITING)"
 for k in CAUGHT_PLACE RUN RECORDS FIRST_NOTE DELETED_HISTORY REPLAY_KILL; do
   b21 "after restore: $k unchanged" "$(val "$after" $k)" "$(val "$before" $k)"
 done

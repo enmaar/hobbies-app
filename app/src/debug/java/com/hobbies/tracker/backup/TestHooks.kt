@@ -194,6 +194,8 @@ object TestHooks {
                     out.append("BACKUP=").append(if (Backups.backupNow(app).isSuccess) "ok" else "failed").append('\n')
                     // The save right after the backup (what the backup holds, unless something changed it in between).
                     out.append("BACKUP_FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+                    // B21 acceptance: the hero field by field (test-only diagnostics, see heroFields).
+                    out.append("HERO_FIELDS=").append(heroFields(app)).append('\n')
                     // And what the newest daily backup file itself holds.
                     val f = File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
                     val i = f?.let { Backups.inspectFile(it) }
@@ -213,6 +215,7 @@ object TestHooks {
                 }
                 if (fp != null || restore != null) {
                     out.append("FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+                    out.append("HERO_FIELDS=").append(heroFields(app)).append('\n')
                     out.append("PARTS=").append(partsNow(app)).append('\n')
                 }
                 out.append("HOLD=").append(app.repo.prefs.get().cloudHoldSince > 0).append('\n')
@@ -742,6 +745,9 @@ object TestHooks {
                 out.append("FIRST_NOTE=").append(rr?.let { store.runsOf(it.id)?.records?.firstOrNull()?.note }).append('\n')
                 out.append("DELETED_HISTORY=").append(store.history().any { it.title.startsWith("B21 Gone ") }).append('\n')
                 out.append("REPLAY_KILL=").append(rr != null && "kill:${rr.id}:r2" in claimed()).append('\n')
+                // B21 acceptance diagnostics: the hero field by field, and the Boss defeated recaps still waiting.
+                out.append("HERO_FIELDS=").append(heroFields(app)).append('\n')
+                out.append("RECAPS_WAITING=").append((app.applicationContext as com.hobbies.tracker.HobbiesApp).completions.state.value.recaps.size).append('\n')
             }
         }
     }
@@ -941,6 +947,33 @@ object TestHooks {
             " logs:" + h(BackupFormat.fingerprint(emptyList(), logs, null, null)) + "(${logs.size})" +
             " hero:" + (if (hero == null) "none" else h(BackupFormat.fingerprint(emptyList(), emptyList(), hero, null))) +
             " settings:" + (if (settings == null) "none" else h(BackupFormat.fingerprint(emptyList(), emptyList(), null, settings)))
+    }
+
+    /**
+     * B21 acceptance (test-only diagnostics): a short hash of every field of the saved hero (the stable reward inputs one
+     * level deeper, as `stable.<field>`), written in a fixed order (object keys and lists of plain values sorted), plus
+     * the number of not-yet-shown big moments and stashed surprises. Comparing two of these lines names exactly the
+     * fields that changed. The fingerprint checks themselves are unchanged.
+     */
+    suspend fun heroFields(c: Context): String {
+        val hero = AndroidSaveStores(c).readHero() ?: return "none"
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
+        fun canon(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.toSortedMap().mapValues { canon(it.value) })
+            is kotlinx.serialization.json.JsonArray -> {
+                val items = e.map { canon(it) }
+                kotlinx.serialization.json.JsonArray(if (items.all { it is kotlinx.serialization.json.JsonPrimitive }) items.sortedBy { it.toString() } else items)
+            }
+            else -> e
+        }
+        fun h(e: kotlinx.serialization.json.JsonElement) = BackupFormat.sha256(canon(e).toString()).take(6)
+        val obj = json.encodeToJsonElement(com.hobbies.tracker.rpg.RpgState.serializer(), hero) as kotlinx.serialization.json.JsonObject
+        val parts = mutableListOf<String>()
+        for ((k, v) in obj.toSortedMap()) {
+            if (k == "stable" && v is kotlinx.serialization.json.JsonObject) v.toSortedMap().forEach { (sk, sv) -> parts += "stable.$sk:${h(sv)}" }
+            else parts += "$k:${h(v)}"
+        }
+        return parts.joinToString(",") + " pendingN=${hero.pending.size} stashN=${hero.stash.size}"
     }
 
     suspend fun fingerprintNow(c: Context): String {
