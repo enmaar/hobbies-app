@@ -156,8 +156,24 @@ fun CompletionRecaps(state: AppState, onAdd: (Moment) -> Unit, onChoose: (Moment
         }
     }
     val ai = askItem
-    // B21 closeout F04: a linked app reached what is out of a title still running: "Caught up?", never a finish question.
-    if (ai != null && ask != null && ask.caughtUp && showing == null && head == null) {
+    if (ai != null && ask != null && !ask.caughtUp && showing == null && head == null) AlertDialog(
+        // Dismissing without an answer keeps the question for later (it isn't a "Not yet").
+        onDismissRequest = { askItem = null; dismissed = ask },
+        title = { Text("🎉 Did you finish ${ai.title}?") },
+        text = { Text("Your linked app says you reached the end. Mark it finished?") },
+        confirmButton = { TextButton(onClick = {
+            askItem = null
+            // F05: the question is forgotten only once the finish is saved; an interrupted finish asks again.
+            app.launch {
+                val cur = ctx.repo.get(ai.id)
+                if (cur != null && cur.status != Status.FINISHED) state.finishNow(cur, cur.lastActivityAt ?: ask.at)
+                if (ctx.repo.get(ai.id).let { it == null || it.status == Status.FINISHED }) ctx.completions.answered(ai.id)
+            }
+        }) { Text("Yes, finished!") } },
+        dismissButton = { TextButton(onClick = { askItem = null; app.launch { ctx.completions.declined(ai.id) } }) { Text("Not yet") } },
+        containerColor = C.Surface2,
+    ) else if (ai != null && ask != null && ask.caughtUp && showing == null && head == null) {
+        // B21 closeout F04: a linked app reached what is out of a title still running: "Caught up?", never a finish question.
         val unit = if (ai.type == com.hobbies.tracker.data.MediaType.MANGA) "chapter" else "episode"
         AlertDialog(
             // Dismissing without an answer keeps the question for later.
@@ -189,23 +205,7 @@ fun CompletionRecaps(state: AppState, onAdd: (Moment) -> Unit, onChoose: (Moment
             confirmButton = {},
             containerColor = C.Surface2,
         )
-    } else if (ai != null && ask != null && showing == null && head == null) AlertDialog(
-        // Dismissing without an answer keeps the question for later (it isn't a "Not yet").
-        onDismissRequest = { askItem = null; dismissed = ask },
-        title = { Text("🎉 Did you finish ${ai.title}?") },
-        text = { Text("Your linked app says you reached the end. Mark it finished?") },
-        confirmButton = { TextButton(onClick = {
-            askItem = null
-            // F05: the question is forgotten only once the finish is saved; an interrupted finish asks again.
-            app.launch {
-                val cur = ctx.repo.get(ai.id)
-                if (cur != null && cur.status != Status.FINISHED) state.finishNow(cur, cur.lastActivityAt ?: ask.at)
-                if (ctx.repo.get(ai.id).let { it == null || it.status == Status.FINISHED }) ctx.completions.answered(ai.id)
-            }
-        }) { Text("Yes, finished!") } },
-        dismissButton = { TextButton(onClick = { askItem = null; app.launch { ctx.completions.declined(ai.id) } }) { Text("Not yet") } },
-        containerColor = C.Surface2,
-    )
+    }
 }
 
 /** The phone's real pieces behind [RecapFlow]. */

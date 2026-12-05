@@ -26,7 +26,7 @@ B17,3,Consolidated completion and queue flow,"B05,B06,B07,B16","O01,O13",A15,ACC
 B18,3,Library search and Someday backlog,"B13,B17",O16,A16,ACCEPTED 2026-12-03 (9.9/10; build 180),reports/B18.md; reports/B18-closeout.md; reports/B18-final-closeout.md; reports/B18-C03.md,
 B19,3,Quick add and metadata enrichment,B18,O17,A17,ACCEPTED 2026-12-03 (9.8/10; build 187; owner phone retest not confirmed),reports/B19.md; reports/B19_phone_steps.md; reports/B19-closeout.md; reports/B19-final-closeout.md,
 B20,3,"Duration, pace and stable boss HP","B05,B17,B18",O14,A11,ACCEPTED 9.7 (owner phone check of build 196 passed),reports/B20-final-closeout.md,
-B21,3,"Ongoing titles, replay and personal history","B17,B20",O13,A16,READY FOR REVIEW (build 205),reports/B21.md,
+B21,3,"Ongoing titles, replay and personal history","B17,B20",O13,A16,CLOSEOUT READY FOR REVIEW (review 8.3; F01-F05 fixed),reports/B21-closeout.md,
 B22,3,"Tags, mood and adaptive What Now?","B18,B20,B21","O03,O19",A18,NOT STARTED,,
 B23,3,Scroll catcher outcome learning,"B22,B07",O02,A18,NOT STARTED,,
 B24,3,"Statistics, recaps and measured wellbeing","B23,B20",O03,A19,NOT STARTED,,
