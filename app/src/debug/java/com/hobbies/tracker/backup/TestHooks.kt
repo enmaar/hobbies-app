@@ -48,6 +48,8 @@ import java.io.File
  *        and a cleared length never give HP back or pay a drop twice, see [b20Step]) | state (after a backup round trip)
  *   B21: test_b21 run (Caught up, replay runs and completion history through the real repository and reward round, see
  *        [b21Step]) | state (after a backup round trip)
+ *   B22: test_b22 run (tags, mood/time ranking, night window, car, Library tag filter and the opt-out through the real
+ *        repository and settings, see [b22Step]) | state (after a backup round trip)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -79,7 +81,8 @@ object TestHooks {
         val b19 = intent.getStringExtra("test_b19")
         val b20 = intent.getStringExtra("test_b20")
         val b21 = intent.getStringExtra("test_b21")
-        if (b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        val b22 = intent.getStringExtra("test_b22")
+        if (b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -152,6 +155,7 @@ object TestHooks {
                 if (b19 != null) b19Step(app, b19, out)
                 if (b20 != null) b20Step(app, b20, out)
                 if (b21 != null) b21Step(app, b21, out)
+                if (b22 != null) b22Step(app, b22, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -758,6 +762,63 @@ object TestHooks {
                 out.append("SETTLE_SHOWN=").append(shown.size).append('\n')
                 out.append("HERO_FIELDS=").append(heroFields(app)).append('\n')
                 out.append("FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+            }
+        }
+    }
+
+    /**
+     * B22 (D74–D76): a new manga becomes the Quick pick and gets the tags "cozy" and an own tag; the saved tags, the
+     * ranking with a mood and a time chip, the night window, the car, the Library tag filter and the opt-out (exactly the
+     * old suggestion, synced as its own field) are read back from the real save and settings.
+     */
+    private suspend fun b22Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val W = com.hobbies.tracker.data.WhatNow
+        suspend fun named(prefix: String) = repo.allItemsOnce().firstOrNull { it.title.startsWith(prefix) }
+        when (step) {
+            "run" -> {
+                val now = System.currentTimeMillis()
+                val Q = com.hobbies.tracker.data.Moment.QUICK
+                val id = repo.add("B22 Cozy $now", com.hobbies.tracker.data.MediaType.MANGA, Q)
+                repo.makeActive(id)
+                repo.toggleTag(id, "Cozy")
+                repo.toggleTag(id, "My Own Tag")
+                repo.toggleTag(id, "temp")
+                repo.toggleTag(id, "temp") // removed again
+                out.append("TAGS=").append(repo.get(id)?.tags).append('\n')
+                val snap = repo.snapshotNow()
+                val nowT = java.time.LocalDateTime.now()
+                val zone = java.time.ZoneId.systemDefault()
+                // Others' tags (none in this save) never beat the tagged pick for "Cozy" at a daytime hour. Without logs, so
+                // the many test logs of the earlier steps (habit, momentum: unit tested) don't decide the device check.
+                val noon = nowT.withHour(13).withMinute(0)
+                val cozy = W.rank(snap.items, emptyList(), W.Ask(mood = W.Mood.COZY), noon, now, zone)
+                out.append("COZY_TOP=").append(cozy.firstOrNull()?.item?.id == id).append('\n')
+                out.append("COZY_REASON=").append(cozy.firstOrNull()?.reasons?.contains("Nice and cozy")).append('\n')
+                val five = W.rank(snap.items, emptyList(), W.Ask(time = W.Time.M5), noon, now, zone)
+                out.append("TIME5_TOP=").append(five.firstOrNull()?.moment).append('\n')
+                out.append("NO_CAR=").append(W.rank(snap.items, snap.logs, W.Ask(), noon, now, zone).none { it.moment == com.hobbies.tracker.data.Moment.CAR }).append('\n')
+                val night = W.rank(snap.items, snap.logs, W.Ask(), nowT.withHour(23).withMinute(30), now, zone, emptySet(), 22 * 60 + 30).map { it.moment }.toSet()
+                val calm = setOf(com.hobbies.tracker.data.Moment.BEDTIME, com.hobbies.tracker.data.Moment.KOBO)
+                val hasCalm = snap.items.any { it.status == com.hobbies.tracker.data.Status.ACTIVE && !it.setAside && it.moment in calm }
+                out.append("NIGHT_CALM=").append(if (hasCalm) calm.containsAll(night) else night.isNotEmpty()).append('\n')
+                out.append("LIB_FILTER=").append(com.hobbies.tracker.data.LibraryQuery.apply(snap.items, com.hobbies.tracker.data.LibraryQuery.Filter(tags = setOf("my own tag"))).map { it.id } == listOf(id)).append('\n')
+                // Opt-out: exactly the old suggestion, and the choice is synced as its own field.
+                repo.prefs.updateUi { it.copy(smartWhatNow = false) }
+                val st = repo.prefs.get()
+                val off = W.quickPick(snap.items, snap.logs, st, noon)
+                val old = com.hobbies.tracker.data.Suggest.pick(snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet() - st.ui.hiddenMoments, snap.logs, noon)
+                out.append("OFF_IS_OLD=").append(off == old).append('\n')
+                val sent = com.hobbies.tracker.cloud.AndroidLocalSave.prefsJson(st)
+                out.append("OFF_SYNCED=").append(sent["ui.smartWhatNow"]).append('\n')
+                repo.prefs.updateUi { it.copy(smartWhatNow = true) }
+                out.append("SMART_BACK_ON=").append(repo.prefs.get().ui.smartWhatNow).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+            "state" -> {
+                out.append("TAGS=").append(named("B22 Cozy ")?.tags).append('\n')
+                out.append("PLACE=").append(named("B22 Cozy ")?.place).append('\n')
+                out.append("SMART=").append(repo.prefs.get().ui.smartWhatNow).append('\n')
             }
         }
     }

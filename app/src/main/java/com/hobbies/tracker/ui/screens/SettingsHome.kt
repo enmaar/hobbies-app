@@ -127,6 +127,12 @@ private fun OrderCard() {
             change { it.copy(homeOrder = HomeOrderMode.entries[i].name) }
         }
         Note("The Continue bar always suggests what fits right now, whatever the order.")
+        // B22 (D76): opt out of the adaptive What now?.
+        com.hobbies.tracker.ui.components.SwitchRow(
+            "Smart What now?",
+            "Mood and time chips, plus a short reason for each pick. Off: the simple time-of-day suggestion.",
+            checked = ui.smartWhatNow,
+        ) { on -> change { it.copy(smartWhatNow = on) } }
     }
 }
 

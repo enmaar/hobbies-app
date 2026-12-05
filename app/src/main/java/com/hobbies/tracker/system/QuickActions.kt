@@ -19,6 +19,7 @@ import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Suggest
 import com.hobbies.tracker.repo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -105,7 +106,10 @@ class HobbyTileService : TileService() {
 
     private suspend fun current(ctx: Context) = run {
         val active = ctx.repo.activeNow()
-        val pick = Suggest.pick(active.map { it.moment }.toSet(), ctx.repo.snapshotNow().logs)
+        val snap = ctx.repo.snapshotNow()
+        // B22 (D76): the same pick as the Continue bar.
+        val pick = com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ctx.repo.prefs.flow.first())
+            ?: Suggest.pick(active.map { it.moment }.toSet(), snap.logs)
         active.firstOrNull { it.moment == pick.moment }
     }
 

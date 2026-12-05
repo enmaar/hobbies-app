@@ -88,7 +88,7 @@ interface OpDao {
     @Query("DELETE FROM outbox WHERE itemId = :itemId") suspend fun clearOutboxFor(itemId: Long)
 }
 
-@Database(entities = [Item::class, LogEntry::class, OpRecord::class, OutboxEntry::class], version = 6, exportSchema = true)
+@Database(entities = [Item::class, LogEntry::class, OpRecord::class, OutboxEntry::class], version = 7, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun items(): ItemDao
@@ -103,7 +103,7 @@ abstract class AppDatabase : RoomDatabase() {
                         Prefill.items().forEach { db.insert("items", android.database.sqlite.SQLiteDatabase.CONFLICT_NONE, Prefill.toValues(it)) }
                     }
                 })
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
 
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -153,6 +153,16 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE items ADD COLUMN length TEXT")
+            }
+        }
+
+        /**
+         * B22 (D74/D77): one new optional column, the title's tags (comma-separated text). Every existing title, log and
+         * id stays as it is; no title gets a value.
+         */
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN tags TEXT")
             }
         }
     }

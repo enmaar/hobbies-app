@@ -97,7 +97,7 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     val items = snap?.items.orEmpty()
     val timed = items.firstOrNull { settings.timerItemId > 0 && it.id == settings.timerItemId }
-    val pick = nowPick(snap, settings.ui)
+    val pick = nowPick(snap, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))
     val item = pick?.let { p -> items.firstOrNull { it.moment == p.moment && it.status == Status.ACTIVE } }
     val today = LocalDate.now().toString()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE

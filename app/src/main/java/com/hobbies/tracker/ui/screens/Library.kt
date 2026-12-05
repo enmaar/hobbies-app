@@ -140,6 +140,7 @@ fun LibraryScreen(
     var types by rememberSaveable { mutableStateOf(emptySet<MediaType>()) }
     var lengths by rememberSaveable { mutableStateOf(emptySet<Length>()) }
     var platforms by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var tagSel by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var favorites by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(Sort.SMART) }
     var view by remember { mutableStateOf(LibraryLocal.view(ctx)) }
@@ -147,7 +148,7 @@ fun LibraryScreen(
 
     val moment = Moment.entries.getOrNull(momentIdx)
     val accent = moment?.accent ?: C.DefaultAccent
-    val filter = LibraryQuery.Filter(text, moment, tab.places, types, lengths, platforms, favorites, sort)
+    val filter = LibraryQuery.Filter(text, moment, tab.places, types, lengths, platforms, favorites, sort, tagSel)
     val list = remember(all, filter) { LibraryQuery.apply(all, filter) }
     val reorderable = filter.canReorder
 
@@ -202,7 +203,7 @@ fun LibraryScreen(
                     Text(moment?.emoji ?: "📚", fontSize = 48.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(LibraryQuery.emptyText(filter, all.isEmpty()), color = C.Muted)
-                    if (filter.count - tab.places.size > 0) TextButton(onClick = { types = emptySet(); lengths = emptySet(); platforms = emptySet(); favorites = false }) { Text("Clear filters", color = accent) }
+                    if (filter.count - tab.places.size > 0) TextButton(onClick = { types = emptySet(); lengths = emptySet(); platforms = emptySet(); tagSel = emptySet(); favorites = false }) { Text("Clear filters", color = accent) }
                 }
             }
             val showMoment = moment == null || filter.searching
@@ -243,7 +244,8 @@ fun LibraryScreen(
             lengths = lengths, onLengths = { lengths = it },
             platforms = platforms, onPlatforms = { platforms = it },
             favorites = favorites, onFavorites = { favorites = it },
-            onReset = { sort = Sort.SMART; types = emptySet(); lengths = emptySet(); platforms = emptySet(); favorites = false },
+            tags = tagSel, onTags = { tagSel = it },
+            onReset = { sort = Sort.SMART; types = emptySet(); lengths = emptySet(); platforms = emptySet(); tagSel = emptySet(); favorites = false },
         )
     }
 }
@@ -458,6 +460,7 @@ private fun FiltersSheet(
     lengths: Set<Length>, onLengths: (Set<Length>) -> Unit,
     platforms: Set<String>, onPlatforms: (Set<String>) -> Unit,
     favorites: Boolean, onFavorites: (Boolean) -> Unit,
+    tags: Set<String>, onTags: (Set<String>) -> Unit,
     onReset: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,6 +486,12 @@ private fun FiltersSheet(
             Text("★ Favourites only", color = C.Text, modifier = Modifier.weight(1f))
             Switch(checked = favorites, onCheckedChange = onFavorites)
         }
-        Text("Mood filters arrive with moods and tags (a later update).", color = C.Faint, fontSize = 12.sp)
+        // B22 (D74): mood / tag filter (any chosen tag). Only tags that are in use are offered.
+        Text("MOOD / TAGS", style = MaterialTheme.typography.labelSmall, color = C.Faint)
+        val inUse = com.hobbies.tracker.data.Tags.inUse(all)
+        if (inUse.isEmpty()) Text("No tags yet. Add tags like Cozy or Intense on a title's page.", color = C.Faint, fontSize = 12.sp)
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (inUse + tags.filter { it !in inUse }).forEach { t -> Chip(com.hobbies.tracker.data.Tags.label(t), t in tags, accent) { onTags(if (t in tags) tags - t else tags + t) } }
+        }
     }
 }

@@ -50,6 +50,7 @@ import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.data.Status
 import com.hobbies.tracker.data.Suggest
+import com.hobbies.tracker.data.WhatNow
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.ui.AppState
 import com.hobbies.tracker.ui.Prompt
@@ -71,18 +72,49 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
     val scope = rememberCoroutineScope()
     val all = snap?.items ?: emptyList()
     val active = all.filter { it.status == Status.ACTIVE }
-    val pick = remember(active.size, snap != null) { Suggest.pick(active.map { it.moment }.toSet(), snap?.logs ?: emptyList()) }
-    var chosen by remember(pick) { mutableStateOf(pick.moment) }
+    val smart = settings.ui.smartWhatNow
+    // B22 (D75): optional questions. Never saved: they only re-rank while the sheet is open.
+    var ask by remember { mutableStateOf(WhatNow.Ask()) }
+    var reroll by remember(ask) { mutableIntStateOf(0) }
+    // The six moment chips below are the manual override; null = follow the suggestion.
+    var manual by remember { mutableStateOf<Moment?>(null) }
+    val ranked = remember(snap, ask, smart, settings.ui.hiddenMoments, settings.bedtimeEnabled, settings.bedtimeHour, settings.bedtimeMinute) {
+        if (!smart || snap == null) emptyList()
+        else WhatNow.rank(all, snap!!.logs, ask, java.time.LocalDateTime.now(), System.currentTimeMillis(), java.time.ZoneId.systemDefault(), settings.ui.hiddenMoments, WhatNow.bedtimeOf(settings))
+    }
+    val basic = remember(active.size, snap != null) { Suggest.pick(active.map { it.moment }.toSet(), snap?.logs ?: emptyList()) }
+    val top = ranked.takeIf { it.isNotEmpty() }?.let { it[reroll % it.size] }
+    val chosen = manual ?: top?.moment ?: basic.moment
     var surprise by remember(chosen) { mutableStateOf<Item?>(null) }
     val item = active.firstOrNull { it.moment == chosen }
     val accent = chosen.accent
+    val reason = when {
+        manual != null -> Suggest.reason(chosen)
+        top != null -> top.reason.trimEnd('.') + "."
+        else -> basic.reason
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("✨ What now?", style = MaterialTheme.typography.titleLarge, color = C.Text)
             Spacer(Modifier.height(4.dp))
-            Text(if (chosen == pick.moment) pick.reason else Suggest.reason(chosen), color = C.Muted, textAlign = TextAlign.Center)
+            Text(reason, color = C.Muted, textAlign = TextAlign.Center)
             item?.let { Text(Suggest.story(it), color = accent, textAlign = TextAlign.Center) }
+            // B22 (D75): "How much time?" and "What's your mood?" (optional, one tap; tap again to clear). Not for the car.
+            if (smart && chosen != Moment.CAR) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WhatNow.Time.entries.forEach { t ->
+                        AskChip("⏱ ${t.label}", ask.time == t, accent) { manual = null; ask = ask.copy(time = if (ask.time == t) null else t) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WhatNow.Mood.entries.forEach { m ->
+                        AskChip("${m.emoji} ${m.label}", ask.mood == m, accent) { manual = null; ask = ask.copy(mood = if (ask.mood == m) null else m) }
+                    }
+                }
+            }
             Spacer(Modifier.height(18.dp))
             val shown = surprise ?: item
             if (shown != null) {
@@ -128,12 +160,19 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
                 Text("Nothing picked for ${chosen.label} yet.", color = C.Muted)
             }
             Spacer(Modifier.height(10.dp))
-            TextButton(onClick = {
-                scope.launch {
-                    val r = ctx.repo.randomQueued(chosen)
-                    if (r == null) state.toast("Your ${chosen.label.lowercase()} queue is empty") else surprise = r
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // B22 (D75): the next best pick (cycles through your picks; the manual chips below always win).
+                if (smart && manual == null && surprise == null && ranked.size > 1) {
+                    TextButton(onClick = { reroll++ }) { Text("↻ Another idea", color = accent) }
                 }
-            }) { Text("🎲 Surprise me", color = accent) }
+                TextButton(onClick = {
+                    scope.launch {
+                        // B22: with a mood chosen, queued titles whose tags fit come first (all of them when none fit).
+                        val r = WhatNow.surprisePool(ctx.repo.queued(chosen), if (smart) ask.mood else null).randomOrNull()
+                        if (r == null) state.toast("Your ${chosen.label.lowercase()} queue is empty") else surprise = r
+                    }
+                }) { Text("🎲 Surprise me", color = accent) }
+            }
             Spacer(Modifier.height(6.dp))
             Text("Something else?", color = C.Faint, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
@@ -148,12 +187,22 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
                 ).forEach { (m, label) ->
                     Box(
                         Modifier.clip(RoundedCornerShape(50)).background(if (m == chosen) m.accent.copy(alpha = 0.25f) else C.Surface2)
-                            .clickable { chosen = m }.padding(horizontal = 14.dp, vertical = 8.dp)
+                            .clickable { manual = m }.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) { Text("${m.emoji} $label", color = if (m == chosen) m.accent else C.Muted, fontSize = 13.sp) }
                 }
             }
         }
     }
+}
+
+/** B22: one optional What now? question chip (time or mood). */
+@Composable
+private fun AskChip(label: String, selected: Boolean, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(if (selected) accent.copy(alpha = 0.25f) else C.Surface2)
+            .clickable(onClickLabel = if (selected) "Clear" else "Choose") { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) { Text(label, color = if (selected) accent else C.Muted, fontSize = 12.sp) }
 }
 
 /** Long-press on +1: choose how much to add, or set the exact number. */

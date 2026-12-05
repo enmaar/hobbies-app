@@ -8,7 +8,7 @@ import java.text.Normalizer
  * - Search looks at every moment at once (global): title, creator, year, note and quote, ignoring case and accents
  *   ("pokemon" finds "Pokémon").
  * - Filters combine with AND between groups and OR inside a group (type GAME or ANIME, AND length LONG, AND …).
- * - Mood is not filterable yet: titles get moods and tags in B22.
+ * - B22 (D74): tags filter like the other groups (any chosen tag), and search also finds a title by its tags.
  */
 object LibraryQuery {
 
@@ -35,13 +35,15 @@ object LibraryQuery {
         val platforms: Set<String> = emptySet(),
         val favoritesOnly: Boolean = false,
         val sort: Sort = Sort.SMART,
+        /** B22: titles with any of these tags (stored spelling, see [Tags]). */
+        val tags: Set<String> = emptySet(),
     ) {
         val searching: Boolean get() = text.isNotBlank()
         /** How many filters (besides moment and search) are on, for the "Filters (n)" button. */
-        val count: Int get() = places.size + types.size + lengths.size + platforms.size + (if (favoritesOnly) 1 else 0)
+        val count: Int get() = places.size + types.size + lengths.size + platforms.size + tags.size + (if (favoritesOnly) 1 else 0)
         /** The Up next queue can be reordered only when it is shown alone, in queue order, unfiltered. */
         val canReorder: Boolean get() = !searching && moment != null && Place.UP_NEXT in places && places.all { it == Place.NOW || it == Place.UP_NEXT } && types.isEmpty() &&
-            lengths.isEmpty() && platforms.isEmpty() && !favoritesOnly && sort == Sort.SMART
+            lengths.isEmpty() && platforms.isEmpty() && tags.isEmpty() && !favoritesOnly && sort == Sort.SMART
     }
 
     /**
@@ -78,7 +80,7 @@ object LibraryQuery {
 
     fun matches(i: Item, words: List<String>): Boolean {
         if (words.isEmpty()) return true
-        val hay = fold(listOfNotNull(i.title, i.creator, i.year, i.note, i.quoteText).joinToString(" "))
+        val hay = fold((listOfNotNull(i.title, i.creator, i.year, i.note, i.quoteText) + Tags.parse(i.tags)).joinToString(" "))
         return words.all { it in hay }
     }
 
@@ -91,6 +93,7 @@ object LibraryQuery {
                 (f.types.isEmpty() || i.type in f.types) &&
                 (f.lengths.isEmpty() || length(i) in f.lengths) &&
                 (f.platforms.isEmpty() || platform(i) in f.platforms) &&
+                (f.tags.isEmpty() || Tags.parse(i.tags).any { it in f.tags }) &&
                 (!f.favoritesOnly || i.isFavorite)
         }
         return sort(out, f.sort)

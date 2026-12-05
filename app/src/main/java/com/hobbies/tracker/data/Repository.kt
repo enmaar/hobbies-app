@@ -570,6 +570,15 @@ class Repository(
         prefs.secrets.get().let { com.hobbies.tracker.net.Lengths.Keys(it.rawgKey, it.igdbId, it.igdbSecret) }
     }.getOrDefault(com.hobbies.tracker.net.Lengths.Keys())
 
+    /**
+     * B22 (D74): toggles one tag on a title (adds it, or removes it when it is there). Read and written inside the progress
+     * lock like [toggleFavorite], so a +1 or a move landing at the same time is never overwritten. Never touches rewards.
+     */
+    suspend fun toggleTag(id: Long, tag: String) { edits.run(Unit) {
+        ops.exclusive { items.get(id)?.let { cur -> Tags.toggle(cur, tag).also { if (it != cur) items.update(it) } } } ?: return
+        changed()
+    } }
+
     suspend fun toggleFavorite(id: Long) { edits.run(Unit) {
         // B18 closeout F02: read and write inside the progress lock and transaction, so a +1, a finish or a move that
         // lands at the same time is never overwritten by an older copy of the title.

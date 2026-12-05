@@ -129,7 +129,7 @@ fun HomeScreen(
         // Your order: exactly as set. Hidden moments are left out here (their titles stay in Library and search).
         // (A running timer shows in the Continue bar at the bottom.)
         val ui = settings.ui
-        val now = nowPick(snap, ui)?.moment
+        val now = nowPick(snap, ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment
         // This week's golden day: one hobby has double the surprise chance today.
         // B03a: once fixed for the week, the saved golden day is shown (the same one the surprises use).
         val golden = if (rpg.cls == null) null else com.hobbies.tracker.rpg.Rpg.today().let { today ->
@@ -308,12 +308,16 @@ fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, 
     }
 }
 
-/** The pick the Continue bar offers right now, learned from when you usually do each hobby. */
-fun nowPick(snap: Snapshot?, ui: com.hobbies.tracker.data.UiPrefs = com.hobbies.tracker.data.UiPrefs()): Suggest.Pick? {
+/**
+ * The pick the Continue bar offers right now. B22 (D76): the adaptive ranker with no questions asked (habit, momentum,
+ * almost done), or the pre-B22 suggestion when "Smart What now?" is off. Moments hidden from Home are never suggested.
+ */
+fun nowPick(snap: Snapshot?, ui: com.hobbies.tracker.data.UiPrefs = com.hobbies.tracker.data.UiPrefs(), bedtimeMinutes: Int? = null): Suggest.Pick? {
     if (snap == null) return null
     // B13: a moment hidden from Home is not suggested either (its titles are kept; show it again any time).
     val moments = com.hobbies.tracker.data.HomeOrder.continueCandidates(ui, snap.items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet())
     if (moments.isEmpty()) return null
-    return Suggest.pick(moments, snap.logs)
+    if (!ui.smartWhatNow) return Suggest.pick(moments, snap.logs)
+    return com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, true, ui.hiddenMoments, bedtimeMinutes)
+        ?: Suggest.pick(moments, snap.logs)
 }
-

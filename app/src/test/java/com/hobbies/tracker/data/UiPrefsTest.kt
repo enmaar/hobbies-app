@@ -100,7 +100,7 @@ class UiPrefsTest {
         // Defaults are written as values too, so putting a choice back to its default is a change sync sends.
         val def = com.hobbies.tracker.cloud.AndroidLocalSave.prefsJson(Settings())
         assertEquals(JsonPrimitive("NORMAL"), def["ui.density"])
-        assertEquals(9 + Moment.entries.size, def.keys.count { it.startsWith("ui.") })
+        assertEquals(10 + Moment.entries.size, def.keys.count { it.startsWith("ui.") }) // B22 added ui.smartWhatNow
         // The other synced settings are still there, unchanged.
         assertEquals(2, (row["dailyGoal"] as JsonPrimitive).content.toInt())
     }

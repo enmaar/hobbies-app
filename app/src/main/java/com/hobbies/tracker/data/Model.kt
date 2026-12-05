@@ -142,6 +142,13 @@ data class Item(
      * stores [LengthEstimate.CLEARED] so the removal also reaches the online profile. Unknown is never 0.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val length: LengthEstimate? = null,
+    // Added in database version 7 (B22)
+    /**
+     * B22 (D74): the title's tags, comma-separated in [Tags]' spelling ("cozy,comfort rewatch"). null = never set (left
+     * out of backups and online rows, so older seals and rows stay exactly as they were); clearing every tag stores ""
+     * so the removal also reaches the online profile.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val tags: String? = null,
 ) {
     /** B18: where this title is in the library (derived from the status and, for ON_HOLD, the shelf). */
     val place: Place

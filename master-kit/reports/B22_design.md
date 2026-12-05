@@ -1,4 +1,4 @@
-# B22 — decisions D74–D77 (PROPOSED, waiting for the owner)
+# B22 — decisions D74–D77 (APPROVED by the owner 2026-12-05, "Approve as proposed")
 
 Batch: B22 Tags, mood and adaptive What now? (requirements O03 part 1, O19, A18 part 1). Baseline: build 210 (`558efa3`, docs `3f618bc`). Written 2026-12-05.
 Classification: **RISKY** (a new saved field on titles: Room migration, backup format and sync). No reward, XP, quest or loot change of any kind.

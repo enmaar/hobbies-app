@@ -89,7 +89,9 @@ class NowWidget : GlanceAppWidget() {
         // Driving (car Bluetooth connected in the last 4 hours): the audiobook comes first.
         val driving = st.settings.driveStart > 0 && System.currentTimeMillis() - st.settings.driveStart < 4 * 3600_000L && st.item(Moment.CAR) != null
         val pick = if (driving) Suggest.Pick(Moment.CAR, Suggest.reason(Moment.CAR), false)
-            else Suggest.pick(st.active.map { it.moment }.toSet(), st.snap.logs, st.now)
+            // B22 (D76): the same pick as the Continue bar (smart, no questions; or the old one when switched off).
+            else com.hobbies.tracker.data.WhatNow.quickPick(st.snap.items, st.snap.logs, st.settings, st.now)
+                ?: Suggest.pick(st.active.map { it.moment }.toSet(), st.snap.logs, st.now)
         val item = st.item(pick.moment)
         val accent = Color(pick.moment.color)
         val part = DayPart.of(st.now)

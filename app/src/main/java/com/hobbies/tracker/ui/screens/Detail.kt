@@ -174,6 +174,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 // B20: length, time left and expected finish (with "Find length" and your own length).
                 LengthCard(i, state)
 
+                // B22 (D74): mood / tags.
+                TagsCard(i, accent)
+
                 // Main actions
                 // B18 closeout F04: a Someday or Abandoned title has no +1, no new timer and no "Open in" until it is moved
                 // back on purpose (its own actions below). A timer that was already running for it can still be stopped.

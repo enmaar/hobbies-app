@@ -88,6 +88,8 @@ data class UiPrefs(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val momentOrder: List<String> = DEFAULT_ORDER,
     /** Moments hidden from Home (names). Their titles stay in Library and search; at least one moment stays visible. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val hidden: List<String> = emptyList(),
+    // B22 (D76): the adaptive What now? (mood/time chips, reasons). Off = the pre-B22 suggestion (moment habit + clock).
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val smartWhatNow: Boolean = true,
 ) {
     val cardDensity: CardDensity get() = enumOr(density, CardDensity.NORMAL)
     val text: TextSize get() = enumOr(textSize, TextSize.DEFAULT)
@@ -107,6 +109,7 @@ data class UiPrefs(
         holo = holoPref.name, accent = accentChoice.name, startTab = start.name,
         homeOrder = order.name, momentOrder = moments.map { it.name },
         hidden = moments.filter { it in hiddenMoments }.map { it.name },
+        smartWhatNow = smartWhatNow,
     )
 
     /** True when the appearance is exactly the B11 look (the default). */
@@ -155,6 +158,7 @@ data class UiPrefs(
             out[SYNC_PREFIX + "homeOrder"] = JsonPrimitive(n.homeOrder)
             out[SYNC_PREFIX + "momentOrder"] = JsonArray(n.momentOrder.map { JsonPrimitive(it) })
             Moment.entries.forEach { m -> out[HIDDEN_PREFIX + m.name] = JsonPrimitive(m.name in n.hidden) }
+            out[SYNC_PREFIX + "smartWhatNow"] = JsonPrimitive(n.smartWhatNow)
             return out
         }
 
@@ -175,6 +179,7 @@ data class UiPrefs(
             str("accent")?.let { u = u.copy(accent = it) }
             str("startTab")?.let { u = u.copy(startTab = it) }
             str("homeOrder")?.let { u = u.copy(homeOrder = it) }
+            (o[SYNC_PREFIX + "smartWhatNow"] as? JsonPrimitive)?.booleanOrNull?.let { u = u.copy(smartWhatNow = it) }
             (o[SYNC_PREFIX + "momentOrder"] as? JsonArray)?.let { a -> u = u.copy(momentOrder = a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) }
             val hidden = u.hiddenMoments.map { it.name }.toMutableSet()
             Moment.entries.forEach { m ->

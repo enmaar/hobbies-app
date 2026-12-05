@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonObject
 object CloudRows {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }
     // B17/B18: "quote", "shelf" and "favorite" are only written once set, so it is added by name (a quote online is a known field, never "extra").
-    private val itemKeys: Set<String> by lazy { json.encodeToJsonElement(Item.serializer(), Item(title = "", type = com.hobbies.tracker.data.MediaType.GAME, moment = com.hobbies.tracker.data.Moment.DECK)).jsonObject.keys + "quote" + "shelf" + "favorite" + "length" }
+    private val itemKeys: Set<String> by lazy { json.encodeToJsonElement(Item.serializer(), Item(title = "", type = com.hobbies.tracker.data.MediaType.GAME, moment = com.hobbies.tracker.data.Moment.DECK)).jsonObject.keys + "quote" + "shelf" + "favorite" + "length" + "tags" }
     private val logKeys: Set<String> by lazy { json.encodeToJsonElement(LogEntry.serializer(), LogEntry(itemId = 0, moment = com.hobbies.tracker.data.Moment.DECK, type = com.hobbies.tracker.data.MediaType.GAME, minutes = 0, units = 0.0, kind = "PLUS")).jsonObject.keys }
 
     private fun withExtra(known: JsonObject, extra: String?): JsonObject {

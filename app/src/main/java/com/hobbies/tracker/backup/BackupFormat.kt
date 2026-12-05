@@ -54,9 +54,12 @@ import java.security.MessageDigest
  *   boss runs/tiers under `<id>:r<n>`; titles may be on the `CAUGHT_UP` shelf. An app from before B21 would drop the
  *   history without a word (and read a caught-up title as paused), so the version goes up and those apps refuse the file.
  *   v1–v9 files still restore; their finished titles get a run-1 record on the next round (nothing earned changes).
+ * - v11 (B22, D74/D77): the same layout; titles may carry `tags`. Titles without tags are written exactly as before, so
+ *   older files and their seals are unchanged. An app from before B22 would drop the tags without a word, so the version
+ *   goes up and those apps refuse the file. v1–v10 files still restore (no tags).
  */
 object BackupFormat {
-    const val CURRENT = 10
+    const val CURRENT = 11
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

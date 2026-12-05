@@ -12,19 +12,19 @@ import java.time.ZoneId
 object Suggest {
     data class Pick(val moment: Moment, val reason: String, val learned: Boolean)
 
-    fun pick(active: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime = LocalDateTime.now()): Pick {
+    fun pick(active: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime = LocalDateTime.now(), nowMillis: Long = System.currentTimeMillis()): Pick {
         val candidates = active - Moment.CAR // you can't read a suggestion while driving
-        learned(candidates, logs, now)?.let { return it }
+        learned(candidates, logs, now, nowMillis)?.let { return it }
         val m = clockGuess(candidates.ifEmpty { active }, now)
         return Pick(m, reason(m), false)
     }
 
     private fun isWeekend(t: LocalDateTime) = t.dayOfWeek == DayOfWeek.SATURDAY || t.dayOfWeek == DayOfWeek.SUNDAY
 
-    private fun learned(candidates: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime): Pick? {
+    private fun learned(candidates: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime, nowMillis: Long): Pick? {
         if (candidates.isEmpty()) return null
         val zone = ZoneId.systemDefault()
-        val since = System.currentTimeMillis() - 60L * 24 * 3600 * 1000
+        val since = nowMillis - 60L * 24 * 3600 * 1000
         val weekend = isWeekend(now)
         val score = mutableMapOf<Moment, Double>()
         for (l in logs) {
