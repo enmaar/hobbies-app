@@ -63,7 +63,10 @@ class Repository(
     suspend fun snapshotNow(): Snapshot {
         val p = prefs.get()
         val hero = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.state.value }.getOrNull()
-        val s = Snapshot(items.allOnce(), logs.allOnce(), p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = opDao.replayOps().toSet())
+        // Final closeout C01: titles, logs and the replay operation records are read in ONE database transaction, so the
+        // reward round never sees a replay's operation record without its title reset (or the other way round).
+        val (all, history, replays) = db.withTransaction { Triple(items.allOnce(), logs.allOnce(), opDao.replayOps().toSet()) }
+        val s = Snapshot(all, history, p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = replays)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withSavedDays(s, hero, p.dayRuleAt) }
     }
 
@@ -206,6 +209,8 @@ class Repository(
         var opens: Pair<Int, Double>? = null
         if (rpg != null) {
             val tr = rpg.runsOf(new.id)
+            // Final closeout C01: a replay between its title reset and the new run's commit: the report waits.
+            if (com.hobbies.tracker.rpg.Runs.holdsSync(tr)) return@run
             val g = tr?.syncGate
             if (tr != null && g != null) {
                 val (accept, _) = com.hobbies.tracker.rpg.Runs.gate(tr, new)

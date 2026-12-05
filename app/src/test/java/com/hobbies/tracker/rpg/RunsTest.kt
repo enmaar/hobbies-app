@@ -94,6 +94,7 @@ class RunsTest {
         fun sync(old: Item, new: Item, minutes: Int, units: Double): ProgressOps.Result? = runBlocking {
             var opens: Pair<Int, Double>? = null
             val tr = st.stable.runs[new.id.toString()]
+            if (Runs.holdsSync(tr)) return@runBlocking null
             val g = tr?.syncGate
             if (tr != null && g != null) {
                 if (!Runs.gate(tr, new).first) return@runBlocking null
@@ -103,6 +104,11 @@ class RunsTest {
             if (r is ProgressOps.Result.Done) opens?.let { (run, gate) -> st = st.copy(stable = st.stable.copy(runs = st.stable.runs + (new.id.toString() to Runs.opened(st.stable.runs[new.id.toString()]!!, run, gate)))) }
             process()
             r
+        }
+        /** As Repository.recordSync, without the reward round after it (the app stopped before one). */
+        fun syncNoRound(old: Item, new: Item, minutes: Int, units: Double): ProgressOps.Result? = runBlocking {
+            if (Runs.holdsSync(st.stable.runs[new.id.toString()])) return@runBlocking null
+            ops.sync(old, new, minutes, units)
         }
         fun plus(id: Long = 1, n: Int = 1) = runBlocking { repeat(n) { ops.plus(id, 1.0); now += 61_000 }; process() }
         fun finish(id: Long = 1) = runBlocking { ops.finish(id); process() }
@@ -659,5 +665,171 @@ class RunsTest {
         assertEquals("a report read for run 2 can't open run 3's gate", tr, Runs.opened(tr, 2, 20.0))
         assertEquals("nor a different gate", tr, Runs.opened(tr, 3, 15.0))
         assertNull(Runs.opened(tr, 3, 20.0).syncGate)
+    }
+
+    // ------------------------------------------------------------------ final closeout C01: replay transition and sync
+
+    @Test fun c01_staleReportBetweenTheResetAndTheCommit_waits_alsoAfterARestart() {
+        val linked = manga(1, total = 20, chapter = 19).copy(linkSource = "mihon", linkId = "9")
+        val p = Phone(listOf(linked))
+        finishedOnce(p)
+        val finished = p.db.items[1]!!
+        p.now += day
+        // The hero holds the pending run, the title reset is saved (with its operation record), no reward round yet.
+        assertTrue(p.openOnly(1, "r1") is Runs.Open.Ok)
+        assertNotNull(runBlocking { p.ops.replay(1, finished.finishedAt!!, "r1") { Runs.reset(it, p.now) } })
+        assertNull("the old run's gate (none) is not in force", p.runs(1)!!.syncGate)
+        assertTrue(Runs.holdsSync(p.runs(1)))
+        val reset = p.db.items[1]!!
+        val logs0 = p.db.logs.size
+        // The old run's last report arrives now (read from the reset title, and read from the finished one): both wait.
+        assertNull(p.syncNoRound(reset, reset.copy(chapter = 20), 6, 1.0))
+        assertNull(p.syncNoRound(finished, finished.copy(chapter = 20), 6, 1.0))
+        assertEquals(0, p.db.items[1]!!.chapter); assertEquals(logs0, p.db.logs.size)
+        assertEquals(Status.ACTIVE, p.db.items[1]!!.status)
+        // The app stops here and starts again: the pending run is in the hero file, reports still wait.
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        p.st = json.decodeFromString(RpgState.serializer(), json.encodeToString(RpgState.serializer(), p.st))
+        assertNull(p.syncNoRound(reset, reset.copy(chapter = 20), 6, 1.0))
+        assertEquals(0, p.db.items[1]!!.chapter)
+        // The first reward round commits run 2 from the operation record; its gate is in force from then on.
+        p.process()
+        assertEquals(2, p.runs(1)!!.run); assertEquals(20.0, p.runs(1)!!.syncGate!!, 0.0)
+        assertNull(p.sync(reset, reset.copy(chapter = 20), 6, 1.0))
+        assertEquals(0, p.db.items[1]!!.chapter); assertEquals(logs0, p.db.logs.size)
+        assertTrue(p.paid.none { it.id.contains(":r2") })
+        // The app's reset report is saved and opens the gate.
+        assertTrue(p.sync(reset, reset.copy(chapter = 1), 6, 1.0) is ProgressOps.Result.Done)
+        assertNull(p.runs(1)!!.syncGate)
+    }
+
+    @Test fun c01_aSnapshotReadAcrossTheReset_neverCommitsTheRun() {
+        val fin = manga(1, total = 20, chapter = 20, status = Status.FINISHED).copy(finishedAt = t0 - hour)
+        val tr = TitleRuns(run = 1, pending = PendingReplay("r1", t0, t0 - hour, goal = 20.0, goalUnit = "ch"), records = emptyList())
+        val sr = StableRewards(runs = mapOf("1" to tr), runsFrom = t0 - 30 * day)
+        // The operation record is seen but the title is still the finished run (an inconsistent read): not committed.
+        val out = Runs.reconcile(sr, listOf(fin), emptyList(), t0 + 1000, setOf("r1")).runs["1"]!!
+        assertEquals(1, out.run); assertNotNull(out.pending)
+        // A consistent read (reset title and its record together): committed.
+        val reset = Runs.reset(fin, t0)
+        assertEquals(2, Runs.reconcile(sr, listOf(reset), emptyList(), t0 + 1000, setOf("r1")).runs["1"]!!.run)
+    }
+
+    // ------------------------------------------------------------------ final closeout C02: Caught up question lifecycle
+
+    @Test fun c02_caughtUpQuestion_lookupOnlyCounts_quietHoursAndRestart_keepIt() {
+        val CR = com.hobbies.tracker.data.CompletionRules
+        // Only the look-up knows the newest chapter (no total typed in): Progress.atEnd can't see it.
+        val at = ongoingManga(100, 100)
+        assertFalse(Progress.atEnd(at)); assertTrue(CaughtUp.atLatest(at))
+        var st = CR.askCaughtUp(com.hobbies.tracker.data.InboxState(from = t0 - day), 1, t0)
+        // Quiet hours all night: the screen doesn't ask, the question waits well past the grace time.
+        st = CR.reconcile(st, listOf(at), t0 + 10 * hour) { true }
+        assertEquals(1, st.asks.size)
+        // Restart (the inbox file is read again).
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        st = json.decodeFromString(com.hobbies.tracker.data.InboxState.serializer(), json.encodeToString(com.hobbies.tracker.data.InboxState.serializer(), st))
+        st = CR.reconcile(st, listOf(at), t0 + 2 * day) { false }
+        assertTrue(st.asks.single().caughtUp)
+        assertEquals(com.hobbies.tracker.data.CompletionRules.AskNow.ASK, CR.askNow(st.asks.single(), at))
+        // Shows: aired episodes from the look-up only.
+        val show = Item(2, "Test Show", MediaType.ANIME, Moment.BEDTIME, Status.ACTIVE, season = 1, episode = 8, addedAt = t0 - 30 * day, startedAt = t0 - 30 * day,
+            length = LengthEstimate(0, source = "anilist", at = t0, ongoing = true, episodes = listOf(8)))
+        assertTrue(CaughtUp.atLatest(show)); assertFalse(Progress.atEnd(show))
+        st = CR.askCaughtUp(st, 2, t0)
+        assertEquals(2, CR.reconcile(st, listOf(at, show), t0 + 3 * day) { false }.asks.size)
+        // Its report never saved (still before the newest chapter): kept for the grace time, then dropped.
+        val before = ongoingManga(99, 100)
+        val waiting = CR.askCaughtUp(com.hobbies.tracker.data.InboxState(from = t0 - day), 1, t0)
+        assertEquals(1, CR.reconcile(waiting, listOf(before), t0 + 60_000) { false }.asks.size)
+        assertTrue(CR.reconcile(waiting, listOf(before), t0 + CR.ASK_GRACE_MS + 1) { false }.asks.isEmpty())
+    }
+
+    @Test fun c02_aDeclinedFinishQuestion_doesNotBlockCaughtUp_andObsoleteQuestionsNeverComeBack() {
+        val CR = com.hobbies.tracker.data.CompletionRules
+        val at = ongoingManga(100, 100)
+        // "Not yet" was answered to a finish question long ago: the Caught up question is a different one and stays.
+        var st = CR.declined(CR.ask(com.hobbies.tracker.data.InboxState(from = t0 - day), 1, t0 - day), 1)
+        st = CR.askCaughtUp(st, 1, t0)
+        st = CR.reconcile(st, listOf(at), t0 + day) { false }
+        assertTrue(st.asks.single().caughtUp)
+        // The look-up now says the series ended: the Caught up question is dropped, and no finish question appears.
+        val ended = at.copy(length = at.length!!.copy(ongoing = false))
+        assertEquals(com.hobbies.tracker.data.CompletionRules.AskNow.DROP, CR.askNow(st.asks.single(), ended))
+        st = CR.reconcile(st, listOf(ended), t0 + day + 1) { false }
+        assertTrue(st.asks.isEmpty())
+        // A finish question about a title that turns out to be still running is obsolete: dropped, and it doesn't
+        // come back when the look-up changes again.
+        val done = manga(2, total = 20, chapter = 20)
+        var f = CR.ask(com.hobbies.tracker.data.InboxState(from = t0 - day), 2, t0)
+        val running = done.copy(length = LengthEstimate(0, source = "anilist", at = t0, ongoing = true, chapters = 25))
+        assertEquals(com.hobbies.tracker.data.CompletionRules.AskNow.DROP, CR.askNow(f.asks.single(), running))
+        f = CR.reconcile(f, listOf(running), t0 + 1) { false }
+        assertTrue(f.asks.isEmpty())
+        assertTrue(CR.reconcile(f, listOf(done), t0 + 2) { false }.asks.isEmpty())
+        // A finish question of a title that isn't running keeps the B17 rules.
+        val g = CR.ask(com.hobbies.tracker.data.InboxState(from = t0 - day), 2, t0)
+        assertEquals(1, CR.reconcile(g, listOf(done), t0 + day) { false }.asks.size)
+    }
+
+    // ------------------------------------------------------------------ final closeout C03: reliable fixed goals
+
+    @Test fun c03_knownLookupTotalsCount_andAnEarlyFinishDoesNotShrinkTheGoal() {
+        // Manga: only the look-up knows the 120 chapters; marked finished at chapter 3.
+        val m = manga(1, chapter = 3, status = Status.FINISHED).copy(totalChapters = null, finishedAt = t0 - hour,
+            length = LengthEstimate(0, source = "anilist", at = t0, ongoing = false, chapters = 120))
+        assertEquals(120.0, Runs.goalOf(m, null).goal, 0.0)
+        // Shows: the look-up's episodes.
+        val s = Item(2, "Test Show", MediaType.SERIES, Moment.BEDTIME, Status.FINISHED, season = 1, episode = 3, finishedAt = t0 - hour,
+            addedAt = t0 - 30 * day, length = LengthEstimate(0, source = "tvmaze", at = t0, episodes = listOf(10, 10)))
+        assertEquals(20.0, Runs.goalOf(s, null).goal, 0.0)
+        // Unknown size: the furthest progress any run reached, never lowered by a shorter run.
+        val p = Phone(listOf(manga(1, chapter = 49).copy(totalChapters = null)))
+        finishedOnce(p)
+        p.now += day; p.replay(1)
+        assertEquals(50.0, p.runs(1)!!.goal, 0.0); assertEquals(50.0, p.runs(1)!!.best, 0.0)
+        p.plus(1, 3); p.finish(1) // the replay marked finished at chapter 3
+        assertTrue("3 of 50 chapters: no kill", p.paid.none { it.id == "kill:1:r2" })
+        p.now += day; p.replay(1)
+        assertEquals(3, p.runs(1)!!.run)
+        assertEquals("the short run doesn't lower the next goal", 50.0, p.runs(1)!!.goal, 0.0)
+        // A typed total that is lower (a correction) neither: progress really reached counts.
+        p.plus(1, 10)
+        runBlocking { p.ops.set(p.db.items[1]!!.copy(totalChapters = 12, chapter = 12)) }
+        p.finish(1); p.now += day; p.replay(1)
+        assertEquals(50.0, p.runs(1)!!.goal, 0.0)
+        assertTrue(p.paid.none { it.id == "kill:1:r3" })
+    }
+
+    @Test fun c03_games_earlyFinishFastPlayersRepeatedReplaysAndLengthCorrections() {
+        val len = LengthEstimate(40 * 60, source = "igdb", confidence = "HIGH", at = t0)
+        // Marked finished after one hour of a 40-hour game: the goal is at least half its known length.
+        val early = Item(1, "Test Game", MediaType.GAME, Moment.DECK, Status.ACTIVE, hoursPlayed = 1.0, length = len, addedAt = t0 - 30 * day, startedAt = t0 - 30 * day)
+        val p = Phone(listOf(early))
+        p.process(firstTime = true); p.finish(1)
+        p.now += day; p.replay(1)
+        assertEquals(40 * Runs.GAME_LENGTH_SHARE, p.runs(1)!!.goal, 0.0)
+        runBlocking { p.ops.timer(1, 60) }; p.now += hour; p.finish(1)
+        assertTrue("1 hour logged: no kill", p.paid.none { it.id == "kill:1:r2" })
+        // A fast player (30 h of a 40 h estimate): their own run is the goal; a later 2-hour run doesn't lower it.
+        val fast = early.copy(hoursPlayed = 30.0)
+        val q = Phone(listOf(fast))
+        q.process(firstTime = true); q.finish(1)
+        q.now += day; q.replay(1)
+        assertEquals(30.0, q.runs(1)!!.goal, 0.0)
+        // A length correction during the run changes nothing in the goal already fixed.
+        runBlocking { q.ops.set(q.db.items[1]!!.copy(length = len.copy(minutes = 120))) }
+        q.process()
+        assertEquals(30.0, q.runs(1)!!.goal, 0.0)
+        runBlocking { q.ops.timer(1, 120) }; q.now += 3 * hour; q.finish(1)
+        assertTrue(q.paid.none { it.id == "kill:1:r2" })
+        q.now += day; q.replay(1)
+        assertEquals(3, q.runs(1)!!.run)
+        assertEquals("the furthest run still counts, the 2 h estimate doesn't lower it", 30.0, q.runs(1)!!.goal, 0.0)
+        // Rates and ids unchanged: a full run pays its kill once, at the first run's rate.
+        runBlocking { repeat(27) { q.ops.timer(1, 60); q.now += 61 * 60_000L } }
+        q.process(); q.finish(1)
+        assertEquals(1, q.paid.count { it.id == "kill:1:r3" })
+        assertEquals(q.paid.single { it.id == "kill:1" }.gold, q.paid.single { it.id == "kill:1:r3" }.gold)
     }
 }

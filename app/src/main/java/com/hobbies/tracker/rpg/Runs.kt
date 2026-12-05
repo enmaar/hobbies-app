@@ -61,6 +61,8 @@ data class PendingReplay(
     /** Closeout F02: the run's goal in [goalUnit], fixed when the replay was asked for (see [Runs.goalOf]). */
     val goal: Double = 0.0,
     val goalUnit: String = "",
+    /** Final closeout C03: the furthest progress any run of this title reached so far, in [goalUnit] (see [Runs.goalOf]). */
+    val best: Double = 0.0,
 )
 
 /**
@@ -88,6 +90,11 @@ data class TitleRuns(
      */
     val goal: Double = 0.0,
     val goalUnit: String = "",
+    /**
+     * Final closeout C03: the furthest progress any run of this title reached, in [goalUnit]. A later, shorter run (a
+     * replay finished early) never lowers it, so it never lowers the goal of the run after it.
+     */
+    val best: Double = 0.0,
 ) {
     /** The completion shown as the latest one (not withdrawn), or null. */
     val latest: CompletionRecord? get() = records.lastOrNull { !it.withdrawn }
@@ -101,6 +108,12 @@ object Runs {
     const val KILL_SHARE = 0.9
     /** The marker of a replay in the phone's operation records (written in the same transaction as the title reset). */
     const val REPLAY_HASH = "REPLAY"
+    /**
+     * Final closeout C03 (D72, approved by the owner): a game's goal is at least this share
+     * of its known length (a look-up or your own), so a game marked finished after an hour doesn't make the next replay's
+     * kill nearly free, while a player faster than the estimate still reaches it.
+     */
+    const val GAME_LENGTH_SHARE = 0.5
 
     fun key(itemId: Long, run: Int): String = if (run <= 1) itemId.toString() else "$itemId:r$run"
     fun recordId(itemId: Long, finishedAt: Long) = "$itemId:$finishedAt"
@@ -124,21 +137,52 @@ object Runs {
     fun runMinutes(logs: List<LogEntry>, itemId: Long, tr: TitleRuns?): Double =
         progressLogs(logs, itemId, tr?.takeIf { it.run > 1 }?.runStart ?: Long.MIN_VALUE).sumOf { it.minutes }.toDouble()
 
+    /** Final closeout C03: a run's goal in [unit], and the furthest progress reached so far (kept for the next replay). */
+    data class Goal(val goal: Double, val unit: String, val best: Double)
+
+    /** The unit a title's replay logs are compared in (closeout F02). */
+    fun goalUnit(i: Item): String = when (i.type) {
+        MediaType.MANGA -> "ch"
+        MediaType.ANIME, MediaType.SERIES -> "ep"
+        MediaType.EBOOK -> "pct"
+        MediaType.AUDIOBOOK -> if ((i.totalMinutes ?: 0) > 0) "min" else "ch"
+        MediaType.GAME -> "h"
+    }
+
+    /** How far the finished title [i] got in this run, in [unit]. */
+    fun reachedIn(i: Item, tr: TitleRuns?, unit: String): Double = when (unit) {
+        "ch" -> i.chapter.toDouble()
+        "ep" -> unitsDone(i)
+        "pct" -> i.percent.toDouble()
+        "min" -> ((i.totalMinutes ?: 0) - (i.minutesLeft ?: 0)).toDouble()
+        else -> i.hoursPlayed - (tr?.takeIf { it.run > 1 }?.startHours ?: 0.0)
+    }.coerceAtLeast(0.0)
+
     /**
-     * Closeout F02: the goal of the next run of the finished title [i] (its run [tr]), in the unit its logs record:
-     * chapters (manga, audiobooks without a known length), episodes, percent (e-books), listening minutes (audiobooks
-     * with a known length, which timers count down) and hours (games). Fixed when the replay is asked for.
+     * Final closeout C03: what is KNOWN about the whole title, in [unit]: your own total and the look-up's chapter /
+     * episode counts (B20), 100 %, the audiobook's length; a game's known length (look-up or your own) counts for
+     * [GAME_LENGTH_SHARE]. Guesses (the default boss sizes) never count.
      */
-    fun goalOf(i: Item, tr: TitleRuns?): Pair<Double, String> = when (i.type) {
-        MediaType.MANGA -> max(i.chapter, i.totalChapters ?: 0).toDouble() to "ch"
-        MediaType.ANIME, MediaType.SERIES -> max(unitsDone(i), i.seasonCounts.sum().toDouble()) to "ep"
-        MediaType.EBOOK -> 100.0 to "pct"
-        MediaType.AUDIOBOOK -> if ((i.totalMinutes ?: 0) > 0) i.totalMinutes!!.toDouble() to "min" else max(i.chapter, i.totalChapters ?: 0).toDouble() to "ch"
-        MediaType.GAME -> {
-            val h = i.hoursPlayed - (tr?.takeIf { it.run > 1 }?.startHours ?: 0.0)
-            (if (h > 0) h else Rpg.bossMinutes(i) / 60.0) to "h"
-        }
-    }.let { (g, u) -> g.coerceAtLeast(1.0) to u }
+    fun knownSize(i: Item, unit: String): Double = when (unit) {
+        "ch" -> max(i.totalChapters ?: 0, if (i.type == MediaType.MANGA) i.length?.chapters ?: 0 else 0).toDouble()
+        "ep" -> max(i.seasonCounts.filter { it > 0 }.sum(), i.length?.episodes?.filter { it > 0 }?.sum() ?: 0).toDouble()
+        "pct" -> 100.0
+        "min" -> (i.totalMinutes ?: 0).toDouble()
+        else -> (i.length?.takeIf { it.isSet }?.minutes ?: 0) / 60.0 * GAME_LENGTH_SHARE
+    }
+
+    /**
+     * Closeout F02 / final closeout C03: the goal of the next run of the finished title [i] (its runs [tr]), in the unit
+     * its logs record, fixed when the replay is asked for: the larger of what is known about the whole title
+     * ([knownSize]) and the furthest progress ANY run reached ([TitleRuns.best], with this run). So a known look-up
+     * total counts, and a run finished early (a manga marked finished at chapter 3, a game after an hour, a short
+     * replay) never lowers the goal of later runs. A later correction of a length changes nothing in a goal already fixed.
+     */
+    fun goalOf(i: Item, tr: TitleRuns?): Goal {
+        val unit = goalUnit(i)
+        val best = max(reachedIn(i, tr, unit), if (tr != null && tr.goalUnit == unit) tr.best else 0.0)
+        return Goal(max(knownSize(i, unit), best).coerceAtLeast(1.0), unit, best)
+    }
 
     /**
      * Closeout F02: progress a log RECORDS in [unit] (the progress contract of [com.hobbies.tracker.data.ProgressRules]):
@@ -217,12 +261,14 @@ object Runs {
             val before = tr
             val finished = i.status == Status.FINISHED && i.finishedAt != null
             tr.pending?.let { p ->
-                val saved = p.opId in replays || (i.startedAt == p.at && !(finished && i.finishedAt == p.fromFinishedAt))
+                // Final closeout C01: never while the title still IS the finished run (a snapshot read across the reset).
+                val stillThatRun = finished && i.finishedAt == p.fromFinishedAt
+                val saved = !stillThatRun && (p.opId in replays || i.startedAt == p.at)
                 if (saved) tr = commit(tr, p)
                 else if (now - p.at > PENDING_MS) tr = tr.copy(pending = null)
             }
             // F02: a run from a test build before the closeout has no goal yet: it is fixed once, from the title now.
-            if (tr.run > 1 && tr.goal <= 0.0) goalOf(i, null).let { (g, u) -> tr = tr.copy(goal = g, goalUnit = u) }
+            if (tr.run > 1 && tr.goal <= 0.0) goalOf(i, null).let { g -> tr = tr.copy(goal = g.goal, goalUnit = g.unit, best = g.best) }
             if (finished && tr.records.none { it.id == recordId(i.id, i.finishedAt!!) })
                 tr = tr.copy(records = tr.records + record(i, tr.run, runMinutes(logs, i.id, tr), now, migrated = false))
             tr = tr.copy(records = tr.records.map { r ->
@@ -247,7 +293,7 @@ object Runs {
 
     private fun commit(tr: TitleRuns, p: PendingReplay): TitleRuns = tr.copy(
         run = tr.run + 1, runStart = p.at, frozenMin = tr.frozenMin + p.frozenAdd, startHours = p.startHours,
-        syncGate = p.syncGate, pending = null, replayOps = tr.replayOps + p.opId, goal = p.goal, goalUnit = p.goalUnit,
+        syncGate = p.syncGate, pending = null, replayOps = tr.replayOps + p.opId, goal = p.goal, goalUnit = p.goalUnit, best = p.best,
         records = tr.records.map { if (it.run == tr.run) it.copy(final = true) else it },
     )
 
@@ -303,8 +349,8 @@ object Runs {
         val frozenAdd = if (i.type == MediaType.GAME) 0.0 else Rpg.legacyMinutes(i, runMinutes(logs, i.id, tr))
         // Games keep counting playtime (no reset), so their reports are never stale; others wait for the app's reset.
         val gate = if (i.linkSource != null && i.type != MediaType.GAME) unitsDone(i).takeIf { it > 0 } else null
-        val (goal, unit) = goalOf(i, tr)
-        val p = PendingReplay(opId, now, i.finishedAt, frozenAdd, if (i.type == MediaType.GAME) i.hoursPlayed else 0.0, gate, goal, unit)
+        val g = goalOf(i, tr)
+        val p = PendingReplay(opId, now, i.finishedAt, frozenAdd, if (i.type == MediaType.GAME) i.hoursPlayed else 0.0, gate, g.goal, g.unit, g.best)
         // The finished run's record gets the rating, note and quote as they are now (they leave the title with the reset).
         val rid = recordId(i.id, i.finishedAt)
         val records = if (tr.records.any { it.id == rid }) tr.records.map { if (it.id == rid && !it.final) it.copy(withdrawn = false, rating = i.rating, note = i.note, quote = i.quoteText) else it }
@@ -330,9 +376,18 @@ object Runs {
      * really saved, and only for the same run and gate.
      */
     fun gate(tr: TitleRuns?, reported: Item): Pair<Boolean, Double?> {
+        if (holdsSync(tr)) return false to tr?.pending?.syncGate
         val g = tr?.syncGate ?: return true to null
         return if (unitsDone(reported) >= g) false to g else true to null
     }
+
+    /**
+     * Final closeout C01: while a replay is pending (between the title reset and the reward round that commits the new
+     * run, also after a restart that interrupted it), the title's linked-app reports wait: the old run's gate no longer
+     * applies and the new run's isn't in force yet, so a stale report can't move, log or finish the new run. The next
+     * sync reads again (reports are absolute progress, nothing is lost); a pending replay ends within [PENDING_MS].
+     */
+    fun holdsSync(tr: TitleRuns?): Boolean = tr?.pending != null
 
     /**
      * Closeout F05: a lower report for run [run] behind gate [gate] was saved: the gate opens. A gate of another run (a

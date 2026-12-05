@@ -238,8 +238,9 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 ### B21 — Ongoing titles, replay and personal history (reports/B21.md)
 - [ ] An app before B21 refuses a format 10 backup before changing anything; release the phone app first (the phone is the only writer of the hero, which now holds `stable.runs`). An older phone app would drop `runs` on its next save: don't run one on the same profile afterwards.
 - [ ] On the isolated copy of the real save: the first reward round adds run-1 records for every finished title once, changes no XP, gold, tiers or claimed ids, and moves no title or pick.
-- [ ] Web and Claude show Caught up titles as On hold (B45 adds the label) and never promote them; history is phone/hero only (Trophy Room B38).
+- [ ] Web and Claude recognise Caught up (B21 closeout F04): the web shows it as its own set-aside place ("Caught up", no +1, `web/places.js`) and never promotes it; the Claude connector in the repository treats it as set aside (refuses a session, lists the shelf), but the deployed one does so only after the deployment below. Full web presentation stays B45; history is phone/hero only (Trophy Room B38).
 - [ ] Linked apps (Mihon, Listen) during a reread/relisten: a stale report at the old end does not re-finish the title; the first lower report opens it.
 - [ ] Replay the same day, double tap and Undo inside a replay on the release candidate: one run, nothing paid twice.
 - [ ] (B21 closeout F04) **Deploy the Claude connector with the Caught up guard together with the phone release** (owner approval, rule 8). Until then the deployed connector shows Caught up titles as Paused and would log a session on them.
+- [ ] (B21 final closeout C01) On the release candidate: a linked app (Mihon) syncing right while a reread is started, and after a restart in the middle of it: the old end never jumps the new run ahead; the first lower report counts.
 - [ ] (B21 closeout F01) On the release candidate: a replay interrupted before and after its save, then a restart: only the saved one opens a run; an unrelated reopen never does.

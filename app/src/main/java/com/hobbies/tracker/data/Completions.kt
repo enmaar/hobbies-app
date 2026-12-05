@@ -100,14 +100,25 @@ object CompletionRules {
             if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS) continue
             recaps += Recap(i.id, i.finishedAt, i.moment, bedtime = i.moment == Moment.BEDTIME || quietAt(i.finishedAt), again = i.id in st.shownItems)
         }
-        val asks = st.asks.filter { a ->
-            val i = byId[a.itemId]
-            i != null && i.status != Status.FINISHED && a.itemId !in st.declined && (Progress.atEnd(i) || now - a.at < ASK_GRACE_MS)
-        }.distinctBy { it.itemId }
+        // B21 final closeout C02: each kind of question has its own rules ([keep]).
+        val asks = st.asks.filter { a -> keep(a, byId[a.itemId], st.declined, now) }.distinctBy { it.itemId }
         val declined = st.declined.filter { id -> byId[id]?.let { it.status != Status.FINISHED } == true }
         val out = st.copy(seen = trim(seen), recaps = recaps.distinctBy { it.key }, asks = asks, declined = declined)
         return if (out == st) st else out
     }
+
+    /**
+     * B21 final closeout C02: whether a recorded question stays.
+     * - "Caught up?": while the title is still running, not finished, not already on the Caught up shelf, and at the
+     *   newest chapter / episode out (B20's look-up counts included, which [Progress.atEnd] doesn't know), or within
+     *   [ASK_GRACE_MS] of being recorded (its report may not be saved yet). A "Not yet" given to an earlier "Did you
+     *   finish it?" doesn't touch it. It waits through quiet hours and restarts like any question.
+     * - "Did you finish it?": as before (B17 closeout F05), and dropped once a look-up says the title is still running
+     *   (D66: a running title is never asked whether it is finished). A dropped question is never brought back.
+     */
+    fun keep(a: FinishAsk, i: Item?, declined: List<Long>, now: Long): Boolean =
+        if (a.caughtUp) askNow(a, i) != AskNow.DROP && (CaughtUp.atLatest(i!!) || now - a.at < ASK_GRACE_MS)
+        else i != null && i.status != Status.FINISHED && !CaughtUp.ongoing(i) && a.itemId !in declined && (Progress.atEnd(i) || now - a.at < ASK_GRACE_MS)
 
     /** Whether [r] may be shown now: bedtime recaps wait for the next game day (04:00); the screen rules come on top. */
     fun due(r: Recap, now: Long, zone: ZoneId): Boolean = !r.bedtime || now >= DayRules.nextReset(r.finishedAt, zone)
@@ -145,7 +156,10 @@ object CompletionRules {
      * Caught up shelf or no longer known to be running; WAIT while its report isn't saved yet (not at the newest
      * chapter / episode out); else ASK.
      */
-    fun askNow(ask: FinishAsk, item: Item?): AskNow = if (!ask.caughtUp) askNow(item) else when {
+    fun askNow(ask: FinishAsk, item: Item?): AskNow = if (!ask.caughtUp) {
+        // C02: a finish question about a title a look-up now says is still running is obsolete.
+        if (item != null && CaughtUp.ongoing(item)) AskNow.DROP else askNow(item)
+    } else when {
         item == null || item.status == Status.FINISHED || item.place == Place.CAUGHT_UP || !CaughtUp.ongoing(item) -> AskNow.DROP
         !CaughtUp.atLatest(item) -> AskNow.WAIT
         else -> AskNow.ASK
