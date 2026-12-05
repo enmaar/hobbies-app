@@ -53,7 +53,7 @@ Home screen order. Drag the moments into the order I like, and hide ones I don't
 
 ## O13 — Original idea (verbatim)
 Ratings and notes. After finishing something, give it 1 to 5 stars, a short note and an optional favourite quote. Show them in the Trophy room.
-**Batches:** B17, B21, B38 | **Status:** IN PROGRESS (B17 part ACCEPTED 2026-12-02; remaining scope in B21 and B38) | **Evidence:** reports/B17.md (stars 1–5, note ≤ 140, quote ≤ 280 on the title; skippable, editable in Detail; synced + backed up; Trophy Room display in B38)
+**Batches:** B17, B21, B38 | **Status:** IN PROGRESS (B17 part ACCEPTED 2026-12-02; remaining scope in B21 and B38; B21 part IMPLEMENTED, review pending) | **Evidence:** reports/B21.md (Caught up shelf for running titles, no false completion, history of every finish with its stars, note and quote), reports/B17.md (stars 1–5, note ≤ 140, quote ≤ 280 on the title; skippable, editable in Detail; synced + backed up; Trophy Room display in B38)
 
 ## O14 — Original idea (verbatim)
 Time estimates. Show how long a game, book or season takes (HowLongToBeat-style for games, length for books and shows) and my expected finish date at my current pace. Use it for boss HP too.
@@ -186,7 +186,7 @@ Single completion/loot screen, optional later rating, queue promotion without la
 
 ## A16 — Audit recommendation
 Global library search, grid/list, favorites, tags/filters, actionable queue vs someday, paused/abandoned distinction, reread/replay and caught-up status.
-**Batches:** B18, B21 | **Status:** IN PROGRESS (B18 part ACCEPTED 2026-12-03, 9.9/10, build 180; reread/replay and caught-up in B21, tags in B22) | **Evidence:** reports/B18.md + closeouts (global search, List/Compact/Cover grid, favourites, filters and sorts, Someday vs actionable queue, Paused vs Abandoned, accessible drag reorder)
+**Batches:** B18, B21 | **Status:** IN PROGRESS (B18 part ACCEPTED 2026-12-03, 9.9/10, build 180; reread/replay and caught-up IMPLEMENTED in B21, review pending; tags in B22) | **Evidence:** reports/B21.md (Caught up, replay runs, immutable completion records, retention), reports/B18.md + closeouts (global search, List/Compact/Cover grid, favourites, filters and sorts, Someday vs actionable queue, Paused vs Abandoned, accessible drag reorder)
 
 ## A17 — Audit recommendation
 Share-link metadata and quick add, safe manual fallback; interoperable import/export and preview/dedupe.

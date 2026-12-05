@@ -630,13 +630,15 @@ class Repository(
      */
     suspend fun replay(id: Long, opId: String = "phone:replay:" + java.util.UUID.randomUUID()): ReplayResult { return edits.run(ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.BUSY)) {
         val i = items.get(id) ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
-        val from = i.finishedAt ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
         val now = System.currentTimeMillis()
         val app = context.applicationContext as com.hobbies.tracker.HobbiesApp
+        // The hero answers first, so the same request again (double tap, retry) says DONE even though the title is no
+        // longer finished; only then is "not finished" the answer.
         when (val o = app.rpg.openReplay(i, logs.forItemOnce(id), opId, now)) {
             is com.hobbies.tracker.rpg.Runs.Open.No -> return ReplayResult.Refused(o.why)
             is com.hobbies.tracker.rpg.Runs.Open.Ok -> Unit
         }
+        val from = i.finishedAt ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
         val after = ops.replay(id, from) { com.hobbies.tracker.rpg.Runs.reset(it, now) }
         // The recap of the finished run (if still waiting) goes; its key stays known, so it never comes back.
         runCatching { app.completions.reconcile(items.allOnce()) }

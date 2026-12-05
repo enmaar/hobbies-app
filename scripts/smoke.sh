@@ -373,7 +373,7 @@ r=$(hook --es test_backup_now 1); echo "$r"
 b03b "backup after the switch-over" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 # The file is pretty-printed ("version": 8 since B18 (Someday shelf, favourites); 7 was B17, 6 was B04b).
-b03b "the new backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+b03b "the new backup is the current format (10, B21)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b03b.json'"
 r=$(hook --es test_restore_file b03b.json); echo "$r"
 b03b "the new backup restores" "$(val "$r" RESTORE)" "Restored"
@@ -613,7 +613,7 @@ b18 "search finds the test titles in all moments (Car, Big screen, Kobo)" "$(val
 r=$(hook --es test_backup_now 1); echo "$r"
 b18 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b18 "the backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+b18 "the backup is the current format (10, B21)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
 b18 "the backup holds the Someday shelf" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q '"shelf": "SOMEDAY"' && echo yes || echo no)" "yes"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b18.json'"
 r=$(hook --es test_restore_file b18.json); echo "$r"
@@ -807,7 +807,7 @@ adb shell input keyevent BACK; sleep 2
 r=$(hook --es test_backup_now 1); echo "$r"
 b19 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b19 "the backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+b19 "the backup is the current format (10, B21)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b19.json'"
 before=$(hook --es test_b19 state)
 fpb=$(fp)
@@ -1139,7 +1139,7 @@ else
   r=$(hook --es test_backup_now 1); echo "$r"
   b04b "core: backup" "$(val "$r" BACKUP)" "ok"
   newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-  b04b "the new backup is the current format (9, B20)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+  b04b "the new backup is the current format (10, B21)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "10"
   adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b04b.json'"
   r=$(hook --es test_restore_file b04b.json); echo "$r"
   b04b "core: restore" "$(val "$r" RESTORE)" "Restored"
