@@ -670,7 +670,8 @@ object TestHooks {
                 out.append("STILL_CAUGHT_UP=").append(repo.get(og)?.place).append('\n')
                 // --- Closeout F04: Caught up takes no +1 (set aside); a linked app reaching what is out asks "Caught up?"
                 val ch0 = repo.get(og)!!.chapter
-                val cuPlus = repo.addProgress(og, null)
+                // An explicit amount: a second plain +1 within the double-tap window would count as the same tap.
+                val cuPlus = repo.addProgress(og, 1.0)
                 out.append("CU_NO_PLUS=").append(cuPlus == null && repo.get(og)!!.chapter == ch0).append('\n')
                 val lk = repo.add("B21 Linked $now", M, Q)
                 repo.moveTo(lk, com.hobbies.tracker.data.Place.UP_NEXT)
