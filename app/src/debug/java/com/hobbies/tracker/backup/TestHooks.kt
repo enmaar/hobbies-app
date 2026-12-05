@@ -792,13 +792,13 @@ object TestHooks {
                 // Others' tags (none in this save) never beat the tagged pick for "Cozy" at a daytime hour. Without logs, so
                 // the many test logs of the earlier steps (habit, momentum: unit tested) don't decide the device check.
                 val noon = nowT.withHour(13).withMinute(0)
-                val cozy = W.rank(snap.items, emptyList(), W.Ask(mood = W.Mood.COZY), noon, now, zone)
+                val cozy = W.rank(snap.items, emptyList(), com.hobbies.tracker.data.WhatNow.Ask(mood = com.hobbies.tracker.data.WhatNow.Mood.COZY), noon, now, zone)
                 out.append("COZY_TOP=").append(cozy.firstOrNull()?.item?.id == id).append('\n')
                 out.append("COZY_REASON=").append(cozy.firstOrNull()?.reasons?.contains("Nice and cozy")).append('\n')
-                val five = W.rank(snap.items, emptyList(), W.Ask(time = W.Time.M5), noon, now, zone)
+                val five = W.rank(snap.items, emptyList(), com.hobbies.tracker.data.WhatNow.Ask(time = com.hobbies.tracker.data.WhatNow.Time.M5), noon, now, zone)
                 out.append("TIME5_TOP=").append(five.firstOrNull()?.moment).append('\n')
-                out.append("NO_CAR=").append(W.rank(snap.items, snap.logs, W.Ask(), noon, now, zone).none { it.moment == com.hobbies.tracker.data.Moment.CAR }).append('\n')
-                val night = W.rank(snap.items, snap.logs, W.Ask(), nowT.withHour(23).withMinute(30), now, zone, emptySet(), 22 * 60 + 30).map { it.moment }.toSet()
+                out.append("NO_CAR=").append(W.rank(snap.items, snap.logs, com.hobbies.tracker.data.WhatNow.Ask(), noon, now, zone).none { it.moment == com.hobbies.tracker.data.Moment.CAR }).append('\n')
+                val night = W.rank(snap.items, snap.logs, com.hobbies.tracker.data.WhatNow.Ask(), nowT.withHour(23).withMinute(30), now, zone, emptySet(), 22 * 60 + 30).map { it.moment }.toSet()
                 val calm = setOf(com.hobbies.tracker.data.Moment.BEDTIME, com.hobbies.tracker.data.Moment.KOBO)
                 val hasCalm = snap.items.any { it.status == com.hobbies.tracker.data.Status.ACTIVE && !it.setAside && it.moment in calm }
                 out.append("NIGHT_CALM=").append(if (hasCalm) calm.containsAll(night) else night.isNotEmpty()).append('\n')
