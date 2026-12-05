@@ -1,0 +1,60 @@
+# Deferred register (D73)
+
+The one place for **non-blocking** findings and carry-forwards, kept for the post-Phase-3 roadmap rethink. Under the review policy (D73), a review finding that is not a data-loss, corruption, update, restore or signing risk is added here instead of starting another review round.
+
+What is **not** here: production release blockers and release checks (those stay in [RELEASE_GATE.md](RELEASE_GATE.md), e.g. the B04b hero read-back blocker, the D71 first-release reinstall, the B04b/B05a server deploys, the pending Claude connector deploys). This file points to them only where a deferred item depends on one.
+
+Columns: **Source** (batch / review that raised it) · **Item** · **Proposed home** (a planned batch, or "rethink" when the roadmap rethink should decide) · **Status**.
+
+## Architecture deferred from Phase 1
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| Revised Phase 1 (Q2) | B03: globally unique item / log IDs | rethink (before multi-device editing grows) | Open |
+| Revised Phase 1 (Q2) | B04: operation-level hero merge | before B45 | Open |
+| Revised Phase 1 (Q2) | B06: full reward ledger | before B32 / B34 / B36 | Open |
+
+## Web and Claude connector parity
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| B12–B14 | The web keeps and syncs the look and Home order but doesn't apply them | B45 | Open |
+| B17 | Web has no Boss defeated screen | B45 | Open |
+| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Open |
+| B18 | Web Library view and full web parity | B45 | Open |
+| B19 | Web share target | B45 | Open |
+| B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |
+| B21 | Web shows Caught up only as a set-aside place (no "New chapters out", no history); Claude shows no history | B45 (history: B38) | Open |
+| B12–B14 | Hosted-staging check of cross-device look / Home-order sync | B45 / staging | Open |
+
+## Phone app polish and features
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| B11 review | Connected apps page: organize each service and its setup instructions better | later UI batch / rethink | Open |
+| B12–B14 | Widgets and notifications still use the older progress texts and wording | B46 | Open |
+| B15–B16 | Revisit the Collection tab (D58) | B33 | Open |
+| B15–B16 | True shared-element card → detail transition (rest of O05) | B33 | Open |
+| B17 | Sticker refund not included in the recap's gold | rethink | Open |
+| B17 | Backfilled Claude finishes may get a recap | rethink | Open |
+| B17 | Restored untagged pending moments can still show after a restore (pre-existing) | rethink | Open |
+| B18 | Mood filter (with moods / tags) | B22 | Open |
+| B19 | Import / export | B47 | Open |
+| B19 | Share look-ups by name can pick the wrong first match (the person sees it and can change it); some links (IMDb movies, store links without a name) need a manual title | rethink | Open (accepted behaviour) |
+| B19 closeout | The normal Add search could move to `HttpFetch` | rethink | Open (optional) |
+| B20 | IGDB lengths need the owner's free Twitch developer key; without it RAWG or your own length | owner choice | Open |
+| B21 | No background release check: "New chapters out" needs a look-up or your own total | B25 (release tracking) | Open |
+| B21 | History lives in the hero: nothing is recorded before a hero exists; titles reopened with the pre-B21 "Start again" have no earlier record | B38 / rethink | Open (by design) |
+| B21 | Audiobook replay goal counts real listening minutes: listening faster than 1× logs fewer minutes than the book's length, so the 90 % replay kill may be out of reach at high speed | rethink | Open |
+| Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
+
+## Test tooling
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Open |
+| B21 acceptance | Exact-restore fingerprint check right after a restore can race the app's own post-restore bookkeeping (see reports/B21-acceptance.md) | test tooling | See report |
+
+## Release-gate items that are only verifications (kept in RELEASE_GATE.md)
+Human TalkBack, predictive Back on a real phone, low-end rendering, real Google Drive folder backup on the phone, the owner phone retests of B19. Listed here only so the rethink sees them; they are tracked and ticked in RELEASE_GATE.md.
+
+## How to use
+- Add an item when a review finding is deferred (D73) or a report lists a carry-forward; give its source and a proposed home.
+- When an item is done, mark it **Done (batch, commit)** instead of deleting it; the rethink can prune.
+- Never put secrets, keys or personal data here.

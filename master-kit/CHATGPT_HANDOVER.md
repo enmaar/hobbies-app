@@ -137,7 +137,7 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 
 - **B05a (RELEASE_GATE "B05a — Security and privacy" and "B05a closeout"):** SEC-01 re-checked on staging with real JWTs; secret injection only for signing runs; the connector secret out of hosted logs (the fix must stop continuing exposure of usable secrets); review of older backups and diagnostics; connector revocation, pairing concurrency and Realtime isolation; deploy the hardened connector and pairing function with the B04b deploy; on staging: real-JWT authorization of every `hobbies_*` function, Security Advisor, Auth redirect URLs, edge-function logs (Claude link secret in the path), a decision on a pairing rate limit; the repository stays private (D48).
 
-**Later:**
+**Later:** (all non-blocking items are consolidated in `master-kit/DEFERRED.md`, the one deferred register, D73)
 - B04b noted one emulator round-trip mismatch (run 78) that did not repeat; the check is kept strict and now prints which part changed.
 - **B12–B14 review carry-forwards:** B15 clipped Hero navigation + accessibility; B16 motion polish; B46 widget/notification wording; hosted-staging cross-device UI-pref sync; human TalkBack before release.
 - **B12–B14:** widgets/notifications still use the older progress texts (B46); the web keeps and syncs the look and Home order but doesn't apply them yet; drag, rotation and TalkBack checked on the owner's phone.
@@ -154,8 +154,8 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 ## 7. Review process (owner, D46, permanent; also in the root CLAUDE.md)
 
 1. **Shorter prompts.** The permanent rules above stay in force through the repo docs. Batch prompts only list what is new or specific to the batch.
-2. **Fewer review rounds.** If a batch scores 9.5 or higher and has no real defects, accept it directly and list small follow-ups as carry-forwards. Ask for a closeout only for a real defect or a missing required check.
-3. **LOW-RISK batches** get one review only: accept, or accept with a short list of fixes that Claude applies without a second review.
+2. **Review policy (owner, 2026-12-05, D73; replaces the 9.5 rule).** Accept at **9.0 or higher** unless a finding is a data-loss, corruption, update, restore or signing risk; only such a finding (or a missing required check) gets a closeout. Every other finding goes to `master-kit/DEFERRED.md` (the one deferred register). **At most 2 review rounds** per batch.
+3. **LOW-RISK batches** get one review round only: accept, or accept with a short list of fixes that Claude applies without a second review.
 4. **Owner phone tests** happen once per batch. They repeat in a closeout only when visible behaviour or save/sync logic changed.
 5. **Fresh chats.** The owner starts a new ChatGPT chat at each new phase with this handover file. Treat it as the source of truth.
 

@@ -37,8 +37,7 @@ Supersedes all earlier conflicting testing instructions.
 
 ## Development process (owner, 2026-12-01; permanent)
 - **Shorter prompts.** Batch prompts list only what is new or specific to the batch; the permanent rules live in these repo docs and are not repeated.
-- **Direct acceptance.** A batch that scores **9.5 or higher** in the independent review, with no real defects and no missing required checks, is accepted directly; small follow-ups become carry-forwards. A closeout round only for a real defect or a missing required check.
-- **LOW-RISK batches get one review only:** accept, or accept with a short fix list that Claude applies without a second review.
+- **Review policy (owner, 2026-12-05, D73; replaces the 9.5 rule):** a batch that scores **9.0 or higher** is accepted, unless a finding is a data-loss, corruption, update, restore or signing risk; only such a finding (or a missing required check) gets a closeout. Every other finding goes to the deferred register [`master-kit/DEFERRED.md`](master-kit/DEFERRED.md) instead of a new round. **At most 2 review rounds** per batch; **LOW-RISK batches get 1 round** (accept, or accept with a short fix list Claude applies without another review). Deferred findings are kept in that one file only, for the post-Phase-3 roadmap rethink.
 - **Limited repeat phone testing:** one owner phone test per batch; repeated in a closeout only when visible behaviour or save/sync logic changed.
 - **Phase handover files:** `master-kit/CHATGPT_HANDOVER.md` (copy in the project files) is the source of truth for a fresh reviewer chat. Claude updates it after every accepted batch (status table, decisions, blockers); the owner starts a new reviewer chat per phase with it.
 - Each batch still delivers: `reports/Bxx.md`, a short ChatGPT review prompt, owner phone steps when there is a test APK, and updated ROADMAP / REQUIREMENTS / DECISIONS / DEVELOPMENT_LOG / RELEASE_GATE.

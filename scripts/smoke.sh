@@ -1002,6 +1002,12 @@ echo "B21 HERO FIELDS later:   $(val "$after" HERO_FIELDS)"
 echo "B21 HERO FIELDS CHANGED backup->restore: [$(hero_diff "$(val "$b21_bk" HERO_FIELDS)" "$(val "$r" HERO_FIELDS)")]"
 echo "B21 HERO FIELDS CHANGED backup->later: [$(hero_diff "$(val "$b21_bk" HERO_FIELDS)" "$(val "$after" HERO_FIELDS)")]"
 echo "B21 RECAPS WAITING before backup-restore: $(val "$before" RECAPS_WAITING), after: $(val "$after" RECAPS_WAITING)"
+# The screen's own clean-up of the not-yet-shown big moments (the recap they were kept for is gone after the restore),
+# done once by the hook: it may change only that display queue, never progress, rewards, gold, claims or history.
+settled=$(hook --es test_b21 settle); echo "$settled"
+settle_diff=$(hero_diff "$(val "$b21_bk" HERO_FIELDS)" "$(val "$settled" HERO_FIELDS)" | tr -d ' ')
+echo "B21 HERO FIELDS CHANGED backup->after the screen's clean-up: [$settle_diff] (moments taken: $(val "$settled" SETTLE_SHOWN))"
+b21 "after restore: the screen's clean-up changes only the not-yet-shown moments" "$(case "$settle_diff" in ""|pending) echo only-pending;; *) echo "$settle_diff";; esac)" "only-pending"
 for k in CAUGHT_PLACE RUN RECORDS FIRST_NOTE DELETED_HISTORY REPLAY_KILL; do
   b21 "after restore: $k unchanged" "$(val "$after" $k)" "$(val "$before" $k)"
 done

@@ -749,6 +749,16 @@ object TestHooks {
                 out.append("HERO_FIELDS=").append(heroFields(app)).append('\n')
                 out.append("RECAPS_WAITING=").append((app.applicationContext as com.hobbies.tracker.HobbiesApp).completions.state.value.recaps.size).append('\n')
             }
+            "settle" -> {
+                // B21 acceptance: exactly what the app's screen does with the not-yet-shown big moments once it may show
+                // them (MainActivity.BigMoments: takePending with the recaps still waiting), done here on purpose so the
+                // post-restore clean-up can be compared field by field instead of racing the screen.
+                val inbox = (app.applicationContext as com.hobbies.tracker.HobbiesApp).completions
+                val shown = store.takePending(inbox.heldItems())
+                out.append("SETTLE_SHOWN=").append(shown.size).append('\n')
+                out.append("HERO_FIELDS=").append(heroFields(app)).append('\n')
+                out.append("FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+            }
         }
     }
 
