@@ -1,6 +1,6 @@
 # B21: one phone check (Hobbies Test only, about 10 minutes)
 
-Use **Hobbies Test build BUILD_N**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-BUILD_N (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
+Use **Hobbies Test build 205**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-205 (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
 
 **A. Caught up (ongoing manga or show)**
 1. Open a **manga that is still running** (Find length shows "still running") and set the chapter to one before the latest chapter that is out. Tap **+1**. You get **"Caught up?"**, not "Looks finished?". Tap **Wait for more**. No Boss defeated, no loot, no recap.
