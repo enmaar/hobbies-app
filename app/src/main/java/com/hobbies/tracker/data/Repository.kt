@@ -63,7 +63,7 @@ class Repository(
     suspend fun snapshotNow(): Snapshot {
         val p = prefs.get()
         val hero = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.state.value }.getOrNull()
-        val s = Snapshot(items.allOnce(), logs.allOnce(), p.streakFreeze, p.choseHobby, PauseDays.of(p))
+        val s = Snapshot(items.allOnce(), logs.allOnce(), p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = opDao.replayOps().toSet())
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withSavedDays(s, hero, p.dayRuleAt) }
     }
 
@@ -199,34 +199,43 @@ class Repository(
      */
     suspend fun recordSync(old: Item, new: Item, minutes: Int, units: Double) { edits.run(Unit) {
         // B21 (D67): after a replay, reports still at the old run's progress are stale (the app wasn't reset yet): ignored,
-        // so they can't jump the new run ahead, log old minutes again or finish it twice. A lower report opens the gate.
-        val rpg = runCatching { context.applicationContext as com.hobbies.tracker.HobbiesApp }.getOrNull()?.rpg
+        // so they can't jump the new run ahead, log old minutes again or finish it twice. Closeout F05: a lower report
+        // opens the gate only once it was really saved, and only the gate of the run it was read for.
+        val app = runCatching { context.applicationContext as com.hobbies.tracker.HobbiesApp }.getOrNull()
+        val rpg = app?.rpg
+        var opens: Pair<Int, Double>? = null
         if (rpg != null) {
             val tr = rpg.runsOf(new.id)
-            if (tr?.syncGate != null) {
-                val (accept, gate) = com.hobbies.tracker.rpg.Runs.gate(tr, new)
+            val g = tr?.syncGate
+            if (tr != null && g != null) {
+                val (accept, _) = com.hobbies.tracker.rpg.Runs.gate(tr, new)
                 if (!accept) return@run
-                if (gate == null) rpg.openGate(new.id)
+                opens = tr.run to g
             }
         }
-        // B21 (D66): a title still running is never asked "Did you finish it?" for reaching what is out.
+        // B21 (D66): a title still running is never asked "Did you finish it?" for reaching what is out; closeout F04:
+        // it is asked "Caught up?" instead (once; a repeated or stale report at the same place asks nothing).
         val ongoing = CaughtUp.ongoing(new)
-        // B17 closeout F05: the "Did you finish it?" question is recorded BEFORE the report is saved, so a stop in between
-        // can't lose it. If the report isn't saved (refused, or the app stopped first), the question is dropped again by
-        // the next look at the library (CompletionRules.reconcile: the title isn't at its end) and is never shown.
+        val now = System.currentTimeMillis()
+        // B17 closeout F05: the question is recorded BEFORE the report is saved, so a stop in between can't lose it. If
+        // the report isn't saved (refused, or the app stopped first), the question is dropped again by the next look at
+        // the library (CompletionRules.askNow: the title isn't at its end / at what is out) and is never shown.
         if (!ongoing && new.status != Status.FINISHED && Progress.atEnd(new) && !Progress.atEnd(old))
-            runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.ask(new.id, System.currentTimeMillis()) }
+            runCatching { app?.completions?.ask(new.id, now) }
+        if (CaughtUp.reached(old, new)) runCatching { app?.completions?.askCaughtUp(new.id, now) }
         when (val r = ops.sync(old, new, minutes, units)) {
             is ProgressOps.Result.Refused -> Unit
             is ProgressOps.Result.Done -> {
+                opens?.let { (run, gate) -> runCatching { rpg?.openGate(new.id, run, gate) } }
                 if (r.logId != null) {
                     checkMilestones(r.before, r.after)
                     afterLog()
                 } else changed()
                 // B17: a sync never finishes a title by itself; "Yes" goes through the same finish as every other path.
                 // (A title that reached its end some other way is asked about too: once, and never again after "Not yet".)
-                if (!ongoing && r.after.status != Status.FINISHED && Progress.atEnd(r.after) && !Progress.atEnd(r.before))
-                    runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.ask(r.after.id, System.currentTimeMillis()) }
+                if (!CaughtUp.ongoing(r.after) && r.after.status != Status.FINISHED && Progress.atEnd(r.after) && !Progress.atEnd(r.before))
+                    runCatching { app?.completions?.ask(r.after.id, now) }
+                if (CaughtUp.reached(r.before, r.after)) runCatching { app?.completions?.askCaughtUp(r.after.id, now) }
             }
         }
     } }
@@ -630,6 +639,8 @@ class Repository(
      */
     suspend fun replay(id: Long, opId: String = "phone:replay:" + java.util.UUID.randomUUID()): ReplayResult { return edits.run(ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.BUSY)) {
         val i = items.get(id) ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+        // Closeout F01: this phone already saved this replay (its operation record, kept for the life of the save).
+        if (opDao.get(opId) != null) return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.DONE)
         val now = System.currentTimeMillis()
         val app = context.applicationContext as com.hobbies.tracker.HobbiesApp
         // The hero answers first, so the same request again (double tap, retry) says DONE even though the title is no
@@ -638,25 +649,32 @@ class Repository(
             is com.hobbies.tracker.rpg.Runs.Open.No -> return ReplayResult.Refused(o.why)
             is com.hobbies.tracker.rpg.Runs.Open.Ok -> Unit
         }
-        val from = i.finishedAt ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
-        val after = ops.replay(id, from) { com.hobbies.tracker.rpg.Runs.reset(it, now) }
+        val from = i.finishedAt
+        // F01: the reset and the replay's operation record are one transaction; if it fails or is refused, the pending
+        // run is forgotten at once (and would be dropped anyway: without that record it is never committed).
+        val after = if (from == null) null else runCatching { ops.replay(id, from, opId) { com.hobbies.tracker.rpg.Runs.reset(it, now) } }.getOrNull()
+        if (after == null) {
+            app.rpg.cancelReplay(id, opId)
+            return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+        }
         // The recap of the finished run (if still waiting) goes; its key stays known, so it never comes back.
         runCatching { app.completions.reconcile(items.allOnce()) }
         changed()
         rpgUpdate()
-        return if (after != null) ReplayResult.Started(after) else ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+        return ReplayResult.Started(after)
     } }
 
     /** D69: deleting keeps the title's completion history unless [eraseHistory]. */
     suspend fun delete(id: Long, eraseHistory: Boolean = false) { edits.run(Unit) {
         val i = items.get(id) ?: return
-        if (eraseHistory) runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.eraseHistory(id) }
         db.withTransaction {
             logs.deleteForItem(id)
             // B04b: its waiting progress operations go too (the deletion itself is sent to the online profile).
             opDao.clearOutboxFor(id)
             items.delete(i)
         }
+        // B21 closeout F03: the history is erased only after the deletion itself was saved (a failed delete keeps both).
+        if (eraseHistory && items.get(id) == null) runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.eraseHistory(id) }
         changed()
     } }
 

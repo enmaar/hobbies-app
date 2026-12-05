@@ -668,6 +668,21 @@ object TestHooks {
                 out.append("NEW_OUT=").append(com.hobbies.tracker.data.CaughtUp.newOut(repo.get(og)!!)).append('\n')
                 out.append("PICK_UNCHANGED=").append(repo.activeNow().firstOrNull { it.moment == Q }?.id == pick0).append('\n')
                 out.append("STILL_CAUGHT_UP=").append(repo.get(og)?.place).append('\n')
+                // --- Closeout F04: Caught up takes no +1 (set aside); a linked app reaching what is out asks "Caught up?"
+                val ch0 = repo.get(og)!!.chapter
+                val cuPlus = repo.addProgress(og, null)
+                out.append("CU_NO_PLUS=").append(cuPlus == null && repo.get(og)!!.chapter == ch0).append('\n')
+                val lk = repo.add("B21 Linked $now", M, Q)
+                repo.moveTo(lk, com.hobbies.tracker.data.Place.UP_NEXT)
+                repo.save(repo.get(lk)!!.copy(chapter = 9, linkSource = "mihon", linkId = "b21-$now"))
+                repo.setLength(lk) { it.copy(length = com.hobbies.tracker.data.LengthEstimate(0, null, null, "anilist", "LOW", now, ongoing = true, chapters = 10)) }
+                val lOld = repo.get(lk)!!
+                repo.recordSync(lOld, lOld.copy(chapter = 10), 6, 1.0)
+                val inboxNow = (app.applicationContext as com.hobbies.tracker.HobbiesApp).completions.state.value
+                out.append("LINKED_CAUGHT_ASK=").append(inboxNow.asks.any { it.itemId == lk && it.caughtUp }).append('\n')
+                out.append("LINKED_NO_FINISH_ASK=").append(inboxNow.asks.none { it.itemId == lk && !it.caughtUp }).append('\n')
+                out.append("LINKED_UNCHANGED=").append(repo.get(lk)?.let { "${it.status}/${it.chapter}" }).append('\n')
+                (app.applicationContext as com.hobbies.tracker.HobbiesApp).completions.answered(lk)
                 // --- Replay (D67/D68)
                 val rr = repo.add("B21 Reread $now", M, Q)
                 repo.save(repo.get(rr)!!.copy(totalChapters = 3))

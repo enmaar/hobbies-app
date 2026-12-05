@@ -48,7 +48,8 @@ const ITEM_FIELDS: Record<string, string> = {
   shelf: "enum:shelf",
   favorite: "bool",
 };
-const SHELVES = ["SOMEDAY", "ABANDONED", ""];
+// B21 (D66): "CAUGHT_UP" = caught up with a title still running (waiting for more to come out).
+const SHELVES = ["SOMEDAY", "ABANDONED", "CAUGHT_UP", ""];
 
 const SETTINGS_FIELDS: Record<string, string> = {
   dailyGoal: "int", bedtimeEnabled: "bool", bedtimeHour: "int", bedtimeMinute: "int", bedtimeEpisodes: "int",
@@ -257,7 +258,7 @@ function brief(i: Item) {
     rating: i.rating ?? undefined,
     quote: i.quote ? i.quote : undefined,
     // B18: Someday / Paused / Abandoned for ON_HOLD titles; favourites.
-    shelf: i.status === "ON_HOLD" ? (i.shelf === "SOMEDAY" ? "SOMEDAY" : i.shelf === "ABANDONED" ? "ABANDONED" : "PAUSED") : undefined,
+    shelf: i.status === "ON_HOLD" ? (i.shelf === "SOMEDAY" ? "SOMEDAY" : i.shelf === "ABANDONED" ? "ABANDONED" : i.shelf === "CAUGHT_UP" ? "CAUGHT_UP" : "PAUSED") : undefined,
     favorite: i.favorite === true ? true : undefined,
   };
 }
@@ -292,8 +293,11 @@ function withShelf(item: Item, before: Item, changes: Record<string, unknown>): 
   return out;
 }
 
-/** Final closeout C02: Someday and Abandoned titles are set aside (phone Item.setAside): no session is logged on them. */
-const setAside = (i: Item) => i.status === "ON_HOLD" && (i.shelf === "SOMEDAY" || i.shelf === "ABANDONED");
+/**
+ * Final closeout C02: Someday and Abandoned titles are set aside (phone Item.setAside): no session is logged on them.
+ * B21 closeout F04: so are Caught up titles (the phone's shelf for a title still running that waits for more).
+ */
+const setAside = (i: Item) => i.status === "ON_HOLD" && (i.shelf === "SOMEDAY" || i.shelf === "ABANDONED" || i.shelf === "CAUGHT_UP");
 
 /** Strictly one active pick per moment: the old one goes to the front of Up next. */
 function demoteOthers(all: Item[], keep: Item): Item[] {
@@ -437,7 +441,7 @@ const tools: Record<string, Tool> = {
 
   update_item: {
     description:
-      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY or ABANDONED) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
+      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
     inputSchema: {
       type: "object",
       properties: { id: idSchema, changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}.` } },
@@ -554,7 +558,7 @@ const tools: Record<string, Tool> = {
 
   log_progress: {
     description:
-      "Logs a session like the +1 button on the phone: moves progress forward and counts for today's goal and the streak. amount is in the title's own unit (chapters, episodes, hours, or percent for e-books); default is the usual step (+1, or +5% for e-books). E-books stop at 100%. Pass a fresh operation_id (any unique text) so a retried call is not counted twice. Someday and abandoned titles (status ON_HOLD with shelf SOMEDAY or ABANDONED) take no sessions: move them back first. Paused titles do.",
+      "Logs a session like the +1 button on the phone: moves progress forward and counts for today's goal and the streak. amount is in the title's own unit (chapters, episodes, hours, or percent for e-books); default is the usual step (+1, or +5% for e-books). E-books stop at 100%. Pass a fresh operation_id (any unique text) so a retried call is not counted twice. Someday, abandoned and caught-up titles (status ON_HOLD with shelf SOMEDAY, ABANDONED or CAUGHT_UP) take no sessions: move them back first. Paused titles do.",
     inputSchema: {
       type: "object",
       properties: {
@@ -600,7 +604,7 @@ const tools: Record<string, Tool> = {
             if (probe?.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
             if (probe?.status === "stale") throw new UserError(probe.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
           }
-          throw new UserError(`${i.title} is ${res.item?.shelf === "SOMEDAY" ? "on Someday" : "abandoned"}, so no session is logged. Move it to Up next, make it the current pick or pause it first (update_item / set_current_pick).`);
+          throw new UserError(`${i.title} is ${res.item?.shelf === "SOMEDAY" ? "on Someday" : res.item?.shelf === "CAUGHT_UP" ? "caught up (waiting for more to come out)" : "abandoned"}, so no session is logged. Move it to Up next, make it the current pick or pause it first (update_item / set_current_pick).`);
         }
         if (res.reason === "AT_END") throw new UserError(`${i.title} is already at 100%. Use finish_item if it is done.`);
         throw new UserError("amount must be a positive number (at most 10000) and minutes between 1 and 1440.");

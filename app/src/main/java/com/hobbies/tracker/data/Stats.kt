@@ -27,6 +27,12 @@ data class Snapshot(
      * Without a hero: the phone's current zone and the new rules only.
      */
     val dayClock: DayClock = DayClock(),
+    /**
+     * B21 closeout F01: the replay operations whose title reset this phone saved (their operation records, written in
+     * the same transaction as the reset). Only a replay listed here (or a title carrying that replay's start time) ever
+     * opens a new run.
+     */
+    val replays: Set<String> = emptySet(),
 ) {
     companion object {
         /** B03b: the day clock of a save without a hero: the phone's zone, and the switch-over moment kept in the settings. */

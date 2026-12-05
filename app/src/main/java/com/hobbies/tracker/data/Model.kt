@@ -163,8 +163,10 @@ data class Item(
      * B18 closeout F04: Someday and Abandoned titles are set aside, not actionable. No +1, no new timer and no "Open in"
      * until they are deliberately moved back (Up next, current pick, Paused). Metadata, progress corrections and a
      * deliberate "Mark as finished" stay allowed, and a timer that is already running can always be stopped.
+     * B21 closeout F04: a Caught up title (waiting for more to come out) is set aside too; Resume, Start now, Pause
+     * instead and "It's really finished" bring it back on purpose.
      */
-    val setAside: Boolean get() = place == Place.SOMEDAY || place == Place.ABANDONED
+    val setAside: Boolean get() = place == Place.SOMEDAY || place == Place.ABANDONED || place == Place.CAUGHT_UP
 
     /** B17: the favourite quote, or null when there is none (blank counts as none). */
     val quoteText: String? get() = quote?.takeIf { it.isNotBlank() }

@@ -58,6 +58,9 @@ data class PendingReplay(
     val frozenAdd: Double = 0.0,
     val startHours: Double = 0.0,
     val syncGate: Double? = null,
+    /** Closeout F02: the run's goal in [goalUnit], fixed when the replay was asked for (see [Runs.goalOf]). */
+    val goal: Double = 0.0,
+    val goalUnit: String = "",
 )
 
 /**
@@ -74,9 +77,17 @@ data class TitleRuns(
     val frozenMin: Double = 0.0,
     val startHours: Double = 0.0,
     val syncGate: Double? = null,
+    /** Every replay operation that opened a run of this title (closeout F01: kept for good, never trimmed). */
     val replayOps: List<String> = emptyList(),
     val pending: PendingReplay? = null,
     val records: List<CompletionRecord> = emptyList(),
+    /**
+     * Closeout F02: what one full run is, fixed when this run began, in [goalUnit] ("ch" chapters, "ep" episodes, "pct"
+     * percent, "min" listening minutes, "h" hours played). Replay loot and the kill compare the progress LOGGED in this
+     * run with it, so a new length, a new chapter or episode count, or a typed correction never unlocks anything.
+     */
+    val goal: Double = 0.0,
+    val goalUnit: String = "",
 ) {
     /** The completion shown as the latest one (not withdrawn), or null. */
     val latest: CompletionRecord? get() = records.lastOrNull { !it.withdrawn }
@@ -88,7 +99,8 @@ object Runs {
     const val PENDING_MS = 2 * 60_000L
     /** D68: a replay's kill pays only when progress logged in that run covers at least this share of the title. */
     const val KILL_SHARE = 0.9
-    const val KEEP_OPS = 20
+    /** The marker of a replay in the phone's operation records (written in the same transaction as the title reset). */
+    const val REPLAY_HASH = "REPLAY"
 
     fun key(itemId: Long, run: Int): String = if (run <= 1) itemId.toString() else "$itemId:r$run"
     fun recordId(itemId: Long, finishedAt: Long) = "$itemId:$finishedAt"
@@ -111,6 +123,40 @@ object Runs {
 
     fun runMinutes(logs: List<LogEntry>, itemId: Long, tr: TitleRuns?): Double =
         progressLogs(logs, itemId, tr?.takeIf { it.run > 1 }?.runStart ?: Long.MIN_VALUE).sumOf { it.minutes }.toDouble()
+
+    /**
+     * Closeout F02: the goal of the next run of the finished title [i] (its run [tr]), in the unit its logs record:
+     * chapters (manga, audiobooks without a known length), episodes, percent (e-books), listening minutes (audiobooks
+     * with a known length, which timers count down) and hours (games). Fixed when the replay is asked for.
+     */
+    fun goalOf(i: Item, tr: TitleRuns?): Pair<Double, String> = when (i.type) {
+        MediaType.MANGA -> max(i.chapter, i.totalChapters ?: 0).toDouble() to "ch"
+        MediaType.ANIME, MediaType.SERIES -> max(unitsDone(i), i.seasonCounts.sum().toDouble()) to "ep"
+        MediaType.EBOOK -> 100.0 to "pct"
+        MediaType.AUDIOBOOK -> if ((i.totalMinutes ?: 0) > 0) i.totalMinutes!!.toDouble() to "min" else max(i.chapter, i.totalChapters ?: 0).toDouble() to "ch"
+        MediaType.GAME -> {
+            val h = i.hoursPlayed - (tr?.takeIf { it.run > 1 }?.startHours ?: 0.0)
+            (if (h > 0) h else Rpg.bossMinutes(i) / 60.0) to "h"
+        }
+    }.let { (g, u) -> g.coerceAtLeast(1.0) to u }
+
+    /**
+     * Closeout F02: progress a log RECORDS in [unit] (the progress contract of [com.hobbies.tracker.data.ProgressRules]):
+     * +1 and linked-app reports record units (chapters, episodes, percent, hours); a game timer records hours; an
+     * audiobook's listening time counts down its minutes. Manga, episode and e-book timers are time only (0). Finishing
+     * records nothing, and a typed correction makes no log at all.
+     */
+    fun recorded(l: LogEntry, unit: String): Double = when {
+        l.kind == ProgressRules.KIND_FINISH -> 0.0
+        unit == "min" -> l.minutes.toDouble()
+        unit == "h" -> if (l.kind == ProgressRules.KIND_TIMER) l.minutes / 60.0 else l.units
+        l.kind == ProgressRules.KIND_TIMER -> 0.0
+        else -> l.units
+    }.coerceAtLeast(0.0)
+
+    /** Closeout F02: progress logged in the current run, in its goal unit. */
+    fun loggedInRun(logs: List<LogEntry>, itemId: Long, tr: TitleRuns): Double =
+        progressLogs(logs, itemId, tr.runStart).sumOf { recorded(it, tr.goalUnit) }
 
     /**
      * Progress in the title's own unit, for the sync gate: chapters, minutes listened (audiobooks with time left),
@@ -141,13 +187,16 @@ object Runs {
      * Brings the runs up to date with the library. Idempotent (same input, same output) and never touches the records
      * of a closed run.
      * - First time ([StableRewards.runsFrom] 0): every title finished now gets its run-1 record (migrated).
-     * - A pending replay is committed once its title is no longer that finished run, or dropped after [PENDING_MS].
+     * - Closeout F01: a pending replay is committed only with durable evidence that ITS title reset was saved: the
+     *   phone's operation record of that replay ([replays], written in the same transaction as the reset), or the title
+     *   carrying that replay's start time (the same transaction, also after a recovery from the online profile). Any
+     *   other change (a correction, a reopen, a delete) never commits it; it is dropped after [PENDING_MS].
      * - A finish not recorded yet gets its record (run = the current run), wherever it was made.
      * - The latest record of the current run follows the title's rating, note and quote, and is withdrawn while the title
      *   is not finished at that time any more (a correction); it comes back if the same finish returns (a restore).
      * - Titles that are gone keep their runs (D69: history survives a delete).
      */
-    fun reconcile(sr: StableRewards, items: List<Item>, logs: List<LogEntry>, now: Long): StableRewards {
+    fun reconcile(sr: StableRewards, items: List<Item>, logs: List<LogEntry>, now: Long, replays: Set<String> = emptySet()): StableRewards {
         var runs = sr.runs
         var from = sr.runsFrom
         if (from == 0L) {
@@ -168,9 +217,12 @@ object Runs {
             val before = tr
             val finished = i.status == Status.FINISHED && i.finishedAt != null
             tr.pending?.let { p ->
-                if (!(finished && i.finishedAt == p.fromFinishedAt)) tr = commit(tr, p)
+                val saved = p.opId in replays || (i.startedAt == p.at && !(finished && i.finishedAt == p.fromFinishedAt))
+                if (saved) tr = commit(tr, p)
                 else if (now - p.at > PENDING_MS) tr = tr.copy(pending = null)
             }
+            // F02: a run from a test build before the closeout has no goal yet: it is fixed once, from the title now.
+            if (tr.run > 1 && tr.goal <= 0.0) goalOf(i, null).let { (g, u) -> tr = tr.copy(goal = g, goalUnit = u) }
             if (finished && tr.records.none { it.id == recordId(i.id, i.finishedAt!!) })
                 tr = tr.copy(records = tr.records + record(i, tr.run, runMinutes(logs, i.id, tr), now, migrated = false))
             tr = tr.copy(records = tr.records.map { r ->
@@ -182,29 +234,54 @@ object Runs {
             })
             if (tr != before) out[k] = tr
         }
+        // F01: a deleted title's pending replay: committed only if its reset was saved, else dropped after PENDING_MS.
+        val present = items.map { it.id.toString() }.toSet()
+        for ((k, tr) in out.toList()) {
+            val p = tr.pending ?: continue
+            if (k in present) continue
+            if (p.opId in replays) out[k] = commit(tr, p) else if (now - p.at > PENDING_MS) out[k] = tr.copy(pending = null)
+        }
         val next = sr.copy(runs = out, runsFrom = from)
         return if (next == sr) sr else next
     }
 
     private fun commit(tr: TitleRuns, p: PendingReplay): TitleRuns = tr.copy(
         run = tr.run + 1, runStart = p.at, frozenMin = tr.frozenMin + p.frozenAdd, startHours = p.startHours,
-        syncGate = p.syncGate, pending = null, replayOps = (tr.replayOps + p.opId).takeLast(KEEP_OPS),
+        syncGate = p.syncGate, pending = null, replayOps = tr.replayOps + p.opId, goal = p.goal, goalUnit = p.goalUnit,
         records = tr.records.map { if (it.run == tr.run) it.copy(final = true) else it },
     )
 
-    /** After the reward round paid: the latest record of each current run lists the boss rewards that run has earned. */
+    /**
+     * Every reward round (closeout F03: also one that pays nothing): the latest shown record of each run lists the boss
+     * rewards that run earned (reward ids are per run, so this is exact). A closed run's record that missed its list (a
+     * migration or a replay before any reward round) gets it once; a list already written in a closed run never changes.
+     */
     fun noteRewards(sr: StableRewards, claimed: Set<String>): StableRewards {
         if (sr.runs.isEmpty()) return sr
         val out = sr.runs.mapValues { (k, tr) ->
             val id = k.toLongOrNull() ?: return@mapValues tr
-            val ids = claimed.filter { ofRun(it, id, tr.run) }.sorted()
-            if (ids.isEmpty()) tr
-            else tr.copy(records = tr.records.map { r -> if (!r.final && !r.withdrawn && r.run == tr.run && r.rewards != ids) r.copy(rewards = ids) else r })
+            val target = tr.records.groupBy { it.run }.mapValues { (_, rs) -> rs.lastOrNull { !it.withdrawn }?.id }
+            tr.copy(records = tr.records.map { r ->
+                if (r.withdrawn || target[r.run] != r.id) return@map r
+                val ids = claimed.filter { ofRun(it, id, r.run) }.sorted()
+                if (ids.isEmpty() || r.rewards == ids || (r.final && r.rewards.isNotEmpty())) r else r.copy(rewards = ids)
+            })
         }
         return if (out == sr.runs) sr else sr.copy(runs = out)
     }
 
-    enum class Refusal { NOT_FINISHED, BUSY, TODAY, DONE }
+    /** NO_HERO (closeout F03): without a hero there is nowhere to keep the history, so the title is not reset. */
+    enum class Refusal { NOT_FINISHED, BUSY, TODAY, DONE, NO_HERO }
+
+    /**
+     * Closeout F03: a replay needs a hero that keeps the history: without a hero class the title is never reset (its
+     * finish would be lost: NO_HERO); a hero not migrated yet (before its first reward round) is asked again (BUSY).
+     */
+    fun notReady(st: RpgState): Refusal? = when {
+        st.cls == null -> Refusal.NO_HERO
+        st.stable.version < Stable.VERSION -> Refusal.BUSY
+        else -> null
+    }
 
     sealed interface Open {
         data class Ok(val runs: TitleRuns) : Open
@@ -226,7 +303,8 @@ object Runs {
         val frozenAdd = if (i.type == MediaType.GAME) 0.0 else Rpg.legacyMinutes(i, runMinutes(logs, i.id, tr))
         // Games keep counting playtime (no reset), so their reports are never stale; others wait for the app's reset.
         val gate = if (i.linkSource != null && i.type != MediaType.GAME) unitsDone(i).takeIf { it > 0 } else null
-        val p = PendingReplay(opId, now, i.finishedAt, frozenAdd, if (i.type == MediaType.GAME) i.hoursPlayed else 0.0, gate)
+        val (goal, unit) = goalOf(i, tr)
+        val p = PendingReplay(opId, now, i.finishedAt, frozenAdd, if (i.type == MediaType.GAME) i.hoursPlayed else 0.0, gate, goal, unit)
         // The finished run's record gets the rating, note and quote as they are now (they leave the title with the reset).
         val rid = recordId(i.id, i.finishedAt)
         val records = if (tr.records.any { it.id == rid }) tr.records.map { if (it.id == rid && !it.final) it.copy(withdrawn = false, rating = i.rating, note = i.note, quote = i.quoteText) else it }
@@ -248,12 +326,23 @@ object Runs {
     /**
      * D67: a linked-app report for a title whose new run began: the report [reported] (the title as the app reports it)
      * is stale while it is at or above the gate. Returns (accept, new gate): a report below the gate means the app was
-     * reset for the new run, so the gate opens for good.
+     * reset for the new run. Closeout F05: the gate is NOT opened here; [opened] opens it only after that report was
+     * really saved, and only for the same run and gate.
      */
     fun gate(tr: TitleRuns?, reported: Item): Pair<Boolean, Double?> {
         val g = tr?.syncGate ?: return true to null
         return if (unitsDone(reported) >= g) false to g else true to null
     }
+
+    /**
+     * Closeout F05: a lower report for run [run] behind gate [gate] was saved: the gate opens. A gate of another run (a
+     * newer replay meanwhile) or another value stays as it is, so an old or overlapping report can't open it.
+     */
+    fun opened(tr: TitleRuns, run: Int, gate: Double): TitleRuns =
+        if (tr.run == run && tr.syncGate == gate) tr.copy(syncGate = null) else tr
+
+    /** Closeout F01: a replay whose title reset failed or was refused is forgotten at once (only that request). */
+    fun cancel(tr: TitleRuns, opId: String): TitleRuns = if (tr.pending?.opId == opId) tr.copy(pending = null) else tr
 
     /** All completion records, newest first, without withdrawn ones (history screens). */
     fun history(sr: StableRewards): List<CompletionRecord> =

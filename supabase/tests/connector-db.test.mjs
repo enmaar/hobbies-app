@@ -243,6 +243,21 @@ for (const id of [73, 74]) {
   r = await call("log_progress", { id, amount: 3, minutes: 30 });
   check(`B18 C02 an amount with minutes is refused too (${before.data.shelf})`, !!r.error && (await get(id)).chapter === before.data.chapter && (await logs()).length === n0, JSON.stringify(r));
 }
+// B21 closeout F04: a Caught up title (the phone's shelf for a title still running) takes no session either; its shelf is
+// reported as CAUGHT_UP (not Paused) and kept by edits that don't name the status; an explicit finish still works.
+await put("item", item({ id: 76, title: "F04 caught up", status: "ON_HOLD", shelf: "CAUGHT_UP", chapter: 12, startedAt: null }));
+{
+  const before = await rowOf(76); const n0 = (await logs()).length;
+  r = await call("log_progress", { id: 76, operation_id: "f04-76" });
+  const after = await rowOf(76);
+  check("B21 F04 log_progress refused on CAUGHT_UP: title, change number and logs unchanged", !!r.error && /caught up/.test(r.error) && JSON.stringify(after.data) === JSON.stringify(before.data) && +after.rev === +before.rev && (await logs()).length === n0, JSON.stringify(r));
+  r = await call("get_item", { id: 76 });
+  check("B21 F04 get_item reports the Caught up shelf", JSON.stringify(r).includes("CAUGHT_UP"), JSON.stringify(r).slice(0, 300));
+  r = await call("update_item", { id: 76, changes: { note: "waiting for vol. 30" } });
+  check("B21 F04 an edit that doesn't name the status keeps Caught up", (await get(76)).shelf === "CAUGHT_UP" && (await get(76)).status === "ON_HOLD" && (await get(76)).note === "waiting for vol. 30", JSON.stringify(await get(76)));
+  r = await call("finish_item", { id: 76 });
+  check("B21 F04 an explicit finish still works from Caught up", !r.error && (await get(76)).status === "FINISHED", JSON.stringify(r));
+}
 await put("item", item({ id: 75, title: "C02 paused", status: "ON_HOLD", shelf: "", chapter: 1 }));
 r = await call("log_progress", { id: 75, operation_id: "c02-replay" });
 check("B18 C02 a Paused title still takes a session", !r.error && (await get(75)).chapter === 2 && (await logs()).filter((l) => l.itemId === 75).length === 1, JSON.stringify(r));

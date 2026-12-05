@@ -216,12 +216,17 @@ class ProgressOps(
      * run the replay was asked for ([fromFinishedAt]); the old current pick goes to the front of Up next (as Start now);
      * the progress reset is sent to the online profile like any correction (SET). Returns the reset title, or null.
      */
-    suspend fun replay(id: Long, fromFinishedAt: Long, reset: (Item) -> Item): Item? = lock.withLock {
+    suspend fun replay(id: Long, fromFinishedAt: Long, opId: String, reset: (Item) -> Item): Item? = lock.withLock {
         val now = clock()
         store.transaction {
+            // B21 closeout F01: the same replay operation is applied once, for the life of the save.
+            if (store.findOp(opId) != null) return@transaction null
             val cur = store.item(id) ?: return@transaction null
             if (cur.status != Status.FINISHED || cur.finishedAt != fromFinishedAt) return@transaction null
             val after = reset(cur)
+            // F01: the durable evidence that THIS replay's reset was saved (same transaction): the hero commits the new
+            // run only when it sees this record (or the title carrying the replay's start time).
+            store.saveOp(OpRecord(opId, com.hobbies.tracker.rpg.Runs.REPLAY_HASH, id, null, now))
             val picks = store.pickAndQueue(cur.moment)
             val front = (picks.filter { it.status == Status.UP_NEXT }.minOfOrNull { it.queueOrder } ?: 0) - 1
             picks.filter { it.status == Status.ACTIVE && it.id != id }.forEach { store.update(it.copy(status = Status.UP_NEXT, queueOrder = front)) }

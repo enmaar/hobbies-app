@@ -129,8 +129,7 @@ class RpgStore(private val context: Context) {
                 }
             }
             var st = payout.state.copy(stash = stash.takeLast(10))
-            // B21 (D67): each run's completion record lists the boss rewards that run earned.
-            st = st.copy(stable = Runs.noteRewards(st.stable, st.claimed.toSet()))
+            // B21 (D67): each run's completion record lists its boss rewards (RewardRound.prepare and pay, closeout F03).
             val gold = st.gold
             val st0 = base
 
@@ -308,8 +307,9 @@ class RpgStore(private val context: Context) {
     suspend fun openReplay(i: com.hobbies.tracker.data.Item, logs: List<com.hobbies.tracker.data.LogEntry>, opId: String, now: Long): Runs.Open = lock.withLock {
         if (com.hobbies.tracker.backup.RestoreGuard.active || _readOnly.value) return@withLock Runs.Open.No(Runs.Refusal.BUSY)
         val st = _state.value
-        // A hero that has no class yet (or isn't migrated) keeps no runs: the replay is then just the title reset.
-        if (st.cls == null || st.stable.version < Stable.VERSION) return@withLock Runs.Open.Ok(TitleRuns())
+        // B21 closeout F03: a hero that has no class yet keeps no history, so the title is not reset (its finish would be
+        // lost); one not migrated yet (before its first reward round) is asked again in a moment.
+        Runs.notReady(st)?.let { return@withLock Runs.Open.No(it) }
         val k = i.id.toString()
         val clock = Stable.clockOf(st, java.time.ZoneId.systemDefault())
         val r = Runs.open(st.stable.runs[k], i, logs, opId, now, clock::gameDay)
@@ -318,11 +318,23 @@ class RpgStore(private val context: Context) {
     }
 
     /** D67: the sync gate opened (the linked app was reset for the new run). */
-    suspend fun openGate(itemId: Long) {
+    /** B21 closeout F05: a lower linked-app report for run [run] behind gate [gate] was saved: the gate opens. */
+    suspend fun openGate(itemId: Long, run: Int, gate: Double) {
         update { st ->
             val k = itemId.toString()
             val tr = st.stable.runs[k] ?: return@update st
-            if (tr.syncGate == null) st else st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to tr.copy(syncGate = null))))
+            val n = Runs.opened(tr, run, gate)
+            if (n == tr) st else st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to n)))
+        }
+    }
+
+    /** B21 closeout F01: the title reset of replay [opId] failed or was refused: its pending run is forgotten. */
+    suspend fun cancelReplay(itemId: Long, opId: String) {
+        update { st ->
+            val k = itemId.toString()
+            val tr = st.stable.runs[k] ?: return@update st
+            val n = Runs.cancel(tr, opId)
+            if (n == tr) st else st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to n)))
         }
     }
 

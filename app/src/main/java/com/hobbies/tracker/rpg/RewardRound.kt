@@ -14,7 +14,10 @@ object RewardRound {
         // A surprise whose log was undone within a few minutes is taken back.
         // (A new log that stands in for an undone one keeps that roll alive: B03a corrections.)
         st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now)
-        val hero = Rpg.hero(snap, st0, unlocked, freezeOn, now, zone)
+        val h = Rpg.hero(snap, st0, unlocked, freezeOn, now, zone)
+        // B21 closeout F03: completion records list their run's boss rewards in EVERY round, also one that pays nothing
+        // (the store keeps this state even then), so a record made by the migration lists loot earned long before.
+        val hero = h.copy(state = h.state.copy(stable = Runs.noteRewards(h.state.stable, h.state.claimed)))
         return hero to Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
     }
 
@@ -51,7 +54,8 @@ object RewardRound {
             claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
             stable = base.stable.copy(tokens = tokens),
         )
-        return Payout(st, got)
+        // B21 (D67): the rewards just paid are listed in their run's completion record.
+        return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got)
     }
 
     /**

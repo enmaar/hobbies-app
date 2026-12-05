@@ -755,6 +755,16 @@ await check("B18 F03 web: leaving a shelf clears it, plain On hold is Paused, no
 await check("B18 F04 web: only Someday and Abandoned are set aside", async () => {
   eq([{ status: "ON_HOLD", shelf: "SOMEDAY" }, { status: "ON_HOLD", shelf: "ABANDONED" }, { status: "ON_HOLD", shelf: "" }, { status: "ACTIVE", shelf: "SOMEDAY" }, { status: "UP_NEXT" }].map(setAside), [true, true, false, false, false]);
 });
+await check("B21 closeout F04 web: Caught up is its own place and is set aside (no +1, timer or app launch)", async () => {
+  const cu = { status: "ON_HOLD", shelf: "CAUGHT_UP" };
+  eq(placeOf(cu), "CAUGHT_UP");
+  eq(setAside(cu), true);
+  eq(setAside({ status: "ACTIVE", shelf: "CAUGHT_UP" }), false); // a stale shelf only counts while ON_HOLD
+  const resumed = withPlace({ ...cu }, cu, "UP_NEXT");
+  eq([resumed.status, resumed.shelf, placeOf(resumed), setAside(resumed)], ["UP_NEXT", "", "UP_NEXT", false]);
+  const back = withPlace({ status: "ACTIVE" }, { status: "ACTIVE" }, "CAUGHT_UP");
+  eq([back.status, back.shelf], ["ON_HOLD", "CAUGHT_UP"]);
+});
 
 console.log(`\n${passed} passed, ${failed} failed`);
 await pool.end();

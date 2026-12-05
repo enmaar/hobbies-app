@@ -53,6 +53,7 @@ class CompletionInbox(context: Context) {
     suspend fun opened(r: Recap, now: Long = System.currentTimeMillis()) { update { CompletionRules.opened(it, r, now) } }
     suspend fun shown(r: Recap) { update { CompletionRules.shown(it, r) } }
     suspend fun ask(itemId: Long, at: Long) { update { CompletionRules.ask(it, itemId, at) } }
+    suspend fun askCaughtUp(itemId: Long, at: Long) { update { CompletionRules.askCaughtUp(it, itemId, at) } }
     suspend fun answered(itemId: Long) { update { CompletionRules.answered(it, itemId) } }
     suspend fun declined(itemId: Long) { update { CompletionRules.declined(it, itemId) } }
 

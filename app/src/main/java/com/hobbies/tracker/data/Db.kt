@@ -71,6 +71,8 @@ interface OpDao {
     @Query("SELECT * FROM operations WHERE opId = :opId") suspend fun get(opId: String): OpRecord?
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun insert(r: OpRecord): Long
     @Query("SELECT * FROM operations") suspend fun all(): List<OpRecord>
+    /** B21 closeout F01: the replay operations whose title reset was saved (no schema change: the existing table). */
+    @Query("SELECT opId FROM operations WHERE hash = 'REPLAY'") suspend fun replayOps(): List<String>
     @Query("DELETE FROM operations") suspend fun clear()
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun insertAll(r: List<OpRecord>)
 

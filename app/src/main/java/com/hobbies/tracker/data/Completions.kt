@@ -40,7 +40,15 @@ data class Recap(
  * time of its last activity (the report itself).
  */
 @Serializable
-data class FinishAsk(val itemId: Long, val at: Long)
+data class FinishAsk(
+    val itemId: Long,
+    val at: Long,
+    /**
+     * B21 closeout F04: the linked app reached the newest chapter / episode that is OUT of a title still running: the
+     * question is "Caught up?" (wait for more / keep it as my pick / it's really finished), never "Did you finish it?".
+     */
+    val caughtUp: Boolean = false,
+)
 
 @Serializable
 data class InboxState(
@@ -131,6 +139,24 @@ object CompletionRules {
         !Progress.atEnd(item) -> AskNow.WAIT
         else -> AskNow.ASK
     }
+
+    /**
+     * B21 closeout F04: the same for a "Caught up?" question: DROP when the title is gone, finished, already on the
+     * Caught up shelf or no longer known to be running; WAIT while its report isn't saved yet (not at the newest
+     * chapter / episode out); else ASK.
+     */
+    fun askNow(ask: FinishAsk, item: Item?): AskNow = if (!ask.caughtUp) askNow(item) else when {
+        item == null || item.status == Status.FINISHED || item.place == Place.CAUGHT_UP || !CaughtUp.ongoing(item) -> AskNow.DROP
+        !CaughtUp.atLatest(item) -> AskNow.WAIT
+        else -> AskNow.ASK
+    }
+
+    /**
+     * B21 closeout F04: a linked app reached what is out of a running title [itemId] at [at]: ask "Caught up?" once (a
+     * repeated or newer report while it is asked doesn't ask twice; a "Did you finish it?" already asked stays).
+     */
+    fun askCaughtUp(st: InboxState, itemId: Long, at: Long): InboxState =
+        if (st.asks.any { it.itemId == itemId }) st else st.copy(asks = st.asks + FinishAsk(itemId, at, caughtUp = true))
 
     /** A linked app reached the end of [itemId] at [at]: ask once (a newer report doesn't ask twice). */
     fun ask(st: InboxState, itemId: Long, at: Long): InboxState =

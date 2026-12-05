@@ -364,15 +364,16 @@ object Rpg {
 
     /**
      * B21 (D68, owner option A): a replay boss pays at the same rates as the first time, but only for progress LOGGED in
-     * this run (+1, timer, linked app): its damage is capped by the run's logged minutes over the boss's length, and it is
-     * defeated (kill reward) only when the title is finished and that logged progress covers [Runs.KILL_SHARE] of it.
-     * Typing progress in, or marking a fresh replay finished, records the completion but pays no loot.
+     * this run (+1, timer, linked app). Closeout F02: its damage is the run's own D64 boss (fixed max HP and anchors),
+     * capped by the progress the run's logs record over the run's goal ([TitleRuns.goal], fixed when the replay began,
+     * in the unit those logs record). It is defeated (kill reward) only when the title is finished and that logged
+     * progress covers [Runs.KILL_SHARE] of the goal. A new length or count, typing progress in, a time-only session or
+     * marking a fresh replay finished never unlocks a drop or the kill.
      */
-    fun replayBoss(b: Boss, loggedMinutes: Double, run: Int): Boss {
-        // The logged minutes a full run gives, in the +1 / timer scale (e-books log 4 min per % whatever their length).
-        val total = (bossMinutes(b.item) * com.hobbies.tracker.data.ProgressRules.minutesPerUnit(b.item) / minutesPerUnit(b.item).coerceAtLeast(0.01)).coerceAtLeast(1.0)
-        val cap = (loggedMinutes / total).toFloat().coerceIn(0f, 0.99f)
-        val qualifies = b.item.status == Status.FINISHED && loggedMinutes >= Runs.KILL_SHARE * total
+    fun replayBoss(b: Boss, logged: Double, goal: Double, run: Int): Boss {
+        val g = goal.coerceAtLeast(1.0)
+        val cap = (logged / g).toFloat().coerceIn(0f, 0.99f)
+        val qualifies = b.item.status == Status.FINISHED && logged >= Runs.KILL_SHARE * g
         val d = if (qualifies) 1f else minOf(b.fraction, cap)
         return b.copy(hp = (b.maxHp * (1 - d)).roundToInt(), fraction = d, drops = (d * 10).toInt().coerceAtMost(9), dead = qualifies, run = run)
     }
@@ -402,7 +403,7 @@ object Rpg {
         val start = if (st1.startedAt > 0) gameDay(st1.startedAt) else today
         val ironCut = 1 - 0.3 * st1.perk(Perk.IRON)
         // B21 (D67): runs and completion records follow the library (first time: run-1 records for finished titles).
-        if (stable) sr = Runs.reconcile(sr, items, logs, now)
+        if (stable) sr = Runs.reconcile(sr, items, logs, now, snap.replays)
         val runs = if (stable) sr.runs else emptyMap()
 
         // Missed days (since the hero was made, before today): HP and XP loss, unless a freeze saves the day.
@@ -459,7 +460,7 @@ object Rpg {
             val k = keyOf(v)
             val b = boss(v, if (stable) sr.tiers[k] else null, if (stable) sr.bosses[k] else null)
             val tr = runs[v.id.toString()]
-            if (tr == null || tr.run <= 1) b else replayBoss(b, Runs.runMinutes(logs, v.id, tr), tr.run)
+            if (tr == null || tr.run <= 1) b else replayBoss(b, Runs.loggedInRun(logs, v.id, tr), tr.goal, tr.run)
         }.sortedWith(compareBy<Boss> { it.dead }.thenByDescending { it.item.lastActivityAt ?: 0L })
 
         // Quests and the golden day: fixed once chosen (B03a), so changing your hobbies never rewrites a past day.

@@ -148,7 +148,7 @@ fun CompletionRecaps(state: AppState, onAdd: (Moment) -> Unit, onChoose: (Moment
         if (ask == null || showing != null || ask == dismissed) return@LaunchedEffect
         while (Motion.celebrationNow(ctx) == CelebrationStyle.WAIT) delay(60_000)
         val i = ctx.repo.get(ask.itemId)
-        when (com.hobbies.tracker.data.CompletionRules.askNow(i)) {
+        when (com.hobbies.tracker.data.CompletionRules.askNow(ask, i)) {
             com.hobbies.tracker.data.CompletionRules.AskNow.DROP -> ctx.completions.answered(ask.itemId)
             // Its report may not be saved yet (F05: the question is recorded first): asked once the title is at its end.
             com.hobbies.tracker.data.CompletionRules.AskNow.WAIT -> Unit
@@ -156,7 +156,40 @@ fun CompletionRecaps(state: AppState, onAdd: (Moment) -> Unit, onChoose: (Moment
         }
     }
     val ai = askItem
-    if (ai != null && ask != null && showing == null && head == null) AlertDialog(
+    // B21 closeout F04: a linked app reached what is out of a title still running: "Caught up?", never a finish question.
+    if (ai != null && ask != null && ask.caughtUp && showing == null && head == null) {
+        val unit = if (ai.type == com.hobbies.tracker.data.MediaType.MANGA) "chapter" else "episode"
+        AlertDialog(
+            // Dismissing without an answer keeps the question for later.
+            onDismissRequest = { askItem = null; dismissed = ask },
+            title = { Text("📚 Caught up with ${ai.title}?") },
+            text = {
+                Column {
+                    Text("Your linked app says you reached the newest $unit that is out. It's still running, so this isn't the end.", color = C.Muted)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = {
+                        askItem = null
+                        app.launch {
+                            val cur = ctx.repo.get(ai.id)
+                            if (cur != null && cur.status != Status.FINISHED) ctx.repo.moveTo(ai.id, com.hobbies.tracker.data.Place.CAUGHT_UP)
+                            ctx.completions.answered(ai.id)
+                        }
+                    }) { Text("Wait for more (Caught up)", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+                    TextButton(onClick = { askItem = null; app.launch { ctx.completions.answered(ai.id) } }) { Text("Keep it as my pick") }
+                    TextButton(onClick = {
+                        askItem = null
+                        app.launch {
+                            val cur = ctx.repo.get(ai.id)
+                            if (cur != null && cur.status != Status.FINISHED) state.finishNow(cur, cur.lastActivityAt ?: ask.at)
+                            if (ctx.repo.get(ai.id).let { it == null || it.status == Status.FINISHED }) ctx.completions.answered(ai.id)
+                        }
+                    }) { Text("It's really finished", color = C.Muted) }
+                }
+            },
+            confirmButton = {},
+            containerColor = C.Surface2,
+        )
+    } else if (ai != null && ask != null && showing == null && head == null) AlertDialog(
         // Dismissing without an answer keeps the question for later (it isn't a "Not yet").
         onDismissRequest = { askItem = null; dismissed = ask },
         title = { Text("🎉 Did you finish ${ai.title}?") },
