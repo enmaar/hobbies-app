@@ -652,31 +652,22 @@ object TestHooks {
                 val finishLogs0 = repo.allLogsOnce().count { it.itemId == og && it.kind == "FINISH" }
                 val plus = repo.addProgress(og, null)
                 round()
-                out.append("CAUGHT_PROMPT=").append(plus?.caughtUp).append('
-')
-                out.append("NOT_LOOKS_DONE=").append(plus?.reachedEnd == false).append('
-')
-                out.append("NO_FINISH_LOG=").append(repo.allLogsOnce().count { it.itemId == og && it.kind == "FINISH" } == finishLogs0).append('
-')
-                out.append("NO_KILL=").append("kill:$og" !in claimed()).append('
-')
+                out.append("CAUGHT_PROMPT=").append(plus?.caughtUp).append('\n')
+                out.append("NOT_LOOKS_DONE=").append(plus?.reachedEnd == false).append('\n')
+                out.append("NO_FINISH_LOG=").append(repo.allLogsOnce().count { it.itemId == og && it.kind == "FINISH" } == finishLogs0).append('\n')
+                out.append("NO_KILL=").append("kill:$og" !in claimed()).append('\n')
                 val other = repo.add("B21 Waiting $now", M, Q)
                 repo.moveTo(og, com.hobbies.tracker.data.Place.CAUGHT_UP)
                 val c = repo.get(og)!!
-                out.append("CAUGHT_PLACE=").append(c.place).append('
-')
-                out.append("NO_AUTO_PROMOTE=").append(repo.get(other)?.status).append('
-')
+                out.append("CAUGHT_PLACE=").append(c.place).append('\n')
+                out.append("NO_AUTO_PROMOTE=").append(repo.get(other)?.status).append('\n')
                 val pick0 = repo.activeNow().firstOrNull { it.moment == Q }?.id
                 repo.setLength(og) { it.copy(length = it.length!!.copy(chapters = 7)) }
                 repo.setLength(og) { it.copy(length = it.length!!.copy(chapters = 7)) } // the same look-up again
                 round()
-                out.append("NEW_OUT=").append(com.hobbies.tracker.data.CaughtUp.newOut(repo.get(og)!!)).append('
-')
-                out.append("PICK_UNCHANGED=").append(repo.activeNow().firstOrNull { it.moment == Q }?.id == pick0).append('
-')
-                out.append("STILL_CAUGHT_UP=").append(repo.get(og)?.place).append('
-')
+                out.append("NEW_OUT=").append(com.hobbies.tracker.data.CaughtUp.newOut(repo.get(og)!!)).append('\n')
+                out.append("PICK_UNCHANGED=").append(repo.activeNow().firstOrNull { it.moment == Q }?.id == pick0).append('\n')
+                out.append("STILL_CAUGHT_UP=").append(repo.get(og)?.place).append('\n')
                 // --- Replay (D67/D68)
                 val rr = repo.add("B21 Reread $now", M, Q)
                 repo.save(repo.get(rr)!!.copy(totalChapters = 3))
@@ -687,77 +678,54 @@ object TestHooks {
                 repo.rate(rr, 5, "B21 note", "B21 quote")
                 round()
                 val xp0 = store.hero().xp
-                out.append("FIRST_KILL=").append("kill:$rr" in claimed()).append('
-')
+                out.append("FIRST_KILL=").append("kill:$rr" in claimed()).append('\n')
                 val r1 = repo.replay(rr, "b21-op-$now")
                 round()
-                out.append("REPLAY=").append(if (r1 is com.hobbies.tracker.data.ReplayResult.Started) "started" else r1.toString()).append('
-')
+                out.append("REPLAY=").append(if (r1 is com.hobbies.tracker.data.ReplayResult.Started) "started" else r1.toString()).append('\n')
                 val again = repo.replay(rr, "b21-op-$now")
-                out.append("SAME_OP=").append((again as? com.hobbies.tracker.data.ReplayResult.Refused)?.why).append('
-')
+                out.append("SAME_OP=").append((again as? com.hobbies.tracker.data.ReplayResult.Refused)?.why).append('\n')
                 val tr = store.runsOf(rr)
-                out.append("RUN=").append(tr?.run).append('
-')
+                out.append("RUN=").append(tr?.run).append('\n')
                 val first = tr?.records?.firstOrNull()
-                out.append("FIRST_RECORD=").append(first?.run).append('/').append(first?.final).append('/').append(first?.rating).append('/').append(first?.note).append('
-')
-                out.append("FIRST_LOOT_LISTED=").append(first?.rewards?.contains("kill:$rr")).append('
-')
+                out.append("FIRST_RECORD=").append(first?.run).append('/').append(first?.final).append('/').append(first?.rating).append('/').append(first?.note).append('\n')
+                out.append("FIRST_LOOT_LISTED=").append(first?.rewards?.contains("kill:$rr")).append('\n')
                 val ri = repo.get(rr)!!
-                out.append("RESET=").append(ri.status).append('/').append(ri.chapter).append('/').append(ri.finishedAt == null).append('/').append(ri.rating).append('
-')
-                out.append("XP_NOT_LOWER=").append(store.hero().xp >= xp0).append('
-')
-                out.append("FRESH_BOSS=").append(store.hero().bosses.firstOrNull { it.item.id == rr }?.let { it.run == 2 && it.hp == it.maxHp }).append('
-')
+                out.append("RESET=").append(ri.status).append('/').append(ri.chapter).append('/').append(ri.finishedAt == null).append('/').append(ri.rating).append('\n')
+                out.append("XP_NOT_LOWER=").append(store.hero().xp >= xp0).append('\n')
+                out.append("FRESH_BOSS=").append(store.hero().bosses.firstOrNull { it.item.id == rr }?.let { it.run == 2 && it.hp == it.maxHp }).append('\n')
                 // Typed progress pays nothing in a replay; logged progress does, under the run's own ids.
                 repo.save(repo.get(rr)!!.copy(chapter = 2)); round()
-                out.append("TYPED_NO_LOOT=").append(claimed().none { it.startsWith("drop:$rr:r2:") }).append('
-')
+                out.append("TYPED_NO_LOOT=").append(claimed().none { it.startsWith("drop:$rr:r2:") }).append('\n')
                 repo.save(repo.get(rr)!!.copy(chapter = 0))
                 repeat(3) { repo.addProgress(rr, null); kotlinx.coroutines.delay(1200) }
                 repo.finish(rr)
                 round()
-                out.append("REPLAY_KILL=").append("kill:$rr:r2" in claimed()).append('
-')
-                out.append("FIRST_KILL_ONCE=").append(claimed().count { it == "kill:$rr" }).append('
-')
-                out.append("RECORDS=").append(store.runsOf(rr)?.records?.count { !it.withdrawn }).append('
-')
+                out.append("REPLAY_KILL=").append("kill:$rr:r2" in claimed()).append('\n')
+                out.append("FIRST_KILL_ONCE=").append(claimed().count { it == "kill:$rr" }).append('\n')
+                out.append("RECORDS=").append(store.runsOf(rr)?.records?.count { !it.withdrawn }).append('\n')
                 val today = repo.replay(rr, "b21-op2-$now")
-                out.append("SAME_DAY=").append((today as? com.hobbies.tracker.data.ReplayResult.Refused)?.why).append('
-')
+                out.append("SAME_DAY=").append((today as? com.hobbies.tracker.data.ReplayResult.Refused)?.why).append('\n')
                 // --- Correction: a finish taken back is withdrawn, not a new run.
                 val cr = repo.add("B21 Correction $now", M, com.hobbies.tracker.data.Moment.QUICK)
                 repo.finish(cr); round()
                 repo.makeActive(cr); round()
-                out.append("CORRECTION=").append(store.runsOf(cr)?.let { "${it.run}/${it.records.single().withdrawn}" }).append('
-')
+                out.append("CORRECTION=").append(store.runsOf(cr)?.let { "${it.run}/${it.records.single().withdrawn}" }).append('\n')
                 // --- Delete keeps history (D69).
                 val gone = repo.add("B21 Gone $now", M, com.hobbies.tracker.data.Moment.QUICK)
                 repo.finish(gone); round()
                 repo.delete(gone); round()
-                out.append("DELETED_HISTORY=").append(store.history().any { it.title == "B21 Gone $now" }).append('
-')
-                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('
-')
+                out.append("DELETED_HISTORY=").append(store.history().any { it.title == "B21 Gone $now" }).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
             }
             "state" -> {
                 val og = named("B21 Ongoing ")
                 val rr = named("B21 Reread ")
-                out.append("CAUGHT_PLACE=").append(og?.place).append('
-')
-                out.append("RUN=").append(rr?.let { store.runsOf(it.id)?.run }).append('
-')
-                out.append("RECORDS=").append(rr?.let { store.runsOf(it.id)?.records?.count { r -> !r.withdrawn } }).append('
-')
-                out.append("FIRST_NOTE=").append(rr?.let { store.runsOf(it.id)?.records?.firstOrNull()?.note }).append('
-')
-                out.append("DELETED_HISTORY=").append(store.history().any { it.title.startsWith("B21 Gone ") }).append('
-')
-                out.append("REPLAY_KILL=").append(rr != null && "kill:${rr.id}:r2" in claimed()).append('
-')
+                out.append("CAUGHT_PLACE=").append(og?.place).append('\n')
+                out.append("RUN=").append(rr?.let { store.runsOf(it.id)?.run }).append('\n')
+                out.append("RECORDS=").append(rr?.let { store.runsOf(it.id)?.records?.count { r -> !r.withdrawn } }).append('\n')
+                out.append("FIRST_NOTE=").append(rr?.let { store.runsOf(it.id)?.records?.firstOrNull()?.note }).append('\n')
+                out.append("DELETED_HISTORY=").append(store.history().any { it.title.startsWith("B21 Gone ") }).append('\n')
+                out.append("REPLAY_KILL=").append(rr != null && "kill:${rr.id}:r2" in claimed()).append('\n')
             }
         }
     }
