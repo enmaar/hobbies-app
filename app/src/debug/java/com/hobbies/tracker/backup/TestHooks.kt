@@ -859,15 +859,24 @@ object TestHooks {
                 runCatching { app.rpgStore.process() }
                 val after = L.outcomes(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis())[id1]
                 out.append("OUTCOME=").append(before).append('>').append(after).append('\n')
-                // A second pop-up a moment later takes over the window: the next log counts for it, not for both.
+                // A second pop-up a moment later takes over the window: the next log (another title: quick +1s on the same
+                // title merge into one log) counts for it, and not for the first pop-up too.
                 val id2 = SC.newId(now + 2)
                 SC.record(app, c1.copy(id = id2, at = System.currentTimeMillis()))
-                repo.plusOne(manga.id)
+                val other = repo.activeNow().firstOrNull { it.moment != Q && it.moment != com.hobbies.tracker.data.Moment.CAR } ?: run {
+                    val oid = repo.add("B23 Deck $now", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK); repo.makeActive(oid); repo.get(oid)!!
+                }
+                repo.plusOne(other.id)
+                runCatching { app.rpgStore.process() }
                 val o2 = L.outcomes(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis())
                 out.append("OVERLAP=").append(o2[id1]).append('/').append(o2[id2]).append('\n')
+                // A third pop-up with nothing after it yet: waiting, and not in the rate.
+                val id3 = SC.newId(now + 3)
+                SC.record(app, c1.copy(id = id3, at = System.currentTimeMillis()))
                 val sum = L.summary(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis(), 0)
-                out.append("WAITING_NOT_IN_RATE=").append(sum.all.total == 0).append('\n')
-                out.append("NOT_ENOUGH=").append(L.lines(sum).first().startsWith("Not enough pop-ups yet (0 of 10)")).append('\n')
+                out.append("WAITING=").append(sum.waiting).append('\n')
+                out.append("RATE_TOTAL=").append(sum.all.total).append('\n')
+                out.append("NOT_ENOUGH=").append(L.lines(sum).first().startsWith("Not enough pop-ups yet (2 of 10)")).append('\n')
                 // While driving: the card is the same, nothing is recorded.
                 val drive0 = repo.prefs.get().driveStart
                 repo.prefs.setDriveStart(System.currentTimeMillis())

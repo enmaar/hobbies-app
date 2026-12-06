@@ -913,8 +913,9 @@ b20 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b20:-0}" ] && echo 
 # Final closeout C01: the previous build's own sealed backup (format 9 with a length and a boss run), restored exactly as
 # it was written (never resealed): its seal must still match. Then this run's own backup again, so later steps continue.
 if [ -s smoke/prev-backup.json ]; then
-  # Builds 190-203 (B20) write format 9; from build 204 (B21) format 10.
+  # Builds 190-203 (B20) write format 9; from build 204 (B21) format 10; from build 213 (B22) format 11.
   prev_fmt=9; [ "${prev_tag#hobbies-test-}" -ge 204 ] 2>/dev/null && prev_fmt=10
+  [ "${prev_tag#hobbies-test-}" -ge 213 ] 2>/dev/null && prev_fmt=11
   b20 "the previous build's backup is format $prev_fmt" "$(head -c 300 smoke/prev-backup.json | tr -d ' \r\n' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$prev_fmt"
   b20 "the previous build's backup holds a length and a boss run" "$(grep -q '"manual"' smoke/prev-backup.json && grep -q '"bosses"' smoke/prev-backup.json && echo yes || echo no)" "yes"
   sum_before=$(sha256sum smoke/prev-backup.json | cut -c1-64)
@@ -1079,12 +1080,13 @@ b23 "the card's plan fits the time of day, never the car" "$(val "$r" PLAN_OK)" 
 b23 "a pop-up is recorded once" "$(val "$r" RECORDED)" "1"
 b23 "the first answer is kept" "$(val "$r" ANSWER)" "HOBBY"
 b23 "a +1 right after the pop-up: followed by the suggestion" "$(val "$r" OUTCOME)" "WAITING>SUGGESTED"
-b23 "overlapping pop-ups each get their own +1" "$(val "$r" OVERLAP)" "SUGGESTED/SUGGESTED"
-b23 "pop-ups whose 15 minutes aren't over stay out of the rate" "$(val "$r" WAITING_NOT_IN_RATE)" "true"
+b23 "overlapping pop-ups: the later +1 counts for the later pop-up" "$(val "$r" OVERLAP)" "SUGGESTED/OTHER_HOBBY"
+b23 "a pop-up with nothing after it yet is waiting" "$(val "$r" WAITING)" "1"
+b23 "waiting pop-ups stay out of the rate" "$(val "$r" RATE_TOTAL)" "2"
 b23 "too few pop-ups: says so instead of a rate" "$(val "$r" NOT_ENOUGH)" "true"
 b23 "while driving nothing is recorded" "$(val "$r" DRIVING_NOT_RECORDED)" "true"
 b23 "learning off: nothing new recorded" "$(val "$r" OFF_NOT_RECORDED)" "true"
-b23 "learning off keeps the history until deleted" "$(val "$r" OFF_KEEPS)" "2"
+b23 "learning off keeps the history until deleted" "$(val "$r" OFF_KEEPS)" "3"
 b23 "delete: history gone, switch kept" "$(val "$r" DELETED)" "0/true"
 b23 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
 cid=$(val "$r" CATCH_ID)
