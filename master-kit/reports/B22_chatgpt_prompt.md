@@ -9,7 +9,7 @@ Please check especially:
 2. **Safety (D76):** the car is never suggested; hidden moments and set-aside titles never; night window (bedtime or 21:00 until 04:00) only Bedtime/Kobo; the opt-out gives exactly the old `Suggest.pick`; the same pick in the Continue bar, Quick Settings tile and Now widget.
 3. **Tags (D74):** `data/Tags.kt`, `Repository.toggleTag` (inside the progress lock), `TagsCard.kt`, Library filter/search (`LibraryQuery`).
 4. **Format (D77):** `Db.kt` `MIGRATION_6_7` + `app/schemas/.../7.json`; `BackupFormat.CURRENT = 11`, older formats restore, older apps refuse v11, seals unchanged without tags; `CloudRows` known field, and R1: a row whose `tags` isn't text stays readable and keeps it unchanged.
-5. Tests: 606 unit tests (35 new in `WhatNowTest` and `TagsTest`, incl. the baseline vs new comparison table); targeted emulator run EMU_RUN with the update from Hobbies Test 210, the core set and the B22 device checks (report §5).
+5. Tests: 606 unit tests (35 new in `WhatNowTest` and `TagsTest`, incl. the baseline vs new comparison table); targeted emulator run 47591592815 (0 failures, 456 checks, 21 B22) with the update from Hobbies Test 210, the core set and the B22 device checks (report §5).
 6. **R2:** the B04b/B19 hero read-back mismatch was caused by the emulator's isolated test server breaking UTF-8 characters split across request chunks (report §3; `supabase/tests/http-body.mjs`, `542332e`). Please judge whether this explains the release blocker; the box stays open until you and the owner agree and the Ultimate Bug Check replace passes.
 
 Return: score, defects (only data-loss, corruption, update, restore or signing risks get a closeout under D73; everything else goes to DEFERRED.md), and accept or closeout.
