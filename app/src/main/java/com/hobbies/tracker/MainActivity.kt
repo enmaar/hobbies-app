@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
         if (id > 0) pendingItem = id
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            it == "week" || it == "library" || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST)
+            it == "week" || it == "library" || it == "releases" || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -318,17 +318,19 @@ class MainActivity : ComponentActivity() {
                 composable("home") { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) }) }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
-                    LibraryScreen(pad, m, ::openItem, ::add, ::bulk)
+                    LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
                 }
                 composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }) }
                 composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
                 composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
                 composable("week") { WeekScreen(onBack = { nav.popBackStack() }) }
+                // B25 (D89): followed titles by Out now / Coming up / No date yet / Can't check.
+                composable("releases") { com.hobbies.tracker.ui.screens.ReleasesScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") }, onOpenItem = ::openItem, onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.NOTIFICATIONS) }) }
                 composable("settings") { SettingsScreen(pad, state, onOpen = ::settingsPage) }
                 // B11: one page per Settings category. Back returns to the overview.
                 composable("settings/{page}", arguments = listOf(navArgument("page") { type = NavType.StringType })) {
                     val page = com.hobbies.tracker.ui.screens.SettingsPage.of(it.arguments?.getString("page")) ?: com.hobbies.tracker.ui.screens.SettingsPage.ABOUT
-                    com.hobbies.tracker.ui.screens.SettingsPageScreen(page, state, onBack = { if (!nav.popBackStack()) nav.navigate("settings") }, onOpen = ::settingsPage)
+                    com.hobbies.tracker.ui.screens.SettingsPageScreen(page, state, onBack = { if (!nav.popBackStack()) nav.navigate("settings") }, onOpen = ::settingsPage, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
                 }
                 composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state) }
                 composable("item/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {

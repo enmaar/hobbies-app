@@ -108,6 +108,7 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     CAR("car", "Car", Icons.Outlined.DirectionsCar, Moment.CAR.accent),
     BEDTIME("bedtime", "Bedtime", Icons.Outlined.Bedtime, Moment.BEDTIME.accent),
     SCROLL("scroll", "Scroll catcher", Icons.Outlined.PhonelinkErase, Moment.QUICK.accent),
+    NOTIFICATIONS("notifications", "Notifications", Icons.Outlined.NotificationsActive, C.Amber),
     APPS("apps", "Connected apps", Icons.Outlined.Link, Color(0xFF5EEAD4)),
     WIDGETS("widgets", "Widgets & shortcuts", Icons.Outlined.Widgets, C.Violet),
     BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
@@ -136,6 +137,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     val notifOk = refresh >= 0 && notificationsAllowed(ctx)
     val crashed = remember { CrashLog.lastCrash(ctx) != null || CrashLog.lastError(ctx) != null }
+    val releases by com.hobbies.tracker.system.ReleaseStore.state(ctx).collectAsState()
 
     // B11 review: the list starts below the status bar and is clipped there, so nothing scrolls behind the clock.
     LazyColumn(
@@ -183,6 +185,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
                 SettingsPage.CAR to ((if (s.carBtAddress != null) "Car is set" else "No car chosen yet") + " · open Listen ${if (s.autoOpenListen) "on" else "off"}"),
                 SettingsPage.BEDTIME to bedtime,
                 SettingsPage.SCROLL to (if (ScrollCatcherService.isEnabled(ctx)) "On" else "Off") + " · Shorts blocker ${if (s.shortsBlock) "on" else "off"}",
+                SettingsPage.NOTIFICATIONS to releasesSummary(releases),
             ),
             "Apps" to listOf(
                 SettingsPage.APPS to "Listen, Mihon, Nuvio, AniList, Trakt, Steam, PlayStation, game info",
@@ -211,7 +214,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
 @SuppressLint("MissingPermission")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit, onReleases: () -> Unit = {}) {
     val ctx = LocalContext.current
     val repo = ctx.repo
     val s by repo.prefs.flow.collectAsState(initial = Settings())
@@ -281,6 +284,8 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 }
 
                 SettingsPage.SCROLL -> item { ScrollCatcherSection(s, state) }
+
+                SettingsPage.NOTIFICATIONS -> item { ReleaseSettingsCard(state, onOpenReleases = onReleases) }
 
                 SettingsPage.APPS -> {
                     item { AppsCard(s, state) }

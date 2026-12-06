@@ -174,6 +174,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 // B20: length, time left and expected finish (with "Find length" and your own length).
                 LengthCard(i, state)
 
+                // B25 (D87–D89): release alerts (status, per-title switch, snooze, link). Nothing here changes the title.
+                ReleaseCard(i, state)
+
                 // B22 (D74): mood / tags.
                 TagsCard(i, accent)
 

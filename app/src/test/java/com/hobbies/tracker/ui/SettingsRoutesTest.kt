@@ -17,7 +17,7 @@ class SettingsRoutesTest {
     }
 
     @Test fun everyUserPageWorksInBothApps() {
-        listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "apps", "widgets", "backup", "about").forEach { k ->
+        listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about").forEach { k ->
             assertEquals(k, SettingsRoutes.pageKey(k, isTest = false))
             assertTrue(SettingsRoutes.allowedRoute("settings/$k", isTest = false))
         }

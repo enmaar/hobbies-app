@@ -28,6 +28,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val TIMER_STOP = "com.hobbies.tracker.TIMER_STOP"
         const val LOG_TIME = "com.hobbies.tracker.LOG_TIME"
         const val UNDO = "com.hobbies.tracker.UNDO"
+        /** B25: "Snooze 7 days" on a release digest. */
+        const val SNOOZE_RELEASE = "com.hobbies.tracker.SNOOZE_RELEASE"
         const val EXTRA_MINUTES = "minutes"
         const val EXTRA_ITEM = "item"
         const val EXTRA_NOTIF = "notif"
@@ -58,6 +60,11 @@ class ActionReceiver : BroadcastReceiver() {
                 Notifier.cancel(context, intent.getIntExtra(EXTRA_NOTIF, Notifier.ID_DRIVE_END))
             }
             UNDO -> work(context) { context.repo.undoLast() }
+            SNOOZE_RELEASE -> work(context) {
+                val id = intent.getLongExtra(EXTRA_ITEM, -1)
+                if (id > 0) ReleaseStore.snooze(context, id)
+                Notifier.cancel(context, Notifier.ID_RELEASES)
+            }
         }
     }
 }
@@ -123,6 +130,7 @@ class BootReceiver : BroadcastReceiver() {
         if (!com.hobbies.tracker.BuildConfig.IS_TEST) {
             Bedtime.schedule(context)
             WeeklyRecap.schedule(context)
+            runCatching { ReleaseAlerts.reschedule(context) }
         }
         if (intent.action == Intent.ACTION_TIMEZONE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) {
             runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.process() }
@@ -139,6 +147,7 @@ class MidnightReceiver : BroadcastReceiver() {
         when (intent.action) {
             WindDown.ACTION_MORNING -> WindDown.morning(context)
             WeeklyRecap.ACTION -> WeeklyRecap.fire(context)
+            ReleaseAlerts.ACTION_DIGEST -> ReleaseAlerts.fire(context)
             else -> {
                 com.hobbies.tracker.widget.WidgetUpdater.update(context)
                 Midnight.schedule(context)

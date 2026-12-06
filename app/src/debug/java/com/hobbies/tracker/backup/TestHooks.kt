@@ -54,6 +54,9 @@ import java.io.File
  *        through the real store, see [b23Step]) | state (pop-ups remembered, learning switch)
  *   B24: test_b24 run (honest weekly totals from a known +1, the recap text without "saved" claims, scrolling not
  *        measured without usage access, the next recap time, the phone-only weekly goal, see [b24Step]) | state (goal)
+ *   B25: test_b25 run (release tracking with fake provider answers through the real checker and phone-only store: silent
+ *        baseline, simulated releases, duplicate answer, moved date, offline, refused key, digest timing / quiet hours /
+ *        driving, snooze, opt-out, caught-up title untouched, see [b25Step]) | state (enabled, titles, notified, pending)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -88,7 +91,8 @@ object TestHooks {
         val b22 = intent.getStringExtra("test_b22")
         val b23 = intent.getStringExtra("test_b23")
         val b24 = intent.getStringExtra("test_b24")
-        if (b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        val b25 = intent.getStringExtra("test_b25")
+        if (b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -164,6 +168,7 @@ object TestHooks {
                 if (b22 != null) b22Step(app, b22, out)
                 if (b23 != null) b23Step(app, b23, out)
                 if (b24 != null) b24Step(app, b24, out)
+                if (b25 != null) b25Step(app, b25, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -905,6 +910,130 @@ object TestHooks {
                 out.append("COUNT=").append(f.records.size).append('\n')
                 out.append("LEARN=").append(f.learn).append('\n')
                 out.append("IDS=").append(f.records.joinToString(",") { it.id }).append('\n')
+            }
+        }
+    }
+
+    /** B25: answers by URL prefix (longest prefix first); a Throwable is thrown, an unknown address is "not found". */
+    private class B25Fetch(val answers: Map<String, Any>) : com.hobbies.tracker.net.Fetch {
+        private fun answer(url: String): String {
+            val a = answers.entries.sortedByDescending { it.key.length }.firstOrNull { url.startsWith(it.key) }?.value
+                ?: throw com.hobbies.tracker.net.LookupError("not found", notFound = true)
+            if (a is Throwable) throw a
+            return a as String
+        }
+        override fun get(url: String) = answer(url)
+        override fun post(url: String, body: String) = answer(url)
+        override fun post(url: String, body: String, headers: Map<String, String>, contentType: String) = answer(url)
+    }
+
+    private suspend fun b25Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val R = com.hobbies.tracker.data.Releases
+        val S = com.hobbies.tracker.system.ReleaseStore
+        val A = com.hobbies.tracker.system.ReleaseAlerts
+        val zone = java.time.ZoneId.systemDefault()
+        when (step) {
+            "run" -> {
+                val stamp = System.currentTimeMillis()
+                val day = 24 * 3600L
+                val future = stamp / 1000 + 3 * day
+                // Titles of this check only: every other title is switched off in the release file (phone-only, test app).
+                val aId = repo.add("B25 Anime $stamp", com.hobbies.tracker.data.MediaType.ANIME, com.hobbies.tracker.data.Moment.BEDTIME)
+                repo.save(repo.get(aId)!!.copy(source = "anilist", externalId = "9001", episode = 5))
+                repo.moveTo(aId, com.hobbies.tracker.data.Place.CAUGHT_UP)
+                val sId = repo.add("B25 Show $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
+                repo.save(repo.get(sId)!!.copy(source = "tvmaze", externalId = "9002", season = 1, episode = 3))
+                val gId = repo.add("B25 Game $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK, someday = true)
+                repo.save(repo.get(gId)!!.copy(source = "steam", externalId = "9003"))
+                val mId = repo.add("B25 Manga $stamp", com.hobbies.tracker.data.MediaType.MANGA, com.hobbies.tracker.data.Moment.QUICK)
+                repo.save(repo.get(mId)!!.copy(chapter = 100))
+                val rId = repo.add("B25 Rawg $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.BIG_SCREEN, someday = true)
+                val mine = setOf(aId, sId, gId, mId, rId)
+                val all = repo.allItemsOnce()
+                S.update(app) { f0 ->
+                    var f = f0.copy(enabled = true, pending = emptyList(), lastDigestDay = "")
+                    all.filter { it.id !in mine && R.eligible(it) }.forEach { f = f.withWatch(it.id, f.watch(it.id).copy(follow = false)) }
+                    f
+                }
+                S.link(app, mId, com.hobbies.tracker.data.ReleaseLink("mu", "9004", "B25 Manga"))
+                S.link(app, rId, com.hobbies.tracker.data.ReleaseLink("rawg", "9005", "B25 Rawg"))
+                out.append("FOLLOWED=").append(repo.allItemsOnce().filter { it.id in mine }.count { R.following(S.get(app), it) }).append('\n')
+
+                fun answers(aniOut: Int, prevEp: Int, nextAt: Long, steamOut: Boolean, mu: Int): Map<String, Any> = mapOf(
+                    "https://graphql.anilist.co" to """{"data":{"Media":{"title":{"english":"B25 Anime"},"status":"RELEASING","episodes":24,"nextAiringEpisode":{"episode":${aniOut + 1},"airingAt":$future}}}}""",
+                    "https://api.tvmaze.com/shows/9002/seasons" to """[{"number":1,"episodeOrder":10}]""",
+                    "https://api.tvmaze.com/shows/9002" to """{"id":9002,"name":"B25 Show","status":"Running","_embedded":{"previousepisode":{"season":1,"number":$prevEp},"nextepisode":{"season":1,"number":${prevEp + 1},"airstamp":"${java.time.Instant.ofEpochSecond(nextAt)}"}}}""",
+                    "https://store.steampowered.com/api/appdetails" to """{"9003":{"success":true,"data":{"name":"B25 Game","release_date":{"coming_soon":${!steamOut},"date":"${if (steamOut) "8 Dec, 2026" else "Q2 2027"}"}}}}""",
+                    "https://api.mangaupdates.com/v1/series/9004" to """{"series_id":9004,"title":"B25 Manga","latest_chapter":$mu,"completed":false}""",
+                )
+                suspend fun run(a: Map<String, Any>) = A.run(app, B25Fetch(a), pause = 0, digest = false)
+                fun w(id: Long, f: com.hobbies.tracker.data.ReleaseFile) = f.watch(id)
+
+                val r1 = run(answers(5, 3, future, false, 100))
+                var f = S.get(app)
+                out.append("BASELINE_QUEUED=").append(r1.queued).append('\n')
+                out.append("BASELINE_INFO=").append(listOf(aId, sId, gId, mId).all { w(it, f).info != null }).append('\n')
+                out.append("STEAM_ESTIMATED=").append(w(gId, f).info?.date?.certainty == com.hobbies.tracker.data.Certainty.ESTIMATED).append('\n')
+
+                val v2 = answers(7, 4, future, true, 102)
+                val r2 = run(v2)
+                f = S.get(app)
+                out.append("RELEASES_QUEUED=").append(r2.queued).append('\n')
+                out.append("QUEUED_IDS=").append(f.pending.map { it.id }.sorted().joinToString(",")).append('\n')
+                out.append("DUPLICATE_QUEUED=").append(run(v2).queued).append('\n')
+                val r3 = run(answers(7, 4, future + 7 * day, true, 102))
+                f = S.get(app)
+                out.append("MOVED_QUEUED=").append(r3.queued).append('\n')
+                out.append("MOVED_NOTE=").append(w(sId, f).moved?.startsWith("Moved from") == true).append('\n')
+                val off = run(mapOf("https://" to java.io.IOException("offline")))
+                f = S.get(app)
+                out.append("OFFLINE_QUEUED=").append(off.queued).append('\n')
+                out.append("OFFLINE_PROBLEM=").append(w(aId, f).problem).append('\n')
+                out.append("OFFLINE_KEEPS_INFO=").append(w(aId, f).info?.out == 7).append('\n')
+                out.append("KEY_PROBLEM=").append(w(rId, f).problem).append('\n')
+                out.append("KEY_LINE=").append(R.statusLine(repo.get(rId)!!, w(rId, f), f, w(rId, f).link, System.currentTimeMillis(), zone).startsWith(com.hobbies.tracker.data.ReleaseProblem.KEY.text)).append('\n')
+
+                // The digest: at 18:30 today, not in quiet hours, not driving; nothing at 21:30 (quiet) or while driving.
+                val items = repo.allItemsOnce()
+                val today = java.time.LocalDate.now(zone)
+                fun t(h: Int, m: Int) = today.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+                val plan = R.digest(f, items, t(18, 30), zone, quiet = com.hobbies.tracker.system.QuietHours.isQuiet(java.time.LocalTime.of(18, 30)), driving = false)
+                out.append("DIGEST_LINES=").append(plan?.lines?.size ?: 0).append('\n')
+                out.append("DIGEST_BEFORE_TIME=").append(R.digest(f, items, t(17, 0), zone, false, false) == null).append('\n')
+                out.append("DIGEST_QUIET=").append(R.digest(f, items, t(21, 30), zone, com.hobbies.tracker.system.QuietHours.isQuiet(java.time.LocalTime.of(21, 30)), false) == null).append('\n')
+                out.append("DIGEST_DRIVING=").append(R.digest(f, items, t(18, 30), zone, false, driving = true) == null).append('\n')
+                S.snooze(app, mId)
+                out.append("SNOOZE_LINES=").append(R.digest(S.get(app), items, t(18, 30), zone, false, false)?.lines?.size ?: 0).append('\n')
+                S.setFollow(app, sId, false)
+                out.append("OPTOUT_LINES=").append(R.digest(S.get(app), items, t(18, 30), zone, false, false)?.lines?.size ?: 0).append('\n')
+                S.setFollow(app, sId, true)
+                // Post it for real (the real notification code), remembering the ids first.
+                val p2 = R.digest(S.get(app), items, t(18, 30), zone, false, false)
+                if (p2 != null) {
+                    S.update(app) { R.afterDigest(it, p2, today) }
+                    com.hobbies.tracker.system.Notifier.releaseDigest(app, p2, items.associateBy { it.id })
+                }
+                kotlinx.coroutines.delay(500)
+                val nm = app.getSystemService(android.app.NotificationManager::class.java)
+                out.append("NOTIF=").append(if (!com.hobbies.tracker.system.Notifier.canPost(app)) "no-permission" else if (nm.activeNotifications.any { it.id == com.hobbies.tracker.system.Notifier.ID_RELEASES }) "shown" else "missing").append('\n')
+                f = S.get(app)
+                out.append("NOTIFIED=").append(f.notified.count { it.contains(":900") }).append('\n')
+                out.append("SECOND_DIGEST_TODAY=").append(R.digest(f, items, t(19, 0), zone, false, false) == null).append('\n')
+                out.append("AFTER_NOTIFY_QUEUED=").append(run(v2).queued).append('\n')
+                // The caught-up title is unchanged (no move, no progress); its badge shows what is out.
+                val a = repo.get(aId)!!
+                out.append("CAUGHT_UP_UNCHANGED=").append(a.place == com.hobbies.tracker.data.Place.CAUGHT_UP && a.episode == 5 && a.finishedAt == null).append('\n')
+                out.append("CAUGHT_UP_BADGE=").append(R.newOutText(a, S.get(app).watch(aId))).append('\n')
+                out.append("NO_LOGS=").append(repo.allLogsOnce().none { it.itemId in mine }).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+            "state" -> {
+                val f = S.get(app)
+                out.append("ENABLED=").append(f.enabled).append('\n')
+                out.append("TITLES=").append(f.titles.size).append('\n')
+                out.append("NOTIFIED=").append(f.notified.size).append('\n')
+                out.append("PENDING=").append(f.pending.size).append('\n')
             }
         }
     }

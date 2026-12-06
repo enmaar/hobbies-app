@@ -6,7 +6,7 @@ package com.hobbies.tracker.ui.screens
  * whether it comes from the menu, a deep link (open_route) or the back stack.
  */
 object SettingsRoutes {
-    val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "apps", "widgets", "backup", "about", "design")
+    val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about", "design")
     private val testOnly = setOf("design")
 
     fun pageKey(key: String?, isTest: Boolean): String? =

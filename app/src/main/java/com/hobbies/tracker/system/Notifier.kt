@@ -27,6 +27,8 @@ object Notifier {
     const val CH_TIMER = "timer"
     const val CH_ACH = "achievements"
     const val CH_SYNC = "sync"
+    /** B25 (D87): the one daily digest of new episodes, chapters and wishlist games. */
+    const val CH_RELEASES = "releases"
 
     const val ID_CAR = 10
     const val ID_BEDTIME = 11
@@ -35,6 +37,7 @@ object Notifier {
     const val ID_GOODNIGHT = 14
     const val ID_SYNC = 15
     const val ID_WEEKLY = 1900
+    const val ID_RELEASES = 1950
 
     fun createChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -46,6 +49,7 @@ object Notifier {
                 NotificationChannel(CH_TIMER, "Session timer", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CH_ACH, "Achievements & milestones", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_SYNC, "App links", NotificationManager.IMPORTANCE_LOW).apply { description = "When a link to Steam, PlayStation, Trakt or AniList needs attention" },
+                NotificationChannel(CH_RELEASES, "New releases", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "At most once a day: new episodes, chapters and wishlist games (never at night or while driving)" },
             )
         )
         nm.deleteNotificationChannel(CH_CAR_OLD)
@@ -153,6 +157,37 @@ object Notifier {
             .setSilent(silent)
             .setAutoCancel(true)
         post(c, ID_WEEKLY, b.build())
+    }
+
+    /**
+     * B25 (D87, D88): the daily digest. One title: tapping opens it (Resume is there), with "Snooze 7 days". Several:
+     * a list that opens the Releases screen. Nothing here changes a title.
+     */
+    fun releaseDigest(c: Context, plan: com.hobbies.tracker.data.DigestPlan, items: Map<Long, Item>) {
+        if (plan.lines.isEmpty()) return
+        val single = plan.itemIds.distinct().singleOrNull()
+        val content = if (single != null) openApp(c, single, 9) else {
+            val i = Intent(c, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_ROUTE, "releases")
+            }
+            PendingIntent.getActivity(c, 1950, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val color = single?.let { items[it]?.moment?.color?.toInt() } ?: 0xFFA78BFA.toInt()
+        val b = NotificationCompat.Builder(c, CH_RELEASES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(color)
+            .setContentTitle(if (plan.lines.size == 1) "New for you ✨" else "${plan.lines.size} new for you ✨")
+            .setContentText(plan.lines.first())
+            .setContentIntent(content)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        if (plan.lines.size > 1) b.setStyle(NotificationCompat.InboxStyle().also { st -> plan.lines.take(6).forEach { st.addLine(it) }; if (plan.lines.size > 6) st.setSummaryText("+${plan.lines.size - 6} more") })
+        if (single != null) {
+            val si = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.SNOOZE_RELEASE).putExtra(ActionReceiver.EXTRA_ITEM, single)
+            b.addAction(0, "Snooze 7 days", PendingIntent.getBroadcast(c, 2600, si, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        }
+        post(c, ID_RELEASES, b.build())
     }
 
     fun milestone(c: Context, emoji: String, text: String, moment: Moment, detail: String? = null) {

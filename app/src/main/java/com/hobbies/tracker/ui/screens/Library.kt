@@ -127,6 +127,7 @@ fun LibraryScreen(
     onOpenItem: (Long) -> Unit,
     onAdd: (Moment) -> Unit,
     onBulk: (Moment) -> Unit,
+    onReleases: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -187,6 +188,18 @@ fun LibraryScreen(
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlaceTab.entries.forEach { t -> Chip(t.label, tab == t, accent) { tab = t } }
+            }
+            // B25 (D89): a small chip when the release check found something new (opens Releases). Calm: no badge on the tab.
+            val rel by com.hobbies.tracker.system.ReleaseStore.state(ctx).collectAsState()
+            val newOut = remember(all, rel) {
+                val f = rel
+                if (f == null || !f.enabled) 0 else all.count { i ->
+                    val w = f.watch(i.id)
+                    com.hobbies.tracker.data.Releases.following(f, i) && com.hobbies.tracker.data.Releases.group(i, w, com.hobbies.tracker.data.Releases.linkFor(i, w, true)) == com.hobbies.tracker.data.Releases.Group.OUT
+                }
+            }
+            if (newOut > 0 && onReleases != null && !filter.searching) Row(Modifier.padding(start = 16.dp, top = 6.dp)) {
+                Chip("✨ $newOut new release${if (newOut == 1) "" else "s"}", false, accent) { onReleases() }
             }
             Text(
                 buildString {
@@ -363,7 +376,8 @@ private fun LibraryRow(
 ) {
     val accent = item.moment.accent
     val active = item.place == Place.NOW
-    val tag = tagOf(item, queuePos)
+    val releases by com.hobbies.tracker.system.ReleaseStore.state(LocalContext.current).collectAsState()
+    val tag = tagOf(item, queuePos, releases)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 14.dp else 18.dp))
             .background(if (active) accent.copy(alpha = 0.12f) else C.Surface)
@@ -415,10 +429,11 @@ private fun LibraryRow(
 @Composable
 private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
     val accent = item.moment.accent
+    val releases by com.hobbies.tracker.system.ReleaseStore.state(LocalContext.current).collectAsState()
     Column(
         Modifier.clip(RoundedCornerShape(14.dp)).clickable { actions.open(item.id) }
             .semantics(mergeDescendants = true) {
-                stateDescription = tagOf(item, null) + if (item.isFavorite) ", favourite" else ""
+                stateDescription = tagOf(item, null, releases) + if (item.isFavorite) ", favourite" else ""
                 customActions = listOfNotNull(
                     CustomAccessibilityAction(if (item.isFavorite) "Remove from favourites" else "Add to favourites") { actions.favorite(item.id); true },
                     if (item.place == Place.SOMEDAY) CustomAccessibilityAction("Move to Up next") { actions.moveTo(item.id, Place.UP_NEXT, false); true } else null,
@@ -444,10 +459,12 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
     }
 }
 
-private fun tagOf(item: Item, queuePos: Int?): String = when (item.place) {
+/** B25 (D88): a Caught up title also shows what the release check found ("2 NEW EPISODES OUT"). */
+private fun tagOf(item: Item, queuePos: Int?, releases: com.hobbies.tracker.data.ReleaseFile? = null): String = when (item.place) {
     Place.UP_NEXT -> if (queuePos != null) "UP NEXT · #$queuePos" else "UP NEXT"
     Place.FINISHED -> "FINISHED" + (item.rating?.let { " · " + "★".repeat(it) } ?: "")
-    Place.CAUGHT_UP -> "CAUGHT UP" + (com.hobbies.tracker.data.CaughtUp.newOutText(item)?.let { " · " + it.uppercase() } ?: "")
+    Place.CAUGHT_UP -> "CAUGHT UP" + ((com.hobbies.tracker.data.CaughtUp.newOutText(item)
+        ?: releases?.takeIf { it.enabled }?.let { com.hobbies.tracker.data.Releases.newOutText(item, it.watch(item.id)) })?.let { " · " + it.uppercase() } ?: "")
     else -> item.place.tag
 }
 

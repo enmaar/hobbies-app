@@ -73,6 +73,7 @@ class HobbiesApp : Application() {
                 com.hobbies.tracker.system.WeeklyRecap.schedule(this@HobbiesApp)
                 com.hobbies.tracker.sync.SyncWorker.ensureScheduled(this@HobbiesApp)
                 BackupWorker.ensureScheduled(this@HobbiesApp)
+                runCatching { com.hobbies.tracker.system.ReleaseAlerts.reschedule(this@HobbiesApp) }
             }
             runCatching { repo.seedOnce() }
             runCatching { repo.enrichPrefillOnce() }
