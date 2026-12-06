@@ -843,15 +843,15 @@ object TestHooks {
                 val id1 = SC.newId(now)
                 val plan = SC.plan(app, id1, "com.instagram.android", L.CARD_OPEN, now)
                 val night = com.hobbies.tracker.data.Suggest.interceptMoment(java.time.LocalTime.now(), repo.prefs.get().bedtimeHour, repo.prefs.get().bedtimeMinute, false) != Q
-                val okStyle = if (night) plan.style == L.Style.PHONE_DOWN else plan.style in setOf(L.Style.MANGA, L.Style.BEST, L.Style.NONE)
+                val okStyle = if (night) plan.style == com.hobbies.tracker.data.ScrollLearning.Style.PHONE_DOWN else plan.style in setOf(com.hobbies.tracker.data.ScrollLearning.Style.MANGA, com.hobbies.tracker.data.ScrollLearning.Style.BEST, com.hobbies.tracker.data.ScrollLearning.Style.NONE)
                 out.append("PLAN_OK=").append(okStyle && plan.moment != com.hobbies.tracker.data.Moment.CAR && plan.catch?.id == id1).append('\n')
                 // Recorded once, even when the card is re-created with the same id.
                 val c1 = com.hobbies.tracker.data.Catch(id1, now - 1_000, java.time.ZoneId.systemDefault().id, "com.instagram.android", L.CARD_OPEN,
-                    L.Style.MANGA.name, manga.id, Q.name, false)
+                    com.hobbies.tracker.data.ScrollLearning.Style.MANGA.name, manga.id, Q.name, false)
                 SC.record(app, c1); SC.record(app, c1)
                 out.append("RECORDED=").append(SC.get(app).records.count { it.id == id1 }).append('\n')
                 out.append("CATCH_ID=").append(id1).append('\n')
-                SC.answer(app, id1, L.Answer.HOBBY); SC.answer(app, id1, L.Answer.SNOOZE)
+                SC.answer(app, id1, com.hobbies.tracker.data.ScrollLearning.Answer.HOBBY); SC.answer(app, id1, com.hobbies.tracker.data.ScrollLearning.Answer.SNOOZE)
                 out.append("ANSWER=").append(SC.get(app).records.first { it.id == id1 }.answer).append('\n')
                 // A +1 on the suggested manga right after the pop-up: followed by the suggestion.
                 val before = L.outcomes(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis())[id1]
