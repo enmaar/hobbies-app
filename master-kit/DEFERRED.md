@@ -44,12 +44,15 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B21 | No background release check: "New chapters out" needs a look-up or your own total | B25 (release tracking) | Open |
 | B21 | History lives in the hero: nothing is recorded before a hero exists; titles reopened with the pre-B21 "Start again" have no earlier record | B38 / rethink | Open (by design) |
 | B21 | Audiobook replay goal counts real listening minutes: listening faster than 1× logs fewer minutes than the book's length, so the 90 % replay kill may be out of reach at high speed | rethink | Open |
+| B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Open |
+| B22 review F02 | Time and almost-done ranking should better reuse B20 look-up-only metadata | rethink | Open |
+| B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
 
 ## Test tooling
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
-| B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Probable cause found in B22: the isolated test server broke characters split across request chunks (fixed `542332e`; RELEASE_GATE B19 blocker note) |
+| B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Probable cause found in B22: the isolated test server broke characters split across request chunks (fixed `542332e`; RELEASE_GATE B19 blocker note); explanation accepted by the independent reviewer 2026-12-06 |
 | B21 acceptance | The exact-restore checks (B19/B20/B21) read the hero while the screen may clean up its not-yet-shown moments queue after a restore (harmless, proven in reports/B21-acceptance.md); make every such check read before the clean-up or compare with the queue aside plus the settle check | test tooling | Open |
 
 ## Release-gate items that are only verifications (kept in RELEASE_GATE.md)
