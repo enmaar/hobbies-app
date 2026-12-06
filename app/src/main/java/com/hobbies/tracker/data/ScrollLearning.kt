@@ -44,7 +44,8 @@ data class CatchFile(
 /**
  * B23 (D79, D80): what a pop-up led to, and what the card learns from it. Pure: no Android, no clock, no saving.
  *
- * "Followed by a hobby" is worked out from your logs every time, never stored: a +1, timer session or finish whose own
+ * "Followed by a hobby" is worked out from your logs every time, never stored: a +1, timer session, finish or linked-app
+ * progress report (SYNC) whose own
  * time falls in the [WINDOW_MS] after the pop-up (a timer session counts when its minutes overlap that window). Logs that
  * arrive later through sync, the web or Claude still count. One log counts for one catch only: the latest catch whose
  * window it is in. Correlation, not proof: the wording says "followed by", never "because of".
@@ -120,6 +121,12 @@ object ScrollLearning {
 
     fun setLearn(f: CatchFile, on: Boolean) = f.copy(learn = on)
 
+    /** B23-F02: the file as it may be used now: records past [KEEP_MS] (or over [MAX_RECORDS]) dropped, learning on or off. */
+    fun fresh(f: CatchFile, now: Long): CatchFile {
+        val kept = prune(f.records, now)
+        return if (kept == f.records) f else f.copy(records = kept)
+    }
+
     /** "Delete pop-up history": the records go; the switch stays as it is. */
     fun deleted(f: CatchFile) = f.copy(records = emptyList())
 
@@ -129,6 +136,16 @@ object ScrollLearning {
     private fun span(l: LogEntry): LongRange =
         if (l.kind == "TIMER" && l.minutes > 0) (l.at - l.minutes * 60_000L)..l.at else l.at..l.at
 
+    /**
+     * Logs that are real hobby activity: +1, timer sessions, finishes, and linked-app reports (SYNC, B23-F01) that
+     * moved progress forward (a SYNC log only exists with minutes or units above 0, checked again here).
+     */
+    fun counts(l: LogEntry): Boolean = when (l.kind) {
+        ProgressRules.KIND_PLUS, ProgressRules.KIND_TIMER, ProgressRules.KIND_FINISH -> true
+        ProgressRules.KIND_SYNC -> l.units > 0 || l.minutes > 0
+        else -> false
+    }
+
     /** What each catch led to, by catch id. */
     fun outcomes(records: List<Catch>, logs: List<LogEntry>, now: Long): Map<String, Outcome> {
         val sorted = records.sortedBy { it.at }
@@ -136,7 +153,7 @@ object ScrollLearning {
         if (sorted.isNotEmpty()) {
             val first = sorted.first().at
             for (l in logs) {
-                if (l.kind != "PLUS" && l.kind != "TIMER" && l.kind != "FINISH") continue
+                if (!counts(l)) continue
                 val s = span(l)
                 if (s.last < first) continue
                 // The latest catch whose window overlaps this log.
@@ -239,8 +256,8 @@ object ScrollLearning {
 
     /**
      * Which daytime suggestion the card shows: [Style.MANGA] or [Style.BEST]. [roll] is a random number in [0, 1).
-     * - Learning off, or the best fit is the manga itself (or there is none): the manga.
-     * - No manga at all: the best fit.
+     * - Learning off: the manga, or [Style.NONE] ("Find something better") without one, exactly as before B23.
+     * - No manga at all: the best fit. The best fit is the manga itself (or there is none): the manga.
      * - Until both styles have [MIN_PER_STYLE] finished catches in this part of day: the manga, the best fit 1 time in 5.
      * - Then the better one 4 times in 5 (a tie keeps the manga); clearly better ([MIN_CLEAR] each, [CLEAR_GAP]
      *   higher) 9 times in 10. The other one keeps being tried now and then, so the card can change its mind.
@@ -255,8 +272,10 @@ object ScrollLearning {
         now: Long,
         roll: Double,
     ): Style {
+        // B23-F03: learning off is always the pre-B23 card: the manga, or "Find something better" without one.
+        if (!learn) return if (hasManga) Style.MANGA else Style.NONE
         if (!hasManga) return if (bestDiffers) Style.BEST else Style.NONE
-        if (!learn || !bestDiffers) return Style.MANGA
+        if (!bestDiffers) return Style.MANGA
         val out = outcomes(records, logs, now)
         fun rate(s: Style): Rate {
             val l = records.filter { !it.night && it.style == s.name && partOf(it) == part && out[it.id] != Outcome.WAITING }

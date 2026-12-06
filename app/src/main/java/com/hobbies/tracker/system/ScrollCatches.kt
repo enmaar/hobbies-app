@@ -38,27 +38,46 @@ object ScrollCatches {
     private fun load(c: Context): CatchFile =
         runCatching { json.decodeFromString(CatchFile.serializer(), file(c).readText()) }.getOrDefault(CatchFile())
 
+    /** B23-F02: what is shown (Stats, Settings) never includes records past 180 days, learning on or off. */
     fun state(c: Context): StateFlow<CatchFile?> {
-        if (_state.value == null) _state.value = load(c)
+        if (_state.value == null) _state.value = ScrollLearning.fresh(load(c), System.currentTimeMillis())
         return _state
     }
 
     suspend fun get(c: Context): CatchFile = lock.withLock { current(c) }
 
-    private fun current(c: Context): CatchFile = _state.value ?: load(c).also { _state.value = it }
+    /** Retention is applied on every access (B23-F02): expired records are never used, even with learning off. */
+    private fun current(c: Context): CatchFile {
+        val base = _state.value ?: load(c)
+        val f = ScrollLearning.fresh(base, System.currentTimeMillis())
+        if (f !== _state.value) _state.value = f
+        return f
+    }
 
     private suspend fun update(c: Context, f: (CatchFile) -> CatchFile): CatchFile = withContext(Dispatchers.IO) {
         lock.withLock {
             val cur = current(c)
             val n = f(cur)
             if (n != cur) {
-                val target = file(c)
-                val tmp = File(target.path + ".tmp")
-                tmp.writeText(json.encodeToString(CatchFile.serializer(), n))
-                if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
-                _state.value = n
-            }
-            n
+                // B23-F04: the old file stays until the new one is fully written; the new state is shown only after that.
+                if (persist(file(c), json.encodeToString(CatchFile.serializer(), n))) { _state.value = n; n } else cur
+            } else n
+        }
+    }
+
+    /**
+     * Writes [text] to a temporary file and moves it over [target]. On any failure the previous [target] is left as it
+     * was (never deleted first) and false is returned, so the caller keeps the old state.
+     */
+    internal fun persist(target: File, text: String): Boolean {
+        val tmp = File(target.path + ".tmp")
+        return try {
+            tmp.writeText(text)
+            // An atomic rename replaces the old file in one step; if it is refused, the old file stays and nothing changes.
+            if (tmp.renameTo(target)) true else { tmp.delete(); false }
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            false
         }
     }
 

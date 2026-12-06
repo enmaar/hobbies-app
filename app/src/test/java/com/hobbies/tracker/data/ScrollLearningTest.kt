@@ -232,4 +232,51 @@ class ScrollLearningTest {
         val nights = bc.map { it.copy(night = true) }
         assertEquals(Style.MANGA, ScrollLearning.chooseStyle(mc + nights, ml + bl, Part.MORNING, true, true, true, late, 0.5))
     }
+
+    // ---- review fixes (B23-F01..F04) -------------------------------------------------------------------------
+
+    @Test fun f01_genuineSyncLog_fromALinkedApp_counts() {
+        val c = catch("a", t0)
+        // A real linked-app report, made the way ProgressRules.sync makes it (kind SYNC, units moved forward).
+        val sync = log(manga, t0 + 6 * min, kind = ProgressRules.KIND_SYNC, minutes = 0).copy(units = 2.0)
+        assertEquals(Outcome.SUGGESTED, ScrollLearning.outcomes(listOf(c), listOf(sync), late)["a"])
+        // A SYNC log for another title: another hobby.
+        val other = log(deck, t0 + 6 * min, kind = ProgressRules.KIND_SYNC, minutes = 30, moment = Moment.DECK).copy(units = 0.0)
+        assertEquals(Outcome.OTHER_HOBBY, ScrollLearning.outcomes(listOf(c), listOf(other), late)["a"])
+        // A SYNC entry that moved nothing never counts.
+        val empty = log(manga, t0 + 6 * min, kind = ProgressRules.KIND_SYNC, minutes = 0).copy(units = 0.0)
+        assertEquals(Outcome.NONE, ScrollLearning.outcomes(listOf(c), listOf(empty), late)["a"])
+        assertTrue(ScrollLearning.counts(sync))
+        assertFalse(ScrollLearning.counts(empty))
+    }
+
+    @Test fun f02_retentionAppliesOnAccess_evenWithLearningOff() {
+        val day = 24 * 60 * min
+        val f = CatchFile(learn = false, records = listOf(catch("old", t0 - 200 * day), catch("new", t0 - day)))
+        val fresh = ScrollLearning.fresh(f, t0)
+        assertEquals(listOf("new"), fresh.records.map { it.id })
+        assertFalse(fresh.learn)
+        // Nothing to drop: the very same object (no needless write).
+        assertTrue(ScrollLearning.fresh(fresh, t0) === fresh)
+        // The summary of the fresh file never counts the expired one.
+        assertEquals(1, ScrollLearning.summary(fresh.records, emptyList(), t0, 0).totalRecorded)
+    }
+
+    @Test fun f03_learningOff_winsEvenWithoutManga() {
+        assertEquals(Style.NONE, choose(emptyList(), emptyList(), 0.0, hasManga = false, bestDiffers = true, learn = false))
+        assertEquals(Style.NONE, choose(emptyList(), emptyList(), 0.99, hasManga = false, bestDiffers = true, learn = false))
+        assertEquals(Style.MANGA, choose(emptyList(), emptyList(), 0.0, hasManga = true, bestDiffers = true, learn = false))
+    }
+
+    @Test fun f04_failedWrite_keepsThePreviousFile() {
+        val dir = java.nio.file.Files.createTempDirectory("b23").toFile()
+        val target = java.io.File(dir, "scroll_catches.json")
+        assertTrue(com.hobbies.tracker.system.ScrollCatches.persist(target, "{\"v\":1}"))
+        assertEquals("{\"v\":1}", target.readText())
+        // Make the temporary file impossible to write (a folder in its place): the old file must stay as it was.
+        java.io.File(target.path + ".tmp").mkdirs()
+        assertFalse(com.hobbies.tracker.system.ScrollCatches.persist(target, "{\"v\":2}"))
+        assertEquals("{\"v\":1}", target.readText())
+        dir.deleteRecursively()
+    }
 }
