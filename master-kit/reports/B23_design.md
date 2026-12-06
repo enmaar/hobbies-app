@@ -1,4 +1,4 @@
-# B23 — decisions D78–D80 (PROPOSED, for owner approval)
+# B23 — decisions D78–D80 (APPROVED by the owner 2026-12-06, "Approve as proposed")
 
 Batch: B23 Scroll catcher outcome learning (requirements O02, A18 part 2). Baseline: build 218 (`542332e`, docs `7de5627`). Written 2026-12-06.
 Classification: **LOW-RISK** (proposed) — no Room change, no backup format change, no sync field, no reward change. The new catch history is a phone-only file, like the completion recap file (D61) and the Continue bar choices (D56). A targeted emulator check (batch checks + core set) is still run at the end of B23, so B23 does not have to wait for a group.
