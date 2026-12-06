@@ -59,7 +59,7 @@ Replaces B02–B10 below. Run in this order. Data, sync, reward and security bat
 | B21 | Ongoing titles, replay and personal history | B17, B20 | ACCEPTED 2026-12-05 (9.6/10; build 210 = accepted baseline; owner phone retest passed; acceptance condition closed in reports/B21-acceptance.md) (RISKY) | Accepted |
 | B22 | Tags, mood and adaptive What Now? | B18, B20, B21 | ACCEPTED 2026-12-06, 9.4/10 (RISKY; D74–D77; build 218 `542332e` = latest CI-verified baseline, app code = build 216; 606 unit tests; emulator 47591592815 PASS; owner phone test of build 216 passed 2026-12-06; F01–F03 deferred; reports/B22.md) | Accepted |
 | B23 | Scroll catcher outcome learning | B22, B07 | **ACCEPTED** 2026-12-06 (9.3/10, accepted with fixes F01–F04, LOW-RISK, one review round; owner phone test passed; final build 223 = accepted baseline) | reports/B23.md, reports/B23_design.md |
-| B24 | Statistics, recaps and measured wellbeing | B23, B20 | **IMPLEMENTED, READY FOR REVIEW** 2026-12-06 (LOW-RISK; Hobbies Test build 225; D81–D84 approved by the owner) | reports/B24.md, reports/B24_design.md |
+| B24 | Statistics, recaps and measured wellbeing | B23, B20 | **ACCEPTED** 2026-12-06 (9.4/10, accepted with fixes F01–F03, LOW-RISK, one review round; owner phone test passed; final build 226 = accepted baseline) | reports/B24.md, reports/B24_design.md |
 | B25 | Release tracking and gentle notifications | B21, B22 | NOT STARTED | Pending |
 
 ## Phase 4 — RPG progression

@@ -47,9 +47,12 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Open |
 | B22 review F02 | Time and almost-done ranking should better reuse B20 look-up-only metadata | rethink | Open |
 | B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Open |
-| B23 review | The Stats scroll-catcher summary should refresh as time passes (a waiting pop-up becoming finished) and when log contents change, not only when the number of logs or the history changes | B24 | Done in B24 (minute ticker + keys on the log list; pending B24 review) |
+| B23 review | The Stats scroll-catcher summary should refresh as time passes (a waiting pop-up becoming finished) and when log contents change, not only when the number of logs or the history changes | B24 | Done (B24: minute ticker + keys on the log list; confirmed in the B24 review) |
 | B23 review | A re-created pop-up card (rotation, process restart) should keep the suggestion it first recorded instead of planning again | rethink | Open |
 | B23 review | Monitor the outcome calculation's speed on large histories (2,000 pop-ups × many logs) | B48 (performance) | Open |
+| B24 review | Period-to-date statistics should leave out activity dated in the future (a log with a wrong clock or a future timestamp) | rethink | Open |
+| B24 review | Add the B23 pop-up outcome ratio to the Sunday notification in a later recap improvement | rethink (B42 recaps) | Open |
+| B24 review | Verify the Stats and Weekly recap TalkBack descriptions on a physical phone | B47 (accessibility) / owner check | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
 
 ## Test tooling
@@ -57,6 +60,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 |---|---|---|---|
 | B23 review | The B23 phone checklist named build 220 while 221 was the build to install; correct the build number in the phone steps | docs | Done (phone steps name the final build) |
 | B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Probable cause found in B22: the isolated test server broke characters split across request chunks (fixed `542332e`; RELEASE_GATE B19 blocker note); explanation accepted by the independent reviewer 2026-12-06 |
+| B24 review | Prevent the recurring test-hook compile slip (nested types named through a value alias in `TestHooks.kt`, B22/B23/B24): name nested types in full or add a hook compile check before pushing | test tooling | Open |
 | B21 acceptance | The exact-restore checks (B19/B20/B21) read the hero while the screen may clean up its not-yet-shown moments queue after a restore (harmless, proven in reports/B21-acceptance.md); make every such check read before the clean-up or compare with the queue aside plus the settle check | test tooling | Open |
 
 ## Release-gate items that are only verifications (kept in RELEASE_GATE.md)
