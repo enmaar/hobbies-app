@@ -1,6 +1,6 @@
 # B23: one phone check (Hobbies Test only, about 10 minutes)
 
-Use **Hobbies Test build 220**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-220 (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
+Use **Hobbies Test build 221**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-221 (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
 
 Hobbies Test has its own entry in Android's Accessibility settings: **Hobbies Test scroll catcher**. For this check, pause the real app's catcher (your one-tap blocker pause), turn the Hobbies Test one on, and afterwards turn the Hobbies Test one off and resume the real one. Otherwise both apps show a card.
 
