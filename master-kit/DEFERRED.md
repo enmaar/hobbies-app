@@ -49,7 +49,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 ## Test tooling
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
-| B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Open |
+| B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Probable cause found in B22: the isolated test server broke characters split across request chunks (fixed `542332e`; RELEASE_GATE B19 blocker note) |
 | B21 acceptance | The exact-restore checks (B19/B20/B21) read the hero while the screen may clean up its not-yet-shown moments queue after a restore (harmless, proven in reports/B21-acceptance.md); make every such check read before the clean-up or compare with the queue aside plus the settle check | test tooling | Open |
 
 ## Release-gate items that are only verifications (kept in RELEASE_GATE.md)
