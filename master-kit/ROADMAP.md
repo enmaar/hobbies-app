@@ -58,7 +58,7 @@ Replaces B02–B10 below. Run in this order. Data, sync, reward and security bat
 | B20 | Duration, pace and stable boss HP | B05, B17, B18 | ACCEPTED 9.7/10 (2026-12-04; owner phone check of build 196 passed; build 196 = accepted baseline) (RISKY; reviews 8.5 → 9.2 → 9.7/10; D63–D65 approved by the owner 2026-12-03) | reports/B20.md + B20-closeout.md + B20-final-closeout.md (Hobbies Test build 196) |
 | B21 | Ongoing titles, replay and personal history | B17, B20 | ACCEPTED 2026-12-05 (9.6/10; build 210 = accepted baseline; owner phone retest passed; acceptance condition closed in reports/B21-acceptance.md) (RISKY) | Accepted |
 | B22 | Tags, mood and adaptive What Now? | B18, B20, B21 | ACCEPTED 2026-12-06, 9.4/10 (RISKY; D74–D77; build 218 `542332e` = latest CI-verified baseline, app code = build 216; 606 unit tests; emulator 47591592815 PASS; owner phone test of build 216 passed 2026-12-06; F01–F03 deferred; reports/B22.md) | Accepted |
-| B23 | Scroll catcher outcome learning | B22, B07 | NOT STARTED | Pending |
+| B23 | Scroll catcher outcome learning | B22, B07 | **READY FOR REVIEW** 2026-12-06 (LOW-RISK; D78–D80; Hobbies Test build 220) | reports/B23.md, reports/B23_design.md |
 | B24 | Statistics, recaps and measured wellbeing | B23, B20 | NOT STARTED | Pending |
 | B25 | Release tracking and gentle notifications | B21, B22 | NOT STARTED | Pending |
 

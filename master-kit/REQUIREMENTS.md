@@ -8,7 +8,7 @@ Smooth finish. When I finish a book, game or show, show one "Boss defeated" scre
 
 ## O02 — Original idea (verbatim)
 Smarter scroll pop-up. Remember the time of each pop-up and whether I actually read, watched or logged progress in the next 15 minutes. Use that to pick the best suggestion and time. Show me the success rate in Stats.
-**Batches:** B23 | **Status:** NOT STARTED | **Evidence:** Pending
+**Batches:** B23 | **Status:** IMPLEMENTED, READY FOR REVIEW (B23, build 220) | **Evidence:** reports/B23.md (phone-only pop-up history D78, outcome within 15 minutes derived from logs D79, learning manga vs best fit per part of day + Stats card with denominator D80; ScrollLearningTest, emulator test_b23)
 
 ## O03 — Original idea (verbatim)
 Smarter "What now?" and weekly recap. Learn when I usually do each hobby and which titles I finish or stall on. "What now?" suggests the best fit for right now. The Sunday recap shows highlights, my best moment of the week and one small goal for next week. All data stays on my phone and in my own sync.
@@ -194,7 +194,7 @@ Share-link metadata and quick add, safe manual fallback; interoperable import/ex
 
 ## A18 — Audit recommendation
 Contextual recommendation with time/mood/energy proxy (optional, self-reported), explain suggestions, learn time and outcomes, retain instant action and local privacy.
-**Batches:** B22, B23 | **Status:** IN PROGRESS (B22 part ACCEPTED 2026-12-06, 9.4/10, build 218; outcome learning B23) | **Evidence:** reports/B22.md (time/mood/Tired chips, reasons, instant pick, opt-out, nothing stored)
+**Batches:** B22, B23 | **Status:** IMPLEMENTED (B22 part ACCEPTED 2026-12-06, 9.4/10, build 218; B23 outcome learning READY FOR REVIEW, build 220) | **Evidence:** reports/B22.md (time/mood/Tired chips, reasons, instant pick, opt-out, nothing stored); reports/B23.md (learns which suggestion and part of day work from pop-up outcomes, phone-only, honest "followed by" wording)
 
 ## A19 — Audit recommendation
 Honest measured/estimated wellbeing metrics, heatmaps and stats hierarchy, weekly/monthly/yearly review, goals and unified journal.

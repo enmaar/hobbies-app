@@ -250,3 +250,7 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] An app before B22 refuses a format 11 backup before changing anything; the phone's database goes 6 → 7 (one empty `tags` column) on the isolated copy of the real save with every title, log and id unchanged.
 - [ ] On the release candidate: tags typed on the phone reach the web/Claude rows and come back unchanged after a web or Claude edit of the same title (both keep the field; neither shows it yet, B45).
 - [ ] Owner phone check: What now chips, reasons, "Another idea", night window (only Bedtime/Kobo), the car never suggested, "Smart What now?" off = the old behaviour; the Continue bar, Quick Settings tile and Now widget agree.
+
+### B23 — Scroll catcher outcome learning (reports/B23.md)
+- [ ] On the real phone with the real catcher: a pop-up over a picked app is remembered (Settings count goes up), a +1 within 15 minutes shows in the Stats SCROLL CATCHER card once its 15 minutes are over; at night the card is unchanged ("Phone down"); while driving nothing is remembered.
+- [ ] After the update from the current real app, `files/scroll_catches.json` starts empty and is never in a Hobbies backup, the online profile or Android's system backup.
