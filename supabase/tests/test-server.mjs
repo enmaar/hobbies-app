@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { readBody } from "./http-body.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -69,7 +70,8 @@ const sendRaw = (res, status, text) => { res.writeHead(status, { "content-type":
 
 let offline = false;
 let requests = 0;
-const body = (req) => new Promise((res) => { let s = ""; req.on("data", (d) => (s += d)); req.on("end", () => res(s)); });
+// B22: joined as bytes before decoding (see http-body.mjs); decoding chunk by chunk broke split characters.
+const body = readBody;
 const send = (res, status, obj) => { res.writeHead(status, { "content-type": "application/json" }); res.end(typeof obj === "string" ? obj : JSON.stringify(obj)); };
 
 async function control(path, q, res) {

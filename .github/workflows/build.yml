@@ -84,6 +84,8 @@ jobs:
           node supabase/tests/sync-db.test.mjs
           # The Claude connector's real tools on the same isolated database (B04a finish/log_progress/retries + B04b safe writes).
           node supabase/tests/connector-db.test.mjs
+          # B22: the emulator's isolated test server reads bodies with split characters exactly (hero read-back finding).
+          node supabase/tests/http-body.test.mjs
 
       - name: Unit tests (must pass before anything is built or published)
         env:
