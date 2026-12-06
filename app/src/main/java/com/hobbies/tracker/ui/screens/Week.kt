@@ -192,13 +192,14 @@ fun WeekScreen(onBack: () -> Unit) {
             val from = Wellbeing.startOf(w.start, zone)
             val to = minOf(System.currentTimeMillis(), Wellbeing.startOf(w.end.plusDays(1), zone))
             val measured = remember(w.start, settings.scrollApps, tick) { ScrollTime.minutesBetween(ctx, settings.scrollApps, from, to) }
-            Text(Wellbeing.scrollLine(measured, if (weeksBack == 0) "this week" else "that week"), color = C.Text, fontSize = 14.sp)
+            Text(Wellbeing.scrollLine(measured, if (weeksBack == 0) "this week" else "that week", Wellbeing.scrollApproximate(from, System.currentTimeMillis())), color = C.Text, fontSize = 14.sp)
             if (measured == null) TextButton(onClick = { runCatching { ctx.startActivity(ScrollTime.settingsIntent()) } }) { Text("Allow usage access") }
             Spacer(Modifier.height(4.dp))
             Text(if (w.caught > 0) "${w.caught} scroll pop-up${if (w.caught == 1) "" else "s"} shown" else "No scroll pop-ups shown", color = C.Muted, fontSize = 13.sp)
             catches?.let { cf ->
-                val sum = remember(cf, s.logs, tick, w.start) { ScrollLearning.summary(cf.records.filter { it.at in from until Wellbeing.startOf(w.end.plusDays(1), zone) }, s.logs, System.currentTimeMillis(), from) }
-                if (sum.all.total > 0) Text("${sum.all.worked} of ${sum.all.total} daytime pop-ups were followed by a hobby within 15 minutes", color = C.Muted, fontSize = 13.sp)
+                // B24-F02: outcomes over the whole history first, then this week's pop-ups.
+                val (worked, total) = remember(cf, s.logs, tick, w.start) { Wellbeing.popupRate(cf.records, s.logs, System.currentTimeMillis(), from, Wellbeing.startOf(w.end.plusDays(1), zone)) }
+                if (total > 0) Text("$worked of $total daytime pop-ups were followed by a hobby within 15 minutes", color = C.Muted, fontSize = 13.sp)
             }
             Text("Followed by doesn't mean caused by: these are counts, not proof.", color = C.Faint, fontSize = 12.sp)
         }
@@ -212,6 +213,8 @@ fun WeekScreen(onBack: () -> Unit) {
             gf.forWeek(w.start.toString())?.let { g ->
                 Wellbeing.goalResult(g, s.logs, zone)?.let { r ->
                     Text(if (weeksBack == 0) Wellbeing.goalLine(g, r) else Wellbeing.lastGoalLine(g, r), color = C.Text, fontSize = 14.sp)
+                    // B24-F03: this week's kept goal can be cleared too (a finished week's goal stays as history).
+                    if (weeksBack == 0) TextButton(onClick = { scope.launch { WeekGoals.clear(ctx, w.start.toString()) } }) { Text("Clear this week's goal") }
                     Spacer(Modifier.height(8.dp))
                 }
             }

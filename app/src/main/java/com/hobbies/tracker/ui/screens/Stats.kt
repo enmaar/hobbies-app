@@ -103,7 +103,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                         com.hobbies.tracker.system.ScrollTime.minutesBetween(ctx, settings.scrollApps, Wellbeing.startOf(sum.range.start, zone))
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(Wellbeing.scrollLine(measured, if (period == Wellbeing.Period.WEEK) "this week" else "this month"), color = C.Faint, fontSize = 12.sp)
+                    Text(Wellbeing.scrollLine(measured, if (period == Wellbeing.Period.WEEK) "this week" else "this month", Wellbeing.scrollApproximate(Wellbeing.startOf(sum.range.start, zone), System.currentTimeMillis())), color = C.Faint, fontSize = 12.sp)
                 }
             }
         }

@@ -198,4 +198,36 @@ class WellbeingTest {
         Achievements.all.forEach { assertFalse(it.id, it.description.contains("instead of scrolling")) }
         assertEquals(22, Achievements.all.size)
     }
+
+    @Test fun f01_longerRanges_labelledApproximate() {
+        val day = 24 * 3_600_000L
+        val now = at(2026, 12, 20, 12)
+        assertFalse(Wellbeing.scrollApproximate(now - 3 * day, now))
+        assertFalse(Wellbeing.scrollApproximate(now - 7 * day, now))
+        assertTrue(Wellbeing.scrollApproximate(now - 8 * day, now))
+        assertEquals("Scrolling apps this week: 2h 5m (measured by Android)", Wellbeing.scrollLine(125, "this week"))
+        val month = Wellbeing.scrollLine(600, "this month", approximate = true)
+        assertTrue(month.startsWith("Scrolling apps this month: about 10h"))
+        assertTrue(month.contains("approximate"))
+        assertEquals("Scrolling time: not measured (needs usage access)", Wellbeing.scrollLine(null, "this month", approximate = true))
+    }
+
+    @Test fun f02_popupRate_attributesOverFullHistory_thenFilters() {
+        val m = 60_000L
+        val from = at(2026, 11, 30, 0)
+        val to = at(2026, 12, 7, 0)
+        fun c(id: String, t: Long) = Catch(id, t, "Europe/Brussels", "com.instagram.android", ScrollLearning.CARD_OPEN, ScrollLearning.Style.MANGA.name, ippo.id, "QUICK", false)
+        // A: last pop-up of the week; B: first pop-up of the next week, 2 minutes later; the +1 at 4 minutes belongs to B.
+        val a = c("a", to - 2 * m)
+        val b = c("b", to + 2 * m)
+        val l = listOf(log(ippo, to + 4 * m, 6))
+        val now = to + 60 * m
+        assertEquals(0 to 1, Wellbeing.popupRate(listOf(a, b), l, now, from, to))
+        // Filtering first would wrongly hand the +1 to A.
+        assertEquals(1 to 1, Wellbeing.popupRate(listOf(a), l, now, from, to))
+        // Waiting pop-ups and night pop-ups stay out.
+        val w = c("w", to - 5 * m)
+        assertEquals(0 to 0, Wellbeing.popupRate(listOf(w), emptyList(), to, from, to + m))
+        assertEquals(0 to 0, Wellbeing.popupRate(listOf(c("n", from + m).copy(night = true)), emptyList(), now, from, to))
+    }
 }

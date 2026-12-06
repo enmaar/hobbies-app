@@ -189,8 +189,30 @@ object Wellbeing {
     }
 
     /** Scrolling measured by Android: the exact words, or the honest "not measured". */
-    fun scrollLine(measured: Int?, period: String): String =
-        if (measured == null) "Scrolling time: not measured (needs usage access)" else "Scrolling apps $period: ${Progress.duration(measured)} (measured by Android)"
+    fun scrollLine(measured: Int?, period: String, approximate: Boolean = false): String = when {
+        measured == null -> "Scrolling time: not measured (needs usage access)"
+        approximate -> "Scrolling apps $period: about ${Progress.duration(measured)} (measured by Android in whole days or weeks, so the edges are approximate)"
+        else -> "Scrolling apps $period: ${Progress.duration(measured)} (measured by Android)"
+    }
+
+    /**
+     * B24-F01: Android keeps per-day usage detail for only about a week; older ranges come from its weekly or monthly
+     * buckets, whose edges don't line up with the period. A range that starts more than [DETAIL_DAYS] days before [now]
+     * is therefore labelled approximate.
+     */
+    const val DETAIL_DAYS = 7L
+    fun scrollApproximate(from: Long, now: Long): Boolean = now - from > DETAIL_DAYS * 24 * 3_600_000L
+
+    /**
+     * B24-F02: the pop-up outcome rate of the daytime pop-ups shown in [from, to). Outcomes are worked out over the
+     * complete retained history first (so a pop-up just before the range still takes the logs it owns, D79), and only
+     * then filtered to the range. Waiting pop-ups are left out. Returns (followed by a hobby, finished pop-ups).
+     */
+    fun popupRate(records: List<Catch>, logs: List<LogEntry>, now: Long, from: Long, to: Long): Pair<Int, Int> {
+        val out = ScrollLearning.outcomes(records, logs, now)
+        val done = records.filter { !it.night && it.at >= from && it.at < to && out[it.id] != null && out[it.id] != ScrollLearning.Outcome.WAITING }
+        return done.count { out[it.id] == ScrollLearning.Outcome.SUGGESTED || out[it.id] == ScrollLearning.Outcome.OTHER_HOBBY } to done.size
+    }
 
     // ---- Screen-reader text for the charts (D82) ----
 
