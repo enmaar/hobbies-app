@@ -30,7 +30,7 @@ B21,3,"Ongoing titles, replay and personal history","B17,B20",O13,A16,ACCEPTED 2
 B22,3,"Tags, mood and adaptive What Now?","B18,B20,B21","O03,O19",A18,NOT STARTED,,
 B23,3,Scroll catcher outcome learning,"B22,B07",O02,A18,NOT STARTED,,
 B24,3,"Statistics, recaps and measured wellbeing","B23,B20",O03,A19,ACCEPTED 2026-12-06 9.4 (final build 226),reports/B24.md,
-B25,3,Release tracking and gentle notifications,"B21,B22",O15,A20,NOT STARTED,,
+B25,3,Release tracking and gentle notifications,"B21,B22",O15,A20,READY FOR REVIEW 2026-12-06 (build 227),reports/B25.md,
 B26,4,Progression economy and difficulty design,"B08,B20","O21,O24,O28","A21,A22,A42,A43",NOT STARTED,,
 B27,4,Equipment gallery and cosmetic wardrobe,"B26,B16",,"A23,A24",NOT STARTED,,
 B28,4,Next milestones and personal quests,"B26,B20","O21,O23","A24,A25",NOT STARTED,,

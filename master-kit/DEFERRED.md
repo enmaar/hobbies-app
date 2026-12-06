@@ -24,6 +24,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |
 | B22 | Web and Claude don't show or edit tags, and have no adaptive What now (the field is kept untouched) | B45 | Open |
 | B21 | Web shows Caught up only as a set-aside place (no "New chapters out", no history); Claude shows no history | B45 (history: B38) | Open |
+| B25 | Web and Claude have no release view or switches (release state is phone-only, D90) | B45 | Open |
 | B12–B14 | Hosted-staging check of cross-device look / Home-order sync | B45 / staging | Open |
 
 ## Phone app polish and features
@@ -41,7 +42,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B19 | Share look-ups by name can pick the wrong first match (the person sees it and can change it); some links (IMDb movies, store links without a name) need a manual title | rethink | Open (accepted behaviour) |
 | B19 closeout | The normal Add search could move to `HttpFetch` | rethink | Open (optional) |
 | B20 | IGDB lengths need the owner's free Twitch developer key; without it RAWG or your own length | owner choice | Open |
-| B21 | No background release check: "New chapters out" needs a look-up or your own total | B25 (release tracking) | Open |
+| B21 | No background release check: "New chapters out" needs a look-up or your own total | B25 (release tracking) | Done (B25, 90f62bf) |
 | B21 | History lives in the hero: nothing is recorded before a hero exists; titles reopened with the pre-B21 "Start again" have no earlier record | B38 / rethink | Open (by design) |
 | B21 | Audiobook replay goal counts real listening minutes: listening faster than 1× logs fewer minutes than the book's length, so the 90 % replay kill may be out of reach at high speed | rethink | Open |
 | B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Open |

@@ -258,3 +258,7 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 ### B24 — Statistics, recaps and measured wellbeing (reports/B24.md)
 - [ ] On the real phone after the update: Stats totals for the week match the owner's own sense of the week (timed vs estimated split shown), no "won back / saved / instead of scrolling" text anywhere, scrolling shown only with usage access ("measured by Android").
 - [ ] The Sunday 19:00 recap arrives with best moment and highlights, silently if the phone is in quiet hours or driving; a kept weekly goal stays only on the phone (`files/week_goal.json` never in a Hobbies backup, the online profile or Android's system backup); achievements unlocked before the update stay unlocked.
+
+### B25 — Release tracking and gentle notifications (reports/B25.md)
+- [ ] On the real phone after the update: New releases is off until turned on; once on, the first check announces nothing that was already out; a real new episode (e.g. The Boys) arrives in one digest at the chosen time, never in quiet hours or while driving, and only once.
+- [ ] `files/releases.json` is never in a Hobbies backup, the online profile or Android's system backup; a Caught up title is never moved, progressed or finished by a check.
