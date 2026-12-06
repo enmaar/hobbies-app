@@ -47,11 +47,15 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Open |
 | B22 review F02 | Time and almost-done ranking should better reuse B20 look-up-only metadata | rethink | Open |
 | B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Open |
+| B23 review | The Stats scroll-catcher summary should refresh as time passes (a waiting pop-up becoming finished) and when log contents change, not only when the number of logs or the history changes | B24 | Open |
+| B23 review | A re-created pop-up card (rotation, process restart) should keep the suggestion it first recorded instead of planning again | rethink | Open |
+| B23 review | Monitor the outcome calculation's speed on large histories (2,000 pop-ups × many logs) | B48 (performance) | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
 
 ## Test tooling
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
+| B23 review | The B23 phone checklist named build 220 while 221 was the build to install; correct the build number in the phone steps | docs | Done (phone steps name the final build) |
 | B04b | One emulator round-trip mismatch (run 78) that did not repeat; the check stays strict and prints which part changed | see B21 acceptance below | Probable cause found in B22: the isolated test server broke characters split across request chunks (fixed `542332e`; RELEASE_GATE B19 blocker note); explanation accepted by the independent reviewer 2026-12-06 |
 | B21 acceptance | The exact-restore checks (B19/B20/B21) read the hero while the screen may clean up its not-yet-shown moments queue after a restore (harmless, proven in reports/B21-acceptance.md); make every such check read before the clean-up or compare with the queue aside plus the settle check | test tooling | Open |
 

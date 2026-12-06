@@ -77,10 +77,11 @@ class ScrollLearningTest {
         assertEquals(Outcome.NONE, ScrollLearning.outcomes(listOf(c), listOf(before), late)["a"])
     }
 
-    @Test fun finishCounts_otherKindsDont() {
+    @Test fun finishCounts_unknownKindsDont() {
         val c = catch("a", t0)
         assertEquals(Outcome.SUGGESTED, ScrollLearning.outcomes(listOf(c), listOf(log(manga, t0 + min, kind = "FINISH")), late)["a"])
-        assertEquals(Outcome.NONE, ScrollLearning.outcomes(listOf(c), listOf(log(manga, t0 + min, kind = "SYNC")), late)["a"])
+        // SYNC progress counts since review fix F01 (see f01_…); a kind the app doesn't know never counts.
+        assertEquals(Outcome.NONE, ScrollLearning.outcomes(listOf(c), listOf(log(manga, t0 + min, kind = "NOTE")), late)["a"])
     }
 
     @Test fun lateArrivingSyncedLog_countsByItsOwnTime_andAnUndoneLogDisappears() {
