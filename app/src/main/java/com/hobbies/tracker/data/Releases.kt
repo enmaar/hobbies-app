@@ -80,6 +80,11 @@ data class TitleWatch(
     val moved: String? = null,
     /** You removed the automatic link: it is not taken again until you pick one. */
     val unlinked: Boolean = false,
+    /**
+     * B25 closeout F02: goes up on every link / unlink. A provider answer that was asked for under an older value is
+     * thrown away, so a slow answer for the previous link can never land on the new one.
+     */
+    val gen: Long = 0,
 )
 
 /** A release waiting for the next digest. [id] is stable: the same release never gets a second id. */
@@ -99,6 +104,8 @@ data class ReleaseFile(
     /** The local day (ISO) of the last digest: at most one a day. */
     val lastDigestDay: String = "",
     val lastRunAt: Long = 0,
+    /** B25 closeout F04: a digest held back while driving is tried again at this moment (0: none). */
+    val retryAt: Long = 0,
 ) {
     fun watch(id: Long): TitleWatch = titles[id.toString()] ?: TitleWatch()
     fun withWatch(id: Long, w: TitleWatch) = copy(titles = titles + (id.toString() to w))
@@ -160,6 +167,21 @@ object Releases {
 
     fun linkFor(i: Item, w: TitleWatch, hasRawg: Boolean): ReleaseLink? = w.link ?: if (w.unlinked) null else autoLink(i, hasRawg)
 
+    /**
+     * B25 closeout F02: an answer asked for with [link] while the title's watch had [gen] still applies only when
+     * nothing was linked or unlinked in between and the title still uses the same link.
+     */
+    fun stillCurrent(i: Item, cur: TitleWatch, gen: Long, link: ReleaseLink, hasRawg: Boolean): Boolean =
+        cur.gen == gen && link.same(linkFor(i, cur, hasRawg))
+
+    /** B25 closeout F02: a new link (or none) starts over: queued releases of the previous link leave the queue. */
+    fun relinked(f: ReleaseFile, id: Long, w: TitleWatch): ReleaseFile =
+        f.withWatch(id, w).copy(pending = f.pending.filter { it.itemId != id })
+
+    /** B25 closeout F04: the next digest alarm, or the earlier driving retry when one is waiting. */
+    fun alarmAt(f: ReleaseFile, nextDigest: Long, now: Long): Long =
+        if (f.retryAt > now && f.retryAt < nextDigest) f.retryAt else nextDigest
+
     /** Episodes / chapters you have had, counted the way the provider counts them (null: unknown). */
     fun done(i: Item, info: ReleaseInfo?): Int? = when (i.type) {
         MediaType.MANGA -> i.chapter
@@ -199,7 +221,8 @@ object Releases {
         val prev = old.info.takeIf { sameLink }
         val events = mutableListOf<PendingRelease>()
         val name = shortTitle(i.title)
-        if (prev != null) {
+        // B25 closeout F03: a cancelled answer never announces anything (its counts can't be trusted).
+        if (prev != null && !info.cancelled) {
             if (i.type == MediaType.GAME) {
                 if (info.released == true && prev.released != true)
                     events += PendingRelease("${link.provider}:${link.id}:out", i.id, "$name is out 🎮", now)
@@ -218,7 +241,9 @@ object Releases {
             }
         }
         val moved = movedNote(prev, info, zone) ?: old.moved.takeIf { prev != null && (info.next ?: info.date)?.dateKey == (prev.next ?: prev.date)?.dateKey }
-        val w = old.copy(link = link, info = info, okAt = now, triedAt = now, problem = null, moved = moved)
+        // B25 closeout F03: an answer without a count (incomplete) keeps the count from the last good answer.
+        val kept = if (prev != null && info.out == null && i.type != MediaType.GAME) info.copy(out = prev.out, latest = info.latest ?: prev.latest, perSeason = info.perSeason ?: prev.perSeason) else info
+        val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved)
         return w to events
     }
 
@@ -277,6 +302,7 @@ object Releases {
             notified = (f.notified + plan.ids.filter { it !in f.notified }).takeLast(MAX_NOTIFIED),
             pending = f.pending.filter { it.id !in ids },
             lastDigestDay = today.toString(),
+            retryAt = 0,
         )
     }
 

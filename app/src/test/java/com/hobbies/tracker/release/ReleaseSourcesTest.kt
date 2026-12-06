@@ -66,6 +66,18 @@ class ReleaseSourcesTest {
         assertEquals(0, soon.out); assertNull(soon.latest)
         val cancelled = s.aniOne(obj("""{"status":"CANCELLED","episodes":3}"""))
         assertTrue(cancelled.cancelled)
+        assertNull(cancelled.out)                                                                   // F03: not "3 aired"
+    }
+
+    /** B25 closeout F03: a planned episode count is not an aired count while the show still airs or is on a break. */
+    @Test fun aniListPlannedCountIsNotAiredWithoutNextAiring() {
+        val s = src()
+        val airing = s.aniOne(obj("""{"status":"RELEASING","episodes":24,"nextAiringEpisode":null}"""))
+        assertNull(airing.out); assertNull(airing.latest); assertNull(airing.next)
+        val hiatus = s.aniOne(obj("""{"status":"HIATUS","episodes":12}"""))
+        assertNull(hiatus.out)
+        val unknown = s.aniOne(obj("""{"episodes":12}"""))
+        assertNull(unknown.out)
     }
 
     // ------------------------------------------------------------------ TVmaze

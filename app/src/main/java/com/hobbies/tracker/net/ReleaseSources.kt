@@ -114,7 +114,10 @@ class ReleaseSources(private val net: Fetch, private val now: () -> Long = Syste
         val out = when {
             nextEp != null -> (nextEp - 1).coerceAtLeast(0)
             status == "NOT_YET_RELEASED" -> 0
-            else -> planned
+            // B25 closeout F03: the planned count is only the aired count once the show has finished. Still airing or
+            // on a break without a next-airing entry, or cancelled: unknown (never a release).
+            status == "FINISHED" -> planned
+            else -> null
         }
         val airingAt = next?.long("airingAt")
         val up = if (nextEp != null) Upcoming("Episode $nextEp", at = airingAt?.times(1000), certainty = if (airingAt != null) Certainty.CONFIRMED else Certainty.TBA) else null

@@ -248,14 +248,18 @@ fun ReleaseCard(i: Item, state: AppState) {
 private suspend fun checkOne(ctx: android.content.Context, i: Item): Unit = withContext(Dispatchers.IO) {
     val w = ReleaseStore.get(ctx).watch(i.id)
     val keys = ctx.repo.lengthKeys()
-    val link = Releases.linkFor(i, w, keys.rawg.isNotBlank()) ?: return@withContext
+    val hasRawg = keys.rawg.isNotBlank()
+    val link = Releases.linkFor(i, w, hasRawg) ?: return@withContext
     val zone = ZoneId.systemDefault()
+    // B25 closeout F02: an answer is kept only if the title still has this link (not linked / unlinked meanwhile).
     when (val r = ReleaseSources(HttpFetch).check(link, keys)) {
-        is com.hobbies.tracker.net.ReleaseResult.Ok -> ReleaseStore.update(ctx) { f ->
-            val (nw, ev) = Releases.evaluate(i, f.watch(i.id), r.info, link, System.currentTimeMillis(), zone)
+        is com.hobbies.tracker.net.ReleaseResult.Ok -> ReleaseStore.applyAnswer(ctx, i, w.gen, link, hasRawg) { f, cur ->
+            val (nw, ev) = Releases.evaluate(i, cur, r.info, link, System.currentTimeMillis(), zone)
             Releases.enqueue(f.withWatch(i.id, nw), ev)
         }
-        is com.hobbies.tracker.net.ReleaseResult.Failed -> ReleaseStore.watch(ctx, i.id) { it.copy(triedAt = System.currentTimeMillis(), problem = r.problem.name) }
+        is com.hobbies.tracker.net.ReleaseResult.Failed -> ReleaseStore.applyAnswer(ctx, i, w.gen, link, hasRawg) { f, cur ->
+            f.withWatch(i.id, cur.copy(triedAt = System.currentTimeMillis(), problem = r.problem.name))
+        }
     }
     Unit
 }

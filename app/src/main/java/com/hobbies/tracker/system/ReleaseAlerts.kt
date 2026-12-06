@@ -68,6 +68,19 @@ object ReleaseStore {
         }
     }
 
+    /**
+     * B25 closeout F01: one atomic step that also says whether it was saved. [f] returns the new state and a result;
+     * the result comes back only when the new state is on disk (null when nothing changed or the write failed).
+     */
+    suspend fun <T : Any> claim(c: Context, f: (ReleaseFile) -> Pair<ReleaseFile, T?>): T? = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val cur = _state.value ?: load(c)
+            val (n, r) = f(cur)
+            if (r == null || n == cur) return@withLock null
+            if (ScrollCatches.persist(file(c), json.encodeToString(ReleaseFile.serializer(), n))) { _state.value = n; r } else null
+        }
+    }
+
     suspend fun watch(c: Context, id: Long, f: (TitleWatch) -> TitleWatch) = update(c) { it.withWatch(id, f(it.watch(id))) }
 
     suspend fun setEnabled(c: Context, on: Boolean) { update(c) { it.copy(enabled = on) }; ReleaseAlerts.reschedule(c) }
@@ -84,10 +97,29 @@ object ReleaseStore {
     suspend fun unsnooze(c: Context, id: Long) = watch(c, id) { it.copy(snoozeUntil = 0) }
 
     /** You picked a match: a new baseline (nothing already out is announced). */
-    suspend fun link(c: Context, id: Long, link: ReleaseLink) = watch(c, id) { TitleWatch(link = link, follow = it.follow, snoozeUntil = it.snoozeUntil) }
+    suspend fun link(c: Context, id: Long, link: ReleaseLink) = update(c) { f ->
+        val o = f.watch(id)
+        Releases.relinked(f, id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = o.gen + 1))
+    }
 
     /** You removed the link (also the automatic one). */
-    suspend fun unlink(c: Context, id: Long) = watch(c, id) { TitleWatch(follow = it.follow, snoozeUntil = it.snoozeUntil, unlinked = true) }
+    suspend fun unlink(c: Context, id: Long) = update(c) { f ->
+        val o = f.watch(id)
+        Releases.relinked(f, id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = o.gen + 1))
+    }
+
+    /**
+     * B25 closeout F02: stores a provider answer only if the title still has the link (and link generation) it was
+     * asked with. Used by the background run and by the first check right after linking.
+     */
+    suspend fun applyAnswer(c: Context, item: Item, gen: Long, link: ReleaseLink, hasRawg: Boolean, f: (ReleaseFile, TitleWatch) -> ReleaseFile): Boolean {
+        var applied = false
+        update(c) { file ->
+            val cur = file.watch(item.id)
+            if (!Releases.stillCurrent(item, cur, gen, link, hasRawg)) file else { applied = true; f(file, cur) }
+        }
+        return applied
+    }
 }
 
 /**
@@ -96,6 +128,8 @@ object ReleaseStore {
  */
 object ReleaseAlerts {
     private val running = Mutex()
+    /** B25 closeout F01: one digest decision at a time (the alarm, a run and Check now can meet). */
+    private val posting = Mutex()
     const val ACTION_DIGEST = "com.hobbies.tracker.RELEASE_DIGEST"
 
     data class RunResult(val checked: Int, val failed: Int, val queued: Int, val posted: Int)
@@ -119,13 +153,14 @@ object ReleaseAlerts {
             list.forEachIndexed { n, item ->
                 if (n > 0 && pause > 0) delay(pause)
                 val w = ReleaseStore.get(c).watch(item.id)
-                val link = Releases.linkFor(item, w, keys.rawg.isNotBlank())
+                val hasRawg = keys.rawg.isNotBlank()
+                val link = Releases.linkFor(item, w, hasRawg)
                 if (link == null) return@forEachIndexed
                 when (val r = sources.check(link, keys)) {
                     is ReleaseResult.Ok -> {
                         val t = now()
-                        ReleaseStore.update(c) { f ->
-                            val cur = f.watch(item.id)
+                        // F02: dropped when the title was linked / unlinked while the answer was on its way.
+                        ReleaseStore.applyAnswer(c, item, w.gen, link, hasRawg) { f, cur ->
                             val (nw, ev) = Releases.evaluate(item, cur, r.info, link, t, zone)
                             val before = f.pending.size
                             val g = Releases.enqueue(f.withWatch(item.id, nw), ev)
@@ -136,7 +171,9 @@ object ReleaseAlerts {
                     is ReleaseResult.Failed -> {
                         failed++
                         val t = now()
-                        ReleaseStore.watch(c, item.id) { it.copy(link = it.link ?: link.takeIf { l -> !l.auto }, triedAt = t, problem = r.problem.name) }
+                        ReleaseStore.applyAnswer(c, item, w.gen, link, hasRawg) { f, cur ->
+                            f.withWatch(item.id, cur.copy(link = cur.link ?: link.takeIf { l -> !l.auto }, triedAt = t, problem = r.problem.name))
+                        }
                     }
                 }
             }
@@ -150,23 +187,33 @@ object ReleaseAlerts {
      * Posts the digest when due (D87). The ids are remembered BEFORE the notification is shown, so a crash in between
      * can only lose one digest, never show the same release twice.
      */
-    suspend fun postIfDue(c: Context, now: Long = System.currentTimeMillis()): Int {
+    suspend fun postIfDue(c: Context, now: Long = System.currentTimeMillis()): Int = posting.withLock {
         val repo = c.repo
         val s = repo.prefs.get()
         val zone = ZoneId.systemDefault()
         val quiet = QuietHours.isQuiet(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalTime())
         val driving = com.hobbies.tracker.ui.fx.Motion.driving(s, now)
         val items = repo.allItemsOnce()
-        val f = ReleaseStore.get(c)
-        val plan = Releases.digest(f, items, now, zone, quiet, driving)
-        if (plan == null) {
-            // Held back only because you were driving: try again in half an hour (still before quiet hours).
-            if (driving && f.enabled && f.pending.isNotEmpty()) scheduleAt(c, now + 30 * 60_000L)
-            return 0
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        // F01: the plan is made from the saved state and claimed (ids remembered, day marked) in the same locked step;
+        // the notification is shown only when that claim is safely on disk.
+        val plan = ReleaseStore.claim(c) { f ->
+            val p = Releases.digest(f, items, now, zone, quiet, driving)
+            if (p == null) f to null else Releases.afterDigest(f, p, today) to p
         }
-        ReleaseStore.update(c) { Releases.afterDigest(it, plan, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) }
+        if (plan == null) {
+            // Held back only because you were driving: try again in half an hour (still before quiet hours). F04: the
+            // retry is saved, so the next daily alarm can't overwrite it.
+            val f = ReleaseStore.get(c)
+            if (driving && f.enabled && f.pending.isNotEmpty() && f.lastDigestDay != today.toString()) {
+                val at = now + 30 * 60_000L
+                ReleaseStore.update(c) { it.copy(retryAt = at) }
+                scheduleAt(c, at)
+            }
+            return@withLock 0
+        }
         Notifier.releaseDigest(c, plan, items.associateBy { it.id })
-        return plan.lines.size
+        plan.lines.size
     }
 
     /** The 12-hour check and the digest alarm (not in Hobbies Test, which has no background reminders). */
@@ -185,7 +232,7 @@ object ReleaseAlerts {
             .build()
         wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
         val next = Releases.nextDigestAt(f, LocalDateTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        scheduleAt(c, next)
+        scheduleAt(c, Releases.alarmAt(f, next, System.currentTimeMillis()))
     }
 
     private const val WORK = "release-check"

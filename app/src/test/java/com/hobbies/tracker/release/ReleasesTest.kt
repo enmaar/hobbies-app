@@ -283,4 +283,57 @@ class ReleasesTest {
         assertEquals(Releases.Group.COMING, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", text = "2027", certainty = Certainty.ESTIMATED))), ReleaseLink("steam", "1")))
         assertEquals(Releases.Group.NO_DATE, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", certainty = Certainty.TBA))), ReleaseLink("steam", "1")))
     }
+
+    // ------------------------------------------------------------------ B25 closeout (F01–F04)
+
+    /** F02: an answer asked for before an unlink / relink is not applied; the old link's queue is emptied. */
+    @Test fun answersFromAnOlderLinkAreRejectedAndItsQueueDropped() {
+        val w0 = TitleWatch(info = ani(5), gen = 0)
+        assertTrue(Releases.stillCurrent(anime, w0, 0, aniLink, false))
+        val other = ReleaseLink("anilist", "999")
+        val relinked = TitleWatch(link = other, gen = 1)
+        assertFalse(Releases.stillCurrent(anime, relinked, 0, aniLink, false))                    // other link, newer gen
+        assertFalse(Releases.stillCurrent(anime, TitleWatch(link = aniLink, gen = 1), 0, aniLink, false)) // same link picked again
+        assertFalse(Releases.stillCurrent(anime, TitleWatch(unlinked = true, gen = 1), 0, aniLink, false))
+        assertTrue(Releases.stillCurrent(anime, relinked, 1, other, false))
+        val f = on.withWatch(1, w0).copy(pending = listOf(PendingRelease("anilist:154587:ep:6", 1, "x", t0), PendingRelease("tvmaze:15299:ep:9", 2, "y", t0)))
+        val g = Releases.relinked(f, 1, relinked)
+        assertEquals(listOf("tvmaze:15299:ep:9"), g.pending.map { it.id })
+        assertEquals(relinked, g.watch(1))
+    }
+
+    /** F03: a cancelled answer announces nothing; an answer without a count keeps the old baseline. */
+    @Test fun cancelledAndIncompleteAnswersNeverAnnounce() {
+        val base = TitleWatch(link = aniLink, info = ani(5))
+        val (_, ev) = Releases.evaluate(anime, base, ani(8).copy(cancelled = true, ended = true), aniLink, t0, zone)
+        assertTrue(ev.isEmpty())
+        val (w1, ev1) = Releases.evaluate(anime, base, ReleaseInfo(out = null), aniLink, t0, zone)
+        assertTrue(ev1.isEmpty())
+        assertEquals(5, w1.info?.out)                                                               // baseline kept
+        val (_, ev2) = Releases.evaluate(anime, w1, ani(6), aniLink, t0, zone)
+        assertEquals(listOf("anilist:154587:ep:6"), ev2.map { it.id })
+    }
+
+    /** F01: the digest is claimed (ids remembered, day marked) before it is posted, so a second decision finds nothing. */
+    @Test fun aClaimedDigestCannotBeClaimedAgain() {
+        val f = on.copy(pending = listOf(PendingRelease("anilist:154587:ep:6", 1, "Frieren: Episode 6 is out", t0)))
+        val now = at(2026, 12, 8, 18, 5)
+        val plan = Releases.digest(f, items, now, zone, quiet = false, driving = false)
+        assertNotNull(plan)
+        val g = Releases.afterDigest(f, plan!!, LocalDate.of(2026, 12, 8))
+        assertNull(Releases.digest(g, items, now + 1000, zone, quiet = false, driving = false))
+    }
+
+    /** F04: a waiting driving retry wins over the next daily alarm, and a digest clears it. */
+    @Test fun drivingRetryIsKeptUntilTheDigest() {
+        val now = at(2026, 12, 8, 18, 5)
+        val nextDay = at(2026, 12, 9, 18)
+        val retry = now + 30 * 60_000L
+        assertEquals(retry, Releases.alarmAt(on.copy(retryAt = retry), nextDay, now))
+        assertEquals(nextDay, Releases.alarmAt(on.copy(retryAt = now - 1), nextDay, now))         // already past
+        assertEquals(nextDay, Releases.alarmAt(on, nextDay, now))
+        val f = on.copy(retryAt = retry, pending = listOf(PendingRelease("a", 1, "x", t0)))
+        val plan = Releases.digest(f, items, retry, zone, quiet = false, driving = false)!!
+        assertEquals(0L, Releases.afterDigest(f, plan, LocalDate.of(2026, 12, 8)).retryAt)
+    }
 }
