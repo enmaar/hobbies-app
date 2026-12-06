@@ -47,7 +47,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Open |
 | B22 review F02 | Time and almost-done ranking should better reuse B20 look-up-only metadata | rethink | Open |
 | B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Open |
-| B23 review | The Stats scroll-catcher summary should refresh as time passes (a waiting pop-up becoming finished) and when log contents change, not only when the number of logs or the history changes | B24 | Open |
+| B23 review | The Stats scroll-catcher summary should refresh as time passes (a waiting pop-up becoming finished) and when log contents change, not only when the number of logs or the history changes | B24 | Done in B24 (minute ticker + keys on the log list; pending B24 review) |
 | B23 review | A re-created pop-up card (rotation, process restart) should keep the suggestion it first recorded instead of planning again | rethink | Open |
 | B23 review | Monitor the outcome calculation's speed on large histories (2,000 pop-ups × many logs) | B48 (performance) | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |

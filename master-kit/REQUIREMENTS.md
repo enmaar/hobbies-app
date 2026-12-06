@@ -12,7 +12,7 @@ Smarter scroll pop-up. Remember the time of each pop-up and whether I actually r
 
 ## O03 — Original idea (verbatim)
 Smarter "What now?" and weekly recap. Learn when I usually do each hobby and which titles I finish or stall on. "What now?" suggests the best fit for right now. The Sunday recap shows highlights, my best moment of the week and one small goal for next week. All data stays on my phone and in my own sync.
-**Batches:** B22, B24 | **Status:** IN PROGRESS (B22 What now part ACCEPTED 2026-12-06, 9.4/10, build 218; weekly recap B24) | **Evidence:** reports/B22.md (adaptive What now: habit, time, mood, momentum, almost done, gentle return, reasons; local only)
+**Batches:** B22, B24 | **Status:** IMPLEMENTED (B22 What now part ACCEPTED 2026-12-06, 9.4/10, build 218; B24 Sunday recap implemented 2026-12-06, build 225, pending review) | **Evidence:** reports/B22.md (adaptive What now: habit, time, mood, momentum, almost done, gentle return, reasons; local only); reports/B24.md (Sunday recap: highlights, best moment, one optional small goal kept only on the phone)
 
 ## O04 — Original idea (verbatim)
 Web version. Bring the holo stickers (one big book), the painted hero scene and the Continue button to the website, and keep it in sync with the phone.
@@ -198,7 +198,7 @@ Contextual recommendation with time/mood/energy proxy (optional, self-reported),
 
 ## A19 — Audit recommendation
 Honest measured/estimated wellbeing metrics, heatmaps and stats hierarchy, weekly/monthly/yearly review, goals and unified journal.
-**Batches:** B24, B39, B42 | **Status:** NOT STARTED | **Evidence:** Pending
+**Batches:** B24, B39, B42 | **Status:** IN PROGRESS (B24 part implemented 2026-12-06, build 225, pending review; journal B39, yearly B42) | **Evidence:** reports/B24.md (timed vs estimated hobby time, measured-only scrolling, no causal claims, period switch, labelled accessible heatmap, weekly/monthly recaps)
 
 ## A20 — Audit recommendation
 Opt-in confirmed/estimated release tracking, no notification overload, quiet hours.

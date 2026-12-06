@@ -254,3 +254,7 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 ### B23 — Scroll catcher outcome learning (reports/B23.md)
 - [ ] On the real phone with the real catcher: a pop-up over a picked app is remembered (Settings count goes up), a +1 within 15 minutes shows in the Stats SCROLL CATCHER card once its 15 minutes are over; at night the card is unchanged ("Phone down"); while driving nothing is remembered.
 - [ ] After the update from the current real app, `files/scroll_catches.json` starts empty and is never in a Hobbies backup, the online profile or Android's system backup.
+
+### B24 — Statistics, recaps and measured wellbeing (reports/B24.md)
+- [ ] On the real phone after the update: Stats totals for the week match the owner's own sense of the week (timed vs estimated split shown), no "won back / saved / instead of scrolling" text anywhere, scrolling shown only with usage access ("measured by Android").
+- [ ] The Sunday 19:00 recap arrives with best moment and highlights, silently if the phone is in quiet hours or driving; a kept weekly goal stays only on the phone (`files/week_goal.json` never in a Hobbies backup, the online profile or Android's system backup); achievements unlocked before the update stay unlocked.
