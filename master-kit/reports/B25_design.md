@@ -1,7 +1,7 @@
-# B25 — decisions D86–D90 (PROPOSED, waiting for the owner's approval)
+# B25 — decisions D86–D90 (APPROVED by the owner 2026-12-06 11:56 UTC, decision card "Approve as proposed")
 
 Batch: B25 Release tracking and gentle notifications (requirements O15, A20; closes the B21 deferred item "No background release check"). Last batch of Phase 3. Baseline: build 226 (`dce270b`, docs `b5a0b0a`, D85 carry-over on this branch). Written 2026-12-06.
-Classification: **LOW-RISK** (proposed): no Room change, no backup format change, no sync field, no reward change, no automatic change to any title. The one new stored thing is a phone-only file like D78 / D83. A targeted emulator check (batch checks + core set) still runs at the end, because B25 closes Phase 3.
+Classification: **LOW-RISK** (approved): no Room change, no backup format change, no sync field, no reward change, no automatic change to any title. The one new stored thing is a phone-only file like D78 / D83. A targeted emulator check (batch checks + core set) still runs at the end, because B25 closes Phase 3.
 Process (B24 review note): nothing is implemented before the owner approves these decisions.
 
 ## What the current code does (inspected)
@@ -11,7 +11,7 @@ Process (B24 review note): nothing is implemented before the owner approves thes
 - `system/Notifier.kt` + `system/QuietHours.kt`: quiet hours 21:00–04:00 (milestones and achievements don't buzz then; the Sunday recap arrives silent). No release notifications, no digest, no snooze.
 - Facts about the sources (checked): AniList knows the **next airing episode with its exact time** for anime, but gives **no chapter count for manga that are still running**. TVmaze has every episode with its air date and time (no key). The Steam store gives a release date that is sometimes exact ("12 Mar, 2027") and sometimes vague ("Q2 2027", "Coming soon"). Trakt calendars need your Trakt sign-in and only repeat TVmaze-style dates.
 
-## D86 — Sources and linking (proposed)
+## D86 — Sources and linking (approved)
 - **Anime**: AniList (no key): episodes that are out + the next episode's exact air time (**confirmed**).
 - **Series**: TVmaze (no key): episodes out + next episode's air date (**confirmed**; "announced, no date" = **TBA**).
 - **Manga**: MangaUpdates' public API (no key): the latest chapter it has seen reported. No dates, so always labelled **"reported"** (estimated). Option on the card: no manga tracking in B25 (keep using your own total).
@@ -20,7 +20,7 @@ Process (B24 review note): nothing is implemented before the owner approves thes
 - **Linking**: a title added from a search already has its AniList / TVmaze / Steam id and is linked automatically. Any other title shows **"Find release info"**: a look-up whose matches you see first and tap to confirm (the B19 confirm-first rule). You can unlink or re-pick.
 - Audiobooks and e-books: not supported (shown as "Release alerts aren't available for books").
 
-## D87 — What notifies, and when (proposed)
+## D87 — What notifies, and when (approved)
 - **Off until you turn it on** (Settings → Notifications → "New releases").
 - Followed titles: every **Caught up** title, current picks and Up next shows / manga that are still running, and **Someday / Up next games** with a release date in the future. A per-title switch in the title's page ("Release alerts") turns one off or back on.
 - It notifies only when something is **actually out**: new episodes / chapters of a followed title, or a wishlist game's release day. Date changes, delays and cancellations show **in the app only**, never as a separate buzz.
@@ -29,17 +29,17 @@ Process (B24 review note): nothing is implemented before the owner approves thes
 - **No duplicates**: every release has a stable id (e.g. `anilist:21:ep:1123`, `tvmaze:1371:s5e2`, `mu:15:ch:1475`, `steam:271590:out`), remembered once notified. The first check of a newly followed title only records what is already out (no alert for old episodes). The same answer twice, a refresh, a reinstall-free restart or a restore never notify again.
 - Checks run about every 12 hours on any network, not on low battery; at most a few dozen look-ups a run, spaced out.
 
-## D88 — Caught up titles come back only when you say so (proposed)
+## D88 — Caught up titles come back only when you say so (approved)
 - When new episodes / chapters are out, a Caught up title shows "2 new episodes out" (the existing badge, now also fed by the release check) and goes to the top of the Releases list. Tapping the notification opens that title; **Resume** (existing) puts it at the top of Up next.
 - **Never automatic**: no move to Up next, no current-pick change, no progress, no finish, no reward, nothing played or opened.
 
-## D89 — Where you see it, and when it can't check (proposed)
+## D89 — Where you see it, and when it can't check (approved)
 - **Settings → Notifications → New releases**: on/off, digest time, "Check now".
 - **Releases screen** (from Settings, the notification, and a small "New releases" chip in the Library when something is new): **Out now**, **Coming up** (each date labelled confirmed / estimated / TBA, in your time zone), **No date yet**, **Can't check** (with the reason and when it last worked).
 - **Title page**: one row "Release alerts: on · S5 E3 airs Thu 11 Dec, 03:00 (confirmed)" with the switch, Snooze and Find / change link.
 - Graceful states, never a notification about them: offline → tries again next time; not checked for over 3 days → "Couldn't check since Mon"; a key that is rejected or expired (RAWG / IGDB) → "Key not accepted, check Connected apps"; provider changed or removed the title → "Not found any more, pick again"; unsupported → explained.
 
-## D90 — Format and scope (proposed)
+## D90 — Format and scope (approved)
 - New **phone-only file** `files/releases.json` (link per title id, per-title switch and snooze, last answer per title, remembered release ids, digest queue). Not in Hobbies backups, not synced, not in Android's own backup rules (like D78 / D83). After a reinstall or a new phone the switches go back to their defaults; titles added from a search re-link by themselves; the first check is again a silent baseline.
 - No Room change (stays v7), no backup format change (stays 11), no sync field, no Supabase or connector change (D85 deploy timing unchanged), no reward / XP / quest / loot / achievement change, no new library.
 - Web and Claude: unchanged (DEFERRED B45).
