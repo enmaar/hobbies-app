@@ -56,6 +56,17 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B24 review | Verify the Stats and Weekly recap TalkBack descriptions on a physical phone | B47 (accessibility) / owner check | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
 
+## Release tracking (B25 review, 2026-12-06)
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| B25 review | Reliable release-count high-water marks (a lower count after a provider correction, then a rise, relies on notified ids only; the closeout keeps the old count only when an answer has none) | rethink | Open |
+| B25 review | Recheck queued releases against current progress before the digest (an episode watched after it was queued can still be announced) | rethink | Open |
+| B25 review | Stale queue handling after New releases is turned off and on again (old queued items may come back) | rethink | Open |
+| B25 review | Platform / region availability limits of RAWG and IGDB release dates (one global date, no platform or region) | rethink | Open |
+| B25 review | More consistent stale / error grouping on the Releases screen (stale answers and failed checks shown under one rule) | rethink | Open |
+| B25 review | Reconcile local release links after restoring a different save (releases.json is phone-only, keyed by title id; titles from another save may meet old links) | rethink | Open |
+| B25 review | Real-device check of the background release check, the daily digest notification and the driving retry (Hobbies Test has no background run) | release gate / owner check | Open (also in RELEASE_GATE B25) |
+
 ## Test tooling
 | Source | Item | Proposed home | Status |
 |---|---|---|---|

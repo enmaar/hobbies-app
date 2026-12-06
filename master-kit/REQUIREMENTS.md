@@ -61,7 +61,7 @@ Time estimates. Show how long a game, book or season takes (HowLongToBeat-style 
 
 ## O15 — Original idea (verbatim)
 New episodes and releases. Notify me when a new episode or chapter of something I follow comes out (using Trakt and AniList), and when a wishlist game releases. Respect quiet hours.
-**Batches:** B25 | **Status:** IMPLEMENTED, READY FOR REVIEW (B25, build 227) | **Evidence:** reports/B25.md (AniList anime, TVmaze series instead of Trakt for dates (D86, owner-approved), MangaUpdates manga "reported", Steam / RAWG / IGDB wishlist games; opt-in; one daily digest outside quiet hours and driving; snooze; per-title switch; caught-up titles never moved automatically)
+**Batches:** B25 | **Status:** ACCEPTED (B25, 9.2/10 with fixes F01–F04, 2026-12-06; final build 228) | **Evidence:** reports/B25.md (AniList anime, TVmaze series instead of Trakt for dates (D86, owner-approved), MangaUpdates manga "reported", Steam / RAWG / IGDB wishlist games; opt-in; one daily digest outside quiet hours and driving; snooze; per-title switch; caught-up titles never moved automatically)
 
 ## O16 — Original idea (verbatim)
 Wishlist and backlog. A separate "Someday" list apart from Up next, with search, filters (type, length, mood, platform) and a one-tap "move to Up next".
@@ -202,7 +202,7 @@ Honest measured/estimated wellbeing metrics, heatmaps and stats hierarchy, weekl
 
 ## A20 — Audit recommendation
 Opt-in confirmed/estimated release tracking, no notification overload, quiet hours.
-**Batches:** B25 | **Status:** IMPLEMENTED, READY FOR REVIEW (B25, build 227) | **Evidence:** reports/B25.md (off by default; confirmed / estimated / no date yet / reported labels; at most one digest a day, stable release ids, silent first check; stale / offline / key / not-found states in the app only)
+**Batches:** B25 | **Status:** ACCEPTED (B25, 9.2/10 with fixes F01–F04, 2026-12-06; final build 228) | **Evidence:** reports/B25.md (off by default; confirmed / estimated / no date yet / reported labels; at most one digest a day, stable release ids, silent first check; stale / offline / key / not-found states in the app only)
 
 ## A21 — Audit recommendation
 Actual economy and XP simulations, longer-lasting meaningful progression, ascension without lifetime reset, no paid loot or excess currencies.

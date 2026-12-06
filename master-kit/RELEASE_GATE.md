@@ -262,3 +262,4 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 ### B25 — Release tracking and gentle notifications (reports/B25.md)
 - [ ] On the real phone after the update: New releases is off until turned on; once on, the first check announces nothing that was already out; a real new episode (e.g. The Boys) arrives in one digest at the chosen time, never in quiet hours or while driving, and only once.
 - [ ] `files/releases.json` is never in a Hobbies backup, the online profile or Android's system backup; a Caught up title is never moved, progressed or finished by a check.
+- [ ] (B25 closeout F01/F04) On the real phone: the background check (12 h, network + battery not low) runs; a digest held back while driving comes about 30 minutes later (before quiet hours), and the next daily alarm doesn't cancel that retry; the same release never arrives twice, also when the alarm and Check now meet.
