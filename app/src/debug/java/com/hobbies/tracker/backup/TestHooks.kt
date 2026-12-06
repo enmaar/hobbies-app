@@ -50,6 +50,8 @@ import java.io.File
  *        [b21Step]) | state (after a backup round trip)
  *   B22: test_b22 run (tags, mood/time ranking, night window, car, Library tag filter and the opt-out through the real
  *        repository and settings, see [b22Step]) | state (after a backup round trip)
+ *   B23: test_b23 run (the scroll catcher's pop-up history, outcome, opt-out, driving, deletion and the card's plan
+ *        through the real store, see [b23Step]) | state (pop-ups remembered, learning switch)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -82,7 +84,8 @@ object TestHooks {
         val b20 = intent.getStringExtra("test_b20")
         val b21 = intent.getStringExtra("test_b21")
         val b22 = intent.getStringExtra("test_b22")
-        if (b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        val b23 = intent.getStringExtra("test_b23")
+        if (b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -156,6 +159,7 @@ object TestHooks {
                 if (b20 != null) b20Step(app, b20, out)
                 if (b21 != null) b21Step(app, b21, out)
                 if (b22 != null) b22Step(app, b22, out)
+                if (b23 != null) b23Step(app, b23, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -819,6 +823,75 @@ object TestHooks {
                 out.append("TAGS=").append(named("B22 Cozy ")?.tags).append('\n')
                 out.append("PLACE=").append(named("B22 Cozy ")?.place).append('\n')
                 out.append("SMART=").append(repo.prefs.get().ui.smartWhatNow).append('\n')
+            }
+        }
+    }
+
+    private suspend fun b23Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val SC = com.hobbies.tracker.system.ScrollCatches
+        val L = com.hobbies.tracker.data.ScrollLearning
+        when (step) {
+            "run" -> {
+                SC.delete(app); SC.setLearn(app, true)
+                val now = System.currentTimeMillis()
+                val Q = com.hobbies.tracker.data.Moment.QUICK
+                val manga = repo.activeNow().firstOrNull { it.moment == Q } ?: run {
+                    val id = repo.add("B23 Manga $now", com.hobbies.tracker.data.MediaType.MANGA, Q); repo.makeActive(id); repo.get(id)!!
+                }
+                // The card's plan, the way the catcher's card asks for it (day: manga / best fit / none; night: Kobo / phone down).
+                val id1 = SC.newId(now)
+                val plan = SC.plan(app, id1, "com.instagram.android", L.CARD_OPEN, now)
+                val night = com.hobbies.tracker.data.Suggest.interceptMoment(java.time.LocalTime.now(), repo.prefs.get().bedtimeHour, repo.prefs.get().bedtimeMinute, false) != Q
+                val okStyle = if (night) plan.style == L.Style.PHONE_DOWN else plan.style in setOf(L.Style.MANGA, L.Style.BEST, L.Style.NONE)
+                out.append("PLAN_OK=").append(okStyle && plan.moment != com.hobbies.tracker.data.Moment.CAR && plan.catch?.id == id1).append('\n')
+                // Recorded once, even when the card is re-created with the same id.
+                val c1 = com.hobbies.tracker.data.Catch(id1, now - 1_000, java.time.ZoneId.systemDefault().id, "com.instagram.android", L.CARD_OPEN,
+                    L.Style.MANGA.name, manga.id, Q.name, false)
+                SC.record(app, c1); SC.record(app, c1)
+                out.append("RECORDED=").append(SC.get(app).records.count { it.id == id1 }).append('\n')
+                out.append("CATCH_ID=").append(id1).append('\n')
+                SC.answer(app, id1, L.Answer.HOBBY); SC.answer(app, id1, L.Answer.SNOOZE)
+                out.append("ANSWER=").append(SC.get(app).records.first { it.id == id1 }.answer).append('\n')
+                // A +1 on the suggested manga right after the pop-up: followed by the suggestion.
+                val before = L.outcomes(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis())[id1]
+                repo.plusOne(manga.id)
+                runCatching { app.rpgStore.process() }
+                val after = L.outcomes(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis())[id1]
+                out.append("OUTCOME=").append(before).append('>').append(after).append('\n')
+                // A second pop-up a moment later takes over the window: the next log counts for it, not for both.
+                val id2 = SC.newId(now + 2)
+                SC.record(app, c1.copy(id = id2, at = System.currentTimeMillis()))
+                repo.plusOne(manga.id)
+                val o2 = L.outcomes(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis())
+                out.append("OVERLAP=").append(o2[id1]).append('/').append(o2[id2]).append('\n')
+                val sum = L.summary(SC.get(app).records, repo.allLogsOnce(), System.currentTimeMillis(), 0)
+                out.append("WAITING_NOT_IN_RATE=").append(sum.all.total == 0).append('\n')
+                out.append("NOT_ENOUGH=").append(L.lines(sum).first().startsWith("Not enough pop-ups yet (0 of 10)")).append('\n')
+                // While driving: the card is the same, nothing is recorded.
+                val drive0 = repo.prefs.get().driveStart
+                repo.prefs.setDriveStart(System.currentTimeMillis())
+                out.append("DRIVING_NOT_RECORDED=").append(SC.plan(app, SC.newId(), "com.instagram.android", L.CARD_OPEN).catch == null).append('\n')
+                repo.prefs.setDriveStart(drive0)
+                // Learning off: nothing new is recorded, the plan has no catch, the history stays until deleted.
+                SC.setLearn(app, false)
+                SC.record(app, c1.copy(id = "c:off"))
+                out.append("OFF_NOT_RECORDED=").append(SC.get(app).records.none { it.id == "c:off" } && SC.plan(app, SC.newId(), "x", L.CARD_OPEN).catch == null).append('\n')
+                out.append("OFF_KEEPS=").append(SC.get(app).records.size).append('\n')
+                SC.setLearn(app, true)
+                // Delete: records gone, the switch stays.
+                SC.record(app, c1.copy(id = "c:gone"))
+                SC.delete(app)
+                out.append("DELETED=").append(SC.get(app).records.size).append('/').append(SC.get(app).learn).append('\n')
+                // Leave two remembered pop-ups for the restore check (the history is phone-only: a restore leaves it as is).
+                SC.record(app, c1); SC.record(app, c1.copy(id = id2))
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+            "state" -> {
+                val f = SC.get(app)
+                out.append("COUNT=").append(f.records.size).append('\n')
+                out.append("LEARN=").append(f.learn).append('\n')
+                out.append("IDS=").append(f.records.joinToString(",") { it.id }).append('\n')
             }
         }
     }

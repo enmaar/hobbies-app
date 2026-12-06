@@ -104,10 +104,11 @@ fun ScrollCatcherSection(s: Settings, state: AppState) {
     val enabled = remember(tick, bump) { ScrollCatcherService.isEnabled(ctx) }
     val usageOk = remember(tick) { ScrollTime.hasAccess(ctx) }
     var picker by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val effective = remember(s.scrollApps, tick) { ScrollApps.effective(ctx, s.scrollApps) }
     Section("Scroll catcher") {
         Text(
-            "When you open an app you picked, Hobbies shows a calm card with your manga: read a chapter instead, or keep scrolling for 5 minutes.",
+            "When you open an app you picked, Hobbies shows a calm card with your manga (or, when that works better for you, your best fit right now): pick it up instead, or keep scrolling for 5 minutes.",
             color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(6.dp))
@@ -147,8 +148,33 @@ fun ScrollCatcherSection(s: Settings, state: AppState) {
         Row2("Hobbies vs scrolling", if (usageOk) "On ✓ (shown on Home and Stats)" else "Shows today's scrolling time next to your hobby time. Needs usage access.") {
             if (!usageOk) TextButton(onClick = { ctx.startActivity(ScrollTime.settingsIntent()) }) { Text("Allow") }
         }
+        // B23 (D78, D80): the phone-only pop-up history and what the card learns from it.
+        val catches by remember { com.hobbies.tracker.system.ScrollCatches.state(ctx) }.collectAsState()
+        val cf = catches
+        if (cf != null) {
+            Toggle(
+                "Learn from pop-ups",
+                "Remembers when a pop-up showed and what you did in the next 15 minutes, to pick the suggestion that works best for you. Stays on this phone: not in backups, not synced.",
+                cf.learn,
+            ) { on -> scope.launch { com.hobbies.tracker.system.ScrollCatches.setLearn(ctx, on) } }
+            Row2("Pop-up history", if (cf.records.isEmpty()) "Nothing remembered" else "${cf.records.size} pop-ups remembered (kept 180 days)") {
+                if (cf.records.isNotEmpty()) TextButton(onClick = { confirmDelete = true }) { Text("Delete") }
+            }
+        }
         if (s.caught > 0) Text("Caught ${s.caught} times · you picked a hobby ${s.choseHobby} times", color = C.Faint, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
     }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete pop-up history?") },
+        text = { Text("Forgets every remembered pop-up and what followed it. The scroll catcher keeps working; your counters, rewards and achievements stay.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmDelete = false
+                scope.launch { com.hobbies.tracker.system.ScrollCatches.delete(ctx); state.toast("Pop-up history deleted") }
+            }) { Text("Delete") }
+        },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
     if (picker) AppPicker(s.scrollApps.ifEmpty { effective }, onDismiss = { picker = false }) { chosen ->
         scope.launch { ctx.repo.prefs.setScrollApps(chosen); state.toast("Saved") }
         picker = false

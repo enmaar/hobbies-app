@@ -1,0 +1,122 @@
+package com.hobbies.tracker.system
+
+import android.content.Context
+import com.hobbies.tracker.data.Catch
+import com.hobbies.tracker.data.CatchFile
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.ScrollLearning
+import com.hobbies.tracker.data.ScrollLearning.Style
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.data.Suggest
+import com.hobbies.tracker.data.WhatNow
+import com.hobbies.tracker.repo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+/**
+ * B23 (D78): the scroll catcher's pop-up history, files/scroll_catches.json, written atomically. Phone-only: never in
+ * Hobbies backups (the backup reads the database, prefs and the hero, not this file) and never synced.
+ */
+object ScrollCatches {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lock = Mutex()
+    private val _state = MutableStateFlow<CatchFile?>(null)
+    const val FILE = "scroll_catches.json"
+
+    private fun file(c: Context) = File(c.applicationContext.filesDir, FILE)
+
+    private fun load(c: Context): CatchFile =
+        runCatching { json.decodeFromString(CatchFile.serializer(), file(c).readText()) }.getOrDefault(CatchFile())
+
+    fun state(c: Context): StateFlow<CatchFile?> {
+        if (_state.value == null) _state.value = load(c)
+        return _state
+    }
+
+    suspend fun get(c: Context): CatchFile = lock.withLock { current(c) }
+
+    private fun current(c: Context): CatchFile = _state.value ?: load(c).also { _state.value = it }
+
+    private suspend fun update(c: Context, f: (CatchFile) -> CatchFile): CatchFile = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val cur = current(c)
+            val n = f(cur)
+            if (n != cur) {
+                val target = file(c)
+                val tmp = File(target.path + ".tmp")
+                tmp.writeText(json.encodeToString(CatchFile.serializer(), n))
+                if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+                _state.value = n
+            }
+            n
+        }
+    }
+
+    fun newId(now: Long = System.currentTimeMillis()): String = "c:$now:${(1000..9999).random()}"
+
+    suspend fun record(c: Context, catch: Catch) { update(c) { ScrollLearning.record(it, catch, System.currentTimeMillis()) } }
+    suspend fun answer(c: Context, id: String?, a: ScrollLearning.Answer) {
+        id ?: return
+        update(c) { ScrollLearning.answer(it, id, a, System.currentTimeMillis()) }
+    }
+    suspend fun setLearn(c: Context, on: Boolean) { update(c) { ScrollLearning.setLearn(it, on) } }
+    suspend fun delete(c: Context) { update(c) { ScrollLearning.deleted(it) } }
+
+    /** What a card should suggest right now, and the catch to save for it (null: not recorded, e.g. while driving). */
+    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?)
+
+    /**
+     * Picks the card's suggestion (D80) and prepares its catch. Night (bedtime to 04:00) is exactly as before: the Kobo
+     * book, or phone down. By day: the manga or the best fit right now, as learned. While driving or with learning off
+     * nothing is recorded; while driving the card also never changes its suggestion.
+     */
+    suspend fun plan(c: Context, catchId: String?, pkg: String, card: String, now: Long = System.currentTimeMillis()): Plan {
+        // The open-app card has always said "phone down" at night; the Shorts card offers the Kobo book when there is one.
+        val koboAtNight = card == ScrollLearning.CARD_SHORTS
+        val repo = c.repo
+        val s = repo.prefs.get()
+        val f = get(c)
+        val active = repo.activeNow()
+        val kobo = active.firstOrNull { it.moment == Moment.KOBO }
+        val lt = LocalTime.now()
+        val nightMoment = Suggest.interceptMoment(lt, s.bedtimeHour, s.bedtimeMinute, koboAtNight && kobo != null)
+        val driving = com.hobbies.tracker.ui.fx.Motion.driving(s, now)
+        val zone = ZoneId.systemDefault()
+        fun catchOf(style: Style, m: Moment?, item: Item?, night: Boolean): Catch? =
+            if (catchId == null || driving || !f.learn) null
+            else Catch(catchId, now, zone.id, pkg, card, style.name, item?.id, m?.name, night)
+        if (nightMoment != Moment.QUICK) {
+            val style = if (nightMoment == Moment.KOBO) Style.KOBO else Style.PHONE_DOWN
+            val item = if (nightMoment == Moment.KOBO) kobo else null
+            return Plan(style, nightMoment, item, null, catchOf(style, nightMoment, item, true))
+        }
+        val manga = active.firstOrNull { it.moment == Moment.QUICK } ?: repo.queued(Moment.QUICK).firstOrNull()
+        val logs = repo.allLogsOnce()
+        val items = repo.allItemsOnce()
+        // The best fit right now (the What now ranker with no questions; car, hidden and set-aside titles never count).
+        val pick = runCatching { WhatNow.quickPick(items, logs, s, LocalDateTime.now()) }.getOrNull()
+        val best = pick?.takeIf { it.moment != Moment.CAR }?.let { p ->
+            active.filter { it.moment == p.moment && it.status == Status.ACTIVE && !it.setAside }.minByOrNull { it.id }
+        }
+        val bestDiffers = best != null && best.id != manga?.id && best.moment != Moment.QUICK
+        val style = if (driving) (if (manga != null) Style.MANGA else Style.NONE)
+        else ScrollLearning.chooseStyle(
+            f.records, logs, ScrollLearning.Part.of(lt.hour), manga != null, bestDiffers, f.learn, now, Math.random(),
+        )
+        return when (style) {
+            Style.BEST -> Plan(style, best!!.moment, best, pick?.reason, catchOf(style, best.moment, best, false))
+            Style.MANGA -> Plan(style, Moment.QUICK, manga, null, catchOf(style, Moment.QUICK, manga, false))
+            else -> Plan(Style.NONE, Moment.QUICK, null, null, catchOf(Style.NONE, null, null, false))
+        }
+    }
+}

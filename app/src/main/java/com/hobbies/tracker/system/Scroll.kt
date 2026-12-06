@@ -273,6 +273,7 @@ class ScrollCatcherService : AccessibilityService() {
             ctx.repo.prefs.addCaught()
             val i = Intent(ctx, InterceptActivity::class.java)
                 .putExtra(InterceptActivity.EXTRA_PKG, pkg)
+                .putExtra(InterceptActivity.EXTRA_CATCH, ScrollCatches.newId(now))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             runCatching { ctx.startActivity(i) }
         }
@@ -350,6 +351,7 @@ class ScrollCatcherService : AccessibilityService() {
             val i = Intent(ctx, BlockActivity::class.java)
                 .putExtra(BlockActivity.EXTRA_PKG, pkg)
                 .putExtra(BlockActivity.EXTRA_COUNT, n)
+                .putExtra(BlockActivity.EXTRA_CATCH, ScrollCatches.newId())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             runCatching { ctx.startActivity(i) }
         }

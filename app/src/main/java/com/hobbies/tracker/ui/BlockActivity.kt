@@ -46,8 +46,9 @@ import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Suggest
+import com.hobbies.tracker.data.ScrollLearning
+import com.hobbies.tracker.system.ScrollCatches
 import com.hobbies.tracker.rpg.Rpg
-import java.time.LocalTime
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.system.AppLinks
 import com.hobbies.tracker.system.ShortsDetector
@@ -81,6 +82,8 @@ class BlockActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PKG = "pkg"
         const val EXTRA_COUNT = "count"
+        /** B23: the catch id the catcher made for this pop-up. */
+        const val EXTRA_CATCH = "catch"
 
         /** When the pop-up was last closed, so the blocker can check again right away. */
         @Volatile var closedAt = 0L
@@ -121,6 +124,8 @@ class BlockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val pkg = intent.getStringExtra(EXTRA_PKG) ?: ""
         val n = intent.getIntExtra(EXTRA_COUNT, 1)
+        val catchId = intent.getStringExtra(EXTRA_CATCH)
+        fun answer(a: ScrollLearning.Answer) { applicationContext.appScope.launch { ScrollCatches.answer(applicationContext, catchId, a) } }
         val what = if (pkg == ShortsDetector.REDDIT) "Reddit videos" else "YouTube Shorts"
         // Back or Close returns to the app, which is already off Shorts (YouTube is on its Home tab), so long videos still work.
         // If YouTube goes back to a Short after that, the blocker catches it again within a second.
@@ -131,6 +136,8 @@ class BlockActivity : ComponentActivity() {
             HobbiesTheme {
                 var moment by remember { mutableStateOf(momentFor(n)) }
                 var pick by remember { mutableStateOf<Item?>(null) }
+                var best by remember { mutableStateOf(false) }
+                var reason by remember { mutableStateOf<String?>(null) }
                 var mihonPkg by remember { mutableStateOf("") }
                 var unlocking by remember { mutableStateOf(false) }
                 var typed by remember { mutableStateOf("") }
@@ -138,14 +145,14 @@ class BlockActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     val s = repo.prefs.get()
                     mihonPkg = s.mihonPackage
-                    // By day: your manga. After your bedtime: your Kobo book, or just putting the phone down.
-                    val kobo = repo.activeNow().firstOrNull { it.moment == Moment.KOBO }
-                    moment = Suggest.interceptMoment(LocalTime.now(), s.bedtimeHour, s.bedtimeMinute, kobo != null)
-                    pick = when (moment) {
-                        Moment.KOBO -> kobo
-                        Moment.BEDTIME -> null
-                        else -> mangaPick()
-                    }
+                    // By day: your manga, or the best fit right now when that works better for you (B23).
+                    // After your bedtime: your Kobo book, or just putting the phone down (as before).
+                    val p = ScrollCatches.plan(applicationContext, catchId, pkg, ScrollLearning.CARD_SHORTS)
+                    p.catch?.let { ScrollCatches.record(applicationContext, it) }
+                    best = p.style == ScrollLearning.Style.BEST
+                    reason = p.reason
+                    moment = p.moment
+                    pick = p.item
                 }
                 val accent = moment.accent
                 Box(
@@ -159,7 +166,7 @@ class BlockActivity : ComponentActivity() {
                         // Lead with the story you're on, not with what's blocked.
                         Text(
                             when {
-                                moment == Moment.BEDTIME -> "🌙 Time to wind down"
+                                moment == Moment.BEDTIME && !best -> "🌙 Time to wind down"
                                 pick != null -> "${moment.emoji} ${Rpg.shortTitle(pick!!.title)} is waiting"
                                 else -> "📖 A chapter beats a feed"
                             },
@@ -167,7 +174,7 @@ class BlockActivity : ComponentActivity() {
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            when (moment) {
+                            if (best) "$what are off. ${reason?.trimEnd('.')?.plus(".") ?: Suggest.reason(moment)}" else when (moment) {
                                 Moment.BEDTIME -> "$what keep your brain switched on. Phone down, lights off. Tomorrow's story will still be there."
                                 Moment.KOBO -> "It's late. A few pages wind you down; $what keep you up."
                                 Moment.DECK -> "Shorts can wait. Your RPG on the Steam Deck is a lot more fun."
@@ -186,14 +193,20 @@ class BlockActivity : ComponentActivity() {
                         }
                         Button(
                             onClick = {
+                                answer(if (moment == Moment.BEDTIME && !best) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
                                 applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
-                                if (moment == Moment.QUICK) lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, pick); finish() } else goHome()
+                                val p = pick
+                                when {
+                                    moment == Moment.QUICK -> lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, p); finish() }
+                                    best && p != null -> { ScrollCards.go(this@BlockActivity, p); finish() }
+                                    else -> goHome()
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                when (moment) {
+                                if (best) ScrollCards.mainLabel(moment) else when (moment) {
                                     Moment.DECK -> "🎮 I'm grabbing my Steam Deck"
                                     Moment.KOBO -> "📚 I'm grabbing my Kobo"
                                     Moment.BEDTIME -> "🌙 Phone down"
@@ -203,7 +216,7 @@ class BlockActivity : ComponentActivity() {
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { finish() }) { Text(if (pkg == ShortsDetector.REDDIT) "Back to Reddit" else "Back to YouTube (long videos)", color = C.Text) }
+                        TextButton(onClick = { answer(ScrollLearning.Answer.BACK); finish() }) { Text(if (pkg == ShortsDetector.REDDIT) "Back to Reddit" else "Back to YouTube (long videos)", color = C.Text) }
                         Spacer(Modifier.height(18.dp))
                         if (!unlocking) {
                             TextButton(onClick = { unlocking = true }) { Text("Unlock for 2 minutes…", color = C.Faint, fontSize = 13.sp) }
@@ -223,6 +236,7 @@ class BlockActivity : ComponentActivity() {
                             Spacer(Modifier.height(8.dp))
                             TextButton(onClick = {
                                 if (UnlockPhrase.matches(typed)) {
+                                    answer(ScrollLearning.Answer.UNLOCK)
                                     applicationContext.appScope.launch { repo.prefs.setShortsPass(System.currentTimeMillis() + UnlockPhrase.PASS_MS) }
                                     finish()
                                 } else wrong = true

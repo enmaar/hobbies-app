@@ -62,6 +62,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
     val ctx = LocalContext.current
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
+    val catches by remember { com.hobbies.tracker.system.ScrollCatches.state(ctx) }.collectAsState()
     val s = snap ?: return
     var range by remember { mutableIntStateOf(0) } // 0 week, 1 month, 2 all
 
@@ -112,6 +113,20 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                 Text(Progress.duration(s.totalMinutes), color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text("of hobbies in total" + if (settings.choseHobby > 0) " · ${settings.choseHobby}× picked a hobby over scrolling" else "", color = C.Muted, fontSize = 13.sp)
                 if (s.freezeUsedThisWeek) Text("❄️ A streak freeze saved your streak this week", color = Color(0xFF8ECFFF), fontSize = 13.sp)
+            }
+        }
+        // B23 (D80): what the scroll catcher's pop-ups were followed by (phone-only history; nothing shown while empty and off).
+        if (catches != null && (catches!!.records.isNotEmpty() || catches!!.learn)) item {
+            val now = System.currentTimeMillis()
+            val weekStart = LocalDate.now().with(java.time.DayOfWeek.MONDAY).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val sum = remember(catches, s.logs.size) { com.hobbies.tracker.data.ScrollLearning.summary(catches!!.records, s.logs, now, weekStart) }
+            Card {
+                Label("SCROLL CATCHER")
+                Spacer(Modifier.height(6.dp))
+                val lines = com.hobbies.tracker.data.ScrollLearning.lines(sum)
+                Text(lines.first(), color = C.Text, fontSize = if (sum.enough) 16.sp else 14.sp, fontWeight = if (sum.enough) FontWeight.Bold else FontWeight.Normal)
+                lines.drop(1).forEach { Text(it, color = C.Muted, fontSize = 13.sp) }
+                if (!catches!!.learn) Text("Learning from pop-ups is off (Settings › Scroll catcher).", color = C.Faint, fontSize = 12.sp)
             }
         }
         item { Card { Label("YOUR LAST 20 WEEKS"); Spacer(Modifier.height(10.dp)); Heatmap(s) } }
