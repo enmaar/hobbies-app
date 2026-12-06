@@ -77,7 +77,7 @@ Year in review and goals. Set yearly goals (for example 20 books, 10 games) with
 
 ## O19 — Original idea (verbatim)
 Moods and tags. Tag items (cozy, intense, short, comfort rewatch) and let "What now?" ask "What's your mood?" with one tap.
-**Batches:** B22 | **Status:** ACCEPTED 2026-12-06 (9.4/10, build 218; owner phone test pending) | **Evidence:** reports/B22.md (tags on titles D74, mood chips D75, Library tag filter)
+**Batches:** B22 | **Status:** ACCEPTED 2026-12-06 (9.4/10, build 218; owner phone test passed) | **Evidence:** reports/B22.md (tags on titles D74, mood chips D75, Library tag filter)
 
 ## O20 — Original idea (verbatim)
 Import and export. Import my history from Goodreads, MyAnimeList, Letterboxd or Steam, and export everything to a file, so my data is always mine.
