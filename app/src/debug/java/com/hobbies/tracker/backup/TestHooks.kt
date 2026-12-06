@@ -923,13 +923,13 @@ object TestHooks {
                 }
                 // Totals from known logs: a +1 adds exactly its own minutes to this week (and to the estimated part).
                 val today = java.time.LocalDate.now()
-                val before = W.summary(W.Period.WEEK, repo.allItemsOnce(), repo.allLogsOnce(), today, zone)
+                val before = W.summary(com.hobbies.tracker.data.Wellbeing.Period.WEEK, repo.allItemsOnce(), repo.allLogsOnce(), today, zone)
                 val n0 = repo.allLogsOnce().map { it.id }.toSet()
                 repo.plusOne(manga.id)
                 runCatching { app.rpgStore.process() }
                 val logsNow = repo.allLogsOnce()
                 // Quick +1s on the same title can merge into one log, so compare the week total with the logs themselves.
-                val after = W.summary(W.Period.WEEK, repo.allItemsOnce(), logsNow, today, zone)
+                val after = W.summary(com.hobbies.tracker.data.Wellbeing.Period.WEEK, repo.allItemsOnce(), logsNow, today, zone)
                 val weekLogs = logsNow.filter { W.dayOf(it.at, zone) in after.range }
                 out.append("TOTAL_MATCHES_LOGS=").append(after.time.total == weekLogs.sumOf { it.minutes } && after.time.timed == weekLogs.filter { it.kind == "TIMER" }.sumOf { it.minutes }).append('\n')
                 out.append("TOTAL_GREW=").append(after.time.total > before.time.total || logsNow.map { it.id }.toSet() == n0).append('\n')
@@ -951,7 +951,7 @@ object TestHooks {
                 out.append("GOAL_KEPT=").append(G.get(app).forWeek(monday.toString())?.text == idea.text).append('\n')
                 G.clear(app, monday.toString())
                 out.append("GOAL_CLEARED=").append(G.get(app).forWeek(monday.toString()) == null).append('\n')
-                G.keep(app, idea.copy(kind = W.GoalKind.DAYS.name, target = 3, moment = null, title = null))
+                G.keep(app, idea.copy(kind = com.hobbies.tracker.data.Wellbeing.GoalKind.DAYS.name, target = 3, moment = null, title = null))
                 out.append("GOAL_WEEK=").append(monday).append('\n')
                 out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
             }
