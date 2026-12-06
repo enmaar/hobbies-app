@@ -130,18 +130,14 @@ object Notifier {
         post(c, ID_GOODNIGHT, b.build())
     }
 
-    fun weeklyRecap(c: Context, w: com.hobbies.tracker.data.WeekSummary) {
+    /**
+     * B24 (D81, D83): the Sunday recap. Hobby time (timed / estimated), days, best moment, highlights, measured scrolling
+     * when Android measured it, and how this week's goal went. No "scrolling saved" guess. [silent] (quiet hours or
+     * driving): it arrives without sound or buzz.
+     */
+    fun weeklyRecap(c: Context, w: com.hobbies.tracker.data.WeekSummary, scrollMinutes: Int?, goalLine: String?, silent: Boolean) {
         val title = if (w.minutes > 0) "Your week: ${Progress.duration(w.minutes)} of hobbies ✨" else "A quiet week. Next week is yours ✨"
-        val parts = buildList {
-            if (w.caught > 0) add("Scroll catcher stopped you ${w.caught}× (about ${Progress.duration(w.scrollMinutesSaved)} of scrolling saved)")
-            if (w.minutesWeekBefore > 0 && w.minutes > 0) {
-                val diff = w.minutes - w.minutesWeekBefore
-                if (diff > 0) add("${Progress.duration(diff)} more than last week")
-            }
-            add("${w.activeDays.size} of 7 days")
-            if (w.streak > 0) add("🔥 ${w.streak} day streak")
-        }
-        val text = parts.joinToString(" · ")
+        val text = com.hobbies.tracker.data.Wellbeing.weeklyText(w, scrollMinutes, goalLine)
         val i = Intent(c, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_ROUTE, "week")
@@ -151,9 +147,10 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFFA78BFA.toInt())
             .setContentTitle(title)
-            .setContentText(text)
+            .setContentText(text.lineSequence().first())
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi)
+            .setSilent(silent)
             .setAutoCancel(true)
         post(c, ID_WEEKLY, b.build())
     }

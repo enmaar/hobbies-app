@@ -25,10 +25,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,10 +42,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.data.WeekSummary
+import com.hobbies.tracker.data.Wellbeing
+import com.hobbies.tracker.data.ScrollLearning
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.system.GoalFile
+import com.hobbies.tracker.system.ScrollTime
+import com.hobbies.tracker.system.WeekGoals
+import kotlinx.coroutines.launch
+import java.time.ZoneId
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.ui.theme.C
 import java.time.LocalDate
@@ -49,13 +63,20 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** The weekly recap: hobby time this week next to the scrolling the app caught. */
+/**
+ * The weekly recap. B24 (D81, D83): hobby time split into timed and estimated, the best moment, highlights, scrolling only
+ * as Android measured it, the pop-up outcomes (B23) and one optional small goal. No "scrolling saved" guess.
+ */
 @Composable
 fun WeekScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
+    val goals by remember { WeekGoals.state(ctx) }.collectAsState()
+    val catches by remember { com.hobbies.tracker.system.ScrollCatches.state(ctx) }.collectAsState()
     var weeksBack by remember { mutableIntStateOf(0) }
+    val tick = minuteTicker()
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
@@ -66,35 +87,41 @@ fun WeekScreen(onBack: () -> Unit) {
             FilterChip(selected = weeksBack == 1, onClick = { weeksBack = 1 }, label = { Text("Last week") })
         }
         val s = snap ?: return@Column
-        val w = WeekSummary.of(s, settings, weeksBack)
+        val zone = ZoneId.systemDefault()
+        val w = remember(s, settings, weeksBack, tick.toLocalDateKey()) { WeekSummary.of(s, settings, weeksBack) }
         val fmt = DateTimeFormatter.ofPattern("d MMM")
         Text("${w.start.format(fmt)} to ${w.end.format(fmt)}", color = C.Muted, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
 
         WCard {
-            WLabel("HOBBIES INSTEAD OF SCROLLING")
+            WLabel("HOBBY TIME")
             Text(Progress.duration(w.minutes), color = C.Amber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            if (w.time.total > 0) Text(Wellbeing.timeLine(w.time).substringAfter(" · "), color = C.Muted, fontSize = 13.sp)
             val diff = w.minutes - w.minutesWeekBefore
             val vs = when {
                 w.minutesWeekBefore == 0 && w.minutes == 0 -> "A quiet week. The next one is yours."
-                w.minutesWeekBefore == 0 -> "Nothing logged the week before, so this is all progress."
+                w.minutesWeekBefore == 0 -> "Nothing logged the week before."
                 diff >= 0 -> "▲ ${Progress.duration(diff)} more than the week before"
                 else -> "▼ ${Progress.duration(-diff)} less than the week before"
             }
-            Text(vs, color = if (diff >= 0) Color(0xFF7BE495) else C.Muted, fontSize = 13.sp)
+            Text(vs, color = if (diff >= 0 && w.minutes > 0) Color(0xFF7BE495) else C.Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(12.dp))
 
-        WCard {
-            WLabel("SCROLLING CAUGHT")
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("${w.caught}×", color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(10.dp))
-                Text(if (w.caught > 0) "about ${Progress.duration(w.scrollMinutesSaved)} of scrolling saved" else "no scroll attempts caught", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+        w.bestMoment?.let { m ->
+            WCard {
+                WLabel("BEST MOMENT OF THE WEEK")
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(m.emoji, fontSize = 30.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(m.label, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("${Progress.duration(w.perMoment[m] ?: 0)} this week", color = C.Muted, fontSize = 13.sp)
+                    }
+                }
             }
-            Text("Counted from the scroll catcher and the Shorts blocker. Each catch counts as about ${WeekSummary.MINUTES_PER_CATCH} minutes of scrolling.", color = C.Faint, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(12.dp))
 
         WCard {
             WLabel("YOUR DAYS")
@@ -104,7 +131,9 @@ fun WeekScreen(onBack: () -> Unit) {
                     val d = w.start.plusDays(n.toLong())
                     val on = d in w.activeDays
                     val future = d.isAfter(LocalDate.now())
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()) + ": " + when { on -> "hobby time"; d in s.frozenDays -> "saved by a streak freeze"; future -> "still to come"; else -> "no hobby time" }
+                    }) {
                         Box(
                             Modifier.size(30.dp).clip(CircleShape).background(
                                 when { on -> C.Violet; w.freezeUsed && d in s.frozenDays -> Color(0xFF8ECFFF); future -> Color(0x0FFFFFFF); else -> Color(0x22FFFFFF) }
@@ -129,7 +158,7 @@ fun WeekScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 val top = (w.perMoment.values.maxOrNull() ?: 1).toFloat()
                 w.perMoment.entries.sortedByDescending { it.value }.forEach { (m, min) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                         Text("${m.emoji} ${m.label}", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(Progress.duration(min), color = C.Muted, fontSize = 13.sp)
                     }
@@ -141,22 +170,85 @@ fun WeekScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
         }
 
-        val facts = listOfNotNull(
-            w.audiobookChapters.takeIf { it > 0 }?.let { "🎧 $it audiobook chapters" },
-            w.chapters.takeIf { it > 0 }?.let { "📖 $it manga chapters" },
-            w.episodes.takeIf { it > 0 }?.let { "🌙 $it episodes" },
-            w.gameHours.takeIf { it > 0.0 }?.let { "🎮 ${"%.1f".format(it)} hours of games" },
-        ) + w.finished.map { "🏁 Finished ${it.title}" }
+        val facts = w.highlights + listOfNotNull(
+            w.audiobookChapters.takeIf { it > 0 }?.let { "🎧 $it audiobook chapters in total" },
+            w.chapters.takeIf { it > 0 }?.let { "📖 $it manga chapters in total" },
+            w.episodes.takeIf { it > 0 }?.let { "🌙 $it episodes in total" },
+            w.gameHours.takeIf { it > 0.0 }?.let { "🎮 ${"%.1f".format(it)} hours of games in total" },
+        )
         if (facts.isNotEmpty()) {
             WCard {
                 WLabel("HIGHLIGHTS")
                 Spacer(Modifier.height(6.dp))
                 facts.forEach { Text(it, color = C.Text, fontSize = 14.sp, modifier = Modifier.padding(vertical = 3.dp)) }
             }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // D81: scrolling only as Android measured it, and the pop-ups as counts and outcomes. Never "saved".
+        WCard {
+            WLabel("SCROLLING")
+            Spacer(Modifier.height(4.dp))
+            val from = Wellbeing.startOf(w.start, zone)
+            val to = minOf(System.currentTimeMillis(), Wellbeing.startOf(w.end.plusDays(1), zone))
+            val measured = remember(w.start, settings.scrollApps, tick) { ScrollTime.minutesBetween(ctx, settings.scrollApps, from, to) }
+            Text(Wellbeing.scrollLine(measured, if (weeksBack == 0) "this week" else "that week"), color = C.Text, fontSize = 14.sp)
+            if (measured == null) TextButton(onClick = { runCatching { ctx.startActivity(ScrollTime.settingsIntent()) } }) { Text("Allow usage access") }
+            Spacer(Modifier.height(4.dp))
+            Text(if (w.caught > 0) "${w.caught} scroll pop-up${if (w.caught == 1) "" else "s"} shown" else "No scroll pop-ups shown", color = C.Muted, fontSize = 13.sp)
+            catches?.let { cf ->
+                val sum = remember(cf, s.logs, tick, w.start) { ScrollLearning.summary(cf.records.filter { it.at in from until Wellbeing.startOf(w.end.plusDays(1), zone) }, s.logs, System.currentTimeMillis(), from) }
+                if (sum.all.total > 0) Text("${sum.all.worked} of ${sum.all.total} daytime pop-ups were followed by a hobby within 15 minutes", color = C.Muted, fontSize = 13.sp)
+            }
+            Text("Followed by doesn't mean caused by: these are counts, not proof.", color = C.Faint, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        // D83: one optional small goal. Phone-only, no reward, no reminder, no penalty.
+        WCard {
+            WLabel("A SMALL GOAL (OPTIONAL)")
+            Spacer(Modifier.height(4.dp))
+            val gf = goals ?: GoalFile()
+            gf.forWeek(w.start.toString())?.let { g ->
+                Wellbeing.goalResult(g, s.logs, zone)?.let { r ->
+                    Text(if (weeksBack == 0) Wellbeing.goalLine(g, r) else Wellbeing.lastGoalLine(g, r), color = C.Text, fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            if (weeksBack == 0) {
+                val next = w.start.plusWeeks(1)
+                val kept = gf.forWeek(next.toString())
+                if (kept != null) {
+                    Text("Next week: ${kept.text}", color = C.Text, fontSize = 14.sp)
+                    TextButton(onClick = { scope.launch { WeekGoals.clear(ctx, next.toString()) } }) { Text("Clear goal") }
+                } else {
+                    val idea = Wellbeing.suggestGoal(w.activeDays.size, w.moments, s.items.filter { it.status == Status.ACTIVE }, settings.ui.hiddenMoments, next)
+                    Text("Idea for next week: ${idea.text}", color = C.Text, fontSize = 14.sp)
+                    Text("Just a suggestion. No rewards or reminders, and it's fine to skip.", color = C.Faint, fontSize = 12.sp)
+                    TextButton(onClick = { scope.launch { WeekGoals.keep(ctx, idea) } }) { Text("Keep this goal") }
+                }
+            } else if (gf.forWeek(w.start.toString()) == null) {
+                Text("No goal was kept for that week.", color = C.Muted, fontSize = 13.sp)
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
 }
+
+/** A value that changes every minute, so time-based summaries (waiting pop-ups, the current week) refresh on their own. */
+@Composable
+fun minuteTicker(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
+            now = System.currentTimeMillis() / 60_000L
+        }
+    }
+    return now
+}
+
+private fun Long.toLocalDateKey(): Long = this / (60 * 24)
 
 @Composable
 private fun WCard(content: @Composable () -> Unit) {

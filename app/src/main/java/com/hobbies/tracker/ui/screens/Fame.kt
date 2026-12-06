@@ -192,7 +192,7 @@ object Recap {
         cv.drawText("MY HOBBY MONTH", pad, 140f, p(34f, 0xFFA79DB5.toInt(), true).apply { letterSpacing = 0.15f })
         cv.drawText("${month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${month.year}", pad, 230f, p(84f, 0xFFF3EEF8.toInt(), true))
         cv.drawText(Progress.duration(total), pad, 380f, p(120f, 0xFFFFB454.toInt(), true))
-        cv.drawText("of hobbies instead of scrolling · $days active days", pad, 440f, p(34f, 0xFFA79DB5.toInt()))
+        cv.drawText(com.hobbies.tracker.data.Wellbeing.monthSubtitle(days), pad, 440f, p(34f, 0xFFA79DB5.toInt()))
 
         // Bars per moment
         var y = 530f

@@ -52,6 +52,8 @@ import java.io.File
  *        repository and settings, see [b22Step]) | state (after a backup round trip)
  *   B23: test_b23 run (the scroll catcher's pop-up history, outcome, opt-out, driving, deletion and the card's plan
  *        through the real store, see [b23Step]) | state (pop-ups remembered, learning switch)
+ *   B24: test_b24 run (honest weekly totals from a known +1, the recap text without "saved" claims, scrolling not
+ *        measured without usage access, the next recap time, the phone-only weekly goal, see [b24Step]) | state (goal)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -85,7 +87,8 @@ object TestHooks {
         val b21 = intent.getStringExtra("test_b21")
         val b22 = intent.getStringExtra("test_b22")
         val b23 = intent.getStringExtra("test_b23")
-        if (b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        val b24 = intent.getStringExtra("test_b24")
+        if (b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -160,6 +163,7 @@ object TestHooks {
                 if (b21 != null) b21Step(app, b21, out)
                 if (b22 != null) b22Step(app, b22, out)
                 if (b23 != null) b23Step(app, b23, out)
+                if (b24 != null) b24Step(app, b24, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -901,6 +905,58 @@ object TestHooks {
                 out.append("COUNT=").append(f.records.size).append('\n')
                 out.append("LEARN=").append(f.learn).append('\n')
                 out.append("IDS=").append(f.records.joinToString(",") { it.id }).append('\n')
+            }
+        }
+    }
+
+    private suspend fun b24Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val W = com.hobbies.tracker.data.Wellbeing
+        val G = com.hobbies.tracker.system.WeekGoals
+        val zone = java.time.ZoneId.systemDefault()
+        when (step) {
+            "run" -> {
+                val now = System.currentTimeMillis()
+                val Q = com.hobbies.tracker.data.Moment.QUICK
+                val manga = repo.activeNow().firstOrNull { it.moment == Q } ?: run {
+                    val id = repo.add("B24 Manga $now", com.hobbies.tracker.data.MediaType.MANGA, Q); repo.makeActive(id); repo.get(id)!!
+                }
+                // Totals from known logs: a +1 adds exactly its own minutes to this week (and to the estimated part).
+                val today = java.time.LocalDate.now()
+                val before = W.summary(W.Period.WEEK, repo.allItemsOnce(), repo.allLogsOnce(), today, zone)
+                val n0 = repo.allLogsOnce().map { it.id }.toSet()
+                repo.plusOne(manga.id)
+                runCatching { app.rpgStore.process() }
+                val logsNow = repo.allLogsOnce()
+                // Quick +1s on the same title can merge into one log, so compare the week total with the logs themselves.
+                val after = W.summary(W.Period.WEEK, repo.allItemsOnce(), logsNow, today, zone)
+                val weekLogs = logsNow.filter { W.dayOf(it.at, zone) in after.range }
+                out.append("TOTAL_MATCHES_LOGS=").append(after.time.total == weekLogs.sumOf { it.minutes } && after.time.timed == weekLogs.filter { it.kind == "TIMER" }.sumOf { it.minutes }).append('\n')
+                out.append("TOTAL_GREW=").append(after.time.total > before.time.total || logsNow.map { it.id }.toSet() == n0).append('\n')
+                out.append("QUICK_IN_BREAKDOWN=").append((after.perMoment[Q] ?: 0) > 0).append('\n')
+                // The Sunday recap text through the real snapshot and settings: no "saved" claims, honest scrolling.
+                val snap = repo.snapshotNow()
+                val week = com.hobbies.tracker.data.WeekSummary.of(snap, repo.prefs.get())
+                val scroll = com.hobbies.tracker.system.ScrollTime.minutesBetween(app, repo.prefs.get().scrollApps, W.startOf(week.start, zone))
+                val text = W.weeklyText(week, scroll, null)
+                out.append("RECAP_HONEST=").append(listOf("saved", "instead of", "won back", "stopped you").none { text.lowercase().contains(it) } && text.contains(" of 7 days")).append('\n')
+                out.append("BEST_MOMENT=").append(week.bestMoment != null).append('\n')
+                out.append("SCROLL_NOT_MEASURED=").append(scroll == null && !com.hobbies.tracker.system.ScrollTime.hasAccess(app)).append('\n')
+                val next = W.nextRecapAt(java.time.LocalDateTime.now())
+                out.append("NEXT_RECAP=").append(next.dayOfWeek).append('@').append(next.toLocalTime()).append('\n')
+                // The optional goal: kept in the phone-only file, cleared, kept again for the restore check.
+                val monday = week.start.plusWeeks(1)
+                val idea = W.suggestGoal(week.activeDays.size, week.moments, snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }, repo.prefs.get().ui.hiddenMoments, monday)
+                G.keep(app, idea)
+                out.append("GOAL_KEPT=").append(G.get(app).forWeek(monday.toString())?.text == idea.text).append('\n')
+                G.clear(app, monday.toString())
+                out.append("GOAL_CLEARED=").append(G.get(app).forWeek(monday.toString()) == null).append('\n')
+                G.keep(app, idea.copy(kind = W.GoalKind.DAYS.name, target = 3, moment = null, title = null))
+                out.append("GOAL_WEEK=").append(monday).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+            }
+            "state" -> {
+                out.append("GOALS=").append(G.get(app).goals.joinToString(",") { "${it.week}:${it.kind}:${it.target}" }).append('\n')
             }
         }
     }

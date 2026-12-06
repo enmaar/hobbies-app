@@ -187,7 +187,7 @@ object WindDown {
     }
 }
 
-/** Every Sunday at 19:00: a short recap of the week's hobby time next to the scrolling that was caught. */
+/** Every Sunday at 19:00: a short recap of the week (B24: best moment, highlights, measured scrolling, the optional goal). */
 object WeeklyRecap {
     const val ACTION = "com.hobbies.tracker.WEEKLY_RECAP"
 
@@ -197,9 +197,7 @@ object WeeklyRecap {
             c, 5300, Intent(c, MidnightReceiver::class.java).setAction(ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val now = LocalDateTime.now()
-        var at = now.toLocalDate().with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY)).atTime(19, 0)
-        if (!at.isAfter(now)) at = at.plusWeeks(1)
+        val at = com.hobbies.tracker.data.Wellbeing.nextRecapAt(LocalDateTime.now())
         am.setWindow(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 15 * 60 * 1000L, pi)
     }
 
@@ -207,7 +205,14 @@ object WeeklyRecap {
         schedule(c)
         val s = c.repo.prefs.get()
         if (!s.weeklyRecap) return
-        val week = com.hobbies.tracker.data.WeekSummary.of(c.repo.snapshotNow(), s)
-        Notifier.weeklyRecap(c, week)
+        val snap = c.repo.snapshotNow()
+        val week = com.hobbies.tracker.data.WeekSummary.of(snap, s)
+        val zone = ZoneId.systemDefault()
+        // B24 (D81): scrolling only as Android measured it (null without usage access); never estimated.
+        val scroll = ScrollTime.minutesBetween(c, s.scrollApps, com.hobbies.tracker.data.Wellbeing.startOf(week.start, zone))
+        // B24 (D83): how this week's kept goal went (phone-only file); no reward or penalty.
+        val goal = WeekGoals.get(c).forWeek(week.start.toString())
+        val goalLine = goal?.let { g -> com.hobbies.tracker.data.Wellbeing.goalResult(g, snap.logs, zone)?.let { com.hobbies.tracker.data.Wellbeing.goalLine(g, it) } }
+        Notifier.weeklyRecap(c, week, scroll, goalLine, silent = QuietHours.isQuiet() || com.hobbies.tracker.ui.fx.Motion.driving(s))
     }
 }

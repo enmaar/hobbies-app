@@ -56,6 +56,21 @@ object ScrollTime {
 
     fun settingsIntent() = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /**
+     * B24 (D81): minutes in the picked scrolling apps between [from] and [to], as Android measured them. Null without
+     * usage access (never estimated). Android keeps detailed data for about a week and coarser data for longer, so long
+     * periods are only as exact as Android's own buckets.
+     */
+    fun minutesBetween(c: Context, picked: Set<String>, from: Long, to: Long = System.currentTimeMillis()): Int? {
+        if (!hasAccess(c) || to <= from) return null
+        return runCatching {
+            val usm = c.getSystemService(UsageStatsManager::class.java)
+            val apps = ScrollApps.effective(c, picked)
+            val stats = usm.queryAndAggregateUsageStats(from, to)
+            (stats.filterKeys { it in apps }.values.sumOf { it.totalTimeInForeground } / 60_000L).toInt()
+        }.getOrNull()
+    }
+
     fun todayMinutes(c: Context, picked: Set<String>): Int? {
         if (!hasAccess(c)) return null
         return runCatching {

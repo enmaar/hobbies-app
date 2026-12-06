@@ -3,6 +3,11 @@ package com.hobbies.tracker.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.hobbies.tracker.data.Wellbeing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +69,13 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     val catches by remember { com.hobbies.tracker.system.ScrollCatches.state(ctx) }.collectAsState()
     val s = snap ?: return
-    var range by remember { mutableIntStateOf(0) } // 0 week, 1 month, 2 all
+    // B24 (D82): one period switch drives the summary and the breakdown; everything refreshes every minute and whenever
+    // the logs change (contents, not only their number).
+    var period by remember { mutableStateOf(Wellbeing.Period.WEEK) }
+    val tick = minuteTicker()
+    val zone = java.time.ZoneId.systemDefault()
+    val today = remember(tick) { LocalDate.now() }
+    val sum = remember(s.items, s.logs, period, today) { Wellbeing.summary(period, s.items, s.logs, today, zone) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -73,11 +84,34 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
     ) {
         item { Text("Your stats", style = MaterialTheme.typography.headlineMedium, color = C.Text) }
         item {
-            val w = com.hobbies.tracker.data.WeekSummary.of(s, settings)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Wellbeing.Period.entries.forEachIndexed { i, p ->
+                    SegmentedButton(selected = period == p, onClick = { period = p }, shape = SegmentedButtonDefaults.itemShape(i, Wellbeing.Period.entries.size)) { Text(p.label, maxLines = 1) }
+                }
+            }
+        }
+        item {
+            // D81: hobby time (timed / estimated) and, apart from it, scrolling as Android measured it.
+            Card {
+                Label(when (period) { Wellbeing.Period.WEEK -> "THIS WEEK"; Wellbeing.Period.MONTH -> "THIS MONTH"; Wellbeing.Period.YEAR -> "THIS YEAR"; Wellbeing.Period.ALL -> "ALL TIME" })
+                Spacer(Modifier.height(6.dp))
+                Text(Progress.duration(sum.time.total), color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(if (sum.time.total == 0) "No hobby time logged yet" else Wellbeing.timeLine(sum.time).substringAfter(" · "), color = C.Muted, fontSize = 13.sp)
+                Text("Hobbies on ${sum.activeDays} of ${sum.daysSoFar} days · ${sum.finished} finished", color = C.Muted, fontSize = 13.sp)
+                if (period == Wellbeing.Period.WEEK || period == Wellbeing.Period.MONTH) {
+                    val measured = remember(period, today, settings.scrollApps, tick) {
+                        com.hobbies.tracker.system.ScrollTime.minutesBetween(ctx, settings.scrollApps, Wellbeing.startOf(sum.range.start, zone))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(Wellbeing.scrollLine(measured, if (period == Wellbeing.Period.WEEK) "this week" else "this month"), color = C.Faint, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            val w = remember(s, settings, today) { com.hobbies.tracker.data.WeekSummary.of(s, settings) }
             ShortcutCard(
-                "🗓️", "This week: ${Progress.duration(w.minutes)} of hobbies",
-                if (w.caught > 0) "${w.caught} scrolls caught · about ${Progress.duration(w.scrollMinutesSaved)} saved. Tap for your weekly recap."
-                else "${w.activeDays.size} of 7 days so far. Tap for your weekly recap.",
+                "🗓️", "Weekly recap",
+                (w.bestMoment?.let { "Best moment so far: ${it.emoji} ${it.label} · " } ?: "") + "${w.activeDays.size} of 7 days. Tap for highlights and a small goal.",
                 C.Violet, Modifier.fillMaxWidth(), onWeek,
             )
         }
@@ -100,7 +134,8 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                     Column(Modifier.weight(1f)) {
                         Label("TODAY")
                         Text("${s.momentsToday} of ${settings.dailyGoal} moments", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("${Progress.duration(s.today.sumOf { it.minutes })} of hobbies instead of scrolling", color = C.Muted, fontSize = 13.sp)
+                        Text("${Progress.duration(s.today.sumOf { it.minutes })} of hobbies today", color = C.Muted, fontSize = 13.sp)
+                        if (s.freezeUsedThisWeek) Text("❄️ A streak freeze saved your streak this week", color = Color(0xFF8ECFFF), fontSize = 13.sp)
                     }
                     GoalRing(s.momentsToday, settings.dailyGoal)
                 }
@@ -108,28 +143,51 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
         }
         item {
             Card {
-                Label("WON BACK FROM SCROLLING")
-                Spacer(Modifier.height(6.dp))
-                Text(Progress.duration(s.totalMinutes), color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text("of hobbies in total" + if (settings.choseHobby > 0) " · ${settings.choseHobby}× picked a hobby over scrolling" else "", color = C.Muted, fontSize = 13.sp)
-                if (s.freezeUsedThisWeek) Text("❄️ A streak freeze saved your streak this week", color = Color(0xFF8ECFFF), fontSize = 13.sp)
+                Label("TIME PER MOMENT · " + period.label.uppercase())
+                Spacer(Modifier.height(8.dp))
+                val top = (sum.perMoment.values.maxOrNull() ?: 0).coerceAtLeast(1)
+                Moment.entries.forEach { m ->
+                    val v = sum.perMoment[m] ?: 0
+                    Row(Modifier.padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.emoji, modifier = Modifier.width(28.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row { Text(m.label, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(Progress.duration(v), color = C.Muted, fontSize = 13.sp) }
+                            Spacer(Modifier.height(4.dp))
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Color(0x14FFFFFF))) {
+                                if (v > 0) Box(Modifier.fillMaxWidth(v.toFloat() / top).height(8.dp).clip(RoundedCornerShape(50)).background(m.accent))
+                            }
+                        }
+                    }
+                }
+                if (sum.topTitles.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Label("TOP TITLES")
+                    sum.topTitles.forEachIndexed { n, t ->
+                        Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${n + 1}.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.width(24.dp))
+                            Text("${t.moment.emoji} ${t.title}", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(Progress.duration(t.minutes), color = C.Muted, fontSize = 13.sp)
+                        }
+                    }
+                }
             }
         }
         // B23 (D80): what the scroll catcher's pop-ups were followed by (phone-only history; nothing shown while empty and off).
+        // B24 (deferred B23 item): recomputed every minute (waiting pop-ups finish) and on any change to the logs.
         if (catches != null && (catches!!.records.isNotEmpty() || catches!!.learn)) item {
-            val now = System.currentTimeMillis()
-            val weekStart = LocalDate.now().with(java.time.DayOfWeek.MONDAY).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val sum = remember(catches, s.logs.size) { com.hobbies.tracker.data.ScrollLearning.summary(catches!!.records, s.logs, now, weekStart) }
+            val weekStart = LocalDate.now().with(java.time.DayOfWeek.MONDAY).atStartOfDay(zone).toInstant().toEpochMilli()
+            val sc = remember(catches, s.logs, tick) { com.hobbies.tracker.data.ScrollLearning.summary(catches!!.records, s.logs, System.currentTimeMillis(), weekStart) }
             Card {
                 Label("SCROLL CATCHER")
                 Spacer(Modifier.height(6.dp))
-                val lines = com.hobbies.tracker.data.ScrollLearning.lines(sum)
-                Text(lines.first(), color = C.Text, fontSize = if (sum.enough) 16.sp else 14.sp, fontWeight = if (sum.enough) FontWeight.Bold else FontWeight.Normal)
+                val lines = com.hobbies.tracker.data.ScrollLearning.lines(sc)
+                Text(lines.first(), color = C.Text, fontSize = if (sc.enough) 16.sp else 14.sp, fontWeight = if (sc.enough) FontWeight.Bold else FontWeight.Normal)
                 lines.drop(1).forEach { Text(it, color = C.Muted, fontSize = 13.sp) }
+                if (settings.choseHobby > 0) Text("You tapped a hobby on ${settings.choseHobby} pop-ups in total.", color = C.Muted, fontSize = 13.sp)
                 if (!catches!!.learn) Text("Learning from pop-ups is off (Settings › Scroll catcher).", color = C.Faint, fontSize = 12.sp)
             }
         }
-        item { Card { Label("YOUR LAST 20 WEEKS"); Spacer(Modifier.height(10.dp)); Heatmap(s) } }
+        item { Card { Label("YOUR LAST 20 WEEKS"); Spacer(Modifier.height(10.dp)); Heatmap(s, today) } }
         if (settings.milestones.isNotEmpty()) item {
             Card {
                 Label("MILESTONES")
@@ -147,10 +205,11 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
             Card {
                 Label("LAST 14 DAYS")
                 Spacer(Modifier.height(12.dp))
-                val days = (13 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
-                val mins = days.map { s.minutesOn(it) }
+                val days = (13 downTo 0).map { today.minusDays(it.toLong()) }
+                val mins = remember(s.logs, today) { days.map { s.minutesOn(it) } }
                 val max = (mins.maxOrNull() ?: 0).coerceAtLeast(30)
-                Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+                val desc = remember(mins) { Wellbeing.barsDescription(days.zip(mins).toMap()) }
+                Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = desc }) {
                     val gap = 6.dp.toPx()
                     val w = (size.width - gap * 13) / 14
                     mins.forEachIndexed { n, m ->
@@ -170,34 +229,6 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                             if (n % 2 == 1) "" else d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
                             color = C.Faint, fontSize = 12.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
-                    }
-                }
-            }
-        }
-        item {
-            Card {
-                Label("TIME PER HOBBY")
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("Week", "Month", "All time").forEachIndexed { i, l ->
-                        SegmentedButton(selected = range == i, onClick = { range = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(l) }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                val days = when (range) { 0 -> 7; 1 -> 30; else -> null }
-                val per = Moment.entries.associateWith { s.minutesBy(it, days) }
-                val top = (per.values.maxOrNull() ?: 0).coerceAtLeast(1)
-                Moment.entries.forEach { m ->
-                    val v = per[m] ?: 0
-                    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.emoji, modifier = Modifier.width(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row { Text(m.label, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(Progress.duration(v), color = C.Muted, fontSize = 13.sp) }
-                            Spacer(Modifier.height(4.dp))
-                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Color(0x14FFFFFF))) {
-                                if (v > 0) Box(Modifier.fillMaxWidth(v.toFloat() / top).height(8.dp).clip(RoundedCornerShape(50)).background(m.accent))
-                            }
-                        }
                     }
                 }
             }
@@ -283,34 +314,73 @@ private fun ShortcutCard(emoji: String, title: String, sub: String, color: Color
     }
 }
 
-/** Calendar heatmap: one square per day, coloured by that day's main moment, brighter with more time. */
+/**
+ * Calendar heatmap: one square per day, coloured by that day's main moment, brighter with more time. B24 (D82): month
+ * labels on top, Mon / Wed / Fri on the left, a less-to-more legend and a screen-reader description.
+ */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Heatmap(s: Snapshot) {
+private fun Heatmap(s: Snapshot, today: LocalDate) {
     val weeks = 20
-    val today = LocalDate.now()
     val start = today.minusDays(today.dayOfWeek.value.toLong() - 1).minusWeeks(weeks - 1L)
-    val data = remember(s.logs.size) {
-        (0 until weeks * 7).map { start.plusDays(it.toLong()) }.associateWith { d -> s.momentsOn(d) }
+    val data = remember(s.logs, today) {
+        (0 until weeks * 7).map { start.plusDays(it.toLong()) }.filter { !it.isAfter(today) }.associateWith { d -> s.momentsOn(d) }
     }
-    Canvas(Modifier.fillMaxWidth().height(120.dp)) {
-        val gap = 3.dp.toPx()
-        val cell = minOf((size.width - gap * (weeks - 1)) / weeks, (size.height - gap * 6) / 7)
-        data.forEach { (d, moments) ->
-            val idx = java.time.temporal.ChronoUnit.DAYS.between(start, d).toInt()
-            val col = idx / 7; val row = idx % 7
-            if (d.isAfter(today)) return@forEach
-            val x = col * (cell + gap); val y = row * (cell + gap)
-            val total = moments.values.sum()
-            val color = if (total == 0) Color(0x14FFFFFF) else {
-                val top = moments.maxByOrNull { it.value }!!.key
-                Color(top.color).copy(alpha = (0.35f + (total / 120f).coerceAtMost(1f) * 0.65f))
+    val desc = remember(data) { Wellbeing.heatmapDescription(data.mapValues { it.value.values.sum() }, weeks) }
+    val labelW = 30.dp
+    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = desc }) {
+        // Month labels: the month's short name above the first week that starts in it.
+        Row(Modifier.fillMaxWidth().padding(start = labelW)) {
+            (0 until weeks).forEach { col ->
+                val monday = start.plusWeeks(col.toLong())
+                val first = col == 0 || monday.month != monday.minusWeeks(1).month
+                Text(
+                    if (first) monday.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) else "",
+                    color = C.Faint, fontSize = 10.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f),
+                )
             }
-            drawRoundRect(color, Offset(x, y), Size(cell, cell), CornerRadius(cell / 4))
-            if (d in s.frozenDays) drawRoundRect(Color(0xFF8ECFFF), Offset(x, y), Size(cell, cell), CornerRadius(cell / 4), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+        }
+        Spacer(Modifier.height(2.dp))
+        Row {
+            Column(Modifier.width(labelW).height(120.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                (0..6).forEach { r ->
+                    Text(if (r % 2 == 0 && r < 6) java.time.DayOfWeek.of(r + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault()) else "", color = C.Faint, fontSize = 9.sp, maxLines = 1)
+                }
+            }
+            Canvas(Modifier.weight(1f).height(120.dp)) {
+                val gap = 3.dp.toPx()
+                val cell = minOf((size.width - gap * (weeks - 1)) / weeks, (size.height - gap * 6) / 7)
+                data.forEach { (d, moments) ->
+                    val idx = java.time.temporal.ChronoUnit.DAYS.between(start, d).toInt()
+                    val col = idx / 7; val row = idx % 7
+                    val x = col * (cell + gap); val y = row * (cell + gap)
+                    val total = moments.values.sum()
+                    val color = if (total == 0) Color(0x14FFFFFF) else {
+                        val top = moments.maxByOrNull { it.value }!!.key
+                        Color(top.color).copy(alpha = heatAlpha(total))
+                    }
+                    drawRoundRect(color, Offset(x, y), Size(cell, cell), CornerRadius(cell / 4))
+                    if (d in s.frozenDays) drawRoundRect(Color(0xFF8ECFFF), Offset(x, y), Size(cell, cell), CornerRadius(cell / 4), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                }
+            }
         }
     }
     Spacer(Modifier.height(8.dp))
+    // Less → more: the same brightness steps as the squares (0, 30 min, 1 h, 2 h+).
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Less", color = C.Faint, fontSize = 12.sp)
+        Spacer(Modifier.width(4.dp))
+        listOf(0, 30, 60, 120).forEach { m ->
+            Box(Modifier.padding(horizontal = 2.dp).size(10.dp).clip(RoundedCornerShape(2.dp)).background(if (m == 0) Color(0x14FFFFFF) else C.Violet.copy(alpha = heatAlpha(m))))
+        }
+        Spacer(Modifier.width(4.dp))
+        Text("More", color = C.Faint, fontSize = 12.sp)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color.Transparent).border(1.dp, Color(0xFF8ECFFF), RoundedCornerShape(2.dp)))
+        Spacer(Modifier.width(4.dp))
+        Text("freeze", color = C.Faint, fontSize = 12.sp)
+    }
+    Spacer(Modifier.height(6.dp))
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Moment.entries.forEach { m ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,3 +391,5 @@ private fun Heatmap(s: Snapshot) {
         }
     }
 }
+
+private fun heatAlpha(minutes: Int) = 0.35f + (minutes / 120f).coerceAtMost(1f) * 0.65f

@@ -226,9 +226,9 @@ private fun Header(snap: Snapshot?, s: Settings) {
         if (total > 0 || scrollMin != null) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (total > 0) Chip("💜 ${Progress.duration(total)} won back", C.Violet)
+                if (total > 0) Chip("💜 ${Progress.duration(total)} of hobbies", C.Violet)
                 if (scrollMin != null) Chip(
-                    "Today: ${Progress.duration(todayHobby)} hobbies vs ${Progress.duration(scrollMin)} scrolling",
+                    "Today: ${Progress.duration(todayHobby)} hobbies · ${Progress.duration(scrollMin)} scrolling",
                     if (todayHobby >= scrollMin) Color(0xFF7BE495) else C.Rose,
                 )
             }

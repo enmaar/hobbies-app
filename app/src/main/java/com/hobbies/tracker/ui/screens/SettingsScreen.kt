@@ -243,7 +243,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             onMinus = { scope.launch { repo.prefs.setGoal(s.dailyGoal - 1) } }, onPlus = { scope.launch { repo.prefs.setGoal(s.dailyGoal + 1) } })
                         CardDivider()
                         SwitchRow("Streak freeze ❄️", "One missed day a week won't break your streak.", s.streakFreeze) { scope.launch { repo.prefs.setStreakFreeze(it) } }
-                        SwitchRow("Weekly recap 🗓️", "Sunday at 19:00: your hobby time this week and the scrolling that was caught.", s.weeklyRecap) { scope.launch { repo.prefs.setWeeklyRecap(it) } }
+                        SwitchRow("Weekly recap 🗓️", "Sunday at 19:00: your week, best moment, highlights and an optional small goal. Silent at night and while driving.", s.weeklyRecap) { scope.launch { repo.prefs.setWeeklyRecap(it) } }
                     }
                 }
 

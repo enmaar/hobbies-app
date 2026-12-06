@@ -187,8 +187,8 @@ object Achievements {
         Achievement("timer60", "⏱️", "Deep focus", "One timed session of an hour or more", 60.0) { it.longestTimer.toDouble() },
         Achievement("scroll10", "🛡️", "Scroll slayer", "Pick a hobby over scrolling 10 times", 10.0) { it.choseHobby.toDouble() },
         Achievement("critic5", "⭐", "Critic", "Rate 5 finished titles", 5.0) { it.rated().toDouble() },
-        Achievement("hours10", "🌱", "Taking it back", "10 hours of hobbies instead of scrolling", 600.0) { it.totalMinutes.toDouble() },
-        Achievement("hours50", "💜", "Scroll-free", "50 hours of hobbies instead of scrolling", 3000.0) { it.totalMinutes.toDouble() },
-        Achievement("hours200", "🌌", "Life well spent", "200 hours of hobbies instead of scrolling", 12000.0) { it.totalMinutes.toDouble() },
+        Achievement("hours10", "🌱", "Taking it back", "10 hours of hobbies logged", 600.0) { it.totalMinutes.toDouble() },
+        Achievement("hours50", "💜", "Scroll-free", "50 hours of hobbies logged", 3000.0) { it.totalMinutes.toDouble() },
+        Achievement("hours200", "🌌", "Life well spent", "200 hours of hobbies logged", 12000.0) { it.totalMinutes.toDouble() },
     )
 }
