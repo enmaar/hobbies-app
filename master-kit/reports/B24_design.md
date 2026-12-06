@@ -1,4 +1,4 @@
-# B24 — decisions D81–D84 (PROPOSED, awaiting the owner)
+# B24 — decisions D81–D84 (APPROVED by the owner 2026-12-06, "I approve as proposed")
 
 Batch: B24 Statistics, recaps and measured wellbeing (requirements O03 part 2 = Sunday recap, A19 part 1). Baseline: build 223 (`1d64b3d`, docs `402c472`). Written 2026-12-06.
 Classification: **LOW-RISK** (proposed): no Room change, no backup format change, no sync field, no reward change. The one new stored thing (the optional weekly goal) is a phone-only file like D56/D78. A targeted emulator check (batch checks + core set) still runs at the end of B24.
