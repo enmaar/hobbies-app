@@ -244,3 +244,8 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] (B21 closeout F04) **Deploy the Claude connector with the Caught up guard together with the phone release** (owner approval, rule 8). Until then the deployed connector shows Caught up titles as Paused and would log a session on them.
 - [ ] (B21 final closeout C01) On the release candidate: a linked app (Mihon) syncing right while a reread is started, and after a restart in the middle of it: the old end never jumps the new run ahead; the first lower report counts.
 - [ ] (B21 closeout F01) On the release candidate: a replay interrupted before and after its save, then a restart: only the saved one opens a run; an unrelated reopen never does.
+
+### B22 — Tags, mood and adaptive What now? (reports/B22.md)
+- [ ] An app before B22 refuses a format 11 backup before changing anything; the phone's database goes 6 → 7 (one empty `tags` column) on the isolated copy of the real save with every title, log and id unchanged.
+- [ ] On the release candidate: tags typed on the phone reach the web/Claude rows and come back unchanged after a web or Claude edit of the same title (both keep the field; neither shows it yet, B45).
+- [ ] Owner phone check: What now chips, reasons, "Another idea", night window (only Bedtime/Kobo), the car never suggested, "Smart What now?" off = the old behaviour; the Continue bar, Quick Settings tile and Now widget agree.

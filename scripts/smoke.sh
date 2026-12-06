@@ -913,7 +913,9 @@ b20 "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b20:-0}" ] && echo 
 # Final closeout C01: the previous build's own sealed backup (format 9 with a length and a boss run), restored exactly as
 # it was written (never resealed): its seal must still match. Then this run's own backup again, so later steps continue.
 if [ -s smoke/prev-backup.json ]; then
-  b20 "the previous build's backup is format 9" "$(head -c 300 smoke/prev-backup.json | tr -d ' \r\n' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "9"
+  # Builds 190-203 (B20) write format 9; from build 204 (B21) format 10.
+  prev_fmt=9; [ "${prev_tag#hobbies-test-}" -ge 204 ] 2>/dev/null && prev_fmt=10
+  b20 "the previous build's backup is format $prev_fmt" "$(head -c 300 smoke/prev-backup.json | tr -d ' \r\n' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$prev_fmt"
   b20 "the previous build's backup holds a length and a boss run" "$(grep -q '"manual"' smoke/prev-backup.json && grep -q '"bosses"' smoke/prev-backup.json && echo yes || echo no)" "yes"
   sum_before=$(sha256sum smoke/prev-backup.json | cut -c1-64)
   push_file smoke/prev-backup.json prev.json

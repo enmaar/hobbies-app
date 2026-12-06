@@ -12,7 +12,7 @@ Smarter scroll pop-up. Remember the time of each pop-up and whether I actually r
 
 ## O03 — Original idea (verbatim)
 Smarter "What now?" and weekly recap. Learn when I usually do each hobby and which titles I finish or stall on. "What now?" suggests the best fit for right now. The Sunday recap shows highlights, my best moment of the week and one small goal for next week. All data stays on my phone and in my own sync.
-**Batches:** B22, B24 | **Status:** NOT STARTED | **Evidence:** Pending
+**Batches:** B22, B24 | **Status:** IN PROGRESS (B22 What now part implemented, review pending; weekly recap B24) | **Evidence:** reports/B22.md (adaptive What now: habit, time, mood, momentum, almost done, gentle return, reasons; local only)
 
 ## O04 — Original idea (verbatim)
 Web version. Bring the holo stickers (one big book), the painted hero scene and the Continue button to the website, and keep it in sync with the phone.
@@ -65,7 +65,7 @@ New episodes and releases. Notify me when a new episode or chapter of something 
 
 ## O16 — Original idea (verbatim)
 Wishlist and backlog. A separate "Someday" list apart from Up next, with search, filters (type, length, mood, platform) and a one-tap "move to Up next".
-**Batches:** B18 (mood filter: B22) | **Status:** IN PROGRESS (B18 part ACCEPTED 2026-12-03, 9.9/10, build 180; the mood filter remains open and arrives with B22's moods) | **Evidence:** reports/B18.md + B18-closeout.md + B18-final-closeout.md + B18-C03.md (Someday shelf apart from Up next, one-tap "→ Up next", global search, filters type/length/platform/favourites/place)
+**Batches:** B18 (mood filter: B22) | **Status:** IN PROGRESS (B18 part ACCEPTED 2026-12-03, 9.9/10, build 180; the mood/tag filter implemented in B22, review pending) | **Evidence:** reports/B18.md + B18-closeout.md + B18-final-closeout.md + B18-C03.md (Someday shelf apart from Up next, one-tap "→ Up next", global search, filters type/length/platform/favourites/place)
 
 ## O17 — Original idea (verbatim)
 Quick add from anywhere. Share a link from Steam, YouTube, a store page, Goodreads or AniList to Hobbies, and it fills in the item automatically. Also a "+" home-screen shortcut.
@@ -77,7 +77,7 @@ Year in review and goals. Set yearly goals (for example 20 books, 10 games) with
 
 ## O19 — Original idea (verbatim)
 Moods and tags. Tag items (cozy, intense, short, comfort rewatch) and let "What now?" ask "What's your mood?" with one tap.
-**Batches:** B22 | **Status:** NOT STARTED | **Evidence:** Pending
+**Batches:** B22 | **Status:** IMPLEMENTED (review pending) | **Evidence:** reports/B22.md (tags on titles D74, mood chips D75, Library tag filter)
 
 ## O20 — Original idea (verbatim)
 Import and export. Import my history from Goodreads, MyAnimeList, Letterboxd or Steam, and export everything to a file, so my data is always mine.
@@ -194,7 +194,7 @@ Share-link metadata and quick add, safe manual fallback; interoperable import/ex
 
 ## A18 — Audit recommendation
 Contextual recommendation with time/mood/energy proxy (optional, self-reported), explain suggestions, learn time and outcomes, retain instant action and local privacy.
-**Batches:** B22, B23 | **Status:** NOT STARTED | **Evidence:** Pending
+**Batches:** B22, B23 | **Status:** IN PROGRESS (B22 part implemented, review pending; outcome learning B23) | **Evidence:** reports/B22.md (time/mood/Tired chips, reasons, instant pick, opt-out, nothing stored)
 
 ## A19 — Audit recommendation
 Honest measured/estimated wellbeing metrics, heatmaps and stats hierarchy, weekly/monthly/yearly review, goals and unified journal.

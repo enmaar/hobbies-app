@@ -22,6 +22,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B18 | Web Library view and full web parity | B45 | Open |
 | B19 | Web share target | B45 | Open |
 | B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |
+| B22 | Web and Claude don't show or edit tags, and have no adaptive What now (the field is kept untouched) | B45 | Open |
 | B21 | Web shows Caught up only as a set-aside place (no "New chapters out", no history); Claude shows no history | B45 (history: B38) | Open |
 | B12–B14 | Hosted-staging check of cross-device look / Home-order sync | B45 / staging | Open |
 
@@ -35,7 +36,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B17 | Sticker refund not included in the recap's gold | rethink | Open |
 | B17 | Backfilled Claude finishes may get a recap | rethink | Open |
 | B17 | Restored untagged pending moments can still show after a restore (pre-existing) | rethink | Open |
-| B18 | Mood filter (with moods / tags) | B22 | Open |
+| B18 | Mood filter (with moods / tags) | B22 | Done (B22, 33a588f) |
 | B19 | Import / export | B47 | Open |
 | B19 | Share look-ups by name can pick the wrong first match (the person sees it and can change it); some links (IMDb movies, store links without a name) need a manual title | rethink | Open (accepted behaviour) |
 | B19 closeout | The normal Add search could move to `HttpFetch` | rethink | Open (optional) |

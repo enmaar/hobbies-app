@@ -1,6 +1,6 @@
 # B22: one phone check (Hobbies Test only, about 10 minutes)
 
-Use **Hobbies Test build BUILD_N**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-BUILD_N (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
+Use **Hobbies Test build 216**: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-216 (download `Hobbies-Test.apk`). Install it **over your current Hobbies Test** (don't uninstall). Never install it over the real Hobbies app.
 
 **A. Tags**
 1. Open a title you're reading or watching. Below the length card there is now **MOOD / TAGS**. Tap **Cozy**, then tap **+ Your own tag**, type a word and tap **Add**. Both chips light up. Tap your own tag again: it goes away.
