@@ -167,8 +167,10 @@ class ProgressOps(
      * when [promote] says so for its moment, the first Up next title becomes the new current pick ([ProgressRules.nextAfterFinish]):
      * all in ONE transaction, so a crash leaves either everything or nothing. Nothing is started or opened.
      * Finishing an already finished title does nothing (no log, no promotion, so no second reward or celebration).
+     * P4-03 final F06-R: [promote] runs inside the lock and the transaction, so a setting it reads (the moment switch, which
+     * is only written under this same lock) can't change between that decision and the write.
      */
-    suspend fun finish(id: Long, at: Long? = null, promote: (Moment) -> Boolean = { false }): Result = lock.withLock {
+    suspend fun finish(id: Long, at: Long? = null, promote: suspend (Moment) -> Boolean = { false }): Result = lock.withLock {
         val clockNow = clock()
         val now = at?.coerceAtMost(clockNow) ?: clockNow
         val op = "phone:finish:${newId()}"

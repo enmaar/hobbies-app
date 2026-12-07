@@ -539,12 +539,15 @@ class Repository(
     suspend fun finish(id: Long, at: Long? = null): FinishResult? { return edits.run(null) {
         // P4-03 closeout F06: finishing a title of a switched-off moment never makes a new current pick (a pick that is
         // still settling, or one an older client wrote); the moment switch archives anything left over.
-        val off = offMoments()
-        val r = ops.finish(id, at) { ProgressRules.phonePromotesOnFinish(it) && it !in off } as? ProgressOps.Result.Done ?: return null
+        // Final F06-R: the switch is read INSIDE the finish lock + transaction. The switch is only written under that same
+        // lock (MomentSwitchCoordinator via ops.exclusive, and the cloud sync via withProgressPaused), so a toggle lands
+        // either wholly before this decision or wholly after it (and then settles the result). No second lock is taken.
+        var off: Set<Moment> = MomentSwitch.SWITCHABLE
+        val r = ops.finish(id, at) { m -> off = offMoments(); ProgressRules.phonePromotesOnFinish(m) && m !in off } as? ProgressOps.Result.Done ?: return null
         // The recap is queued before the reward round runs, so the round can hand its boss rewards to that recap.
         runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.reconcile(items.allOnce()) }
         afterLog()
-        val suggested = if (r.next == null && r.before.moment !in off) suggestNext(r.before.moment) else null
+        val suggested = if (r.next == null && r.before.moment !in off && !isOff(r.before.moment)) suggestNext(r.before.moment) else null
         return FinishResult(r.after, r.next, suggested)
     } }
 

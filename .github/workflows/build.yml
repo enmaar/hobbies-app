@@ -107,6 +107,8 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew testDebugUnitTest 2>&1 | tee test.log || { echo "===== FAILED TESTS ====="; grep -E "FAILED|Exception|What went wrong" -A3 test.log | head -120; exit 1; }
+          # P4-03 final item 5: the executed count from the JUnit result files (independent of the static @Test count).
+          python3 scripts/test-count.py
 
       - name: Fail-closed check (B05a) - the real app can't be built without the production secrets
         run: |

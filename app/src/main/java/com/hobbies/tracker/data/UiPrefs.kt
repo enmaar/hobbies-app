@@ -185,7 +185,11 @@ data class UiPrefs(
         }
 
         private fun mergeSyncFields(o: JsonObject, cur: UiPrefs): UiPrefs {
-            if (o.keys.none { it.startsWith(SYNC_PREFIX) }) return o["ui"]?.let { fromJson(it) } ?: cur.normalized()
+            // P4-03 final F03-R: the legacy nested "ui" object (test builds 146-152) never carried the Kobo switch, so it
+            // can't reset an established choice: the phone's own setting stays unless that object names it itself.
+            if (o.keys.none { it.startsWith(SYNC_PREFIX) }) return o["ui"]?.let { e ->
+                fromJson(e)?.let { n -> if ((e as? JsonObject)?.containsKey("kobo") == true) n else n.copy(kobo = cur.kobo).normalized() }
+            } ?: cur.normalized()
             fun str(k: String) = (o[SYNC_PREFIX + k] as? JsonPrimitive)?.takeIf { it.isString }?.content
             var u = cur
             str("density")?.let { u = u.copy(density = it) }

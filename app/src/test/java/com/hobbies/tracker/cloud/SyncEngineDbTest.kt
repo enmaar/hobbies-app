@@ -595,6 +595,44 @@ class SyncEngineDbTest {
         assertEquals(0, a.local.store.outbox.size)
     }
 
+    /**
+     * P4-03 final F06-R: Kobo is switched off WHILE the queued finish (planned with its promotion while Kobo was still on)
+     * is on its way. The switch wins: when the answer is saved (under the lock the switch is written under), the pick
+     * online made is archived again, and the same sync takes that archive online. No Kobo pick stays anywhere.
+     */
+    @Test fun p403_f06r_koboSwitchedOffWhileTheFinishIsOnItsWay_switchWinsInTheSameSync() = runBlocking {
+        val user = newUser()
+        val a = Dev(user, "phoneA")
+        a.local.ui = a.local.ui.copy(kobo = true)
+        fun book(id: Long, st: Status) = Item(id, "Book $id", MediaType.EBOOK, Moment.KOBO, st, queueOrder = id.toInt(), percent = 50, addedAt = t0, startedAt = if (st == Status.ACTIVE) t0 else null)
+        a.local.store.items[1] = book(1, Status.ACTIVE); a.local.store.items[2] = book(2, Status.UP_NEXT); a.local.store.items[3] = book(3, Status.UP_NEXT)
+        a.local.makeHero()
+        assertEquals(Outcome.Done, a.sync())
+        val fin = phoneFinish(a, 1)
+        assertEquals(2L, fin.next!!.id)
+        var toggled = false
+        a.remote.fail = { call ->
+            if (call == "hobbies_write" && !toggled) {
+                // The toggle lands after the finish was planned (Kobo on) and before its request reaches the server.
+                toggled = true
+                a.local.ui = a.local.ui.copy(kobo = false)
+                com.hobbies.tracker.data.MomentSwitch.reconcile(a.local.store.items.values.toList(), setOf(Moment.KOBO)).forEach { a.local.store.items[it.id] = it }
+            }
+            null
+        }
+        assertEquals(Outcome.Done, a.sync())
+        a.remote.fail = null
+        assertTrue("the toggle really landed mid-send", toggled)
+        assertEquals(Status.FINISHED, online(a, 1)!!.status)
+        assertEquals(1, finishLogs(a))
+        assertEquals("no Kobo pick online after the same sync", 0, (1L..3L).count { online(a, it)!!.status == Status.ACTIVE })
+        assertEquals("no Kobo pick on the phone", 0, (1L..3L).count { a.item(it)!!.status == Status.ACTIVE })
+        assertEquals(com.hobbies.tracker.data.Shelf.ARCHIVED_PICK, a.item(2)!!.shelf)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals((1L..3L).associateWith { a.item(it)!!.status to a.item(it)!!.shelf.orEmpty() }, (1L..3L).associateWith { online(a, it)!!.status to online(a, it)!!.shelf.orEmpty() })
+        assertEquals(0, a.local.store.outbox.size)
+    }
+
     @Test fun p403_f03_aCompleteProfileFromBeforeP403MeansKoboOff_asOnTheWebAndInClaude() = runBlocking {
         val user = newUser()
         val a = seeded(user)

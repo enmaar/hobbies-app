@@ -14,10 +14,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.temporal.TemporalAdjusters
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
@@ -53,8 +57,8 @@ class P403RewardsTest {
             val items = db.items.values.toList().let { if (raw) it else MomentSwitch.settledView(it, off) }
             return Snapshot(items, db.logs.values.toList(), true, 0, emptySet(), asOf = date()).let { it.copy(savedDays = Rpg.savedDays(it, st, true, now)) }
         }
-        fun process(firstTime: Boolean = false): List<RpgEvent> {
-            val (h, ev) = RewardRound.prepare(st, snap(), emptySet(), true, now)
+        fun process(firstTime: Boolean = false, with: Snapshot = snap()): List<RpgEvent> {
+            val (h, ev) = RewardRound.prepare(st, with, emptySet(), true, now)
             var s = h.state
             if (ev.isNotEmpty() || h.level != s.lastLevel) s = RewardRound.pay(s, ev, now, firstTime) { _, _ -> null }.state.copy(lastLevel = h.level)
             st = s; paid += ev
@@ -193,5 +197,78 @@ class P403RewardsTest {
         assertEquals("after the restore nothing is owed again", emptyList<RpgEvent>(), p.process())
         assertEquals(snapshot, p.earned())
         assertTrue(again.logId != null)
+    }
+
+    private val allGolden = setOf(Moment.QUICK, Moment.DECK, Moment.KOBO, Moment.BIG_SCREEN)
+
+    /** A week (from [from]) whose golden day, with every moment going, would be a KOBO golden day for [seed]; its golden date. */
+    private fun koboGoldenDate(seed: Long, from: LocalDate): LocalDate {
+        val monday = from.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+        val week = generateSequence(monday) { it.plusWeeks(1) }.take(200).first { Surprises.golden(seed, it, allGolden)?.second == Moment.KOBO }
+        return Surprises.goldenDate(seed, week)
+    }
+    private fun noon(d: LocalDate) = d.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 12 * hour
+
+    /**
+     * P4-03 final F05-R (golden days, non-vacuous): a week whose golden day WOULD be Kobo's. With Kobo on, the fixed golden
+     * day is Kobo's (control: the check can fail). With Kobo off, the same week's golden day IS fixed (an entry exists) and
+     * is never Kobo's, also when an older client wrote a Kobo current pick meanwhile.
+     */
+    @Test fun f05r_aWeekWhoseGoldenDayWouldBeKobos_isNeverKobosWhileOff_nonVacuous() = runBlocking {
+        val probe = Phone(library())
+        val date = koboGoldenDate(probe.st.seed, probe.date())
+        val week = Stable.weekKey(date)
+        // Control: Kobo on, that week's golden day is fixed as Kobo's.
+        val on = Phone(library()); on.process(firstTime = true)
+        on.now = noon(date); on.process()
+        assertEquals("$date|KOBO", on.st.stable.golden[week])
+        // Kobo off (switched off before that week): the golden day is fixed, for another moment.
+        val off = Phone(library()); off.process(firstTime = true)
+        off.kobo(false); off.process()
+        off.db.items[3] = off.db.items[3]!!.copy(status = Status.ACTIVE, shelf = "") // an older client's Kobo pick
+        off.now = noon(date); off.process()
+        val fixed = off.st.stable.golden[week]
+        assertNotNull("the golden day of that week was fixed", fixed)
+        assertTrue("fixed on the same date: $fixed", fixed!!.startsWith("$date|"))
+        assertFalse("never Kobo's while off: $fixed", fixed.endsWith("|KOBO"))
+        assertNull(Stable.goldenOn(off.st.stable, date)?.takeIf { it == Moment.KOBO })
+    }
+
+    /**
+     * P4-03 final F05-R (concurrent toggle): Kobo goes off AFTER the round read the switch and BEFORE it read the history.
+     * The old order (switch once, then history) would show the archived book as a current pick again (settled to "on") and
+     * fix a Kobo golden day while Kobo is off. [MomentSwitch.readSettled] sees the switch change and reads again: the round
+     * uses the switch that was in force for the whole read. A switch that keeps flipping skips the round (nothing is paid).
+     */
+    @Test fun f05r_aToggleBetweenTheSwitchReadAndTheHistoryRead_isReadAgain_neverAStaleView() = runBlocking {
+        val probe = Phone(library())
+        val date = koboGoldenDate(probe.st.seed, probe.date())
+        val week = Stable.weekKey(date)
+        val p = Phone(library()); p.process(firstTime = true)
+        p.now = noon(date)
+        // What the old order would have read: switch "on", then the history after the toggle archived the book.
+        val staleOff = p.off
+        p.kobo(false)
+        val stale = MomentSwitch.settledView(p.db.items.values.toList(), staleOff)
+        assertEquals("the stale view brings the archived book back as a pick", Status.ACTIVE, stale.first { it.id == 3L }.status)
+        p.kobo(true) // undo the probe toggle; now the real interleaving:
+        var reads = 0
+        val got = MomentSwitch.readSettled({ p.off }, {
+            if (reads++ == 0) p.kobo(false) // the toggle lands between the first switch read and the history read
+            p.db.items.values.toList()
+        })
+        assertNotNull(got)
+        assertEquals("read again after the toggle", 2, reads)
+        assertEquals(setOf(Moment.KOBO), got!!.first)
+        val view = MomentSwitch.settledView(got.second, got.first)
+        assertEquals(0, view.count { it.moment == Moment.KOBO && it.status == Status.ACTIVE })
+        val base = p.snap()
+        p.process(with = base.copy(items = view))
+        val fixed = p.st.stable.golden[week]
+        assertNotNull(fixed)
+        assertFalse("no Kobo golden day from a stale view: $fixed", fixed!!.endsWith("|KOBO"))
+        // A switch that flips on every read: no answer, the caller skips the round.
+        var flips = 0
+        assertNull(MomentSwitch.readSettled({ if (flips++ % 2 == 0) emptySet() else setOf(Moment.KOBO) }, { 0 }))
     }
 }

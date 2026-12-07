@@ -54,6 +54,7 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew testDebugUnitTest assembleDebug 2>&1 | tee build.log || { echo "===== ERRORS ====="; grep -E "^e: |error:|What went wrong|FAILED|Exception" -A3 build.log | head -120; exit 1; }
+          python3 scripts/test-count.py
 
       - name: Database schema is saved in the repo
         # Room writes the schema of every database version to app/schemas. If it changed or is missing,

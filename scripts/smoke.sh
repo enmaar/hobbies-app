@@ -189,6 +189,8 @@ exact_restore() {
   [ -n "$src" ] && $fn "P4-02 exact: the restored save is exactly the source save" "$(val "$r" EXACT_FINGERPRINT)" "$src"
   s=$(hook --es test_restore_settled 1); echo "$s"; last_settled=$s
   $fn "P4-02 settled: after the screen's clean-up, exactly the expected settled save" "$(val "$s" SETTLED_OK)" "true"
+  $fn "P4-03 F08-R settled: the settled look is exactly the captured restored look" "$(val "$s" SETTLED_UI_OK)" "true"
+  $fn "P4-03 F08-R settled: the live switch is the captured restored switch" "$(val "$s" SETTLED_OFF_LIVE_SAME)" "true"
   p402_exact=$((p402_exact + 1))
 }
 # checked_backup <check function> <test_backup_checked output>: closeout F02, source -> backup completeness.
@@ -197,6 +199,8 @@ checked_backup() {
   $fn "core: backup" "$(val "$r" BACKUP)" "ok"
   $fn "P4-02 source: the backup file holds exactly the settled source save (every part and field)" "$(val "$r" SOURCE_MATCHES_FILE)" "true"
   $fn "P4-02 source: making the backup changed nothing on the phone" "$(val "$r" SOURCE_STABLE)" "true"
+  $fn "P4-03 F08-R source: the backup file holds exactly the source look (Kobo switch included)" "$(val "$r" SOURCE_UI_MATCHES_FILE)" "true"
+  $fn "P4-03 F08-R source: the look is unchanged after the backup" "$(val "$r" SOURCE_UI_STABLE)" "true"
   p402_source=$((p402_source + 1))
 }
 

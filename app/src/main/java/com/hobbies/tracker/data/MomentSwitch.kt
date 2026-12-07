@@ -42,6 +42,25 @@ object MomentSwitch {
         return if (changed.isEmpty()) items else items.map { changed[it.id] ?: it }
     }
 
+    /**
+     * P4-03 final F05-R: reads [read] (the reward round's history) together with the switch that was in force during the
+     * WHOLE read, without taking any lock: the switch is read before and after, and the read is repeated when a toggle
+     * landed in between. The switch is written before its titles are saved, so "same switch before and after" means the
+     * history read belongs to that switch (or is about to be settled to it, which [settledView] already shows). Null when
+     * the switch kept changing [tries] times: the caller skips this round (rewards come from history, so nothing is lost;
+     * the next round pays it).
+     */
+    suspend fun <T> readSettled(off: suspend () -> Set<Moment>, read: suspend () -> T, tries: Int = 3): Pair<Set<Moment>, T>? {
+        var before = off()
+        repeat(tries) {
+            val v = read()
+            val after = off()
+            if (after == before) return after to v
+            before = after
+        }
+        return null
+    }
+
     /** A remembered manual moment choice (What now chips) that is still allowed: null once its moment is switched off. */
     fun manualOrNull(manual: Moment?, off: Set<Moment>): Moment? = manual?.takeIf { it !in off }
 

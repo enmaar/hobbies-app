@@ -64,6 +64,26 @@ class MomentSwitchTest {
         assertFalse(UiPrefs.fromSyncFields(older, UiPrefs(kobo = false)).kobo)
     }
 
+    /**
+     * P4-03 final F03-R: a legacy PARTIAL update that carries only the nested "ui" object (test builds 146-152, no "ui."
+     * fields, never a Kobo field) can't reset an established choice, either way; its other choices still apply as before.
+     * Only a COMPLETE legacy profile means Kobo off (D100, closeout F03).
+     */
+    @Test fun f03r_aLegacyNestedUiUpdateWithoutTheKoboFieldNeverResetsTheChoice() {
+        val nested = JsonObject(mapOf("ui" to UiPrefs.toJson(UiPrefs(accent = "ROSE", density = "LARGE")), "dailyGoal" to JsonPrimitive(2)))
+        assertFalse("the legacy nested object has no Kobo field", (nested["ui"] as JsonObject).containsKey("kobo"))
+        val keptOn = UiPrefs.fromSyncFields(nested, UiPrefs(kobo = true))
+        assertTrue("established ON stays", keptOn.kobo)
+        assertEquals("ROSE", keptOn.accent); assertEquals("LARGE", keptOn.density)
+        assertFalse("established OFF stays", UiPrefs.fromSyncFields(nested, UiPrefs(kobo = false)).kobo)
+        // Applied twice (a retry) or after other partial updates: still the phone's choice.
+        assertTrue(UiPrefs.fromSyncFields(nested, UiPrefs.fromSyncFields(nested, UiPrefs(kobo = true))).kobo)
+        // A row with neither "ui." fields nor a nested object leaves everything alone.
+        assertTrue(UiPrefs.fromSyncFields(JsonObject(mapOf("dailyGoal" to JsonPrimitive(3))), UiPrefs(kobo = true)).kobo)
+        // A COMPLETE legacy profile (the whole save replaced) is still Kobo off, nested object or not.
+        assertFalse(UiPrefs.fromSyncFields(nested, UiPrefs(kobo = true), complete = true).kobo)
+    }
+
     @Test fun homeShowsFiveMoments_andTheLastOnMomentCanNotBeHidden() {
         val ui = UiPrefs()
         assertEquals(listOf(Moment.CAR, Moment.QUICK, Moment.DECK, Moment.BIG_SCREEN, Moment.BEDTIME), HomeOrder.visible(ui, null))

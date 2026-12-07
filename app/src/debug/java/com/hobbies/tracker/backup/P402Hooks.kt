@@ -151,6 +151,12 @@ object P402Hooks {
         if (d.settings == null || f1(settings = src.settings) != f1(settings = d.settings)) parts += "settings"
         out.append("SOURCE_MATCHES_FILE=").append(if (parts.isEmpty() && src.fp == fileFp) "true" else "false:" + parts.joinToString("+")).append('\n')
         out.append("SOURCE_STABLE=").append(post.fp == src.fp).append('\n')
+        // P4-03 final fix F08-R: the look (the Kobo switch lives there) is checked apart from the fingerprint, strictly:
+        // source look == the file's look, and the look is unchanged after the backup.
+        val dec = { t: String? -> t?.let { com.hobbies.tracker.data.UiPrefs.decode(it) } }
+        val fileUi = BackupFormat.uiOf(d)
+        out.append("SOURCE_UI_MATCHES_FILE=").append(src.ui != null && fileUi != null && dec(src.ui) == dec(fileUi)).append('\n')
+        out.append("SOURCE_UI_STABLE=").append(src.ui != null && dec(post.ui) == dec(src.ui)).append('\n')
         out.append("PARTS=").append(TestHooks.partsNow(c)).append('\n')
     }
 
@@ -185,6 +191,8 @@ object P402Hooks {
         val expectedItems = exact.items.map { switched[it.id] ?: it }
         out.append("SETTLED_SWITCH=").append(switched.size).append('\n')
         val now = readAll(c)
+        // F08-R: the settled look is exactly the captured restored look (settling never changes the switch or the look).
+        out.append("SETTLED_UI_OK=").append(now.ui != null && com.hobbies.tracker.data.UiPrefs.decode(now.ui) == com.hobbies.tracker.data.UiPrefs.decode(capturedUi)).append('\n')
         val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver)
         val expected = BackupFormat.fingerprint(expectedItems, exact.logs, expectedHero, exactSettings)
         out.append("SETTLED_FRESH=true\n")
