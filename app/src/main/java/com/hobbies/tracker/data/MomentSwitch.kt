@@ -32,6 +32,16 @@ object MomentSwitch {
     fun eligibleActive(items: List<Item>, off: Set<Moment>): List<Item> =
         items.filter { it.status == Status.ACTIVE && !it.setAside && it.moment !in off }
 
+    /**
+     * P4-03 closeout F05: [items] as they are once the switch has settled ([reconcile] applied in memory, nothing saved).
+     * The reward round works on this view, so a current pick of a switched-off moment that is still settling (or that an
+     * older client wrote) never fixes a new day's quest or golden day for that moment. On a settled save it is [items].
+     */
+    fun settledView(items: List<Item>, off: Set<Moment>): List<Item> {
+        val changed = reconcile(items, off).associateBy { it.id }
+        return if (changed.isEmpty()) items else items.map { changed[it.id] ?: it }
+    }
+
     /** A remembered manual moment choice (What now chips) that is still allowed: null once its moment is switched off. */
     fun manualOrNull(manual: Moment?, off: Set<Moment>): Moment? = manual?.takeIf { it !in off }
 
