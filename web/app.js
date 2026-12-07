@@ -225,7 +225,8 @@ async function finish(id, rating, note, quote) {
   if (plan.refused) { toast(`${i.title} is already finished`); return; }
   const done = { ...plan.after, rating: rating ?? i.rating, note: note ?? i.note, ...memQuote(quote, i) };
   const promote = promotesOnFinish(i.moment);
-  const next = nextAfterFinish(i, items(), promote, now);
+  // P4-03 closeout F06: a switched-off moment gets no new current pick (nor an Up next suggestion) when a title finishes.
+  const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items(), promote, now);
   const logId = newId();
   const opId = newOpId("web:finish");
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.

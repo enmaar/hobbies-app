@@ -423,6 +423,12 @@ class SyncEngine(
     private suspend fun pushOutbox(): Outcome? {
         val entries = local.outbox()
         if (entries.isEmpty()) return null
+        // P4-03 closeout F06: a finish queued while a moment was on is sent without its promotion once that moment is
+        // switched off (the phone has archived its Up next meanwhile; online it must not get a new current pick either).
+        // Missing field = off, as everywhere (D100); if the settings can't be read, no switchable moment promotes.
+        val offNow: Set<com.hobbies.tracker.data.Moment> = runCatching { local.prefs() }.getOrNull()?.let { p ->
+            com.hobbies.tracker.data.MomentSwitch.SWITCHABLE.filter { m -> (p[com.hobbies.tracker.data.UiPrefs.MOMENT_ON_PREFIX + m.name] as? JsonPrimitive)?.booleanOrNull != true }.toSet()
+        } ?: com.hobbies.tracker.data.MomentSwitch.SWITCHABLE
         val byItem = LinkedHashMap<Long, MutableList<OutboxEntry>>()
         entries.forEach { byItem.getOrPut(it.itemId) { mutableListOf() } += it }
         for ((itemId, list) in byItem) {
@@ -445,7 +451,7 @@ class SyncEngine(
                 val finishParam = if (e.kind == "FINISH") OpReplay.param(e) else null
                 while (true) {
                     if (++tries > 6) throw ServerError("Too many changes to the same title at once; trying again later.")
-                    val plan = if (finishParam?.promote == true) OpReplay.planFinish(e, online, onlineMoment(online.moment, fresh, gone, itemId)) else OpReplay.plan(e, online)
+                    val plan = if (finishParam?.promote == true && online.moment !in offNow) OpReplay.planFinish(e, online, onlineMoment(online.moment, fresh, gone, itemId)) else OpReplay.plan(e, online)
                     when (val p = plan) {
                         is OpReplay.Plan.Drop -> {
                             // B17 closeout F01: the operation's own session is already online (it was applied, its answer

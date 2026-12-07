@@ -13,7 +13,7 @@ import { gameDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
 // B04a: the same progression rules as the phone and the web version (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday } from "./progress.ts";
 import { runOperation, newOpId, mergeWrite, opHash } from "./syncwrite.ts";
-import { isArchived, setAside as sharedSetAside, momentOff as offIn } from "./eligibility.ts";
+import { isArchived, setAside as sharedSetAside, momentOff as offIn, placeOf as placeIn, refusesPlace } from "./eligibility.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -443,17 +443,20 @@ const tools: Record<string, Tool> = {
       const all = await s.items();
       const hasActive = all.some((i) => i.moment === moment && i.status === "ACTIVE");
       let status = a.status ? check("status", a.status, STATUSES) : hasActive ? "UP_NEXT" : "ACTIVE";
-      // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
-      const off = momentOff(await s.one("prefs", "main"), moment) && (status === "ACTIVE" || status === "UP_NEXT");
-      if (off) status = "ON_HOLD";
+      const prefs = await s.one("prefs", "main");
       const queue = all.filter((i) => i.moment === moment && i.status === "UP_NEXT").map((i) => i.queueOrder);
       const queueOrder = a.position === "top" ? Math.min(0, ...queue) - 1 : Math.max(0, ...queue) + 1;
       let item = newItem({ title: String(a.title).trim(), moment, type, status, queueOrder, startedAt: status === "ACTIVE" ? Date.now() : null, finishedAt: status === "FINISHED" ? Date.now() : null });
-      for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id" && !(off && (k === "shelf" || k === "status"))) item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
-      if (off) item = { ...item, shelf: "SOMEDAY" };
-      const changes = status === "ACTIVE" ? demoteOthers(all, item) : [];
+      for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
+      // P4-03 closeout F06: the FINAL record decides (after any optional fields, which may set status, shelf or moment).
+      // Only the phone puts titles on the Archived shelves.
+      if (isArchived(item) || item.shelf === "ARCHIVED" || item.shelf === "ARCHIVED_PICK") throw new UserError("Only the phone moves titles to Archived (by switching a moment off).");
+      // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
+      const off = refusesPlace(prefs?.data, item.moment, placeIn(item));
+      if (off) item = { ...item, status: "ON_HOLD", shelf: "SOMEDAY", startedAt: a.fields?.startedAt != null ? item.startedAt : null };
+      const changes = item.status === "ACTIVE" ? demoteOthers(all, item) : [];
       await s.putItems([item, ...changes]);
-      return { added: brief(item), movedToUpNext: changes.map((c) => c.title), note: off ? `${MOMENTS[moment].label} is switched off on the phone, so this title waits in Someday.` : undefined };
+      return { added: brief(item), movedToUpNext: changes.map((c) => c.title), note: off ? `${MOMENTS[item.moment].label} is switched off on the phone, so this title waits in Someday.` : undefined };
     },
   },
 
@@ -482,6 +485,8 @@ const tools: Record<string, Tool> = {
       // P4-03 (D104): a title that leaves its moment leaves the Archived shelf too (Paused there, as on the phone); no
       // current pick or Up next in a switched-off moment.
       if (isArchived(item) && item.moment !== before.moment) item.shelf = "";
+      // P4-03 closeout F06: only the phone puts titles on (or moves them between) the Archived shelves.
+      if ((isArchived(item) || item.shelf === "ARCHIVED" || item.shelf === "ARCHIVED_PICK") && item.shelf !== before.shelf) throw new UserError("Only the phone moves titles to Archived (by switching a moment off).");
       if ((item.status === "ACTIVE" || item.status === "UP_NEXT") && momentOff(await s.one("prefs", "main"), item.moment)) throw offError(item.moment);
       const all = await s.items();
       // B18 closeout F03: a title that joins Up next (from Someday, Paused, another moment...) goes to its end, as on the phone.
@@ -543,7 +548,8 @@ const tools: Record<string, Tool> = {
       const done = { ...plan.after, rating: a.rating ? Math.round(a.rating) : i.rating, note: a.note ?? i.note, ...memQuote(a.quote, i) };
       // B17 closeout F04 (D60): the same rule on every client; no option to skip it or to promote at Bedtime.
       const promote = promotesOnFinish(i.moment);
-      const next = nextAfterFinish(i, all, promote === true, now);
+      // P4-03 closeout F06: a switched-off moment gets no new current pick when a title finishes (even a transient one).
+      const next = momentOff(await s.one("prefs", "main"), i.moment) ? null : nextAfterFinish(i, all, promote === true, now);
       const promoted = next && promote === true ? next : null;
       const logId = newId();
       const opId = newOpId("claude:finish");

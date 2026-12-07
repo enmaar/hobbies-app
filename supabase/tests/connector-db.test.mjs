@@ -362,6 +362,26 @@ check("deleting a title deletes its sessions in the same step", !r.error && left
   check("P4-03 Claude never moves a title TO Archived", !!r.error && (await get(62)).shelf === "SOMEDAY", JSON.stringify(r));
   r = await call("update_item", { id: 60, changes: { note: "kept" } });
   check("P4-03 an ordinary edit keeps the archived pick on its shelf", !r.error && (await get(60)).shelf === "ARCHIVED_PICK" && (await get(60)).note === "kept", JSON.stringify(r));
+  // P4-03 closeout F06: the FINAL record decides, after optional fields (status, shelf, moment).
+  const nItems = async () => (await su("select count(*)::int n from public.records where user_id = $1 and kind = 'item' and not deleted", [U])).rows[0].n;
+  r = await call("update_item", { id: 60, changes: { shelf: "ARCHIVED" } });
+  check("F06 Claude never moves a title between the Archived shelves", !!r.error && (await get(60)).shelf === "ARCHIVED_PICK", JSON.stringify(r));
+  // A transient Kobo pick and Up next (an older client, before the phone archives them): finishing promotes nothing.
+  // (Other Kobo picks from older checks are paused first, so only the finish rule decides.)
+  for (const row of (await su("select data from public.records where user_id = $1 and kind = 'item' and not deleted and data->>'moment' = 'KOBO' and data->>'status' = 'ACTIVE'", [U])).rows) await put("item", { ...row.data, status: "ON_HOLD", shelf: "" });
+  await put("item", item({ id: 63, title: "Transient pick", type: "EBOOK", moment: "KOBO", status: "ACTIVE", percent: 90 }));
+  await put("item", item({ id: 64, title: "Transient next", type: "EBOOK", moment: "KOBO", status: "UP_NEXT", queueOrder: 1, startedAt: null }));
+  r = await call("finish_item", { id: 63 });
+  check("F06 finishing in a switched-off moment makes no new pick", !r.error && r.newCurrentPick === null && !r.upNext && (await get(63)).status === "FINISHED" && (await get(64)).status === "UP_NEXT", JSON.stringify(r));
+  r = await call("add_item", { title: "Override status", moment: "KOBO", status: "ON_HOLD", fields: { status: "ACTIVE" } });
+  check("F06 a status override in fields can't make a Kobo pick", r.added?.status === "ON_HOLD" && r.added?.shelf === "SOMEDAY" && (await get(r.added?.id))?.startedAt == null, JSON.stringify(r));
+  r = await call("add_item", { title: "Override moment", moment: "QUICK", type: "MANGA", status: "UP_NEXT", fields: { moment: "KOBO", type: "EBOOK" } });
+  check("F06 a moment override in fields can't put a title in Kobo's Up next", r.added?.moment === "KOBO" && r.added?.status === "ON_HOLD" && r.added?.shelf === "SOMEDAY", JSON.stringify(r));
+  const n0 = await nItems();
+  r = await call("add_item", { title: "Override shelf", moment: "QUICK", status: "ON_HOLD", fields: { shelf: "ARCHIVED_PICK" } });
+  check("F06 add_item can't put a title on an Archived shelf", !!r.error && (await nItems()) === n0, JSON.stringify(r));
+  r = await call("add_item", { title: "Override shelf 2", moment: "KOBO", status: "ON_HOLD", fields: { shelf: "ARCHIVED" } });
+  check("F06 ...under either shelf name", !!r.error && (await nItems()) === n0, JSON.stringify(r));
   r = await call("add_item", { title: "New Kobo book", moment: "KOBO" });
   check("P4-03 a new Kobo title waits in Someday", r.added?.status === "ON_HOLD" && r.added?.shelf === "SOMEDAY" && /Someday/.test(r.note ?? ""), JSON.stringify(r));
   r = await call("add_item", { title: "Forced", moment: "KOBO", status: "ACTIVE" });

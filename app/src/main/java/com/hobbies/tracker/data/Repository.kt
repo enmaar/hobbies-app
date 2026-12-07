@@ -537,11 +537,14 @@ class Repository(
      * from the library ([CompletionInbox]), the same way for finishes made on the web or in Claude.
      */
     suspend fun finish(id: Long, at: Long? = null): FinishResult? { return edits.run(null) {
-        val r = ops.finish(id, at) { ProgressRules.phonePromotesOnFinish(it) } as? ProgressOps.Result.Done ?: return null
+        // P4-03 closeout F06: finishing a title of a switched-off moment never makes a new current pick (a pick that is
+        // still settling, or one an older client wrote); the moment switch archives anything left over.
+        val off = offMoments()
+        val r = ops.finish(id, at) { ProgressRules.phonePromotesOnFinish(it) && it !in off } as? ProgressOps.Result.Done ?: return null
         // The recap is queued before the reward round runs, so the round can hand its boss rewards to that recap.
         runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.reconcile(items.allOnce()) }
         afterLog()
-        val suggested = if (r.next == null) suggestNext(r.before.moment) else null
+        val suggested = if (r.next == null && r.before.moment !in off) suggestNext(r.before.moment) else null
         return FinishResult(r.after, r.next, suggested)
     } }
 
