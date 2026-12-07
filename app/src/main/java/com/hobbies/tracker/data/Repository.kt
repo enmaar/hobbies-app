@@ -307,25 +307,32 @@ class Repository(
 
     private suspend fun isOff(m: Moment) = m in offMoments()
 
-    /**
-     * P4-03 (D101): makes the save match the moment switch in ONE locked transaction: while a moment is off its current
-     * pick and Up next are archived, while it is on its archived titles come back exactly ([MomentSwitch.reconcile]).
-     * Idempotent; writes no log (so nothing is paid or taken away); the changes reach web and Claude through the normal
-     * sync. Refused (0) while a backup is being restored; it runs again right after. Returns how many titles changed.
-     */
-    suspend fun settleMomentSwitch(): Int { return edits.run(0) {
-        val off = offMoments()
-        val n = ops.exclusive { MomentSwitch.reconcile(items.allOnce(), off).onEach { items.update(it) }.size }
-        if (n > 0) changed()
-        return n
-    } }
+    /** P4-03 closeout F01: the moment switch's transitions, through the edit gate and the one exclusive lock. */
+    private val momentSwitch = MomentSwitchCoordinator(edits, object : MomentSwitchCoordinator.Store {
+        override suspend fun <T> exclusive(block: suspend () -> T): T = ops.exclusive { block() }
+        override suspend fun ui(): UiPrefs = prefs.get().ui
+        override suspend fun updateUi(change: (UiPrefs) -> UiPrefs) { prefs.updateUi(change) }
+        override suspend fun items(): List<Item> = items.allOnce()
+        override suspend fun update(item: Item) { items.update(item) }
+        override suspend fun changed() { this@Repository.changed() }
+    })
 
-    /** P4-03 (D100): Settings › Home & moments › Kobo reading. Saves the choice (it syncs), then archives or brings back. */
-    suspend fun setMomentOn(m: Moment, on: Boolean): Int {
-        if (m !in MomentSwitch.SWITCHABLE) return 0
-        prefs.updateUi { if (m == Moment.KOBO) it.copy(kobo = on) else it }
-        return settleMomentSwitch()
-    }
+    /**
+     * P4-03 (D101): makes the save match the moment switch (setting read inside the lock): while a moment is off its
+     * current pick and Up next are archived, while it is on its archived titles come back exactly ([MomentSwitch.reconcile]).
+     * Idempotent; writes no log (so nothing is paid or taken away). Refused (0) while a backup is being restored; it runs
+     * again right after. Returns how many titles changed.
+     */
+    suspend fun settleMomentSwitch(): Int = momentSwitch.settle()
+
+    /** Closeout F01: taken when the switch is flipped, so the last flip wins (see [MomentSwitchCoordinator]). */
+    fun momentSwitchTicket(): Long = momentSwitch.ticket()
+
+    /**
+     * P4-03 (D100): Settings › Home & moments › Kobo reading. Saves the choice (it syncs) and archives or brings back in
+     * one transaction; [MomentSwitchCoordinator.REFUSED] while a restore runs (nothing saved).
+     */
+    suspend fun setMomentOn(m: Moment, on: Boolean, ticket: Long = momentSwitch.ticket()): Int = momentSwitch.set(m, on, ticket)
 
     /** Adds a title. If the moment has nothing active yet it becomes the active pick, otherwise it joins the end of the queue. */
     suspend fun add(title: String, type: MediaType, moment: Moment, meta: MetaResult? = null, someday: Boolean = false): Long { return edits.run(-1L) {

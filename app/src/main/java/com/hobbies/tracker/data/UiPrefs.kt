@@ -175,7 +175,16 @@ data class UiPrefs(
          * profile from before B12 (no "ui." fields) leaves the phone's look alone. The nested "ui" object written
          * by test builds 146–152 is read only when there are no "ui." fields at all.
          */
-        fun fromSyncFields(o: JsonObject, cur: UiPrefs): UiPrefs {
+        fun fromSyncFields(o: JsonObject, cur: UiPrefs, complete: Boolean = false): UiPrefs {
+            val u = mergeSyncFields(o, cur)
+            // P4-03 closeout F03: a COMPLETE settings row (the whole online profile replacing this phone's save) without
+            // the Kobo field is a profile from before P4-03: Kobo off, the approved default (D100), the same as the web
+            // and Claude read it. A PARTIAL update (an older client changing other fields) leaves the phone's choice alone;
+            // the phone then sends its choice back, so every client ends with the same established state.
+            return if (complete && o[MOMENT_ON_PREFIX + Moment.KOBO.name] == null) u.copy(kobo = false).normalized() else u
+        }
+
+        private fun mergeSyncFields(o: JsonObject, cur: UiPrefs): UiPrefs {
             if (o.keys.none { it.startsWith(SYNC_PREFIX) }) return o["ui"]?.let { fromJson(it) } ?: cur.normalized()
             fun str(k: String) = (o[SYNC_PREFIX + k] as? JsonPrimitive)?.takeIf { it.isString }?.content
             var u = cur

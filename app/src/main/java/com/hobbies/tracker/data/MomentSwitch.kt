@@ -44,11 +44,27 @@ object MomentSwitch {
     /** True when [items] already match the switch (nothing for [reconcile] to do). */
     fun settled(items: List<Item>, off: Set<Moment>): Boolean = reconcile(items, off).isEmpty()
 
-    private fun archive(mine: List<Item>): List<Item> = mine.mapNotNull { i ->
-        when (i.status) {
-            Status.ACTIVE -> i.copy(status = Status.ON_HOLD, shelf = Shelf.ARCHIVED_PICK)
-            Status.UP_NEXT -> i.copy(status = Status.ON_HOLD, shelf = Shelf.ARCHIVED)
-            else -> null
+    /**
+     * Closeout F02: the ORIGINAL former pick keeps [Shelf.ARCHIVED_PICK]. A current pick that shows up while the moment is
+     * off and a former pick is already archived (an older client made another title the pick) is archived as Up next
+     * ([Shelf.ARCHIVED]) at the front, so switching on brings the original pick back, whatever the ids. Only the first
+     * archive of a moment (no archived pick yet) remembers a pick; if, unusually, several picks arrive together, the one
+     * that was picked first (earliest start, then lowest id) is the pick.
+     */
+    private fun archive(mine: List<Item>): List<Item> {
+        val hasArchivedPick = mine.any { it.status == Status.ON_HOLD && it.shelf == Shelf.ARCHIVED_PICK }
+        val picks = mine.filter { it.status == Status.ACTIVE }.sortedWith(compareBy<Item>({ it.startedAt ?: Long.MAX_VALUE }, { it.id }))
+        val keep = if (hasArchivedPick) null else picks.firstOrNull()
+        val extras = picks.filter { it.id != keep?.id }
+        val front = (mine.filter { it.status == Status.UP_NEXT || (it.status == Status.ON_HOLD && it.shelf == Shelf.ARCHIVED) }
+            .minOfOrNull { it.queueOrder } ?: 0) - 1
+        return mine.mapNotNull { i ->
+            when {
+                i.id == keep?.id -> i.copy(status = Status.ON_HOLD, shelf = Shelf.ARCHIVED_PICK)
+                i.status == Status.ACTIVE -> i.copy(status = Status.ON_HOLD, shelf = Shelf.ARCHIVED, queueOrder = front - (extras.size - 1 - extras.indexOf(i)))
+                i.status == Status.UP_NEXT -> i.copy(status = Status.ON_HOLD, shelf = Shelf.ARCHIVED)
+                else -> null
+            }
         }
     }
 
@@ -56,11 +72,12 @@ object MomentSwitch {
         val archived = mine.filter { it.status == Status.ON_HOLD && Shelf.isArchived(it.shelf) }
         if (archived.isEmpty()) return emptyList()
         val hasPick = mine.any { it.status == Status.ACTIVE }
-        // The book that was the current pick comes back as the pick (the lowest id if, unusually, there are several).
-        val pick = if (hasPick) null else archived.filter { it.shelf == Shelf.ARCHIVED_PICK }.minByOrNull { it.id }
+        // The book that was the current pick comes back as the pick. Since closeout F02 a moment has at most one archived
+        // pick; saves from Hobbies Test 234-237 may hold several: then the one picked first (earliest start, then lowest id).
+        val pick = if (hasPick) null else archived.filter { it.shelf == Shelf.ARCHIVED_PICK }.minWithOrNull(compareBy<Item>({ it.startedAt ?: Long.MAX_VALUE }, { it.id }))
         val front = (mine.filter { it.status == Status.UP_NEXT }.minOfOrNull { it.queueOrder } ?: 0).coerceAtMost(archived.minOf { it.queueOrder }) - 1
         // Other former picks (only when a pick exists meanwhile) go to the front of Up next, in id order.
-        val extraPicks = archived.filter { it.shelf == Shelf.ARCHIVED_PICK && it.id != pick?.id }.sortedBy { it.id }
+        val extraPicks = archived.filter { it.shelf == Shelf.ARCHIVED_PICK && it.id != pick?.id }.sortedWith(compareBy<Item>({ it.startedAt ?: Long.MAX_VALUE }, { it.id }))
         return archived.map { i ->
             when {
                 i.id == pick?.id -> i.copy(status = Status.ACTIVE, shelf = "")

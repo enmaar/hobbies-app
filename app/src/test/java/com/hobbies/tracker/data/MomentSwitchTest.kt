@@ -112,9 +112,11 @@ class MomentSwitchTest {
         // An older web page or a restored old backup makes a Kobo book current while Kobo is off.
         val sneaky = archived.map { if (it.id == 15L) it.copy(status = Status.ACTIVE, shelf = "") else it }
         val fixed = apply(sneaky, MomentSwitch.reconcile(sneaky, off))
-        assertEquals(Shelf.ARCHIVED_PICK, fixed.first { it.id == 15L }.shelf)
+        // Closeout F02: the original former pick (10) keeps ARCHIVED_PICK; the newcomer waits at the front of Up next.
+        assertEquals(Shelf.ARCHIVED, fixed.first { it.id == 15L }.shelf)
+        assertEquals(Shelf.ARCHIVED_PICK, fixed.first { it.id == 10L }.shelf)
         assertTrue(fixed.none { it.moment == Moment.KOBO && (it.status == Status.ACTIVE || it.status == Status.UP_NEXT) })
-        // Switching on with two former picks: the lowest id becomes the pick, the other goes to the front of Up next.
+        // Switching on: the original pick is the pick again, the newcomer is at the front of Up next.
         val on = apply(fixed, MomentSwitch.reconcile(fixed, emptySet()))
         assertEquals(listOf(10L), on.filter { it.status == Status.ACTIVE }.map { it.id })
         assertEquals(15L, on.filter { it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder }!!.id)
@@ -123,6 +125,40 @@ class MomentSwitchTest {
         val on2 = apply(withPick, MomentSwitch.reconcile(withPick, emptySet()))
         assertEquals(listOf(20L), on2.filter { it.status == Status.ACTIVE }.map { it.id })
         assertEquals(10L, on2.filter { it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder }!!.id)
+    }
+
+    // ------------------------------------------------------------------ closeout F02 (failing first on 1e809ea)
+
+    @Test fun f02_anOlderClientsLowerIdPickNeverReplacesTheOriginalFormerPick() {
+        val archived = apply(koboLib, MomentSwitch.reconcile(koboLib, off))
+        // An older client (sees Kobo titles as Paused) makes book 5 the pick; 5 is a LOWER id than the original pick 10.
+        val sneaky = archived + book(5, Status.ACTIVE, q = 9).copy(startedAt = 9000L)
+        val fixed = apply(sneaky, MomentSwitch.reconcile(sneaky, off))
+        assertEquals(listOf(10L), fixed.filter { it.shelf == Shelf.ARCHIVED_PICK }.map { it.id })
+        val on = apply(fixed, MomentSwitch.reconcile(fixed, emptySet()))
+        assertEquals("the original pick comes back", listOf(10L), on.filter { it.status == Status.ACTIVE }.map { it.id })
+        assertEquals("the newcomer first, then the old Up next in its order", listOf(5L, 12L, 11L),
+            on.filter { it.status == Status.UP_NEXT }.sortedBy { it.queueOrder }.map { it.id })
+        // Deterministic: the same answer whatever order the titles come in.
+        assertEquals(on.sortedBy { it.id }, apply(fixed.reversed(), MomentSwitch.reconcile(fixed.reversed(), emptySet())).sortedBy { it.id })
+    }
+
+    @Test fun f02_theExistingActivePickExceptionStays() {
+        val archived = apply(koboLib, MomentSwitch.reconcile(koboLib, off))
+        // Switched on elsewhere and a book picked there before this phone settles: that pick stays, 10 goes first in Up next.
+        val withPick = archived + book(5, Status.ACTIVE)
+        val on = apply(withPick, MomentSwitch.reconcile(withPick, emptySet()))
+        assertEquals(listOf(5L), on.filter { it.status == Status.ACTIVE }.map { it.id })
+        assertEquals(listOf(10L, 12L, 11L), on.filter { it.status == Status.UP_NEXT }.sortedBy { it.queueOrder }.map { it.id })
+    }
+
+    @Test fun f02_legacySavesWithTwoArchivedPicks_pickTheOnePickedFirst() {
+        // Hobbies Test 234-237 could store two ARCHIVED_PICK titles; the one started first is the original.
+        val legacy = listOf(book(10, Status.ON_HOLD, shelf = Shelf.ARCHIVED_PICK).copy(startedAt = 1000L),
+            book(5, Status.ON_HOLD, shelf = Shelf.ARCHIVED_PICK).copy(startedAt = 9000L), book(11, Status.ON_HOLD, q = 2, shelf = Shelf.ARCHIVED))
+        val on = apply(legacy, MomentSwitch.reconcile(legacy, emptySet()))
+        assertEquals(listOf(10L), on.filter { it.status == Status.ACTIVE }.map { it.id })
+        assertEquals(listOf(5L, 11L), on.filter { it.status == Status.UP_NEXT }.sortedBy { it.queueOrder }.map { it.id })
     }
 
     @Test fun otherMomentsAreNeverTouched() {

@@ -61,7 +61,7 @@ class AndroidLocalSave(
     override suspend fun outboxDone(seq: Long) = db.ops().done(seq)
 
     override suspend fun prefs(): JsonObject = prefsJson(repo.prefs.get())
-    override suspend fun applyPrefs(o: JsonObject) = applyPrefs(context, repo, o)
+    override suspend fun applyPrefs(o: JsonObject, complete: Boolean) = applyPrefs(context, repo, o, complete)
 
     override fun heroHasClass(): Boolean = rpg().state.value.cls != null
     override suspend fun heroCloud(): JsonElement? = runCatching { rpg().cloudJson() }
@@ -116,7 +116,7 @@ class AndroidLocalSave(
             com.hobbies.tracker.data.UiPrefs.toSyncFields(s.ui).forEach { (k, v) -> put(k, v) }
         }
 
-        suspend fun applyPrefs(context: Context, repo: Repository, o: JsonObject) {
+        suspend fun applyPrefs(context: Context, repo: Repository, o: JsonObject, complete: Boolean = false) {
             val p = repo.prefs
             val cur = p.get()
             fun b(k: String) = (o[k] as? JsonPrimitive)?.booleanOrNull
@@ -144,7 +144,7 @@ class AndroidLocalSave(
             b("listenSync")?.let { if (it != cur.listenSync) p.setListenSync(it) }
             b("shortsBlock")?.let { if (it != cur.shortsBlock) p.setShortsBlock(it) }
             // B12: an online profile from before B12 has no "ui": the phone's look stays.
-            com.hobbies.tracker.data.UiPrefs.fromSyncFields(o, cur.ui).let { if (it != cur.ui.normalized()) p.setUi(it) }
+            com.hobbies.tracker.data.UiPrefs.fromSyncFields(o, cur.ui, complete).let { if (it != cur.ui.normalized()) p.setUi(it) }
         }
     }
 }

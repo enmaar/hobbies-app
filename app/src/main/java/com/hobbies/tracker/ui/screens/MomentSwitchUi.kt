@@ -42,7 +42,11 @@ fun KoboSwitchCard() {
             if (on) "On: a sixth moment on Home, What now and the widgets"
             else "Off" + if (archived > 0) " · $archived book${if (archived == 1) "" else "s"} archived" else "",
             checked = on,
-        ) { v -> ctx.appScope.launch { ctx.repo.setMomentOn(Moment.KOBO, v) } }
+        ) { v ->
+            // Closeout F01: the ticket is taken now, so with quick ON/OFF/ON taps the last one wins.
+            val t = ctx.repo.momentSwitchTicket()
+            ctx.appScope.launch { ctx.repo.setMomentOn(Moment.KOBO, v, t) }
+        }
         Spacer(Modifier.padding(top = Space.xs))
         Note(
             if (on) "Switching it off moves your current Kobo book and its Up next to the Archived shelf in Library. Nothing is deleted: progress, history, stats, XP and rewards stay."

@@ -61,7 +61,8 @@ interface LocalSave {
     suspend fun outbox(): List<OutboxEntry>
     suspend fun outboxDone(seq: Long)
     suspend fun prefs(): JsonObject
-    suspend fun applyPrefs(o: JsonObject)
+    /** [complete]: [o] is the whole online settings row replacing this phone's (closeout F03), not a partial update. */
+    suspend fun applyPrefs(o: JsonObject, complete: Boolean = false)
     /** Whether the hero exists (has a class). */
     fun heroHasClass(): Boolean
     /** The hero as it goes online (with its summary), or null if it can't be made now. */
@@ -934,7 +935,9 @@ class SyncEngine(
             // Replaced and checked in one go: no +1 or edit can slip in between.
             val problem = local.exclusive {
                 local.replaceAll(items, logs)
-                prefs?.let { local.applyPrefs(it) }
+                // Closeout F03: the whole profile replaces this phone's save: a settings row from before P4-03 (or none)
+                // means Kobo off, as on the web and in Claude.
+                local.applyPrefs(prefs ?: JsonObject(emptyMap()), complete = true)
                 if (hero != null) local.replaceHero(hero)
                 compare(online)
             }

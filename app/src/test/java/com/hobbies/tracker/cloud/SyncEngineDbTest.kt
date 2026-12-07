@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -542,6 +543,50 @@ class SyncEngineDbTest {
         }
         assertEquals(itemsBefore, a.local.store.items.values.toSet()) // titles untouched
         assertEquals(itemsBefore, b.local.store.items.values.toSet())
+    }
+
+    // ------------------------------------------------------------------ P4-03 closeout F03 (settings consistency)
+
+    @Test fun p403_f03_aPartialOlderClientUpdateNeverResetsTheKoboChoice_andThePhoneEstablishesItAgain() = runBlocking {
+        val user = newUser()
+        val a = seeded(user)
+        a.local.ui = a.local.ui.copy(kobo = true)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(JsonPrimitive(true), (a.remote.row("prefs", "main")!!.data as JsonObject)["ui.momentOn.KOBO"])
+        // An older client rewrites the settings row without the field (it doesn't know it), changing the daily goal.
+        val row = a.remote.get("prefs", "main")!!
+        val older = JsonObject((row.data as JsonObject) - "ui.momentOn.KOBO" + ("dailyGoal" to JsonPrimitive(3)))
+        val res = a.remote.write(buildJsonArray { add(buildJsonObject { put("kind", "prefs"); put("id", "main"); put("mode", "replace"); put("base_rev", row.rev); put("data", older) }) },
+            false, null, null, epoch(a.remote), "olderPhone")
+        assertEquals("applied", res["status"]!!.jsonPrimitive.content)
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("the explicit choice stays on the phone", a.local.ui.kobo)
+        assertEquals("the older client's own change arrives", 3, a.local.prefsObj["dailyGoal"]!!.jsonPrimitive.intOrNull)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("the phone sends its choice back: web and Claude agree again", JsonPrimitive(true),
+            (a.remote.row("prefs", "main")!!.data as JsonObject)["ui.momentOn.KOBO"])
+    }
+
+    @Test fun p403_f03_aCompleteProfileFromBeforeP403MeansKoboOff_asOnTheWebAndInClaude() = runBlocking {
+        val user = newUser()
+        val a = seeded(user)
+        // The online settings row from before P4-03: no Kobo field at all.
+        val row = a.remote.get("prefs", "main")!!
+        val legacy = JsonObject((row.data as JsonObject) - "ui.momentOn.KOBO")
+        a.remote.write(buildJsonArray { add(buildJsonObject { put("kind", "prefs"); put("id", "main"); put("mode", "replace"); put("base_rev", row.rev); put("data", legacy) }) },
+            false, null, null, epoch(a.remote), "olderPhone")
+        // A phone that had Kobo on replaces its whole save with that profile ("Use my online profile").
+        val b = Dev(user, "phoneB")
+        b.local.ui = b.local.ui.copy(kobo = true)
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        assertTrue(b.engine.recoverOnline(user, b.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertFalse("complete legacy profile: Kobo off (D100), like the web and Claude", b.local.ui.kobo)
+        // A complete profile WITH the field keeps it exactly.
+        a.local.ui = a.local.ui.copy(kobo = true); assertEquals(Outcome.Done, a.sync())
+        val c = Dev(user, "phoneC")
+        assertEquals(Outcome.Needs("recovery"), c.sync())
+        assertTrue(c.engine.recoverOnline(user, c.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertTrue(c.local.ui.kobo)
     }
 
     @Test fun b13_closeout_appearanceAndHomeOrderOnTwoPhonesBothStay_andAResetToDefaultTravels() = runBlocking {
