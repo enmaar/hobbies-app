@@ -187,7 +187,7 @@ exact_restore() {
   $fn "P4-02 exact: the restored save is exactly the file (moments queue included)" "$(val "$r" EXACT_MATCHES_FILE)" "true"
   [ -n "$want" ] && $fn "P4-02 exact: the restored save has the backup file's fingerprint" "$(val "$r" EXACT_FINGERPRINT)" "$want"
   [ -n "$src" ] && $fn "P4-02 exact: the restored save is exactly the source save" "$(val "$r" EXACT_FINGERPRINT)" "$src"
-  s=$(hook --es test_restore_settled 1); echo "$s"
+  s=$(hook --es test_restore_settled 1); echo "$s"; last_settled=$s
   $fn "P4-02 settled: after the screen's clean-up, exactly the expected settled save" "$(val "$s" SETTLED_OK)" "true"
   p402_exact=$((p402_exact + 1))
 }
@@ -1296,6 +1296,46 @@ done
 p403 "after restore: still nothing Kobo live" "$(val "$after" KOBO_LIVE)" "0"
 r=$(hook --es test_plus_one 1); echo "$r"
 p403 "core: +1 after the P4-03 checks" "$(val "$r" PLUS)" "ok"
+# Closeout F08: the P4-02 strict source -> backup -> exact restore -> settled checks with Kobo OFF (non-empty archive) and
+# Kobo ON (the same titles back), each file restored onto a phone in the OTHER state, so the expected switch behaviour can
+# only come from the captured restored settings. Ends with Kobo off again (the default) for the later steps.
+r=$(hook --es test_backup_checked 1); echo "$r"
+checked_backup p403 "$r"; fpsOff=$(val "$r" SOURCE_FINGERPRINT); fpOff=$(val "$r" BACKUP_FILE_FINGERPRINT)
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/p403-off.json'"
+r=$(hook --es test_p403 on); echo "$r"
+p403 "F08: switched on for the second file" "$(val "$r" KOBO_ON)" "true"
+p403 "F08: on: nothing left archived" "$(val "$r" ARCHIVED_NOW)" "0"
+r=$(hook --es test_backup_checked 1); echo "$r"
+checked_backup p403 "$r"; fpsOn=$(val "$r" SOURCE_FINGERPRINT); fpOn=$(val "$r" BACKUP_FILE_FINGERPRINT)
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/p403-on.json'"
+[ "$fpOn" != "$fpOff" ] && echo "OK: F08 the on and off saves differ" || { echo "FAILED: F08 the on and off saves should differ"; p403_fail=$((p403_fail + 1)); }
+# The Kobo-off file onto the phone with Kobo on.
+r=$(hook --es test_restore_file p403-off.json); echo "$r"
+p403 "F08: restore the Kobo-off file (phone was on)" "$(val "$r" RESTORE)" "Restored"
+p403 "F08: the restored settings say Kobo off" "$(val "$r" EXACT_KOBO)" "false"
+p403 "F08: the archive came back non-empty" "$( [ "$(val "$r" EXACT_ARCHIVED)" -gt 0 ] 2>/dev/null && echo yes)" "yes"
+exact_restore p403 "$r" "$fpOff" "$fpsOff"
+s=$last_settled
+p403 "F08: the settled check used the captured switch (off)" "$(val "$s" SETTLED_OFF)" "KOBO"
+p403 "F08: a settled Kobo-off file needs no switching" "$(val "$s" SETTLED_SWITCH)" "0"
+# The Kobo-on file onto the phone with Kobo off.
+r=$(hook --es test_restore_file p403-on.json); echo "$r"
+p403 "F08: restore the Kobo-on file (phone was off)" "$(val "$r" RESTORE)" "Restored"
+p403 "F08: the restored settings say Kobo on" "$(val "$r" EXACT_KOBO)" "true"
+p403 "F08: nothing archived in the Kobo-on file" "$(val "$r" EXACT_ARCHIVED)" "0"
+exact_restore p403 "$r" "$fpOn" "$fpsOn"
+s=$last_settled
+p403 "F08: the settled check used the captured switch (on)" "$(val "$s" SETTLED_OFF)" ""
+p403 "F08: a settled Kobo-on file needs no switching" "$(val "$s" SETTLED_SWITCH)" "0"
+r=$(hook --es test_p403 state); echo "$r"
+p403 "F08: after the Kobo-on restore, Kobo is on" "$(val "$r" KOBO_ON)" "true"
+# Back to the default (off) for the later steps.
+r=$(hook --es test_restore_file p403-off.json); echo "$r"
+p403 "F08: back to the Kobo-off save" "$(val "$r" EXACT_FINGERPRINT)" "$fpOff"
+r=$(hook --es test_p403 state); echo "$r"
+p403 "F08: Kobo off again" "$(val "$r" KOBO_ON)" "false"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/home > /dev/null; sleep 4
 # The switch's state is checked through the hook above (KOBO_ON, ARCHIVED_NOW, KOBO_LIVE). The screen itself is only
 # opened for the crash check: earlier steps can leave a completion recap on top of it (seen in the P4-03 run), so a text

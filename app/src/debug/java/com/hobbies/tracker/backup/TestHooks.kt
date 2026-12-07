@@ -63,7 +63,7 @@ import java.io.File
  *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
- *        see [p403Step]) | state (switch, archived titles, after a backup round trip)
+ *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -1050,6 +1050,15 @@ object TestHooks {
                 out.append("KOBO_ON=").append(repo.prefs.get().ui.kobo).append('\n')
                 out.append("ARCHIVED_NOW=").append(archivedOf(items).size).append('\n')
                 out.append("KOBO_LIVE=").append(items.count { it.moment == K && (it.status == com.hobbies.tracker.data.Status.ACTIVE || it.status == com.hobbies.tracker.data.Status.UP_NEXT) }).append('\n')
+            }
+            // Closeout F08: switch on / off through the real coordinator (for the exact restore round trips).
+            "on", "off" -> {
+                val n = repo.setMomentOn(K, step == "on")
+                out.append("SWITCHED=").append(n).append('\n')
+                val items = repo.allItemsOnce()
+                out.append("KOBO_ON=").append(repo.prefs.get().ui.kobo).append('\n')
+                out.append("ARCHIVED_NOW=").append(archivedOf(items).size).append('\n')
+                out.append("KOBO_TITLES=").append(items.count { it.moment == K }).append('\n')
             }
             else -> out.append("P403=unknown step\n")
         }

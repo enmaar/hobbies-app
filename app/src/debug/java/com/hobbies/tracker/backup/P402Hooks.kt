@@ -37,10 +37,11 @@ object P402Hooks {
 
     private suspend fun readAll(c: Context): Quad {
         val s = AndroidSaveStores(c)
-        return Quad(s.readItems(), s.readLogs(), s.readHero(), s.readSettings())
+        return Quad(s.readItems(), s.readLogs(), s.readHero(), s.readSettings(), s.readUi())
     }
 
-    private class Quad(val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings) {
+    /** P4-03 closeout F08: [ui] = the appearance settings' fixed text (the Kobo switch lives there). */
+    private class Quad(val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings, val ui: String? = null) {
         val fp: String get() = BackupFormat.fingerprint(items, logs, hero, settings)
     }
 
@@ -55,6 +56,8 @@ object P402Hooks {
         data.rpg?.let { if (f(hero = c.rpgStore.normalize(BackupFormat.decodeHero(it))) != f(hero = q.hero)) out += "hero" }
         // Settings: every setting the file mentions exactly; the ones it doesn't mention keep their value.
         data.settings?.let { if (f(settings = it.over(q.settings)) != f(settings = q.settings)) out += "settings" }
+        // P4-03 closeout F08: a file with appearance settings (the Kobo switch) restores them exactly.
+        BackupFormat.uiOf(data)?.let { if (com.hobbies.tracker.data.UiPrefs.decode(it) != q.ui?.let { u -> com.hobbies.tracker.data.UiPrefs.decode(u) }) out += "ui" }
         return out
     }
 
@@ -70,12 +73,17 @@ object P402Hooks {
             out.append("EXACT_HERO_FIELDS=").append(TestHooks.heroFields(c)).append('\n')
             out.append("EXACT_PARTS=").append(TestHooks.partsNow(c)).append('\n')
             out.append("EXACT_PENDING_N=").append(q.hero.pending.size).append('\n')
+            val koboOn = q.ui?.let { com.hobbies.tracker.data.UiPrefs.decode(it).kobo }
+            out.append("EXACT_KOBO=").append(koboOn).append('\n')
+            out.append("EXACT_ARCHIVED=").append(q.items.count { com.hobbies.tracker.data.Shelf.isArchived(it.shelf) }).append('\n')
+            out.append("EXACT_KOBO_TITLES=").append(q.items.count { it.moment == com.hobbies.tracker.data.Moment.KOBO }).append('\n')
             val d = differsFromFile(c, data, q)
             out.append("EXACT_MATCHES_FILE=").append(if (d.isEmpty()) "true" else "false:" + d.joinToString("+")).append('\n')
             // Written to a temporary file first and renamed only when complete, then stamped with this restore's generation.
             val tmp = File(c.filesDir, "$EXACT_FILE.tmp")
             tmp.writeText(BackupFormat.encode(
-                BackupFormat.make(q.items, q.logs, q.hero, q.settings, true, "p4-02-exact", System.currentTimeMillis())))
+                BackupFormat.make(q.items, q.logs, q.hero, q.settings, true, "p4-02-exact", System.currentTimeMillis(),
+                    q.ui?.let { mapOf(BackupFormat.EXTRA_UI to kotlinx.serialization.json.Json.parseToJsonElement(it)) } ?: emptyMap())))
             check(tmp.renameTo(file)) { "exact capture not saved" }
             File(c.filesDir, EXACT_GEN).writeText(RestoreGuard.generation.toString())
             captured = true
@@ -165,7 +173,13 @@ object P402Hooks {
         // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's
         // pick and Up next go to the Archived shelf). Run that documented settle here too, so the check never races the
         // app's own collector, and expect exactly MomentSwitch.reconcile of the captured titles (nothing else changes).
-        val off = c.repo.offMoments()
+        // Closeout F08: the switch the expectation uses comes from the CAPTURED restored settings (never the live prefs,
+        // which a later change could have moved); a capture without them fails closed. The live switch is reported apart.
+        val capturedUi = BackupFormat.uiOf(exact)
+        if (capturedUi == null) { out.append("SETTLED_OK=false:exact capture has no switch settings\n"); return }
+        val off = com.hobbies.tracker.data.UiPrefs.decode(capturedUi).offMoments
+        out.append("SETTLED_OFF=").append(off.joinToString(",") { it.name }).append('\n')
+        out.append("SETTLED_OFF_LIVE_SAME=").append(c.repo.offMoments() == off).append('\n')
         c.repo.settleMomentSwitch()
         val switched = com.hobbies.tracker.data.MomentSwitch.reconcile(exact.items, off).associateBy { it.id }
         val expectedItems = exact.items.map { switched[it.id] ?: it }
