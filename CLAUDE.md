@@ -43,7 +43,7 @@ Supersedes all earlier conflicting testing instructions.
 - Each batch still delivers: `reports/Bxx.md`, a short ChatGPT review prompt, owner phone steps when there is a test APK, and updated ROADMAP / REQUIREMENTS / DECISIONS / DEVELOPMENT_LOG / RELEASE_GATE.
 
 ## Style
-10. Keep the dark, cozy look, the six moments (one active title each, plus Up next), the painted hero art and calm behaviour in the car and at bedtime.
+10. Keep the dark, cozy look, the moments (one active title each, plus Up next; five on by default, Kobo can be switched on in Settings and its history always stays; D100, owner 2026-12-07), the painted hero art and calm behaviour in the car and at bedtime.
 11. Edge-to-edge scrolling on Home and Hero is intentional (D57, owner 2026-12-02): content may scroll behind the Android status bar. Don't add an opaque status-bar background or change the scrolling insets to prevent it, and don't report it as a defect.
 
 ## Master Kit v1.1 execution rules (owner, 2026-12-07; adds to the rules above, replaces none)

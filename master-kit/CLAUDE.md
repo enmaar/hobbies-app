@@ -25,3 +25,4 @@ All mapped requirements have evidence, relevant regression/migration tests pass,
 - **Driving rule:** the existing calm car/bedtime rules stay in force (no distracting UI while driving).
 - **Reports:** separate static counts from executed results; record unavailable checks honestly; report residual risks.
 - **Fast plan (D99 / AM-08, effective after P4-02 acceptance):** grouped LOW-RISK batches and up to three parallel authorized batches under the conditions in root CLAUDE.md rule 18 and [v1.1/AMENDMENTS.md](v1.1/AMENDMENTS.md) AM-08; every other safeguard unchanged.
+- **Moments (D100, owner 2026-12-07):** where the v1.0 text above says "six contextual moments", read: five on by default; Kobo reading can be switched on in Settings, and its history always stays (root CLAUDE.md rule 10).
