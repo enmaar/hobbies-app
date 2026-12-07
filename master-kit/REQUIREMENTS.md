@@ -153,7 +153,7 @@ Hero sync numeric regression, clear historic error vs current success, privacy-s
 
 ## A08 — Audit recommendation
 CI gates, legacy save fixtures, migration and regression tests, performance/battery/accessibility measurement, safe releases, domain-focused refactor.
-**Batches:** B10, B48, B49 | **Status:** IN PROGRESS | **Evidence:** B02a ACCEPTED 2026-11-30: CI test gate proven by failing-test probe; package, certificate and test-app manifest checks; fixture save; emulator smoke and update test (reports/B02a-followup.md)
+**Batches:** B10, B48, B49 | **Status:** IN PROGRESS | **Evidence:** B02a ACCEPTED 2026-11-30: CI test gate proven by failing-test probe; package, certificate and test-app manifest checks; fixture save; emulator smoke and update test (reports/B02a-followup.md). P4-02 (ACCEPTED 2026-12-07, 9.6/10, Hobbies Test 231): pinned synthetic fixtures, evidence register (evidence/EVIDENCE.md), direct Room 2→7 and backup 1–11 legacy tests, strict exact + settled restore checks, hook guard (reports/P4-02.md)
 **Revised batches (2026-11-30):** B02a, B48, B49 (original mapping kept above for traceability)
 
 ## A09 — Audit recommendation

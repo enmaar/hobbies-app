@@ -24,3 +24,4 @@ All mapped requirements have evidence, relevant regression/migration tests pass,
 - **Splits (C11):** a split keeps the parent ID; children inherit dependencies, gates, contracts, original cases and crosswalk rows. Only the N01 split of P4-09 (AM-01) is adopted; other proposed splits are provisional.
 - **Driving rule:** the existing calm car/bedtime rules stay in force (no distracting UI while driving).
 - **Reports:** separate static counts from executed results; record unavailable checks honestly; report residual risks.
+- **Fast plan (D99 / AM-08, effective after P4-02 acceptance):** grouped LOW-RISK batches and up to three parallel authorized batches under the conditions in root CLAUDE.md rule 18 and [v1.1/AMENDMENTS.md](v1.1/AMENDMENTS.md) AM-08; every other safeguard unchanged.

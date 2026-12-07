@@ -1,0 +1,8 @@
+// P4-02 closeout guard self-test: the same slip with other spacing, a trailing comment and spaces around the dot.
+// Not compiled; text only.
+object Sample2 {
+    fun run() {
+        val   L =   com.hobbies.tracker.data.ScrollLog  // alias
+        val x = L . Outcome.OPENED
+    }
+}

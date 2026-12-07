@@ -48,6 +48,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # P4-02 (DEF-43): Hobbies Test hooks must not name a nested type through a value alias (did not compile 3 times).
+      # Plain text check before Gradle, with a self-test that the known slip is caught.
+      - name: Hobbies Test hook guard
+        run: bash scripts/check-test-hooks.sh --self-test && bash scripts/check-test-hooks.sh
+
       # D71: this repository started over at run 1. Build numbers continue after the old repository (last build 196),
       # so versions keep going up and Hobbies Test still installs over the old test builds (same test key).
       - name: Build number
@@ -86,6 +91,10 @@ jobs:
           node supabase/tests/connector-db.test.mjs
           # B22: the emulator's isolated test server reads bodies with split characters exactly (hero read-back finding).
           node supabase/tests/http-body.test.mjs
+          # P4-02: strict synthetic hero read-back through the whole isolated HTTP path (the real-save blocker stays open).
+          # Closeout F04: it runs only on a positively approved disposable database (opt-in + local + superuser + no Supabase schemas).
+          node supabase/tests/disposable-db.test.mjs
+          HOBBIES_DISPOSABLE_DB=1 node supabase/tests/hero-readback.test.mjs
 
       - name: Unit tests (must pass before anything is built or published)
         env:

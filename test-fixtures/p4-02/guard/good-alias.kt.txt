@@ -1,0 +1,11 @@
+// P4-02 guard self-test: allowed uses (members, constants, enum values, full nested names). Not compiled; text only.
+object Sample {
+    fun run() {
+        val W = com.hobbies.tracker.data.Wellbeing
+        val L = com.hobbies.tracker.data.ScrollLearning
+        val Q = com.hobbies.tracker.data.Moment.QUICK
+        val before = W.summary(com.hobbies.tracker.data.Wellbeing.Period.WEEK, items, logs, today, zone)
+        val open = L.CARD_OPEN
+        val name = Q.name
+    }
+}

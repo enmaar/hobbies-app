@@ -1,0 +1,7 @@
+// P4-02 guard self-test: the B24 slip (did not compile, fixed in 84a7a6f). Not compiled; text only.
+object Sample {
+    fun run() {
+        val W = com.hobbies.tracker.data.Wellbeing
+        val before = W.summary(W.Period.WEEK, items, logs, today, zone)
+    }
+}

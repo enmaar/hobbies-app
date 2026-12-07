@@ -1,0 +1,330 @@
+package com.hobbies.tracker.backup
+
+import android.content.ContentValues
+import android.content.Context
+import com.hobbies.tracker.data.BackupData
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+
+/**
+ * Hobbies Test only (P4-02, D98). Lives in src/debug like [TestHooks]; the real app doesn't contain it.
+ *
+ * 1. [restoreExact] (DEF-44): restores through the real [Backups.restore] and reads the save **inside** the restore guard
+ *    ([Backups.restore]'s `beforeRelease`), so the exact committed save is compared with the file, the hero's
+ *    not-yet-shown moments queue included. Nothing can tidy the save in between: while the guard holds, the hero refuses
+ *    every change ([com.hobbies.tracker.rpg.RpgStore] `update`). The state read there is kept in a private file for
+ *    [settled].
+ * 2. [settled] (DEF-44): then does what the screen does once it may show big moments (`takePending` with the recaps that
+ *    still wait, plus the night stash only if it was taken) and checks the settled save against the EXPECTED settled
+ *    save computed from the exact one. Strict: only `pending` (and a taken stash) may differ, exactly as the rules say.
+ * 3. [legacyRoom] (AM-06 check 1, AM-07): builds a SYNTHETIC Room v2 database (the production schema) in a separate
+ *    file, opens it with Room and the app's real migrations 2→3→…→7, and compares every row and column. It never opens
+ *    or touches the app's own database `hobbies.db`, and deletes its own file afterwards.
+ */
+object P402Hooks {
+    private const val EXACT_FILE = "test_exact_restore.json"
+    private const val EXACT_GEN = "test_exact_restore.gen"
+    private const val LEGACY_DB = "p402-legacy-v2.db"
+
+    private suspend fun readAll(c: Context): Quad {
+        val s = AndroidSaveStores(c)
+        return Quad(s.readItems(), s.readLogs(), s.readHero(), s.readSettings())
+    }
+
+    private class Quad(val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings) {
+        val fp: String get() = BackupFormat.fingerprint(items, logs, hero, settings)
+    }
+
+    /** Which parts of the restored save differ from what the file says ("" when none). Same rules as the restore itself. */
+    private fun differsFromFile(c: Context, data: BackupData, q: Quad): List<String> {
+        fun f(items: List<Item> = emptyList(), logs: List<LogEntry> = emptyList(), hero: RpgState? = null, settings: PortableSettings? = null) =
+            BackupFormat.fingerprint(items, logs, hero, settings)
+        val out = mutableListOf<String>()
+        if (f(items = data.items) != f(items = q.items)) out += "items"
+        if (f(logs = data.logs) != f(logs = q.logs)) out += "logs"
+        // A file with a hero: that hero exactly (after the same sticker clean-up the app applies when it loads one).
+        data.rpg?.let { if (f(hero = c.rpgStore.normalize(BackupFormat.decodeHero(it))) != f(hero = q.hero)) out += "hero" }
+        // Settings: every setting the file mentions exactly; the ones it doesn't mention keep their value.
+        data.settings?.let { if (f(settings = it.over(q.settings)) != f(settings = q.settings)) out += "settings" }
+        return out
+    }
+
+    suspend fun restoreExact(c: Context, data: BackupData, out: StringBuilder): RestoreResult {
+        // Closeout F03: never compare with an older capture. Whatever was captured before is removed first; only a capture
+        // made inside THIS restore (same restore generation, written completely) can be used by [settled].
+        val file = File(c.filesDir, EXACT_FILE)
+        file.delete(); File(c.filesDir, EXACT_GEN).delete()
+        var captured = false
+        val r = Backups.restore(c, data) {
+            val q = readAll(c)
+            out.append("EXACT_FINGERPRINT=").append(q.fp).append('\n')
+            out.append("EXACT_HERO_FIELDS=").append(TestHooks.heroFields(c)).append('\n')
+            out.append("EXACT_PARTS=").append(TestHooks.partsNow(c)).append('\n')
+            out.append("EXACT_PENDING_N=").append(q.hero.pending.size).append('\n')
+            val d = differsFromFile(c, data, q)
+            out.append("EXACT_MATCHES_FILE=").append(if (d.isEmpty()) "true" else "false:" + d.joinToString("+")).append('\n')
+            // Written to a temporary file first and renamed only when complete, then stamped with this restore's generation.
+            val tmp = File(c.filesDir, "$EXACT_FILE.tmp")
+            tmp.writeText(BackupFormat.encode(
+                BackupFormat.make(q.items, q.logs, q.hero, q.settings, true, "p4-02-exact", System.currentTimeMillis())))
+            check(tmp.renameTo(file)) { "exact capture not saved" }
+            File(c.filesDir, EXACT_GEN).writeText(RestoreGuard.generation.toString())
+            captured = true
+        }
+        // Fail closed: a restore that did not commit, or a capture that failed half way, leaves nothing to compare with.
+        if (r !is RestoreResult.Restored || !captured) { captured = false; file.delete(); File(c.filesDir, EXACT_GEN).delete() }
+        out.append("EXACT_CAPTURED=").append(captured).append('\n')
+        return r
+    }
+
+    /**
+     * The screen's clean-up, done here deterministically by the app's own steps (MainActivity.BigMoments): the big moments
+     * to play now ([com.hobbies.tracker.rpg.RpgStore.takePending] with the recaps that still wait) and, only when the
+     * screen's motion level is Full, the night stash handed over ([com.hobbies.tracker.rpg.RpgStore.takeStash]). The
+     * inputs are read BEFORE anything changes, so the expected result never depends on the result itself (closeout F01).
+     */
+    private class CleanUp(val held: Set<Long>, val readOnly: Boolean, val stashHandedOver: Boolean, val shown: Int)
+
+    private suspend fun cleanUp(c: Context): CleanUp {
+        val app = c.applicationContext as com.hobbies.tracker.HobbiesApp
+        val held = app.completions.heldItems()
+        val readOnly = c.rpgStore.readOnly.value
+        val level = com.hobbies.tracker.ui.fx.Motion.withPref(
+            com.hobbies.tracker.ui.fx.Motion.levelNow(c), c.repo.prefs.get().ui.motionPref)
+        val handOver = P402Expect.stashHandedOver(level)
+        val shown = c.rpgStore.takePending(held).size
+        // If the screen already handed the stash over, this finds it empty and changes nothing: same end state.
+        if (handOver) c.rpgStore.takeStash()
+        return CleanUp(held, readOnly, handOver, shown)
+    }
+
+    /**
+     * Closeout F02: source → backup completeness, independent of any restore. The save is first settled the way the
+     * screen settles it (so nothing tidies it while the backup is made), then read from the live stores (SOURCE), backed
+     * up by the real [Backups.backupNow], and the newest backup file is decoded from disk (FILE). SOURCE must equal FILE
+     * exactly (every field of titles, history, hero (its moments queue and stash included) and settings), and the save
+     * right after the backup must still be SOURCE. The restore check then compares the restored save with both.
+     */
+    suspend fun backupChecked(c: Context, out: StringBuilder) {
+        val cu = cleanUp(c)
+        val src = readAll(c)
+        out.append("SOURCE_FINGERPRINT=").append(src.fp).append('\n')
+        out.append("SOURCE_PARTS=").append(TestHooks.partsNow(c)).append('\n')
+        out.append("SOURCE_PENDING_N=").append(src.hero.pending.size).append(" SOURCE_STASH_N=").append(src.hero.stash.size)
+            .append(" STASH_HANDED_OVER=").append(cu.stashHandedOver).append('\n')
+        val ok = Backups.backupNow(c).isSuccess
+        out.append("BACKUP=").append(if (ok) "ok" else "failed").append('\n')
+        val post = readAll(c)
+        out.append("POST_BACKUP_FINGERPRINT=").append(post.fp).append('\n')
+        out.append("BACKUP_FINGERPRINT=").append(post.fp).append('\n') // same name as test_backup_now
+        out.append("HERO_FIELDS=").append(TestHooks.heroFields(c)).append('\n')
+        val f = File(c.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
+        val i = f?.let { Backups.inspectFile(it) }
+        if (!ok || i !is Inspection.Ok) { out.append("SOURCE_MATCHES_FILE=false:no checked backup file\n"); return }
+        val d = i.data
+        val fileHero = d.rpg?.let { BackupFormat.decodeHero(it) }
+        val fileFp = BackupFormat.fingerprint(d.items, d.logs, fileHero, d.settings)
+        out.append("BACKUP_FILE_FINGERPRINT=").append(fileFp).append('\n')
+        val parts = mutableListOf<String>()
+        fun f1(items: List<Item> = emptyList(), logs: List<LogEntry> = emptyList(), hero: RpgState? = null, settings: PortableSettings? = null) =
+            BackupFormat.fingerprint(items, logs, hero, settings)
+        if (f1(items = src.items) != f1(items = d.items)) parts += "items"
+        if (f1(logs = src.logs) != f1(logs = d.logs)) parts += "logs"
+        if (fileHero == null || f1(hero = src.hero) != f1(hero = fileHero)) parts += "hero"
+        if (d.settings == null || f1(settings = src.settings) != f1(settings = d.settings)) parts += "settings"
+        out.append("SOURCE_MATCHES_FILE=").append(if (parts.isEmpty() && src.fp == fileFp) "true" else "false:" + parts.joinToString("+")).append('\n')
+        out.append("SOURCE_STABLE=").append(post.fp == src.fp).append('\n')
+        out.append("PARTS=").append(TestHooks.partsNow(c)).append('\n')
+    }
+
+    suspend fun settled(c: Context, out: StringBuilder) {
+        val f = File(c.filesDir, EXACT_FILE)
+        val g = File(c.filesDir, EXACT_GEN)
+        // Closeout F03: fail closed without a complete capture from the latest restore (none, half written, or older).
+        val gen = runCatching { g.readText().trim().toLong() }.getOrNull()
+        if (!f.exists() || gen == null || gen != RestoreGuard.generation) {
+            out.append("SETTLED_OK=false:no fresh exact capture of the latest restore\n"); f.delete(); g.delete(); return
+        }
+        val exact = runCatching { BackupFormat.decode(f.readText()) }.getOrNull()
+        val exactHero = exact?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
+        val exactSettings = exact?.settings
+        f.delete(); g.delete() // one capture is used once
+        if (exact == null || exactHero == null || exactSettings == null) { out.append("SETTLED_OK=false:exact capture unreadable\n"); return }
+        // Closeout F01: the expected settled save comes only from the exact capture and the rules' inputs read before the
+        // clean-up (recaps still waiting, read-only, the screen's motion level), never from the state after it.
+        val cu = cleanUp(c)
+        val now = readAll(c)
+        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver)
+        val expected = BackupFormat.fingerprint(exact.items, exact.logs, expectedHero, exactSettings)
+        out.append("SETTLED_FRESH=true\n")
+        out.append("SETTLED_OK=").append(expected == now.fp).append('\n')
+        out.append("SETTLED_PENDING=").append(exactHero.pending.size).append("->").append(now.hero.pending.size)
+            .append(" (expected ").append(expectedHero.pending.size).append(")\n")
+        out.append("SETTLED_STASH=").append(exactHero.stash.size).append("->").append(now.hero.stash.size)
+            .append(" (expected ").append(expectedHero.stash.size).append(", handed over by the rules: ").append(cu.stashHandedOver).append(")\n")
+        out.append("SETTLED_READ_ONLY=").append(cu.readOnly).append('\n')
+        out.append("SETTLE_SHOWN=").append(cu.shown).append('\n')
+        out.append("SETTLED_HERO_FIELDS=").append(TestHooks.heroFields(c)).append('\n')
+        if (expected != now.fp) {
+            // Diagnostics only: which part differs from the expected settled save.
+            val parts = mutableListOf<String>()
+            if (BackupFormat.fingerprint(exact.items, emptyList(), null, null) != BackupFormat.fingerprint(now.items, emptyList(), null, null)) parts += "items"
+            if (BackupFormat.fingerprint(emptyList(), exact.logs, null, null) != BackupFormat.fingerprint(emptyList(), now.logs, null, null)) parts += "logs"
+            if (!P402Expect.sameHero(expectedHero, now.hero)) parts += "hero"
+            if (BackupFormat.fingerprint(emptyList(), emptyList(), null, exactSettings) != BackupFormat.fingerprint(emptyList(), emptyList(), null, now.settings)) parts += "settings"
+            out.append("SETTLED_DIFFERS=").append(parts.joinToString("+")).append('\n')
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------ Room v2 → v7
+
+    private fun cell(cur: android.database.Cursor, i: Int): String? = when (cur.getType(i)) {
+        android.database.Cursor.FIELD_TYPE_NULL -> null
+        android.database.Cursor.FIELD_TYPE_INTEGER -> cur.getLong(i).toString()
+        android.database.Cursor.FIELD_TYPE_FLOAT -> cur.getDouble(i).toString()
+        else -> cur.getString(i)
+    }
+
+    /** The fixture value as the text [cell] would give for it (numbers compared exactly, never through a float). */
+    private fun expectedCell(v: kotlinx.serialization.json.JsonElement?, affinity: String): String? {
+        if (v == null || v is JsonNull) return null
+        val p = v.jsonPrimitive
+        return when (affinity) {
+            "INTEGER" -> p.content.toLong().toString()
+            "REAL" -> p.content.toDouble().toString()
+            else -> p.content
+        }
+    }
+
+    suspend fun legacyRoom(c: Context, fixtureName: String, out: StringBuilder) {
+        val fixture = Json.parseToJsonElement(File(c.filesDir, fixtureName).readText()).jsonObject
+        // The app's own library before: it must be exactly the same afterwards (this check never touches hobbies.db).
+        val appBefore = BackupFormat.fingerprint(AndroidSaveStores(c).readItems(), AndroidSaveStores(c).readLogs(), null, null)
+        val dbFile = c.getDatabasePath(LEGACY_DB)
+        fun cleanup() { listOf("", "-wal", "-shm", "-journal").forEach { File(dbFile.path + it).delete() } }
+        cleanup()
+        dbFile.parentFile?.mkdirs()
+        val cols = fixture["columns"]!!.jsonObject.mapValues { e -> e.value.jsonArray.map { it.jsonPrimitive.content } }
+        // Column affinity from the v7 schema as Room sees it (INTEGER / REAL / TEXT); new columns are all nullable.
+        val affinity = mapOf(
+            "hoursPlayed" to "REAL", "units" to "REAL",
+        )
+        val textCols = setOf("title", "type", "moment", "status", "coverUrl", "bannerUrl", "description", "creator", "year", "source",
+            "externalId", "seasonEpisodes", "note", "linkSource", "linkId", "kind")
+        fun aff(col: String) = affinity[col] ?: if (col in textCols) "TEXT" else "INTEGER"
+
+        // 1. The production schema (v2), exactly as exported, with synthetic rows.
+        val raw = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            raw.beginTransaction()
+            fixture["create"]!!.jsonArray.forEach { raw.execSQL(it.jsonPrimitive.content) }
+            for (table in listOf("items", "logs")) {
+                fixture[table]!!.jsonArray.forEach { row ->
+                    val cv = ContentValues()
+                    row.jsonObject.forEach { (k, v) ->
+                        val s = expectedCell(v, aff(k))
+                        when {
+                            s == null -> cv.putNull(k)
+                            aff(k) == "INTEGER" -> cv.put(k, s.toLong())
+                            aff(k) == "REAL" -> cv.put(k, s.toDouble())
+                            else -> cv.put(k, s)
+                        }
+                    }
+                    if (raw.insert(table, null, cv) == -1L) error("could not insert into $table")
+                }
+            }
+            raw.version = fixture["fromVersion"]!!.jsonPrimitive.content.toInt()
+            raw.setTransactionSuccessful()
+        } finally { raw.endTransaction(); raw.close() }
+        out.append("LEGACY_V2_BUILT=true\n")
+
+        // 2. Room opens it with the app's real migrations only (no destructive fallback): Room checks after migrating that
+        //    the tables match the v7 schema the app was compiled with, and throws if not.
+        fun open() = androidx.room.Room.databaseBuilder(c, com.hobbies.tracker.data.AppDatabase::class.java, LEGACY_DB)
+            .addMigrations(
+                com.hobbies.tracker.data.AppDatabase.MIGRATION_2_3, com.hobbies.tracker.data.AppDatabase.MIGRATION_3_4,
+                com.hobbies.tracker.data.AppDatabase.MIGRATION_4_5, com.hobbies.tracker.data.AppDatabase.MIGRATION_5_6,
+                com.hobbies.tracker.data.AppDatabase.MIGRATION_6_7,
+            ).build()
+        fun dump(db: com.hobbies.tracker.data.AppDatabase, sql: String): List<List<String?>> {
+            val rows = mutableListOf<List<String?>>()
+            db.openHelper.readableDatabase.query(sql).use { cur -> while (cur.moveToNext()) rows += (0 until cur.columnCount).map { cell(cur, it) } }
+            return rows
+        }
+        val db = open()
+        try {
+            val sdb = db.openHelper.readableDatabase // the migration runs here
+            out.append("LEGACY_VERSION=").append(sdb.version).append('\n')
+            out.append("LEGACY_SCHEMA_VALID=true\n") // reaching this line means Room's own schema check passed
+            val newCols = fixture["newColumns"]!!.jsonObject.mapValues { e -> e.value.jsonArray.map { it.jsonPrimitive.content } }
+            var rowsOk = true
+            var checked = 0
+            val problems = mutableListOf<String>()
+            for (table in listOf("items", "logs")) {
+                val names = cols.getValue(table) + newCols.getValue(table)
+                val got = dump(db, "SELECT ${names.joinToString(",") { "`$it`" }} FROM $table ORDER BY id")
+                val want = fixture[table]!!.jsonArray.map { row ->
+                    cols.getValue(table).map { expectedCell(row.jsonObject[it], aff(it)) } + newCols.getValue(table).map { null }
+                }.sortedBy { it[0]!!.toLong() }
+                if (got.size != want.size) { rowsOk = false; problems += "$table count ${got.size} vs ${want.size}" }
+                got.zip(want).forEach { (g, w) ->
+                    checked++
+                    if (g != w) { rowsOk = false; if (problems.size < 5) problems += "$table id ${w[0]}: " + names.indices.filter { g[it] != w[it] }.joinToString { names[it] } }
+                }
+            }
+            out.append("LEGACY_ROWS_EXACT=").append(rowsOk).append('\n')
+            out.append("LEGACY_ROWS_CHECKED=").append(checked).append('\n')
+            if (problems.isNotEmpty()) out.append("LEGACY_PROBLEMS=").append(problems.joinToString(" | ")).append('\n')
+            // Relationships: every log keeps its title id (the orphan log from a deleted title too), per title the same logs.
+            val linksBefore = fixture["logs"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content + ">" + it.jsonObject["itemId"]!!.jsonPrimitive.content }.sorted()
+            val linksAfter = dump(db, "SELECT id, itemId FROM logs").map { it[0] + ">" + it[1] }.sorted()
+            out.append("LEGACY_LINKS_KEPT=").append(linksBefore == linksAfter).append('\n')
+            out.append("LEGACY_NEW_TABLES_EMPTY=").append(
+                fixture["newTablesEmpty"]!!.jsonArray.all { dump(db, "SELECT COUNT(*) FROM ${it.jsonPrimitive.content}")[0][0] == "0" }).append('\n')
+            // Through the app's own DAOs (enum and type converters): every title and log reads.
+            out.append("LEGACY_DAO_ITEMS=").append(db.items().allOnce().size).append('\n')
+            out.append("LEGACY_DAO_LOGS=").append(db.logs().allOnce().size).append('\n')
+        } finally { db.close() }
+        // 3. Opening again changes nothing (no second migration, same rows).
+        val before = run { val d = open(); try { dump(d, "SELECT * FROM items ORDER BY id") + dump(d, "SELECT * FROM logs ORDER BY id") } finally { d.close() } }
+        val again = run { val d = open(); try { d.openHelper.readableDatabase.version to (dump(d, "SELECT * FROM items ORDER BY id") + dump(d, "SELECT * FROM logs ORDER BY id")) } finally { d.close() } }
+        out.append("LEGACY_REOPEN_SAME=").append(again.first == 7 && again.second == before).append('\n')
+        cleanup()
+        out.append("LEGACY_CLEANED=").append(!dbFile.exists()).append('\n')
+        out.append("APP_SAVE_UNTOUCHED=").append(appBefore == BackupFormat.fingerprint(AndroidSaveStores(c).readItems(), AndroidSaveStores(c).readLogs(), null, null)).append('\n')
+    }
+}
+
+/**
+ * P4-02 closeout F01: the expected settled hero as a pure function of the exact (pre-clean-up) hero and the rules' inputs,
+ * so a wrong deletion or a wrong retention of the stash (or any other change) can never be accepted by looking at the
+ * result. Unit-tested in `P402ExpectTest`.
+ */
+object P402Expect {
+    /** MainActivity.BigMoments hands the night stash over only at the Full motion level. */
+    fun stashHandedOver(level: com.hobbies.tracker.ui.fx.MotionLevel): Boolean = level == com.hobbies.tracker.ui.fx.MotionLevel.FULL
+
+    /**
+     * After the clean-up: read-only (another phone writes the hero) changes nothing; otherwise the moments queue keeps only
+     * the boss rewards whose recap still waits ([com.hobbies.tracker.rpg.RecapRewards.settle]) and the stash is empty
+     * exactly when the rules hand it over. Every other field stays as it was.
+     */
+    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean): RpgState =
+        if (readOnly) exact
+        else exact.copy(
+            pending = com.hobbies.tracker.rpg.RecapRewards.settle(exact.pending, held).keep,
+            stash = if (stashHandedOver) emptyList() else exact.stash,
+        )
+
+    fun sameHero(a: RpgState, b: RpgState): Boolean =
+        BackupFormat.fingerprint(emptyList(), emptyList(), a, null) == BackupFormat.fingerprint(emptyList(), emptyList(), b, null)
+}

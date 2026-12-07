@@ -57,6 +57,10 @@ import java.io.File
  *   B25: test_b25 run (release tracking with fake provider answers through the real checker and phone-only store: silent
  *        baseline, simulated releases, duplicate answer, moved date, offline, refused key, digest timing / quiet hours /
  *        driving, snooze, opt-out, caught-up title untouched, see [b25Step]) | state (enabled, titles, notified, pending)
+ *   P4-02: test_restore_file now also prints EXACT_* (the save read inside the restore guard, see [P402Hooks]) ·
+ *        test_restore_settled 1 (the screen's clean-up, then the strict settled check) · test_legacy_room <fixture.json>
+ *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row) ·
+ *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -92,7 +96,13 @@ object TestHooks {
         val b23 = intent.getStringExtra("test_b23")
         val b24 = intent.getStringExtra("test_b24")
         val b25 = intent.getStringExtra("test_b25")
-        if (b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
+        val restoreSettled = intent.getStringExtra("test_restore_settled")
+        // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
+        val legacyRoom = intent.getStringExtra("test_legacy_room")
+        // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
+        val backupChecked = intent.getStringExtra("test_backup_checked")
+        if (backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -195,13 +205,18 @@ object TestHooks {
                     val ok = if (plainName.matches(metaRace)) Backups.inspectFile(File(app.filesDir, metaRace)) as? Inspection.Ok else null
                     if (before == null || ok == null) out.append("META_RACE=not run\n")
                     else {
-                        out.append("RESTORE=").append(Backups.restore(app, ok.data).javaClass.simpleName).append('\n')
-                        val restored = fingerprintNow(app)
+                        // P4-02 (DEF-44): the restored save is read inside the restore guard, before the screen may tidy it.
+                        val exactOut = StringBuilder()
+                        out.append("RESTORE=").append(P402Hooks.restoreExact(app, ok.data, exactOut).javaClass.simpleName).append('\n')
+                        out.append(exactOut)
+                        val restored = exactOut.lineSequence().firstOrNull { it.startsWith("EXACT_FINGERPRINT=") }?.substringAfter('=') ?: "none"
                         val wrote = app.repo.applyLookup(before, gen, com.hobbies.tracker.net.MetaResult(title = "Looked up", source = "test",
                             coverUrl = "https://example.invalid/cover.jpg", description = "from a look-up that started before the restore"), keepTitle = true)
                         out.append("META_RACE=").append(if (wrote) "applied" else "refused").append('\n')
                         out.append("RESTORED_FINGERPRINT=").append(restored).append('\n')
                         out.append("AFTER_LOOKUP_FINGERPRINT=").append(fingerprintNow(app)).append('\n')
+                        // P4-02: after the refused look-up, the save may differ from the restored one only as the screen's rules allow.
+                        P402Hooks.settled(app, out)
                     }
                 }
                 if (security != null) securityStep(app, security, out)
@@ -226,9 +241,20 @@ object TestHooks {
                     } else {
                         when (val i = Backups.inspectFile(File(app.filesDir, restore))) {
                             is Inspection.Problem -> out.append("RESTORE=Rejected: ").append(i.reason).append('\n')
-                            is Inspection.Ok -> out.append("RESTORE=").append(Backups.restore(app, i.data).javaClass.simpleName).append('\n')
+                            // P4-02 (DEF-44): EXACT_* = the save as committed, read inside the restore guard (see P402Hooks).
+                            is Inspection.Ok -> {
+                                val exactOut = StringBuilder()
+                                out.append("RESTORE=").append(P402Hooks.restoreExact(app, i.data, exactOut).javaClass.simpleName).append('\n')
+                                out.append(exactOut)
+                            }
                         }
                     }
+                }
+                if (backupChecked != null) P402Hooks.backupChecked(app, out)
+                if (restoreSettled != null) P402Hooks.settled(app, out)
+                if (legacyRoom != null) {
+                    if (!plainName.matches(legacyRoom)) out.append("LEGACY=Refused: not a plain file name\n")
+                    else P402Hooks.legacyRoom(app, legacyRoom, out)
                 }
                 if (fp != null || restore != null) {
                     out.append("FINGERPRINT=").append(fingerprintNow(app)).append('\n')
