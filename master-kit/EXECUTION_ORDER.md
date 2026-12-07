@@ -29,7 +29,7 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P4-05 | Release tracking reliability | RISKY | NOT STARTED, NOT AUTHORIZED | G03 |
 | P4-06 | Stable IDs and operation contracts | RISKY | NOT STARTED, NOT AUTHORIZED | G04 |
 | P4-07 | Auditable reward ledger and legacy migration | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G05 |
-| P4-08 | Global visual identity and design system approval | DESIGN | **AUTHORIZED 2026-12-07 16:39** (owner, with P4-03 under D99) → **READY FOR REVIEW 2026-12-07** (`reports/P4-08.md`; owner's provisional direction pending, to be recorded as D105) | G06 OPEN (proposal stage only) |
+| P4-08 | Global visual identity and design system approval | DESIGN | **AUTHORIZED 2026-12-07 16:39** (owner, with P4-03 under D99) → **READY FOR REVIEW 2026-12-07** (`reports/P4-08.md`; owner's provisional direction D105 = Mix: A everyday, C for Hero/world, 2026-12-07 18:19 UTC) | G06 OPEN (proposal stage only) |
 | P4-09a | Financial architecture approval (AM-01) | DESIGN | NOT STARTED, NOT AUTHORIZED | G07 |
 | P4-09b | Durable financial journal, mock only (AM-01) | RISKY | NOT STARTED, NOT AUTHORIZED | G07 |
 | P4-10 | Real art and motion feasibility laboratory | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G07 |
