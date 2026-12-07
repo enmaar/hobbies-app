@@ -1,6 +1,6 @@
-# P4-03 phone steps (Hobbies Test FINAL_BUILD, about 5 minutes)
+# P4-03 phone steps (Hobbies Test 237, about 5 minutes)
 
-Install **Hobbies Test FINAL_BUILD** next to the real app (never over it): https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-FINAL_BUILD
+Install **Hobbies Test 237** next to the real app (never over it): https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-237
 Use only Hobbies Test. Your real Hobbies app and its save are not touched.
 
 1. **Five moments.** Open Home. Kobo reading is not there; the other five are. If Hobbies Test had a Kobo book as current pick, it is now in Library › **Archived** with its progress.
