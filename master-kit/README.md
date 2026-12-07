@@ -17,7 +17,7 @@ Read CLAUDE.md (merge with any existing instructions), ROADMAP.md, REQUIREMENTS.
 - Master PDF: human-readable handbook with all 49 prompts, original ideas, requirements register and visual wireframes.
 - CLAUDE.md: project-wide execution contract.
 - ROADMAP.md: living dependency/status register, 49 batches.
-- REQUIREMENTS.md and REQUIREMENTS.csv: all 28 original ideas verbatim and 45 grouped audit requirement IDs; traceable batch mapping and acceptance status.
+- REQUIREMENTS.md and REQUIREMENTS.csv (the CSV files `ROADMAP.csv` and `REQUIREMENTS.csv` are historical v1.0 exports since v1.1, see [v1.1/README.md](v1.1/README.md#historical-exports)): all 28 original ideas verbatim and 45 grouped audit requirement IDs; traceable batch mapping and acceptance status.
 - UI_UX_SPEC.md: design tokens, wireframes, interaction principles and visual checks.
 - TESTING.md, DECISIONS.md, DEVELOPMENT_LOG.md, REPORT_TEMPLATE.md: operational documents.
 - prompts/B01.md–B49.md: individually scoped implementation specifications.

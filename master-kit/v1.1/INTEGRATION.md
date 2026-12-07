@@ -23,6 +23,8 @@ Source: `registers/INTEGRATION_ACTIVATION.md` (sha256 `61ef2a8c1184…`). All ro
 
 ## I14 / C02 extension (AM-02): every generation path, one financial gateway
 
+**Financial authority (AM-01 clarification, owner 2026-12-07):** I14's producer is P4-13, but the financial authority it uses is the journal **verified in P4-09b**. No paid activation (P4-10 or any later consumer) happens before P4-09b is verified; P4-13 extends that authority and never adds a second ledger.
+
 I14's source consumers (P6-01, P6-04, P7-01) are kept. AM-02 adds every batch that can create, request, retry or fall back to generated content. Roles:
 
 - **FINANCIAL AUTHORITY / GATEWAY**: owns the journal and the single gateway.

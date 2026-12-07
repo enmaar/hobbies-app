@@ -28,7 +28,13 @@ D32, D46 (as amended by D73) and D73 stay. No batch is accepted with an open cri
 ## AM-06 — Legacy recovery is four separate checks
 (1) synthetic Room 2 → candidate migration, (2) backup v2 → candidate exact restore, (3) ordinary Hobbies Test APK update, (4) the D71 new-certificate reinstall (isolated real-save copy first, then the phone with explicit owner approval). Never merged into one tick box; all existing release blockers and actual-phone checks stay ([../RELEASE_GATE.md](../RELEASE_GATE.md)).
 
+## AM-07 — Mandatory direct legacy tests in P4-02 (owner, 2026-12-07, P4-02 authorization)
+- P4-02 **must** include a direct synthetic Room v2 → v7 migration test (records and relationships preserved) and a direct backup format v2 → v11 exact-restore test, plus previous Hobbies Test update compatibility and older-version refusal of newer backups. These are no longer provisional.
+- P4-02 corrects the stale `.github/test-batch` label.
+
+## AM-01 clarification — verified financial authority (owner, 2026-12-07)
+P4-09b is the **verified** financial authority before any paid activation: G07, P4-10's dependency and I14 all point to it (see [GATES.md](GATES.md) G07 note, [ROADMAP_INDEX.md](ROADMAP_INDEX.md) P4-10/P4-13, [INTEGRATION.md](INTEGRATION.md) I14). P4-13 extends that authority; it never adds a second ledger. No spending permission is implied.
+
 ## Proposed, NOT adopted (provisional until a separate owner approval)
 - All other batch splits from the P4-01 report (P4-03, P4-04, P4-07, P4-12, P4-13, P4-14, P4-15, P4-16, P4-17, P5-06, P6-04, P6-05, P7-09).
-- Adding explicit Room 2→7 / backup 2→11 direct tests to P4-02, and fixing `.github/test-batch` (stale "B18") in the first authorized technical batch.
 - Moving G13/G24 read-only feasibility earlier; P4-03b depending on a rule 10 (Kobo) amendment.

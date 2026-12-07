@@ -24,12 +24,15 @@ Precedence for future work: (1) owner's latest explicit decision (DECISIONS.md, 
 | [INTEGRATION.md](INTEGRATION.md) | integration rows + AI consumer roles (AM-02) | I01–I14; 59 batch roles |
 | [ACCEPTANCE_CASES.md](ACCEPTANCE_CASES.md) | binding original acceptance cases | 75 |
 | [CROSSWALK.csv](CROSSWALK.csv) | every ID → v1.1 destination | 73 requirements, 24 historical batches, 44 deferred, 12 owner ideas, 40 suggestions (S06, S14 rejected), 15 FQ, 75 cases |
-| [MANIFEST.tsv](MANIFEST.tsv) | version/hash manifest of the 85 normative files | 85 |
+| [MANIFEST.tsv](MANIFEST.tsv) | version/hash manifest of the 85 normative files (path, size, time, SHA-256; no Drive ids) | 85 |
 | [AMENDMENTS.md](AMENDMENTS.md) | approved amendments | AM-01 … |
 
 ## Integrity rules
-- **Manifest:** [MANIFEST.tsv](MANIFEST.tsv) lists every normative file with Drive file id, size, Drive modified time and SHA-256, taken 2026-12-07 from the Drive copy (sizes verified equal to Drive). `registers/QUESTIONNAIRE_INDEX.md` is listed by hash only: its content (original questionnaire answers) stays private.
+- **Manifest:** [MANIFEST.tsv](MANIFEST.tsv) lists every normative file by its path in the Drive kit, with size, Drive modified time and SHA-256, taken 2026-12-07 from the Drive copy (sizes verified equal to Drive). Since P4-02 (owner, 2026-12-07) it holds **no Drive file identifiers**: the private lookup table (path → Drive id) is kept outside this repository, in the owner's private project files. Earlier history still shows the ids; they grant no access (the kit is shared with the owner only; checked 2026-12-07) and history is not rewritten. `registers/QUESTIONNAIRE_INDEX.md` is listed by hash only: its content (original questionnaire answers) stays private.
 - **Before each batch:** re-download the files that batch uses and compare SHA-256 with the manifest. A mismatch means the kit changed: stop and ask the owner (an intentional change becomes a recorded amendment and a manifest update).
 - **Stop rule:** if a required authoritative specification cannot be accessed (Drive unavailable, file missing, hash mismatch), stop the affected work and report. Do not reconstruct a specification from memory or from this index.
 - **Just-in-time prompts:** written only for a batch the owner has authorized (recorded in EXECUTION_ORDER.md). They copy the batch's adopted scope, acceptance criteria, gates, contracts, original cases and integration rows **verbatim** from the Drive source, add every applicable amendment, and pass a privacy check before commit. No summarising away requirements.
 - **Privacy:** public files hold only approved, privacy-safe specifications and references. Habit features (prayer, fitness) and their generic implementation may be public (owner decision 2026-12-07). Never public: original questionnaire answers, sensitive prompt wording, actual routines or times, private records, real saves, credentials, keys, tokens, screenshots, identifying owner details. FQ05, G09 and C04 private-data inference protections are unchanged.
+
+## Historical exports
+`master-kit/ROADMAP.csv` and `master-kit/REQUIREMENTS.csv` are **historical v1.0 exports** (last updated for B01–B25). They are kept unchanged for traceability and are not maintained for v1.1: the live register is [../EXECUTION_ORDER.md](../EXECUTION_ORDER.md), scope is [ROADMAP_INDEX.md](ROADMAP_INDEX.md), and ID mapping is [CROSSWALK.csv](CROSSWALK.csv).

@@ -11,6 +11,7 @@
 | Date (UTC) | Batch / step | Authorized by | Scope |
 |---|---|---|---|
 | 2026-12-06 | P4-01 | owner | strictly read-only reconciliation report |
+| 2026-12-07 10:06 | P4-01 documentation incorporation ACCEPTED (9.6/10, no further round); **P4-02 authorized** | owner | P4-02 RISKY: test harness, synthetic fixtures and evidence register, DEF-43/DEF-44 fixes, strict synthetic B04b read-back, direct Room 2→7 and backup 2→11 tests (AM-07, mandatory), previous-Test update and older-format refusal, C09 background proposal only (nothing enabled), `.github/test-batch` fix, minor docs corrections; from `fe3c7d4`; no `main`, production, live Supabase, real saves, spending or P4-03; design approval before behaviour-changing work; stop at READY FOR REVIEW |
 | 2026-12-07 | P4-01 acceptance + documentation incorporation + `integration` branch and baseline tag | owner | docs-only, sections C/F/H of the P4-01 supplementary report with the owner's final corrections; no app/web/Supabase/scripts/workflow/CI change, no build/test/CI/spend/production, no `main`, no P4-02 |
 
 ## Status
@@ -18,8 +19,8 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 
 | Batch | Title | Risk | Status / authorization | Gates |
 |---|---|---|---|---|
-| P4-01 | Baseline reconciliation and execution contract | DESIGN | AUTHORIZED 2026-12-06 (read-only); report reviewed 9.2/10; supplement reviewed 9.7/10; **ACCEPTED 2026-12-07** (owner); documentation incorporation AUTHORIZED 2026-12-07 → done on `integration`, awaiting closeout review | G01 stage 1 (report) accepted; stage 2 (docs incorporation) delivered, pending review; **G01 OPEN** until P4-02 proof |
-| P4-02 | Test harness and exact restore timing | RISKY | **NOT STARTED, NOT AUTHORIZED** (separate owner approval after the docs-incorporation closeout review) | G01 |
+| P4-01 | Baseline reconciliation and execution contract | DESIGN | AUTHORIZED 2026-12-06 (read-only); report reviewed 9.2/10; supplement reviewed 9.7/10; **ACCEPTED 2026-12-07** (owner); documentation incorporation reviewed 9.6/10, **ACCEPTED 2026-12-07** (owner, no further round) | G01 stage 1 (report) and stage 2 (documentation) **accepted**; **G01 OPEN** until P4-02 proof is accepted |
+| P4-02 | Test harness and exact restore timing | RISKY | **AUTHORIZED 2026-12-07** (owner) → IN PROGRESS: design `reports/P4-02_design.md` awaiting owner approval before behaviour-changing work | G01 |
 | P4-03 | Tracker eligibility and reversible Kobo deactivation | RISKY | NOT STARTED, NOT AUTHORIZED | G02 |
 | P4-04 | Metadata, connected apps and honest recommendation ranking | RISKY | NOT STARTED, NOT AUTHORIZED | G02 |
 | P4-05 | Release tracking reliability | RISKY | NOT STARTED, NOT AUTHORIZED | G03 |
