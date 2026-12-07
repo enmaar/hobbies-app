@@ -16,6 +16,8 @@
 | 2026-12-07 15:48 | **D99 Fast plan** recorded (AM-08), prospective: effective only after P4-02 acceptance | owner | grouped LOW-RISK batches, up to three parallel authorized batches, combined test APK; authorizes no batch, spending or release; single-active-batch rule applies until P4-02 is accepted |
 | 2026-12-07 16:26 | **P4-02 ACCEPTED** (final review 9.6/10, D73), G01 CLOSED; **D99 Fast plan now effective** | owner | Hobbies Test 231 `7cb744f` = P4-02 baseline; integration only by owner-merged PR; carry-forwards: full-motion stash handover on a device (Ultimate Bug Check), dedicated disposable database for future read-back tests, E-P402-05 note; no P4-03 or other batch authorized |
 | 2026-12-07 16:39 | **P4-03 authorized** (owner: "GO P4-03 + P4-08"), in parallel with P4-08 under D99 | owner | P4-03 RISKY from `integration` `87d6409`: reversible Kobo switch-off, archive without delete/re-key, shared eligibility (DEF-27, DEF-29), Android/web/connector golden cases, old-client behaviour; design approval before implementation; no `main`, production, live Supabase, real saves or spending; stop at READY FOR REVIEW |
+| 2026-12-07 16:39 | **P4-08 authorized** (owner: "GO P4-03 + P4-08", D99 parallel group with P4-03) | owner | P4-08 DESIGN: read-only for the app (no code, fixtures, builds, tests, spending); provisional global direction (G06 stage: proposal), current-vs-concept comparisons, free/local/synthetic mockups outside the app; bounded in-app prototype needs separate permission; final art approval only after P4-10; stop at READY FOR REVIEW |
+| 2026-12-07 18:31 | **P4-08 ACCEPTED** (review 9.3/10, accept with fixes F1–F6; D105–D108) | owner | docs only; G06 stays OPEN; no final art, prototype, provider setup, spending or next batch authorized; integration only by owner-merged PR |
 
 ## Status
 Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · ACCEPTED · BLOCKED. Gates are all OPEN unless noted (G01 CLOSED 2026-12-07) ([v1.1/GATES.md](v1.1/GATES.md)).
@@ -29,7 +31,7 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P4-05 | Release tracking reliability | RISKY | NOT STARTED, NOT AUTHORIZED | G03 |
 | P4-06 | Stable IDs and operation contracts | RISKY | NOT STARTED, NOT AUTHORIZED | G04 |
 | P4-07 | Auditable reward ledger and legacy migration | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G05 |
-| P4-08 | Global visual identity and design system approval | DESIGN | NOT STARTED, NOT AUTHORIZED | G06 |
+| P4-08 | Global visual identity and design system approval | DESIGN | **AUTHORIZED 2026-12-07 16:39** (owner, with P4-03 under D99) → READY FOR REVIEW (`reports/P4-08.md`) → review **9.3/10 accept with fixes**, F1–F6 applied → **ACCEPTED 2026-12-07** (owner; D105 provisional direction Mix A everyday + C for Hero/world, D106 switchable UI themes / one art style, D107 small Home world strip, D108 P4-10 rubric); awaiting owner-merged PR into `integration` | **G06 OPEN** (provisional direction only) |
 | P4-09a | Financial architecture approval (AM-01) | DESIGN | NOT STARTED, NOT AUTHORIZED | G07 |
 | P4-09b | Durable financial journal, mock only (AM-01) | RISKY | NOT STARTED, NOT AUTHORIZED | G07 |
 | P4-10 | Real art and motion feasibility laboratory | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G07 |
