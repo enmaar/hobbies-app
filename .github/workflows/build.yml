@@ -75,6 +75,9 @@ jobs:
       - name: Progress rules of the web version and the Claude connector (B04a shared golden cases)
         run: node scripts/progression-check.mjs
 
+      - name: Eligibility rules of the web version and the Claude connector (P4-03 shared cases)
+        run: node scripts/eligibility-check.mjs
+
       - name: The Claude connector's copy of the shared write rules matches the web version's
         run: diff <(tail -n +2 supabase/functions/hobbies-mcp/syncwrite.ts) web/syncwrite.js
 

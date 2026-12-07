@@ -96,6 +96,10 @@ async function phonePlus(id) {
 let fail = 0;
 const check = (name, cond, extra = "") => { console.log(`${cond ? "PASS" : "FAIL"} ${name}${cond ? "" : " " + extra}`); if (!cond) fail++; };
 
+// P4-03 (D100): Kobo reading is off by default now. These older checks use Kobo titles, so the profile says it is on (as
+// the phone sends it once the user switches it on); the P4-03 section below switches it off.
+await put("prefs", { id: "main", "ui.momentOn.KOBO": true });
+
 // ------------------------------------------------------------------ B04a behaviour, now through the safe writes
 await put("item", item({ id: 10, title: "Book", type: "EBOOK", moment: "KOBO", percent: 12, totalMinutes: 600 }));
 let r = await call("log_progress", { id: 10 });
@@ -333,6 +337,43 @@ check("settings are saved through the safe writes", prefs?.dailyGoal === 4, JSON
 r = await call("delete_item", { id: 10 });
 const left = (await su("select count(*)::int n from public.records where user_id = $1 and kind = 'log' and not deleted and data->>'itemId' = '10'", [U])).rows[0].n;
 check("deleting a title deletes its sessions in the same step", !r.error && left === 0 && !(await get(10)), JSON.stringify(r));
+
+// ------------------------------------------------------------------ P4-03: Kobo switched off (D100-D104)
+{
+  const cur = (await su("select data from public.records where user_id = $1 and kind = 'prefs'", [U])).rows[0]?.data ?? { id: "main" };
+  await put("prefs", { ...cur, "ui.momentOn.KOBO": false });
+  await put("item", item({ id: 60, title: "Archived pick", type: "EBOOK", moment: "KOBO", status: "ON_HOLD", shelf: "ARCHIVED_PICK", percent: 40 }));
+  await put("item", item({ id: 61, title: "Archived next", type: "EBOOK", moment: "KOBO", status: "ON_HOLD", shelf: "ARCHIVED", queueOrder: 3, startedAt: null }));
+  await put("item", item({ id: 62, title: "Kobo someday", type: "EBOOK", moment: "KOBO", status: "ON_HOLD", shelf: "SOMEDAY", startedAt: null }));
+  r = await call("list_items", { moment: "KOBO" });
+  const sh = Object.fromEntries((r.items ?? []).map((i) => [i.id, i.shelf]));
+  check("P4-03 archived titles show as ARCHIVED", sh[60] === "ARCHIVED" && sh[61] === "ARCHIVED" && sh[62] === "SOMEDAY", JSON.stringify(r));
+  r = await call("get_overview", {});
+  const kobo = r.moments?.find((m) => m.moment === "KOBO");
+  check("P4-03 overview says Kobo is switched off, with its archived count", kobo?.switchedOff === true && kobo?.archived === 2, JSON.stringify(kobo)); // (older Kobo titles of this test: the phone archives them, not Claude)
+  const logs0 = (await logs()).length;
+  r = await call("log_progress", { id: 60 });
+  check("P4-03 no session on an archived title", /switched off/.test(r.error ?? "") && (await get(60)).percent === 40 && (await logs()).length === logs0, JSON.stringify(r));
+  r = await call("set_current_pick", { id: 62 });
+  check("P4-03 no current pick in a switched-off moment", /switched off/.test(r.error ?? "") && (await get(62)).status === "ON_HOLD", JSON.stringify(r));
+  r = await call("update_item", { id: 61, changes: { status: "UP_NEXT" } });
+  check("P4-03 no Up next in a switched-off moment", /switched off/.test(r.error ?? "") && (await get(61)).shelf === "ARCHIVED", JSON.stringify(r));
+  r = await call("update_item", { id: 62, changes: { shelf: "ARCHIVED" } });
+  check("P4-03 Claude never moves a title TO Archived", !!r.error && (await get(62)).shelf === "SOMEDAY", JSON.stringify(r));
+  r = await call("update_item", { id: 60, changes: { note: "kept" } });
+  check("P4-03 an ordinary edit keeps the archived pick on its shelf", !r.error && (await get(60)).shelf === "ARCHIVED_PICK" && (await get(60)).note === "kept", JSON.stringify(r));
+  r = await call("add_item", { title: "New Kobo book", moment: "KOBO" });
+  check("P4-03 a new Kobo title waits in Someday", r.added?.status === "ON_HOLD" && r.added?.shelf === "SOMEDAY" && /Someday/.test(r.note ?? ""), JSON.stringify(r));
+  r = await call("add_item", { title: "Forced", moment: "KOBO", status: "ACTIVE" });
+  check("P4-03 even asked as current pick it waits in Someday", r.added?.status === "ON_HOLD" && r.added?.shelf === "SOMEDAY", JSON.stringify(r));
+  r = await call("update_item", { id: 61, changes: { shelf: "SOMEDAY" } });
+  check("P4-03 an archived title may go to Someday", !r.error && (await get(61)).shelf === "SOMEDAY", JSON.stringify(r));
+  r = await call("update_item", { id: 60, changes: { moment: "QUICK" } });
+  check("P4-03 an archived title that leaves Kobo is Paused there", !r.error && (await get(60)).moment === "QUICK" && (await get(60)).status === "ON_HOLD" && (await get(60)).shelf === "", JSON.stringify(r));
+  await put("prefs", { ...cur, "ui.momentOn.KOBO": true });
+  r = await call("set_current_pick", { id: 62 });
+  check("P4-03 switched on again: a Kobo pick works", !r.error && (await get(62)).status === "ACTIVE", JSON.stringify(r));
+}
 
 // ------------------------------------------------------------------ B04b closeout: a retry across a replaced profile
 await put("item", item({ id: 50, title: "Across", moment: "CAR", type: "AUDIOBOOK", status: "ACTIVE", chapter: 3 }));

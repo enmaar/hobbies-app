@@ -108,8 +108,8 @@ class HobbyTileService : TileService() {
         val active = ctx.repo.activeNow()
         val snap = ctx.repo.snapshotNow()
         // B22 (D76): the same pick as the Continue bar.
-        val pick = com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ctx.repo.prefs.flow.first())
-            ?: Suggest.pick(active.map { it.moment }.toSet(), snap.logs)
+        // P4-03 (D103, DEF-27): no fallback outside the eligible moments (nothing eligible = "Nothing picked").
+        val pick = com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ctx.repo.prefs.flow.first()) ?: return@run null
         active.firstOrNull { it.moment == pick.moment }
     }
 

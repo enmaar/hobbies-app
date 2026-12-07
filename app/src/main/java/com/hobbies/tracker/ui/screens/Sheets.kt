@@ -78,20 +78,28 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
     var reroll by remember(ask) { mutableIntStateOf(0) }
     // The six moment chips below are the manual override; null = follow the suggestion.
     var manual by remember { mutableStateOf<Moment?>(null) }
-    val ranked = remember(snap, ask, smart, settings.ui.hiddenMoments, settings.bedtimeEnabled, settings.bedtimeHour, settings.bedtimeMinute) {
+    // P4-03 (D102/D103): hidden AND switched-off moments are left out (Kobo by default).
+    val out = settings.ui.outMoments
+    val ranked = remember(snap, ask, smart, out, settings.bedtimeEnabled, settings.bedtimeHour, settings.bedtimeMinute) {
         if (!smart || snap == null) emptyList()
-        else WhatNow.rank(all, snap!!.logs, ask, java.time.LocalDateTime.now(), System.currentTimeMillis(), java.time.ZoneId.systemDefault(), settings.ui.hiddenMoments, WhatNow.bedtimeOf(settings))
+        else WhatNow.rank(all, snap!!.logs, ask, java.time.LocalDateTime.now(), System.currentTimeMillis(), java.time.ZoneId.systemDefault(), out, WhatNow.bedtimeOf(settings))
     }
-    val basic = remember(active.size, snap != null) { Suggest.pick(active.map { it.moment }.toSet(), snap?.logs ?: emptyList()) }
+    // DEF-29: with Smart off this is exactly the Continue bar's pick; DEF-27: nothing eligible = null, never a guess.
+    val basic = remember(snap, smart, out, settings.bedtimeEnabled, settings.bedtimeHour, settings.bedtimeMinute) {
+        snap?.let { WhatNow.quickPick(all, it.logs, false, out, WhatNow.bedtimeOf(settings)) }
+    }
     val top = ranked.takeIf { it.isNotEmpty() }?.let { it[reroll % it.size] }
-    val chosen = manual ?: top?.moment ?: basic.moment
+    val picked: Moment? = manual ?: top?.moment ?: basic?.moment
+    // Only for colours when there is nothing to suggest (the empty state below never shows a moment's title).
+    val chosen = picked ?: Moment.QUICK
     var surprise by remember(chosen) { mutableStateOf<Item?>(null) }
-    val item = active.firstOrNull { it.moment == chosen }
+    val item = if (picked == null) null else active.firstOrNull { it.moment == chosen }
     val accent = chosen.accent
     val reason = when {
         manual != null -> Suggest.reason(chosen)
         top != null -> top.reason.trimEnd('.') + "."
-        else -> basic.reason
+        basic != null -> basic.reason
+        else -> "Nothing to suggest right now."
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Surface) {
@@ -101,7 +109,7 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
             Text(reason, color = C.Muted, textAlign = TextAlign.Center)
             item?.let { Text(Suggest.story(it), color = accent, textAlign = TextAlign.Center) }
             // B22 (D75): "How much time?" and "What's your mood?" (optional, one tap; tap again to clear). Not for the car.
-            if (smart && chosen != Moment.CAR) {
+            if (smart && picked != null && chosen != Moment.CAR) {
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     WhatNow.Time.entries.forEach { t ->
@@ -156,6 +164,9 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
                         ) { Text("Details") }
                     }
                 }
+            } else if (picked == null) {
+                // P4-03 (D103): the honest empty state (no current pick that may be suggested now).
+                Text("Pick something in Library, or choose a moment below.", color = C.Muted, textAlign = TextAlign.Center)
             } else {
                 Text("Nothing picked for ${chosen.label} yet.", color = C.Muted)
             }
@@ -165,7 +176,7 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
                 if (smart && manual == null && surprise == null && ranked.size > 1) {
                     TextButton(onClick = { reroll++ }) { Text("↻ Another idea", color = accent) }
                 }
-                TextButton(onClick = {
+                if (picked != null) TextButton(onClick = {
                     scope.launch {
                         // B22: with a mood chosen, queued titles whose tags fit come first (all of them when none fit).
                         val r = WhatNow.surprisePool(ctx.repo.queued(chosen), if (smart) ask.mood else null).randomOrNull()
@@ -184,11 +195,11 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
                     Moment.DECK to "Deck time",
                     Moment.BIG_SCREEN to "TV is free",
                     Moment.BEDTIME to "In bed",
-                ).forEach { (m, label) ->
+                ).filter { (m, _) -> m !in settings.ui.offMoments }.forEach { (m, label) ->
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (m == chosen) m.accent.copy(alpha = 0.25f) else C.Surface2)
+                        Modifier.clip(RoundedCornerShape(50)).background(if (m == picked) m.accent.copy(alpha = 0.25f) else C.Surface2)
                             .clickable { manual = m }.padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) { Text("${m.emoji} $label", color = if (m == chosen) m.accent else C.Muted, fontSize = 13.sp) }
+                    ) { Text("${m.emoji} $label", color = if (m == picked) m.accent else C.Muted, fontSize = 13.sp) }
                 }
             }
         }

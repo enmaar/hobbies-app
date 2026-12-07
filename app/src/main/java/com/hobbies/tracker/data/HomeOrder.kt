@@ -11,7 +11,7 @@ object HomeOrder {
      * visible, then your order. Your order: exactly your order. Hidden moments are left out.
      */
     fun visible(ui: UiPrefs, recommended: Moment?): List<Moment> {
-        val shown = ui.moments.filter { it !in ui.hiddenMoments }
+        val shown = ui.moments.filter { it !in ui.outMoments } // P4-03: switched-off moments too
         return if (ui.order == HomeOrderMode.SMART && recommended != null && recommended in shown) listOf(recommended) + (shown - recommended)
         else shown
     }
@@ -33,16 +33,16 @@ object HomeOrder {
     fun setHidden(ui: UiPrefs, m: Moment, hide: Boolean): UiPrefs {
         val now = ui.hiddenMoments
         val next = if (hide) now + m else now - m
-        if (next.size >= Moment.entries.size) return ui
+        if ((next + ui.offMoments).size >= Moment.entries.size) return ui
         return ui.copy(hidden = ui.moments.filter { it in next }.map { it.name })
     }
 
     /** True when [m] may be hidden now (it is not the last one shown). */
-    fun canHide(ui: UiPrefs, m: Moment): Boolean = m in ui.hiddenMoments || ui.hiddenMoments.size < Moment.entries.size - 1
+    fun canHide(ui: UiPrefs, m: Moment): Boolean = m in ui.hiddenMoments || (ui.hiddenMoments + ui.offMoments + m).size < Moment.entries.size
 
     /** Back to the classic order, Smart, everything shown. */
     fun reset(ui: UiPrefs): UiPrefs = ui.copy(homeOrder = HomeOrderMode.SMART.name, momentOrder = UiPrefs.DEFAULT_ORDER, hidden = emptyList())
 
-    /** The moments the Continue bar may suggest: the ones with a current title that are not hidden from Home. */
-    fun continueCandidates(ui: UiPrefs, activeMoments: Set<Moment>): Set<Moment> = activeMoments - ui.hiddenMoments
+    /** The moments the Continue bar may suggest: the ones with a current title that are not hidden or switched off (P4-03). */
+    fun continueCandidates(ui: UiPrefs, activeMoments: Set<Moment>): Set<Moment> = activeMoments - ui.outMoments
 }

@@ -13,6 +13,7 @@ import { gameDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
 // B04a: the same progression rules as the phone and the web version (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday } from "./progress.ts";
 import { runOperation, newOpId, mergeWrite, opHash } from "./syncwrite.ts";
+import { isArchived, setAside as sharedSetAside, momentOff as offIn } from "./eligibility.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -258,7 +259,8 @@ function brief(i: Item) {
     rating: i.rating ?? undefined,
     quote: i.quote ? i.quote : undefined,
     // B18: Someday / Paused / Abandoned for ON_HOLD titles; favourites.
-    shelf: i.status === "ON_HOLD" ? (i.shelf === "SOMEDAY" ? "SOMEDAY" : i.shelf === "ABANDONED" ? "ABANDONED" : i.shelf === "CAUGHT_UP" ? "CAUGHT_UP" : "PAUSED") : undefined,
+    // P4-03 (D104): ARCHIVED = a switched-off moment's former pick / Up next (only the phone puts titles there).
+    shelf: i.status === "ON_HOLD" ? (isArchived(i) ? "ARCHIVED" : i.shelf === "SOMEDAY" ? "SOMEDAY" : i.shelf === "ABANDONED" ? "ABANDONED" : i.shelf === "CAUGHT_UP" ? "CAUGHT_UP" : "PAUSED") : undefined,
     favorite: i.favorite === true ? true : undefined,
   };
 }
@@ -297,7 +299,16 @@ function withShelf(item: Item, before: Item, changes: Record<string, unknown>): 
  * Final closeout C02: Someday and Abandoned titles are set aside (phone Item.setAside): no session is logged on them.
  * B21 closeout F04: so are Caught up titles (the phone's shelf for a title still running that waits for more).
  */
-const setAside = (i: Item) => i.status === "ON_HOLD" && (i.shelf === "SOMEDAY" || i.shelf === "ABANDONED" || i.shelf === "CAUGHT_UP");
+const setAside = (i: Item) => sharedSetAside(i); // P4-03: + the Archived shelf (eligibility.ts)
+
+/**
+ * P4-03 (D100-D104): Kobo reading can be switched off on the phone (Settings › Home & moments; off by default, synced as
+ * the settings field "ui.momentOn.KOBO"). While it is off its titles are never a current pick or in Up next: the phone
+ * moves them to the Archived shelf and back. Claude only refuses: no pick, no Up next, no session on an archived title,
+ * never a title moved TO Archived; a new Kobo title goes to Someday. The phone settles the rest ("the switch wins").
+ */
+function momentOff(prefs: any, moment: string) { return offIn(prefs?.data, moment); }
+function offError(moment: string) { return new UserError(`${MOMENTS[moment].label} is switched off on the phone, so it has no current pick or Up next. The user can switch it on in the app: Settings › Home & moments.`); }
 
 /** Strictly one active pick per moment: the old one goes to the front of Up next. */
 function demoteOthers(all: Item[], keep: Item): Item[] {
@@ -338,6 +349,9 @@ const tools: Record<string, Tool> = {
           upNext: next.slice(0, 5).map((i) => ({ id: i.id, title: i.title })),
           upNextCount: next.length,
           onHold: items.filter((i) => i.moment === key && i.status === "ON_HOLD").length,
+          // P4-03: a switched-off moment (Kobo reading) is not on the user's Home; its titles wait in Archived.
+          switchedOff: momentOff(prefs, key) ? true : undefined,
+          archived: items.filter((i) => i.moment === key && isArchived(i)).length || undefined,
           finished: items.filter((i) => i.moment === key && i.status === "FINISHED").length,
         };
       });
@@ -428,14 +442,18 @@ const tools: Record<string, Tool> = {
       const type = a.type ? check("type", a.type, TYPES) : MOMENTS[moment].types[0];
       const all = await s.items();
       const hasActive = all.some((i) => i.moment === moment && i.status === "ACTIVE");
-      const status = a.status ? check("status", a.status, STATUSES) : hasActive ? "UP_NEXT" : "ACTIVE";
+      let status = a.status ? check("status", a.status, STATUSES) : hasActive ? "UP_NEXT" : "ACTIVE";
+      // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
+      const off = momentOff(await s.one("prefs", "main"), moment) && (status === "ACTIVE" || status === "UP_NEXT");
+      if (off) status = "ON_HOLD";
       const queue = all.filter((i) => i.moment === moment && i.status === "UP_NEXT").map((i) => i.queueOrder);
       const queueOrder = a.position === "top" ? Math.min(0, ...queue) - 1 : Math.max(0, ...queue) + 1;
       let item = newItem({ title: String(a.title).trim(), moment, type, status, queueOrder, startedAt: status === "ACTIVE" ? Date.now() : null, finishedAt: status === "FINISHED" ? Date.now() : null });
-      for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
+      for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id" && !(off && (k === "shelf" || k === "status"))) item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
+      if (off) item = { ...item, shelf: "SOMEDAY" };
       const changes = status === "ACTIVE" ? demoteOthers(all, item) : [];
       await s.putItems([item, ...changes]);
-      return { added: brief(item), movedToUpNext: changes.map((c) => c.title) };
+      return { added: brief(item), movedToUpNext: changes.map((c) => c.title), note: off ? `${MOMENTS[moment].label} is switched off on the phone, so this title waits in Someday.` : undefined };
     },
   },
 
@@ -461,6 +479,10 @@ const tools: Record<string, Tool> = {
       if (item.status === "FINISHED" && before.status !== "FINISHED") item.finishedAt ??= Date.now();
       if (item.status !== "FINISHED" && before.status === "FINISHED") item.finishedAt = null;
       item = withShelf(item, before, a.changes ?? {});
+      // P4-03 (D104): a title that leaves its moment leaves the Archived shelf too (Paused there, as on the phone); no
+      // current pick or Up next in a switched-off moment.
+      if (isArchived(item) && item.moment !== before.moment) item.shelf = "";
+      if ((item.status === "ACTIVE" || item.status === "UP_NEXT") && momentOff(await s.one("prefs", "main"), item.moment)) throw offError(item.moment);
       const all = await s.items();
       // B18 closeout F03: a title that joins Up next (from Someday, Paused, another moment...) goes to its end, as on the phone.
       const joins = item.status === "UP_NEXT" && (before.status !== "UP_NEXT" || before.moment !== item.moment);
@@ -484,6 +506,7 @@ const tools: Record<string, Tool> = {
       const all = await s.items();
       const target = all.find((i) => String(i.id) === String(a.id));
       if (!target) throw new UserError(`No item with id ${a.id}.`);
+      if (momentOff(await s.one("prefs", "main"), target.moment)) throw offError(target.moment);
       // B18 closeout F03: from Someday, Paused or Abandoned the shelf is cleared ("" so it syncs).
       const item = withShelf({ ...target, status: "ACTIVE", startedAt: target.startedAt ?? Date.now(), finishedAt: null }, target, {});
       let old = demoteOthers(all, item);
@@ -604,6 +627,7 @@ const tools: Record<string, Tool> = {
             if (probe?.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
             if (probe?.status === "stale") throw new UserError(probe.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
           }
+          if (isArchived(res.item ?? i)) throw new UserError(`${i.title} is archived because ${MOMENTS[i.moment].label} is switched off on the phone, so no session is logged. The user can switch it on in the app: Settings › Home & moments.`);
           throw new UserError(`${i.title} is ${res.item?.shelf === "SOMEDAY" ? "on Someday" : res.item?.shelf === "CAUGHT_UP" ? "caught up (waiting for more to come out)" : "abandoned"}, so no session is logged. Move it to Up next, make it the current pick or pause it first (update_item / set_current_pick).`);
         }
         if (res.reason === "AT_END") throw new UserError(`${i.title} is already at 100%. Use finish_item if it is done.`);
@@ -671,7 +695,7 @@ const SERVER_INFO = { name: "hobbies", title: "Hobbies", version: "1.0.0" };
 const INSTRUCTIONS =
   "This is the user's Hobbies app (an Android hobby tracker with a web version). Changes you make appear on their phone within seconds. " +
   "Moments: CAR (audiobook in the car), QUICK (manga in quick moments), KOBO (e-book on the Kobo), DECK (Steam Deck RPG at home), BIG_SCREEN (unplayed shelf game), BEDTIME (1-2 anime or series episodes before sleep). " +
-  "Each moment has strictly one current pick (status ACTIVE) and an ordered Up next queue. Call get_overview first, and use ids from it.";
+  "Each moment has strictly one current pick (status ACTIVE) and an ordered Up next queue. Kobo reading can be switched off on the phone (get_overview shows switchedOff): then it has no pick or Up next and its titles wait on the ARCHIVED shelf. Call get_overview first, and use ids from it.";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",

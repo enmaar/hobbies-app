@@ -88,7 +88,8 @@ class HobbyWidget : GlanceAppWidget() {
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 // When there isn't room for all six, show the filled moments first.
-                val rows = Moment.entries.sortedBy { if (st.item(it) == null) 1 else 0 }.take(room).sortedBy { it.ordinal }
+                // P4-03 (D102): a switched-off moment (Kobo by default) has no row.
+                val rows = Moment.entries.filter { it !in st.settings.ui.offMoments }.sortedBy { if (st.item(it) == null) 1 else 0 }.take(room).sortedBy { it.ordinal }
                 rows.forEachIndexed { n, m ->
                     MomentRow(st, m, rowH)
                     if (n < rows.size - 1) Spacer(GlanceModifier.height(6.dp))

@@ -317,7 +317,8 @@ object Runs {
     }
 
     /** NO_HERO (closeout F03): without a hero there is nowhere to keep the history, so the title is not reset. */
-    enum class Refusal { NOT_FINISHED, BUSY, TODAY, DONE, NO_HERO }
+    /** P4-03 (D102): MOMENT_OFF = the title's moment is switched off (Kobo), so it can't become the current pick. */
+    enum class Refusal { NOT_FINISHED, BUSY, TODAY, DONE, NO_HERO, MOMENT_OFF }
 
     /**
      * Closeout F03: a replay needs a hero that keeps the history: without a hero class the title is never reset (its

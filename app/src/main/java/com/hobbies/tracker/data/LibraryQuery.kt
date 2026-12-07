@@ -131,6 +131,7 @@ object LibraryQuery {
         f.places == setOf(Place.PAUSED) -> "Nothing paused. Pause something from its page."
         f.places == setOf(Place.CAUGHT_UP) -> "Nothing caught up. When you reach the newest chapter or episode of something still running, it can wait here."
         f.places == setOf(Place.FINISHED) -> "Nothing finished yet. You've got this."
+        f.places == setOf(Place.ARCHIVED) -> "Nothing archived. Books of a switched-off moment (Kobo reading) wait here, with all their progress."
         f.count > 0 -> "No titles match these filters."
         else -> "Nothing here yet. Add a title or paste a whole list."
     }
@@ -168,6 +169,8 @@ object PlaceRules {
             Place.CAUGHT_UP -> listOf(i.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP, finishedAt = null))
             // Finishing has its own transaction with rewards and the recap (Repository.finish).
             Place.FINISHED -> emptyList()
+            // P4-03 (D101): only the moment switch archives (MomentSwitch), never a move by hand.
+            Place.ARCHIVED -> emptyList()
         }
     }
 

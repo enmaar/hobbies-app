@@ -155,6 +155,7 @@ fun AddScreen(initialMoment: Moment, attachTo: Long?, state: AppState, onBack: (
                     }
                 }
                 AddTargetRow(someday, accent, Modifier.padding(horizontal = 16.dp)) { someday = it }
+                MomentOffNote(moment, Modifier.padding(horizontal = 16.dp))
             }
             OutlinedTextField(
                 value = query,
@@ -252,6 +253,7 @@ fun BulkScreen(initialMoment: Moment, initialText: String, state: AppState, onBa
                 }
             }
             AddTargetRow(someday, accent) { someday = it }
+            MomentOffNote(moment)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = text, onValueChange = { text = it },

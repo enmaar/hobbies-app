@@ -1250,6 +1250,59 @@ check b25
 echo "B25 device checks failed: $b25_fail"
 crashes=$((crashes + b25_fail))
 
+step "P4-03 Kobo switch-off and one eligibility rule"
+# 8k. P4-03 (D100-D104): Kobo reading on -> off -> on through the real repository and settings (Hobbies Test hook): off by
+#     default, archived (never deleted), never a pick / Up next / Home card / suggestion, refusals, the switch wins, an
+#     exact restore, and no log, gold or claimed reward changes. Then the core backup / restore round trip with it off.
+p403_fail=0
+p403() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; p403_fail=$((p403_fail + 1)); fi; }
+r=$(hook --es test_p403 run); echo "$r"
+p403 "no error in the P4-03 scenario" "$(val "$r" ERROR)" ""
+p403 "Kobo is off by default" "$(val "$r" DEFAULT_OFF)" "true"
+p403 "switched on: the book is the current pick" "$(val "$r" ON_PICK)" "ACTIVE"
+p403 "the switch is synced as its own field" "$(val "$r" OFF_SYNCED)" "false"
+p403 "off: the pick and Up next are archived" "$(val "$r" ARCHIVED)" "true"
+p403 "off: the pick is remembered as the archived pick" "$(val "$r" PICK_SHELF)" "ARCHIVED_PICK"
+p403 "off: no Kobo title deleted" "$(val "$r" KEPT_ALL)" "true"
+p403 "off: no Kobo current pick" "$(val "$r" NO_PICK)" "true"
+p403 "off: no Kobo Up next" "$(val "$r" NO_QUEUE)" "true"
+p403 "off: no Kobo card on Home" "$(val "$r" HOME_NO_KOBO)" "true"
+p403 "off: five moments on Home" "$(val "$r" HOME_FIVE)" "5"
+p403 "off: What now (smart and plain) never suggests Kobo" "$(val "$r" SUGGEST_NO_KOBO)" "true"
+p403 "off: the Continue bar never offers Kobo" "$(val "$r" CONTINUE_NO_KOBO)" "true"
+p403 "off: pick / Up next refused" "$(val "$r" MOVE_REFUSED)" "true"
+p403 "off: +1 on an archived book refused" "$(val "$r" PLUS_REFUSED)" "true"
+p403 "off: a new Kobo title waits in Someday" "$(val "$r" ADD_SOMEDAY)" "SOMEDAY"
+p403 "the switch wins: a synced Up next is archived again" "$(val "$r" SWITCH_WINS)" "true"
+p403 "off: no log, gold or claimed reward changed" "$(val "$r" OFF_NO_REWARD_CHANGE)" "true"
+p403 "on: everything back exactly (status, order, progress)" "$(val "$r" RESTORED_EXACT)" "true"
+p403 "on: the re-archived title is back in Up next" "$(val "$r" D_UP_NEXT)" "UP_NEXT"
+p403 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+p403 "on: no log, gold or claimed reward changed" "$(val "$r" ON_NO_REWARD_CHANGE)" "true"
+r=$(hook --es test_backup_now 1); echo "$r"
+p403 "core: backup with Kobo off" "$(val "$r" BACKUP)" "ok"
+newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+p403 "the backup is still format 11 (no format change)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "11"
+adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/p403.json'"
+before=$(hook --es test_p403 state); echo "$before"
+r=$(hook --es test_restore_file p403.json); echo "$r"
+p403 "core: restore" "$(val "$r" RESTORE)" "Restored"
+after=$(hook --es test_p403 state); echo "$after"
+for k in KOBO_ON ARCHIVED_NOW KOBO_LIVE; do
+  p403 "after restore: $k unchanged" "$(val "$after" $k)" "$(val "$before" $k)"
+done
+p403 "after restore: still nothing Kobo live" "$(val "$after" KOBO_LIVE)" "0"
+r=$(hook --es test_plus_one 1); echo "$r"
+p403 "core: +1 after the P4-03 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/home > /dev/null; sleep 4
+scroll_to "📚 Kobo reading" > /dev/null
+dump_ui p403-settings > /dev/null
+p403 "Settings › Home & moments shows the Kobo switch, off" "$(grep -c 'text="📚 Kobo reading"' smoke/p403-settings-ui.xml | tr -d ' ')$(grep -c 'text="Off · [0-9]* books\{0,1\} archived"' smoke/p403-settings-ui.xml | tr -d ' ')" "11"
+timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 3
+check p403
+echo "P4-03 device checks failed: $p403_fail"
+crashes=$((crashes + p403_fail))
+
 step "B04b reliable sync"
 # 9. B04b: the sync engine on the device against an ISOLATED test server (supabase/tests/test-server.mjs: a throwaway
 #    database with the real migrations and one made-up user, on this test machine; never the live project). Hobbies Test
@@ -1461,7 +1514,7 @@ LOOK='{"density":"COMPACT","textSize":"LARGER","covers":false,"motion":"REDUCED"
 r=$(hook --es test_ui set:density=COMPACT,textSize=LARGER,covers=false,motion=REDUCED,holo=SOFT,accent=ROSE,startTab=HERO); echo "$r"
 b12 "the look is saved" "$(val "$r" UI)" "$LOOK"
 b12 "the look goes to the online profile (read back from its ui.* fields)" "$(val "$r" UI_SYNC)" "$LOOK"
-b12 "closeout: one settings field per choice (16 since B22), no nested ui object" "$(val "$r" UI_SYNC_FIELDS)" "16"
+b12 "closeout: one settings field per choice (17 since P4-03), no nested ui object" "$(val "$r" UI_SYNC_FIELDS)" "17"
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null
 sleep 8

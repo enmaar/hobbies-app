@@ -19,6 +19,14 @@ object Suggest {
         return Pick(m, reason(m), false)
     }
 
+    /**
+     * P4-03 (D103, DEF-27): [pick] that never falls back to a moment outside [moments]: null when there is nothing but the
+     * car (or nothing at all), so no hidden, switched-off or car moment is ever guessed. [moments] must already be the
+     * eligible ones ([WhatNow.suggestable]).
+     */
+    fun pickOrNull(moments: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime = LocalDateTime.now(), nowMillis: Long = System.currentTimeMillis()): Pick? =
+        if ((moments - Moment.CAR).isEmpty()) null else pick(moments - Moment.CAR, logs, now, nowMillis)
+
     private fun isWeekend(t: LocalDateTime) = t.dayOfWeek == DayOfWeek.SATURDAY || t.dayOfWeek == DayOfWeek.SUNDAY
 
     private fun learned(candidates: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime, nowMillis: Long): Pick? {

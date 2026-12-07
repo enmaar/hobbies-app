@@ -4,7 +4,7 @@ import { gameDay, zoneAt } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
 import { runOperation, newOpId, mergeWrite } from "./syncwrite.js";
-import { PLACE_LABEL, placeOf, withPlace, setAside } from "./places.js";
+import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
 const $app = document.getElementById("app");
@@ -206,6 +206,8 @@ async function plusOne(id) {
 
 async function makeActive(id) {
   const i = state.items.get(String(id));
+  // P4-03 (D104): no current pick in a switched-off moment.
+  if (refusesPlace(state.prefs, i.moment, "ACTIVE")) { toast(offText(MOMENTS[i.moment].label)); return; }
   // B18 closeout F03: leaving Someday, Paused or Abandoned clears the shelf ("" so it syncs).
   const u = withPlace({ ...i, startedAt: i.startedAt ?? Date.now(), finishedAt: null }, i, "ACTIVE");
   await saveItems([u, ...demoteOthers(u)]);
@@ -258,6 +260,13 @@ async function moveInQueue(id, dir) {
 }
 
 async function addTitle(title, moment, type, where) {
+  // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
+  if (momentOff(state.prefs, moment)) {
+    const s = blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null });
+    await saveItems([s]);
+    toast(`Added ${s.title} to Someday: ${offText(MOMENTS[moment].label)}`);
+    return;
+  }
   const hasActive = inMoment(moment, "ACTIVE").length > 0;
   const q = inMoment(moment, "UP_NEXT").map((x) => x.queueOrder);
   const status = where === "now" || !hasActive ? "ACTIVE" : "UP_NEXT";
@@ -311,7 +320,7 @@ function viewNow() {
   const streak = state.status?.streak?.current;
   return `
     <p class="muted" style="margin-top:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
-    <div class="grid">${Object.entries(MOMENTS).map(([key, m]) => momentCard(key, m)).join("")}</div>`;
+    <div class="grid">${Object.entries(MOMENTS).filter(([key]) => !momentOff(state.prefs, key)).map(([key, m]) => momentCard(key, m)).join("")}</div>`;
 }
 
 function momentCard(key, m) {
@@ -483,7 +492,7 @@ function editDialog(id) {
     <div class="fields">
       <div><label>Moment</label><select data-f="moment">${Object.entries(MOMENTS).map(([k, mm]) => `<option value="${k}" ${k === i.moment ? "selected" : ""}>${mm.emoji} ${mm.label}</option>`).join("")}</select></div>
       <div><label>Type</label><select data-f="type">${Object.keys(TYPE_LABEL).map((t) => `<option value="${t}" ${t === i.type ? "selected" : ""}>${TYPE_LABEL[t]}</option>`).join("")}</select></div>
-      <div><label>Status</label><select data-f="place">${Object.entries(PLACE_LABEL).map(([k, l]) => `<option value="${k}" ${k === placeOf(i) ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div><label>Status</label><select data-f="place">${Object.entries(PLACE_LABEL).filter(([k]) => k === placeOf(i) || !refusesPlace(state.prefs, i.moment, k)).map(([k, l]) => `<option value="${k}" ${k === placeOf(i) ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div><label>Favourite</label><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-fav ${i.favorite === true ? "checked" : ""}> ★ Favourite</label></div>
       ${EDIT_FIELDS[i.type].map(([k, l]) => `<div><label>${l}</label><input type="${num(k) ? "number" : "text"}" step="any" data-f="${k}" value="${esc(i[k] ?? "")}"></div>`).join("")}
       <div><label>Rating (1-5)</label><input type="number" min="1" max="5" data-f="rating" value="${esc(i.rating ?? "")}"></div>
@@ -515,7 +524,12 @@ function editDialog(id) {
         const n = Number(v); u[k] = k === "hoursPlayed" ? n : Math.round(n);
       });
       if (!MOMENTS[u.moment].types.includes(u.type)) u.type = MOMENTS[u.moment].types[0];
+      // P4-03 (D104): never a pick or Up next in a switched-off moment, never moved to Archived by hand; a title that
+      // leaves its moment leaves the Archived shelf too (it becomes Paused there, as on the phone).
+      const wanted = place !== placeOf(i) ? place : placeOf(i) === "ARCHIVED" && u.moment !== i.moment ? "PAUSED" : placeOf(i);
+      if ((wanted !== placeOf(i) || u.moment !== i.moment) && refusesPlace(state.prefs, u.moment, wanted)) { toast(offText(MOMENTS[u.moment].label)); return; }
       if (place !== placeOf(i)) withPlace(u, i, place);
+      else if (u.moment !== i.moment && placeOf(i) === "ARCHIVED") u.shelf = "";
       // B18: un-favouriting stores false (not nothing) so the change syncs.
       const fav = d.querySelector("[data-fav]").checked;
       if (fav !== (i.favorite === true)) u.favorite = fav;
