@@ -24,6 +24,17 @@ object MomentSwitch {
     /** True when [m] is switched on in [ui]. Moments without a switch are always on. */
     fun isOn(m: Moment, ui: UiPrefs): Boolean = m !in ui.offMoments
 
+    /**
+     * P4-03 closeout F04: the current picks that may be offered anywhere (scroll catcher, What now, shortcuts): ACTIVE, not
+     * set aside, and not of a switched-off moment. Between a switch going off and [reconcile] archiving its titles (or when
+     * an older client writes one), a current pick of an off moment can briefly exist; it is never offered.
+     */
+    fun eligibleActive(items: List<Item>, off: Set<Moment>): List<Item> =
+        items.filter { it.status == Status.ACTIVE && !it.setAside && it.moment !in off }
+
+    /** A remembered manual moment choice (What now chips) that is still allowed: null once its moment is switched off. */
+    fun manualOrNull(manual: Moment?, off: Set<Moment>): Moment? = manual?.takeIf { it !in off }
+
     /** The plain words shown wherever a switched-off moment refuses something. */
     fun offText(m: Moment): String = "${m.label} is switched off. Turn it on in Settings › Home & moments."
 

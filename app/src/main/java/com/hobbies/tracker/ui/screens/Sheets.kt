@@ -71,7 +71,8 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     val scope = rememberCoroutineScope()
     val all = snap?.items ?: emptyList()
-    val active = all.filter { it.status == Status.ACTIVE }
+    // P4-03 closeout F04: never a current pick of a switched-off moment, even for a moment while the switch settles.
+    val active = com.hobbies.tracker.data.MomentSwitch.eligibleActive(all, settings.ui.offMoments)
     val smart = settings.ui.smartWhatNow
     // B22 (D75): optional questions. Never saved: they only re-rank while the sheet is open.
     var ask by remember { mutableStateOf(WhatNow.Ask()) }
@@ -89,14 +90,15 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
         snap?.let { WhatNow.quickPick(all, it.logs, false, out, WhatNow.bedtimeOf(settings)) }
     }
     val top = ranked.takeIf { it.isNotEmpty() }?.let { it[reroll % it.size] }
-    val picked: Moment? = manual ?: top?.moment ?: basic?.moment
+    // P4-03 closeout F04: a chip chosen before its moment was switched off no longer counts (falls back to the suggestion).
+    val picked: Moment? = com.hobbies.tracker.data.MomentSwitch.manualOrNull(manual, settings.ui.offMoments) ?: top?.moment ?: basic?.moment
     // Only for colours when there is nothing to suggest (the empty state below never shows a moment's title).
     val chosen = picked ?: Moment.QUICK
     var surprise by remember(chosen) { mutableStateOf<Item?>(null) }
     val item = if (picked == null) null else active.firstOrNull { it.moment == chosen }
     val accent = chosen.accent
     val reason = when {
-        manual != null -> Suggest.reason(chosen)
+        com.hobbies.tracker.data.MomentSwitch.manualOrNull(manual, settings.ui.offMoments) != null -> Suggest.reason(chosen)
         top != null -> top.reason.trimEnd('.') + "."
         basic != null -> basic.reason
         else -> "Nothing to suggest right now."

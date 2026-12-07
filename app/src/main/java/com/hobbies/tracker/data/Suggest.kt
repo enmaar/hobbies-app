@@ -25,7 +25,10 @@ object Suggest {
      * eligible ones ([WhatNow.suggestable]).
      */
     fun pickOrNull(moments: Set<Moment>, logs: List<LogEntry>, now: LocalDateTime = LocalDateTime.now(), nowMillis: Long = System.currentTimeMillis()): Pick? =
-        if ((moments - Moment.CAR).isEmpty()) null else pick(moments - Moment.CAR, logs, now, nowMillis)
+        if ((moments - Moment.CAR).isEmpty()) null
+        // P4-03 closeout F04: the answer is always one of [moments] (pick() already guarantees it for a non-empty set;
+        // this keeps it true by construction, whatever pick() becomes).
+        else pick(moments - Moment.CAR, logs, now, nowMillis).takeIf { it.moment in moments && it.moment != Moment.CAR }
 
     private fun isWeekend(t: LocalDateTime) = t.dayOfWeek == DayOfWeek.SATURDAY || t.dayOfWeek == DayOfWeek.SUNDAY
 
