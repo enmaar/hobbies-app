@@ -10,7 +10,7 @@ Source: `DECISIONS_AND_GATES.md` (sha256 `409425f3e4d1…`) (staged matrix is no
 
 | Gate | Title | What may be authorized at entry | Design approval | Later proof | Status |
 |---|---|---|---|---|---|
-| G01 | Baseline & kit incorporation | P4-01 read-only report only | P4-01 report; then separately approve sanitized docs incorporation; P4-02 harness authorized afterward | P4-02 fixtures and core checks; no future fixture required for read-only entry | OPEN |
+| G01 | Baseline & kit incorporation | P4-01 read-only report only | P4-01 report; then separately approve sanitized docs incorporation; P4-02 harness authorized afterward | P4-02 fixtures and core checks; no future fixture required for read-only entry | **CLOSED 2026-12-07** (owner; P4-02 accepted 9.6/10) |
 | G02 | Tracker amendments | P4-03/P4-04 tracker behavior proposals and scope/test plan | approve reversible eligibility and metadata boundaries per batch | legacy/re-enable/filter and source tests after respective changes | OPEN |
 | G03 | Release evidence and privacy | P4-05 high-water/privacy proposal | approve algorithm and synthetic provider fixtures | P4-05 tests; physical background proof P7-12 under C09 | OPEN |
 | G04 | IDs, ledger dependencies and writer model | P4-06 ID/wire/writer options and read-only inventory | approve encoding/legacy mapping before migration; P7-04 revisit writer | P4-06 concurrent fixtures; later compatibility evidence; no second writer assumed | OPEN |
@@ -38,7 +38,7 @@ Source: `DECISIONS_AND_GATES.md` (sha256 `409425f3e4d1…`) (staged matrix is no
 | G26 | Measured quality and final audit | P7-09 read-only profiling/calibrated acceptance plan | approve bounded fixes; split any persistent/security/cost changes into risky children | actual device comparisons, P7-10 polish, P7-11 semantic audit | OPEN |
 | G27 | Ultimate Bug Check and explicit production approval | P7-11 independent audit; P7-12 isolated real-save rehearsal separately authorized | approve rehearsal scope, actual compatibility matrix and final candidate readiness; P7-13 each live action separately approved | P7-12 full regression/readback; P7-13 post-release health/acceptance; release itself excluded from readiness | OPEN |
 
-G01 note: the P4-01 report and the documentation incorporation are separate stages of G01. **G01 stays OPEN** until P4-02 delivers its harness proof. Stage record (owner, 2026-12-07): stage 1 report ACCEPTED; stage 2 documentation incorporation ACCEPTED (review 9.6/10). G01 remains OPEN until the P4-02 proof is accepted.
+G01 note: the P4-01 report and the documentation incorporation are separate stages of G01. **G01 stays OPEN** until P4-02 delivers its harness proof. Stage record (owner, 2026-12-07): stage 1 report ACCEPTED; stage 2 documentation incorporation ACCEPTED (review 9.6/10). G01 remains OPEN until the P4-02 proof is accepted. **Stage 3: P4-02 harness proof ACCEPTED 2026-12-07 (final review 9.6/10, Hobbies Test 231 `7cb744f`); G01 CLOSED by the owner.**
 
 ## Final owner decisions FQ01–FQ15 and budget BUD-01
 
