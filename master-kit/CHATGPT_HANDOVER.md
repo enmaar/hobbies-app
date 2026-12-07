@@ -189,3 +189,10 @@ Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → 
 - Phases 0–3 are complete (B01–B05a, B11–B16, B17–B25). Nothing is merged into `main`; the owner's real app still runs the pre-kit production build.
 - **Next is a roadmap rethink, not B26.** The owner wants the reviewer to redo the roadmap from Phase 4 on, keeping or adapting Phases 5–7, using the owner's new ideas (the idea pack `OWNER_IDEAS.md`), the deferred register `DEFERRED.md` and the Phase 3 closeout summary `reports/PHASE3_CLOSEOUT.md`.
 - The rethink must keep the standing rules (section 5), the open release blockers (section 6) and the Ultimate Bug Check. A first production release (with D85's server deploy and the D71 reinstall) is a batch of its own whenever the owner wants it.
+
+## 10. Master Kit v1.1 adopted (2026-12-07)
+- The roadmap rethink produced **Master Kit v1.1** (Phases 4–7, P4-01 … P7-13), kept in the owner's private Drive. **P4-01** (read-only reconciliation) was reviewed 9.2/10, its supplement 9.7/10, and **accepted on 2026-12-07**. The owner then authorized a docs-only incorporation: [v1.1/](v1.1/README.md) (index, amendments AM-01…AM-06, hash manifest) and [EXECUTION_ORDER.md](EXECUTION_ORDER.md) (the only live status register).
+- Work branch: **`integration`** (from build 228). `main` untouched until the final release (FQ01).
+- B26–B49 are historical (do not execute). Sections 2 and 9 above describe the pre-v1.1 state and are kept as history.
+- **G01 is still OPEN** (needs P4-02 harness proof). **P4-02 is NOT STARTED and NOT AUTHORIZED**; it needs a separate owner approval after the incorporation closeout review.
+- Section 6 release blockers remain; v1.1 release additions are at the end of RELEASE_GATE.md.

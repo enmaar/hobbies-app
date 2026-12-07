@@ -305,3 +305,6 @@ Fast interactions: one-tap log/continue, find title within three interactions, o
 Respect personal-use scope, existing integrations and artwork; if distributing publicly verify IP/licensing, provider terms and privacy disclosures separately.
 **Batches:** B01, B09, B48, B49 | **Status:** IN PROGRESS | **Evidence:** B01 accepted 2026-11-30; owner decision Q6: personal use only, public release out of scope. B05a: signing continuity kept (same production certificate, pinned in CI; key moved to secrets without changing identity); historical credential exposure assessed (reports/B05a.md §6); public distribution would need the history decision there first. B05a ACCEPTED 2026-12-01 (9.8/10), D47–D49 approved; still IN PROGRESS for B48/B49
 **Revised batches (2026-11-30):** B01, B05a, B48, B49 (original mapping kept above for traceability)
+
+## v1.1 destinations (2026-12-07)
+All 73 requirements (O01–O28, A01–A45) keep their text, batches, status and evidence above. Their Master Kit v1.1 destinations are listed in [v1.1/CROSSWALK.csv](v1.1/CROSSWALK.csv) (kind `requirement`). Status and evidence keep being updated here; the batch that delivers them is authorized only through [EXECUTION_ORDER.md](EXECUTION_ORDER.md).

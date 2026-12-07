@@ -8,3 +8,9 @@
 - Manual checklist and screenshots (redact credentials); actual owner results when available.
 - Requirement evidence links/status, open issues with severity, corrective work, recommendation (ready for review / blocked).
 - Owner approval and independent reviewer findings (pending until actually given).
+
+## v1.1 additions (2026-12-07)
+- P-ID, authorization record from EXECUTION_ORDER.md, gates touched (state stays OPEN unless the owner approves), contracts and integration rows, original acceptance cases, applicable amendments.
+- Static counts vs executed results (run ids); unavailable checks listed as unavailable.
+- For AI/generation work: role per AM-02, gateway use, journal entries, spend (expected €0 unless a G07 envelope is approved).
+- Privacy check of the diff (no questionnaire content, routines, saves, credentials, screenshots).

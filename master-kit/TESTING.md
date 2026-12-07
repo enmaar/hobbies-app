@@ -17,7 +17,7 @@ Before each approved batch: verify current commit/branch, clean or documented wo
 2. Implementation: scoped diff and regression coverage; no unrelated edits.
 3. Evidence: exact pass/fail/skipped/not-run results (never infer). A build is not a test pass.
 4. Manual: owner checks test APK on phone using safe test profile/install approach. Record observed results, screenshots and defects.
-5. Independent review for B02–B10, B17, B26, B32/B36, B43–B45, B47–B49 and other risky changes. Block on critical/high unresolved findings; plan remediation.
+5. Independent review for B02–B10, B17 and (historical list) B26, B32/B36, B43–B45, B47–B49; since v1.1 (2026-12-07): every RISKY or DESIGN batch and other risky changes. Block on critical/high unresolved findings; plan remediation.
 6. Acceptance: owner approves; update register/roadmap/log. Only then proceed. Production release is separate explicit approval with recovery plan.
 
 Rollback: prefer forward-compatible repair for migrated data. Reverting code alone may be unsafe after schema change. Verify backup, old/new version compatibility and exact restoration on fixtures before any live action. Never claim lossless operation solely from static inspection.
@@ -52,3 +52,9 @@ Supersedes all earlier conflicting testing instructions (including the 2026-11-3
 ## Screenshots for visual review (B11)
 `screens.yml` (`scripts/screens.sh`) runs only with `[screens]` (before + after) or `[screens-before]` in the commit message, or by hand. It installs the "before" Hobbies Test build (`BEFORE_TAG`) and this commit's published test build on a 1080×2400 emulator, restores the synthetic save, makes a hero through the test hook and captures Home, Hero and every Settings page, also at 320 dp width and 1.5×/2.0× text. Results are published as a pre-release `b11-screens-<run>` with `B11_screenshots.zip` (artifacts can't be downloaded from Claude's sandbox). It is visual evidence, not a regression test; it lists what it could not capture.
 
+## v1.1 additions (owner-approved 2026-12-07; D32 above unchanged)
+- **DESIGN class:** read-only batches (P4-01, P4-08, P7-11 and the AM-01 child P4-09a): no code, fixtures, builds, tests or spending; output is a reviewed proposal.
+- **Evidence:** static counts (for example `@Test` annotations) are reported separately from executed test results with their run id. Unavailable checks are recorded as unavailable, never as passed.
+- **Acceptance safeguard (AM-05):** no acceptance with an open critical financial, privacy or security failure, whatever the score.
+- **Legacy recovery (AM-06):** synthetic Room 2 → candidate migration, backup v2 → candidate restore, ordinary Hobbies Test update and the D71 reinstall are four separate checks.
+- Cross-system checks per batch follow the private kit's `TESTING_AND_ACCEPTANCE.md` (hash in [v1.1/MANIFEST.tsv](v1.1/MANIFEST.tsv)).

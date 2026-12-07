@@ -2,7 +2,7 @@
 
 A personal Android hobby tracker (`app/`), a web version (`web/`) and a Supabase backend (`supabase/`).
 The full plan lives in [`master-kit/`](master-kit/README.md): roadmap, requirements, decisions, batch prompts and reports.
-For work on a roadmap batch, also read `master-kit/CLAUDE.md` and the batch prompt in `master-kit/prompts/`.
+For work on a roadmap batch, also read `master-kit/CLAUDE.md`, the live register [`master-kit/EXECUTION_ORDER.md`](master-kit/EXECUTION_ORDER.md) (the only place that says which batch is authorized) and that batch's just-in-time prompt. Since 2026-12-07 the plan is **Master Kit v1.1** (P4-01 … P7-13; index in [`master-kit/v1.1/`](master-kit/v1.1/README.md), full text in the owner's private Drive kit). The old prompts `master-kit/prompts/B26.md`–`B49.md` are **historical: do not execute**.
 
 ## Releasing
 0. **Public repository.** `enmaar/hobbies-app` is public (free CI). Everything pushed here is visible to anyone: never commit keys, passwords, tokens, real saves or personal data. The old private repository `enmaar/Hobby-Tracker` is archived history only.
@@ -45,3 +45,11 @@ Supersedes all earlier conflicting testing instructions.
 ## Style
 10. Keep the dark, cozy look, the six moments (one active title each, plus Up next), the painted hero art and calm behaviour in the car and at bedtime.
 11. Edge-to-edge scrolling on Home and Hero is intentional (D57, owner 2026-12-02): content may scroll behind the Android status bar. Don't add an opaque status-bar background or change the scrolling insets to prevent it, and don't report it as a defect.
+
+## Master Kit v1.1 execution rules (owner, 2026-12-07; adds to the rules above, replaces none)
+12. **Branches.** `integration` is the long-lived work branch (from build 228). Batch work runs on `claude/**` branches started from it and returns by an owner-merged pull request into `integration` ("fold into integration"). `main` stays untouched until the one final production release (FQ01); "merge" in rule 1 always means `main`. No manual `workflow_dispatch` runs unless the owner explicitly asks for one.
+13. **Staged gates.** One owner-authorized batch at a time (recorded in `master-kit/EXECUTION_ORDER.md`); every gate G01–G27 is OPEN until actual evidence and owner approval. DESIGN batches are read-only: no code, fixtures, builds, tests or spending.
+14. **Money.** No AI or provider spending without an owner-approved G07 envelope. Every paid request, retry, background job and fallback goes through one financial gateway backed by the non-rewindable journal (C02); a game restore never rewinds spending. Widgets never trigger paid generation. Budget policy BUD-01 authorizes nothing by itself.
+15. **Acceptance safeguard.** D32 and D73 stay. No batch is accepted with an open critical financial, privacy or security failure, or a data-loss, corruption, update, restore or signing risk, whatever the score. Static test counts are not executed tests; no runtime proof is marked done without executed evidence.
+16. **Privacy in this public repository.** Habit features (prayer, fitness) and their generic code may be public. Never commit original questionnaire answers, sensitive prompt wording, actual routines or times, private records, real saves, credentials, screenshots or identifying owner details. FQ05, G09 and C04 protections are unchanged. Privacy-check every commit.
+17. **Specification access.** The full v1.1 specification is the private Drive kit; check the files a batch uses against `master-kit/v1.1/MANIFEST.tsv`. If a required specification cannot be read or its hash differs, stop and ask the owner.

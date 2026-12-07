@@ -1,0 +1,284 @@
+kind,id,v1.1_destinations,note,source
+requirement,O01,P5-06 P6-03 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O02,P4-04 P7-02 P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O03,P4-04 P6-10 P7-01 P7-02,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O04,P5-12 P7-06,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O05,P5-12 P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O06,P5-05 P6-03 P6-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O07,P4-08 P7-05 P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O08,P7-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O09,P7-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O10,P5-03,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O11,P6-08,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O12,P4-03 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O13,P6-08,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O14,P4-04 P5-06 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O15,P4-05 P7-05 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O16,P4-03 P7-01 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O17,P4-04 P7-05 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O18,P6-10,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O19,P4-04 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O20,P4-12 P7-08,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O21,P5-02 P5-03 P6-03,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O22,P6-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O23,P5-01 P5-02 P6-01 P6-02,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O24,P4-14 P6-11,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O25,P5-08 P5-09 P5-10 P6-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O26,P5-14,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O27,P5-06 P5-07 P6-08,,registers/REQUIREMENTS_RECONCILED.md
+requirement,O28,P5-03 P7-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A01,P4-01 P7-11 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A02,P4-12 P7-08 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A03,P4-06 P7-04 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A04,P4-06 P7-04 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A05,P4-07 P5-03 P5-14,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A06,P4-07 P5-03 P4-15 P4-16,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A07,P4-09 P4-12 P4-13 P7-04 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A08,P4-02 P7-09 P7-11 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A09,P4-08 P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A10,P4-03 P4-08 P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A11,P4-04 P5-07 P7-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A12,P4-03 P7-05 P7-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A13,P4-08 P5-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A14,P5-12 P6-03 P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A15,P5-06 P6-03 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A16,P4-03 P7-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A17,P4-04 P7-08,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A18,P4-04 P7-02,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A19,P6-08 P6-10,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A20,P4-05 P7-05 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A21,P4-14 P6-11,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A22,P4-14 P5-03,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A23,P5-04 P5-05 P6-11,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A24,P5-05 P5-02 P6-05,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A25,P5-02,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A26,P5-06 P5-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A27,P5-03,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A28,P5-14,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A29,P5-12,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A30,P5-13,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A31,P5-13,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A32,P5-14b,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A33,P6-08,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A34,P5-01 P6-01 P6-02 P6-06,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A35,P5-08 P5-09 P5-10 P6-05 P6-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A36,P6-10,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A37,P6-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A38,P7-05 P7-06,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A39,P7-07,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A40,P7-09,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A41,P7-11 P7-12 P7-13,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A42,P4-14 P5-06,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A43,P4-14 P5-03,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A44,P4-08 P7-09 P7-10,,registers/REQUIREMENTS_RECONCILED.md
+requirement,A45,P4-09 P7-04 P7-09 P7-11 P7-12,,registers/REQUIREMENTS_RECONCILED.md
+historical_batch,B26,P4-03 P4-06 P4-07 P4-14 P4-15 P4-16 P5-02 P5-04 P5-06 P5-10 P6-11,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B27,P4-08 P4-09 P4-10 P4-14 P4-16 P5-04 P5-05 P5-08 P6-04 P6-05 P6-11,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B28,P4-03 P4-04 P4-13 P4-15 P4-16 P5-01 P5-02 P5-03 P5-05 P5-06 P5-10 P6-01 P6-03 P6-09 P7-01 P7-02,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B29,P4-04 P4-15 P4-16 P5-01 P5-02 P5-10 P6-01 P6-04 P7-01 P7-02,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B30,P4-05 P4-07 P4-08 P4-09 P4-10 P4-13 P4-14 P5-01 P5-06 P5-07 P6-02 P6-03 P6-04,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B31,P4-03 P4-14 P4-15 P4-16 P5-03 P5-10 P6-03 P7-02 P7-07,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B32,P4-06 P4-07 P4-14 P5-03 P5-11 P5-14,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B33,P4-08 P4-10 P4-11 P4-13 P5-07 P5-11 P5-12 P6-03 P7-06,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B34,P4-06 P4-07 P5-03 P5-06 P5-11 P5-13,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B35,P5-01 P5-12 P5-13 P6-03,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B36,P4-07 P5-03 P5-11 P5-14 P6-09,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B37,P4-09 P4-11 P4-12 P4-13 P5-11 P5-14b P7-08,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B38,P5-01 P5-05 P5-06 P5-07 P5-08 P5-09 P5-13 P6-02 P6-05 P6-06 P6-07 P6-08 P6-09 P7-06,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B39,P5-01 P5-05 P5-09 P5-13 P6-01 P6-02 P6-04 P6-07 P6-08 P6-09 P6-10,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B40,P4-08 P4-09 P4-10 P4-11 P4-13 P5-01 P5-04 P5-08 P5-09 P6-01 P6-02 P6-03 P6-04 P6-05 P6-06 P6-08 P7-06,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B41,P4-08 P4-09 P4-10 P4-11 P4-13 P5-01 P5-04 P5-08 P5-09 P5-10 P6-02 P6-03 P6-04 P6-05 P6-06 P6-07,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B42,P4-04 P4-15 P4-16 P6-10 P7-01 P7-02,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B43,P6-09,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B44,P4-07 P4-14 P5-04 P5-05 P6-05 P6-06 P6-09 P6-11,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B45,P4-03 P4-04 P4-05 P4-06 P4-11 P4-12 P4-15 P4-16 P6-04 P7-01 P7-03 P7-04 P7-05 P7-06,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B46,P4-03 P5-03 P6-05 P7-02 P7-07,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B47,P4-06 P4-11 P4-12 P4-15 P6-04 P7-03 P7-04 P7-08,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B48,P4-08 P4-09 P4-10 P4-11 P4-13 P4-17 P5-07 P5-08 P5-12 P5-15 P6-03 P6-05 P6-07 P6-12 P7-09 P7-10,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+historical_batch,B49,P4-01 P4-02 P4-05 P4-12 P4-17 P5-15 P6-12 P7-04 P7-09 P7-10 P7-11 P7-12 P7-13,prompt file kept byte-identical; do not execute,registers/ORIGINAL_BATCH_CROSSWALK.md
+deferred,DEF-01,P4-06,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-02,P7-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-03,P4-07,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-04,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-05,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-06,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-07,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-08,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-09,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-10,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-11,P7-05 P6-08,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-12,P7-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-13,P7-04 P7-05 P7-12,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-14,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-15,P7-07,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-16,P5-12,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-17,P5-12,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-18,P4-07,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-19,P4-07,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-20,P4-07,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-21,P7-08,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-22,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-23,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-24,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-25,P6-08,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-26,P4-07,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-27,P4-03,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-28,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-29,P4-03,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-30,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-31,P7-09,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-32,P4-04,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-33,P6-10,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-34,P7-09 P7-12,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-35,P4-01 P7-11,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-36,P4-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-37,P4-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-38,P4-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-39,P4-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-40,P4-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-41,P4-05,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-42,P7-12,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-43,P4-02,,registers/DEFERRED_RECONCILED.md
+deferred,DEF-44,P4-02,,registers/DEFERRED_RECONCILED.md
+owner_idea,Idea-A1,P4-12 P4-15 P7-04,,registers/NEW_FEATURES.md
+owner_idea,Idea-A2,P5-11 P5-12 P5-13 P5-14 P5-14b,,registers/NEW_FEATURES.md
+owner_idea,Idea-A3,P4-03 P7-05 P7-07,,registers/NEW_FEATURES.md
+owner_idea,Idea-A4,P4-14 P5-04 P5-05 P6-04 P6-05 P6-11,,registers/NEW_FEATURES.md
+owner_idea,Idea-A5,P5-01 P6-01 P6-02 P6-04 P6-06,,registers/NEW_FEATURES.md
+owner_idea,Idea-A6,P5-08 P5-09 P5-10 P6-04 P6-05 P6-07,,registers/NEW_FEATURES.md
+owner_idea,Idea-A7,P5-11 P5-12 P5-13,,registers/NEW_FEATURES.md
+owner_idea,Idea-A8,P7-01 P7-02,,registers/NEW_FEATURES.md
+owner_idea,Idea-A9,P7-03,,registers/NEW_FEATURES.md
+owner_idea,Idea-A10,P5-06 P5-07 P6-02 P6-03 P6-08,,registers/NEW_FEATURES.md
+owner_idea,Idea-A11,P4-09 P4-10 P4-11 P4-12 P4-13,,registers/NEW_FEATURES.md
+owner_idea,Idea-A12,P4-16 P5-05,,registers/NEW_FEATURES.md
+suggestion,S01,P6-05 P6-06,,TRACEABILITY.md
+suggestion,S02,P5-05,,TRACEABILITY.md
+suggestion,S03,P5-05 P6-08,,TRACEABILITY.md
+suggestion,S04,P5-09 P6-07,,TRACEABILITY.md
+suggestion,S05,P5-10 P6-07,,TRACEABILITY.md
+suggestion,S06,,REJECTED - do not implement,TRACEABILITY.md
+suggestion,S07,P5-12,,TRACEABILITY.md
+suggestion,S08,P5-13 P6-08,,TRACEABILITY.md
+suggestion,S09,P5-11 P5-14,,TRACEABILITY.md
+suggestion,S10,P5-11 P6-09,,TRACEABILITY.md
+suggestion,S11,P6-06,,TRACEABILITY.md
+suggestion,S12,P5-06 P6-02 P6-03,,TRACEABILITY.md
+suggestion,S13,P6-08,,TRACEABILITY.md
+suggestion,S14,,REJECTED - do not implement,TRACEABILITY.md
+suggestion,S15,P6-11,,TRACEABILITY.md
+suggestion,S16,P6-10,,TRACEABILITY.md
+suggestion,S17,P5-02 P6-04,,TRACEABILITY.md
+suggestion,S18,P4-15 P4-16,,TRACEABILITY.md
+suggestion,S19,P4-13,,TRACEABILITY.md
+suggestion,S20,P6-05 P6-06,,TRACEABILITY.md
+suggestion,S21,P5-07 P6-08,,TRACEABILITY.md
+suggestion,S22,P6-02,,TRACEABILITY.md
+suggestion,S23,P5-07 P6-03,,TRACEABILITY.md
+suggestion,S24,P5-08 P6-04,,TRACEABILITY.md
+suggestion,S25,P5-10 P6-07,,TRACEABILITY.md
+suggestion,S26,P6-05 P7-07,,TRACEABILITY.md
+suggestion,S27,P5-03 P6-03,,TRACEABILITY.md
+suggestion,S28,P5-01 P5-13 P6-04 P7-06,,TRACEABILITY.md
+suggestion,S29,P4-08 P4-10,,TRACEABILITY.md
+suggestion,S30,P6-08,,TRACEABILITY.md
+suggestion,S31,P6-09 P6-11,,TRACEABILITY.md
+suggestion,S32,P6-03 P6-05,,TRACEABILITY.md
+suggestion,S33,P7-02,,TRACEABILITY.md
+suggestion,S34,P7-02,,TRACEABILITY.md
+suggestion,S35,P6-10 P7-02,,TRACEABILITY.md
+suggestion,S36,P6-08,,TRACEABILITY.md
+suggestion,S37,P7-08,,TRACEABILITY.md
+suggestion,S38,P4-13,,TRACEABILITY.md
+suggestion,S39,P7-09,,TRACEABILITY.md
+suggestion,S40,P6-01 P6-02,,TRACEABILITY.md
+final_decision,FQ01,P7-11 P7-12 P7-13,,DECISIONS_AND_GATES.md
+final_decision,FQ02,P6-09,,DECISIONS_AND_GATES.md
+final_decision,FQ03,P5-06 P6-02,,DECISIONS_AND_GATES.md
+final_decision,FQ04,P5-06 P5-08,,DECISIONS_AND_GATES.md
+final_decision,FQ05,P4-15 P7-04,,DECISIONS_AND_GATES.md
+final_decision,FQ06,P4-09 P4-13,,DECISIONS_AND_GATES.md
+final_decision,FQ07,P4-08 P4-10,,DECISIONS_AND_GATES.md
+final_decision,FQ08,P5-04 P6-04,,DECISIONS_AND_GATES.md
+final_decision,FQ09,P5-01 P6-01,,DECISIONS_AND_GATES.md
+final_decision,FQ10,P5-03 P6-03,,DECISIONS_AND_GATES.md
+final_decision,FQ11,P4-11 P4-12 P7-08,,DECISIONS_AND_GATES.md
+final_decision,FQ12,P4-09 P4-10 P4-13,,DECISIONS_AND_GATES.md
+final_decision,FQ13,P6-05 P6-06 P6-07,,DECISIONS_AND_GATES.md
+final_decision,FQ14,P7-02,,DECISIONS_AND_GATES.md
+final_decision,FQ15,P4-08 P4-17 P5-15 P6-12 P7-10,,DECISIONS_AND_GATES.md
+acceptance_case,B26-T01,P4-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B26-T02,P4-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B26-T03,P5-03,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B26-T04,P4-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B27-T01,P5-04,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B27-T02,P5-05,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B27-T03,P5-05,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B27-T04,P6-05,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B27-T05,P7-06,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B28-T01,P5-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B28-T02,P5-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B28-T03,P5-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B29-T01,P5-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B29-T02,P5-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B29-T03,P5-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B30-T01,P5-06,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B30-T02,P5-06,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B30-T03,P5-07,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B30-T04,P5-06,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B31-T01,P5-03,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B31-T02,P5-03,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B31-T03,P5-03,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B31-T04,P7-07,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B32-T01,P5-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B32-T02,P5-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B32-T03,P5-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B33-T01,P5-11,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B33-T02,P5-12,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B33-T03,P5-12,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B33-T04,P5-12,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B34-T01,P5-13,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B34-T02,P5-13,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B34-T03,P5-13,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B35-T01,P5-13,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B35-T02,P5-13,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B36-T01,P5-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B36-T02,P5-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B36-T03,P5-14,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B37-T01,P5-14b,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B37-T02,P5-14b,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B37-T03,P5-14b,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B38-T01,P6-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B38-T02,P6-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B39-T01,P6-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B39-T02,P6-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B40-T01,P5-01,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B40-T02,P6-02,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B40-T03,P6-06,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B41-T01,P5-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B41-T02,P5-10,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B41-T03,P6-05,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B41-T04,P7-07,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B42-T01,P6-10,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B42-T02,P6-10,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B43-T01,P6-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B43-T02,P6-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B43-T03,P6-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B44-T01,P6-11,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B44-T02,P6-11,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B44-T03,P6-11,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B45-T01,P7-05,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B45-T02,P7-06,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B45-T03,P7-04,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B46-T01,P7-07,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B46-T02,P7-07,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B46-T03,P7-07,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B47-T01,P7-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B47-T02,P7-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B47-T03,P7-08,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B48-T01,P7-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B48-T02,P7-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B48-T03,P7-09,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B49-T01,P7-12,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B49-T02,P7-12,,registers/ORIGINAL_ACCEPTANCE_CASES.md
+acceptance_case,B49-T03,P7-11,,registers/ORIGINAL_ACCEPTANCE_CASES.md

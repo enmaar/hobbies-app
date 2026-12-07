@@ -1,4 +1,6 @@
-# Living roadmap — 49 batches
+# Living roadmap — 49 batches (B01–B25 history; B26–B49 SUPERSEDED)
+
+> **2026-12-07 (owner):** B26–B49 are SUPERSEDED by Master Kit v1.1 (P4-01 … P7-13); their requirements and acceptance cases are carried over ([v1.1/CROSSWALK.csv](v1.1/CROSSWALK.csv), [v1.1/ACCEPTANCE_CASES.md](v1.1/ACCEPTANCE_CASES.md)). This file is now history: the live status of future work is only in [EXECUTION_ORDER.md](EXECUTION_ORDER.md). Rows below are unchanged.
 
 Status values: NOT STARTED / IN PROGRESS / BLOCKED / READY FOR REVIEW / ACCEPTED / DEFERRED (owner-approved) / SUPERSEDED (owner-approved, replaced by the listed batches; requirements carried over). Every acceptance needs evidence and owner sign-off. Do not advance merely because code exists.
 
@@ -155,3 +157,6 @@ RISKY = batches affecting save data, backup/restore, migrations, synchronization
 **B12–B14 review carry-forwards (2026-12-02):** B15 clipped Hero navigation + accessibility; B16 animation/celebration polish; B46 widget/notification progress wording; cross-device UI-preference sync on hosted staging (RELEASE_GATE); a human TalkBack pass before release. Permanent: D57 edge-to-edge scrolling on Home and Hero.
 
 **B15–B16 review carry-forwards (2026-12-02):** B33: revisit the Collection tab (D58) and build the true shared-element card → detail transition (remaining part of O05). Release gate: human TalkBack, predictive Back, celebration restrictions, low-end rendering. **Phase 2 (B11–B16) COMPLETE 2026-12-02.**
+
+## v1.1 home of the historical batches B26–B49 (frozen mapping, 2026-12-07)
+Status of these rows: SUPERSEDED (owner-approved 2026-12-07), requirements carried over. The mapping is in [v1.1/CROSSWALK.csv](v1.1/CROSSWALK.csv) (kind `historical_batch`); no live status is kept here.

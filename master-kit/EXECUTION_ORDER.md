@@ -1,0 +1,79 @@
+# Execution order — the only live authorization and status register (v1.1)
+
+**Rule (AM-03):** this file governs *authorization* (which batch may run, who authorized it, when). The v1.1 roadmap ([v1.1/ROADMAP_INDEX.md](v1.1/ROADMAP_INDEX.md) → private Drive kit) governs *scope and dependencies*. No other document keeps a live status for P-batches: reports, the handover and notes link here. One batch at a time; nothing starts automatically; a batch runs only after an explicit owner authorization recorded below.
+
+## Baseline references
+- Accepted baseline: **build 228**, app commit `1a310c45346f7fb3ba8cf84e2d1011ee28e25769`; documentation head `cbc34a0cea07026c93671b6e109795b0eb12fbdd` (branch `claude/project-thread-723rjv`, kept).
+- Long-lived work branch: **`integration`**, created 2026-12-07 at `cbc34a0` (owner-approved). Accepted batch work returns here by an owner-merged pull request ("fold into integration"). **`main`** = production only, untouched until the FQ01 final release; merging into `main` is a production release (root CLAUDE.md rule 1).
+- Baseline tag `baseline-build-228` → `cbc34a0`: see the docs-incorporation closeout for its creation status.
+
+## Authorization log
+| Date (UTC) | Batch / step | Authorized by | Scope |
+|---|---|---|---|
+| 2026-12-06 | P4-01 | owner | strictly read-only reconciliation report |
+| 2026-12-07 | P4-01 acceptance + documentation incorporation + `integration` branch and baseline tag | owner | docs-only, sections C/F/H of the P4-01 supplementary report with the owner's final corrections; no app/web/Supabase/scripts/workflow/CI change, no build/test/CI/spend/production, no `main`, no P4-02 |
+
+## Status
+Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · ACCEPTED · BLOCKED. Gates are all OPEN unless noted ([v1.1/GATES.md](v1.1/GATES.md)).
+
+| Batch | Title | Risk | Status / authorization | Gates |
+|---|---|---|---|---|
+| P4-01 | Baseline reconciliation and execution contract | DESIGN | AUTHORIZED 2026-12-06 (read-only); report reviewed 9.2/10; supplement reviewed 9.7/10; **ACCEPTED 2026-12-07** (owner); documentation incorporation AUTHORIZED 2026-12-07 → done on `integration`, awaiting closeout review | G01 stage 1 (report) accepted; stage 2 (docs incorporation) delivered, pending review; **G01 OPEN** until P4-02 proof |
+| P4-02 | Test harness and exact restore timing | RISKY | **NOT STARTED, NOT AUTHORIZED** (separate owner approval after the docs-incorporation closeout review) | G01 |
+| P4-03 | Tracker eligibility and reversible Kobo deactivation | RISKY | NOT STARTED, NOT AUTHORIZED | G02 |
+| P4-04 | Metadata, connected apps and honest recommendation ranking | RISKY | NOT STARTED, NOT AUTHORIZED | G02 |
+| P4-05 | Release tracking reliability | RISKY | NOT STARTED, NOT AUTHORIZED | G03 |
+| P4-06 | Stable IDs and operation contracts | RISKY | NOT STARTED, NOT AUTHORIZED | G04 |
+| P4-07 | Auditable reward ledger and legacy migration | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G05 |
+| P4-08 | Global visual identity and design system approval | DESIGN | NOT STARTED, NOT AUTHORIZED | G06 |
+| P4-09a | Financial architecture approval (AM-01) | DESIGN | NOT STARTED, NOT AUTHORIZED | G07 |
+| P4-09b | Durable financial journal, mock only (AM-01) | RISKY | NOT STARTED, NOT AUTHORIZED | G07 |
+| P4-10 | Real art and motion feasibility laboratory | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G07 |
+| P4-11 | Permanent asset manifest and full offline library | RISKY | NOT STARTED, NOT AUTHORIZED | G08 |
+| P4-12 | Asset backup, encrypted privacy and exact recovery | RISKY | NOT STARTED, NOT AUTHORIZED | G08, G09 |
+| P4-13 | Production-capable generation queue and AI Workshop core | RISKY | NOT STARTED, NOT AUTHORIZED | G07, G08, G10 |
+| P4-14 | Economy, universal hero migration and mastery design | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G11 |
+| P4-15 | Shared habit engine and private prayer tracking | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G12 |
+| P4-16 | Basic-Fit attendance and weekly fitness progression | RISKY | NOT STARTED, NOT AUTHORIZED | G12, G13 |
+| P4-17 | Phase 4 polish and foundation acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18 |
+| P5-01 | Story canon and media spoiler boundaries | RISKY | NOT STARTED, NOT AUTHORIZED | G10, G14 |
+| P5-02 | Milestones, personal objectives, quests and game master | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G14 |
+| P5-03 | First win, combos, streak tiers and vault entitlements | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G15 |
+| P5-04 | Universal hero creator and identity reference sheets | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G11 |
+| P5-05 | Equipment wardrobe and visual evolution | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G11 |
+| P5-06 | Encounter model, rollout and boss lifecycle | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G16, G17 |
+| P5-07 | Boss stage art and active encounter UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G16 |
+| P5-08 | Companion creation, true sprite motion and evolutions | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17 |
+| P5-09 | Companion lifecycle, sanctuary, memorial and resurrection | RISKY | NOT STARTED, NOT AUTHORIZED | G17 |
+| P5-10 | Automatic companion expeditions and relationships | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G17 |
+| P5-11 | Card migration, ownership and milestone entitlements | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
+| P5-12 | Premium card book and rarity artwork | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G19 |
+| P5-13 | Acquisition history, favorites and spoiler protection | RISKY | NOT STARTED, NOT AUTHORIZED | G19 |
+| P5-14 | Crafting and fair collection completion | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
+| P5-14b | Secure versioned collectible content packs | RISKY | NOT STARTED, NOT AUTHORIZED | G19, G20 |
+| P5-15 | Phase 5 polish and progression acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
+| P6-01 | Story planning, branch preparation and literary engine | RISKY | NOT STARTED, NOT AUTHORIZED | G10, G14 |
+| P6-02 | Manga and novel readers with cinematic sequences | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G14, G16 |
+| P6-03 | Celebration presentation and reward vault UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15 |
+| P6-04 | Shared character dialogue and evolving memories | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G14, G21 |
+| P6-05 | Living world renderer and central village | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17, G22 |
+| P6-06 | Discoverable regions and optional light exploration | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G22 |
+| P6-07 | Sanctuary, expedition grounds and memorial presentation | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17, G22 |
+| P6-08 | Unified trophy room, adventure journal and museum | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G14 |
+| P6-09 | Permanent themed collections and legendary monuments | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19, G22 |
+| P6-10 | Yearly goals, annual review and monthly adventure recap | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G14 |
+| P6-11 | Prestige, endgame and lifetime progression | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G11 |
+| P6-12 | Phase 6 polish and fantasy-world acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18 |
+| P7-01 | Discovery and ranked media recommendations | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G23 |
+| P7-02 | Intelligent rituals, reminders and minimum viable adventure | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G15, G23 |
+| P7-03 | Mihon supported integration feasibility and implementation | RISKY | NOT STARTED, NOT AUTHORIZED | G24 |
+| P7-04 | Hero sync architecture decision and secure staging | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G09, G25 |
+| P7-05 | Web and Claude tracker parity | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G25 |
+| P7-06 | Web fantasy and collection parity | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G09, G25 |
+| P7-07 | Widget themes, hero scenes and wording | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
+| P7-08 | Portable history import and asset export | RISKY | NOT STARTED, NOT AUTHORIZED | G08, G09, G20, G24 |
+| P7-09 | Performance, battery, accessibility and privacy hardening | LOW | NOT STARTED, NOT AUTHORIZED | G09, G18, G26 |
+| P7-10 | Phase 7 integrated visual and interaction polish | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18, G26 |
+| P7-11 | Final traceability and independent product audit | DESIGN | NOT STARTED, NOT AUTHORIZED | G26, G27 |
+| P7-12 | Ultimate Bug Check and isolated release rehearsal | RISKY | NOT STARTED, NOT AUTHORIZED | G25, G27 |
+| P7-13 | Owner-controlled final production release gate | RELEASE | NOT STARTED, NOT AUTHORIZED | G27 |

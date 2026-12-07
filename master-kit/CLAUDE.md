@@ -1,4 +1,6 @@
-# Hobbies Ultimate — development constitution (v1.0)
+# Hobbies Ultimate — development constitution (v1.0, with the v1.1 execution contract at the end)
+
+> Since 2026-12-07 the batches are Master Kit v1.1 P-IDs. Where this v1.0 text says "Bxx", read the authorized P-batch; B26–B49 are historical. The v1.0 text below is kept unchanged.
 
 ## Product identity
 Hobbies is an existing personal Android hobby tracker and synchronized web app, not a new game. Protect its six contextual moments (In the car, Quick moments, Kobo reading, Steam Deck, Big screen, Bedtime), one active title per moment and an intentional Up next queue. Keep the dark cozy palette, original painted Monk/home/time-of-day art, unified sticker book, automatic progress integrations and What Now? / scroll catcher. Real hobby enjoyment comes first; RPG progression follows automatically. No mandatory chores, permanent punishment, artificial near-misses, FOMO, paid randomized packs or forced variety. Treat all creative additions as optional where appropriate.
@@ -14,3 +16,11 @@ Hobbies is an existing personal Android hobby tracker and synchronized web app, 
 
 ## Completion definition
 All mapped requirements have evidence, relevant regression/migration tests pass, existing features remain available, the test artifact is identified, manual checks are completed by owner, and no open blocker remains. No release without explicit owner approval. For read-only B01, produce a baseline report, not a code change; no new APK is required if baseline cannot build. For B49, reconcile every requirement and list residual risks rather than declare success by default.
+
+## v1.1 execution contract (adopted 2026-12-07)
+- **Authorization (C01):** a batch runs only after the owner's explicit authorization is recorded in [EXECUTION_ORDER.md](EXECUTION_ORDER.md); the record names the scope, date and approver. Gates follow the staged matrix in [v1.1/GATES.md](v1.1/GATES.md); every gate is OPEN until evidence plus owner approval.
+- **Scope:** the adopted private Drive kit is the full specification; [v1.1/AMENDMENTS.md](v1.1/AMENDMENTS.md) holds approved amendments that govern the future scope they name. [v1.1/ROADMAP_INDEX.md](v1.1/ROADMAP_INDEX.md) indexes scope and dependencies; it has no status.
+- **Just-in-time prompts:** written only for an authorized batch; they copy its adopted scope, acceptance criteria, gates, contracts, original acceptance cases and integration rows verbatim from the Drive source, add applicable amendments, and pass a privacy check. If a required source cannot be accessed or its hash differs from [v1.1/MANIFEST.tsv](v1.1/MANIFEST.tsv), stop.
+- **Splits (C11):** a split keeps the parent ID; children inherit dependencies, gates, contracts, original cases and crosswalk rows. Only the N01 split of P4-09 (AM-01) is adopted; other proposed splits are provisional.
+- **Driving rule:** the existing calm car/bedtime rules stay in force (no distracting UI while driving).
+- **Reports:** separate static counts from executed results; record unavailable checks honestly; report residual risks.

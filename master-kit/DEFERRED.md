@@ -82,3 +82,6 @@ Human TalkBack, predictive Back on a real phone, low-end rendering, real Google 
 - Add an item when a review finding is deferred (D73) or a report lists a carry-forward; give its source and a proposed home.
 - When an item is done, mark it **Done (batch, commit)** instead of deleting it; the rethink can prune.
 - Never put secrets, keys or personal data here.
+
+## v1.1 tracking IDs (2026-12-07)
+The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with planned destinations, listed in [v1.1/CROSSWALK.csv](v1.1/CROSSWALK.csv) (kind `deferred`; source: the private kit's `registers/DEFERRED_RECONCILED.md`). This file stays the one authoritative deferred register; no row was deleted or renumbered.

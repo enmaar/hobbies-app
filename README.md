@@ -1,5 +1,7 @@
 # Hobbies 🌙
 
+> This repository is public (it uses free GitHub Actions). It holds code and planning documents only: no keys, real saves or personal records. Development happens on the `integration` branch; `main` is reserved for the final production release.
+
 A cozy Android app that replaces mindless scrolling with your own hobbies.
 Six moments, each with exactly one current pick and a queue:
 

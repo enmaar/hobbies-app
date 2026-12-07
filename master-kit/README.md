@@ -1,4 +1,6 @@
 # Hobbies Ultimate — Master Development Kit
+
+> **2026-12-07: superseded for future work by Master Kit v1.1** (Phases 4–7, batches P4-01 … P7-13). Start at [EXECUTION_ORDER.md](EXECUTION_ORDER.md) (the only live status and authorization register) and [v1.1/README.md](v1.1/README.md) (authority model, index, hash manifest). B26–B49 below are historical. The v1.0 text is kept unchanged.
 Version 1.0 | Baseline: supplied source export and Android build 77 screenshots (29 November 2026).
 
 ## Start here
