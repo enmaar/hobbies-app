@@ -176,15 +176,28 @@ val() { echo "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
 #     not-yet-shown moments queue): it must equal the file exactly, the queue included.
 #  2. Then the screen's own clean-up (test_restore_settled): the settled save must equal the EXPECTED settled save.
 # exact_restore <check function> <restore hook output> <the backup file's own fingerprint, or "">
-p402_exact=0
+# exact_restore <check function> <restore hook output> <the backup file's own fingerprint, or ""> [<the source save's fingerprint>]
+# Closeout F02: with a source fingerprint (from test_backup_checked), the chain is strict end to end:
+# source save == backup file == restored save, every part and field, the moments queue included.
+# Closeout F03: the settled check runs only on a fresh capture of this restore; a second settled check fails closed.
+p402_exact=0; p402_source=0
 exact_restore() {
-  local fn=$1 r=$2 want=$3 s
-  $fn "P4-02 exact: read inside the restore guard" "$(val "$r" EXACT_CAPTURED)" "true"
+  local fn=$1 r=$2 want=$3 src=${4:-} s
+  $fn "P4-02 exact: read inside the restore guard (fresh capture)" "$(val "$r" EXACT_CAPTURED)" "true"
   $fn "P4-02 exact: the restored save is exactly the file (moments queue included)" "$(val "$r" EXACT_MATCHES_FILE)" "true"
   [ -n "$want" ] && $fn "P4-02 exact: the restored save has the backup file's fingerprint" "$(val "$r" EXACT_FINGERPRINT)" "$want"
+  [ -n "$src" ] && $fn "P4-02 exact: the restored save is exactly the source save" "$(val "$r" EXACT_FINGERPRINT)" "$src"
   s=$(hook --es test_restore_settled 1); echo "$s"
   $fn "P4-02 settled: after the screen's clean-up, exactly the expected settled save" "$(val "$s" SETTLED_OK)" "true"
   p402_exact=$((p402_exact + 1))
+}
+# checked_backup <check function> <test_backup_checked output>: closeout F02, source -> backup completeness.
+checked_backup() {
+  local fn=$1 r=$2
+  $fn "core: backup" "$(val "$r" BACKUP)" "ok"
+  $fn "P4-02 source: the backup file holds exactly the settled source save (every part and field)" "$(val "$r" SOURCE_MATCHES_FILE)" "true"
+  $fn "P4-02 source: making the backup changed nothing on the phone" "$(val "$r" SOURCE_STABLE)" "true"
+  p402_source=$((p402_source + 1))
 }
 
 step "First adventure"
@@ -255,10 +268,14 @@ r=$(hook --es test_restore_file fixture-v2.json); echo "$r"
 expect "restore the v2 fixture" "$(val "$r" RESTORE)" "Restored"
 expect "P4-02 exact: the v2 file's titles and history exactly (it has no hero or settings)" "$(val "$r" EXACT_MATCHES_FILE)" "true"
 fpA=$(val "$r" FINGERPRINT)
-
-partsA=$(val "$r" PARTS)
-r=$(hook --es test_backup_now 1); echo "$r"
+# Closeout F02: the v2 restore settles deterministically (strict settled check) before the source is read, so nothing
+# can tidy the save between the source read and the backup.
+s=$(hook --es test_restore_settled 1); echo "$s"
+expect "P4-02 settled: the v2 restore settles exactly as expected" "$(val "$s" SETTLED_OK)" "true"
+partsA=$(val "$(hook --es test_fingerprint 1)" PARTS)
+r=$(hook --es test_backup_checked 1); echo "$r"
 expect "create a checked backup" "$(val "$r" BACKUP)" "ok"
+checked_backup expect "$r"; fpsK=$(val "$r" SOURCE_FINGERPRINT)
 # The round trip must give back exactly what the backup holds (fpK). The save is also expected to be unchanged between
 # the restore and the backup; if it is not, the part that changed is shown (a reward round or a time-zone mark).
 fpK=$(val "$r" BACKUP_FILE_FINGERPRINT)
@@ -278,12 +295,14 @@ fpB=$(val "$r" EXACT_FINGERPRINT)
 r=$(hook --es test_restore_file daily.json); echo "$r"
 expect "restore the backup made on the device" "$(val "$r" RESTORE)" "Restored"
 expect "the round trip gives exactly the same save" "$(val "$r" EXACT_FINGERPRINT)" "$fpK"
-exact_restore expect "$r" "$fpK"
+exact_restore expect "$r" "$fpK" "$fpsK"
 
 # B04b closeout: a cover look-up that started before a restore must not land on the restored save (same ids, another save).
 r=$(hook --es test_meta_race fixture-v3.json); echo "$r"
 expect "closeout: restore during a cover look-up" "$(val "$r" RESTORE)" "Restored"
 expect "closeout: the late look-up result is not written onto the restored save" "$(val "$r" META_RACE)" "refused"
+expect "P4-02 exact: the meta-race restore was captured fresh inside the restore guard" "$(val "$r" EXACT_CAPTURED)" "true"
+expect "P4-02 settled: the meta-race settled check used that fresh capture" "$(val "$r" SETTLED_FRESH)" "true"
 # P4-02: the restored save is read inside the restore guard; after the refused look-up it may differ only as the
 # screen's clean-up rules allow (strict settled check), never by the look-up.
 expect "closeout: the restored save stays exactly as restored (settled check)" "$(val "$r" SETTLED_OK)" "true"
@@ -477,10 +496,9 @@ b04a "gold did not go down" "$([ "${gold_now:-0}" -ge "${gold_b04a:-0}" ] && ech
 b04a "still the same migration record" "$(grep -o '"migration":{[^}]*}' smoke/b04a-hero-2.json)" "$(grep -o '"migration":{[^}]*}' smoke/b04a-hero-1.json)"
 b04a "still the same day rule" "$(grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b04a-hero-2.json)" "$(grep -o '"dayRule":[0-9]*,"dayRuleAt":[0-9]*' smoke/b04a-hero-1.json)"
 # Core check (D32): backup and restore round trip on the final save.
-fpr=$(hook --es test_fingerprint 1); fp0=$(val "$fpr" FINGERPRINT); parts0=$(val "$fpr" PARTS)
-r=$(hook --es test_backup_now 1); echo "$r"
-b04a "core: backup" "$(val "$r" BACKUP)" "ok"
-fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT)
+r=$(hook --es test_backup_checked 1); echo "$r"
+checked_backup b04a "$r"
+fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 # (The hero-less case, where the moment travels in the backup's extras, is covered by ProgressBackupTest.)
 b04a "the backup keeps the day-rule moment" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'dayRuleAt' && echo yes || echo no)" "yes"
@@ -493,7 +511,7 @@ b04a "core: restore" "$(val "$r" RESTORE)" "Restored"
 # that queue is then checked separately against the expected settled save.
 adb shell "run-as $PKG cat files/rpg_state.json" | tr -d '\r' > smoke/b04a-hero-after-restore.json
 b04a "core: restore brings back exactly the same save (queue included)" "$(val "$r" EXACT_FINGERPRINT)" "$fpfile"
-exact_restore b04a "$r" "$fpfile"
+exact_restore b04a "$r" "$fpfile" "$fpsrc"
 r=$(hook --es test_plus_one 1); echo "$r"
 b04a "core: +1 after the restore" "$(val "$r" PLUS)" "ok"
 timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null
@@ -813,9 +831,9 @@ b19 "a shared list of lines keeps the Paste a list screen" "$(has b19-list 'text
 adb shell input keyevent BACK; sleep 2
 
 # Core (D32): backup and restore round trip with the quick-added titles, then a +1.
-r=$(hook --es test_backup_now 1); echo "$r"
-b19 "core: backup" "$(val "$r" BACKUP)" "ok"
-fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT)
+r=$(hook --es test_backup_checked 1); echo "$r"
+checked_backup b19 "$r"
+fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 b19 "the backup is the current format (11, B22)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "11"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b19.json'"
@@ -824,7 +842,7 @@ fpb=$(fp)
 r=$(hook --es test_restore_file b19.json); echo "$r"
 b19 "core: restore" "$(val "$r" RESTORE)" "Restored"
 b19 "core: restore brings back exactly the same save (read inside the restore guard)" "$(val "$r" EXACT_FINGERPRINT)" "$fpfile"
-exact_restore b19 "$r" "$fpfile"
+exact_restore b19 "$r" "$fpfile" "$fpsrc"
 sleep 3
 after=$(hook --es test_b19 state); echo "$after"
 b19 "after restore: the same B19 titles" "$(val "$after" B19_TITLES)" "$(val "$before" B19_TITLES)"
@@ -903,9 +921,9 @@ else
 fi
 adb shell input keyevent BACK; sleep 2
 # Core (D32): backup (format 11 since B22, with the length) and restore round trip, then a +1.
-r=$(hook --es test_backup_now 1); echo "$r"
-b20 "core: backup" "$(val "$r" BACKUP)" "ok"
-fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT)
+r=$(hook --es test_backup_checked 1); echo "$r"
+checked_backup b20 "$r"
+fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 b20 "the backup is format 11 (B22)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "11"
 b20 "the backup holds the length" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'manual' && echo yes || echo no)" "yes"
@@ -915,7 +933,7 @@ fpb=$(fp)
 r=$(hook --es test_restore_file b20.json); echo "$r"
 b20 "core: restore" "$(val "$r" RESTORE)" "Restored"
 b20 "core: restore brings back exactly the same save (read inside the restore guard)" "$(val "$r" EXACT_FINGERPRINT)" "$fpfile"
-exact_restore b20 "$r" "$fpfile"
+exact_restore b20 "$r" "$fpfile" "$fpsrc"
 sleep 3
 after=$(hook --es test_b20 state); echo "$after"
 b20 "after restore: the length is back" "$(val "$after" LENGTH_SAVED)" "600/true"
@@ -999,9 +1017,9 @@ b21 "a correction is no new run and withdraws the finish" "$(val "$r" CORRECTION
 b21 "a deleted title keeps its history" "$(val "$r" DELETED_HISTORY)" "true"
 b21 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
 # Core (D32): backup (format 11 since B22, with the runs) and restore round trip, then a +1.
-r=$(hook --es test_backup_now 1); echo "$r"; b21_bk="$r"
-b21 "core: backup" "$(val "$r" BACKUP)" "ok"
-fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT)
+r=$(hook --es test_backup_checked 1); echo "$r"; b21_bk="$r"
+checked_backup b21 "$r"
+fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 b21 "the backup is format 11" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "11"
 b21 "the backup holds the history" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'B21 note' && echo yes || echo no)" "yes"
@@ -1011,7 +1029,7 @@ fpb=$(fp)
 r=$(hook --es test_restore_file b21.json); echo "$r"
 b21 "core: restore" "$(val "$r" RESTORE)" "Restored"
 b21 "core: restore brings back exactly the same save (read inside the restore guard)" "$(val "$r" EXACT_FINGERPRINT)" "$fpfile"
-exact_restore b21 "$r" "$fpfile"
+exact_restore b21 "$r" "$fpfile" "$fpsrc"
 sleep 3
 after=$(hook --es test_b21 state); echo "$after"
 # B21 acceptance (diagnostics only, no check): which hero fields differ between the backup, the save read right after the
@@ -1366,16 +1384,16 @@ else
 
   # i. Core: backup and restore round trip; the restore pauses syncing again (until you choose).
   fp0=$(val "$(hook --es test_fingerprint 1)" FINGERPRINT)
-  r=$(hook --es test_backup_now 1); echo "$r"
-  b04b "core: backup" "$(val "$r" BACKUP)" "ok"
-  fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT)
+  r=$(hook --es test_backup_checked 1); echo "$r"
+  checked_backup b04b "$r"
+  fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
   newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
   b04b "the new backup is the current format (11, B22)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "11"
   adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b04b.json'"
   r=$(hook --es test_restore_file b04b.json); echo "$r"
   b04b "core: restore" "$(val "$r" RESTORE)" "Restored"
   b04b "core: restore brings back exactly the same save (read inside the restore guard)" "$(val "$r" EXACT_FINGERPRINT)" "$fpfile"
-  exact_restore b04b "$r" "$fpfile"
+  exact_restore b04b "$r" "$fpfile" "$fpsrc"
   adb shell am force-stop $PKG
   r=$(hook --es test_sync now); echo "$r"
   b04b "after a restore and a restart: paused" "$(val "$r" STATUS)" "PAUSED_RESTORE"
@@ -1688,6 +1706,12 @@ p402 "the app's own save is untouched" "$(val "$r" APP_SAVE_UNTOUCHED)" "true"
 r=$(hook --es test_legacy_room ../databases/hobbies.db); echo "$r"
 p402 "the legacy hook refuses paths" "$(val "$r" LEGACY)" "Refused: not a plain file name"
 p402 "strict exact + settled restore checks ran (B02b, B04a, B19, B20, B20 previous build, B21, B04b)" "$([ "$p402_exact" -ge 7 ] && echo yes || echo "only $p402_exact")" "yes"
+p402 "source == backup file checks ran (B02b, B04a, B19, B20, B21, B04b)" "$([ "$p402_source" -ge 6 ] && echo yes || echo "only $p402_source")" "yes"
+# Closeout F03: a settled check without a fresh capture of the latest restore must fail closed. The first call uses up
+# any capture still waiting (a later step may have restored without a settled check); the second has none left.
+hook --es test_restore_settled 1 > /dev/null
+r=$(hook --es test_restore_settled 1); echo "$r"
+p402 "a settled check without a fresh capture fails closed" "$(val "$r" SETTLED_OK | cut -d: -f1)" "false"
 if [ -n "${p402_prev_backup:-}" ]; then
   p402 "the previous Hobbies Test's own backup restored exactly" "$p402_prev_backup" "true"
 else
@@ -1695,7 +1719,7 @@ else
 fi
 r=$(hook --es test_plus_one 1)
 p402 "core: +1 after the legacy check" "$(val "$r" PLUS)" "ok"
-echo "P4-02 SUMMARY: exact restore checks $p402_exact, legacy Room v2->v7 $( [ "$(val "$r" PLUS)" = ok ] && echo run), failed $p402_fail"
+echo "P4-02 SUMMARY: exact restore checks $p402_exact, source==backup checks $p402_source, legacy Room v2->v7 $( [ "$(val "$r" PLUS)" = ok ] && echo run), failed $p402_fail"
 echo "P4-02 device checks failed: $p402_fail"
 crashes=$((crashes + p402_fail))
 

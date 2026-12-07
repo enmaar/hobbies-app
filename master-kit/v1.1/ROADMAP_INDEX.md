@@ -19,7 +19,7 @@ Status column is deliberately absent: see EXECUTION_ORDER.md (the only live regi
 | P4-09 | 4 | Isolated AI laboratory cost and security harness | RISKY | P4-06, P4-08 | G07 | C01, C02, C09, C11 | — | 0 | B27, B30, B37, B40, B41, B48 | AM-01 |
 | ↳ P4-09a | 4 | Financial architecture approval (child of P4-09, AM-01) | DESIGN | P4-06, P4-08 | G07 (design only) | C01, C02, C09, C11 | — | (parent's) | (parent's) | AM-01 |
 | ↳ P4-09b | 4 | Durable financial journal implementation and verification, mock providers only (child of P4-09, AM-01) | RISKY | P4-09a | G07 (still OPEN after) | C01, C02, C09, C11 | — | (parent's) | (parent's) | AM-01 |
-| P4-10 | 4 | Real art and motion feasibility laboratory | RISKY | P4-09 (**P4-09b verified**, AM-01) | G06, G07 | C01, C07, C11 | — | 0 | B27, B30, B33, B40, B41, B48 | AM-01, AM-02 |
+| P4-10 | 4 | Real art and motion feasibility laboratory | RISKY | P4-09 (**P4-09b verified**, AM-01) | G06, G07 | C01, C02, C07, C11 | — | 0 | B27, B30, B33, B40, B41, B48 | AM-01, AM-02 |
 | P4-11 | 4 | Permanent asset manifest and full offline library | RISKY | P4-07, P4-10 | G08 | C01, C03, C08, C11 | I11 | 0 | B33, B37, B40, B41, B45, B47, B48 | — |
 | P4-12 | 4 | Asset backup, encrypted privacy and exact recovery | RISKY | P4-11 | G08, G09 | C01, C02, C03, C04, C08, C11 | — | 0 | B37, B45, B47, B49 | — |
 | P4-13 | 4 | Production-capable generation queue and AI Workshop core | RISKY | P4-09 (P4-09b authority, extended; AM-01), P4-11, P4-12 | G07, G08, G10 | C01, C02, C03, C06, C08, C09, C11 | I01, I14 | 0 | B28, B30, B33, B37, B40, B41, B48 | AM-01, AM-02 |

@@ -59,7 +59,8 @@ import java.io.File
  *        driving, snooze, opt-out, caught-up title untouched, see [b25Step]) | state (enabled, titles, notified, pending)
  *   P4-02: test_restore_file now also prints EXACT_* (the save read inside the restore guard, see [P402Hooks]) ·
  *        test_restore_settled 1 (the screen's clean-up, then the strict settled check) · test_legacy_room <fixture.json>
- *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row)
+ *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row) ·
+ *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -99,7 +100,9 @@ object TestHooks {
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
-        if (restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
+        val backupChecked = intent.getStringExtra("test_backup_checked")
+        if (backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -247,6 +250,7 @@ object TestHooks {
                         }
                     }
                 }
+                if (backupChecked != null) P402Hooks.backupChecked(app, out)
                 if (restoreSettled != null) P402Hooks.settled(app, out)
                 if (legacyRoom != null) {
                     if (!plainName.matches(legacyRoom)) out.append("LEGACY=Refused: not a plain file name\n")

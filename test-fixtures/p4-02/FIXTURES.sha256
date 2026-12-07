@@ -6,3 +6,4 @@ d0e1cc3cdc523094452e18a7e9066bdeb7a8ec622524228c2f12027d8700b233  test-fixtures/
 7221240c3ce4a7b99d8fbcd9c258f02e276e91ea5aae4823911d12c9b529b697  test-fixtures/p4-02/room-v2-legacy.json
 bc22749c155ef0f266ed153161e0be371f3e056a7f47fc4964999b13cc5b2472  test-fixtures/p4-02/guard/bad-alias.kt.txt
 a846c9b038957fbcedaece4cbb3bb5e00a5cda0ff863805eea620468a11488ca  test-fixtures/p4-02/guard/good-alias.kt.txt
+1d3092cd1298f8849febc8888363408d11359eaf9a58e5a3f8b56d31080207fe  test-fixtures/p4-02/guard/bad-spacing.kt.txt

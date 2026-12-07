@@ -92,7 +92,9 @@ jobs:
           # B22: the emulator's isolated test server reads bodies with split characters exactly (hero read-back finding).
           node supabase/tests/http-body.test.mjs
           # P4-02: strict synthetic hero read-back through the whole isolated HTTP path (the real-save blocker stays open).
-          node supabase/tests/hero-readback.test.mjs
+          # Closeout F04: it runs only on a positively approved disposable database (opt-in + local + superuser + no Supabase schemas).
+          node supabase/tests/disposable-db.test.mjs
+          HOBBIES_DISPOSABLE_DB=1 node supabase/tests/hero-readback.test.mjs
 
       - name: Unit tests (must pass before anything is built or published)
         env:

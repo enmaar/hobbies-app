@@ -7,6 +7,7 @@
 // each in one deterministic loop (no reruns). Failing-first: the same transmission to a naive chunk-by-chunk reader
 // breaks the text. The real-save release blocker (isolated copy of the real save, Ultimate Bug Check) stays OPEN.
 //   PGHOST/PGPORT/PGUSER/PGPASSWORD  a throwaway server (CI: postgres:16 service). Never the live project.
+//   HOBBIES_DISPOSABLE_DB=1           required opt-in (closeout F04, see disposable-db.mjs)
 import http from "node:http";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -14,9 +15,14 @@ import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
+import { assertDisposable } from "./disposable-db.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+// Closeout F04: positive proof of an approved disposable database (opt-in, local server, superuser, no Supabase schemas)
+// before the test server starts; the hosted-name refusal stays as a second line.
 if (/supabase\.(co|com)/.test(String(process.env.PGHOST ?? ""))) throw new Error("Refusing: throwaway database only");
+await assertDisposable(pg);
 const SEED = "9007199254740993"; // 2^53 + 1: not representable as a JavaScript number
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

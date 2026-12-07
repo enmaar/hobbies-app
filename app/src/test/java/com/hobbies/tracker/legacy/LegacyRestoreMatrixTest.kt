@@ -24,6 +24,13 @@ import java.nio.file.Files
  * P4-02 (AM-06 check 2, AM-07, C08): every backup format the candidate can meet, 1 to 11, restores EXACTLY with the real
  * [RestoreEngine]; an app at every older format refuses a newer file before anything changes; and the exact committed
  * save can be read before anything else may tidy it (DEF-44). Synthetic data only; committed fixtures are never resealed.
+ *
+ * What this matrix is, exactly (closeout minor note): formats 2, 3, the B03a legacy-hero save and the build-192 format-9
+ * backup are the committed HISTORICAL fixtures; format 1 is the v2 fixture relabelled, formats 4–8 and 10 are synthetic
+ * current contents relabelled to that format (only fields it already had) and sealed again; 11 is made by today's code.
+ * "An older app refuses a newer file" runs today's [BackupCheck] with the older app's configured supported-version limit
+ * (`current = old`), NOT the historical APKs themselves. The ordinary previous-Hobbies-Test update and its own backup are
+ * the executed emulator check (smoke: update from the previous build).
  */
 class LegacyRestoreMatrixTest {
     private lateinit var dir: File
