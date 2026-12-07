@@ -1,7 +1,7 @@
 Review P4-08 (Global visual identity and design system approval, DESIGN) for Hobbies v1.1. Repository enmaar/hobbies-app, branch claude/project-thread-2tgmhe (from integration 87d6409). Report: master-kit/reports/P4-08.md (docs only, no code). The owner will attach the four private boards (art styles, Home, Hero, colours/type); they are not in the public repository on purpose (rule 16, no screenshots).
 
 Please check:
-1. Are the three concepts (A Cozy Night+, B Gilded Chronicle, C Lantern Diorama) and the four same-subject art treatments genuinely distinct, grounded in the actual app, and clearly labelled current vs concept?
+1. Are the four concepts (A Cozy Night+, B Gilded Chronicle, C Lantern Diorama, H Obsidian Cinema, the last rebuilt from the owner's own brainstorm) and the four same-subject art treatments genuinely distinct, grounded in the actual app, and clearly labelled current vs concept?
 2. Do all concepts keep D57 (edge-to-edge), D58 (five tabs), contrast/48 dp/accessibility, densities, the Continue bar and direct +1/Undo/timer, with no added steps (A44)?
 3. Is the two-layer token proposal (functional vs ceremonial, one swappable VisualDirection) a sound native design-system structure, and are the ceremonial type rules safe?
 4. Is the G06 stage honest: provisional direction only, no final style guessed, no implementation or prototype implied, final art only after P4-10?
