@@ -57,9 +57,14 @@ import java.security.MessageDigest
  * - v11 (B22, D74/D77): the same layout; titles may carry `tags`. Titles without tags are written exactly as before, so
  *   older files and their seals are unchanged. An app from before B22 would drop the tags without a word, so the version
  *   goes up and those apps refuse the file. v1–v10 files still restore (no tags).
+ * - v12 (P4-03 closeout F07, owner-approved 2026-12-07): the same layout; the appearance settings may carry `kobo`
+ *   (whether the Kobo moment is on) and titles may sit on the `ARCHIVED` / `ARCHIVED_PICK` shelves of a switched-off
+ *   moment. A format-11 app (Hobbies Test 231–237) would drop `kobo` without a word (a restored "Kobo on" would come back
+ *   as off and archive the Kobo titles), so the version goes up and those apps refuse the file. v1–v11 files still
+ *   restore exactly; a v11 file without `kobo` means Kobo off, as since P4-03.
  */
 object BackupFormat {
-    const val CURRENT = 11
+    const val CURRENT = 12
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

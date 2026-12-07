@@ -279,7 +279,7 @@ class LibraryTest {
     @Test fun backupsAreFormat8AndRestoreShelvesAndFavouritesExactly() = runBlocking {
         val lib = library()
         val text = BackupFormat.encode(engine(BackupRestoreTest.FakeStores(lib, emptyList(), PortableSettings(), RpgState())).snapshot())
-        assertEquals(11, BackupFormat.decode(text).version) // B22: format 11 (tags)
+        assertEquals(12, BackupFormat.decode(text).version) // B22: format 11 (tags); P4-03: 12
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         val target = BackupRestoreTest.FakeStores()
         assertTrue(engine(target).restore(ok.data) is RestoreResult.Restored)
