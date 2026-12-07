@@ -1011,7 +1011,7 @@ object TestHooks {
                 val snap = repo.snapshotNow()
                 val noon = java.time.LocalDateTime.now().withHour(12)
                 val zone = java.time.ZoneId.systemDefault()
-                val ranked = W.rank(snap.items, snap.logs, W.Ask(), noon, System.currentTimeMillis(), zone, ui.outMoments)
+                val ranked = W.rank(snap.items, snap.logs, com.hobbies.tracker.data.WhatNow.Ask(), noon, System.currentTimeMillis(), zone, ui.outMoments)
                 val smart = W.quickPick(snap.items, snap.logs, true, ui.outMoments, null, noon)
                 val plain = W.quickPick(snap.items, snap.logs, false, ui.outMoments, null, noon)
                 out.append("SUGGEST_NO_KOBO=").append(ranked.none { it.moment == K } && smart?.moment != K && plain?.moment != K).append('\n')
