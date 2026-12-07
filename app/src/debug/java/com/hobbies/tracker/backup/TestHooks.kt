@@ -970,9 +970,8 @@ object TestHooks {
     private suspend fun p403Step(app: Context, step: String, out: StringBuilder) {
         val repo = app.repo
         val K = com.hobbies.tracker.data.Moment.KOBO
-        val St = com.hobbies.tracker.data.Status
         val W = com.hobbies.tracker.data.WhatNow
-        fun archivedOf(items: List<com.hobbies.tracker.data.Item>) = items.filter { it.moment == K && it.status == St.ON_HOLD && com.hobbies.tracker.data.Shelf.isArchived(it.shelf) }
+        fun archivedOf(items: List<com.hobbies.tracker.data.Item>) = items.filter { it.moment == K && it.status == com.hobbies.tracker.data.Status.ON_HOLD && com.hobbies.tracker.data.Shelf.isArchived(it.shelf) }
         suspend fun settle(want: (List<com.hobbies.tracker.data.Item>) -> Boolean): Boolean {
             repeat(40) { if (want(repo.allItemsOnce())) return true; kotlinx.coroutines.delay(250) }
             return want(repo.allItemsOnce())
@@ -993,7 +992,7 @@ object TestHooks {
                 val logs0 = repo.allLogsOnce().size
                 val claims0 = app.rpgStore.state.value.claimed
                 val gold0 = app.rpgStore.state.value.gold
-                val live0 = before.values.count { it.status == St.ACTIVE || it.status == St.UP_NEXT }
+                val live0 = before.values.count { it.status == com.hobbies.tracker.data.Status.ACTIVE || it.status == com.hobbies.tracker.data.Status.UP_NEXT }
                 out.append("ON_PICK=").append(repo.get(a)?.status).append('\n')
 
                 // Off: archived, never deleted; nothing Kobo is eligible anywhere.
@@ -1015,18 +1014,18 @@ object TestHooks {
                 val smart = W.quickPick(snap.items, snap.logs, true, ui.outMoments, null, noon)
                 val plain = W.quickPick(snap.items, snap.logs, false, ui.outMoments, null, noon)
                 out.append("SUGGEST_NO_KOBO=").append(ranked.none { it.moment == K } && smart?.moment != K && plain?.moment != K).append('\n')
-                out.append("CONTINUE_NO_KOBO=").append(K !in com.hobbies.tracker.data.HomeOrder.continueCandidates(ui, snap.items.filter { it.status == St.ACTIVE }.map { it.moment }.toSet())).append('\n')
+                out.append("CONTINUE_NO_KOBO=").append(K !in com.hobbies.tracker.data.HomeOrder.continueCandidates(ui, snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet())).append('\n')
                 // Refusals: no pick, no Up next, no +1 on an archived book; a new Kobo title waits in Someday.
                 repo.makeActive(b)
                 repo.moveTo(c, com.hobbies.tracker.data.Place.UP_NEXT)
                 repo.moveTo(c, com.hobbies.tracker.data.Place.NOW)
-                out.append("MOVE_REFUSED=").append(repo.get(b)?.status == St.ON_HOLD && repo.get(c)?.status == St.ON_HOLD).append('\n')
+                out.append("MOVE_REFUSED=").append(repo.get(b)?.status == com.hobbies.tracker.data.Status.ON_HOLD && repo.get(c)?.status == com.hobbies.tracker.data.Status.ON_HOLD).append('\n')
                 out.append("PLUS_REFUSED=").append(repo.plusOne(a) == null).append('\n')
                 val d = repo.add("P403 Book D $stamp", com.hobbies.tracker.data.MediaType.EBOOK, K)
                 out.append("ADD_SOMEDAY=").append(repo.get(d)?.place).append('\n')
                 // The switch wins: a Kobo title that comes back as Up next (an older client, a sync) is archived again.
-                repo.save(repo.get(d)!!.copy(status = St.UP_NEXT))
-                out.append("SWITCH_WINS=").append(settle { items -> items.first { it.id == d }.let { it.status == St.ON_HOLD && it.shelf == com.hobbies.tracker.data.Shelf.ARCHIVED } }).append('\n')
+                repo.save(repo.get(d)!!.copy(status = com.hobbies.tracker.data.Status.UP_NEXT))
+                out.append("SWITCH_WINS=").append(settle { items -> items.first { it.id == d }.let { it.status == com.hobbies.tracker.data.Status.ON_HOLD && it.shelf == com.hobbies.tracker.data.Shelf.ARCHIVED } }).append('\n')
                 runCatching { app.rpgStore.process() }
                 out.append("OFF_NO_REWARD_CHANGE=").append(repo.allLogsOnce().size == logs0 && app.rpgStore.state.value.claimed == claims0 && app.rpgStore.state.value.gold == gold0).append('\n')
 
@@ -1047,7 +1046,7 @@ object TestHooks {
                 val items = repo.allItemsOnce()
                 out.append("KOBO_ON=").append(repo.prefs.get().ui.kobo).append('\n')
                 out.append("ARCHIVED_NOW=").append(archivedOf(items).size).append('\n')
-                out.append("KOBO_LIVE=").append(items.count { it.moment == K && (it.status == St.ACTIVE || it.status == St.UP_NEXT) }).append('\n')
+                out.append("KOBO_LIVE=").append(items.count { it.moment == K && (it.status == com.hobbies.tracker.data.Status.ACTIVE || it.status == com.hobbies.tracker.data.Status.UP_NEXT) }).append('\n')
             }
             else -> out.append("P403=unknown step\n")
         }
