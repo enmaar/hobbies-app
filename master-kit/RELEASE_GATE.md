@@ -265,6 +265,7 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] (B25 closeout F01/F04) On the real phone: the background check (12 h, network + battery not low) runs; a digest held back while driving comes about 30 minutes later (before quiet hours), and the next daily alarm doesn't cancel that retry; the same release never arrives twice, also when the alarm and Check now meet.
 
 ### P4-03 — Kobo switch-off and one eligibility rule (reports/P4-03.md)
+- [ ] P4-03 closeout (D109): the release candidate writes backup format 12; verify the real app's update path reads the owner's format-2 save and every older format, and that a format-12 backup restores exactly (Kobo on and off).
 - [ ] On the isolated copy of the real save: after the update Kobo reading is off, the real Kobo pick and Up next are in Library › Archived with their progress, nothing deleted, XP/gold/claims unchanged; switching Kobo on brings them back exactly.
 - [ ] D85 deploy: the web (`places.js`, `app.js`) and the connector (`eligibility.ts`, `index.ts`) refusals go live with the first real release; until then live web/Claude show archived titles as Paused and the phone re-archives anything picked there.
 
