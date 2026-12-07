@@ -71,7 +71,7 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 - **D20** Keep derived rewards; store stable inputs and outcomes instead of a full ledger for now.
 - **D21** The phone is the only writer of the hero; web and Claude only read it.
 - **D22** Merging into `main` is a production release, only on the owner's explicit "merge".
-- **D23** Light approval for low-risk visual batches; full independent review for data, migration, sync, security and reward changes.
+- **D23** Light approval for low-risk visual batches; full independent review for data, migration, sync, security and reward changes. (Procedure amended by D110 after P4-03 acceptance, see section 7 item 6.)
 - **D24** The old single backup file (build 86 and earlier) is kept, still restorable, deleted only by an explicit owner action.
 - **D25** Folder backups stay daily, 7 checked generations; manual and pre-operation safety copies kept.
 - **D26** After a restore, online sync stays held until B04b provides safe reconciliation.
@@ -173,8 +173,9 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 3. **LOW-RISK batches** get one review round only: accept, or accept with a short list of fixes that Claude applies without a second review.
 4. **Owner phone tests** happen once per batch. They repeat in a closeout only when visible behaviour or save/sync logic changed.
 5. **Fresh chats.** The owner starts a new ChatGPT chat at each new phase with this handover file. Treat it as the source of truth.
+6. **Fast plan 2.0 (D110 / AM-09, effective after P4-03 acceptance; supersedes items 2–3 where they differ).** LOW-RISK and DESIGN batches are reviewed internally by at least two fresh-context reviewer subagents (both ≥ 9.0, lower governs, at most two internal rounds) and may get delegated technical acceptance. RISKY batches: internal verification, then **one** external ChatGPT implementation review. ChatGPT also does **one audit at each phase end** (sampled implementations; reconcile requirements, gates, registers, acceptance cases, deferred findings); P7-11, the Ultimate Bug Check and final release verification are never sampled. Owner stops and all safeguards: root CLAUDE.md rule 19.
 
-Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → Claude implements on a new branch, tests, writes the report, phone steps and a review prompt → owner phone test → ChatGPT review (score, defects, carry-forwards) → acceptance or one closeout → owner confirms → next batch.
+Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → Claude implements on a new branch, tests, writes the report, phone steps and a review prompt → owner phone test → ChatGPT review (score, defects, carry-forwards) → acceptance or one closeout → owner confirms → next batch. (After P4-03 acceptance, item 6 applies: internal reviewer subagents first, ChatGPT once per RISKY batch and at each phase end.)
 
 ## 8. How to update this file
 

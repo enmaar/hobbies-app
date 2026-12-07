@@ -1,6 +1,6 @@
 # Execution order — the only live authorization and status register (v1.1)
 
-**Rule (AM-03):** this file governs *authorization* (which batch may run, who authorized it, when). The v1.1 roadmap ([v1.1/ROADMAP_INDEX.md](v1.1/ROADMAP_INDEX.md) → private Drive kit) governs *scope and dependencies*. No other document keeps a live status for P-batches: reports, the handover and notes link here. One batch at a time; nothing starts automatically; a batch runs only after an explicit owner authorization recorded below.
+**Rule (AM-03):** this file governs *authorization* (which batch may run, who authorized it, when). The v1.1 roadmap ([v1.1/ROADMAP_INDEX.md](v1.1/ROADMAP_INDEX.md) → private Drive kit) governs *scope and dependencies*. No other document keeps a live status for P-batches: reports, the handover and notes link here. One batch at a time; nothing starts automatically; a batch runs only after an explicit owner authorization recorded below. (D99 allows authorized parallel groups; after P4-03 acceptance D110 also allows automatic progression inside an owner-preauthorized, bounded sequence of named batches recorded below.)
 
 ## Baseline references
 - Accepted baseline: **build 228**, app commit `1a310c45346f7fb3ba8cf84e2d1011ee28e25769`; documentation head `cbc34a0cea07026c93671b6e109795b0eb12fbdd` (branch `claude/project-thread-723rjv`, kept).
@@ -18,6 +18,7 @@
 | 2026-12-07 16:39 | **P4-03 authorized** (owner: "GO P4-03 + P4-08"), in parallel with P4-08 under D99 | owner | P4-03 RISKY from `integration` `87d6409`: reversible Kobo switch-off, archive without delete/re-key, shared eligibility (DEF-27, DEF-29), Android/web/connector golden cases, old-client behaviour; design approval before implementation; no `main`, production, live Supabase, real saves or spending; stop at READY FOR REVIEW |
 | 2026-12-07 16:39 | **P4-08 authorized** (owner: "GO P4-03 + P4-08", D99 parallel group with P4-03) | owner | P4-08 DESIGN: read-only for the app (no code, fixtures, builds, tests, spending); provisional global direction (G06 stage: proposal), current-vs-concept comparisons, free/local/synthetic mockups outside the app; bounded in-app prototype needs separate permission; final art approval only after P4-10; stop at READY FOR REVIEW |
 | 2026-12-07 18:31 | **P4-08 ACCEPTED** (review 9.3/10, accept with fixes F1–F6; D105–D108) | owner | docs only; G06 stays OPEN; no final art, prototype, provider setup, spending or next batch authorized; integration only by owner-merged PR |
+| 2026-12-07 23:29 | **D110 Fast plan 2.0** recorded (AM-09), prospective: effective only after P4-03 acceptance | owner | internal two-reviewer acceptance for LOW-RISK/DESIGN, internal verification + one external ChatGPT review for RISKY, phase-end ChatGPT audit, bounded preauthorized automatic progression, mandatory owner stops (root CLAUDE.md rule 19); authorizes no batch, spending, gate closure or release |
 
 ## Status
 Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · ACCEPTED · BLOCKED. Gates are all OPEN unless noted (G01 CLOSED 2026-12-07) ([v1.1/GATES.md](v1.1/GATES.md)).
