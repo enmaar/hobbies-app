@@ -1020,7 +1020,10 @@ object TestHooks {
                 repo.moveTo(c, com.hobbies.tracker.data.Place.UP_NEXT)
                 repo.moveTo(c, com.hobbies.tracker.data.Place.NOW)
                 out.append("MOVE_REFUSED=").append(repo.get(b)?.status == com.hobbies.tracker.data.Status.ON_HOLD && repo.get(c)?.status == com.hobbies.tracker.data.Status.ON_HOLD).append('\n')
-                out.append("PLUS_REFUSED=").append(repo.plusOne(a) == null).append('\n')
+                // (After the double-tap window, so a refusal can only come from the Archived shelf.)
+                kotlinx.coroutines.delay(800)
+                val logsBeforePlus = repo.allLogsOnce().size
+                out.append("PLUS_REFUSED=").append(repo.plusOne(a) == null && repo.allLogsOnce().size == logsBeforePlus && repo.get(a)?.percent == before[a]?.percent).append('\n')
                 val d = repo.add("P403 Book D $stamp", com.hobbies.tracker.data.MediaType.EBOOK, K)
                 out.append("ADD_SOMEDAY=").append(repo.get(d)?.place).append('\n')
                 // The switch wins: a Kobo title that comes back as Up next (an older client, a sync) is archived again.

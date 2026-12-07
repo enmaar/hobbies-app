@@ -162,9 +162,17 @@ object P402Hooks {
         // Closeout F01: the expected settled save comes only from the exact capture and the rules' inputs read before the
         // clean-up (recaps still waiting, read-only, the screen's motion level), never from the state after it.
         val cu = cleanUp(c)
+        // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's
+        // pick and Up next go to the Archived shelf). Run that documented settle here too, so the check never races the
+        // app's own collector, and expect exactly MomentSwitch.reconcile of the captured titles (nothing else changes).
+        val off = c.repo.offMoments()
+        c.repo.settleMomentSwitch()
+        val switched = com.hobbies.tracker.data.MomentSwitch.reconcile(exact.items, off).associateBy { it.id }
+        val expectedItems = exact.items.map { switched[it.id] ?: it }
+        out.append("SETTLED_SWITCH=").append(switched.size).append('\n')
         val now = readAll(c)
         val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver)
-        val expected = BackupFormat.fingerprint(exact.items, exact.logs, expectedHero, exactSettings)
+        val expected = BackupFormat.fingerprint(expectedItems, exact.logs, expectedHero, exactSettings)
         out.append("SETTLED_FRESH=true\n")
         out.append("SETTLED_OK=").append(expected == now.fp).append('\n')
         out.append("SETTLED_PENDING=").append(exactHero.pending.size).append("->").append(now.hero.pending.size)
@@ -177,7 +185,7 @@ object P402Hooks {
         if (expected != now.fp) {
             // Diagnostics only: which part differs from the expected settled save.
             val parts = mutableListOf<String>()
-            if (BackupFormat.fingerprint(exact.items, emptyList(), null, null) != BackupFormat.fingerprint(now.items, emptyList(), null, null)) parts += "items"
+            if (BackupFormat.fingerprint(expectedItems, emptyList(), null, null) != BackupFormat.fingerprint(now.items, emptyList(), null, null)) parts += "items"
             if (BackupFormat.fingerprint(emptyList(), exact.logs, null, null) != BackupFormat.fingerprint(emptyList(), now.logs, null, null)) parts += "logs"
             if (!P402Expect.sameHero(expectedHero, now.hero)) parts += "hero"
             if (BackupFormat.fingerprint(emptyList(), emptyList(), null, exactSettings) != BackupFormat.fingerprint(emptyList(), emptyList(), null, now.settings)) parts += "settings"
