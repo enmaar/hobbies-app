@@ -1,0 +1,157 @@
+package com.hobbies.tracker.legacy
+
+import com.hobbies.tracker.backup.BackupCheck
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.BackupRestoreTest.FakeStores
+import com.hobbies.tracker.backup.Inspection
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.backup.RestoreEngine
+import com.hobbies.tracker.backup.RestoreResult
+import com.hobbies.tracker.data.BackupData
+import com.hobbies.tracker.rpg.BigMoment
+import com.hobbies.tracker.rpg.RpgState
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * P4-02 (AM-06 check 2, AM-07, C08): every backup format the candidate can meet, 1 to 11, restores EXACTLY with the real
+ * [RestoreEngine]; an app at every older format refuses a newer file before anything changes; and the exact committed
+ * save can be read before anything else may tidy it (DEF-44). Synthetic data only; committed fixtures are never resealed.
+ */
+class LegacyRestoreMatrixTest {
+    private lateinit var dir: File
+    private var tick = 0L
+    private fun engine(s: FakeStores) = RestoreEngine(s, dir, true, "test", clock = { 1_800_000_000_000L + tick++ })
+
+    @Before fun setUp() { dir = Files.createTempDirectory("p402").toFile() }
+
+    private fun fixture(name: String) = listOf(File("../test-fixtures/$name"), File("test-fixtures/$name")).first { it.exists() }
+    private fun ok(text: String, current: Int = BackupFormat.CURRENT) =
+        BackupCheck.inspect(text, true, current) as? Inspection.Ok ?: throw AssertionError("expected Ok: ${BackupCheck.inspect(text, true, current)}")
+
+    /** A phone that already has a hero and settings (what a v1/v2 file must leave alone). */
+    private fun phone(): FakeStores {
+        val v2 = BackupFormat.decode(fixture("synthetic-save-v2.json").readText())
+        return FakeStores(v2.items.take(2), v2.logs.take(3), PortableSettings(dailyGoal = 4, bedtimeHour = 23, weeklyRecap = true),
+            RpgState(heroClass = "MONK", name = "Matrix Monk", seed = 9_007_199_254_740_993L, gold = 777, claimed = setOf("log:1", "boss:9"),
+                pending = listOf(BigMoment("level", "Level 3!", "A test moment", at = 1_799_000_000_000L))))
+    }
+
+    /** What the restored phone must hold exactly: the file's parts, and the phone's own hero/settings where the file has none. */
+    private fun expected(d: BackupData, before: FakeStores): String {
+        val hero = d.rpg?.let { BackupFormat.decodeHero(it) } ?: before.hero
+        val settings = d.settings?.over(before.settings) ?: before.settings
+        return BackupFormat.fingerprint(d.items, d.logs, hero, settings)
+    }
+
+    /** Current-format contents relabelled as an older format (only fields that format already had), sealed again. */
+    private fun relabel(d: BackupData, version: Int): String =
+        BackupFormat.encode(if (version >= 3) BackupFormat.seal(d.copy(version = version, checksum = null)) else d.copy(version = version, checksum = null, format = null, environment = null, settings = null, extras = emptyMap()))
+
+    private fun files(): Map<String, String> {
+        val v2 = fixture("synthetic-save-v2.json").readText()
+        val base = BackupFormat.decode(fixture("synthetic-save-v3.json").readText())
+        val current = BackupFormat.make(base.items, base.logs, BackupFormat.decodeHero(base.rpg!!), base.settings!!, true, "matrix", 1_799_000_000_000)
+        return linkedMapOf(
+            "v1 (relabelled v2 fixture, no hero)" to BackupFormat.encode(BackupFormat.decode(v2).copy(version = 1, rpg = null)),
+            "v2 fixture (production format, build 86 and earlier)" to v2,
+            "v3 fixture" to fixture("synthetic-save-v3.json").readText(),
+            "v3 legacy hero fixture (pre-B03a)" to fixture("b03a/synthetic-save-b03a-legacy-hero.json").readText(),
+        ) + (4..8).associate { "v$it (relabelled current contents)" to relabel(current, it) } + linkedMapOf(
+            "v9 fixture written by build 192's own code" to fixture("b20/build192-backup.json").readText(),
+            "v10 (relabelled current contents)" to relabel(current, 10),
+            "v11 (current format)" to BackupFormat.encode(current),
+        )
+    }
+
+    @Test fun everyFormatFrom1To11RestoresExactly() = runBlocking {
+        val seen = mutableSetOf<Int>()
+        for ((name, text) in files()) {
+            val i = ok(text)
+            seen += i.data.version
+            val target = phone()
+            val want = expected(i.data, target)
+            val r = engine(target).restore(i.data)
+            assertTrue("$name: $r", r is RestoreResult.Restored)
+            assertEquals("$name restores exactly", want, target.fp())
+            // A file without a hero or settings keeps the phone's own, exactly.
+            if (i.data.rpg == null) assertEquals("$name keeps the hero", phone().hero, target.hero)
+            if (i.data.settings == null) assertEquals("$name keeps the settings", phone().settings, target.settings)
+            // Every title id and every log -> title link is the file's (no re-keying).
+            assertEquals(name, i.data.items.map { it.id }.sorted(), target.items.map { it.id }.sorted())
+            assertEquals(name, i.data.logs.map { it.id to it.itemId }.sortedBy { it.first }, target.logs.map { it.id to it.itemId }.sortedBy { it.first })
+            assertFalse("$name: no restore notes left", File(dir, RestoreEngine.JOURNAL).exists())
+        }
+        assertEquals((1..11).toSet(), seen)
+        // Committed fixtures were read as they are (never resealed or rewritten).
+        assertEquals(FixtureManifest.expected(), FixtureManifest.actual())
+    }
+
+    @Test fun everyOlderAppRefusesANewerFile_beforeAnythingChanges() = runBlocking {
+        val current = files().getValue("v11 (current format)")
+        for (old in 1 until BackupFormat.CURRENT) {
+            val i = BackupCheck.inspect(current, true, current = old)
+            assertTrue("an app reading up to format $old refuses format ${BackupFormat.CURRENT}", i is Inspection.Problem)
+            assertTrue((i as Inspection.Problem).reason.contains("newer version"))
+        }
+        // A future format 12 is refused by this candidate.
+        val future = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(current).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
+        assertTrue(BackupCheck.inspect(future, true) is Inspection.Problem)
+        // The app only restores what passed the check: the phone, its folder and its notes stay exactly as they were.
+        val target = phone(); val fp0 = target.fp()
+        val writes0 = target.writes
+        when (val i = BackupCheck.inspect(future, true)) {
+            is Inspection.Ok -> engine(target).restore(i.data)
+            is Inspection.Problem -> Unit
+        }
+        assertEquals(fp0, target.fp())
+        assertEquals(writes0, target.writes)
+        assertTrue("no safety copy or notes were written", dir.listFiles().isNullOrEmpty())
+    }
+
+    /**
+     * DEF-44 failing-first: something tidies the hero's not-yet-shown moments queue as soon as the restore guard lifts
+     * (like the screen). Reading after the restore returns (the old hook) sees a save that is no longer the file;
+     * reading in `afterCommit` (the P4-02 seam, still inside the guard) sees the file exactly. The comparison is strict.
+     */
+    @Test fun def44_theExactSaveIsReadBeforeTheGuardLifts_andTheOldReadOrderRacedTheClean_up() = runBlocking {
+        val i = ok(files().getValue("v11 (current format)"))
+        val hero = BackupFormat.decodeHero(i.data.rpg!!).copy(pending = listOf(BigMoment("level", "Level 9!", "queued", at = 1_799_000_000_000L)))
+        val withQueue = BackupFormat.make(i.data.items, i.data.logs, hero, i.data.settings!!, true, "matrix", 1_799_000_000_000)
+        val target = phone()
+        val fileFp = expected(withQueue, target)
+        var exact: String? = null
+        val r = engine(target).restore(withQueue) { exact = target.fp() }
+        // ...the guard lifts, and the screen tidies the queue at once:
+        target.hero = target.hero.copy(pending = emptyList())
+        assertTrue(r is RestoreResult.Restored)
+        assertEquals("read inside the guard: exactly the file, queue included", fileFp, exact)
+        assertNotEquals("the old read order (after the guard lifted) would have seen another save", fileFp, target.fp())
+    }
+
+    @Test fun def44_afterCommitRunsOnlyAfterACheckedCommit_andCannotChangeTheOutcome() = runBlocking {
+        val i = ok(files().getValue("v11 (current format)"))
+        // A failing restore: put back, and the reader never runs.
+        val failing = phone().apply { failAt = "hero" }
+        var ran = false
+        val r1 = engine(failing).restore(i.data) { ran = true }
+        assertTrue(r1 is RestoreResult.RolledBack)
+        assertFalse(ran)
+        // A reader that throws cannot turn a good restore into a failure, and leaves no notes.
+        val target = phone()
+        val r2 = engine(target).restore(i.data) { error("reader failed") }
+        assertTrue(r2 is RestoreResult.Restored)
+        assertFalse(File(dir, RestoreEngine.JOURNAL).exists())
+        // Without a reader (the real app) the result is identical.
+        val a = phone(); val b = phone()
+        engine(a).restore(i.data); engine(b).restore(i.data) { }
+        assertEquals(a.fp(), b.fp())
+    }
+}

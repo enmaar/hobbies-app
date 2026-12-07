@@ -121,7 +121,13 @@ class RestoreEngine(
         throw IllegalStateException("Your save kept changing while the backup was being made. Try again in a moment.")
     }
 
-    suspend fun restore(data: BackupData): RestoreResult {
+    /**
+     * [afterCommit] (P4-02, D98; Hobbies Test hooks only, the real app never passes it): runs once after a restore that
+     * was checked and committed, before this call returns, so still inside the caller's restore guard. Tests read the
+     * exact committed save there, before anything else (the screen's clean-up of not-yet-shown moments) may touch it.
+     * It can't change the outcome: a failure in it is ignored.
+     */
+    suspend fun restore(data: BackupData, afterCommit: (suspend () -> Unit)? = null): RestoreResult {
         dir.mkdirs()
         if (journal.exists()) return RestoreResult.NotStarted("An earlier restore still needs to be finished. Restart the app first.")
         // 1. Safety copy, checked.
@@ -150,6 +156,7 @@ class RestoreEngine(
             LocalFiles.writeAtomic(journal, journalJson.encodeToString(Journal.serializer(), Journal(safetyName, started, committed = true)))
             checkpoint("committed")
             journal.delete()
+            if (afterCommit != null) runCatching { afterCommit() }
             RestoreResult.Restored(safetyName)
         } catch (e: Exception) {
             try {

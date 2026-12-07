@@ -264,7 +264,12 @@ object Backups {
      * Restores a checked backup exactly. Rewards, cloud sync, background backups and +1s wait meanwhile.
      * Afterwards syncing with the online profile waits until you choose (see [CloudSync]).
      */
-    suspend fun restore(c: Context, data: BackupData): RestoreResult = withContext(Dispatchers.IO) {
+    /**
+     * [beforeRelease] (P4-02, D98): Hobbies Test hooks only; the real app never passes it. It runs after a checked,
+     * committed restore while the restore guard still holds (syncs drained, edits paused, no hero changes), so a test
+     * can read the exact restored save before the screen may tidy it. See [RestoreEngine.restore].
+     */
+    suspend fun restore(c: Context, data: BackupData, beforeRelease: (suspend () -> Unit)? = null): RestoreResult = withContext(Dispatchers.IO) {
         val prefs = c.repo.prefs
         val heldBefore = prefs.get().cloudHoldSince
         // 1. The online-profile hold is saved first, so even if the app is killed halfway, no sync can run on a
@@ -279,7 +284,7 @@ object Backups {
                 com.hobbies.tracker.sync.Sync.drained {
                     // Library edits that had already started (finish, reorder, covers…) finish first; new ones wait out.
                     if (!c.repo.awaitEditsDone()) RestoreResult.NotStarted("Hobbies was still saving a change. Try again in a moment.")
-                    else c.repo.withProgressPaused { engine(c).restore(data) }
+                    else c.repo.withProgressPaused { engine(c).restore(data, beforeRelease) }
                 }
             }
         } finally {

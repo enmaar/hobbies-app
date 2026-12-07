@@ -1,0 +1,8 @@
+# P4-02: pinned legacy and harness fixtures (sha256sum format, paths from the repository root). Never regenerate in place.
+df365f15bb38be3ca1e8a6f9274a98125e9fd76ba9b24163d5cbd3464375e319  test-fixtures/synthetic-save-v2.json
+bcc43d19aa2f5e05d62b278be13379eb5162ab7381c4c9279d25d54ecec7a8d7  test-fixtures/synthetic-save-v3.json
+d0e1cc3cdc523094452e18a7e9066bdeb7a8ec622524228c2f12027d8700b233  test-fixtures/b03a/synthetic-save-b03a-legacy-hero.json
+899a77e139d6ff33731c5cfe33ce0fabc0f6d3d9511bdfe20674062843b28b6e  test-fixtures/b20/build192-backup.json
+7221240c3ce4a7b99d8fbcd9c258f02e276e91ea5aae4823911d12c9b529b697  test-fixtures/p4-02/room-v2-legacy.json
+bc22749c155ef0f266ed153161e0be371f3e056a7f47fc4964999b13cc5b2472  test-fixtures/p4-02/guard/bad-alias.kt.txt
+a846c9b038957fbcedaece4cbb3bb5e00a5cda0ff863805eea620468a11488ca  test-fixtures/p4-02/guard/good-alias.kt.txt

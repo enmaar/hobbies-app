@@ -35,3 +35,8 @@ Checked by `app/src/test/java/com/hobbies/tracker/rpg/StableRewardsTest.kt` and
 
 Checked by `BackupRestoreTest.c01_aSealedBuild192BackupWithLengthsAndBossRunsRestoresWithoutResealing`. The emulator
 check also restores a backup made on the real build 192 app during the update test (`scripts/smoke.sh`, B20 step).
+
+## P4-02 (`p4-02/`)
+The direct legacy checks: a synthetic Room v2 database (production schema) for the v2 → v7 migration on the emulator, the
+hook-guard samples, and `FIXTURES.sha256`, which pins every legacy fixture (these files are evidence: never resealed or
+regenerated in place). See [p4-02/README.md](p4-02/README.md).

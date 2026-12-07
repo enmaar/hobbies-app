@@ -27,6 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # P4-02 (DEF-43): Hobbies Test hooks must not name a nested type through a value alias (did not compile 3 times).
+      # Plain text check before Gradle, with a self-test that the known slip is caught.
+      - name: Hobbies Test hook guard
+        run: bash scripts/check-test-hooks.sh --self-test && bash scripts/check-test-hooks.sh
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

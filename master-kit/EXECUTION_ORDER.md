@@ -20,7 +20,7 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | Batch | Title | Risk | Status / authorization | Gates |
 |---|---|---|---|---|
 | P4-01 | Baseline reconciliation and execution contract | DESIGN | AUTHORIZED 2026-12-06 (read-only); report reviewed 9.2/10; supplement reviewed 9.7/10; **ACCEPTED 2026-12-07** (owner); documentation incorporation reviewed 9.6/10, **ACCEPTED 2026-12-07** (owner, no further round) | G01 stage 1 (report) and stage 2 (documentation) **accepted**; **G01 OPEN** until P4-02 proof is accepted |
-| P4-02 | Test harness and exact restore timing | RISKY | **AUTHORIZED 2026-12-07** (owner) → IN PROGRESS: design `reports/P4-02_design.md` awaiting owner approval before behaviour-changing work | G01 |
+| P4-02 | Test harness and exact restore timing | RISKY | **AUTHORIZED 2026-12-07** (owner) → IN PROGRESS: design `reports/P4-02_design.md` approved 2026-12-07 12:01 UTC (D98) | G01 |
 | P4-03 | Tracker eligibility and reversible Kobo deactivation | RISKY | NOT STARTED, NOT AUTHORIZED | G02 |
 | P4-04 | Metadata, connected apps and honest recommendation ranking | RISKY | NOT STARTED, NOT AUTHORIZED | G02 |
 | P4-05 | Release tracking reliability | RISKY | NOT STARTED, NOT AUTHORIZED | G03 |
