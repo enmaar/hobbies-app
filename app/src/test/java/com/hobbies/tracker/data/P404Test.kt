@@ -480,9 +480,29 @@ class P404Test {
 
     @Test fun r2_d111_cardsFoldOnlyOnceLoaded() {
         val extras = src("java/com/hobbies/tracker/ui/screens/SettingsExtras.kt")
-        assertTrue(extras.contains("var chosen by remember(svc) { mutableStateOf<Boolean?>(null) }"))
+        assertTrue(extras.contains("var chosen by androidx.compose.runtime.saveable.rememberSaveable(svc.name) { mutableStateOf<Boolean?>(null) }"))
+        assertTrue(extras.contains("role = androidx.compose.ui.semantics.Role.Button") && extras.contains("stateDescription = if (open) \"Open\" else \"Folded\""))
         assertTrue(extras.contains("LaunchedEffect(ready) { if (ready && chosen == null) chosen = st != ConnectedApps.State.SET }"))
         assertFalse(extras.contains("remember(svc, st == ConnectedApps.State.SET)"))
+    }
+
+    // ------------------------------------------------------------------ Review round 3 (owner-allowed small fix)
+
+    @Test fun r3_d114_releaseSearchSendsTheKeyOnlyInTheBody() {
+        val r = Rec { """{"access_token":"tok","expires_in":3600}""" }
+        com.hobbies.tracker.net.ReleaseSources(r).search("P404 Game", MediaType.GAME, Lengths.Keys(igdbId = "p404-id", igdbSecret = "p404-secret"))
+        assertTrue(r.urls.contains(Lengths.TOKEN_URL))
+        assertFalse(r.urls.joinToString(), r.urls.any { it.contains("p404") || it.contains("client_secret") })
+        assertTrue(r.bodies.any { it.contains("client_secret=p404-secret") })
+        assertFalse(src("java/com/hobbies/tracker/net/ReleaseSources.kt").contains("oauth2/token?"))
+    }
+
+    @Test fun r3_d112_pendingQuestionNoteSaysToChoose() = runBlocking {
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://www.gog.com/en/game/p404_dune")!!, null, MediaType.GAME)
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val (loading, id) = QuickAddRules.startLookup(QuickAddRules.applyLookup(d0, d0.lookId, info))
+        val offline = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(offline = true, note = "Offline. You can still add it by hand."))
+        assertEquals(LinkLookup.WHICH_ONE, offline.note)
     }
 
     private fun src(path: String): String =

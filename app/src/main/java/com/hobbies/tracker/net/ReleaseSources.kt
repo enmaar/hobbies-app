@@ -298,8 +298,8 @@ class ReleaseSources(private val net: Fetch, private val now: () -> Long = Syste
 
     private fun igdbHeaders(k: Lengths.Keys): Map<String, String> {
         val t = token?.takeIf { now() < tokenUntil } ?: run {
-            val url = "https://id.twitch.tv/oauth2/token?client_id=${enc(k.igdbId)}&client_secret=${enc(k.igdbSecret)}&grant_type=client_credentials"
-            val o = parse(net.post(url, "", emptyMap(), "application/x-www-form-urlencoded")).obj ?: throw LookupError("no token")
+            // P4-04 (D114, internal review round 3): the id and secret travel only in the body, never in the address.
+            val o = parse(net.post(Lengths.TOKEN_URL, Lengths.tokenBody(k), emptyMap(), "application/x-www-form-urlencoded")).obj ?: throw LookupError("no token")
             val v = o.str("access_token") ?: throw LookupError("no token")
             token = v; tokenUntil = now() + ((o.long("expires_in") ?: 3600) - 60) * 1000
             v

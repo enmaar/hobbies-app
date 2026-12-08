@@ -194,7 +194,7 @@ object QuickAddRules {
         // P4-04 review round 2 (D112): a search again that comes back empty or offline doesn't answer a pending question:
         // the earlier matches stay offered and Add stays blocked until the person taps one (or "No info").
         if (base.needsChoice && found == null && info.choices.isEmpty())
-            return base.copy(lookup = LookupState.CHOOSE, note = info.note ?: com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
+            return base.copy(lookup = LookupState.CHOOSE, note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
         val use = found != null && (!base.titleEdited || sameTitle(base.title, found.title))
         val title = if (base.titleEdited) base.title else (found?.title ?: info.title ?: base.title)
         val choices = if (found != null && found !in info.choices) listOf(found) + info.choices else info.choices

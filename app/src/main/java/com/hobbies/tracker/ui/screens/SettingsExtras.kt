@@ -38,6 +38,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.flow.first
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -434,10 +437,6 @@ internal fun stateColor(st: ConnectedApps.State) = when (st) {
     ConnectedApps.State.NOT_SET -> C.Faint
 }
 
-/**
- * P4-04 (D111): one service: what it does, its status and (folded once it is set up) its steps and fields. Tapping the
- * header folds or unfolds it.
- */
 /** True once the saved settings and the keys store have both been read (P4-04 review round 2). */
 @Composable
 internal fun connectedReady(): Boolean {
@@ -448,24 +447,31 @@ internal fun connectedReady(): Boolean {
     return ready
 }
 
+/**
+ * P4-04 (D111): one service: what it does, its status and (folded once it is set up) its steps and fields. Tapping the
+ * header folds or unfolds it.
+ */
 @Composable
 internal fun ServiceCard(svc: ConnectedApps.Service, st: ConnectedApps.State, lastSync: String?, content: @Composable () -> Unit) {
     // Review rounds 1–2: decided once, when the saved settings and keys have loaded (they arrive a moment after the
     // first frame): a set-up service starts folded. Saving a key later never folds the card under the person's hands.
     val ready = connectedReady()
-    var chosen by remember(svc) { mutableStateOf<Boolean?>(null) }
+    // Round 3: survives scrolling away in the list and rotation, so the person's own fold choice stays.
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable(svc.name) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(ready) { if (ready && chosen == null) chosen = st != ConnectedApps.State.SET }
     val open = chosen ?: false
     com.hobbies.tracker.ui.components.HCard {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = if (open) "Fold" else "Unfold") { chosen = !open },
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = if (open) "Fold" else "Unfold", role = androidx.compose.ui.semantics.Role.Button) { chosen = !open }
+                .semantics { stateDescription = if (open) "Open" else "Folded" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text("${svc.emoji} ${svc.title}", color = C.Text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
                 Text(st.label + (lastSync?.let { " · $it" } ?: ""), color = stateColor(st), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
             }
-            Text(if (open) "▲" else "▼", color = C.Faint)
+            Text(if (open) "▲" else "▼", color = C.Faint, modifier = Modifier.clearAndSetSemantics {})
         }
         if (open) {
             Text(svc.does, color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
