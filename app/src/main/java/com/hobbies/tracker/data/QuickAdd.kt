@@ -73,6 +73,11 @@ data class QuickDraft(
     val lookId: Int = 0,
     val selected: Boolean = true,
     val dupAck: DupAck? = null,
+    /**
+     * P4-04 (D112, DEF-22): a name look-up found several possible titles. Add stays blocked for this draft until the person
+     * taps a match or "No info" ([QuickAddRules.pick]), types their own title, or changes the type.
+     */
+    val needsChoice: Boolean = false,
 ) {
     val ready: Boolean get() = title.isNotBlank()
 }
@@ -122,7 +127,7 @@ object QuickAddRules {
         val stale = d.meta?.takeIf { !sameTitle(it.title, title) }
         val stopped = d.lookup == LookupState.LOADING
         return d.copy(
-            title = title, titleEdited = true, rev = d.rev + 1, dupAck = null,
+            title = title, titleEdited = true, rev = d.rev + 1, dupAck = null, needsChoice = false,
             meta = if (stale != null) null else d.meta,
             choices = if (stale != null && stale !in d.choices) listOf(stale) + d.choices else d.choices,
             lookup = when { stopped -> LookupState.NONE; stale != null -> LookupState.CHOOSE; else -> d.lookup },
@@ -138,11 +143,11 @@ object QuickAddRules {
     fun changeType(d: QuickDraft, t: MediaType): QuickDraft {
         if (t == d.type) return d
         val moment = if (t in d.moment.types) d.moment else momentFor(t)
-        return d.copy(type = t, moment = moment, rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null)
+        return d.copy(type = t, moment = moment, rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false)
     }
 
     fun changeMoment(d: QuickDraft, m: Moment): QuickDraft = d.copy(moment = m, type = if (d.type in m.types) d.type else m.defaultType).let {
-        if (it.type != d.type) it.copy(rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null) else it
+        if (it.type != d.type) it.copy(rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false) else it
     }
 
     /** "Not this one?": the person picks another match (its title too, unless they typed their own). */
@@ -151,7 +156,7 @@ object QuickAddRules {
      * under another name (F01). A running look-up stops.
      */
     fun pick(d: QuickDraft, m: MetaResult?) = d.copy(
-        meta = m, title = if (m != null && !d.titleEdited) m.title else d.title, rev = d.rev + 1, dupAck = null,
+        meta = m, title = if (m != null && !d.titleEdited) m.title else d.title, rev = d.rev + 1, dupAck = null, needsChoice = false,
         lookup = when { m != null -> LookupState.FOUND; d.choices.isNotEmpty() -> LookupState.CHOOSE; else -> LookupState.NONE },
         note = if (d.lookup == LookupState.LOADING) null else d.note,
     )
@@ -173,7 +178,7 @@ object QuickAddRules {
         else d.copy(lookup = LookupState.NONE, lookId = d.lookId + 1, note = "The look-up stopped while saving. Tap \"Find cover & info\" to try again.")
 
     /** Starts a look-up: returns the draft (LOADING, a new [QuickDraft.lookId]) and the id its result must carry. */
-    fun startLookup(d: QuickDraft): Pair<QuickDraft, Int> = (d.lookId + 1).let { id -> d.copy(lookup = LookupState.LOADING, note = null, lookId = id) to id }
+    fun startLookup(d: QuickDraft): Pair<QuickDraft, Int> = (d.lookId + 1).let { id -> d.copy(lookup = LookupState.LOADING, note = null, lookId = id, needsChoice = false) to id }
 
     /**
      * A look-up result arrives. Dropped (the draft is returned unchanged) unless it is for the look-up running now
@@ -189,9 +194,11 @@ object QuickAddRules {
         val use = found != null && (!base.titleEdited || sameTitle(base.title, found.title))
         val title = if (base.titleEdited) base.title else (found?.title ?: info.title ?: base.title)
         val choices = if (found != null && found !in info.choices) listOf(found) + info.choices else info.choices
+        // P4-04 (D112): several possible titles and none chosen: the person picks (a title typed by them is their choice).
+        val ask = info.ambiguous && found == null && choices.isNotEmpty() && !base.titleEdited
         return base.copy(
-            title = title.take(200), meta = if (use) found else null, choices = choices, dupAck = null,
-            lookup = when { use -> LookupState.FOUND; found != null -> LookupState.CHOOSE; info.offline -> LookupState.OFFLINE; else -> LookupState.NOT_FOUND },
+            title = title.take(200), meta = if (use) found else null, choices = choices, dupAck = null, needsChoice = ask,
+            lookup = when { use -> LookupState.FOUND; found != null || (info.ambiguous && choices.isNotEmpty()) -> LookupState.CHOOSE; info.offline -> LookupState.OFFLINE; else -> LookupState.NOT_FOUND },
             note = if (found != null && !use) "Found \"${found.title}\", which isn't your title. Tap it under Info from to use its cover and info." else info.note,
         )
     }
@@ -250,7 +257,21 @@ object QuickAddRules {
 
     /** What still stops Add for this draft: no title, or duplicates the person has not answered (as they are now). */
     fun blocked(d: QuickDraft, dups: List<DupHit>, repeatOf: Set<Int>): Boolean =
-        d.selected && (!d.ready || ((dups.isNotEmpty() || repeatOf.isNotEmpty()) && !acked(d, dups, repeatOf)))
+        d.selected && (!d.ready || d.needsChoice || ((dups.isNotEmpty() || repeatOf.isNotEmpty()) && !acked(d, dups, repeatOf)))
+
+    /**
+     * P4-04 (D112, DEF-22): the match a search by [query] may use by itself, or null when the person must choose. Only
+     * when the top result is the searched title ([sameTitle]) and every other result with that title is the same work
+     * (no different year or creator where both are known, e.g. the same book from Open Library and Google Books).
+     */
+    fun clearMatch(query: String, results: List<MetaResult>): MetaResult? {
+        val top = results.firstOrNull() ?: return null
+        if (!sameTitle(top.title, query)) return null
+        fun differs(a: String?, b: String?) = a != null && b != null && norm(a) != norm(b)
+        val other = results.drop(1).filter { sameTitle(it.title, query) }
+            .any { differs(it.year, top.year) || differs(it.creator, top.creator) || (it.source == top.source && it.externalId != null && it.externalId != top.externalId) }
+        return if (other) null else top
+    }
 
     /**
      * Checked again inside the save transaction (F02), before anything is written: each title's duplicates in the
@@ -258,7 +279,7 @@ object QuickAddRules {
      * have been confirmed as a repeat. Returns the first title that fails, or null when all can be saved.
      */
     fun saveProblem(library: List<Item>, saves: List<Save>): String? = saves.withIndex().firstOrNull { (n, s) ->
-        duplicates(library, s.title, s.meta).map { it.id }.toSet() != s.ackIds ||
+        s.unchosen || duplicates(library, s.title, s.meta).map { it.id }.toSet() != s.ackIds ||
             (saves.take(n).any { e -> sameEntry(e.title, e.meta, s.title, s.meta) } && !s.ackRepeat)
     }?.value?.title
 
@@ -266,12 +287,14 @@ object QuickAddRules {
 
     /** One title to save, as the person confirmed it. */
     data class Save(val title: String, val type: MediaType, val moment: Moment, val dest: QuickDest, val meta: MetaResult?,
-                    val ackIds: Set<Long> = emptySet(), val ackRepeat: Boolean = false)
+                    val ackIds: Set<Long> = emptySet(), val ackRepeat: Boolean = false,
+                    /** P4-04 (D112): still waiting for the person's choice between matches; never saved. */
+                    val unchosen: Boolean = false)
 
     /** The save for a draft as confirmed on screen: the duplicates it was confirmed for travel with it (F02). */
     fun saveOf(d: QuickDraft, dups: List<DupHit>, repeatOf: Set<Int>): Save {
         val ok = acked(d, dups, repeatOf)
-        return Save(d.title.trim(), d.type, d.moment, d.dest, d.meta, if (ok) d.dupAck!!.ids else emptySet(), ok && repeatOf.isNotEmpty())
+        return Save(d.title.trim(), d.type, d.moment, d.dest, d.meta, if (ok) d.dupAck!!.ids else emptySet(), ok && repeatOf.isNotEmpty(), d.needsChoice)
     }
 
     /**

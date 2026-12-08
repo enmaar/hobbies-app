@@ -416,12 +416,14 @@ class Repository(
         return ids.size
     }
 
-    /** Looks up the best match online and fills cover and info, keeping the user's progress. */
+    /** Looks up the clear match online and fills cover and info, keeping the user's progress. */
     suspend fun enrich(id: Long): Boolean {
         val i = items.get(id) ?: return false
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
         val results = Metadata.search(i.title, i.type, prefs.secrets.get().rawgKey)
-        val best = results.firstOrNull() ?: return false
+        // P4-04 (D112, DEF-22): only a clear match fills in cover and info by itself; several possible titles = nothing
+        // filled (the title page's "Find info" lets the person choose).
+        val best = QuickAddRules.clearMatch(i.title, results) ?: return false
         val full = Metadata.details(best)
         return applyLookup(i, gen, full, keepTitle = true)
     }

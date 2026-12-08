@@ -77,7 +77,9 @@ class LinkLookupTest {
         val f = FakeFetch(mapOf("https://www.youtube.com/oembed" to """{"title":"ELDEN RING - Official Gameplay Trailer","author_name":"BANDAI NAMCO","thumbnail_url":"https://i.ytimg.com/x.jpg"}"""))
         val r = lookup(f).lookup(link("https://youtu.be/AKXiKBnzpBQ"), null, null)
         assertEquals(listOf("ELDEN RING" to MediaType.GAME), searched)
-        assertEquals("Searched Title", r.meta?.title); assertEquals(MediaType.GAME, r.type)
+        // P4-04 (D112): "Searched Title" is not the searched name, so it is offered, never chosen by itself.
+        assertNull(r.meta); assertTrue(r.ambiguous); assertEquals("Searched Title", r.choices.single().title); assertEquals(MediaType.GAME, r.type)
+        assertEquals("ELDEN RING", r.title)
         assertTrue(f.asked.single().startsWith("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DAKXiKBnzpBQ"))
     }
 
@@ -95,7 +97,9 @@ class LinkLookupTest {
         // Open Library doesn't know it: the name from the address goes to the normal search.
         searched.clear()
         val r2 = lookup(FakeFetch(mapOf("https://openlibrary.org/search.json" to """{"docs":[]}"""))).lookup(link("https://www.goodreads.com/book/show/1-the-way-of-kings"), null, MediaType.EBOOK)
-        assertEquals(listOf("The Way of Kings" to MediaType.EBOOK), searched); assertEquals("Searched Title", r2.meta?.title)
+        assertEquals(listOf("The Way of Kings" to MediaType.EBOOK), searched)
+        // P4-04 (D112): a match under another name is offered, never chosen by itself.
+        assertNull(r2.meta); assertTrue(r2.ambiguous); assertEquals("Searched Title", r2.choices.single().title)
     }
 
     @Test fun imdbThroughTvMaze() = runBlocking {
@@ -110,7 +114,9 @@ class LinkLookupTest {
         val r = lookup(f).lookup(link("https://www.gog.com/en/game/the_witcher_3_wild_hunt"), null, MediaType.GAME)
         assertTrue(f.asked.isEmpty()) // no store page is ever fetched
         assertEquals(listOf("The Witcher 3 Wild Hunt" to MediaType.GAME), searched)
-        assertEquals("Searched Title", r.meta?.title); assertTrue(r.note!!.contains("GOG"))
+        // P4-04 (D112): the match has another name: offered, not chosen; the note asks which one it is.
+        assertNull(r.meta); assertTrue(r.ambiguous); assertEquals("Searched Title", r.choices.single().title)
+        assertEquals(LinkLookup.WHICH_ONE, r.note)
         // PlayStation addresses have no name: the shared words are used, else nothing is searched.
         searched.clear()
         val ps = link("https://store.playstation.com/en-us/product/UP9000-PPSA01411_00-GAME000000000000")

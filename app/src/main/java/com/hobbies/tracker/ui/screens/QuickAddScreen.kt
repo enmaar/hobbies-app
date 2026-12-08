@@ -285,6 +285,7 @@ fun QuickAddScreen(token: Int, state: AppState, onOpenItem: (Long) -> Unit, onDo
                         saving -> "Saving…"
                         chosen.isEmpty() -> "Tick at least one title."
                         chosen.any { !it.ready } -> "Every ticked title needs a name."
+                        chosen.any { it.needsChoice } -> "Pick which title you mean (or No info) first."
                         chosen.any { blocked(it) } -> "Check the titles that are already in your library."
                         else -> "Nothing is saved until you tap Add."
                     },
