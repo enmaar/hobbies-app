@@ -118,6 +118,11 @@ data class LinkInfo(
     val choices: List<MetaResult> = emptyList(),
     val note: String? = null,
     val offline: Boolean = false,
+    /**
+     * P4-04 (D112, DEF-22): a search by name found several possible titles (or none clearly the searched one). [meta] is
+     * then null and the person must tap a match or "No info" before the title can be added.
+     */
+    val ambiguous: Boolean = false,
 )
 
 /**
@@ -156,7 +161,8 @@ class LinkLookup(
             LinkKind.UNSUPPORTED -> LinkInfo(title = hint)
         }
     } catch (e: LookupError) {
-        if (e.notFound) LinkInfo(title = link.slugTitle ?: hint, note = "${link.sourceLabel} doesn't know this page. You can still add it.")
+        if (e.notFound && link.kind == LinkKind.IMDB) LinkInfo(title = link.slugTitle ?: hint, note = IMDB_MOVIE)
+        else if (e.notFound) LinkInfo(title = link.slugTitle ?: hint, note = "${link.sourceLabel} doesn't know this page. You can still add it.")
         else LinkInfo(title = link.slugTitle ?: hint, offline = true, note = "Couldn't reach ${link.sourceLabel}. You can still add it by hand.")
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
@@ -165,12 +171,29 @@ class LinkLookup(
         LinkInfo(title = link.slugTitle ?: hint, offline = e is java.io.IOException, note = "Couldn't get the info right now. You can still add it by hand.")
     }
 
-    /** A search by name only (manual entry and the "Find info" button). */
+    /**
+     * A search by name only (store links, YouTube, Goodreads without id, the "Find info" button).
+     * P4-04 (D112, DEF-22): the top match is used only when it is clearly the searched title
+     * ([com.hobbies.tracker.data.QuickAddRules.clearMatch]); otherwise the matches are offered and nothing is chosen.
+     */
     suspend fun byName(name: String?, type: MediaType?, note: String? = null): LinkInfo {
         val n = name?.trim().orEmpty()
-        if (n.isEmpty() || type == null) return LinkInfo(title = n.ifEmpty { null }, note = note)
+        if (n.isEmpty()) return LinkInfo(note = NO_NAME)
+        if (type == null) return LinkInfo(title = n, note = note)
         val found = search(n, type)
-        return LinkInfo(meta = found.firstOrNull(), title = found.firstOrNull()?.title ?: n, type = type, choices = found.take(5), note = note)
+        if (found.isEmpty()) return LinkInfo(title = n, type = type, note = note)
+        val clear = com.hobbies.tracker.data.QuickAddRules.clearMatch(n, found)
+        if (clear == null) return LinkInfo(title = n, type = type, choices = found.take(5), ambiguous = true, note = WHICH_ONE)
+        return LinkInfo(meta = clear, title = clear.title, type = type, choices = (listOf(clear) + found.filter { it != clear }).take(5), note = note)
+    }
+
+    companion object {
+        /** P4-04 (D112): shown when a name look-up found several possible titles. */
+        const val WHICH_ONE = "Which one is it? Tap the right match under Info from, or No info to add it with just this name."
+        /** P4-04 (D112): a link that carries no name (a store page without one). */
+        const val NO_NAME = "This page shares no name. Type the title."
+        /** P4-04 (D112): IMDb links are looked up for series only (TVmaze); movies aren't in the free databases. */
+        const val IMDB_MOVIE = "IMDb movies aren't in the free databases Hobbies uses. Type the title."
     }
 
     // ---------------- Sources ----------------
@@ -217,7 +240,7 @@ class LinkLookup(
         }.getOrNull()
         val name = byId?.title ?: link.slugTitle ?: hint
         val found = byName(name, type, if (byId == null) "Goodreads has no public data service, so Hobbies searched for the name." else null)
-        return if (byId != null) found.copy(meta = byId, title = byId.title, choices = listOf(byId) + found.choices.filter { it.title != byId.title }) else found
+        return if (byId != null) found.copy(meta = byId, title = byId.title, ambiguous = false, note = null, choices = listOf(byId) + found.choices.filter { it.title != byId.title }) else found
     }
 
     // ---------------- Parsing (also used by the tests with recorded answers) ----------------

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.MainActivity
 import com.hobbies.tracker.appScope
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.Moment
@@ -84,6 +85,8 @@ class BlockActivity : ComponentActivity() {
         const val EXTRA_COUNT = "count"
         /** B23: the catch id the catcher made for this pop-up. */
         const val EXTRA_CATCH = "catch"
+        /** P4-04 (D116): the saved-state key of what the card showed. */
+        const val SHOWN_KEY = "p404_shown"
 
         /** When the pop-up was last closed, so the blocker can check again right away. */
         @Volatile var closedAt = 0L
@@ -120,8 +123,17 @@ class BlockActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** P4-04 (D116): what this card shows, kept through re-creation (saved state only; never a backup or sync). */
+    private var shown: ScrollLearning.Shown? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shown?.let { outState.putStringArray(SHOWN_KEY, it.toStrings()) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val restored = ScrollLearning.Shown.fromStrings(savedInstanceState?.getStringArray(SHOWN_KEY))
         val pkg = intent.getStringExtra(EXTRA_PKG) ?: ""
         val n = intent.getIntExtra(EXTRA_COUNT, 1)
         val catchId = intent.getStringExtra(EXTRA_CATCH)
@@ -137,6 +149,8 @@ class BlockActivity : ComponentActivity() {
                 var moment by remember { mutableStateOf(momentFor(n)) }
                 var pick by remember { mutableStateOf<Item?>(null) }
                 var best by remember { mutableStateOf(false) }
+                var planned by remember { mutableStateOf<ScrollLearning.Style?>(null) }
+                var calmCard by remember { mutableStateOf(false) }
                 var reason by remember { mutableStateOf<String?>(null) }
                 var mihonPkg by remember { mutableStateOf("") }
                 var unlocking by remember { mutableStateOf(false) }
@@ -147,14 +161,23 @@ class BlockActivity : ComponentActivity() {
                     mihonPkg = s.mihonPackage
                     // By day: your manga, or the best fit right now when that works better for you (B23).
                     // After your bedtime: your Kobo book, or just putting the phone down (as before).
-                    val p = ScrollCatches.plan(applicationContext, catchId, pkg, ScrollLearning.CARD_SHORTS)
+                    // P4-04 (D116, DEF-30): a re-created card (rotation, app restarted) shows exactly what it showed first.
+                    val p = restored?.let { ScrollCatches.replay(applicationContext, it) } ?: ScrollCatches.plan(applicationContext, catchId, pkg, ScrollLearning.CARD_SHORTS)
+                    shown = p.shown
+                    ScrollCatches.noteCreation(catchId, restored != null || p.replayed, p.shown)
                     p.catch?.let { ScrollCatches.record(applicationContext, it) }
                     best = p.style == ScrollLearning.Style.BEST
+                    planned = p.style
+                    calmCard = p.reason == ScrollLearning.CALM_REASON
                     reason = p.reason
                     moment = p.moment
                     pick = p.item
                 }
                 val accent = moment.accent
+                // P4-04 closeout (D116): the main button's words and action follow what is shown (the calm card included).
+                val button = planned?.let { ScrollLearning.shortsButton(it, moment, pick != null, calmCard) }
+                    ?: if (moment == Moment.BEDTIME) ScrollLearning.ShortsButton.PHONE_DOWN else ScrollLearning.ShortsButton.READ_MANGA // still loading
+                val calm = button == ScrollLearning.ShortsButton.FIND_BETTER
                 Box(
                     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xF20D0A12), Color(0xFF0D0A12)))).padding(28.dp).imePadding(),
                     contentAlignment = Alignment.Center,
@@ -168,13 +191,15 @@ class BlockActivity : ComponentActivity() {
                             when {
                                 moment == Moment.BEDTIME && !best -> "🌙 Time to wind down"
                                 pick != null -> "${moment.emoji} ${Rpg.shortTitle(pick!!.title)} is waiting"
+                                calm -> "👋 Quick pause"
                                 else -> "📖 A chapter beats a feed"
                             },
                             style = MaterialTheme.typography.headlineSmall, color = C.Text, textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            if (best) "$what are off. ${reason?.trimEnd('.')?.plus(".") ?: Suggest.reason(moment)}" else when (moment) {
+                            if (calm) "$what are off. That feed never ends; something from your hobbies will feel better."
+                            else if (best) "$what are off. ${reason?.trimEnd('.')?.plus(".") ?: Suggest.reason(moment)}" else when (moment) {
                                 Moment.BEDTIME -> "$what keep your brain switched on. Phone down, lights off. Tomorrow's story will still be there."
                                 Moment.KOBO -> "It's late. A few pages wind you down; $what keep you up."
                                 Moment.DECK -> "Shorts can wait. Your RPG on the Steam Deck is a lot more fun."
@@ -193,12 +218,13 @@ class BlockActivity : ComponentActivity() {
                         }
                         Button(
                             onClick = {
-                                answer(if (moment == Moment.BEDTIME && !best) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
+                                answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
                                 applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
                                 val p = pick
-                                when {
-                                    moment == Moment.QUICK -> lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, p); finish() }
-                                    best && p != null -> { ScrollCards.go(this@BlockActivity, p); finish() }
+                                when (button) {
+                                    ScrollLearning.ShortsButton.READ_MANGA -> lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, p); finish() }
+                                    ScrollLearning.ShortsButton.GO_TO_PICK -> { ScrollCards.go(this@BlockActivity, p!!); finish() }
+                                    ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
                                     else -> goHome()
                                 }
                             },
@@ -206,11 +232,13 @@ class BlockActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (best) ScrollCards.mainLabel(moment) else when (moment) {
-                                    Moment.DECK -> "🎮 I'm grabbing my Steam Deck"
-                                    Moment.KOBO -> "📚 I'm grabbing my Kobo"
-                                    Moment.BEDTIME -> "🌙 Phone down"
-                                    else -> "📖 Read a chapter instead"
+                                when (button) {
+                                    ScrollLearning.ShortsButton.GO_TO_PICK -> ScrollCards.mainLabel(moment)
+                                    ScrollLearning.ShortsButton.DECK -> "🎮 I'm grabbing my Steam Deck"
+                                    ScrollLearning.ShortsButton.KOBO -> "📚 I'm grabbing my Kobo"
+                                    ScrollLearning.ShortsButton.PHONE_DOWN -> "🌙 Phone down"
+                                    ScrollLearning.ShortsButton.READ_MANGA -> "📖 Read a chapter instead"
+                                    ScrollLearning.ShortsButton.FIND_BETTER -> "✨ Find something better"
                                 },
                                 fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 6.dp),
                             )

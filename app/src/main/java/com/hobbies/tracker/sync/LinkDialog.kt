@@ -44,7 +44,7 @@ fun LinkDialog(item: Item, onDismiss: () -> Unit) {
         text = {
             Column {
                 if (all.isEmpty()) Text(
-                    "Nothing to pick from yet. Set up ${sources.joinToString(" or ") { SyncLinks.label(it) }} in Settings › App links and tap Sync now first.",
+                    "Nothing to pick from yet. Set up ${sources.joinToString(" or ") { SyncLinks.label(it) }} in Settings › Connected apps and tap Sync now first.",
                     color = C.Muted,
                 ) else {
                     OutlinedTextField(q, { q = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())

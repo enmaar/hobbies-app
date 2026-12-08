@@ -31,6 +31,11 @@ data class Catch(
     /** Your answer on the card ([ScrollLearning.Answer] name), or null: nothing tapped (Back, swiped away). */
     val answer: String? = null,
     val answerAt: Long? = null,
+    /**
+     * P4-04 closeout (D116): the "why" a best-fit card showed, so a card re-created without its saved state (the app
+     * was restarted) shows the same words. Phone-only like the rest of this file (never in a backup or sync).
+     */
+    val reason: String? = null,
 )
 
 @Serializable
@@ -148,12 +153,13 @@ object ScrollLearning {
 
     /** What each catch led to, by catch id. */
     fun outcomes(records: List<Catch>, logs: List<LogEntry>, now: Long): Map<String, Outcome> {
-        val sorted = records.sortedBy { it.at }
+        // P4-04 closeout (D117): everything is judged as it stood at [now]: a pop-up or a log dated later doesn't count yet.
+        val sorted = records.filter { it.at <= now }.sortedBy { it.at }
         val hits = HashMap<String, MutableList<LogEntry>>()
         if (sorted.isNotEmpty()) {
             val first = sorted.first().at
             for (l in logs) {
-                if (!counts(l)) continue
+                if (!counts(l) || l.at > now) continue
                 val s = span(l)
                 if (s.last < first) continue
                 // The latest catch whose window overlaps this log.
@@ -202,7 +208,9 @@ object ScrollLearning {
 
     private val worked = setOf(Outcome.SUGGESTED, Outcome.OTHER_HOBBY)
 
-    fun summary(records: List<Catch>, logs: List<LogEntry>, now: Long, weekStart: Long): Summary {
+    fun summary(recordsIn: List<Catch>, logs: List<LogEntry>, now: Long, weekStart: Long): Summary {
+        // P4-04 closeout (D117): a pop-up dated after [now] isn't part of the numbers yet.
+        val records = recordsIn.filter { it.at <= now }
         val out = outcomes(records, logs, now)
         val day = records.filter { !it.night }
         val done = day.filter { out[it.id] != Outcome.WAITING }
@@ -289,5 +297,73 @@ object ScrollLearning {
         val clear = m.total >= MIN_CLEAR && b.total >= MIN_CLEAR && kotlin.math.abs(b.share - m.share) >= CLEAR_GAP
         val keep = if (clear) 0.9 else 0.8
         return if (roll < keep) better else other
+    }
+
+    // ---- P4-04 (D116, DEF-30): a re-created card keeps what it first showed ---------------------------------------
+
+    /**
+     * What a card showed: kept in the card's saved state (rotation, Android restarting the app) and readable from its
+     * recorded [Catch], so a re-created card shows the same suggestion instead of planning (and rolling) again.
+     * Phone-only: never in a backup or sync.
+     */
+    data class Shown(val style: Style, val moment: Moment, val itemId: Long?, val reason: String?) {
+        fun toStrings(): Array<String> = arrayOf(style.name, moment.name, itemId?.toString() ?: "", reason ?: "")
+
+        companion object {
+            fun fromStrings(a: Array<String>?): Shown? {
+                if (a == null || a.size != 4) return null
+                val st = Style.entries.firstOrNull { it.name == a[0] } ?: return null
+                val m = Moment.entries.firstOrNull { it.name == a[1] } ?: return null
+                return Shown(st, m, a[2].toLongOrNull(), a[3].ifEmpty { null })
+            }
+        }
+    }
+
+    /** What a recorded catch showed, its best-fit reason included (P4-04 closeout). */
+    fun shownOf(c: Catch): Shown? {
+        val st = Style.entries.firstOrNull { it.name == c.style } ?: return null
+        val m = c.moment?.let { n -> Moment.entries.firstOrNull { it.name == n } } ?: Moment.QUICK
+        return Shown(st, m, c.itemId, c.reason)
+    }
+
+    /** The calm card when the first suggestion can't be shown again ("Quick pause"). */
+    /** Internal review round 2: marks the calm card shown INSTEAD of a title that can't be suggested any more. */
+    const val CALM_REASON = "calm"
+    val CALM = Shown(Style.NONE, Moment.QUICK, null, CALM_REASON)
+
+    /**
+     * The suggestion to show again. A title must still be a current pick or next up of its moment (not finished,
+     * deleted, set aside or archived) and its moment not switched off ([off]); otherwise the calm card. Night "phone
+     * down" has no title and always shows again. Never plans or rolls anew.
+     */
+    fun replay(s: Shown, items: List<Item>, off: Set<Moment>, hidden: Set<Moment> = emptySet()): Shown {
+        // Review round 1: a night card (another moment than QUICK, not a daytime best fit) stays a night card: phone down.
+        // Round 2: in its bedtime form (like plan() does without a Kobo book), so a switched-off Kobo never shows again.
+        val calm = if (s.moment != Moment.QUICK && s.style != Style.BEST) Shown(Style.PHONE_DOWN, Moment.BEDTIME, null, null) else CALM
+        // Internal review round 2: a card that had no title to begin with (night phone down, or nothing to suggest) shows
+        // again exactly as it was.
+        if (s.itemId == null) return if (s.style == Style.PHONE_DOWN || s.style == Style.NONE) s else calm
+        val i = items.firstOrNull { it.id == s.itemId } ?: return calm
+        // P4-04 closeout: a best fit is checked like the first time (What now never suggests a hidden moment).
+        val ok = i.moment == s.moment && i.moment !in off && !i.setAside && i.moment != Moment.CAR &&
+            (s.style != Style.BEST || i.moment !in hidden) &&
+            (i.status == Status.ACTIVE || i.status == Status.UP_NEXT)
+        return if (ok) s else calm
+    }
+
+    /** What the Shorts card's main button does (P4-04 closeout): its words and its action always match what is shown. */
+    enum class ShortsButton { PHONE_DOWN, KOBO, DECK, READ_MANGA, GO_TO_PICK, FIND_BETTER }
+
+    fun shortsButton(style: Style, moment: Moment, hasPick: Boolean, calm: Boolean = false): ShortsButton = when {
+        moment == Moment.BEDTIME && style != Style.BEST -> ShortsButton.PHONE_DOWN
+        style == Style.BEST -> if (hasPick) ShortsButton.GO_TO_PICK else ShortsButton.FIND_BETTER
+        moment == Moment.KOBO -> ShortsButton.KOBO
+        moment == Moment.DECK -> ShortsButton.DECK
+        moment == Moment.QUICK && hasPick -> ShortsButton.READ_MANGA
+        // A card with nothing to suggest (no manga at all) stays the card it has always been; only the calm card shown
+        // instead of a title that became unavailable says "Find something better".
+        style == Style.NONE && !calm -> ShortsButton.READ_MANGA
+        // The calm card (nothing left to suggest, e.g. the first title became ineligible): open What now.
+        else -> ShortsButton.FIND_BETTER
     }
 }

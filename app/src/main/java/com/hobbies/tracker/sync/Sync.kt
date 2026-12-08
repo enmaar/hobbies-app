@@ -105,10 +105,10 @@ object Sync {
     }
 
     private fun friendly(source: String, e: Throwable): String = when {
-        e is PsnSignInError -> "PlayStation sign-in failed: ${e.reason}. Paste a fresh code in Settings › App links."
+        e is PsnSignInError -> "PlayStation sign-in failed: ${e.reason}. Paste a fresh code in Settings › Connected apps."
         e is HttpError && (e.code == 401 || e.code == 403) -> when (source) {
             "psn" -> "PlayStation signed in, but wouldn't share your games (HTTP ${e.code}). Try Sync now again later."
-            "trakt" -> "Trakt sign-in ran out. Connect Trakt again in Settings › App links."
+            "trakt" -> "Trakt sign-in ran out. Connect Trakt again in Settings › Connected apps."
             "steam" -> "Steam refused the key, or your game details are private."
             else -> "Not allowed (${e.code}). Check the details in Settings."
         }
@@ -373,8 +373,8 @@ internal object Psn {
         c.repo.prefs.secrets.setPsnWarnedDay(today)
         Notifier.syncProblem(
             c, "PlayStation needs a new code soon",
-            if (left == 0) "Your PlayStation sign-in ends today. Open Settings › App links and paste a fresh code (takes a minute)."
-            else "Your PlayStation sign-in ends in $left day${if (left == 1) "" else "s"}. Open Settings › App links and paste a fresh code (takes a minute).",
+            if (left == 0) "Your PlayStation sign-in ends today. Open Settings › Connected apps and paste a fresh code (takes a minute)."
+            else "Your PlayStation sign-in ends in $left day${if (left == 1) "" else "s"}. Open Settings › Connected apps and paste a fresh code (takes a minute).",
         )
     }
 

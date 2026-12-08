@@ -36,6 +36,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.hobbies.tracker.data.ConnectedApps
 import com.hobbies.tracker.data.SecretValues
 import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.repo
@@ -58,6 +64,8 @@ import com.hobbies.tracker.system.ScrollTime
 import com.hobbies.tracker.system.WindDown
 import com.hobbies.tracker.ui.AppState
 import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.components.Note
+import com.hobbies.tracker.ui.components.HCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -226,20 +234,17 @@ fun AppLinksSection(s: Settings, state: AppState) {
     var traktCode by remember { mutableStateOf<Trakt.DeviceCode?>(null) }
 
     fun status(source: String) = s.syncInfo[source]?.let { val (t, m) = it.split('|', limit = 2).let { p -> p[0] to p.getOrElse(1) { "" } }; "$m · $t" }
+    // P4-04 (D111, DEF-14): one card per service with a plain status; a service that is set up starts folded.
+    val input = connectedInput(s, sec, listenOk)
+    fun st(x: ConnectedApps.Service) = ConnectedApps.state(x, input)
 
-    Section("App links") {
-        Text(
-            "Let your real apps fill in your progress. Keys and sign-ins stay on this phone and aren't included in backups.",
-            color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-        )
-
-        // ---- Mihon / AniList
-        LinkHeader("📖 Mihon (manga) and anime", status("anilist"))
-        Text("In Mihon: Settings › Tracking › sign in to AniList, so your chapters sync there. Then type your AniList user name here (your list must be public).", color = C.Faint, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      ServiceCard(ConnectedApps.Service.ANILIST, st(ConnectedApps.Service.ANILIST), status("anilist")) {
+        Text("1. In Mihon: Settings › Tracking › sign in to AniList, so your chapters sync there.\n2. Make your AniList list public.\n3. Type your AniList user name here.", color = C.Faint, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         SaveField("AniList user name", s.anilistUser) { scope.launch { ctx.repo.prefs.setAnilistUser(it); state.toast("Saved") } }
 
-        // ---- Nuvio / Trakt
-        LinkHeader("📺 Nuvio (series)", status("trakt"))
+      }
+      ServiceCard(ConnectedApps.Service.TRAKT, st(ConnectedApps.Service.TRAKT), status("trakt")) {
         if (sec.traktAccess.isNotBlank()) {
             Row2("Trakt", "Connected ✓") {
                 TextButton(onClick = { scope.launch { ctx.repo.prefs.secrets.clearTrakt() } }) { Text("Disconnect", color = C.Rose) }
@@ -286,8 +291,8 @@ fun AppLinksSection(s: Settings, state: AppState) {
             }
         }
 
-        // ---- Listen
-        LinkHeader("🎧 Listen (audiobooks)", null)
+      }
+      ServiceCard(ConnectedApps.Service.LISTEN, st(ConnectedApps.Service.LISTEN), null) {
         Toggle("Follow what Listen plays", "Updates the chapter, time left and listening time while you listen.", s.listenSync) { scope.launch { ctx.repo.prefs.setListenSync(it) } }
         Row2("Notification access", if (listenOk) "On ✓" else "Needed to see what Listen is playing. Tap Allow and turn on \"Hobbies: Listen progress\".") {
             if (!listenOk) TextButton(onClick = { ctx.startActivity(ListenSyncService.settingsIntent()) }) { Text("Allow") }
@@ -302,16 +307,16 @@ fun AppLinksSection(s: Settings, state: AppState) {
             }) { Text("App info") }
         }
 
-        // ---- Steam
-        LinkHeader("🎮 Steam", status("steam"))
-        Text("Get a free key at steamcommunity.com/dev/apikey (any domain name works, e.g. localhost). In Steam: Profile › Edit › Privacy › Game details: Public.", color = C.Faint, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+      }
+      ServiceCard(ConnectedApps.Service.STEAM, st(ConnectedApps.Service.STEAM), status("steam")) {
+        Text("1. Get a free key at steamcommunity.com/dev/apikey (any domain name works, e.g. localhost).\n2. In Steam: Profile › Edit › Privacy › Game details: Public.\n3. Paste the key and your profile link here.", color = C.Faint, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         TextButton(onClick = { open(ctx, "https://steamcommunity.com/dev/apikey") }) { Text("Open Steam key page") }
         SaveField("Steam Web API key", sec.steamKey, secret = true) { scope.launch { ctx.repo.prefs.secrets.setSteamKey(it); state.toast("Saved") } }
         Spacer(Modifier.height(6.dp))
         SaveField("Steam profile link or SteamID", s.steamId) { scope.launch { ctx.repo.prefs.setSteamId(it); state.toast("Saved") } }
 
-        // ---- PlayStation
-        LinkHeader("🕹️ PlayStation", status("psn"))
+      }
+      ServiceCard(ConnectedApps.Service.PSN, st(ConnectedApps.Service.PSN), status("psn")) {
         if (sec.psnRefresh.isNotBlank() || sec.psnNpsso.isNotBlank()) {
             val left = Psn.daysLeft(sec.psnRefreshExp)
             val psnState = when {
@@ -344,7 +349,9 @@ fun AppLinksSection(s: Settings, state: AppState) {
             }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = C.Line)
+      }
+      HCard {
+        Note("Keys and sign-ins stay on this phone and aren't included in backups.")
         TextButton(enabled = !syncing, onClick = {
             syncing = true
             scope.launch {
@@ -354,6 +361,7 @@ fun AppLinksSection(s: Settings, state: AppState) {
             }
         }) { Text(if (syncing) "Syncing…" else "🔄 Sync now") }
         Text("Syncs by itself every few hours and when you open the app.", color = C.Faint, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+      }
     }
 
     traktCode?.let { code ->
@@ -385,12 +393,92 @@ fun AppLinksSection(s: Settings, state: AppState) {
     }
 }
 
+/** P4-04 (D111): what the Connected apps rules may know (whether each value is there, never the value itself). */
+internal fun connectedInput(s: Settings, sec: SecretValues, listenAccess: Boolean) = ConnectedApps.Input(
+    anilistUser = s.anilistUser.isNotBlank(),
+    traktConnected = sec.traktAccess.isNotBlank(),
+    traktClientId = sec.traktClientId.isNotBlank(),
+    traktUser = sec.traktUser.isNotBlank(),
+    listenOn = s.listenSync,
+    listenAccess = listenAccess,
+    steamKey = sec.steamKey.isNotBlank(),
+    steamId = s.steamId.isNotBlank(),
+    psnRefresh = sec.psnRefresh.isNotBlank(),
+    psnCode = sec.psnNpsso.isNotBlank(),
+    psnDaysLeft = if (sec.psnRefresh.isNotBlank()) Psn.daysLeft(sec.psnRefreshExp) else null,
+    psnWarnDays = Psn.WARN_DAYS,
+    rawgKey = sec.rawgKey.isNotBlank(),
+    igdbId = sec.igdbId.isNotBlank(),
+    igdbSecret = sec.igdbSecret.isNotBlank(),
+)
+
+/** P4-04 (D111): the overview at the top of Connected apps: one line per service, in page order. */
 @Composable
-private fun LinkHeader(title: String, status: String?) {
-    Spacer(Modifier.height(14.dp))
-    Text(title, color = C.Text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
-    status?.let { Text(it, color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall) }
-    Spacer(Modifier.height(4.dp))
+fun ConnectedOverview(s: Settings) {
+    val ctx = LocalContext.current
+    val sec by ctx.repo.prefs.secrets.flow.collectAsState(initial = SecretValues())
+    val tick = rememberResumeTick()
+    val listenOk = remember(tick) { ListenSyncService.isEnabled(ctx) }
+    val input = connectedInput(s, sec, listenOk)
+    com.hobbies.tracker.ui.components.HCard {
+        com.hobbies.tracker.ui.components.CardTitle("Overview", ConnectedApps.summary(input))
+        ConnectedApps.overview(input).forEach { (svc, st) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${svc.emoji} ${svc.title}", color = C.Text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(st.label, color = stateColor(st), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+internal fun stateColor(st: ConnectedApps.State) = when (st) {
+    ConnectedApps.State.SET -> C.Violet
+    ConnectedApps.State.ATTENTION -> C.Amber
+    ConnectedApps.State.NOT_SET -> C.Faint
+}
+
+/** True once the saved settings and the keys store have both been read (P4-04 review round 2). */
+@Composable
+internal fun connectedReady(): Boolean {
+    val ctx = LocalContext.current
+    val ready by produceState(false) {
+        ctx.repo.prefs.secrets.flow.first(); ctx.repo.prefs.flow.first(); value = true
+    }
+    return ready
+}
+
+/**
+ * P4-04 (D111): one service: what it does, its status and (folded once it is set up) its steps and fields. Tapping the
+ * header folds or unfolds it.
+ */
+@Composable
+internal fun ServiceCard(svc: ConnectedApps.Service, st: ConnectedApps.State, lastSync: String?, content: @Composable () -> Unit) {
+    // Review rounds 1–2: decided once, when the saved settings and keys have loaded (they arrive a moment after the
+    // first frame): a set-up service starts folded. Saving a key later never folds the card under the person's hands.
+    val ready = connectedReady()
+    // Round 3: survives scrolling away in the list and rotation, so the person's own fold choice stays.
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable(svc.name) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(ready) { if (ready && chosen == null) chosen = st != ConnectedApps.State.SET }
+    val open = chosen ?: false
+    com.hobbies.tracker.ui.components.HCard {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = if (open) "Fold" else "Unfold", role = androidx.compose.ui.semantics.Role.Button) { chosen = !open }
+                .semantics { stateDescription = if (open) "Open" else "Folded" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("${svc.emoji} ${svc.title}", color = C.Text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                Text(st.label + (lastSync?.let { " · $it" } ?: ""), color = stateColor(st), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+            Text(if (open) "▲" else "▼", color = C.Faint, modifier = Modifier.clearAndSetSemantics {})
+        }
+        if (open) {
+            Text(svc.does, color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            content()
+        }
+    }
 }
 
 @Composable

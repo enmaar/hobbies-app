@@ -416,21 +416,23 @@ class Repository(
         return ids.size
     }
 
-    /** Looks up the best match online and fills cover and info, keeping the user's progress. */
+    /** Looks up the clear match online and fills cover and info, keeping the user's progress. */
     suspend fun enrich(id: Long): Boolean {
         val i = items.get(id) ?: return false
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
         val results = Metadata.search(i.title, i.type, prefs.secrets.get().rawgKey)
-        val best = results.firstOrNull() ?: return false
+        // P4-04 (D112, DEF-22): only a clear match fills in cover and info by itself; several possible titles = nothing
+        // filled (the title page's "Find info" lets the person choose).
+        val best = QuickAddRules.clearMatch(i.title, results) ?: return false
         val full = Metadata.details(best)
-        return applyLookup(i, gen, full, keepTitle = true)
+        return applyLookup(i, gen, full)
     }
 
     suspend fun attachMeta(id: Long, meta: MetaResult) {
         val i = items.get(id) ?: return
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
         val full = Metadata.details(meta)
-        if (applyLookup(i, gen, full, keepTitle = false)) changed()
+        if (applyLookup(i, gen, full)) changed()
     }
 
     /**
@@ -439,10 +441,11 @@ class Repository(
      * B04b closeout: nothing is written if a restore happened meanwhile or the title under this id is now another one
      * (a lookup for the old save must never land on a restored title that happens to have the same id). See [MetaGuard].
      */
-    suspend fun applyLookup(before: Item, gen: Long, full: MetaResult, keepTitle: Boolean): Boolean = edits.run(false) {
+    // P4-04 closeout: never renames a saved title or replaces a number already saved ([MetaGuard.merge]).
+    suspend fun applyLookup(before: Item, gen: Long, full: MetaResult): Boolean = edits.run(false) {
         val cur = items.get(before.id) ?: return false
         if (!MetaGuard.stillFor(before, cur, gen, com.hobbies.tracker.backup.RestoreGuard.generation)) return false
-        items.update(applyMeta(cur, full, keepTitle))
+        items.update(MetaGuard.merge(cur, full))
         true
     }
 
@@ -499,6 +502,8 @@ class Repository(
         changed()
     }
 
+
+    /** Info for a title being ADDED (nothing saved yet to protect). Saved titles go through [MetaGuard.merge]. */
     private fun applyMeta(i: Item, m: MetaResult, keepTitle: Boolean = false) = i.copy(
         title = if (keepTitle) i.title else m.title,
         coverUrl = m.coverUrl ?: i.coverUrl,

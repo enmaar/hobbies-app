@@ -73,6 +73,13 @@ data class QuickDraft(
     val lookId: Int = 0,
     val selected: Boolean = true,
     val dupAck: DupAck? = null,
+    /**
+     * P4-04 (D112, DEF-22): a name look-up found several possible titles. Add stays blocked for this draft until the person
+     * taps a match or "No info" ([QuickAddRules.pick]), types their own title, or changes the type.
+     */
+    val needsChoice: Boolean = false,
+    /** P4-04 closeout: the title the pending question was asked for; typing it again brings the question back. */
+    val askedTitle: String? = null,
 ) {
     val ready: Boolean get() = title.isNotBlank()
 }
@@ -121,15 +128,22 @@ object QuickAddRules {
         val title = t.take(200)
         val stale = d.meta?.takeIf { !sameTitle(it.title, title) }
         val stopped = d.lookup == LookupState.LOADING
+        // P4-04 closeout (D112): only a real change of title answers a pending "which one?" question; going back to the
+        // title it was asked for (same type) asks again. Retyping the same title doesn't count as typing your own.
+        val asked = d.askedTitle
+        val stillAsk = asked != null && d.choices.isNotEmpty() && title.trim().equals(asked.trim(), ignoreCase = true)
+        if (stillAsk) return d.copy(title = title, titleEdited = d.titleEdited || title.trim() != d.title.trim(), rev = d.rev + 1, dupAck = null,
+            meta = null, needsChoice = true, lookup = LookupState.CHOOSE, note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
         return d.copy(
-            title = title, titleEdited = true, rev = d.rev + 1, dupAck = null,
+            title = title, titleEdited = true, rev = d.rev + 1, dupAck = null, needsChoice = false,
             meta = if (stale != null) null else d.meta,
             choices = if (stale != null && stale !in d.choices) listOf(stale) + d.choices else d.choices,
             lookup = when { stopped -> LookupState.NONE; stale != null -> LookupState.CHOOSE; else -> d.lookup },
             note = when {
                 stale != null -> "The info for \"${stale.title}\" was removed because your title is different. Tap it under Info from to keep it anyway."
                 stopped -> null
-                else -> d.note
+                // The question was answered by the new title: its "which one?" note goes too.
+                else -> d.note?.takeIf { it != com.hobbies.tracker.net.LinkLookup.WHICH_ONE }
             },
         )
     }
@@ -138,11 +152,11 @@ object QuickAddRules {
     fun changeType(d: QuickDraft, t: MediaType): QuickDraft {
         if (t == d.type) return d
         val moment = if (t in d.moment.types) d.moment else momentFor(t)
-        return d.copy(type = t, moment = moment, rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null)
+        return d.copy(type = t, moment = moment, rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false, askedTitle = null)
     }
 
     fun changeMoment(d: QuickDraft, m: Moment): QuickDraft = d.copy(moment = m, type = if (d.type in m.types) d.type else m.defaultType).let {
-        if (it.type != d.type) it.copy(rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null) else it
+        if (it.type != d.type) it.copy(rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false, askedTitle = null) else it
     }
 
     /** "Not this one?": the person picks another match (its title too, unless they typed their own). */
@@ -151,7 +165,7 @@ object QuickAddRules {
      * under another name (F01). A running look-up stops.
      */
     fun pick(d: QuickDraft, m: MetaResult?) = d.copy(
-        meta = m, title = if (m != null && !d.titleEdited) m.title else d.title, rev = d.rev + 1, dupAck = null,
+        meta = m, title = if (m != null && !d.titleEdited) m.title else d.title, rev = d.rev + 1, dupAck = null, needsChoice = false, askedTitle = null,
         lookup = when { m != null -> LookupState.FOUND; d.choices.isNotEmpty() -> LookupState.CHOOSE; else -> LookupState.NONE },
         note = if (d.lookup == LookupState.LOADING) null else d.note,
     )
@@ -186,12 +200,24 @@ object QuickAddRules {
         val type = info.type?.takeIf { it != d.type && d.rev == 0 } // a type from the source, only before any change
         val base = if (type != null) d.copy(type = type, moment = if (type in d.moment.types) d.moment else momentFor(type)) else d
         val found = info.meta
+        // P4-04 review round 2 (D112): a search again that comes back empty or offline doesn't answer a pending question:
+        // the earlier matches stay offered and Add stays blocked until the person taps one (or "No info").
+        // P4-04 closeout: once two works were offered for this title and type, a later search can't answer the question
+        // either (not with one candidate, e.g. when one provider failed): the matches are merged and still offered.
+        if (base.needsChoice) {
+            val all = (base.choices + listOfNotNull(found) + info.choices).distinctBy { "${it.source}|${it.externalId}|${it.title}" }
+            return base.copy(choices = all.take(6), meta = null, dupAck = null, lookup = LookupState.CHOOSE, note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
+        }
         val use = found != null && (!base.titleEdited || sameTitle(base.title, found.title))
         val title = if (base.titleEdited) base.title else (found?.title ?: info.title ?: base.title)
         val choices = if (found != null && found !in info.choices) listOf(found) + info.choices else info.choices
+        // P4-04 (D112): several possible titles and none chosen: the person picks. Closeout: also after typing a title and
+        // tapping "Find cover & info" (the typed title stays; only the cover and info wait for the choice).
+        val ask = info.ambiguous && found == null && choices.isNotEmpty()
         return base.copy(
-            title = title.take(200), meta = if (use) found else null, choices = choices, dupAck = null,
-            lookup = when { use -> LookupState.FOUND; found != null -> LookupState.CHOOSE; info.offline -> LookupState.OFFLINE; else -> LookupState.NOT_FOUND },
+            title = title.take(200), meta = if (use) found else null, choices = choices, dupAck = null, needsChoice = ask,
+            askedTitle = if (ask) title.take(200) else null,
+            lookup = when { use -> LookupState.FOUND; found != null || (info.ambiguous && choices.isNotEmpty()) -> LookupState.CHOOSE; info.offline -> LookupState.OFFLINE; else -> LookupState.NOT_FOUND },
             note = if (found != null && !use) "Found \"${found.title}\", which isn't your title. Tap it under Info from to use its cover and info." else info.note,
         )
     }
@@ -250,7 +276,49 @@ object QuickAddRules {
 
     /** What still stops Add for this draft: no title, or duplicates the person has not answered (as they are now). */
     fun blocked(d: QuickDraft, dups: List<DupHit>, repeatOf: Set<Int>): Boolean =
-        d.selected && (!d.ready || ((dups.isNotEmpty() || repeatOf.isNotEmpty()) && !acked(d, dups, repeatOf)))
+        d.selected && (!d.ready || d.needsChoice || ((dups.isNotEmpty() || repeatOf.isNotEmpty()) && !acked(d, dups, repeatOf)))
+
+    /**
+     * P4-04 (D112, DEF-22): the match a search by [query] may use by itself, or null when the person must choose. Only
+     * when the top result is the searched title ([sameTitle]) and no two results with that title are different works
+     * ([differentWorks]); e.g. the same book from Open Library and Google Books, with the same author, stays clear.
+     */
+    fun clearMatch(query: String, results: List<MetaResult>): MetaResult? {
+        val top = results.firstOrNull() ?: return null
+        if (!sameTitle(top.title, query)) return null
+        val same = results.filter { sameTitle(it.title, query) }
+        val split = same.indices.any { x -> (x + 1 until same.size).any { y -> differentWorks(same[x], same[y]) } }
+        return if (split) null else top
+    }
+
+    /** P4-04 review round 1 (D112): a match as offered in "Which one is it?": title · year · creator · source. */
+    fun choiceLabel(m: MetaResult): String =
+        listOfNotNull(m.title.take(28), m.year?.takeIf { it.isNotBlank() }, m.creator?.takeIf { it.isNotBlank() }?.take(20), m.source.takeIf { it.isNotBlank() }?.let(::sourceName))
+            .joinToString(" · ")
+
+    private fun sourceName(s: String) = when (s) {
+        "openlibrary" -> "Open Library"; "googlebooks" -> "Google Books"; "anilist" -> "AniList"; "tvmaze" -> "TVmaze"
+        "rawg" -> "RAWG"; "steam" -> "Steam"; "wikipedia" -> "Wikipedia"; "igdb" -> "IGDB"; else -> s
+    }
+
+    /**
+     * P4-04 review rounds 1–2 (D112): are two same-titled results different works?
+     * - Two different pages of one source are two works (a remake, a sequel, an adaptation: e.g. an anime from 1999 and
+     *   its 2011 remake on AniList, even with the same original author), except Google Books, which lists editions.
+     * - Otherwise, when both creators are known, they decide (the same book from Open Library and Google Books, which
+     *   date it differently, is one work).
+     * - Otherwise, different known years mean different works.
+     */
+    fun differentWorks(a: MetaResult, b: MetaResult): Boolean {
+        if (a.source == b.source && a.source != EDITIONS && a.externalId != b.externalId && (a.externalId != null || b.externalId != null)) return true
+        val ca = a.creator?.let(::norm)?.takeIf { it.isNotEmpty() }; val cb = b.creator?.let(::norm)?.takeIf { it.isNotEmpty() }
+        if (ca != null && cb != null) return ca != cb
+        val ya = a.year?.trim()?.takeIf { it.isNotEmpty() }; val yb = b.year?.trim()?.takeIf { it.isNotEmpty() }
+        return ya != null && yb != null && ya != yb
+    }
+
+    /** The one source whose different pages are editions of the same book rather than different works. */
+    private const val EDITIONS = "googlebooks"
 
     /**
      * Checked again inside the save transaction (F02), before anything is written: each title's duplicates in the
@@ -258,7 +326,7 @@ object QuickAddRules {
      * have been confirmed as a repeat. Returns the first title that fails, or null when all can be saved.
      */
     fun saveProblem(library: List<Item>, saves: List<Save>): String? = saves.withIndex().firstOrNull { (n, s) ->
-        duplicates(library, s.title, s.meta).map { it.id }.toSet() != s.ackIds ||
+        s.unchosen || duplicates(library, s.title, s.meta).map { it.id }.toSet() != s.ackIds ||
             (saves.take(n).any { e -> sameEntry(e.title, e.meta, s.title, s.meta) } && !s.ackRepeat)
     }?.value?.title
 
@@ -266,12 +334,14 @@ object QuickAddRules {
 
     /** One title to save, as the person confirmed it. */
     data class Save(val title: String, val type: MediaType, val moment: Moment, val dest: QuickDest, val meta: MetaResult?,
-                    val ackIds: Set<Long> = emptySet(), val ackRepeat: Boolean = false)
+                    val ackIds: Set<Long> = emptySet(), val ackRepeat: Boolean = false,
+                    /** P4-04 (D112): still waiting for the person's choice between matches; never saved. */
+                    val unchosen: Boolean = false)
 
     /** The save for a draft as confirmed on screen: the duplicates it was confirmed for travel with it (F02). */
     fun saveOf(d: QuickDraft, dups: List<DupHit>, repeatOf: Set<Int>): Save {
         val ok = acked(d, dups, repeatOf)
-        return Save(d.title.trim(), d.type, d.moment, d.dest, d.meta, if (ok) d.dupAck!!.ids else emptySet(), ok && repeatOf.isNotEmpty())
+        return Save(d.title.trim(), d.type, d.moment, d.dest, d.meta, if (ok) d.dupAck!!.ids else emptySet(), ok && repeatOf.isNotEmpty(), d.needsChoice)
     }
 
     /**
