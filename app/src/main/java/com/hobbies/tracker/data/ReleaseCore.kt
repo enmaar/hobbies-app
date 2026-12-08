@@ -150,7 +150,12 @@ class ReleaseChecker(
         if (since != null && since != gen) return false
         val cur = items().firstOrNull { Releases.sameTitle(it, intended) } ?: return false
         var done = false
-        store.update(gen) { done = true; f(it, cur) }
+        store.update(gen) { file ->
+            // Round-2 review (L1): checked again at commit, without the library: memory under this number stamped for
+            // another title (a library replaced without a restore, not reconciled yet) is never overwritten.
+            val k = file.titles[cur.id.toString()]?.key
+            if (k != null && !Releases.keyMatches(k, cur)) file else { done = true; f(file, cur) }
+        }
         return done
     }
 

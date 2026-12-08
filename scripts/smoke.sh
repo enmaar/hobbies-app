@@ -1588,7 +1588,7 @@ p405 "round 2: save B's own snooze works" "$(val "$r" B_OWN_SNOOZE_WORKS)" "true
 p405 "closeout: the real save restored again" "$(val "$r" BACK_RESTORE)" "Restored"
 p405 "closeout: the real title is back" "$(val "$r" BACK_TITLE)" "true"
 p405 "round 2: the series' first answer is a silent baseline" "$(val "$r" FAST_BASELINE_QUEUED)" "0"
-p405 "round 2: a leave and return read at once is already marked away" "$(val "$r" FAST_AWAY_REBASE)" "true"
+p405 "round 2: a leave and return read at once is already marked away (hook or observer; unit tests prove the hook)" "$(val "$r" FAST_AWAY_REBASE)" "true"
 p405 "round 2: the episode out while it was away stays silent" "$(val "$r" FAST_AWAY_SILENT)" "0"
 p405 "round 2: the next new episode alerts" "$(val "$r" FAST_AWAY_NEXT_QUEUED)" "1"
 p405 "closeout: no log was written for a release" "$(val "$r" NO_LOGS)" "true"

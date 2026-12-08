@@ -278,11 +278,10 @@ class P405CloseoutTest {
      */
     @Test fun b25SeriesCountAboveTodaysSeasonsIsPlacedWhenAnAnswerReachesIt() {
         val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(10, 2))), notified = listOf("tvmaze:15299:ep:13")))
-        assertEquals(2, f.watch(series).hiS); assertEquals(2, f.watch(series).hiE)
-        assertEquals(13, f.watch(series).legacyN)
-        val (g, q) = feed(series, f, tvLink, listOf(tv(10, 2), tv(10, 3), tv(10, 3), tv(10, 4)))
+        assertEquals(2, f.watch(series).hiS)
+        assertEquals("13 reaches S2 E3 by the last seasons", 3, f.watch(series).hiE)
+        val (_, q) = feed(series, f, tvLink, listOf(tv(10, 2), tv(10, 3), tv(10, 3), tv(10, 4)))
         assertEquals(listOf(0, 0, 0, 1), q.map { it.size })
         assertEquals("tvmaze:15299:s2e4", q[3].single().id)
-        assertNull(g.watch(series).legacyN)
     }
 }

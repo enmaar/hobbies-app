@@ -297,22 +297,42 @@ class P405Round2Test {
         assertEquals("anilist:154587:ep:7", q[1].single().id)
     }
 
-    /** Internal review round 2 (M1): a B25 series whose last answer had no season sizes is not held back at all. */
+    /** Round-2 review M1: a B25 series whose last answer had no season sizes is not held back. */
     @Test fun b25SeriesWithoutSeasonSizesIsNeverHeldBack() {
         val noSizes = ReleaseInfo(out = 4, latest = "S1 E4")
         val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = noSizes)), notified = listOf("tvmaze:15299:ep:4")))
-        assertEquals(null, f.watch(series).legacyN)
         val (_, q) = feed(series, f, tvLink, listOf(tv(4), tv(5)))
         assertEquals(listOf(0, 1), q.map { it.size })
     }
 
-    /** Internal review round 2 (M1): a held count that later answers without season sizes can't place: silent once, then alerts. */
-    @Test fun heldB25CountMeetingAnswersWithoutSeasonSizesAlertsAgain() {
-        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(3))), notified = listOf("tvmaze:15299:ep:4")))
-        assertEquals(4, f.watch(series).legacyN)
-        val unsized = { e: Int -> ReleaseInfo(out = e, latest = "S1 E$e") }
-        val (g, q) = feed(series, f, tvLink, listOf(unsized(4), unsized(5)))
+    /** Round-2 review D-M1: a rolled-back B25 episode meeting answers without season sizes is still never announced twice. */
+    @Test fun rolledBackB25EpisodeMeetingUnsizedAnswersIsNotAnnouncedTwice() {
+        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(10, 2))), notified = listOf("tvmaze:15299:ep:13")))
+        val unsized = { e: Int -> ReleaseInfo(out = null, latest = "S2 E$e") }
+        val (_, q) = feed(series, f, tvLink, listOf(unsized(2), tv(10, 3), unsized(3), tv(10, 4)))
+        assertEquals(listOf(0, 0, 0, 1), q.map { it.size })
+        assertEquals("tvmaze:15299:s2e4", q[3].single().id)
+    }
+
+    /** Round-2 review C-L2: TVmaze grows an earlier season after the update: S2 E3 (covered by B25's count) is not repeated. */
+    @Test fun earlierSeasonGrowingAfterTheUpdateDoesNotRepeatTheB25Episode() {
+        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(10, 2))), notified = listOf("tvmaze:15299:ep:13")))
+        val (_, q) = feed(series, f, tvLink, listOf(tv(11, 3), tv(11, 4)))
         assertEquals(listOf(0, 1), q.map { it.size })
-        assertEquals(null, g.watch(series).legacyN)
+        assertEquals("tvmaze:15299:s2e4", q[1].single().id)
+    }
+
+    /** Round-2 review L1: a library replaced without a restore (online profile), not reconciled yet: B's memory isn't overwritten. */
+    @Test fun actionOnALibraryReplacedWithoutARestoreNeverOverwritesOtherMemory() = runBlocking {
+        val p = phoneOnA()
+        p.restore(saveB)
+        p.useSaveB()
+        // "Use my online profile" brings save A's list back without a restore generation; no reconcile has run yet.
+        p.items = saveA
+        assertFalse(p.checker.act(a1, p.epoch()) { f, i -> Releases.unpick(f, i) })
+        assertEquals(linkB, p.store.get().titles["1"]?.link)
+        // After the reconcile the title is A's again and its own actions work.
+        p.checker.reconcile()
+        assertTrue(p.checker.act(a1, p.epoch()) { f, i -> Releases.snooze(f, i, t0 + week) })
     }
 }

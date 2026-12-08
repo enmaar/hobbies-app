@@ -104,12 +104,6 @@ data class TitleWatch(
     /** P4-05 closeout (correction 3): series: the newest season and episode ever seen out ("S2 E3" = 2, 3). */
     val hiS: Int? = null,
     val hiE: Int? = null,
-    /**
-     * P4-05 closeout round 2 (correction 2): series from a B25 file: an announced or queued episode count ("ep:N") that
-     * the last answer's seasons could not place (TVmaze had rolled the count back). Placed with the seasons of the next
-     * trusted answer that reaches it; until then nothing is announced for this link (owner trade-off: never repeat).
-     */
-    val legacyN: Int? = null,
 )
 
 /** A release waiting for the next digest. [id] is stable: the same release never gets a second id. */
@@ -249,17 +243,16 @@ object Releases {
                 // nor the baseline (announced / queued ids still do).
                 val ok = w0.info?.takeIf { !it.cancelled }
                 val hi = listOfNotNull(w0.high, ok?.out, counts[k]).maxOrNull()
-                // An announced TVmaze count the last answer's seasons can't place (rolled back): placed later.
-                // Internal review round 2 (M1): only a proven roll-back (known seasons that sum below the count), never
-                // merely missing season sizes.
-                val legacy = counts[k]?.takeIf { n -> l.provider == "tvmaze" && w0.info?.perSeason?.let { it.isNotEmpty() && it.sum() < n } == true }
-                w0.copy(high = hi, gameOut = w0.gameOut || k in outs || ok?.released == true, legacyN = legacy)
+                w0.copy(high = hi, gameOut = w0.gameOut || k in outs || ok?.released == true)
             }
             val info = w.info
             val based = w.based || (info != null && (w.gameOut || info.released != null || w.high != null))
             var hi: List<Int>? = if (w.hiS != null && w.hiE != null) listOf(w.hiS, w.hiE) else null
             if (l?.provider == "tvmaze" && info != null) {
-                listOfNotNull(posOf(info), counts["${l.provider}:${l.id}"]?.let { posAt(it, info.perSeason) }, w.high?.let { posAt(it, info.perSeason) })
+                // Closeout round 2 (correction 2, owner 2026-12-08: never repeat): a B25 count beyond the last answer's
+                // seasons (TVmaze rolled it back, or shrank an earlier season: the file can't tell) counts as reaching
+                // that far into the newest season, so no episode it may have covered is announced again.
+                listOfNotNull(posOf(info), counts["${l.provider}:${l.id}"]?.let { posBeyond(it, info.perSeason) }, w.high?.let { posBeyond(it, info.perSeason) })
                     .forEach { p -> if (hi == null || after(p, hi!!)) hi = p }
             }
             w.copy(based = based, hiS = hi?.get(0), hiE = hi?.get(1))
@@ -500,6 +493,16 @@ object Releases {
     internal fun index(p: List<Int>, per: List<Int>?): Int? =
         if (p[0] == 1) p[1] else per?.takeIf { it.size >= p[0] - 1 }?.take(p[0] - 1)?.sum()?.plus(p[1])
 
+    /**
+     * Closeout round 2 (correction 2): like [posAt], but a count beyond these seasons reaches that far into the newest
+     * season ([10, 2] and 13 → S2 E3). Only for B25 counts during migration: never repeat (owner, 2026-12-08).
+     */
+    internal fun posBeyond(n: Int, per: List<Int>?): List<Int>? {
+        if (per.isNullOrEmpty() || n <= 0) return null
+        val sum = per.sum()
+        return if (n <= sum) posAt(n, per) else listOf(per.size, per.last() + (n - sum))
+    }
+
     /** The season and episode of the [n]th episode with these counts (null: unknown). */
     internal fun posAt(n: Int, per: List<Int>?): List<Int>? {
         // Internal review B-F2: never beyond the episodes these counts know about (a count from before a provider lowered
@@ -526,17 +529,8 @@ object Releases {
         // B25 closeout F03 / closeout correction 4: an untrusted answer (cancelled, unknown) never announces anything.
         // P4-05 (D118): the high-water mark of this link (no fallback to an untrusted earlier answer any more).
         val high0 = if (sameLink) old.high else null
-        val hiOld = if (sameLink && old.hiS != null && old.hiE != null) listOf(old.hiS, old.hiE) else null
-        // Closeout round 2 (correction 2): a B25 count not placed yet is placed with this trusted answer's seasons; until
-        // it can be, nothing is announced for this link (never the same episode twice).
-        val legacyOld = if (sameLink) old.legacyN else null
-        // Internal review round 2 (M1): an answer without season sizes can't place it: its own newest episode becomes the
-        // silent high instead (nothing announced with that answer), so the series is never silenced for good.
-        val unsized = legacyOld != null && trusted && info.perSeason.isNullOrEmpty()
-        val placed = if (legacyOld != null && trusted) (if (unsized) posOf(info) else posAt(legacyOld, info.perSeason)) else null
-        val hi0 = if (placed != null && (hiOld == null || after(placed, hiOld))) placed else hiOld
-        val legacy = if (placed != null || unsized) null else legacyOld
-        val announce = sameLink && old.based && !old.rebase && trusted && legacy == null
+        val hi0 = if (sameLink && old.hiS != null && old.hiE != null) listOf(old.hiS, old.hiE) else null
+        val announce = sameLink && old.based && !old.rebase && trusted
         val wasOut = sameLink && old.gameOut
         val pos = if (i.type == MediaType.SERIES) posOf(info) else null
         val fp = fingerprint(i)
@@ -582,7 +576,7 @@ object Releases {
         val gameOut = wasOut || (trusted && info.released == true)
         // Review B-F1 / correction 4: only a trusted answer ends the rebaseline or sets the baseline.
         val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved, high = high, gameOut = gameOut,
-            rebase = old.rebase && !trusted, based = (sameLink && old.based) || trusted, hiS = hi?.get(0), hiE = hi?.get(1), legacyN = legacy)
+            rebase = old.rebase && !trusted, based = (sameLink && old.based) || trusted, hiS = hi?.get(0), hiE = hi?.get(1))
         return w to events
     }
 
