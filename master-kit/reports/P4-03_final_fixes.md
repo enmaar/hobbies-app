@@ -13,7 +13,11 @@ Final review (round 2 of 2): **ACCEPT WITH FIXES, 9.3/10.** Only the bounded cor
 | **Item 5** static vs executed count | "740" in the closeout was the number of `@Test` methods (static) and also the count Gradle printed on the failed run. | CI now prints the **executed** count from Gradle's JUnit result files (`scripts/test-count.py`, Build APK and Smoke workflows). Both numbers are reported separately below. | Section 2 |
 
 ## 2. Test evidence (final code `fb55600`)
-EVIDENCE_PLACEHOLDER
+- **Executed unit tests (independent, from the JUnit result files):** Build APK 47943879202 on `fb55600`: `EXECUTED UNIT TESTS: 744 run, 0 failed, 0 errors, 0 skipped (68 classes)`; the same line in the emulator workflow's own unit run (47943879218) and on the docs-only builds 47944243808 / 47945123318.
+- **Static count (not evidence of execution):** 744 `@Test` methods in `app/src/test` (740 before + 4 new). The closeout's "740" was this static number together with Gradle's printed total of the failed first run ("740 tests completed, 1 failed"); the passing run's own count had not been read from result files. From now on the executed line above is the reported number.
+- **New tests (4):** `MomentSwitchTest.f03r_…` (fails on the old code), `P403RewardsTest.f05r_…` ×2, `SyncEngineDbTest.p403_f06r_…`. Run locally first as well: 24/24 in the JVM harness (MomentSwitch, golden fixture, P403Rewards) and **44/44 `SyncEngineDbTest` against a local throwaway Postgres 16** (previously CI only).
+- **Emulator (D32 targeted + core set, final code `fb55600`):** smoke 47943879218, update from Hobbies Test 231 → this build: **659 "OK: " lines, 0 failed, 0 crashes**; every batch block "device checks failed: 0"; P4-02 summary: 9 exact restores + 8 source==backup checks, failed 0. New F08-R lines all OK: settled look == captured restored look ×9, live switch == captured switch ×9, file look == source look ×8, look unchanged after backup ×8 (34 new lines; 625 + 34 = 659).
+- **Builds:** Hobbies Test **242** (`fb55600`, app code of these fixes); 243 (`a073807`) and 244 (`65f62c9`) are documentation-only on the same app code. Phone test: **Hobbies Test 244**.
 
 ## 3. What the owner will notice
 Nothing new on screen. One silent fix: an old test build's settings row can no longer switch Kobo off on its own.
@@ -22,7 +26,12 @@ Nothing new on screen. One silent fix: an old test build's settings row can no l
 Synthetic titles only ("Book 1" …). No questionnaire content, routine, real save, screenshot, credential, Drive id or owner detail; the kit's text is not copied. The local Postgres password is a throwaway test value.
 
 ## 5. Owner phone check
-PHONE_PLACEHOLDER
+Hobbies Test 244: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-244 (about 5 minutes; install over your Hobbies Test, never over the real app). Replaces the build 240 steps (not needed any more).
+1. Update over your current Hobbies Test. Home shows five moments; Kobo is not on Home, What now or the widgets.
+2. Settings › Home & moments: switch Kobo on. Its book is the current pick again with the same progress and Up next order. Tap off and on quickly a few times: it ends in the state of your last tap; Library has no duplicate or missing book.
+3. Kobo on: finish the Kobo book (mark it finished). The next Up next book becomes the pick. Switch Kobo off right after: Kobo disappears again and nothing else changes.
+4. With Kobo off: What now never offers Kobo. Switching Kobo on or off never gives a reward pop-up or changes gold or XP.
+5. Settings › Backup: back up now, then restore that backup. Kobo stays as it was; nothing changes in Library or on the Hero page.
 
 ## 6. Remaining risks and carry-forwards
 - Web and connector changes are not live until the D85 deploy (unchanged).
