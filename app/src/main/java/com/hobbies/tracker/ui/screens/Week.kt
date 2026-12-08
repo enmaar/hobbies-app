@@ -225,7 +225,7 @@ fun WeekScreen(onBack: () -> Unit) {
                     Text("Next week: ${kept.text}", color = C.Text, fontSize = 14.sp)
                     TextButton(onClick = { scope.launch { WeekGoals.clear(ctx, next.toString()) } }) { Text("Clear goal") }
                 } else {
-                    val idea = Wellbeing.suggestGoal(w.activeDays.size, w.moments, s.items.filter { it.status == Status.ACTIVE }, settings.ui.hiddenMoments, next)
+                    val idea = Wellbeing.suggestGoal(w.activeDays.size, w.moments, s.items.filter { it.status == Status.ACTIVE }, settings.ui.outMoments, next)
                     Text("Idea for next week: ${idea.text}", color = C.Text, fontSize = 14.sp)
                     Text("Just a suggestion. No rewards or reminders, and it's fine to skip.", color = C.Faint, fontSize = 12.sp)
                     TextButton(onClick = { scope.launch { WeekGoals.keep(ctx, idea) } }) { Text("Keep this goal") }

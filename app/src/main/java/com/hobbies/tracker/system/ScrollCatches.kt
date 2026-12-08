@@ -5,6 +5,7 @@ import com.hobbies.tracker.data.Catch
 import com.hobbies.tracker.data.CatchFile
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.MomentSwitch
 import com.hobbies.tracker.data.ScrollLearning
 import com.hobbies.tracker.data.ScrollLearning.Style
 import com.hobbies.tracker.data.Status
@@ -105,7 +106,8 @@ object ScrollCatches {
         val repo = c.repo
         val s = repo.prefs.get()
         val f = get(c)
-        val active = repo.activeNow()
+        // P4-03 closeout F04: never a current pick of a switched-off moment (Kobo off: no Kobo book at night, ever).
+        val active = MomentSwitch.eligibleActive(repo.activeNow(), s.ui.offMoments)
         val kobo = active.firstOrNull { it.moment == Moment.KOBO }
         val lt = LocalTime.now()
         val nightMoment = Suggest.interceptMoment(lt, s.bedtimeHour, s.bedtimeMinute, koboAtNight && kobo != null)

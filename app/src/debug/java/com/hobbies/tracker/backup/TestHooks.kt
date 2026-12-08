@@ -61,6 +61,9 @@ import java.io.File
  *        test_restore_settled 1 (the screen's clean-up, then the strict settled check) · test_legacy_room <fixture.json>
  *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row) ·
  *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
+ *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
+ *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
+ *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
  *   B17: test_b17 run (the completion flow through the real app, see [b17Step]) | state (recaps, shown, questions) | quote (the quote of the B17 boss)
  */
 class TestHookReceiver : BroadcastReceiver() {
@@ -96,13 +99,15 @@ object TestHooks {
         val b23 = intent.getStringExtra("test_b23")
         val b24 = intent.getStringExtra("test_b24")
         val b25 = intent.getStringExtra("test_b25")
+        // P4-03 (D100-D104): the Kobo switch, archive and exact restore, and one eligibility rule everywhere.
+        val p403 = intent.getStringExtra("test_p403")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -179,6 +184,7 @@ object TestHooks {
                 if (b23 != null) b23Step(app, b23, out)
                 if (b24 != null) b24Step(app, b24, out)
                 if (b25 != null) b25Step(app, b25, out)
+                if (p403 != null) p403Step(app, p403, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -310,6 +316,8 @@ object TestHooks {
     private suspend fun progressScenario(app: Context, out: StringBuilder) {
         val repo = app.repo
         val stamp = System.currentTimeMillis()
+        // P4-03 (D100): Kobo reading is off by default now; this older check uses Kobo, so it switches it on first.
+        repo.setMomentOn(com.hobbies.tracker.data.Moment.KOBO, true)
         val book = repo.add("B04a Book $stamp", com.hobbies.tracker.data.MediaType.EBOOK, com.hobbies.tracker.data.Moment.KOBO)
         val next = repo.add("B04a Next $stamp", com.hobbies.tracker.data.MediaType.EBOOK, com.hobbies.tracker.data.Moment.KOBO)
         repo.makeActive(book)
@@ -573,7 +581,8 @@ object TestHooks {
                 repo.changeMoment(held, com.hobbies.tracker.data.Moment.BIG_SCREEN)
                 repo.moveTo(boss, com.hobbies.tracker.data.Place.NOW)
                 out.append("ANOTHER_GO=").append(repo.get(boss)?.place).append('/').append(repo.activeNow().count { it.moment == com.hobbies.tracker.data.Moment.BIG_SCREEN }).append('\n')
-                // Drag reorder of a queue (Kobo): three new titles in reverse order.
+                // Drag reorder of a queue (Kobo): three new titles in reverse order. (P4-03: Kobo switched on first.)
+                repo.setMomentOn(com.hobbies.tracker.data.Moment.KOBO, true)
                 val k = (1..3).map { repo.add("B18 Queue $it $stamp", com.hobbies.tracker.data.MediaType.EBOOK, com.hobbies.tracker.data.Moment.KOBO) }
                 val kq = repo.queued(com.hobbies.tracker.data.Moment.KOBO).map { it.id }
                 val wanted = kq.filter { it !in k } + k.reversed()
@@ -846,7 +855,8 @@ object TestHooks {
                 repo.prefs.updateUi { it.copy(smartWhatNow = false) }
                 val st = repo.prefs.get()
                 val off = W.quickPick(snap.items, snap.logs, st, noon)
-                val old = com.hobbies.tracker.data.Suggest.pick(snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet() - st.ui.hiddenMoments, snap.logs, noon)
+                // P4-03 (D103): the plain suggestion over the same eligible moments (hidden and switched-off out), or none.
+                val old = com.hobbies.tracker.data.Suggest.pickOrNull(W.suggestable(snap.items, st.ui.outMoments), snap.logs, noon)
                 out.append("OFF_IS_OLD=").append(off == old).append('\n')
                 val sent = com.hobbies.tracker.cloud.AndroidLocalSave.prefsJson(st)
                 out.append("OFF_SYNCED=").append(sent["ui.smartWhatNow"]).append('\n')
@@ -951,6 +961,107 @@ object TestHooks {
         override fun get(url: String) = answer(url)
         override fun post(url: String, body: String) = answer(url)
         override fun post(url: String, body: String, headers: Map<String, String>, contentType: String) = answer(url)
+    }
+
+    /**
+     * P4-03 (D100-D104): the Kobo switch through the real repository and settings, the way Settings › Home & moments does
+     * it. One line per result; the smoke script compares them with the contract.
+     */
+    private suspend fun p403Step(app: Context, step: String, out: StringBuilder) {
+        val repo = app.repo
+        val K = com.hobbies.tracker.data.Moment.KOBO
+        val W = com.hobbies.tracker.data.WhatNow
+        fun archivedOf(items: List<com.hobbies.tracker.data.Item>) = items.filter { it.moment == K && it.status == com.hobbies.tracker.data.Status.ON_HOLD && com.hobbies.tracker.data.Shelf.isArchived(it.shelf) }
+        suspend fun settle(want: (List<com.hobbies.tracker.data.Item>) -> Boolean): Boolean {
+            repeat(40) { if (want(repo.allItemsOnce())) return true; kotlinx.coroutines.delay(250) }
+            return want(repo.allItemsOnce())
+        }
+        when (step) {
+            "run" -> {
+                val stamp = System.currentTimeMillis()
+                out.append("DEFAULT_OFF=").append(!com.hobbies.tracker.data.UiPrefs().kobo).append('\n')
+                repo.setMomentOn(K, true)
+                // A Kobo pick (with progress) and two Up next books, next to whatever Kobo titles earlier checks left.
+                val a = repo.add("P403 Book A $stamp", com.hobbies.tracker.data.MediaType.EBOOK, K)
+                val b = repo.add("P403 Book B $stamp", com.hobbies.tracker.data.MediaType.EBOOK, K)
+                val c = repo.add("P403 Book C $stamp", com.hobbies.tracker.data.MediaType.EBOOK, K)
+                repo.makeActive(a)
+                repo.plusOne(a)
+                runCatching { app.rpgStore.process() }
+                val before = repo.allItemsOnce().filter { it.moment == K }.associateBy { it.id }
+                val logs0 = repo.allLogsOnce().size
+                val claims0 = app.rpgStore.state.value.claimed
+                val gold0 = app.rpgStore.state.value.gold
+                val live0 = before.values.count { it.status == com.hobbies.tracker.data.Status.ACTIVE || it.status == com.hobbies.tracker.data.Status.UP_NEXT }
+                out.append("ON_PICK=").append(repo.get(a)?.status).append('\n')
+
+                // Off: archived, never deleted; nothing Kobo is eligible anywhere.
+                repo.setMomentOn(K, false)
+                val off = repo.allItemsOnce()
+                val ui = repo.prefs.get().ui
+                out.append("OFF_SYNCED=").append(com.hobbies.tracker.cloud.AndroidLocalSave.prefsJson(repo.prefs.get())["ui.momentOn.KOBO"]).append('\n')
+                out.append("ARCHIVED=").append(archivedOf(off).size == live0).append('\n')
+                out.append("PICK_SHELF=").append(repo.get(a)?.shelf).append('\n')
+                out.append("KEPT_ALL=").append(off.count { it.moment == K } == before.size).append('\n')
+                out.append("NO_PICK=").append(repo.activeNow().none { it.moment == K }).append('\n')
+                out.append("NO_QUEUE=").append(repo.queued(K).isEmpty()).append('\n')
+                out.append("HOME_NO_KOBO=").append(K !in com.hobbies.tracker.data.HomeOrder.visible(ui, null)).append('\n')
+                out.append("HOME_FIVE=").append(com.hobbies.tracker.data.HomeOrder.visible(ui, null).size).append('\n')
+                val snap = repo.snapshotNow()
+                val noon = java.time.LocalDateTime.now().withHour(12)
+                val zone = java.time.ZoneId.systemDefault()
+                val ranked = W.rank(snap.items, snap.logs, com.hobbies.tracker.data.WhatNow.Ask(), noon, System.currentTimeMillis(), zone, ui.outMoments)
+                val smart = W.quickPick(snap.items, snap.logs, true, ui.outMoments, null, noon)
+                val plain = W.quickPick(snap.items, snap.logs, false, ui.outMoments, null, noon)
+                out.append("SUGGEST_NO_KOBO=").append(ranked.none { it.moment == K } && smart?.moment != K && plain?.moment != K).append('\n')
+                out.append("CONTINUE_NO_KOBO=").append(K !in com.hobbies.tracker.data.HomeOrder.continueCandidates(ui, snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet())).append('\n')
+                // Refusals: no pick, no Up next, no +1 on an archived book; a new Kobo title waits in Someday.
+                repo.makeActive(b)
+                repo.moveTo(c, com.hobbies.tracker.data.Place.UP_NEXT)
+                repo.moveTo(c, com.hobbies.tracker.data.Place.NOW)
+                out.append("MOVE_REFUSED=").append(repo.get(b)?.status == com.hobbies.tracker.data.Status.ON_HOLD && repo.get(c)?.status == com.hobbies.tracker.data.Status.ON_HOLD).append('\n')
+                // (After the double-tap window, so a refusal can only come from the Archived shelf.)
+                kotlinx.coroutines.delay(800)
+                val logsBeforePlus = repo.allLogsOnce().size
+                out.append("PLUS_REFUSED=").append(repo.plusOne(a) == null && repo.allLogsOnce().size == logsBeforePlus && repo.get(a)?.percent == before[a]?.percent).append('\n')
+                val d = repo.add("P403 Book D $stamp", com.hobbies.tracker.data.MediaType.EBOOK, K)
+                out.append("ADD_SOMEDAY=").append(repo.get(d)?.place).append('\n')
+                // The switch wins: a Kobo title that comes back as Up next (an older client, a sync) is archived again.
+                repo.save(repo.get(d)!!.copy(status = com.hobbies.tracker.data.Status.UP_NEXT))
+                out.append("SWITCH_WINS=").append(settle { items -> items.first { it.id == d }.let { it.status == com.hobbies.tracker.data.Status.ON_HOLD && it.shelf == com.hobbies.tracker.data.Shelf.ARCHIVED } }).append('\n')
+                runCatching { app.rpgStore.process() }
+                out.append("OFF_NO_REWARD_CHANGE=").append(repo.allLogsOnce().size == logs0 && app.rpgStore.state.value.claimed == claims0 && app.rpgStore.state.value.gold == gold0).append('\n')
+
+                // On: exactly back (status, queue order, progress), still no log, gold or claim change.
+                repo.setMomentOn(K, true)
+                val back = repo.allItemsOnce().filter { it.moment == K && it.id != d }.associateBy { it.id }
+                val exact = before.all { (id, i) -> back[id]?.let { it.status == i.status && it.queueOrder == i.queueOrder && it.percent == i.percent && it.shelf.orEmpty() == i.shelf.orEmpty() } == true }
+                out.append("RESTORED_EXACT=").append(exact).append('\n')
+                out.append("D_UP_NEXT=").append(repo.get(d)?.status).append('\n')
+                out.append("ONE_PICK_PER_MOMENT=").append(repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 }).append('\n')
+                runCatching { app.rpgStore.process() }
+                out.append("ON_NO_REWARD_CHANGE=").append(repo.allLogsOnce().size == logs0 && app.rpgStore.state.value.claimed == claims0 && app.rpgStore.state.value.gold == gold0).append('\n')
+                // Leave it off (the default) for the backup round trip and the "state" check.
+                repo.setMomentOn(K, false)
+                out.append("LEFT_OFF_ARCHIVED=").append(archivedOf(repo.allItemsOnce()).size).append('\n')
+            }
+            "state" -> {
+                val items = repo.allItemsOnce()
+                out.append("KOBO_ON=").append(repo.prefs.get().ui.kobo).append('\n')
+                out.append("ARCHIVED_NOW=").append(archivedOf(items).size).append('\n')
+                out.append("KOBO_LIVE=").append(items.count { it.moment == K && (it.status == com.hobbies.tracker.data.Status.ACTIVE || it.status == com.hobbies.tracker.data.Status.UP_NEXT) }).append('\n')
+            }
+            // Closeout F08: switch on / off through the real coordinator (for the exact restore round trips).
+            "on", "off" -> {
+                val n = repo.setMomentOn(K, step == "on")
+                out.append("SWITCHED=").append(n).append('\n')
+                val items = repo.allItemsOnce()
+                out.append("KOBO_ON=").append(repo.prefs.get().ui.kobo).append('\n')
+                out.append("ARCHIVED_NOW=").append(archivedOf(items).size).append('\n')
+                out.append("KOBO_TITLES=").append(items.count { it.moment == K }).append('\n')
+            }
+            else -> out.append("P403=unknown step\n")
+        }
     }
 
     private suspend fun b25Step(app: Context, step: String, out: StringBuilder) {

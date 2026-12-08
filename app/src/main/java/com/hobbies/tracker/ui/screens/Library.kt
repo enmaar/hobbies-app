@@ -116,6 +116,8 @@ private enum class PlaceTab(val label: String, val places: Set<Place>) {
     CAUGHT_UP("Caught up", setOf(Place.CAUGHT_UP)),
     ABANDONED("Abandoned", setOf(Place.ABANDONED)),
     FINISHED("Finished", setOf(Place.FINISHED)),
+    /** P4-03 (D101): books of a switched-off moment (Kobo), with all their progress. */
+    ARCHIVED("Archived", setOf(Place.ARCHIVED)),
     ALL("Everything", emptySet()),
 }
 
@@ -463,6 +465,7 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
 private fun tagOf(item: Item, queuePos: Int?, releases: com.hobbies.tracker.data.ReleaseFile? = null): String = when (item.place) {
     Place.UP_NEXT -> if (queuePos != null) "UP NEXT · #$queuePos" else "UP NEXT"
     Place.FINISHED -> "FINISHED" + (item.rating?.let { " · " + "★".repeat(it) } ?: "")
+    Place.ARCHIVED -> "ARCHIVED · ${item.moment.label.uppercase()} OFF"
     Place.CAUGHT_UP -> "CAUGHT UP" + ((com.hobbies.tracker.data.CaughtUp.newOutText(item)
         ?: releases?.takeIf { it.enabled }?.let { com.hobbies.tracker.data.Releases.newOutText(item, it.watch(item.id)) })?.let { " · " + it.uppercase() } ?: "")
     else -> item.place.tag

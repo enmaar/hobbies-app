@@ -61,7 +61,8 @@ interface LocalSave {
     suspend fun outbox(): List<OutboxEntry>
     suspend fun outboxDone(seq: Long)
     suspend fun prefs(): JsonObject
-    suspend fun applyPrefs(o: JsonObject)
+    /** [complete]: [o] is the whole online settings row replacing this phone's (closeout F03), not a partial update. */
+    suspend fun applyPrefs(o: JsonObject, complete: Boolean = false)
     /** Whether the hero exists (has a class). */
     fun heroHasClass(): Boolean
     /** The hero as it goes online (with its summary), or null if it can't be made now. */
@@ -444,7 +445,13 @@ class SyncEngine(
                 val finishParam = if (e.kind == "FINISH") OpReplay.param(e) else null
                 while (true) {
                     if (++tries > 6) throw ServerError("Too many changes to the same title at once; trying again later.")
-                    val plan = if (finishParam?.promote == true) OpReplay.planFinish(e, online, onlineMoment(online.moment, fresh, gone, itemId)) else OpReplay.plan(e, online)
+                    // P4-03 closeout F06: a finish queued while a moment was on is sent without its promotion once that
+                    // moment is switched off. Final F06-R: the switch is read for EACH attempt, inside local.exclusive (the
+                    // lock the switch is written under), right before planning. A toggle that lands after this read, while
+                    // the request is on its way (no network inside the lock), is settled when the answer is saved: see
+                    // [settlePromotion], which runs under that same lock and archives any pick of a moment that is off.
+                    val offNow = if (finishParam?.promote == true) local.exclusive { switchedOff() } else emptySet()
+                    val plan = if (finishParam?.promote == true && online.moment !in offNow) OpReplay.planFinish(e, online, onlineMoment(online.moment, fresh, gone, itemId)) else OpReplay.plan(e, online)
                     when (val p = plan) {
                         is OpReplay.Plan.Drop -> {
                             // B17 closeout F01: the operation's own session is already online (it was applied, its answer
@@ -587,15 +594,25 @@ class SyncEngine(
     private suspend fun settlePromotion(localPick: Long?, onlinePick: Long?, fresh: Map<Long, Pair<JsonObject, Long>>) {
         // Final closeout C01: online promoted the same title as this phone, so there is nothing to follow. Whatever this
         // phone did with it since (put it on hold, finished it, ...) is newer and goes online with the next edits.
-        if (localPick == onlinePick) return
-        for (id in setOfNotNull(localPick, onlinePick)) {
+        if (localPick != onlinePick) for (id in setOfNotNull(localPick, onlinePick)) {
             val cur = local.item(id) ?: continue
             val o = onlineRow(id, fresh)?.let { CloudRows.itemOf(it.first, id) } ?: continue
             val mayFollow = if (id == localPick && id != onlinePick) cur.status == com.hobbies.tracker.data.Status.ACTIVE else cur.status == com.hobbies.tracker.data.Status.UP_NEXT || id == localPick
             if (mayFollow && (cur.status != o.status || cur.queueOrder != o.queueOrder || cur.startedAt != o.startedAt))
                 local.putItem(cur.copy(status = o.status, queueOrder = o.queueOrder, startedAt = o.startedAt))
         }
+        // P4-03 final F06-R (switch wins): called under local.exclusive, the lock the moment switch is written under, so
+        // the switch read here is current. If a moment was switched off while the request was on its way, whatever pick
+        // online made (or this phone followed) is archived here at once, as the switch itself would, and the next
+        // outgoing edits (pushEdits, same sync) take that archive online.
+        val off = switchedOff()
+        if (off.isNotEmpty()) com.hobbies.tracker.data.MomentSwitch.reconcile(local.items(), off).filter { it.moment in off }.forEach { local.putItem(it) }
     }
+
+    /** P4-03: the switchable moments that are off in this phone's settings. Missing field = off (D100); unreadable = all off. */
+    private suspend fun switchedOff(): Set<com.hobbies.tracker.data.Moment> = runCatching { local.prefs() }.getOrNull()?.let { p ->
+        com.hobbies.tracker.data.MomentSwitch.SWITCHABLE.filter { m -> (p[com.hobbies.tracker.data.UiPrefs.MOMENT_ON_PREFIX + m.name] as? JsonPrimitive)?.booleanOrNull != true }.toSet()
+    } ?: com.hobbies.tracker.data.MomentSwitch.SWITCHABLE
 
     /** Fields the online row has but this write doesn't (e.g. added by a newer web version) are kept. */
     private fun withExtraOf(data: JsonObject, online: JsonObject): JsonObject = JsonObject(online + data)
@@ -934,7 +951,9 @@ class SyncEngine(
             // Replaced and checked in one go: no +1 or edit can slip in between.
             val problem = local.exclusive {
                 local.replaceAll(items, logs)
-                prefs?.let { local.applyPrefs(it) }
+                // Closeout F03: the whole profile replaces this phone's save: a settings row from before P4-03 (or none)
+                // means Kobo off, as on the web and in Claude.
+                local.applyPrefs(prefs ?: JsonObject(emptyMap()), complete = true)
                 if (hero != null) local.replaceHero(hero)
                 compare(online)
             }

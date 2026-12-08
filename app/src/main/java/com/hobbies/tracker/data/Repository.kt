@@ -302,6 +302,38 @@ class Repository(
 
     // ---------- Status & queue ----------
 
+    /** P4-03 (D100): the moments switched off right now (Kobo unless switched on; off when the settings can't be read). */
+    suspend fun offMoments(): Set<Moment> = runCatching { prefs.get().ui.offMoments }.getOrDefault(MomentSwitch.SWITCHABLE)
+
+    private suspend fun isOff(m: Moment) = m in offMoments()
+
+    /** P4-03 closeout F01: the moment switch's transitions, through the edit gate and the one exclusive lock. */
+    private val momentSwitch = MomentSwitchCoordinator(edits, object : MomentSwitchCoordinator.Store {
+        override suspend fun <T> exclusive(block: suspend () -> T): T = ops.exclusive { block() }
+        override suspend fun ui(): UiPrefs = prefs.get().ui
+        override suspend fun updateUi(change: (UiPrefs) -> UiPrefs) { prefs.updateUi(change) }
+        override suspend fun items(): List<Item> = items.allOnce()
+        override suspend fun update(item: Item) { items.update(item) }
+        override suspend fun changed() { this@Repository.changed() }
+    })
+
+    /**
+     * P4-03 (D101): makes the save match the moment switch (setting read inside the lock): while a moment is off its
+     * current pick and Up next are archived, while it is on its archived titles come back exactly ([MomentSwitch.reconcile]).
+     * Idempotent; writes no log (so nothing is paid or taken away). Refused (0) while a backup is being restored; it runs
+     * again right after. Returns how many titles changed.
+     */
+    suspend fun settleMomentSwitch(): Int = momentSwitch.settle()
+
+    /** Closeout F01: taken when the switch is flipped, so the last flip wins (see [MomentSwitchCoordinator]). */
+    fun momentSwitchTicket(): Long = momentSwitch.ticket()
+
+    /**
+     * P4-03 (D100): Settings › Home & moments › Kobo reading. Saves the choice (it syncs) and archives or brings back in
+     * one transaction; [MomentSwitchCoordinator.REFUSED] while a restore runs (nothing saved).
+     */
+    suspend fun setMomentOn(m: Moment, on: Boolean, ticket: Long = momentSwitch.ticket()): Int = momentSwitch.set(m, on, ticket)
+
     /** Adds a title. If the moment has nothing active yet it becomes the active pick, otherwise it joins the end of the queue. */
     suspend fun add(title: String, type: MediaType, moment: Moment, meta: MetaResult? = null, someday: Boolean = false): Long { return edits.run(-1L) {
         // B04a: checking for a current pick and adding happen together, so two quick adds never make two picks.
@@ -311,6 +343,8 @@ class Repository(
     } }
 
     private suspend fun addLocked(title: String, type: MediaType, moment: Moment, meta: MetaResult?, someday: Boolean = false): Long {
+        // P4-03 (D102): while the moment is switched off a new title waits on Someday (never pick or Up next).
+        @Suppress("NAME_SHADOWING") val someday = someday || isOff(moment)
         // B18: a Someday title goes to the wishlist, never to Up next and never becomes the current pick.
         val hasActive = someday || items.byMomentStatus(moment, Status.ACTIVE).isNotEmpty()
         val queue = items.byMomentStatus(moment, Status.UP_NEXT)
@@ -355,7 +389,10 @@ class Repository(
             val all = items.allOnce()
             QuickAddRules.saveProblem(all, saves)?.let { return@exclusive QuickResult.NewDuplicate(it) }
             val ids = mutableListOf<Long>()
-            for (s in saves) {
+            val off = offMoments()
+            for (s0 in saves) {
+                // P4-03 (D102): a title for a switched-off moment goes to Someday instead of Now / Up next.
+                val s = if (s0.moment in off && s0.dest != QuickDest.SOMEDAY) s0.copy(dest = QuickDest.SOMEDAY) else s0
                 val inMoment = Status.entries.flatMap { items.byMomentStatus(s.moment, it) }
                 val base = Item(title = s.title.trim().take(200), type = s.type, moment = s.moment)
                 val (new, demoted) = QuickAddRules.place(inMoment, s.meta?.let { applyMeta(base, it, keepTitle = true) } ?: base, s.dest, System.currentTimeMillis())
@@ -478,8 +515,10 @@ class Repository(
 
     /** B04a: the old pick moves to Up next and this one becomes the pick in one transaction (never two picks). */
     suspend fun makeActive(id: Long) { edits.run(Unit) {
+        val off = offMoments()
         val done = ops.exclusive {
             val i = items.get(id) ?: return@exclusive false
+            if (i.moment in off) return@exclusive false // P4-03 (D102): a switched-off moment gets no current pick
             val current = items.byMomentStatus(i.moment, Status.ACTIVE)
             val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
             val front = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1
@@ -498,11 +537,17 @@ class Repository(
      * from the library ([CompletionInbox]), the same way for finishes made on the web or in Claude.
      */
     suspend fun finish(id: Long, at: Long? = null): FinishResult? { return edits.run(null) {
-        val r = ops.finish(id, at) { ProgressRules.phonePromotesOnFinish(it) } as? ProgressOps.Result.Done ?: return null
+        // P4-03 closeout F06: finishing a title of a switched-off moment never makes a new current pick (a pick that is
+        // still settling, or one an older client wrote); the moment switch archives anything left over.
+        // Final F06-R: the switch is read INSIDE the finish lock + transaction. The switch is only written under that same
+        // lock (MomentSwitchCoordinator via ops.exclusive, and the cloud sync via withProgressPaused), so a toggle lands
+        // either wholly before this decision or wholly after it (and then settles the result). No second lock is taken.
+        var off: Set<Moment> = MomentSwitch.SWITCHABLE
+        val r = ops.finish(id, at) { m -> off = offMoments(); ProgressRules.phonePromotesOnFinish(m) && m !in off } as? ProgressOps.Result.Done ?: return null
         // The recap is queued before the reward round runs, so the round can hand its boss rewards to that recap.
         runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions.reconcile(items.allOnce()) }
         afterLog()
-        val suggested = if (r.next == null) suggestNext(r.before.moment) else null
+        val suggested = if (r.next == null && r.before.moment !in off && !isOff(r.before.moment)) suggestNext(r.before.moment) else null
         return FinishResult(r.after, r.next, suggested)
     } }
 
@@ -513,6 +558,7 @@ class Repository(
     suspend fun promoteNext(moment: Moment, restoreGen: Long? = null): Item? { return edits.run(null) {
         // Final closeout C02: from a recap, only on the save the recap was shown on (no restore since).
         if (restoreGen != null && restoreGen != com.hobbies.tracker.backup.RestoreGuard.generation) return null
+        if (isOff(moment)) return null // P4-03 (D102)
         val next = ops.exclusive {
             val all = items.byMomentStatus(moment, Status.ACTIVE) + items.byMomentStatus(moment, Status.UP_NEXT)
             ProgressRules.promoteAfterRecap(all, moment, System.currentTimeMillis())?.also { items.update(it) }
@@ -536,8 +582,11 @@ class Repository(
      * [finish]. Returns the suggested next pick when the current pick left (as [putOnHold]), else null.
      */
     suspend fun moveTo(id: Long, to: Place, top: Boolean = false): Item? { return edits.run(null) {
+        val ui = runCatching { prefs.get().ui }.getOrDefault(UiPrefs())
         val moved = ops.exclusive {
             val i = items.get(id) ?: return@exclusive null
+            // P4-03 (D102): no pick or Up next in a switched-off moment, and nothing is archived by hand.
+            if (MomentSwitch.refuses(i.moment, ui, to)) return@exclusive null
             val all = Status.entries.flatMap { items.byMomentStatus(i.moment, it) }
             val changes = PlaceRules.move(all, id, to, System.currentTimeMillis(), top)
             changes.forEach { items.update(it) }
@@ -630,6 +679,7 @@ class Repository(
 
     suspend fun backToQueue(id: Long) { edits.run(Unit) {
         val i = items.get(id) ?: return
+        if (isOff(i.moment)) return // P4-03 (D102)
         val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
         items.update(i.copy(status = Status.UP_NEXT, shelf = if (i.shelf != null) "" else null, finishedAt = null, queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
         changed()
@@ -637,11 +687,16 @@ class Repository(
 
     /** B18 closeout F01: Someday, Paused and Abandoned titles keep their place in the new moment ([PlaceRules.changeMoment]). */
     suspend fun changeMoment(id: Long, moment: Moment) { edits.run(Unit) {
+        val off = offMoments()
         ops.exclusive {
             val i = items.get(id) ?: return@exclusive null
             if (i.moment == moment) return@exclusive null
             val target = items.byMomentStatus(moment, Status.ACTIVE) + items.byMomentStatus(moment, Status.UP_NEXT)
-            PlaceRules.changeMoment(i, moment, target).also { items.update(it) }
+            val moved = PlaceRules.changeMoment(i, moment, target)
+            // P4-03 (D102): a title can't become the pick or Up next of a switched-off moment (Someday etc. may move).
+            if (moment in off && (moved.status == Status.ACTIVE || moved.status == Status.UP_NEXT)) return@exclusive null
+            // Leaving a switched-off moment: an archived title becomes plain Paused in its new moment, never "archived".
+            (if (Shelf.isArchived(moved.shelf)) moved.copy(shelf = "") else moved).also { items.update(it) }
         } ?: return
         changed()
     } }
@@ -653,6 +708,8 @@ class Repository(
      */
     suspend fun replay(id: Long, opId: String = "phone:replay:" + java.util.UUID.randomUUID()): ReplayResult { return edits.run(ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.BUSY)) {
         val i = items.get(id) ?: return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED)
+        // P4-03 (D102): a replay becomes the current pick, which a switched-off moment can't have.
+        if (isOff(i.moment)) return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.MOMENT_OFF)
         // Closeout F01: this phone already saved this replay (its operation record, kept for the life of the save).
         if (opDao.get(opId) != null) return ReplayResult.Refused(com.hobbies.tracker.rpg.Runs.Refusal.DONE)
         val now = System.currentTimeMillis()

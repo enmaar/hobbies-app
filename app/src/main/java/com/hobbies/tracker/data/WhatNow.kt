@@ -21,6 +21,8 @@ import kotlin.math.min
  *
  * Safety (D76): the car is never a candidate; moments hidden from Home are left out; set-aside titles never count;
  * from bedtime until the 04:00 reset only Bedtime and Kobo are ranked (when one of them has a pick).
+ * P4-03 (D102/D103): switched-off moments (Kobo by default) are left out like hidden ones (callers pass
+ * [UiPrefs.outMoments]); when nothing is eligible the answer is "nothing", never a guess outside the eligible set.
  */
 object WhatNow {
     enum class Time(val minutes: Int, val label: String) {
@@ -42,6 +44,14 @@ object WhatNow {
     private const val DAY = 24L * 3600 * 1000
     /** A mood you asked for weighs a bit more than the strongest habit (max 3.2), so asking really changes the pick. */
     private const val MATCH = 3.5
+
+    /**
+     * P4-03 (D102): the one eligibility rule. The moments that may be suggested at all: they have a current pick that is
+     * not set aside, they are not the car, and they are not in [out] (hidden from Home or switched off). Every one-tap
+     * pick (Continue bar, What now with Smart on or off, Now widget, Quick Settings tile) uses exactly this set.
+     */
+    fun suggestable(items: List<Item>, out: Set<Moment>): Set<Moment> =
+        items.filter { it.status == Status.ACTIVE && !it.setAside && it.moment != Moment.CAR && it.moment !in out }.map { it.moment }.toSet()
 
     /** The moments that may be suggested now (car and hidden moments out; at night only Bedtime/Kobo when they have a pick). */
     fun candidates(items: List<Item>, hidden: Set<Moment>, now: LocalDateTime, bedtimeMinutes: Int?): List<Item> {
@@ -223,9 +233,9 @@ object WhatNow {
         now: LocalDateTime = LocalDateTime.now(), nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
     ): Suggest.Pick? {
         if (!smart) {
-            val moments = items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet() - hidden
-            if (moments.isEmpty()) return null
-            return Suggest.pick(moments, logs, now, nowMillis)
+            // P4-03 (D103, DEF-27/29): the pre-B22 suggestion over exactly the eligible moments (never the car, a hidden or a
+            // switched-off moment); nothing eligible = nothing suggested.
+            return Suggest.pickOrNull(suggestable(items, hidden), logs, now, nowMillis)
         }
         val top = rank(items, logs, Ask(), now, nowMillis, zone, hidden, bedtimeMinutes).firstOrNull() ?: return null
         return Suggest.Pick(top.moment, top.reason.trimEnd('.') + ".", true)
@@ -251,7 +261,7 @@ object WhatNow {
     /** Bedtime in minutes after midnight when the bedtime routine is on (the night window starts there), else null. */
     fun bedtimeOf(s: Settings): Int? = if (s.bedtimeEnabled) s.bedtimeHour * 60 + s.bedtimeMinute else null
 
-    /** [quickPick] with the saved choices: Smart What now on/off, hidden moments, bedtime. */
+    /** [quickPick] with the saved choices: Smart What now on/off, hidden and switched-off moments (P4-03), bedtime. */
     fun quickPick(items: List<Item>, logs: List<LogEntry>, s: Settings, now: LocalDateTime = LocalDateTime.now()): Suggest.Pick? =
-        quickPick(items, logs, s.ui.smartWhatNow, s.ui.hiddenMoments, bedtimeOf(s), now)
+        quickPick(items, logs, s.ui.smartWhatNow, s.ui.outMoments, bedtimeOf(s), now)
 }

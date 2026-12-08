@@ -96,8 +96,12 @@ class RpgStore(private val context: Context) {
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
         if (_state.value.cls == null) return
         val repo = context.repo
-        val snap = repo.snapshotNow()
         val prefs = repo.prefs.get()
+        // P4-03 closeout F05: the history as the Kobo switch says it is (a pick still settling never counts as going).
+        // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
+        // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
+        val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return
+        val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off))
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
         runCatching { inbox?.reconcile(snap.items) }

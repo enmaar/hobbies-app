@@ -42,7 +42,8 @@ data class WidgetState(
     val blurred: Map<Long, Bitmap?>,
     val now: LocalDateTime,
 ) {
-    fun item(m: Moment) = active.firstOrNull { it.moment == m }
+    /** P4-03 closeout F04: never a pick of a switched-off moment, also while the switch settles (no +1 on it). */
+    fun item(m: Moment) = if (m in settings.ui.offMoments) null else active.firstOrNull { it.moment == m && !it.setAside }
     /** Show the widget Undo button for 12 seconds after a +1. */
     val undoVisible: Boolean get() = settings.undoJson != null && System.currentTimeMillis() - settings.undoAt < 12_000
 }

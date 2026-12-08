@@ -413,6 +413,7 @@ private fun DraftCard(
             }
         }
         Text(QuickAddRules.placeNote(d.dest, current, d.moment), color = C.Faint, fontSize = 12.sp)
+        MomentOffNote(d.moment)
         if (d.ready && (dups.isNotEmpty() || repeatOf.isNotEmpty())) DuplicateBox(d, dups, repeatOf, onChange, onOpen)
     }
 }

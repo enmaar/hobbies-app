@@ -75,8 +75,11 @@ class QuickActionActivity : Activity() {
         val action = intent.action
         val ctx = applicationContext
         ctx.appScope.launch {
-            val item = moment?.let { m -> ctx.repo.activeNow().firstOrNull { it.moment == m } }
+            // P4-03 closeout F04: an old shortcut for a switched-off moment says so and never touches a title.
+            val off = ctx.repo.offMoments()
+            val item = moment?.takeIf { it !in off }?.let { m -> com.hobbies.tracker.data.MomentSwitch.eligibleActive(ctx.repo.activeNow(), off).firstOrNull { it.moment == m } }
             val msg = when {
+                moment != null && moment in off -> com.hobbies.tracker.data.MomentSwitch.offText(moment)
                 item == null -> "Nothing picked for ${moment?.label ?: "that moment"} yet"
                 action == ACTION_TIMER -> { Timer.start(ctx, item.id); "⏱️ ${item.title}: session started" }
                 else -> ctx.repo.plusOne(item.id)?.let { "${moment.emoji} ${it.item.title} · ${Progress.short(it.item)}" } ?: "Couldn't add"
@@ -108,8 +111,8 @@ class HobbyTileService : TileService() {
         val active = ctx.repo.activeNow()
         val snap = ctx.repo.snapshotNow()
         // B22 (D76): the same pick as the Continue bar.
-        val pick = com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ctx.repo.prefs.flow.first())
-            ?: Suggest.pick(active.map { it.moment }.toSet(), snap.logs)
+        // P4-03 (D103, DEF-27): no fallback outside the eligible moments (nothing eligible = "Nothing picked").
+        val pick = com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ctx.repo.prefs.flow.first()) ?: return@run null
         active.firstOrNull { it.moment == pick.moment }
     }
 

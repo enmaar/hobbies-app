@@ -202,6 +202,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                     ActionRow(Icons.AutoMirrored.Filled.OpenInNew, "Open in $name", accent) { state.openExternal(i.moment, settings, i) }
                 }
 
+                // P4-03 (D102): a switched-off moment (Kobo) gets no current pick or Up next: those actions wait until it is on.
+                val canPick = i.moment !in settings.ui.offMoments
+                if (!canPick) Text(com.hobbies.tracker.data.MomentSwitch.offText(i.moment), color = C.Faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
                 Surface(shape = RoundedCornerShape(22.dp), color = C.Surface) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         when (i.status) {
@@ -215,25 +218,30 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                             }
                             Status.ON_HOLD -> when (i.place) {
                                 Place.SOMEDAY -> {
-                                    ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Move to Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
-                                    ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
+                                    if (canPick) ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Move to Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
+                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 }
                                 Place.CAUGHT_UP -> {
-                                    ActionRow(Icons.Filled.PlayArrow, "Resume (top of Up next)", C.Text) { state.resume(i) }
-                                    ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
+                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Resume (top of Up next)", C.Text) { state.resume(i) }
+                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
                                     ActionRow(Icons.Filled.Pause, "Pause instead", C.Text) { state.moveTo(i, Place.PAUSED) }
                                     ActionRow(Icons.Filled.Check, "It's really finished", C.Text) { state.finish(i) }
                                 }
                                 Place.ABANDONED -> {
-                                    ActionRow(Icons.Filled.PlayArrow, "Give it another go (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
-                                    ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Put back in Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
+                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Give it another go (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
+                                    if (canPick) ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Put back in Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
+                                    ActionRow(Icons.Filled.AutoAwesome, "Move to Someday", C.Text) { state.moveTo(i, Place.SOMEDAY) }
+                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
+                                }
+                                // P4-03 (D101): archived while Kobo is off. It comes back by itself when Kobo is switched on.
+                                Place.ARCHIVED -> {
                                     ActionRow(Icons.Filled.AutoAwesome, "Move to Someday", C.Text) { state.moveTo(i, Place.SOMEDAY) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 }
                                 else -> {
-                                    ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
-                                    ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
+                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
+                                    if (canPick) ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
                                     ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
                                     if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
@@ -248,15 +256,15 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                             }
                             Status.FINISHED -> {
                                 // B21 (D67): a new run is its own explicit action; reopening (a correction) keeps the same run.
-                                ActionRow(Icons.Filled.Replay, "${com.hobbies.tracker.ui.replayWord(i).replaceFirstChar { it.uppercase() }} from the start", C.Text) { confirmReplay = true }
-                                ActionRow(Icons.Filled.PlayArrow, "Not finished yet (reopen)", C.Text) { scope.launch { repo.makeActive(i.id) } }
-                                ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
+                                if (canPick) ActionRow(Icons.Filled.Replay, "${com.hobbies.tracker.ui.replayWord(i).replaceFirstChar { it.uppercase() }} from the start", C.Text) { confirmReplay = true }
+                                if (canPick) ActionRow(Icons.Filled.PlayArrow, "Not finished yet (reopen)", C.Text) { scope.launch { repo.makeActive(i.id) } }
+                                if (canPick) ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
                             }
                         }
                         Box {
                             ActionRow(Icons.Filled.SwapHoriz, "Move to another moment", C.Text) { momentMenu = true }
                             DropdownMenu(expanded = momentMenu, onDismissRequest = { momentMenu = false }) {
-                                Moment.entries.filter { it != i.moment }.forEach { m ->
+                                Moment.entries.filter { it != i.moment && it !in settings.ui.offMoments }.forEach { m ->
                                     DropdownMenuItem(text = { Text("${m.emoji} ${m.label}") }, onClick = {
                                         momentMenu = false; scope.launch { repo.changeMoment(i.id, m) }
                                     })
@@ -373,6 +381,7 @@ private fun StatusPill(i: Item) {
             Place.SOMEDAY -> "Someday" to C.Muted
             Place.ABANDONED -> "Abandoned" to C.Faint
             Place.CAUGHT_UP -> "Caught up" to i.moment.accent
+            Place.ARCHIVED -> "Archived (${i.moment.label} off)" to C.Faint
             else -> "Paused" to C.Amber
         }
         Status.FINISHED -> "Finished" to Color(0xFF7BE495)

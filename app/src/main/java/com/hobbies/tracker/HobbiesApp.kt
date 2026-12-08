@@ -15,6 +15,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class HobbiesApp : Application() {
     /** Background work. An error in one job is written down instead of closing the app (and the Shorts blocker with it). */
@@ -76,9 +78,26 @@ class HobbiesApp : Application() {
                 runCatching { com.hobbies.tracker.system.ReleaseAlerts.reschedule(this@HobbiesApp) }
             }
             runCatching { repo.seedOnce() }
+            // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.
+            runCatching { repo.settleMomentSwitch() }.onFailure { CrashLog.error(this@HobbiesApp, "moment switch", it) }
             runCatching { repo.enrichPrefillOnce() }
             runCatching { rpg.process() }
         } finally { startupDone.complete(Unit) } }
+        // P4-03 (D101, "the switch wins"): whenever the library or the switch changes (here, a sync from the web or
+        // Claude, a restore that just ended), a switched-off moment's pick and Up next are archived again and a switched-on
+        // moment's archived titles come back. Idempotent: a settled save emits nothing to do.
+        scope.launch {
+            startupDone.await()
+            kotlinx.coroutines.flow.combine(
+                repo.allItems,
+                repo.prefs.flow.map { it.ui.offMoments }.distinctUntilChanged(),
+                com.hobbies.tracker.backup.RestoreGuard.running,
+            ) { items, off, running -> Triple(items, off, running) }
+                .collect { (items, off, running) ->
+                    if (!running && !com.hobbies.tracker.data.MomentSwitch.settled(items, off))
+                        runCatching { repo.settleMomentSwitch() }.onFailure { e -> CrashLog.error(this@HobbiesApp, "moment switch", e) }
+                }
+        }
     }
 }
 

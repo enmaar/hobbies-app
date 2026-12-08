@@ -60,9 +60,18 @@ object Shelf {
      * like Someday/Abandoned, so the web, Claude and older phones simply see "On hold" (never actionable, never promoted).
      */
     const val CAUGHT_UP = "CAUGHT_UP"
+    /**
+     * P4-03 (D101): a book of a switched-off moment (Kobo) that was in Up next, kept with its queue order. Set and cleared
+     * only by the moment switch ([MomentSwitch]); older web, Claude and phone versions read it as "On hold" (Paused).
+     */
+    const val ARCHIVED = "ARCHIVED"
+    /** P4-03 (D101): the same, for the book that was the moment's current pick (it becomes the current pick again). */
+    const val ARCHIVED_PICK = "ARCHIVED_PICK"
+
+    fun isArchived(shelf: String?) = shelf == ARCHIVED || shelf == ARCHIVED_PICK
 }
 
-/** B18: the six places a title can be in the library. Only NOW and UP_NEXT are actionable. */
+/** B18: the places a title can be in the library (P4-03 added Archived). Only NOW and UP_NEXT are actionable. */
 enum class Place(val label: String, val tag: String) {
     NOW("Now", "NOW"),
     UP_NEXT("Up next", "UP NEXT"),
@@ -71,6 +80,8 @@ enum class Place(val label: String, val tag: String) {
     CAUGHT_UP("Caught up", "CAUGHT UP"),
     ABANDONED("Abandoned", "ABANDONED"),
     FINISHED("Finished", "FINISHED"),
+    /** P4-03 (D101): kept while its moment is switched off (Kobo); back exactly when the moment is switched on. */
+    ARCHIVED("Archived", "ARCHIVED"),
 }
 
 @Serializable
@@ -160,6 +171,7 @@ data class Item(
                 Shelf.SOMEDAY -> Place.SOMEDAY
                 Shelf.ABANDONED -> Place.ABANDONED
                 Shelf.CAUGHT_UP -> Place.CAUGHT_UP
+                Shelf.ARCHIVED, Shelf.ARCHIVED_PICK -> Place.ARCHIVED
                 else -> Place.PAUSED
             }
         }
@@ -173,7 +185,7 @@ data class Item(
      * B21 closeout F04: a Caught up title (waiting for more to come out) is set aside too; Resume, Start now, Pause
      * instead and "It's really finished" bring it back on purpose.
      */
-    val setAside: Boolean get() = place == Place.SOMEDAY || place == Place.ABANDONED || place == Place.CAUGHT_UP
+    val setAside: Boolean get() = place == Place.SOMEDAY || place == Place.ABANDONED || place == Place.CAUGHT_UP || place == Place.ARCHIVED
 
     /** B17: the favourite quote, or null when there is none (blank counts as none). */
     val quoteText: String? get() = quote?.takeIf { it.isNotBlank() }

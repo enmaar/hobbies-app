@@ -115,6 +115,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
                 com.hobbies.tracker.rpg.Runs.Refusal.DONE -> "Already started"
                 com.hobbies.tracker.rpg.Runs.Refusal.BUSY -> "Not right now. Try again in a moment"
                 com.hobbies.tracker.rpg.Runs.Refusal.NOT_FINISHED -> "${item.title} isn't finished"
+                com.hobbies.tracker.rpg.Runs.Refusal.MOMENT_OFF -> com.hobbies.tracker.data.MomentSwitch.offText(item.moment)
                 com.hobbies.tracker.rpg.Runs.Refusal.NO_HERO -> "Make your hero first (Hero tab): it keeps the history of every ${replayWord(item)}"
             })
         }

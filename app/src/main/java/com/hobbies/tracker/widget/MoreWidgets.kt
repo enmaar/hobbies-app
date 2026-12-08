@@ -88,12 +88,12 @@ class NowWidget : GlanceAppWidget() {
         val size = LocalSize.current
         // Driving (car Bluetooth connected in the last 4 hours): the audiobook comes first.
         val driving = st.settings.driveStart > 0 && System.currentTimeMillis() - st.settings.driveStart < 4 * 3600_000L && st.item(Moment.CAR) != null
-        val pick = if (driving) Suggest.Pick(Moment.CAR, Suggest.reason(Moment.CAR), false)
+        val pick: Suggest.Pick? = if (driving) Suggest.Pick(Moment.CAR, Suggest.reason(Moment.CAR), false)
             // B22 (D76): the same pick as the Continue bar (smart, no questions; or the old one when switched off).
+            // P4-03 (D103, DEF-27): no fallback outside the eligible moments; nothing eligible = the empty state below.
             else com.hobbies.tracker.data.WhatNow.quickPick(st.snap.items, st.snap.logs, st.settings, st.now)
-                ?: Suggest.pick(st.active.map { it.moment }.toSet(), st.snap.logs, st.now)
-        val item = st.item(pick.moment)
-        val accent = Color(pick.moment.color)
+        val item = pick?.let { st.item(it.moment) }
+        val accent = Color(pick?.moment?.color ?: 0xFFA78BFA)
         val part = DayPart.of(st.now)
         val small = size.height < 150.dp
         Box(
@@ -107,7 +107,7 @@ class NowWidget : GlanceAppWidget() {
             if (item == null) {
                 Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("✨ What now?", style = style(WText, 18, true))
-                    Text("Pick something for ${pick.moment.label.lowercase()}", style = style(WMuted, 12))
+                    Text(pick?.let { "Pick something for ${it.moment.label.lowercase()}" } ?: "Nothing to suggest right now", style = style(WMuted, 12))
                 }
                 return@Box
             }
@@ -119,16 +119,16 @@ class NowWidget : GlanceAppWidget() {
                     contentAlignment = Alignment.Center,
                 ) {
                     if (cover != null) Image(ImageProvider(cover), contentDescription = item.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(16.dp))
-                    else Text(pick.moment.emoji, style = style(WText, 28))
+                    else Text(item.moment.emoji, style = style(WText, 28))
                 }
                 Spacer(GlanceModifier.width(14.dp))
                 Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${pick.moment.emoji} NOW · ${pick.moment.label.uppercase()}", style = style(accent, 11, true), maxLines = 1)
+                    Text("${item.moment.emoji} NOW · ${item.moment.label.uppercase()}", style = style(accent, 11, true), maxLines = 1)
                     Text(item.title, style = style(WText, if (small) 15 else 19, true), maxLines = if (small) 1 else 2)
                     Text(Progress.main(item), style = style(WMuted, 12), maxLines = 1)
                     if (!small) {
                         Spacer(GlanceModifier.height(4.dp))
-                        Text(pick.reason, style = style(WFaint, 11), maxLines = 2)
+                        Text(pick?.reason ?: "", style = style(WFaint, 11), maxLines = 2)
                     }
                     Progress.fraction(item)?.let { f ->
                         Spacer(GlanceModifier.height(6.dp))
@@ -204,7 +204,9 @@ class MomentWidget : GlanceAppWidget() {
                     }
                 }
                 Spacer(GlanceModifier.defaultWeight())
-                Text(item?.title ?: "Nothing picked", style = style(WText, if (size.width < 140.dp) 12 else 14, true), maxLines = 2)
+                // P4-03 (D102): a tile of a switched-off moment says so (its books are archived, not gone).
+                val off = m in st.settings.ui.offMoments
+                Text(item?.title ?: if (off) "${m.label} is off" else "Nothing picked", style = style(WText, if (size.width < 140.dp) 12 else 14, true), maxLines = 2)
                 if (item != null) {
                     Text(Progress.short(item), style = style(accent, 11, true), maxLines = 1)
                     Progress.fraction(item)?.let { f ->
@@ -231,11 +233,14 @@ class MomentWidgetConfigActivity : ComponentActivity() {
         setContent {
             HobbiesTheme {
                 val scope = rememberCoroutineScope()
+                val settings by repo.prefs.flow.collectAsState(initial = null)
+                val off = settings?.ui?.offMoments ?: emptySet()
                 LazyColumn(Modifier.fillMaxSize().background(C.Bg)) {
                     item {
                         androidx.compose.material3.Text("Which moment should this tile show?", color = C.Text, fontSize = 20.sp, modifier = Modifier.fillMaxWidth().padding(20.dp))
                     }
-                    items(Moment.entries.toList()) { m ->
+                    // P4-03 (D102): a switched-off moment can't be chosen for a tile (its existing tiles say it is off).
+                    items(Moment.entries.toList().filter { it !in off }) { m ->
                         androidx.compose.material3.Text(
                             "${m.emoji}  ${m.label}",
                             color = m.accent, fontSize = 18.sp,

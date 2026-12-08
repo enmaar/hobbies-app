@@ -70,7 +70,7 @@ class SyncBackupTest {
         assertEquals(11, phone.store.items[1]!!.chapter)
         val backup = engine(phone).snapshot()
         assertEquals(BackupFormat.CURRENT, backup.version)
-        assertEquals(11, backup.version) // B17 closeout F06: format 7; B18: format 8 (shelf, favourite); B20: format 9 (length); B21: format 10 (runs); B22: format 11 (tags)
+        assertEquals(12, backup.version) // B17 closeout F06: format 7; B18: format 8 (shelf, favourite); B20: format 9 (length); B21: format 10 (runs); B22: format 11 (tags); P4-03: format 12 (kobo)
         assertEquals(phone.store.ops.values.toList(), BackupFormat.opsOf(backup))
         val text = BackupFormat.encode(backup)
         val raw = Json.parseToJsonElement(text).jsonObject

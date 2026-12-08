@@ -160,7 +160,7 @@ fun HomeScreen(
             }
         }
         // B13: hidden moments are one tap away, never lost.
-        val hidden = ui.hiddenMoments
+        val hidden = ui.hiddenMoments - ui.offMoments // P4-03: a switched-off moment is not "hidden" (its switch is in Settings)
         if (hidden.isNotEmpty()) item(key = "hidden") {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Show or hide moments", onClick = onHomeSettings)
@@ -310,14 +310,11 @@ fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, 
 
 /**
  * The pick the Continue bar offers right now. B22 (D76): the adaptive ranker with no questions asked (habit, momentum,
- * almost done), or the pre-B22 suggestion when "Smart What now?" is off. Moments hidden from Home are never suggested.
+ * almost done), or the pre-B22 suggestion when "Smart What now?" is off. P4-03 (D102/D103): both over exactly the
+ * eligible moments ([com.hobbies.tracker.data.WhatNow.suggestable]: never the car, a hidden or a switched-off moment);
+ * nothing eligible = null (the bar shows its empty state), never a guess.
  */
 fun nowPick(snap: Snapshot?, ui: com.hobbies.tracker.data.UiPrefs = com.hobbies.tracker.data.UiPrefs(), bedtimeMinutes: Int? = null): Suggest.Pick? {
     if (snap == null) return null
-    // B13: a moment hidden from Home is not suggested either (its titles are kept; show it again any time).
-    val moments = com.hobbies.tracker.data.HomeOrder.continueCandidates(ui, snap.items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet())
-    if (moments.isEmpty()) return null
-    if (!ui.smartWhatNow) return Suggest.pick(moments, snap.logs)
-    return com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, true, ui.hiddenMoments, bedtimeMinutes)
-        ?: Suggest.pick(moments, snap.logs)
+    return com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ui.smartWhatNow, ui.outMoments, bedtimeMinutes)
 }

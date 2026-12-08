@@ -21,18 +21,19 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * P4-02 (AM-06 check 2, AM-07, C08): every backup format the candidate can meet, 1 to 11, restores EXACTLY with the real
+ * P4-02 (AM-06 check 2, AM-07, C08): every backup format the candidate can meet, 1 to 12 (P4-03 closeout F07), restores EXACTLY with the real
  * [RestoreEngine]; an app at every older format refuses a newer file before anything changes; and the exact committed
  * save can be read before anything else may tidy it (DEF-44). Synthetic data only; committed fixtures are never resealed.
  *
  * What this matrix is, exactly (closeout minor note): formats 2, 3, the B03a legacy-hero save and the build-192 format-9
- * backup are the committed HISTORICAL fixtures; format 1 is the v2 fixture relabelled, formats 4–8 and 10 are synthetic
- * current contents relabelled to that format (only fields it already had) and sealed again; 11 is made by today's code.
+ * backup are the committed HISTORICAL fixtures; format 1 is the v2 fixture relabelled, formats 4–8, 10 and 11 are synthetic
+ * current contents relabelled to that format (only fields it already had) and sealed again; 12 is made by today's code.
  * "An older app refuses a newer file" runs today's [BackupCheck] with the older app's configured supported-version limit
  * (`current = old`), NOT the historical APKs themselves. The ordinary previous-Hobbies-Test update and its own backup are
  * the executed emulator check (smoke: update from the previous build).
  */
 class LegacyRestoreMatrixTest {
+    private companion object { const val CUR = "v12 (current format)" }
     private lateinit var dir: File
     private var tick = 0L
     private fun engine(s: FakeStores) = RestoreEngine(s, dir, true, "test", clock = { 1_800_000_000_000L + tick++ })
@@ -74,11 +75,12 @@ class LegacyRestoreMatrixTest {
         ) + (4..8).associate { "v$it (relabelled current contents)" to relabel(current, it) } + linkedMapOf(
             "v9 fixture written by build 192's own code" to fixture("b20/build192-backup.json").readText(),
             "v10 (relabelled current contents)" to relabel(current, 10),
-            "v11 (current format)" to BackupFormat.encode(current),
+            "v11 (relabelled current contents)" to relabel(current, 11),
+            CUR to BackupFormat.encode(current),
         )
     }
 
-    @Test fun everyFormatFrom1To11RestoresExactly() = runBlocking {
+    @Test fun everyFormatFrom1To12RestoresExactly() = runBlocking {
         val seen = mutableSetOf<Int>()
         for ((name, text) in files()) {
             val i = ok(text)
@@ -96,19 +98,20 @@ class LegacyRestoreMatrixTest {
             assertEquals(name, i.data.logs.map { it.id to it.itemId }.sortedBy { it.first }, target.logs.map { it.id to it.itemId }.sortedBy { it.first })
             assertFalse("$name: no restore notes left", File(dir, RestoreEngine.JOURNAL).exists())
         }
-        assertEquals((1..11).toSet(), seen)
+        assertEquals((1..BackupFormat.CURRENT).toSet(), seen)
+        assertEquals(12, BackupFormat.CURRENT)
         // Committed fixtures were read as they are (never resealed or rewritten).
         assertEquals(FixtureManifest.expected(), FixtureManifest.actual())
     }
 
     @Test fun everyOlderAppRefusesANewerFile_beforeAnythingChanges() = runBlocking {
-        val current = files().getValue("v11 (current format)")
+        val current = files().getValue(CUR)
         for (old in 1 until BackupFormat.CURRENT) {
             val i = BackupCheck.inspect(current, true, current = old)
             assertTrue("an app reading up to format $old refuses format ${BackupFormat.CURRENT}", i is Inspection.Problem)
             assertTrue((i as Inspection.Problem).reason.contains("newer version"))
         }
-        // A future format 12 is refused by this candidate.
+        // A future format (13) is refused by this candidate.
         val future = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(current).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
         assertTrue(BackupCheck.inspect(future, true) is Inspection.Problem)
         // The app only restores what passed the check: the phone, its folder and its notes stay exactly as they were.
@@ -129,7 +132,7 @@ class LegacyRestoreMatrixTest {
      * reading in `afterCommit` (the P4-02 seam, still inside the guard) sees the file exactly. The comparison is strict.
      */
     @Test fun def44_theExactSaveIsReadBeforeTheGuardLifts_andTheOldReadOrderRacedTheClean_up() = runBlocking {
-        val i = ok(files().getValue("v11 (current format)"))
+        val i = ok(files().getValue(CUR))
         val hero = BackupFormat.decodeHero(i.data.rpg!!).copy(pending = listOf(BigMoment("level", "Level 9!", "queued", at = 1_799_000_000_000L)))
         val withQueue = BackupFormat.make(i.data.items, i.data.logs, hero, i.data.settings!!, true, "matrix", 1_799_000_000_000)
         val target = phone()
@@ -144,7 +147,7 @@ class LegacyRestoreMatrixTest {
     }
 
     @Test fun def44_afterCommitRunsOnlyAfterACheckedCommit_andCannotChangeTheOutcome() = runBlocking {
-        val i = ok(files().getValue("v11 (current format)"))
+        val i = ok(files().getValue(CUR))
         // A failing restore: put back, and the reader never runs.
         val failing = phone().apply { failAt = "hero" }
         var ran = false

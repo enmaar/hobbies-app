@@ -45,9 +45,9 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B21 | No background release check: "New chapters out" needs a look-up or your own total | B25 (release tracking) | Done (B25, 90f62bf) |
 | B21 | History lives in the hero: nothing is recorded before a hero exists; titles reopened with the pre-B21 "Start again" have no earlier record | B38 / rethink | Open (by design) |
 | B21 | Audiobook replay goal counts real listening minutes: listening faster than 1× logs fewer minutes than the book's length, so the 90 % replay kill may be out of reach at high speed | rethink | Open |
-| B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Open |
+| B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Fixed in P4-03 (DEF-27, D103): no fallback pick anywhere, honest empty state; READY FOR REVIEW |
 | B22 review F02 | Time and almost-done ranking should better reuse B20 look-up-only metadata | rethink | Open |
-| B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Open |
+| B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Fixed in P4-03 (DEF-29, D103): plain What now uses the same eligible moments as the Continue bar; READY FOR REVIEW |
 | B23 review | The Stats scroll-catcher summary should refresh as time passes (a waiting pop-up becoming finished) and when log contents change, not only when the number of logs or the history changes | B24 | Done (B24: minute ticker + keys on the log list; confirmed in the B24 review) |
 | B23 review | A re-created pop-up card (rotation, process restart) should keep the suggestion it first recorded instead of planning again | rethink | Open |
 | B23 review | Monitor the outcome calculation's speed on large histories (2,000 pop-ups × many logs) | B48 (performance) | Open |
@@ -78,6 +78,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | P4-02 final review (2026-12-07) | Verify the full-motion night-stash handover after a restore on a device (the emulator run had motion below Full; the branch is unit-tested in `P402ExpectTest`) | Ultimate Bug Check | Open (RELEASE_GATE v1.1) |
 | P4-02 final review (2026-12-07) | Give future read-back tests their own dedicated disposable database (today the positive check runs on the shared CI throwaway server) | test tooling, next batch that adds read-back tests | Open |
 | P4-02 final review (2026-12-07) | Clarify E-P402-05 (historical fixtures vs relabelled synthetic formats; refusal via configured version limits) | evidence register | Done: appended note in evidence/EVIDENCE.md |
+| P4-03 (2026-12-07) | The hook guard catches a nested type named through an object alias, not an enum used as a value alias (`val St = Status`), which slipped once in P4-03 and was caught by the CI compile step | test tooling | Open |
 
 ## Release-gate items that are only verifications (kept in RELEASE_GATE.md)
 Human TalkBack, predictive Back on a real phone, low-end rendering, real Google Drive folder backup on the phone, the owner phone retests of B19. Listed here only so the rethink sees them; they are tracked and ticked in RELEASE_GATE.md.

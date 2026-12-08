@@ -90,6 +90,9 @@ data class UiPrefs(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val hidden: List<String> = emptyList(),
     // B22 (D76): the adaptive What now? (mood/time chips, reasons). Off = the pre-B22 suggestion (moment habit + clock).
     @EncodeDefault(EncodeDefault.Mode.NEVER) val smartWhatNow: Boolean = true,
+    // P4-03 (D100): Kobo reading switched on. Off by default (five moments on by default); its titles are then archived,
+    // never deleted ([MomentSwitch]). Older versions don't know the field and keep it unchanged.
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val kobo: Boolean = false,
 ) {
     val cardDensity: CardDensity get() = enumOr(density, CardDensity.NORMAL)
     val text: TextSize get() = enumOr(textSize, TextSize.DEFAULT)
@@ -100,8 +103,12 @@ data class UiPrefs(
     val order: HomeOrderMode get() = enumOr(homeOrder, HomeOrderMode.SMART)
     /** B13: all six moments in your order (every moment exactly once). */
     val moments: List<Moment> get() = (momentOrder.mapNotNull { n -> Moment.entries.firstOrNull { it.name == n } } + Moment.entries).distinct()
-    /** B13: the hidden moments (never all six). */
-    val hiddenMoments: Set<Moment> get() = hidden.mapNotNull { n -> Moment.entries.firstOrNull { it.name == n } }.toSet().let { if (it.size >= Moment.entries.size) emptySet() else it }
+    /** P4-03 (D100): the moments switched off (only Kobo can be). Never picked, suggested or shown on Home. */
+    val offMoments: Set<Moment> get() = if (kobo) emptySet() else setOf(Moment.KOBO)
+    /** B13: the hidden moments (never every moment that is switched on). */
+    val hiddenMoments: Set<Moment> get() = hidden.mapNotNull { n -> Moment.entries.firstOrNull { it.name == n } }.toSet().let { if ((it + offMoments).size >= Moment.entries.size) emptySet() else it }
+    /** P4-03 (D102): left out of Home, the Continue bar and What now: hidden or switched off. */
+    val outMoments: Set<Moment> get() = hiddenMoments + offMoments
 
     /** Unknown names become the defaults, so two phones that agree on the look also agree on the JSON. */
     fun normalized() = UiPrefs(
@@ -109,7 +116,7 @@ data class UiPrefs(
         holo = holoPref.name, accent = accentChoice.name, startTab = start.name,
         homeOrder = order.name, momentOrder = moments.map { it.name },
         hidden = moments.filter { it in hiddenMoments }.map { it.name },
-        smartWhatNow = smartWhatNow,
+        smartWhatNow = smartWhatNow, kobo = kobo,
     )
 
     /** True when the appearance is exactly the B11 look (the default). */
@@ -159,6 +166,7 @@ data class UiPrefs(
             out[SYNC_PREFIX + "momentOrder"] = JsonArray(n.momentOrder.map { JsonPrimitive(it) })
             Moment.entries.forEach { m -> out[HIDDEN_PREFIX + m.name] = JsonPrimitive(m.name in n.hidden) }
             out[SYNC_PREFIX + "smartWhatNow"] = JsonPrimitive(n.smartWhatNow)
+            out[MOMENT_ON_PREFIX + Moment.KOBO.name] = JsonPrimitive(n.kobo)
             return out
         }
 
@@ -167,8 +175,21 @@ data class UiPrefs(
          * profile from before B12 (no "ui." fields) leaves the phone's look alone. The nested "ui" object written
          * by test builds 146–152 is read only when there are no "ui." fields at all.
          */
-        fun fromSyncFields(o: JsonObject, cur: UiPrefs): UiPrefs {
-            if (o.keys.none { it.startsWith(SYNC_PREFIX) }) return o["ui"]?.let { fromJson(it) } ?: cur.normalized()
+        fun fromSyncFields(o: JsonObject, cur: UiPrefs, complete: Boolean = false): UiPrefs {
+            val u = mergeSyncFields(o, cur)
+            // P4-03 closeout F03: a COMPLETE settings row (the whole online profile replacing this phone's save) without
+            // the Kobo field is a profile from before P4-03: Kobo off, the approved default (D100), the same as the web
+            // and Claude read it. A PARTIAL update (an older client changing other fields) leaves the phone's choice alone;
+            // the phone then sends its choice back, so every client ends with the same established state.
+            return if (complete && o[MOMENT_ON_PREFIX + Moment.KOBO.name] == null) u.copy(kobo = false).normalized() else u
+        }
+
+        private fun mergeSyncFields(o: JsonObject, cur: UiPrefs): UiPrefs {
+            // P4-03 final F03-R: the legacy nested "ui" object (test builds 146-152) never carried the Kobo switch, so it
+            // can't reset an established choice: the phone's own setting stays unless that object names it itself.
+            if (o.keys.none { it.startsWith(SYNC_PREFIX) }) return o["ui"]?.let { e ->
+                fromJson(e)?.let { n -> if ((e as? JsonObject)?.containsKey("kobo") == true) n else n.copy(kobo = cur.kobo).normalized() }
+            } ?: cur.normalized()
             fun str(k: String) = (o[SYNC_PREFIX + k] as? JsonPrimitive)?.takeIf { it.isString }?.content
             var u = cur
             str("density")?.let { u = u.copy(density = it) }
@@ -180,6 +201,7 @@ data class UiPrefs(
             str("startTab")?.let { u = u.copy(startTab = it) }
             str("homeOrder")?.let { u = u.copy(homeOrder = it) }
             (o[SYNC_PREFIX + "smartWhatNow"] as? JsonPrimitive)?.booleanOrNull?.let { u = u.copy(smartWhatNow = it) }
+            (o[MOMENT_ON_PREFIX + Moment.KOBO.name] as? JsonPrimitive)?.booleanOrNull?.let { u = u.copy(kobo = it) }
             (o[SYNC_PREFIX + "momentOrder"] as? JsonArray)?.let { a -> u = u.copy(momentOrder = a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) }
             val hidden = u.hiddenMoments.map { it.name }.toMutableSet()
             Moment.entries.forEach { m ->
@@ -191,5 +213,7 @@ data class UiPrefs(
 
         const val SYNC_PREFIX = "ui."
         const val HIDDEN_PREFIX = "ui.hidden."
+        /** P4-03 (D100): "ui.momentOn.KOBO" = true when Kobo reading is switched on. */
+        const val MOMENT_ON_PREFIX = "ui.momentOn."
     }
 }

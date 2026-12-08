@@ -70,8 +70,10 @@ import kotlinx.coroutines.launch
 
 /** The overview summary of Settings › Home & moments. */
 fun homeSummary(u: UiPrefs): String {
-    val hidden = u.hiddenMoments.size
-    return "${u.order.label} order · " + if (hidden == 0) "all 6 moments shown" else "${6 - hidden} shown, $hidden hidden"
+    // P4-03: switched-off moments (Kobo by default) are neither shown nor counted as hidden.
+    val shown = HomeOrder.visible(u, null).size
+    val hidden = (u.hiddenMoments - u.offMoments).size
+    return "${u.order.label} order · $shown moments shown" + (if (hidden > 0) ", $hidden hidden" else "") + if (u.offMoments.isNotEmpty()) " · Kobo off" else ""
 }
 
 /**
@@ -81,6 +83,7 @@ fun homeSummary(u: UiPrefs): String {
 fun LazyListScope.homeItems() {
     item { OrderCard() }
     item { MomentsCard() }
+    item { KoboSwitchCard() }
     item { BarCard() }
 }
 
@@ -157,8 +160,10 @@ private fun MomentsCard() {
             if (index > 0) CardDivider()
             val active = snap?.items?.firstOrNull { it.moment == m && it.status == Status.ACTIVE }
             val queued = snap?.items?.count { it.moment == m && it.status == Status.UP_NEXT } ?: 0
-            val shown = m !in ui.hiddenMoments
-            val canToggle = HomeOrder.canHide(ui, m)
+            // P4-03 (D100): a switched-off moment (Kobo) is never on Home; its switch is in the Kobo reading card below.
+            val switchedOff = m in ui.offMoments
+            val shown = m !in ui.hiddenMoments && !switchedOff
+            val canToggle = HomeOrder.canHide(ui, m) && !switchedOff
             var menu by remember { mutableStateOf(false) }
             val isDragged = dragging == m
             Row(
@@ -212,7 +217,7 @@ private fun MomentsCard() {
                 Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
                     Text("${m.emoji}  ${m.label}", style = MaterialTheme.typography.bodyLarge, color = if (shown) C.Text else C.Faint)
                     Text(
-                        (active?.title ?: "Nothing picked yet") + if (queued > 0) " · $queued up next" else "",
+                        if (switchedOff) "Switched off · its books are archived" else (active?.title ?: "Nothing picked yet") + if (queued > 0) " · $queued up next" else "",
                         style = MaterialTheme.typography.bodySmall, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

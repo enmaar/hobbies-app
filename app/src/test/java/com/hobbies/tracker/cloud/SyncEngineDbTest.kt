@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -542,6 +543,116 @@ class SyncEngineDbTest {
         }
         assertEquals(itemsBefore, a.local.store.items.values.toSet()) // titles untouched
         assertEquals(itemsBefore, b.local.store.items.values.toSet())
+    }
+
+    // ------------------------------------------------------------------ P4-03 closeout F03 (settings consistency)
+
+    @Test fun p403_f03_aPartialOlderClientUpdateNeverResetsTheKoboChoice_andThePhoneEstablishesItAgain() = runBlocking {
+        val user = newUser()
+        val a = seeded(user)
+        a.local.ui = a.local.ui.copy(kobo = true)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(JsonPrimitive(true), (a.remote.row("prefs", "main")!!.data as JsonObject)["ui.momentOn.KOBO"])
+        // An older client rewrites the settings row without the field (it doesn't know it), changing the daily goal.
+        val row = a.remote.get("prefs", "main")!!
+        val older = JsonObject((row.data as JsonObject) - "ui.momentOn.KOBO" + ("dailyGoal" to JsonPrimitive(3)))
+        val res = a.remote.write(buildJsonArray { add(buildJsonObject { put("kind", "prefs"); put("id", "main"); put("mode", "replace"); put("base_rev", row.rev); put("data", older) }) },
+            false, null, null, epoch(a.remote), "olderPhone")
+        assertEquals("applied", res["status"]!!.jsonPrimitive.content)
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("the explicit choice stays on the phone", a.local.ui.kobo)
+        assertEquals("the older client's own change arrives", 3, a.local.prefsObj["dailyGoal"]!!.jsonPrimitive.intOrNull)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("the phone sends its choice back: web and Claude agree again", JsonPrimitive(true),
+            (a.remote.row("prefs", "main")!!.data as JsonObject)["ui.momentOn.KOBO"])
+    }
+
+    /**
+     * P4-03 closeout F06 (pending outbox): a finish queued offline while Kobo was on, then Kobo switched off before the
+     * sync. The finish arrives once, without its promotion: online never gets a Kobo pick, the phone keeps its archive.
+     */
+    @Test fun p403_f06_aQueuedFinishSentAfterKoboWentOff_promotesNothingOnline() = runBlocking {
+        val user = newUser()
+        val a = Dev(user, "phoneA")
+        a.local.ui = a.local.ui.copy(kobo = true)
+        fun book(id: Long, st: Status) = Item(id, "Book $id", MediaType.EBOOK, Moment.KOBO, st, queueOrder = id.toInt(), percent = 50, addedAt = t0, startedAt = if (st == Status.ACTIVE) t0 else null)
+        a.local.store.items[1] = book(1, Status.ACTIVE); a.local.store.items[2] = book(2, Status.UP_NEXT); a.local.store.items[3] = book(3, Status.UP_NEXT)
+        a.local.makeHero()
+        assertEquals(Outcome.Done, a.sync())
+        val fin = phoneFinish(a, 1) // offline, Kobo on: title 2 became the pick here, the finish waits in the outbox
+        assertEquals(2L, fin.next!!.id)
+        // Kobo switched off before the sync: the phone archives the pick and Up next (MomentSwitch, as the coordinator does).
+        a.local.ui = a.local.ui.copy(kobo = false)
+        com.hobbies.tracker.data.MomentSwitch.reconcile(a.local.store.items.values.toList(), setOf(Moment.KOBO)).forEach { a.local.store.items[it.id] = it }
+        assertEquals(com.hobbies.tracker.data.Shelf.ARCHIVED_PICK, a.item(2)!!.shelf)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(Status.FINISHED, online(a, 1)!!.status)
+        assertEquals(1, finishLogs(a))
+        assertEquals("no Kobo pick online", 0, (1L..3L).count { online(a, it)!!.status == Status.ACTIVE })
+        assertEquals("the phone keeps its archive", com.hobbies.tracker.data.Shelf.ARCHIVED_PICK, a.item(2)!!.shelf)
+        assertEquals((1L..3L).associateWith { a.item(it)!!.status to a.item(it)!!.shelf.orEmpty() }, (1L..3L).associateWith { online(a, it)!!.status to online(a, it)!!.shelf.orEmpty() })
+        assertEquals(0, a.local.store.outbox.size)
+    }
+
+    /**
+     * P4-03 final F06-R: Kobo is switched off WHILE the queued finish (planned with its promotion while Kobo was still on)
+     * is on its way. The switch wins: when the answer is saved (under the lock the switch is written under), the pick
+     * online made is archived again, and the same sync takes that archive online. No Kobo pick stays anywhere.
+     */
+    @Test fun p403_f06r_koboSwitchedOffWhileTheFinishIsOnItsWay_switchWinsInTheSameSync() = runBlocking {
+        val user = newUser()
+        val a = Dev(user, "phoneA")
+        a.local.ui = a.local.ui.copy(kobo = true)
+        fun book(id: Long, st: Status) = Item(id, "Book $id", MediaType.EBOOK, Moment.KOBO, st, queueOrder = id.toInt(), percent = 50, addedAt = t0, startedAt = if (st == Status.ACTIVE) t0 else null)
+        a.local.store.items[1] = book(1, Status.ACTIVE); a.local.store.items[2] = book(2, Status.UP_NEXT); a.local.store.items[3] = book(3, Status.UP_NEXT)
+        a.local.makeHero()
+        assertEquals(Outcome.Done, a.sync())
+        val fin = phoneFinish(a, 1)
+        assertEquals(2L, fin.next!!.id)
+        var toggled = false
+        a.remote.fail = { call ->
+            if (call == "hobbies_write" && !toggled) {
+                // The toggle lands after the finish was planned (Kobo on) and before its request reaches the server.
+                toggled = true
+                a.local.ui = a.local.ui.copy(kobo = false)
+                com.hobbies.tracker.data.MomentSwitch.reconcile(a.local.store.items.values.toList(), setOf(Moment.KOBO)).forEach { a.local.store.items[it.id] = it }
+            }
+            null
+        }
+        assertEquals(Outcome.Done, a.sync())
+        a.remote.fail = null
+        assertTrue("the toggle really landed mid-send", toggled)
+        assertEquals(Status.FINISHED, online(a, 1)!!.status)
+        assertEquals(1, finishLogs(a))
+        assertEquals("no Kobo pick online after the same sync", 0, (1L..3L).count { online(a, it)!!.status == Status.ACTIVE })
+        assertEquals("no Kobo pick on the phone", 0, (1L..3L).count { a.item(it)!!.status == Status.ACTIVE })
+        assertEquals(com.hobbies.tracker.data.Shelf.ARCHIVED_PICK, a.item(2)!!.shelf)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals((1L..3L).associateWith { a.item(it)!!.status to a.item(it)!!.shelf.orEmpty() }, (1L..3L).associateWith { online(a, it)!!.status to online(a, it)!!.shelf.orEmpty() })
+        assertEquals(0, a.local.store.outbox.size)
+    }
+
+    @Test fun p403_f03_aCompleteProfileFromBeforeP403MeansKoboOff_asOnTheWebAndInClaude() = runBlocking {
+        val user = newUser()
+        val a = seeded(user)
+        // The online settings row from before P4-03: no Kobo field at all.
+        val row = a.remote.get("prefs", "main")!!
+        val legacy = JsonObject((row.data as JsonObject) - "ui.momentOn.KOBO")
+        a.remote.write(buildJsonArray { add(buildJsonObject { put("kind", "prefs"); put("id", "main"); put("mode", "replace"); put("base_rev", row.rev); put("data", legacy) }) },
+            false, null, null, epoch(a.remote), "olderPhone")
+        // A phone that had Kobo on replaces its whole save with that profile ("Use my online profile").
+        val b = Dev(user, "phoneB")
+        b.local.ui = b.local.ui.copy(kobo = true)
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        assertTrue(b.engine.recoverOnline(user, b.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertFalse("complete legacy profile: Kobo off (D100), like the web and Claude", b.local.ui.kobo)
+        // A complete profile WITH the field keeps it exactly.
+        a.local.ui = a.local.ui.copy(kobo = true); assertEquals(Outcome.Done, a.sync())
+        val c = Dev(user, "phoneC")
+        assertEquals(Outcome.Needs("recovery"), c.sync())
+        assertTrue(c.engine.recoverOnline(user, c.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertTrue(c.local.ui.kobo)
     }
 
     @Test fun b13_closeout_appearanceAndHomeOrderOnTwoPhonesBothStay_andAResetToDefaultTravels() = runBlocking {

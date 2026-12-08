@@ -17,7 +17,7 @@ Before each approved batch: verify current commit/branch, clean or documented wo
 2. Implementation: scoped diff and regression coverage; no unrelated edits.
 3. Evidence: exact pass/fail/skipped/not-run results (never infer). A build is not a test pass.
 4. Manual: owner checks test APK on phone using safe test profile/install approach. Record observed results, screenshots and defects.
-5. Independent review for B02–B10, B17 and (historical list) B26, B32/B36, B43–B45, B47–B49; since v1.1 (2026-12-07): every RISKY or DESIGN batch and other risky changes. Block on critical/high unresolved findings; plan remediation.
+5. Independent review for B02–B10, B17 and (historical list) B26, B32/B36, B43–B45, B47–B49; since v1.1 (2026-12-07): every RISKY or DESIGN batch and other risky changes. After P4-03 acceptance (D110 / AM-09): LOW-RISK and DESIGN batches by at least two internal fresh-context reviewer subagents; RISKY batches by that internal verification plus one external ChatGPT review (root CLAUDE.md rule 19). Block on critical/high unresolved findings; plan remediation.
 6. Acceptance: owner approves; update register/roadmap/log. Only then proceed. Production release is separate explicit approval with recovery plan.
 
 Rollback: prefer forward-compatible repair for migrated data. Reverting code alone may be unsafe after schema change. Verify backup, old/new version compatibility and exact restoration on fixtures before any live action. Never claim lossless operation solely from static inspection.

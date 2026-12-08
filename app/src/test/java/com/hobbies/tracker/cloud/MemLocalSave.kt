@@ -49,9 +49,9 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override suspend fun outbox(): List<OutboxEntry> = store.outbox.toList()
     override suspend fun outboxDone(seq: Long) { store.outbox.removeAll { it.seq == seq } }
     override suspend fun prefs(): JsonObject = JsonObject(prefsObj + com.hobbies.tracker.data.UiPrefs.toSyncFields(ui))
-    override suspend fun applyPrefs(o: JsonObject) {
+    override suspend fun applyPrefs(o: JsonObject, complete: Boolean) {
         prefsObj = JsonObject(prefsObj + o.filterKeys { it in prefsObj.keys || it == "dailyGoal" })
-        ui = com.hobbies.tracker.data.UiPrefs.fromSyncFields(o, ui)
+        ui = com.hobbies.tracker.data.UiPrefs.fromSyncFields(o, ui, complete)
     }
     override fun heroHasClass(): Boolean = hero?.get("heroClass")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
     override suspend fun heroCloud(): JsonElement? = hero?.let { JsonObject(it + ("summary" to buildJsonObject { put("level", 3) })) }

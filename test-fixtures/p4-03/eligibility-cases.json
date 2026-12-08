@@ -1,0 +1,517 @@
+{
+ "README": "P4-03 (D100-D104) shared eligibility cases. Run by the phone (MomentSwitchFixtureTest), the web (web/places.js) and the Claude connector (supabase/functions/hobbies-mcp/eligibility.ts) via scripts/eligibility-check.mjs. Synthetic data only. Place names: ACTIVE = current pick (the phone's Place.NOW). kobo null = the settings field is missing (the default: off).",
+ "place": [
+  {
+   "status": "ACTIVE",
+   "shelf": null,
+   "place": "ACTIVE",
+   "setAside": false
+  },
+  {
+   "status": "UP_NEXT",
+   "shelf": null,
+   "place": "UP_NEXT",
+   "setAside": false
+  },
+  {
+   "status": "FINISHED",
+   "shelf": null,
+   "place": "FINISHED",
+   "setAside": false
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": null,
+   "place": "PAUSED",
+   "setAside": false
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "",
+   "place": "PAUSED",
+   "setAside": false
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "SOMEDAY",
+   "place": "SOMEDAY",
+   "setAside": true
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "ABANDONED",
+   "place": "ABANDONED",
+   "setAside": true
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "CAUGHT_UP",
+   "place": "CAUGHT_UP",
+   "setAside": true
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "ARCHIVED",
+   "place": "ARCHIVED",
+   "setAside": true
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "ARCHIVED_PICK",
+   "place": "ARCHIVED",
+   "setAside": true
+  },
+  {
+   "status": "ON_HOLD",
+   "shelf": "SOMETHING_NEWER",
+   "place": "PAUSED",
+   "setAside": false
+  },
+  {
+   "status": "UP_NEXT",
+   "shelf": "ARCHIVED",
+   "place": "UP_NEXT",
+   "setAside": false
+  },
+  {
+   "status": "ACTIVE",
+   "shelf": "ARCHIVED_PICK",
+   "place": "ACTIVE",
+   "setAside": false
+  }
+ ],
+ "refuses": [
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "ACTIVE",
+   "refused": true
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "UP_NEXT",
+   "refused": true
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "KOBO",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "QUICK",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": null,
+   "moment": "CAR",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "ACTIVE",
+   "refused": true
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "UP_NEXT",
+   "refused": true
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "KOBO",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "QUICK",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": false,
+   "moment": "CAR",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "KOBO",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "QUICK",
+   "to": "ARCHIVED",
+   "refused": true
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "ACTIVE",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "UP_NEXT",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "SOMEDAY",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "PAUSED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "ABANDONED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "CAUGHT_UP",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "FINISHED",
+   "refused": false
+  },
+  {
+   "kobo": true,
+   "moment": "CAR",
+   "to": "ARCHIVED",
+   "refused": true
+  }
+ ]
+}
