@@ -108,7 +108,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
             }
         }
         item {
-            val w = remember(s, settings, today) { com.hobbies.tracker.data.WeekSummary.of(s, settings) }
+            val w = remember(s, settings, today, tick) { com.hobbies.tracker.data.WeekSummary.of(s, settings) }
             ShortcutCard(
                 "🗓️", "Weekly recap",
                 (w.bestMoment?.let { "Best moment so far: ${it.emoji} ${it.label} · " } ?: "") + "${w.activeDays.size} of 7 days. Tap for highlights and a small goal.",

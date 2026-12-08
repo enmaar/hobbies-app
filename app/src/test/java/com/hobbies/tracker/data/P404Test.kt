@@ -2,6 +2,8 @@ package com.hobbies.tracker.data
 
 import com.hobbies.tracker.data.ConnectedApps.Service as CaService
 import com.hobbies.tracker.data.ConnectedApps.State as CaState
+import com.hobbies.tracker.data.ScrollLearning.ShortsButton as SbB
+import com.hobbies.tracker.data.ScrollLearning.Style as SlS
 import com.hobbies.tracker.net.Fetch
 import com.hobbies.tracker.net.Lengths
 import com.hobbies.tracker.net.LinkLookup
@@ -122,8 +124,8 @@ class P404Test {
             assertTrue(f, s.contains("restored?.let { ScrollCatches.replay(applicationContext, it) } ?: ScrollCatches.plan("))
         }
         val sc = src("java/com/hobbies/tracker/system/ScrollCatches.kt")
-        assertTrue(sc.contains("return Plan(r.style, r.moment, item, r.reason, null)"))
-        assertTrue(sc.contains("get(c).records.firstOrNull { it.id == catchId }?.let(ScrollLearning::shownOf)?.let { return replay(c, it) }"))
+        assertTrue(sc.contains("return Plan(r.style, r.moment, item, r.reason, null, replayed = true)"))
+        assertTrue(sc.contains("(get(c).records.firstOrNull { it.id == catchId }?.let(ScrollLearning::shownOf) ?: firstShownOf(catchId))"))
     }
 
     // ------------------------------------------------------------------ D115 (DEF-28): ranking reuses B20 data
@@ -391,9 +393,10 @@ class P404Test {
         val d = QuickAddRules.applyLookup(d0, d0.lookId, info)
         val (loading, id) = QuickAddRules.startLookup(d)
         assertTrue("still waiting for a choice while it searches again", QuickAddRules.blocked(loading, emptyList(), emptySet()))
-        // The new answer decides afresh: a clear match unblocks, an offline answer leaves no info and nothing to choose.
+        // External review closeout (reversed): once two works were offered, a search again that finds only one candidate
+        // doesn't answer the question; the person still taps a match or No info.
         val clear = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(meta = duneA, title = duneA.title, choices = listOf(duneA)))
-        assertFalse(clear.needsChoice)
+        assertTrue(clear.needsChoice)
     }
 
     @Test fun r1_d112_choicesShowYearCreatorAndSource() {
@@ -443,7 +446,7 @@ class P404Test {
 
     @Test fun r1_d116_cardsNoteHowTheyWereBuilt() {
         listOf("InterceptActivity", "BlockActivity").forEach {
-            assertTrue(it, src("java/com/hobbies/tracker/ui/$it.kt").contains("ScrollCatches.noteCreation(catchId, restored != null, p.shown)"))
+            assertTrue(it, src("java/com/hobbies/tracker/ui/$it.kt").contains("ScrollCatches.noteCreation(catchId, restored != null || p.replayed, p.shown)"))
         }
     }
 
@@ -503,6 +506,184 @@ class P404Test {
         val (loading, id) = QuickAddRules.startLookup(QuickAddRules.applyLookup(d0, d0.lookId, info))
         val offline = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(offline = true, note = "Offline. You can still add it by hand."))
         assertEquals(LinkLookup.WHICH_ONE, offline.note)
+    }
+
+    // ------------------------------------------------------------------ External review closeout (8.4, build 249)
+
+    // Correction 1 (D112/D115): info attached to a saved title never renames it or replaces its own numbers.
+    private val saved = Item(40, "P404 Saved", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, chapter = 7, totalChapters = 42,
+        totalMinutes = 300, episodeMinutes = 12, seasonEpisodes = "10,12", creator = "P404 Own", year = "2001", addedAt = 0)
+    private val other = MetaResult("P404 Other Name", "anilist", "p404", coverUrl = "https://example.invalid/c.jpg",
+        bannerUrl = "https://example.invalid/b.jpg", description = "P404 info", creator = "P404 Provider", year = "1999",
+        totalChapters = 100, seasonEpisodes = listOf(9, 9), episodeMinutes = 30)
+
+    @Test fun c1_attachedInfoKeepsTitleAndOwnNumbers() {
+        val m = MetaGuard.merge(saved, other)
+        assertEquals("P404 Saved", m.title)
+        assertEquals("https://example.invalid/c.jpg", m.coverUrl); assertEquals("https://example.invalid/b.jpg", m.bannerUrl)
+        assertEquals("P404 info", m.description); assertEquals("anilist", m.source); assertEquals("p404", m.externalId)
+        // The values the hero's boss lengths read (RpgEngine/Runs: totalChapters, episodeMinutes, totalMinutes) and the rest.
+        assertEquals(42, m.totalChapters); assertEquals(12, m.episodeMinutes); assertEquals(300, m.totalMinutes)
+        assertEquals("10,12", m.seasonEpisodes); assertEquals("P404 Own", m.creator); assertEquals("2001", m.year)
+        assertEquals(7, m.chapter); assertEquals(Status.ACTIVE, m.status); assertEquals(saved.id, m.id)
+    }
+
+    @Test fun c1_emptyValuesAreFilledIn() {
+        val bare = saved.copy(totalChapters = null, episodeMinutes = null, seasonEpisodes = null, creator = null, year = " ")
+        val m = MetaGuard.merge(bare, other)
+        assertEquals(100, m.totalChapters); assertEquals(30, m.episodeMinutes); assertEquals("9,9", m.seasonEpisodes)
+        assertEquals("P404 Provider", m.creator); assertEquals("1999", m.year); assertEquals("P404 Saved", m.title)
+        // A look-up without a cover keeps the old one.
+        assertEquals(saved.coverUrl, MetaGuard.merge(saved, other.copy(coverUrl = null)).coverUrl)
+    }
+
+    @Test fun c1_inFlightEditSurvives() {
+        // The look-up started on [saved]; meanwhile the person changed the chapter total. The write uses the title as it
+        // is saved now (read inside the write), so the edit stays and only the cover and info change.
+        val now = saved.copy(totalChapters = 50)
+        assertTrue(MetaGuard.stillFor(saved, now, 3, 3))
+        assertEquals(50, MetaGuard.merge(now, other).totalChapters)
+        assertFalse("a restore meanwhile writes nothing", MetaGuard.stillFor(saved, now, 3, 4))
+    }
+
+    @Test fun c1_bothSavedTitlePathsUseTheMerge() {
+        val r = src("java/com/hobbies/tracker/data/Repository.kt")
+        assertTrue(r.contains("items.update(MetaGuard.merge(cur, full))"))
+        assertTrue("background fill-in", r.contains("val full = Metadata.details(best)\n        return applyLookup(i, gen, full)"))
+        assertTrue("Find cover & info", r.contains("if (applyLookup(i, gen, full)) changed()"))
+        assertFalse(r.contains("keepTitle = false)"))
+        assertFalse(r.contains("items.update(applyMeta("))
+    }
+
+    // Correction 2 (D112): a pending "which one?" question stays until the person chooses.
+    private suspend fun pending(): QuickDraft {
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://www.gog.com/en/game/p404_dune")!!, null, MediaType.GAME)
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        return QuickAddRules.applyLookup(d0, d0.lookId, info)
+    }
+    private fun gate(d: QuickDraft) = QuickAddRules.blocked(d, emptyList(), emptySet())
+    private fun saveCheck(d: QuickDraft) = QuickAddRules.saveProblem(emptyList(), listOf(QuickAddRules.saveOf(d, emptyList(), emptySet())))
+
+    @Test fun c2_aSingleCandidateRetryStillAsks() = runBlocking {
+        val d = pending()
+        val (loading, id) = QuickAddRules.startLookup(d)
+        val one = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(meta = duneA, title = duneA.title, choices = listOf(duneA)))
+        assertTrue(one.needsChoice); assertNull(one.meta); assertEquals(LookupState.CHOOSE, one.lookup)
+        assertTrue("UI save gate", gate(one)); assertEquals("repository save check", one.title, saveCheck(one))
+        assertTrue(one.choices.containsAll(listOf(duneA, duneB)))
+        // A tap answers it.
+        assertFalse(gate(QuickAddRules.pick(one, duneA))); assertNull(saveCheck(QuickAddRules.pick(one, duneA)))
+        assertFalse(gate(QuickAddRules.pick(one, null)))
+    }
+
+    @Test fun c2_aPartialProviderFailureStillAsks() = runBlocking {
+        val d = pending()
+        val (loading, id) = QuickAddRules.startLookup(d)
+        // One provider failed: only one candidate, not marked ambiguous.
+        val part = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(choices = listOf(duneB), note = "One source didn't answer."))
+        assertTrue(part.needsChoice); assertTrue(gate(part)); assertEquals(part.title, saveCheck(part))
+        assertEquals(LinkLookup.WHICH_ONE, part.note)
+        val partMeta = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(meta = duneB, title = duneB.title))
+        assertTrue(partMeta.needsChoice && gate(partMeta))
+    }
+
+    @Test fun c2_aTypedTitleThenFindInfoAsksWhenAmbiguous() = runBlocking {
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val typed = QuickAddRules.editTitle(d0, "P404 Dune")
+        val (loading, id) = QuickAddRules.startLookup(typed)
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneB) }.byName("P404 Dune", MediaType.EBOOK)
+        val d = QuickAddRules.applyLookup(loading, id, info)
+        assertTrue(d.needsChoice); assertEquals("P404 Dune", d.title); assertNull(d.meta)
+        assertTrue(gate(d)); assertEquals("P404 Dune", saveCheck(d))
+        val picked = QuickAddRules.pick(d, duneB)
+        assertEquals("the typed title stays", "P404 Dune", picked.title); assertEquals(duneB, picked.meta)
+        assertFalse(gate(picked)); assertNull(saveCheck(picked))
+    }
+
+    @Test fun c2_manualEntryAndRealChangesStillWork() = runBlocking {
+        val d = pending()
+        // Typing the same title again is not an answer; a different title or another type is.
+        assertTrue(QuickAddRules.editTitle(d, d.title + " ").needsChoice)
+        val renamed = QuickAddRules.editTitle(d, "P404 Dune (my edition)")
+        assertFalse(renamed.needsChoice); assertNull(saveCheck(renamed))
+        assertFalse(QuickAddRules.changeType(d, MediaType.EBOOK).needsChoice)
+        // A typed title with a clear match (or nothing found) is used as before, no question.
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val (l1, i1) = QuickAddRules.startLookup(QuickAddRules.editTitle(d0, "P404 Dune"))
+        val clear = QuickAddRules.applyLookup(l1, i1, LinkLookup(NoNet) { _, _ -> listOf(duneA, duneG) }.byName("P404 Dune", MediaType.EBOOK))
+        assertFalse(clear.needsChoice); assertEquals(duneA, clear.meta)
+        val (l2, i2) = QuickAddRules.startLookup(QuickAddRules.editTitle(d0, "P404 Unknown"))
+        val none = QuickAddRules.applyLookup(l2, i2, com.hobbies.tracker.net.LinkInfo())
+        assertFalse(none.needsChoice); assertNull(saveCheck(none))
+    }
+
+    // Correction 3 (D117): period numbers are worked out as they stood at the time given.
+    @Test fun c3_aLaterLogDoesNotCountBeforeItsTime() {
+        val noon = ms(wed)
+        val c = Catch("c:p404:1", noon, "UTC", "com.instagram.android", ScrollLearning.CARD_OPEN, "MANGA", manga.id, "QUICK", false)
+        val logs = listOf(log(manga, noon + 10 * 60_000L, 10))
+        val at1205 = noon + 5 * 60_000L; val at1210 = noon + 10 * 60_000L
+        assertEquals(ScrollLearning.Outcome.WAITING, ScrollLearning.outcomes(listOf(c), logs, at1205)[c.id])
+        assertEquals(ScrollLearning.Outcome.SUGGESTED, ScrollLearning.outcomes(listOf(c), logs, at1210)[c.id])
+        val monday = ms(wed.minusDays(2).withHour(0)); val next = ms(wed.plusDays(5).withHour(0))
+        assertEquals("week view at 12:05", 0 to 0, Wellbeing.popupRate(listOf(c), logs, at1205, monday, next))
+        assertEquals("week view at 12:10", 1 to 1, Wellbeing.popupRate(listOf(c), logs, at1210, monday, next))
+        assertEquals(0, ScrollLearning.summary(listOf(c), logs, at1205, monday).all.total)
+        assertEquals(1, ScrollLearning.summary(listOf(c), logs, at1210, monday).all.worked)
+        // A pop-up dated later isn't counted at all yet.
+        val later = c.copy(id = "c:p404:2", at = noon + 3_600_000L)
+        assertNull(ScrollLearning.outcomes(listOf(later), logs, at1210)[later.id])
+        assertEquals(0, ScrollLearning.summary(listOf(later), emptyList(), at1210, monday).all.total)
+    }
+
+    @Test fun c3_screensRefreshWhenATimeComes() {
+        val week = src("java/com/hobbies/tracker/ui/screens/Week.kt")
+        assertTrue(week.contains("remember(s, settings, weeksBack, tick) { WeekSummary.of(s, settings, weeksBack) }"))
+        val stats = src("java/com/hobbies/tracker/ui/screens/Stats.kt")
+        assertTrue(stats.contains("remember(s, settings, today, tick) { com.hobbies.tracker.data.WeekSummary.of(s, settings) }"))
+        val fame = src("java/com/hobbies/tracker/ui/screens/Fame.kt")
+        assertTrue(fame.contains("LaunchedEffect(snap, monthsBack, tick)") && fame.contains("val tick = minuteTicker()"))
+    }
+
+    // Correction 4 (D116): the same card again, or the calm card with a matching button.
+    @Test fun c4_recordedBestFitKeepsItsReason() {
+        val c = Catch("c:1:2", 0, "UTC", "app", ScrollLearning.CARD_OPEN, "BEST", 10, "DECK", false, reason = "You usually play now")
+        assertEquals(ScrollLearning.Shown(ScrollLearning.Style.BEST, Moment.DECK, 10, "You usually play now"), ScrollLearning.shownOf(c))
+        // Older records without a reason still read.
+        assertNull(ScrollLearning.shownOf(c.copy(reason = null))!!.reason)
+    }
+
+    @Test fun c4_aBestFitWhoseMomentIsHiddenIsCalm() {
+        val s = ScrollLearning.Shown(ScrollLearning.Style.BEST, Moment.DECK, 10, "why")
+        assertEquals(s, ScrollLearning.replay(s, listOf(pick), emptySet(), emptySet()))
+        assertEquals(ScrollLearning.CALM, ScrollLearning.replay(s, listOf(pick), emptySet(), setOf(Moment.DECK)))
+        // The manga card is not a What now suggestion: hiding a moment elsewhere doesn't change it.
+        val m = ScrollLearning.Shown(ScrollLearning.Style.MANGA, Moment.QUICK, 1, null)
+        assertEquals(m, ScrollLearning.replay(m, listOf(manga), emptySet(), setOf(Moment.DECK)))
+    }
+
+    @Test fun c4_theShortsButtonMatchesTheCard() {
+        // The calm card (a daytime suggestion became ineligible): words and action both "Find something better".
+        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(ScrollLearning.CALM.style, ScrollLearning.CALM.moment, false))
+        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(SlS.BEST, Moment.DECK, false))
+        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(SlS.MANGA, Moment.QUICK, false))
+        // Night keeps "Phone down".
+        assertEquals(SbB.PHONE_DOWN, ScrollLearning.shortsButton(SlS.PHONE_DOWN, Moment.BEDTIME, false))
+        // Unchanged cards.
+        assertEquals(SbB.READ_MANGA, ScrollLearning.shortsButton(SlS.MANGA, Moment.QUICK, true))
+        assertEquals(SbB.GO_TO_PICK, ScrollLearning.shortsButton(SlS.BEST, Moment.DECK, true))
+        assertEquals(SbB.KOBO, ScrollLearning.shortsButton(SlS.KOBO, Moment.KOBO, true))
+        val block = src("java/com/hobbies/tracker/ui/BlockActivity.kt")
+        assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> \"✨ Find something better\""))
+        assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }"))
+        assertTrue(block.contains("answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)"))
+    }
+
+    @Test fun c4_aCardWithoutSavedStateReplaysItsCatch() {
+        val sc = src("java/com/hobbies/tracker/system/ScrollCatches.kt")
+        assertTrue(sc.contains("Catch(catchId, now, zone.id, pkg, card, style.name, item?.id, m?.name, night, reason = reason)"))
+        assertTrue(sc.contains("catchOf(style, best.moment, best, false, pick?.reason)"))
+        assertTrue(sc.contains("ScrollLearning.replay(shown, items, s.ui.offMoments, s.ui.hiddenMoments)"))
     }
 
     private fun src(path: String): String =

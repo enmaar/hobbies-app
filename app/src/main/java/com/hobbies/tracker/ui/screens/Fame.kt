@@ -140,7 +140,10 @@ fun RecapScreen(onBack: () -> Unit) {
     var monthsBack by remember { mutableIntStateOf(0) }
     var bmp by remember { mutableStateOf<Bitmap?>(null) }
     val month = YearMonth.now().minusMonths(monthsBack.toLong())
-    LaunchedEffect(snap?.logs?.size, snap?.items?.size, monthsBack) {
+    // P4-04 closeout (D117): redrawn when the save changes (not only its counts) and every minute, so a record dated
+    // later counts once its time has come.
+    val tick = minuteTicker()
+    LaunchedEffect(snap, monthsBack, tick) {
         val s = snap ?: return@LaunchedEffect
         bmp = Recap.draw(ctx, s, month)
     }

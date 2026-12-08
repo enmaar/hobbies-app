@@ -42,6 +42,7 @@ object P404Hooks {
                 out.append("CARD_RECORDED=").append(recs.size).append('\n')
                 out.append("CARD_STYLE=").append(recs.firstOrNull()?.style ?: "").append('\n')
                 out.append("CARD_ITEM=").append(recs.firstOrNull()?.itemId ?: "").append('\n')
+                out.append("CARD_ANSWER=").append(recs.firstOrNull()?.answer ?: "").append('\n')
                 // How each card of this catch was built: the first must plan, every later one replay the same suggestion.
                 val made = ScrollCatches.creationsOf(id)
                 out.append("CARD_CREATIONS=").append(made.joinToString("|")).append('\n')
@@ -50,8 +51,70 @@ object P404Hooks {
                 out.append("CARD_REPLAYED_SAME=").append(first != null && first.startsWith("plan:") && again.isNotEmpty() &&
                     again.all { it.startsWith("replay:") && it.substringAfter(':') == first.substringAfter(':') }).append('\n')
             }
+            step == "meta_keep" -> metaKeep(app, out)
+            step == "shorts_calm" -> shortsCalm(app, out)
+            step.startsWith("card_again:") -> {
+                // The same catch opened again WITHOUT the card's saved state (as after the app was restarted).
+                val id = step.removePrefix("card_again:")
+                app.startActivity(
+                    Intent(app, com.hobbies.tracker.ui.InterceptActivity::class.java)
+                        .putExtra(com.hobbies.tracker.ui.InterceptActivity.EXTRA_PKG, "com.instagram.android")
+                        .putExtra(com.hobbies.tracker.ui.InterceptActivity.EXTRA_CATCH, id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                )
+                out.append("REOPENED=").append(id).append('\n')
+            }
             else -> out.append("ERROR=unknown p404 step\n")
         }
+    }
+
+    /**
+     * Closeout correction 1 (D112/D115), through the real repository: a saved title with its own numbers; while a cover
+     * look-up runs, the person changes the chapter total; the look-up's answer (another name, other numbers, a cover)
+     * then arrives. Only the cover and info may change: the title, the person's numbers and the in-flight edit stay.
+     */
+    private suspend fun metaKeep(app: Context, out: StringBuilder) {
+        val repo = app.repo
+        val now = System.currentTimeMillis()
+        val id = repo.add("P404 Keep $now", MediaType.MANGA, Moment.QUICK, someday = true)
+        repo.save(repo.get(id)!!.copy(totalChapters = 40, episodeMinutes = 12, totalMinutes = 300, creator = "P404 Own"))
+        val before = repo.get(id)!!
+        val gen = RestoreGuard.generation
+        // The edit made while the look-up was running.
+        repo.save(repo.get(id)!!.copy(totalChapters = 42))
+        val wrote = repo.applyLookup(before, gen, MetaResult(title = "P404 Other Name", source = "anilist", externalId = "p404",
+            coverUrl = "https://example.invalid/p404-cover.jpg", description = "P404 info", creator = "P404 Provider",
+            totalChapters = 100, episodeMinutes = 30, seasonEpisodes = listOf(9, 9)))
+        val after = repo.get(id)!!
+        out.append("META_WROTE=").append(wrote).append('\n')
+        out.append("META_COVER_UPDATED=").append(after.coverUrl == "https://example.invalid/p404-cover.jpg" && after.description == "P404 info").append('\n')
+        out.append("META_TITLE_KEPT=").append(after.title == before.title).append('\n')
+        out.append("META_EDIT_KEPT=").append(after.totalChapters == 42).append('\n')
+        // The values the hero's boss lengths read (RpgEngine: totalChapters, episodeMinutes, totalMinutes) and the creator.
+        out.append("META_OWN_KEPT=").append(after.episodeMinutes == 12 && after.totalMinutes == 300 && after.creator == "P404 Own").append('\n')
+        out.append("META_EMPTY_FILLED=").append(after.seasonEpisodes == "9,9").append('\n')
+    }
+
+    /**
+     * Closeout correction 4 (D116): a Shorts card whose recorded first suggestion (a manga) can no longer be suggested
+     * (it is on the Someday shelf) is opened again without saved state: it shows the calm card, its button matches it,
+     * and the catch stays recorded once.
+     */
+    private suspend fun shortsCalm(app: Context, out: StringBuilder) {
+        val repo = app.repo
+        val now = System.currentTimeMillis()
+        ScrollCatches.setLearn(app, true)
+        val mId = repo.add("P404 Gone $now", MediaType.MANGA, Moment.QUICK, someday = true)
+        val id = ScrollCatches.newId()
+        ScrollCatches.record(app, com.hobbies.tracker.data.Catch(id, now, ZoneId.systemDefault().id, "com.google.android.youtube",
+            ScrollLearning.CARD_SHORTS, ScrollLearning.Style.MANGA.name, mId, Moment.QUICK.name, false))
+        app.startActivity(
+            Intent(app, com.hobbies.tracker.ui.BlockActivity::class.java)
+                .putExtra(com.hobbies.tracker.ui.BlockActivity.EXTRA_PKG, "com.google.android.youtube")
+                .putExtra(com.hobbies.tracker.ui.BlockActivity.EXTRA_CATCH, id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        out.append("CATCH_ID=").append(id).append('\n')
     }
 
     private suspend fun card(app: Context, out: StringBuilder) {

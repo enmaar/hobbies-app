@@ -126,6 +126,10 @@ object QuickAddRules {
         val title = t.take(200)
         val stale = d.meta?.takeIf { !sameTitle(it.title, title) }
         val stopped = d.lookup == LookupState.LOADING
+        // P4-04 closeout (D112): only a real change of title answers a pending "which one?" question.
+        val stillAsk = d.needsChoice && title.trim() == d.title.trim()
+        if (stillAsk) return d.copy(title = title, titleEdited = true, rev = d.rev + 1, dupAck = null, lookup = LookupState.CHOOSE,
+            note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
         return d.copy(
             title = title, titleEdited = true, rev = d.rev + 1, dupAck = null, needsChoice = false,
             meta = if (stale != null) null else d.meta,
@@ -193,13 +197,18 @@ object QuickAddRules {
         val found = info.meta
         // P4-04 review round 2 (D112): a search again that comes back empty or offline doesn't answer a pending question:
         // the earlier matches stay offered and Add stays blocked until the person taps one (or "No info").
-        if (base.needsChoice && found == null && info.choices.isEmpty())
-            return base.copy(lookup = LookupState.CHOOSE, note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
+        // P4-04 closeout: once two works were offered for this title and type, a later search can't answer the question
+        // either (not with one candidate, e.g. when one provider failed): the matches are merged and still offered.
+        if (base.needsChoice) {
+            val all = (base.choices + listOfNotNull(found) + info.choices).distinctBy { "${it.source}|${it.externalId}|${it.title}" }
+            return base.copy(choices = all.take(6), meta = null, dupAck = null, lookup = LookupState.CHOOSE, note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
+        }
         val use = found != null && (!base.titleEdited || sameTitle(base.title, found.title))
         val title = if (base.titleEdited) base.title else (found?.title ?: info.title ?: base.title)
         val choices = if (found != null && found !in info.choices) listOf(found) + info.choices else info.choices
-        // P4-04 (D112): several possible titles and none chosen: the person picks (a title typed by them is their choice).
-        val ask = info.ambiguous && found == null && choices.isNotEmpty() && !base.titleEdited
+        // P4-04 (D112): several possible titles and none chosen: the person picks. Closeout: also after typing a title and
+        // tapping "Find cover & info" (the typed title stays; only the cover and info wait for the choice).
+        val ask = info.ambiguous && found == null && choices.isNotEmpty()
         return base.copy(
             title = title.take(200), meta = if (use) found else null, choices = choices, dupAck = null, needsChoice = ask,
             lookup = when { use -> LookupState.FOUND; found != null || (info.ambiguous && choices.isNotEmpty()) -> LookupState.CHOOSE; info.offline -> LookupState.OFFLINE; else -> LookupState.NOT_FOUND },

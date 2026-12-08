@@ -1409,6 +1409,35 @@ p404 "D116: the re-created card recorded its catch once" "$(val "$r" CARD_RECORD
 p404 "D116: the re-created card replayed its first suggestion" "$(val "$r" CARD_REPLAYED_SAME)" "true"
 adb shell settings put system accelerometer_rotation "${rot0:-1}"
 adb shell input keyevent KEYCODE_BACK; sleep 1
+# Closeout (external review 8.4, correction 4): the same catch opened again WITHOUT the card's saved state (as after the
+# app was restarted) still replays its first suggestion and is recorded once.
+r=$(hook --es test_p404 "card_again:$cid"); echo "$r"; sleep 4
+r=$(hook --es test_p404 "card_state:$cid"); echo "$r"
+p404 "closeout: a card opened again without saved state is still recorded once" "$(val "$r" CARD_RECORDED)" "1"
+p404 "closeout: and replays its first suggestion" "$(val "$r" CARD_REPLAYED_SAME)" "true"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+# Correction 4: a Shorts card whose first suggestion (a manga) is now on the Someday shelf shows the calm card, and its
+# button says and does the same thing (opens What now); the catch stays recorded once.
+r=$(hook --es test_p404 shorts_calm); echo "$r"; sid=$(val "$r" CATCH_ID); sleep 4
+dump_ui p404-shorts-calm > /dev/null
+p404 "closeout: the Shorts card shows the calm headline" "$(grep -c 'text="👋 Quick pause"' smoke/p404-shorts-calm-ui.xml)" "1"
+p404 "closeout: its button matches the calm card" "$(grep -c 'text="✨ Find something better"' smoke/p404-shorts-calm-ui.xml)" "1"
+p404 "closeout: no stale manga button" "$(grep -c 'Read a chapter instead' smoke/p404-shorts-calm-ui.xml)" "0"
+tap_text "✨ Find something better" > /dev/null; sleep 4
+focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' | tr -d '\r')
+echo "Focus after the calm button: $focus"
+p404 "closeout: the calm button opens the app (What now)" "$(echo "$focus" | grep -c 'com.hobbies.tracker.MainActivity')" "1"
+r=$(hook --es test_p404 "card_state:$sid"); echo "$r"
+p404 "closeout: the calm Shorts catch is recorded once" "$(val "$r" CARD_RECORDED)" "1"
+p404 "closeout: the calm button records a hobby answer" "$(val "$r" CARD_ANSWER)" "HOBBY"
+# Correction 1: attaching info to a saved title through the real repository, with an edit made during the look-up.
+r=$(hook --es test_p404 meta_keep); echo "$r"
+p404 "closeout: the look-up was written" "$(val "$r" META_WROTE)" "true"
+p404 "closeout: the cover and info were updated" "$(val "$r" META_COVER_UPDATED)" "true"
+p404 "closeout: the saved title was kept" "$(val "$r" META_TITLE_KEPT)" "true"
+p404 "closeout: the edit made during the look-up was kept" "$(val "$r" META_EDIT_KEPT)" "true"
+p404 "closeout: your own numbers were kept" "$(val "$r" META_OWN_KEPT)" "true"
+p404 "closeout: an empty number was filled in" "$(val "$r" META_EMPTY_FILLED)" "true"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/apps > /dev/null; sleep 4
 dump_ui p404-apps > /dev/null
 p404 "D111: Connected apps shows the overview" "$(grep -c 'text="Overview"' smoke/p404-apps-ui.xml)" "1"

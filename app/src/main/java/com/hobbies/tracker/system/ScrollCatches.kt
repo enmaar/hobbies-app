@@ -93,7 +93,7 @@ object ScrollCatches {
     suspend fun delete(c: Context) { update(c) { ScrollLearning.deleted(it) } }
 
     /** What a card should suggest right now, and the catch to save for it (null: not recorded, e.g. while driving). */
-    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?) {
+    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?, val replayed: Boolean = false) {
         /** P4-04 (D116): what the card shows, kept in its saved state. */
         val shown: ScrollLearning.Shown get() = ScrollLearning.Shown(style, moment, item?.id, reason)
     }
@@ -105,13 +105,20 @@ object ScrollCatches {
      */
     private val creations = java.util.LinkedHashMap<String, MutableList<String>>()
 
+    /** P4-04 closeout: what each recent card first showed (in memory), for a card re-created without saved state when its catch wasn't recorded (learning off, driving). */
+    private val firstShown = java.util.LinkedHashMap<String, ScrollLearning.Shown>()
+
     fun noteCreation(catchId: String?, replayed: Boolean, s: ScrollLearning.Shown) {
         if (catchId == null) return
         synchronized(creations) {
             creations.getOrPut(catchId) { mutableListOf() }.add("${if (replayed) "replay" else "plan"}:${s.style}:${s.itemId ?: "-"}")
             while (creations.size > 20) creations.remove(creations.keys.first())
+            if (catchId !in firstShown) firstShown[catchId] = s
+            while (firstShown.size > 20) firstShown.remove(firstShown.keys.first())
         }
     }
+
+    private fun firstShownOf(catchId: String): ScrollLearning.Shown? = synchronized(creations) { firstShown[catchId] }
 
     fun creationsOf(catchId: String): List<String> = synchronized(creations) { creations[catchId]?.toList() ?: emptyList() }
 
@@ -123,9 +130,9 @@ object ScrollCatches {
         val repo = c.repo
         val s = repo.prefs.get()
         val items = repo.allItemsOnce()
-        val r = ScrollLearning.replay(shown, items, s.ui.offMoments)
+        val r = ScrollLearning.replay(shown, items, s.ui.offMoments, s.ui.hiddenMoments)
         val item = r.itemId?.let { id -> items.firstOrNull { it.id == id } }
-        return Plan(r.style, r.moment, item, r.reason, null)
+        return Plan(r.style, r.moment, item, r.reason, null, replayed = true)
     }
 
     /**
@@ -135,7 +142,10 @@ object ScrollCatches {
      */
     suspend fun plan(c: Context, catchId: String?, pkg: String, card: String, now: Long = System.currentTimeMillis()): Plan {
         // P4-04 (D116, DEF-30): this catch was already shown and recorded (the card is being re-created): show it again.
-        if (catchId != null) get(c).records.firstOrNull { it.id == catchId }?.let(ScrollLearning::shownOf)?.let { return replay(c, it) }
+        // Closeout: also without the card's saved state (the app was restarted), from the record or, when nothing was
+        // recorded, from memory.
+        if (catchId != null) (get(c).records.firstOrNull { it.id == catchId }?.let(ScrollLearning::shownOf) ?: firstShownOf(catchId))
+            ?.let { return replay(c, it) }
         // The open-app card has always said "phone down" at night; the Shorts card offers the Kobo book when there is one.
         val koboAtNight = card == ScrollLearning.CARD_SHORTS
         val repo = c.repo
@@ -148,9 +158,9 @@ object ScrollCatches {
         val nightMoment = Suggest.interceptMoment(lt, s.bedtimeHour, s.bedtimeMinute, koboAtNight && kobo != null)
         val driving = com.hobbies.tracker.ui.fx.Motion.driving(s, now)
         val zone = ZoneId.systemDefault()
-        fun catchOf(style: Style, m: Moment?, item: Item?, night: Boolean): Catch? =
+        fun catchOf(style: Style, m: Moment?, item: Item?, night: Boolean, reason: String? = null): Catch? =
             if (catchId == null || driving || !f.learn) null
-            else Catch(catchId, now, zone.id, pkg, card, style.name, item?.id, m?.name, night)
+            else Catch(catchId, now, zone.id, pkg, card, style.name, item?.id, m?.name, night, reason = reason)
         if (nightMoment != Moment.QUICK) {
             val style = if (nightMoment == Moment.KOBO) Style.KOBO else Style.PHONE_DOWN
             val item = if (nightMoment == Moment.KOBO) kobo else null
@@ -170,7 +180,7 @@ object ScrollCatches {
             f.records, logs, ScrollLearning.Part.of(lt.hour), manga != null, bestDiffers, f.learn, now, Math.random(),
         )
         return when (style) {
-            Style.BEST -> Plan(style, best!!.moment, best, pick?.reason, catchOf(style, best.moment, best, false))
+            Style.BEST -> Plan(style, best!!.moment, best, pick?.reason, catchOf(style, best.moment, best, false, pick?.reason))
             Style.MANGA -> Plan(style, Moment.QUICK, manga, null, catchOf(style, Moment.QUICK, manga, false))
             else -> Plan(Style.NONE, Moment.QUICK, null, null, catchOf(Style.NONE, null, null, false))
         }

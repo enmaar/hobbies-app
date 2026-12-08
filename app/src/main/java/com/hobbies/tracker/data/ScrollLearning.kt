@@ -31,6 +31,11 @@ data class Catch(
     /** Your answer on the card ([ScrollLearning.Answer] name), or null: nothing tapped (Back, swiped away). */
     val answer: String? = null,
     val answerAt: Long? = null,
+    /**
+     * P4-04 closeout (D116): the "why" a best-fit card showed, so a card re-created without its saved state (the app
+     * was restarted) shows the same words. Phone-only like the rest of this file (never in a backup or sync).
+     */
+    val reason: String? = null,
 )
 
 @Serializable
@@ -148,12 +153,13 @@ object ScrollLearning {
 
     /** What each catch led to, by catch id. */
     fun outcomes(records: List<Catch>, logs: List<LogEntry>, now: Long): Map<String, Outcome> {
-        val sorted = records.sortedBy { it.at }
+        // P4-04 closeout (D117): everything is judged as it stood at [now]: a pop-up or a log dated later doesn't count yet.
+        val sorted = records.filter { it.at <= now }.sortedBy { it.at }
         val hits = HashMap<String, MutableList<LogEntry>>()
         if (sorted.isNotEmpty()) {
             val first = sorted.first().at
             for (l in logs) {
-                if (!counts(l)) continue
+                if (!counts(l) || l.at > now) continue
                 val s = span(l)
                 if (s.last < first) continue
                 // The latest catch whose window overlaps this log.
@@ -202,7 +208,9 @@ object ScrollLearning {
 
     private val worked = setOf(Outcome.SUGGESTED, Outcome.OTHER_HOBBY)
 
-    fun summary(records: List<Catch>, logs: List<LogEntry>, now: Long, weekStart: Long): Summary {
+    fun summary(recordsIn: List<Catch>, logs: List<LogEntry>, now: Long, weekStart: Long): Summary {
+        // P4-04 closeout (D117): a pop-up dated after [now] isn't part of the numbers yet.
+        val records = recordsIn.filter { it.at <= now }
         val out = outcomes(records, logs, now)
         val day = records.filter { !it.night }
         val done = day.filter { out[it.id] != Outcome.WAITING }
@@ -311,11 +319,11 @@ object ScrollLearning {
         }
     }
 
-    /** What a recorded catch showed (its reason is not stored; the caller uses the moment's plain reason). */
+    /** What a recorded catch showed, its best-fit reason included (P4-04 closeout). */
     fun shownOf(c: Catch): Shown? {
         val st = Style.entries.firstOrNull { it.name == c.style } ?: return null
         val m = c.moment?.let { n -> Moment.entries.firstOrNull { it.name == n } } ?: Moment.QUICK
-        return Shown(st, m, c.itemId, null)
+        return Shown(st, m, c.itemId, c.reason)
     }
 
     /** The calm card when the first suggestion can't be shown again ("Quick pause"). */
@@ -326,14 +334,29 @@ object ScrollLearning {
      * deleted, set aside or archived) and its moment not switched off ([off]); otherwise the calm card. Night "phone
      * down" has no title and always shows again. Never plans or rolls anew.
      */
-    fun replay(s: Shown, items: List<Item>, off: Set<Moment>): Shown {
+    fun replay(s: Shown, items: List<Item>, off: Set<Moment>, hidden: Set<Moment> = emptySet()): Shown {
         // Review round 1: a night card (another moment than QUICK, not a daytime best fit) stays a night card: phone down.
         // Round 2: in its bedtime form (like plan() does without a Kobo book), so a switched-off Kobo never shows again.
         val calm = if (s.moment != Moment.QUICK && s.style != Style.BEST) Shown(Style.PHONE_DOWN, Moment.BEDTIME, null, null) else CALM
         if (s.itemId == null) return if (s.style == Style.PHONE_DOWN) s else calm
         val i = items.firstOrNull { it.id == s.itemId } ?: return calm
+        // P4-04 closeout: a best fit is checked like the first time (What now never suggests a hidden moment).
         val ok = i.moment == s.moment && i.moment !in off && !i.setAside && i.moment != Moment.CAR &&
+            (s.style != Style.BEST || i.moment !in hidden) &&
             (i.status == Status.ACTIVE || i.status == Status.UP_NEXT)
         return if (ok) s else calm
+    }
+
+    /** What the Shorts card's main button does (P4-04 closeout): its words and its action always match what is shown. */
+    enum class ShortsButton { PHONE_DOWN, KOBO, DECK, READ_MANGA, GO_TO_PICK, FIND_BETTER }
+
+    fun shortsButton(style: Style, moment: Moment, hasPick: Boolean): ShortsButton = when {
+        moment == Moment.BEDTIME && style != Style.BEST -> ShortsButton.PHONE_DOWN
+        style == Style.BEST -> if (hasPick) ShortsButton.GO_TO_PICK else ShortsButton.FIND_BETTER
+        moment == Moment.KOBO -> ShortsButton.KOBO
+        moment == Moment.DECK -> ShortsButton.DECK
+        moment == Moment.QUICK && hasPick -> ShortsButton.READ_MANGA
+        // The calm card (nothing left to suggest, e.g. the first title became ineligible): open What now.
+        else -> ShortsButton.FIND_BETTER
     }
 }

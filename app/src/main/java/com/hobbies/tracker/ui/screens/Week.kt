@@ -88,7 +88,8 @@ fun WeekScreen(onBack: () -> Unit) {
         }
         val s = snap ?: return@Column
         val zone = ZoneId.systemDefault()
-        val w = remember(s, settings, weeksBack, tick.toLocalDateKey()) { WeekSummary.of(s, settings, weeksBack) }
+        // P4-04 closeout (D117): recomputed every minute, so a record counts as soon as its time comes.
+        val w = remember(s, settings, weeksBack, tick) { WeekSummary.of(s, settings, weeksBack) }
         val fmt = DateTimeFormatter.ofPattern("d MMM")
         Text("${w.start.format(fmt)} to ${w.end.format(fmt)}", color = C.Muted, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
@@ -251,7 +252,6 @@ fun minuteTicker(): Long {
     return now
 }
 
-private fun Long.toLocalDateKey(): Long = this / (60 * 24)
 
 @Composable
 private fun WCard(content: @Composable () -> Unit) {

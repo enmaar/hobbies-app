@@ -220,7 +220,7 @@ object TestHooks {
                         out.append(exactOut)
                         val restored = exactOut.lineSequence().firstOrNull { it.startsWith("EXACT_FINGERPRINT=") }?.substringAfter('=') ?: "none"
                         val wrote = app.repo.applyLookup(before, gen, com.hobbies.tracker.net.MetaResult(title = "Looked up", source = "test",
-                            coverUrl = "https://example.invalid/cover.jpg", description = "from a look-up that started before the restore"), keepTitle = true)
+                            coverUrl = "https://example.invalid/cover.jpg", description = "from a look-up that started before the restore"))
                         out.append("META_RACE=").append(if (wrote) "applied" else "refused").append('\n')
                         out.append("RESTORED_FINGERPRINT=").append(restored).append('\n')
                         out.append("AFTER_LOOKUP_FINGERPRINT=").append(fingerprintNow(app)).append('\n')
