@@ -84,6 +84,8 @@ class BlockActivity : ComponentActivity() {
         const val EXTRA_COUNT = "count"
         /** B23: the catch id the catcher made for this pop-up. */
         const val EXTRA_CATCH = "catch"
+        /** P4-04 (D116): the saved-state key of what the card showed. */
+        const val SHOWN_KEY = "p404_shown"
 
         /** When the pop-up was last closed, so the blocker can check again right away. */
         @Volatile var closedAt = 0L
@@ -120,8 +122,17 @@ class BlockActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** P4-04 (D116): what this card shows, kept through re-creation (saved state only; never a backup or sync). */
+    private var shown: ScrollLearning.Shown? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shown?.let { outState.putStringArray(SHOWN_KEY, it.toStrings()) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val restored = ScrollLearning.Shown.fromStrings(savedInstanceState?.getStringArray(SHOWN_KEY))
         val pkg = intent.getStringExtra(EXTRA_PKG) ?: ""
         val n = intent.getIntExtra(EXTRA_COUNT, 1)
         val catchId = intent.getStringExtra(EXTRA_CATCH)
@@ -147,7 +158,9 @@ class BlockActivity : ComponentActivity() {
                     mihonPkg = s.mihonPackage
                     // By day: your manga, or the best fit right now when that works better for you (B23).
                     // After your bedtime: your Kobo book, or just putting the phone down (as before).
-                    val p = ScrollCatches.plan(applicationContext, catchId, pkg, ScrollLearning.CARD_SHORTS)
+                    // P4-04 (D116, DEF-30): a re-created card (rotation, app restarted) shows exactly what it showed first.
+                    val p = restored?.let { ScrollCatches.replay(applicationContext, it) } ?: ScrollCatches.plan(applicationContext, catchId, pkg, ScrollLearning.CARD_SHORTS)
+                    shown = p.shown
                     p.catch?.let { ScrollCatches.record(applicationContext, it) }
                     best = p.style == ScrollLearning.Style.BEST
                     reason = p.reason

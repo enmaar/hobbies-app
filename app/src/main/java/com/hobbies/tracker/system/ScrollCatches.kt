@@ -93,7 +93,23 @@ object ScrollCatches {
     suspend fun delete(c: Context) { update(c) { ScrollLearning.deleted(it) } }
 
     /** What a card should suggest right now, and the catch to save for it (null: not recorded, e.g. while driving). */
-    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?)
+    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?) {
+        /** P4-04 (D116): what the card shows, kept in its saved state. */
+        val shown: ScrollLearning.Shown get() = ScrollLearning.Shown(style, moment, item?.id, reason)
+    }
+
+    /**
+     * P4-04 (D116, DEF-30): the plan of a re-created card: exactly what it showed first ([shown]), or the calm card when
+     * that title can no longer be suggested. Never records again (the first showing was the catch) and never rolls.
+     */
+    suspend fun replay(c: Context, shown: ScrollLearning.Shown): Plan {
+        val repo = c.repo
+        val s = repo.prefs.get()
+        val items = repo.allItemsOnce()
+        val r = ScrollLearning.replay(shown, items, s.ui.offMoments)
+        val item = r.itemId?.let { id -> items.firstOrNull { it.id == id } }
+        return Plan(r.style, r.moment, item, r.reason, null)
+    }
 
     /**
      * Picks the card's suggestion (D80) and prepares its catch. Night (bedtime to 04:00) is exactly as before: the Kobo
@@ -101,6 +117,8 @@ object ScrollCatches {
      * nothing is recorded; while driving the card also never changes its suggestion.
      */
     suspend fun plan(c: Context, catchId: String?, pkg: String, card: String, now: Long = System.currentTimeMillis()): Plan {
+        // P4-04 (D116, DEF-30): this catch was already shown and recorded (the card is being re-created): show it again.
+        if (catchId != null) get(c).records.firstOrNull { it.id == catchId }?.let(ScrollLearning::shownOf)?.let { return replay(c, it) }
         // The open-app card has always said "phone down" at night; the Shorts card offers the Kobo book when there is one.
         val koboAtNight = card == ScrollLearning.CARD_SHORTS
         val repo = c.repo

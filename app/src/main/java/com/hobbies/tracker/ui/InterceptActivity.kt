@@ -61,10 +61,21 @@ class InterceptActivity : ComponentActivity() {
         const val EXTRA_PKG = "pkg"
         /** B23: the catch id the catcher made for this pop-up (a re-created card is still the same catch). */
         const val EXTRA_CATCH = "catch"
+        /** P4-04 (D116): the saved-state key of what the card showed. */
+        const val SHOWN_KEY = "p404_shown"
+    }
+
+    /** P4-04 (D116): what this card shows, kept through re-creation (saved state only; never a backup or sync). */
+    private var shown: ScrollLearning.Shown? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shown?.let { outState.putStringArray(SHOWN_KEY, it.toStrings()) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val restored = ScrollLearning.Shown.fromStrings(savedInstanceState?.getStringArray(SHOWN_KEY))
         val pkg = intent.getStringExtra(EXTRA_PKG)
         val catchId = intent.getStringExtra(EXTRA_CATCH)
         val appName = ScrollApps.presets[pkg] ?: runCatching {
@@ -78,7 +89,9 @@ class InterceptActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     mihonPkg = repo.prefs.get().mihonPackage
                     // B23: the manga or the best fit right now (learned by day); at night exactly as before (phone down).
-                    val p = ScrollCatches.plan(applicationContext, catchId, pkg ?: "", ScrollLearning.CARD_OPEN)
+                    // P4-04 (D116, DEF-30): a re-created card (rotation, app restarted) shows exactly what it showed first.
+                    val p = restored?.let { ScrollCatches.replay(applicationContext, it) } ?: ScrollCatches.plan(applicationContext, catchId, pkg ?: "", ScrollLearning.CARD_OPEN)
+                    shown = p.shown
                     p.catch?.let { ScrollCatches.record(applicationContext, it) }
                     plan = p
                 }

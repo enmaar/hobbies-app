@@ -290,4 +290,47 @@ object ScrollLearning {
         val keep = if (clear) 0.9 else 0.8
         return if (roll < keep) better else other
     }
+
+    // ---- P4-04 (D116, DEF-30): a re-created card keeps what it first showed ---------------------------------------
+
+    /**
+     * What a card showed: kept in the card's saved state (rotation, Android restarting the app) and readable from its
+     * recorded [Catch], so a re-created card shows the same suggestion instead of planning (and rolling) again.
+     * Phone-only: never in a backup or sync.
+     */
+    data class Shown(val style: Style, val moment: Moment, val itemId: Long?, val reason: String?) {
+        fun toStrings(): Array<String> = arrayOf(style.name, moment.name, itemId?.toString() ?: "", reason ?: "")
+
+        companion object {
+            fun fromStrings(a: Array<String>?): Shown? {
+                if (a == null || a.size != 4) return null
+                val st = Style.entries.firstOrNull { it.name == a[0] } ?: return null
+                val m = Moment.entries.firstOrNull { it.name == a[1] } ?: return null
+                return Shown(st, m, a[2].toLongOrNull(), a[3].ifEmpty { null })
+            }
+        }
+    }
+
+    /** What a recorded catch showed (its reason is not stored; the caller uses the moment's plain reason). */
+    fun shownOf(c: Catch): Shown? {
+        val st = Style.entries.firstOrNull { it.name == c.style } ?: return null
+        val m = c.moment?.let { n -> Moment.entries.firstOrNull { it.name == n } } ?: Moment.QUICK
+        return Shown(st, m, c.itemId, null)
+    }
+
+    /** The calm card when the first suggestion can't be shown again ("Quick pause"). */
+    val CALM = Shown(Style.NONE, Moment.QUICK, null, null)
+
+    /**
+     * The suggestion to show again. A title must still be a current pick or next up of its moment (not finished,
+     * deleted, set aside or archived) and its moment not switched off ([off]); otherwise the calm card. Night "phone
+     * down" has no title and always shows again. Never plans or rolls anew.
+     */
+    fun replay(s: Shown, items: List<Item>, off: Set<Moment>): Shown {
+        if (s.itemId == null) return if (s.style == Style.PHONE_DOWN) s else CALM
+        val i = items.firstOrNull { it.id == s.itemId } ?: return CALM
+        val ok = i.moment == s.moment && i.moment !in off && !i.setAside && i.moment != Moment.CAR &&
+            (i.status == Status.ACTIVE || i.status == Status.UP_NEXT)
+        return if (ok) s else CALM
+    }
 }
