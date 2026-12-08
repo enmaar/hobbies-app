@@ -1,0 +1,50 @@
+---
+name: hobbies-batch-runner
+description: Use when starting, running, reviewing or closing a Hobbies Master Kit v1.1 batch (P4-xx to P7-xx) or a fix round, so every thread follows the same authorization, review (D110) and reporting steps.
+---
+
+# Hobbies batch runner
+
+A checklist, not a second rulebook. The binding rules are root `CLAUDE.md` (rules 0–19), `master-kit/CLAUDE.md`
+and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with them, they win; tell the owner.
+
+## 1. Before any work
+- Read `master-kit/EXECUTION_ORDER.md`. Work only on a batch the owner authorized there (or a bounded,
+  owner-preauthorized sequence under D110). No row = no work: ask the owner.
+- Branch `claude/**` from the latest `integration`; never work on `main` or `integration` directly.
+- Read the batch's just-in-time prompt, its rows in `master-kit/v1.1/` (ROADMAP_INDEX, GATES, CONTRACTS,
+  INTEGRATION, ACCEPTANCE_CASES, AMENDMENTS) and the private Drive kit files it names. Check each Drive file against
+  `master-kit/v1.1/MANIFEST.tsv`; a missing or different hash means stop and ask (rule 17).
+- Check dependencies are accepted (and integrated, for dependent work). Check D99 parallel limits: at most three
+  batches, no two RISKY persistence changes at once, shared contracts one at a time.
+- Classify **RISKY / LOW-RISK / DESIGN** (D32). DESIGN = read-only: no code, fixtures, builds, tests or spending.
+
+## 2. Design first
+- RISKY and new-decision work: write the design (files, data, migrations, risks, acceptance criteria) and get the
+  owner's approval on a decision card before building. Visual/taste choices are always the owner's.
+- New decision numbers: check the highest D-number in `DECISIONS.md` and in parallel threads first.
+
+## 3. Build and test
+- Small, reversible changes; no new dependency, schema change or production/server change without approval.
+- Unit tests on every change (never skip/weaken a test). RISKY: one targeted emulator check on the final code with
+  the core set (install, update, startup, +1, backup/restore). Static counts are not executed tests.
+- Money: nothing paid outside an approved G07 envelope and the single financial gateway (rule 14).
+- Run the **hobbies-privacy-guard** skill before every commit that adds reports, fixtures or docs.
+
+## 4. Review (D110 Fast plan 2.0)
+- LOW-RISK / DESIGN: at least **two fresh-context reviewer subagents**, each given only the exact diff/commit,
+  binding requirements, acceptance criteria, decisions, raw test evidence and read-only surrounding source (brief:
+  `master-kit/INDEPENDENT_REVIEW.md`), never your conclusions or each other's findings. Both must score >= 9.0; the
+  lower governs; max two internal corrective rounds, then stop and tell the owner.
+- RISKY: the same internal review, then **one external ChatGPT implementation review** (short prompt for the owner).
+- Never accept with an open data-loss, corruption, update, restore, signing, privacy, security or financial risk,
+  or missing mandatory evidence, whatever the score (rule 15).
+
+## 5. Deliver
+- Report in `master-kit/reports/` (separate static counts from executed results; honest unavailable checks;
+  residual risks), Hobbies Test link `https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-<N>` when
+  there is an APK, owner phone steps when needed.
+- Update the registers named in the batch (EXECUTION_ORDER, DECISIONS, DEVELOPMENT_LOG, DEFERRED, handover…).
+- Stop at READY FOR REVIEW / accepted. **Owner stops:** gates, spending/provider setup, taste choices, RISKY designs,
+  new decisions, risk reclassification, phone tests, integration merges, phase completion, real-save access, any
+  release. Open a PR into `integration`; the owner merges. `main` is never touched.
