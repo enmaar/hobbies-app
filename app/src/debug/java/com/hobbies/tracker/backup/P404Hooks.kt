@@ -53,6 +53,20 @@ object P404Hooks {
             }
             step == "meta_keep" -> metaKeep(app, out)
             step == "shorts_calm" -> shortsCalm(app, out)
+            // Internal review round 1: a card shown while "Learn from pop-ups" is off records nothing; opened again
+            // without saved state it still shows its first suggestion (from memory). Learning is switched back on.
+            step == "card_nolearn" -> {
+                ScrollCatches.setLearn(app, false)
+                val id = ScrollCatches.newId()
+                app.startActivity(
+                    Intent(app, com.hobbies.tracker.ui.InterceptActivity::class.java)
+                        .putExtra(com.hobbies.tracker.ui.InterceptActivity.EXTRA_PKG, "com.instagram.android")
+                        .putExtra(com.hobbies.tracker.ui.InterceptActivity.EXTRA_CATCH, id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                )
+                out.append("CATCH_ID=").append(id).append('\n')
+            }
+            step == "learn_on" -> { ScrollCatches.setLearn(app, true); out.append("LEARN=on\n") }
             step.startsWith("card_again:") -> {
                 // The same catch opened again WITHOUT the card's saved state (as after the app was restarted).
                 val id = step.removePrefix("card_again:")

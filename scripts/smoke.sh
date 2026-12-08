@@ -1411,11 +1411,28 @@ adb shell settings put system accelerometer_rotation "${rot0:-1}"
 adb shell input keyevent KEYCODE_BACK; sleep 1
 # Closeout (external review 8.4, correction 4): the same catch opened again WITHOUT the card's saved state (as after the
 # app was restarted) still replays its first suggestion and is recorded once.
+# Internal review round 1: the reopen must add exactly one new "replay" creation and show the same text on screen.
+cn0=$(val "$(hook --es test_p404 "card_state:$cid")" CARD_CREATIONS | tr '|' '\n' | grep -c .)
 r=$(hook --es test_p404 "card_again:$cid"); echo "$r"; sleep 4
+dump_ui p404-card-again > /dev/null
+t3=$(grep -o 'text="[^"]*\(is waiting\|Quick pause\|It.s late\|Time to wind down\)"' smoke/p404-card-again-ui.xml | head -1)
+echo "Card reopened: $t3"
 r=$(hook --es test_p404 "card_state:$cid"); echo "$r"
+made=$(val "$r" CARD_CREATIONS | tr '|' '\n')
+p404 "closeout: the reopen built exactly one new card" "$(echo "$made" | grep -c .)" "$((cn0 + 1))"
+p404 "closeout: the new card was a replay" "$(echo "$made" | tail -1 | cut -d: -f1)" "replay"
+p404 "closeout: the reopened card shows the same suggestion" "$t3" "$t1"
 p404 "closeout: a card opened again without saved state is still recorded once" "$(val "$r" CARD_RECORDED)" "1"
 p404 "closeout: and replays its first suggestion" "$(val "$r" CARD_REPLAYED_SAME)" "true"
 adb shell input keyevent KEYCODE_BACK; sleep 1
+# With "Learn from pop-ups" off nothing is recorded; reopened without saved state the card still replays (from memory).
+r=$(hook --es test_p404 card_nolearn); echo "$r"; nid=$(val "$r" CATCH_ID); sleep 4
+r=$(hook --es test_p404 "card_again:$nid"); echo "$r"; sleep 4
+r=$(hook --es test_p404 "card_state:$nid"); echo "$r"
+p404 "closeout: learning off records nothing" "$(val "$r" CARD_RECORDED)" "0"
+p404 "closeout: learning off still replays the first suggestion" "$(val "$r" CARD_REPLAYED_SAME)" "true"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+r=$(hook --es test_p404 learn_on); echo "$r"
 # Correction 4: a Shorts card whose first suggestion (a manga) is now on the Someday shelf shows the calm card, and its
 # button says and does the same thing (opens What now); the catch stays recorded once.
 r=$(hook --es test_p404 shorts_calm); echo "$r"; sid=$(val "$r" CATCH_ID); sleep 4

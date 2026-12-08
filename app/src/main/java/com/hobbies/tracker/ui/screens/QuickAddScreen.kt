@@ -387,7 +387,7 @@ private fun DraftCard(
         if (d.choices.isNotEmpty() || d.meta != null) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Info from", color = C.Faint, fontSize = 12.sp)
-                d.choices.take(5).forEach { m -> ChoiceChip(m, d.meta == m, accent) { onChange { QuickAddRules.pick(it, m) } } }
+                d.choices.take(6).forEach { m -> ChoiceChip(m, d.meta == m, accent) { onChange { QuickAddRules.pick(it, m) } } }
                 FilterChip(selected = d.meta == null && !d.needsChoice, onClick = { onChange { QuickAddRules.pick(it, null) } }, label = { Text("No info") },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent.copy(alpha = 0.2f), selectedLabelColor = accent))
             }

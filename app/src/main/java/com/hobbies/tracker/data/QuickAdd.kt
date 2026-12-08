@@ -78,6 +78,8 @@ data class QuickDraft(
      * taps a match or "No info" ([QuickAddRules.pick]), types their own title, or changes the type.
      */
     val needsChoice: Boolean = false,
+    /** P4-04 closeout: the title the pending question was asked for; typing it again brings the question back. */
+    val askedTitle: String? = null,
 ) {
     val ready: Boolean get() = title.isNotBlank()
 }
@@ -126,10 +128,12 @@ object QuickAddRules {
         val title = t.take(200)
         val stale = d.meta?.takeIf { !sameTitle(it.title, title) }
         val stopped = d.lookup == LookupState.LOADING
-        // P4-04 closeout (D112): only a real change of title answers a pending "which one?" question.
-        val stillAsk = d.needsChoice && title.trim() == d.title.trim()
-        if (stillAsk) return d.copy(title = title, titleEdited = true, rev = d.rev + 1, dupAck = null, lookup = LookupState.CHOOSE,
-            note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
+        // P4-04 closeout (D112): only a real change of title answers a pending "which one?" question; going back to the
+        // title it was asked for (same type) asks again. Retyping the same title doesn't count as typing your own.
+        val asked = d.askedTitle
+        val stillAsk = asked != null && d.choices.isNotEmpty() && title.trim().equals(asked.trim(), ignoreCase = true)
+        if (stillAsk) return d.copy(title = title, titleEdited = d.titleEdited || title.trim() != d.title.trim(), rev = d.rev + 1, dupAck = null,
+            meta = null, needsChoice = true, lookup = LookupState.CHOOSE, note = com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
         return d.copy(
             title = title, titleEdited = true, rev = d.rev + 1, dupAck = null, needsChoice = false,
             meta = if (stale != null) null else d.meta,
@@ -138,7 +142,8 @@ object QuickAddRules {
             note = when {
                 stale != null -> "The info for \"${stale.title}\" was removed because your title is different. Tap it under Info from to keep it anyway."
                 stopped -> null
-                else -> d.note
+                // The question was answered by the new title: its "which one?" note goes too.
+                else -> d.note?.takeIf { it != com.hobbies.tracker.net.LinkLookup.WHICH_ONE }
             },
         )
     }
@@ -147,11 +152,11 @@ object QuickAddRules {
     fun changeType(d: QuickDraft, t: MediaType): QuickDraft {
         if (t == d.type) return d
         val moment = if (t in d.moment.types) d.moment else momentFor(t)
-        return d.copy(type = t, moment = moment, rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false)
+        return d.copy(type = t, moment = moment, rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false, askedTitle = null)
     }
 
     fun changeMoment(d: QuickDraft, m: Moment): QuickDraft = d.copy(moment = m, type = if (d.type in m.types) d.type else m.defaultType).let {
-        if (it.type != d.type) it.copy(rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false) else it
+        if (it.type != d.type) it.copy(rev = d.rev + 1, meta = null, choices = emptyList(), lookup = LookupState.NONE, note = null, dupAck = null, needsChoice = false, askedTitle = null) else it
     }
 
     /** "Not this one?": the person picks another match (its title too, unless they typed their own). */
@@ -160,7 +165,7 @@ object QuickAddRules {
      * under another name (F01). A running look-up stops.
      */
     fun pick(d: QuickDraft, m: MetaResult?) = d.copy(
-        meta = m, title = if (m != null && !d.titleEdited) m.title else d.title, rev = d.rev + 1, dupAck = null, needsChoice = false,
+        meta = m, title = if (m != null && !d.titleEdited) m.title else d.title, rev = d.rev + 1, dupAck = null, needsChoice = false, askedTitle = null,
         lookup = when { m != null -> LookupState.FOUND; d.choices.isNotEmpty() -> LookupState.CHOOSE; else -> LookupState.NONE },
         note = if (d.lookup == LookupState.LOADING) null else d.note,
     )
@@ -211,6 +216,7 @@ object QuickAddRules {
         val ask = info.ambiguous && found == null && choices.isNotEmpty()
         return base.copy(
             title = title.take(200), meta = if (use) found else null, choices = choices, dupAck = null, needsChoice = ask,
+            askedTitle = if (ask) title.take(200) else null,
             lookup = when { use -> LookupState.FOUND; found != null || (info.ambiguous && choices.isNotEmpty()) -> LookupState.CHOOSE; info.offline -> LookupState.OFFLINE; else -> LookupState.NOT_FOUND },
             note = if (found != null && !use) "Found \"${found.title}\", which isn't your title. Tap it under Info from to use its cover and info." else info.note,
         )

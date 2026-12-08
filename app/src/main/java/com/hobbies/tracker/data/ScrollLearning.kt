@@ -350,12 +350,14 @@ object ScrollLearning {
     /** What the Shorts card's main button does (P4-04 closeout): its words and its action always match what is shown. */
     enum class ShortsButton { PHONE_DOWN, KOBO, DECK, READ_MANGA, GO_TO_PICK, FIND_BETTER }
 
-    fun shortsButton(style: Style, moment: Moment, hasPick: Boolean): ShortsButton = when {
+    fun shortsButton(style: Style, moment: Moment, hasPick: Boolean, replayed: Boolean = false): ShortsButton = when {
         moment == Moment.BEDTIME && style != Style.BEST -> ShortsButton.PHONE_DOWN
         style == Style.BEST -> if (hasPick) ShortsButton.GO_TO_PICK else ShortsButton.FIND_BETTER
         moment == Moment.KOBO -> ShortsButton.KOBO
         moment == Moment.DECK -> ShortsButton.DECK
         moment == Moment.QUICK && hasPick -> ShortsButton.READ_MANGA
+        // A first card with nothing to suggest (no manga at all) stays the card it has always been.
+        style == Style.NONE && !replayed -> ShortsButton.READ_MANGA
         // The calm card (nothing left to suggest, e.g. the first title became ineligible): open What now.
         else -> ShortsButton.FIND_BETTER
     }

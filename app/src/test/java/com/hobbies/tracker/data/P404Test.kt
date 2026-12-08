@@ -664,7 +664,9 @@ class P404Test {
 
     @Test fun c4_theShortsButtonMatchesTheCard() {
         // The calm card (a daytime suggestion became ineligible): words and action both "Find something better".
-        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(ScrollLearning.CALM.style, ScrollLearning.CALM.moment, false))
+        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(ScrollLearning.CALM.style, ScrollLearning.CALM.moment, false, replayed = true))
+        // Internal review round 1: a FIRST card with nothing to suggest (no manga at all) keeps its old button.
+        assertEquals(SbB.READ_MANGA, ScrollLearning.shortsButton(SlS.NONE, Moment.QUICK, false, replayed = false))
         assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(SlS.BEST, Moment.DECK, false))
         assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(SlS.MANGA, Moment.QUICK, false))
         // Night keeps "Phone down".
@@ -675,6 +677,7 @@ class P404Test {
         assertEquals(SbB.KOBO, ScrollLearning.shortsButton(SlS.KOBO, Moment.KOBO, true))
         val block = src("java/com/hobbies/tracker/ui/BlockActivity.kt")
         assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> \"✨ Find something better\""))
+        assertTrue(block.contains("ScrollLearning.shortsButton(it, moment, pick != null, replayedCard)") && block.contains("replayedCard = restored != null || p.replayed"))
         assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }"))
         assertTrue(block.contains("answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)"))
     }
@@ -684,6 +687,33 @@ class P404Test {
         assertTrue(sc.contains("Catch(catchId, now, zone.id, pkg, card, style.name, item?.id, m?.name, night, reason = reason)"))
         assertTrue(sc.contains("catchOf(style, best.moment, best, false, pick?.reason)"))
         assertTrue(sc.contains("ScrollLearning.replay(shown, items, s.ui.offMoments, s.ui.hiddenMoments)"))
+    }
+
+    // Internal review round 1.
+    @Test fun ir1_goingBackToTheAskedTitleAsksAgain() = runBlocking {
+        val d = pending()
+        val away = QuickAddRules.editTitle(d, "P404 Dun")
+        assertFalse(away.needsChoice); assertFalse("the which-one note goes", away.note == LinkLookup.WHICH_ONE)
+        val back = QuickAddRules.editTitle(away, d.title)
+        assertTrue(back.needsChoice); assertTrue(gate(back)); assertEquals(back.title, saveCheck(back))
+        // Retyping the same title isn't typing your own: a pick still takes the match's title.
+        val same = QuickAddRules.editTitle(d, d.title)
+        assertEquals(d.titleEdited, same.titleEdited); assertTrue(same.needsChoice)
+        // Answered by a tap: going back no longer asks; another type clears the question for good.
+        val picked = QuickAddRules.pick(d, duneA)
+        assertFalse(QuickAddRules.editTitle(QuickAddRules.editTitle(picked, "P404 X"), d.title).needsChoice)
+        assertFalse(QuickAddRules.editTitle(QuickAddRules.changeType(d, MediaType.EBOOK), d.title).needsChoice)
+    }
+
+    @Test fun ir1_anOldCatchFileStillReads() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val old = """{"v":1,"learn":true,"records":[{"id":"c:1:2","at":5,"zone":"UTC","app":"app","card":"open","style":"BEST","itemId":10,"moment":"DECK","night":false}]}"""
+        val f = json.decodeFromString(CatchFile.serializer(), old)
+        assertNull(f.records.single().reason)
+        assertEquals(ScrollLearning.Shown(ScrollLearning.Style.BEST, Moment.DECK, 10, null), ScrollLearning.shownOf(f.records.single()))
+        // And a file with a reason, read by a build that doesn't know the field, is ignored there (ignoreUnknownKeys).
+        val new = json.encodeToString(CatchFile.serializer(), f.copy(records = f.records.map { it.copy(reason = "why") }))
+        assertTrue(new.contains("\"reason\":\"why\""))
     }
 
     private fun src(path: String): String =
