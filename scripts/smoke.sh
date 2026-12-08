@@ -1437,7 +1437,8 @@ r=$(hook --es test_p404 learn_on); echo "$r"
 # button says and does the same thing (opens What now); the catch stays recorded once.
 r=$(hook --es test_p404 shorts_calm); echo "$r"; sid=$(val "$r" CATCH_ID); sleep 4
 dump_ui p404-shorts-calm > /dev/null
-p404 "closeout: the Shorts card shows the calm headline" "$(grep -c 'text="👋 Quick pause"' smoke/p404-shorts-calm-ui.xml)" "1"
+# (The dump writes emoji outside the basic plane, like 👋, as character references, so only the words are matched.)
+p404 "closeout: the Shorts card shows the calm headline" "$(grep -c 'text="[^"]*Quick pause"' smoke/p404-shorts-calm-ui.xml)" "1"
 p404 "closeout: its button matches the calm card" "$(grep -c 'text="✨ Find something better"' smoke/p404-shorts-calm-ui.xml)" "1"
 p404 "closeout: no stale manga button" "$(grep -c 'Read a chapter instead' smoke/p404-shorts-calm-ui.xml)" "0"
 tap_text "✨ Find something better" > /dev/null; sleep 4
