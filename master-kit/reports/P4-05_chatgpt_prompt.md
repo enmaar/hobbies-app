@@ -1,0 +1,11 @@
+Review P4-05 (Release tracking reliability, RISKY, gate G03) for Hobbies v1.1. Repository enmaar/hobbies-app, branch claude/project-thread-uzae9q (from integration c4ecc9e), final code 849fe76 = Hobbies Test 256. Report: master-kit/reports/P4-05.md; owner-approved design (D118–D123): master-kit/reports/P4-05_design.md; the code diff is attached. Internal review (D110): round 1 8.8 / 8.8 → fixes → round 2 9.1 / 9.0 (lower 9.0 governs) → one bounded guard correction (N1) verified on the final code.
+
+Please check:
+1. D118 (DEF-36): can any provider sequence (AniList, TVmaze per-season, MangaUpdates reported, Steam / RAWG / IGDB games; incomplete, cancelled, relinked answers) announce the same release twice, even after the announced-ids list is capped or lost? Is the v1 → v2 migration of B25 files (high from last answer + announced / queued ids) safe and silent? Is the "one spike silences until passed" trade-off (deferred) acceptable?
+2. D119 (DEF-37): dropConsumed before the claim, merged per-title lines; is B25's crash-safety (ids remembered before the notification) kept?
+3. D120 (DEF-38): off → on, per-title switch, a title that left its list: queue cleared, silent baseline, and only a trusted answer ends it.
+4. D121 / D122: honest date scope wording; one health rule for the title page and the Releases screen (stale while on, not while off).
+5. D123 (DEF-41): fingerprint (type + added-at) reconcile after restore, recovery, start, each check and each digest; the foreign-queue guard; no work during a restore or against a replaced title list (restore generation); a type change keeps the switch. Can this ever fail or change a restore, the save, rewards, backups or sync (D88, D90)?
+6. Tests: executed unit counts (830 run, 0 failed in CI) vs static; emulator step 8m (synthetic provider sequences through the real checker, store and restore) + the core set; is the changed B25 expectation (NOTIFIED 3 → 2, D120) justified, not weakened? Physical background / digest / driving proof stays open for P7-12 (C09).
+
+Apply D73 and the v1.1 safeguard (no acceptance with an open data-loss, corruption, update, restore, signing, privacy, security or financial failure). Give a score, findings by severity, and accept / accept with fixes / closeout.
