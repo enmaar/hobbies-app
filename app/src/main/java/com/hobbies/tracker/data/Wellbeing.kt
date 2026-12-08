@@ -60,7 +60,15 @@ object Wellbeing {
         val topTitles: List<TitleTime>,
     )
 
-    fun summary(p: Period, items: List<Item>, logs: List<LogEntry>, today: LocalDate, zone: ZoneId): Summary {
+    /**
+     * P4-04 (D117, DEF-32): a log or finish dated later than [now] (a wrong clock, another device) is not counted yet. It is
+     * never changed or deleted; it counts once its time has come.
+     */
+    fun notFuture(logs: List<LogEntry>, now: Long): List<LogEntry> = logs.filter { it.at <= now }
+    fun finishedBy(i: Item, now: Long): Boolean = i.finishedAt != null && i.finishedAt <= now
+
+    fun summary(p: Period, items: List<Item>, allLogs: List<LogEntry>, today: LocalDate, zone: ZoneId, now: Long = System.currentTimeMillis()): Summary {
+        val logs = notFuture(allLogs, now)
         val first = logs.minOfOrNull { it.at }?.let { dayOf(it, zone) }
         val r = range(p, today, first)
         val inRange = logs.filter { dayOf(it.at, zone) in r }
@@ -78,7 +86,7 @@ object Wellbeing {
             time = hobbyTime(inRange),
             activeDays = inRange.map { dayOf(it.at, zone) }.toSet().size,
             daysSoFar = (java.time.temporal.ChronoUnit.DAYS.between(r.start, end) + 1).toInt().coerceAtLeast(1),
-            finished = items.count { it.finishedAt != null && dayOf(it.finishedAt, zone) in r },
+            finished = items.count { finishedBy(it, now) && dayOf(it.finishedAt!!, zone) in r },
             perMoment = Moment.entries.associateWith { m -> inRange.filter { it.moment == m }.sumOf { it.minutes } }.filterValues { it > 0 },
             topTitles = top,
         )
@@ -107,16 +115,16 @@ object Wellbeing {
     private fun fmt(n: Double) = if (n == Math.floor(n)) n.toLong().toString() else "%.1f".format(Locale.ROOT, n)
 
     /** Up to [max] highlights: titles finished this week first, then the biggest progress per title (by time). */
-    fun highlights(items: List<Item>, weekLogs: List<LogEntry>, range: ClosedRange<LocalDate>, zone: ZoneId, max: Int = 3): List<String> {
+    fun highlights(items: List<Item>, weekLogs: List<LogEntry>, range: ClosedRange<LocalDate>, zone: ZoneId, max: Int = 3, now: Long = Long.MAX_VALUE): List<String> {
         val byId = items.associateBy { it.id }
         val out = ArrayList<String>()
-        items.filter { it.finishedAt != null && dayOf(it.finishedAt, zone) in range }.sortedBy { it.finishedAt }
+        items.filter { finishedBy(it, now) && dayOf(it.finishedAt!!, zone) in range }.sortedBy { it.finishedAt }
             .forEach { out += "🏁 Finished ${it.title}" }
         weekLogs.filter { it.kind != ProgressRules.KIND_FINISH && it.units > 0 }.groupBy { it.itemId }
             .entries.sortedWith(compareByDescending<Map.Entry<Long, List<LogEntry>>> { e -> e.value.sumOf { it.minutes } }.thenBy { it.key })
             .forEach { (id, l) ->
                 val i = byId[id] ?: return@forEach
-                if (i.finishedAt != null && dayOf(i.finishedAt, zone) in range) return@forEach
+                if (finishedBy(i, now) && dayOf(i.finishedAt!!, zone) in range) return@forEach
                 out += "${i.moment.emoji} ${unitText(i.type, l.sumOf { it.units })} ${i.title}"
             }
         return out.take(max)

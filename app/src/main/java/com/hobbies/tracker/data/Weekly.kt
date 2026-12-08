@@ -46,7 +46,9 @@ data class WeekSummary(
         }
 
         /** Pure part of [of] (tests). */
-        fun build(items: List<Item>, all: List<LogEntry>, start: LocalDate, end: LocalDate, zone: ZoneId, caught: Int = 0, streak: Int = 0, freezeUsed: Boolean = false): WeekSummary {
+        fun build(items: List<Item>, allLogs: List<LogEntry>, start: LocalDate, end: LocalDate, zone: ZoneId, caught: Int = 0, streak: Int = 0, freezeUsed: Boolean = false, now: Long = System.currentTimeMillis()): WeekSummary {
+            // P4-04 (D117, DEF-32): logs and finishes dated after [now] are not counted yet.
+            val all = Wellbeing.notFuture(allLogs, now)
             val r = start..end
             val before = start.minusWeeks(1)..end.minusWeeks(1)
             val logs = all.filter { Wellbeing.dayOf(it.at, zone) in r }
@@ -62,13 +64,13 @@ data class WeekSummary(
                 episodes = steps.filter { it.type == MediaType.ANIME || it.type == MediaType.SERIES }.sumOf { it.units }.toInt(),
                 gameHours = steps.filter { it.type == MediaType.GAME }.sumOf { it.units },
                 audiobookChapters = steps.filter { it.type == MediaType.AUDIOBOOK }.sumOf { it.units }.toInt(),
-                finished = items.filter { it.finishedAt != null && Wellbeing.dayOf(it.finishedAt, zone) in r },
+                finished = items.filter { Wellbeing.finishedBy(it, now) && Wellbeing.dayOf(it.finishedAt!!, zone) in r },
                 caught = caught,
                 streak = streak,
                 freezeUsed = freezeUsed,
                 time = Wellbeing.hobbyTime(logs),
                 bestMoment = Wellbeing.bestMoment(logs, zone),
-                highlights = Wellbeing.highlights(items, logs, r, zone),
+                highlights = Wellbeing.highlights(items, logs, r, zone, now = now),
                 moments = steps.map { it.moment }.toSet(),
             )
         }
