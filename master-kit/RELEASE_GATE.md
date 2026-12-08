@@ -264,6 +264,11 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] `files/releases.json` is never in a Hobbies backup, the online profile or Android's system backup; a Caught up title is never moved, progressed or finished by a check.
 - [ ] (B25 closeout F01/F04) On the real phone: the background check (12 h, network + battery not low) runs; a digest held back while driving comes about 30 minutes later (before quiet hours), and the next daily alarm doesn't cancel that retry; the same release never arrives twice, also when the alarm and Check now meet.
 
+### P4-05 — Release tracking reliability (reports/P4-05.md)
+- [ ] On the real phone after the update (isolated copy of the real save first): the B25 `releases.json` is read and moved to version 2 without any alert; high-water marks come from the last answers and the releases already announced, so nothing already announced arrives again.
+- [ ] Still pending from B25 (C09, P7-12): the real background check, the digest notification and the driving retry on the real phone, now also with D119 (a release watched before the digest time is not announced) and D120 (New releases off → on announces nothing from the pause).
+- [ ] After restoring a different save on the release candidate (D123): titles from the other save start with a silent baseline; the same save restored keeps its links, snoozes and switches.
+
 ### P4-03 — Kobo switch-off and one eligibility rule (reports/P4-03.md)
 - [ ] P4-03 closeout (D109): the release candidate writes backup format 12; verify the real app's update path reads the owner's format-2 save and every older format, and that a format-12 backup restores exactly (Kobo on and off).
 - [ ] On the isolated copy of the real save: after the update Kobo reading is off, the real Kobo pick and Up next are in Library › Archived with their progress, nothing deleted, XP/gold/claims unchanged; switching Kobo on brings them back exactly.

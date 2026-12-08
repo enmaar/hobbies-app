@@ -93,7 +93,8 @@ object P405Hooks {
         line("CONSUME_PARTIAL_LINE", Releases.digest(f(), items1, at1830, zone, false, false)?.lines?.firstOrNull()?.substringAfter(": "))
         repo.save(a().copy(episode = 13))
         val consumedId = f().pending.firstOrNull { it.itemId == aId }?.id
-        ReleaseStore.update(app) { Releases.dropConsumed(it, repo.allItemsOnce()) }
+        val items2 = repo.allItemsOnce()
+        ReleaseStore.update(app) { Releases.dropConsumed(it, items2) }
         line("CONSUMED_DROPPED", f().pending.none { it.itemId == aId })
         line("CONSUMED_REMEMBERED", consumedId != null && consumedId in f().notified)
         line("CONSUMED_NO_DIGEST", Releases.digest(f(), repo.allItemsOnce(), at1830, zone, false, false) == null)
