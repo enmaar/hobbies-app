@@ -172,10 +172,11 @@ object Wellbeing {
     }
 
     /** How a goal went, from the logs of its own week (Monday to Sunday). */
-    fun goalResult(g: WeekGoal, logs: List<LogEntry>, zone: ZoneId): GoalResult? {
+    fun goalResult(g: WeekGoal, logs: List<LogEntry>, zone: ZoneId, now: Long = System.currentTimeMillis()): GoalResult? {
         val start = runCatching { LocalDate.parse(g.week) }.getOrNull() ?: return null
         val r = start..start.plusDays(6)
-        val l = logs.filter { dayOf(it.at, zone) in r }
+        // P4-04 review round 1 (D117): a log dated later than now counts once its time has come.
+        val l = notFuture(logs, now).filter { dayOf(it.at, zone) in r }
         val done = when (g.kind) {
             GoalKind.MOMENT.name -> l.count { it.moment.name == g.moment && it.kind != ProgressRules.KIND_FINISH }
             else -> l.map { dayOf(it.at, zone) }.toSet().size

@@ -92,6 +92,7 @@ class InterceptActivity : ComponentActivity() {
                     // P4-04 (D116, DEF-30): a re-created card (rotation, app restarted) shows exactly what it showed first.
                     val p = restored?.let { ScrollCatches.replay(applicationContext, it) } ?: ScrollCatches.plan(applicationContext, catchId, pkg ?: "", ScrollLearning.CARD_OPEN)
                     shown = p.shown
+                    ScrollCatches.noteCreation(catchId, restored != null, p.shown)
                     p.catch?.let { ScrollCatches.record(applicationContext, it) }
                     plan = p
                 }

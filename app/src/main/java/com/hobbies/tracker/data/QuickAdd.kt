@@ -178,7 +178,7 @@ object QuickAddRules {
         else d.copy(lookup = LookupState.NONE, lookId = d.lookId + 1, note = "The look-up stopped while saving. Tap \"Find cover & info\" to try again.")
 
     /** Starts a look-up: returns the draft (LOADING, a new [QuickDraft.lookId]) and the id its result must carry. */
-    fun startLookup(d: QuickDraft): Pair<QuickDraft, Int> = (d.lookId + 1).let { id -> d.copy(lookup = LookupState.LOADING, note = null, lookId = id, needsChoice = false) to id }
+    fun startLookup(d: QuickDraft): Pair<QuickDraft, Int> = (d.lookId + 1).let { id -> d.copy(lookup = LookupState.LOADING, note = null, lookId = id) to id }
 
     /**
      * A look-up result arrives. Dropped (the draft is returned unchanged) unless it is for the look-up running now
@@ -261,16 +261,33 @@ object QuickAddRules {
 
     /**
      * P4-04 (D112, DEF-22): the match a search by [query] may use by itself, or null when the person must choose. Only
-     * when the top result is the searched title ([sameTitle]) and every other result with that title is the same work
-     * (no different year or creator where both are known, e.g. the same book from Open Library and Google Books).
+     * when the top result is the searched title ([sameTitle]) and no two results with that title are different works
+     * ([differentWorks]); e.g. the same book from Open Library and Google Books, with the same author, stays clear.
      */
     fun clearMatch(query: String, results: List<MetaResult>): MetaResult? {
         val top = results.firstOrNull() ?: return null
         if (!sameTitle(top.title, query)) return null
-        fun differs(a: String?, b: String?) = a != null && b != null && norm(a) != norm(b)
-        val other = results.drop(1).filter { sameTitle(it.title, query) }
-            .any { differs(it.year, top.year) || differs(it.creator, top.creator) || (it.source == top.source && it.externalId != null && it.externalId != top.externalId) }
-        return if (other) null else top
+        val same = results.filter { sameTitle(it.title, query) }
+        val split = same.indices.any { x -> (x + 1 until same.size).any { y -> differentWorks(same[x], same[y]) } }
+        return if (split) null else top
+    }
+
+    /**
+     * Review round 1 (P4-04): two same-titled results are different works when both creators are known and differ;
+     * with the same known creator they are one work (editions, or two databases dating it differently). Without both
+     * creators: different pages of the same source, or different known years.
+     */
+    /** P4-04 review round 1 (D112): a match as offered in "Which one is it?": title · year · creator · source. */
+    fun choiceLabel(m: MetaResult): String =
+        listOfNotNull(m.title.take(28), m.year?.takeIf { it.isNotBlank() }, m.creator?.takeIf { it.isNotBlank() }?.take(20), m.source.takeIf { it.isNotBlank() })
+            .joinToString(" · ")
+
+    fun differentWorks(a: MetaResult, b: MetaResult): Boolean {
+        val ca = a.creator?.let(::norm)?.takeIf { it.isNotEmpty() }; val cb = b.creator?.let(::norm)?.takeIf { it.isNotEmpty() }
+        if (ca != null && cb != null) return ca != cb
+        if (a.source == b.source && a.externalId != b.externalId && (a.externalId != null || b.externalId != null)) return true
+        val ya = a.year?.trim()?.takeIf { it.isNotEmpty() }; val yb = b.year?.trim()?.takeIf { it.isNotEmpty() }
+        return ya != null && yb != null && ya != yb
     }
 
     /**

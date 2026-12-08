@@ -100,7 +100,12 @@ class P404Test {
         val kobo = ScrollLearning.Shown(ScrollLearning.Style.KOBO, Moment.KOBO, 11, null)
         val book = Item(11, "P404 Book", MediaType.EBOOK, Moment.KOBO, Status.ACTIVE, addedAt = 0)
         assertEquals(kobo, ScrollLearning.replay(kobo, listOf(book), emptySet()))
-        assertEquals("Kobo switched off meanwhile", calm, ScrollLearning.replay(kobo, listOf(book), setOf(Moment.KOBO)))
+        // Review round 1: a night card stays a night card (phone down, its own moment), never the daytime "Quick pause".
+        val nightCalm = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.KOBO, null, null)
+        assertEquals("Kobo switched off meanwhile", nightCalm, ScrollLearning.replay(kobo, listOf(book), setOf(Moment.KOBO)))
+        assertEquals("book finished meanwhile", nightCalm, ScrollLearning.replay(kobo, listOf(book.copy(status = Status.FINISHED)), emptySet()))
+        val bed = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.BEDTIME, null, null)
+        assertEquals(bed, ScrollLearning.replay(bed, emptyList(), emptySet()))
         assertEquals(ScrollLearning.Style.NONE, calm.style); assertNull(calm.itemId)
     }
 
@@ -355,6 +360,91 @@ class P404Test {
         assertTrue(page.contains("ServiceCard(ConnectedApps.Service.RAWG,") && page.contains("ServiceCard(ConnectedApps.Service.IGDB,"))
         // The rules never see a key: only whether one is there.
         assertFalse(extras.contains("ConnectedApps.Input(") && Regex("""= sec\.\w+,""").containsMatchIn(extras))
+    }
+
+    // ------------------------------------------------------------------ Review round 1 (internal reviewers A and B)
+
+    @Test fun r1_d112_twoPagesOfOneSourceAreTwoWorks() {
+        // A game search: Steam "Prey" plus two Wikipedia pages "Prey (… video game)": the person must choose.
+        val steam = MetaResult("P404 Prey", "steam", "1")
+        val w1 = MetaResult("P404 Prey (2006 video game)", "wikipedia", "111")
+        val w2 = MetaResult("P404 Prey (2017 video game)", "wikipedia", "222")
+        assertNull(QuickAddRules.clearMatch("P404 Prey", listOf(steam, w1, w2)))
+        // Different known years without creators: two works.
+        assertNull(QuickAddRules.clearMatch("P404 Prey", listOf(steam.copy(year = "2006"), MediaTypeless.rawg("P404 Prey", "2017"))))
+    }
+
+    private object MediaTypeless { fun rawg(t: String, y: String) = MetaResult(t, "rawg", "r1", year = y) }
+
+    @Test fun r1_d112_sameAuthorIsOneWorkAcrossSourcesAndEditions() {
+        val olFirst = duneA                                   // Open Library: first publication 1965
+        val gbEdition = duneG.copy(year = "2019")             // Google Books: an edition's date
+        val gbOther = duneG.copy(externalId = "g2", year = "2005")
+        assertEquals(olFirst, QuickAddRules.clearMatch("P404 Dune", listOf(olFirst, gbEdition)))
+        assertEquals(gbEdition, QuickAddRules.clearMatch("P404 Dune", listOf(gbEdition, gbOther)))
+        assertNull("another author", QuickAddRules.clearMatch("P404 Dune", listOf(olFirst, gbEdition, duneB.copy(source = "googlebooks"))))
+    }
+
+    @Test fun r1_d112_findInfoAgainKeepsAddBlocked() = runBlocking {
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://www.gog.com/en/game/p404_dune")!!, null, MediaType.GAME)
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val d = QuickAddRules.applyLookup(d0, d0.lookId, info)
+        val (loading, id) = QuickAddRules.startLookup(d)
+        assertTrue("still waiting for a choice while it searches again", QuickAddRules.blocked(loading, emptyList(), emptySet()))
+        // The new answer decides afresh: a clear match unblocks, an offline answer leaves no info and nothing to choose.
+        val clear = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(meta = duneA, title = duneA.title, choices = listOf(duneA)))
+        assertFalse(clear.needsChoice)
+    }
+
+    @Test fun r1_d112_choicesShowYearCreatorAndSource() {
+        val l = QuickAddRules.choiceLabel(duneB)
+        assertTrue(l, l.contains("2021") && l.contains("Author Two") && l.contains("openlibrary"))
+        assertEquals("P404 X", QuickAddRules.choiceLabel(MetaResult("P404 X", "")))
+    }
+
+    @Test fun r1_d112_goodreadsByIdIsNotAQuestion() = runBlocking {
+        val f = object : Fetch {
+            override fun get(url: String) = """{"docs":[{"key":"/works/OL1W","title":"P404 Dune","author_name":["Author One"],"first_publish_year":1965}]}"""
+            override fun post(url: String, body: String) = throw LookupError("no")
+        }
+        val r = LinkLookup(f) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://www.goodreads.com/book/show/404-p404-dune")!!, null, MediaType.EBOOK)
+        assertEquals("P404 Dune", r.meta?.title); assertFalse(r.ambiguous); assertNull(r.note)
+    }
+
+    @Test fun r1_d114_onlyAClearNoMeansABadKey() = runBlocking {
+        val keys = Lengths.Keys(igdbId = "p404-id", igdbSecret = "p404-secret")
+        assertEquals(Lengths.KeyCheck.REFUSED, Lengths(Rec { throw LookupError("HTTP 401") }).checkIgdb(keys))
+        assertEquals(Lengths.KeyCheck.REFUSED, Lengths(Rec { throw LookupError("HTTP 403") }).checkIgdb(keys))
+        assertEquals(Lengths.KeyCheck.OFFLINE, Lengths(Rec { throw LookupError("HTTP 503") }).checkIgdb(keys))
+        assertEquals(Lengths.KeyCheck.OFFLINE, Lengths(Rec { throw LookupError("answer too big") }).checkIgdb(keys))
+    }
+
+    @Test fun r1_d117_goalBarsAndHeatmapWaitForTheirTime() {
+        val day = wed.toLocalDate()
+        val past = log(manga, ms(wed.withHour(10)), minutes = 20)
+        val later = log(manga, ms(wed.withHour(13)), minutes = 50)
+        val at11 = ms(wed.withHour(11))
+        val snap = Snapshot(listOf(manga), listOf(past, later), dayClock = DayClock(fallback = zone))
+        assertEquals(20, snap.minutesOn(day, at11))
+        assertEquals(mapOf(Moment.QUICK to 20), snap.momentsOn(day, at11))
+        assertEquals(70, snap.minutesOn(day, ms(wed.withHour(14))))
+        val monday = day.with(java.time.DayOfWeek.MONDAY).toString()
+        val g = Wellbeing.WeekGoal(monday, Wellbeing.GoalKind.MOMENT.name, 2, Moment.QUICK.name)
+        assertEquals(1, Wellbeing.goalResult(g, listOf(past, later), zone, at11)!!.done)
+        assertEquals(2, Wellbeing.goalResult(g, listOf(past, later), zone, ms(wed.withHour(14)))!!.done)
+    }
+
+    @Test fun r1_d117_monthlyRecapAndTickWiring() {
+        val fame = src("java/com/hobbies/tracker/ui/screens/Fame.kt")
+        assertTrue(fame.contains("Wellbeing.notFuture(s.logs, now)") && fame.contains("Wellbeing.finishedBy(it, now)"))
+        val stats = src("java/com/hobbies/tracker/ui/screens/Stats.kt")
+        assertTrue(stats.contains("remember(s.items, s.logs, period, today, tick)") && stats.contains("Heatmap(s, today, tick)"))
+    }
+
+    @Test fun r1_d116_cardsNoteHowTheyWereBuilt() {
+        listOf("InterceptActivity", "BlockActivity").forEach {
+            assertTrue(it, src("java/com/hobbies/tracker/ui/$it.kt").contains("ScrollCatches.noteCreation(catchId, restored != null, p.shown)"))
+        }
     }
 
     private fun src(path: String): String =

@@ -42,6 +42,13 @@ object P404Hooks {
                 out.append("CARD_RECORDED=").append(recs.size).append('\n')
                 out.append("CARD_STYLE=").append(recs.firstOrNull()?.style ?: "").append('\n')
                 out.append("CARD_ITEM=").append(recs.firstOrNull()?.itemId ?: "").append('\n')
+                // How each card of this catch was built: the first must plan, every later one replay the same suggestion.
+                val made = ScrollCatches.creationsOf(id)
+                out.append("CARD_CREATIONS=").append(made.joinToString("|")).append('\n')
+                val first = made.firstOrNull()
+                val again = made.drop(1)
+                out.append("CARD_REPLAYED_SAME=").append(first != null && first.startsWith("plan:") && again.isNotEmpty() &&
+                    again.all { it.startsWith("replay:") && it.substringAfter(':') == first.substringAfter(':') }).append('\n')
             }
             else -> out.append("ERROR=unknown p404 step\n")
         }

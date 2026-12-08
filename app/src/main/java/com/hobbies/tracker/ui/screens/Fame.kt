@@ -172,8 +172,10 @@ object Recap {
     suspend fun draw(c: Context, s: Snapshot, month: YearMonth): Bitmap {
         val zone = ZoneId.systemDefault()
         fun inMonth(t: Long) = YearMonth.from(Instant.ofEpochMilli(t).atZone(zone)) == month
-        val logs = s.logs.filter { inMonth(it.at) }
-        val finished = s.items.filter { it.finishedAt != null && inMonth(it.finishedAt) }.sortedBy { it.finishedAt }
+        // P4-04 review round 1 (D117): the monthly recap leaves out logs and finishes dated later than now, like Stats.
+        val now = System.currentTimeMillis()
+        val logs = com.hobbies.tracker.data.Wellbeing.notFuture(s.logs, now).filter { inMonth(it.at) }
+        val finished = s.items.filter { com.hobbies.tracker.data.Wellbeing.finishedBy(it, now) && inMonth(it.finishedAt!!) }.sortedBy { it.finishedAt }
         val perMoment = Moment.entries.associateWith { m -> logs.filter { it.moment == m }.sumOf { it.minutes } }.filterValues { it > 0 }
         val total = logs.sumOf { it.minutes }
         val days = logs.map { s.dayOf(it.at) }.toSet().size

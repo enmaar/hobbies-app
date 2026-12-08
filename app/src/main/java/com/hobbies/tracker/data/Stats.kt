@@ -117,8 +117,9 @@ data class Snapshot(
     }
 
     /** Minutes per moment on a given calendar day (for the heatmap). */
-    fun momentsOn(day: LocalDate): Map<Moment, Int> =
-        logs.filter { dayOf(it.at) == day }.groupBy { it.moment }.mapValues { (_, l) -> l.sumOf { it.minutes } }
+    /** P4-04 review round 1 (D117): logs dated later than [now] count once their time has come. */
+    fun momentsOn(day: LocalDate, now: Long = System.currentTimeMillis()): Map<Moment, Int> =
+        logs.filter { it.at <= now && dayOf(it.at) == day }.groupBy { it.moment }.mapValues { (_, l) -> l.sumOf { it.minutes } }
 
     /** Bedtime episodes watched tonight (a "night" starts at 17:00 and runs until 05:00). */
     val bedtimeEpisodesTonight: Int by lazy {
@@ -143,7 +144,7 @@ data class Snapshot(
     }
 
     /** Minutes on a calendar day (charts). */
-    fun minutesOn(day: LocalDate): Int = logs.filter { dayOf(it.at) == day }.sumOf { it.minutes }
+    fun minutesOn(day: LocalDate, now: Long = System.currentTimeMillis()): Int = logs.filter { it.at <= now && dayOf(it.at) == day }.sumOf { it.minutes }
 
     fun finished(type: MediaType? = null) = items.count { it.status == Status.FINISHED && (type == null || it.type == type) }
 

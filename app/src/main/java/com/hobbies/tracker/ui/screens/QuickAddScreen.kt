@@ -388,7 +388,7 @@ private fun DraftCard(
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Info from", color = C.Faint, fontSize = 12.sp)
                 d.choices.take(5).forEach { m -> ChoiceChip(m, d.meta == m, accent) { onChange { QuickAddRules.pick(it, m) } } }
-                FilterChip(selected = d.meta == null, onClick = { onChange { QuickAddRules.pick(it, null) } }, label = { Text("No info") },
+                FilterChip(selected = d.meta == null && !d.needsChoice, onClick = { onChange { QuickAddRules.pick(it, null) } }, label = { Text("No info") },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent.copy(alpha = 0.2f), selectedLabelColor = accent))
             }
         }
@@ -423,7 +423,7 @@ private fun DraftCard(
 private fun ChoiceChip(m: MetaResult, selected: Boolean, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
     FilterChip(
         selected = selected, onClick = onClick,
-        label = { Text(listOfNotNull(m.title.take(28), m.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = { Text(QuickAddRules.choiceLabel(m), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent.copy(alpha = 0.2f), selectedLabelColor = accent),
     )
 }

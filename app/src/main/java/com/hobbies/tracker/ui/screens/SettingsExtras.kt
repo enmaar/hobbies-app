@@ -438,7 +438,8 @@ internal fun stateColor(st: ConnectedApps.State) = when (st) {
  */
 @Composable
 internal fun ServiceCard(svc: ConnectedApps.Service, st: ConnectedApps.State, lastSync: String?, content: @Composable () -> Unit) {
-    var open by remember(svc) { mutableStateOf(st != ConnectedApps.State.SET) }
+    // Review round 1: keyed on "set up", so a card folds once the saved values (secrets load a moment later) say so.
+    var open by remember(svc, st == ConnectedApps.State.SET) { mutableStateOf(st != ConnectedApps.State.SET) }
     com.hobbies.tracker.ui.components.HCard {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = if (open) "Fold" else "Unfold") { open = !open },

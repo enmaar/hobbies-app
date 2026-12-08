@@ -240,7 +240,7 @@ class LinkLookup(
         }.getOrNull()
         val name = byId?.title ?: link.slugTitle ?: hint
         val found = byName(name, type, if (byId == null) "Goodreads has no public data service, so Hobbies searched for the name." else null)
-        return if (byId != null) found.copy(meta = byId, title = byId.title, choices = listOf(byId) + found.choices.filter { it.title != byId.title }) else found
+        return if (byId != null) found.copy(meta = byId, title = byId.title, ambiguous = false, note = null, choices = listOf(byId) + found.choices.filter { it.title != byId.title }) else found
     }
 
     // ---------------- Parsing (also used by the tests with recorded answers) ----------------

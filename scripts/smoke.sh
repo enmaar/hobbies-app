@@ -67,6 +67,12 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     r=$(hook --es test_b20 run); echo "$r" | grep -E '^(ITEM|BOSS|RUN_SAVED|LENGTH_SAVED|ERROR)='
     # Let the scenario finish writing (its answer can be read while it is still being written) before the backup.
     sleep 20
+    # P4-04 (run 48026477355): when the hook's answer timed out, the scenario was still running and the backup caught a
+    # middle step (length 60 instead of the final 600). Wait until the final state is saved (at most about 60 s).
+    for _ in 1 2 3 4 5 6; do
+      st=$(hook --es test_b20 state); echo "$st" | grep -q "^LENGTH_SAVED=600/true" && break; sleep 10
+    done
+    echo "Scenario state before the backup on $prev_tag: $(echo "$st" | grep "^LENGTH_SAVED=")"
     r=$(hook --es test_backup_now 1); [ -z "$r" ] && { sleep 10; r=$(hook --es test_backup_now 1); }; echo "Backup hook on $prev_tag: $r"
     adb shell "run-as $PKG sh -c 'ls -l files/backups/'" | tr -d '\r' | tail -5
     pb=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
@@ -1387,15 +1393,21 @@ r=$(hook --es test_p404 card); echo "$r"; cid=$(val "$r" CATCH_ID)
 sleep 4
 dump_ui p404-card-before > /dev/null
 t1=$(grep -o 'text="[^"]*\(is waiting\|Quick pause\|It.s late\|Time to wind down\)"' smoke/p404-card-before-ui.xml | head -1)
+rot0=$(adb shell settings get system accelerometer_rotation | tr -d '\r')
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4
 adb shell settings put system user_rotation 0; sleep 4
 dump_ui p404-card-after > /dev/null
 t2=$(grep -o 'text="[^"]*\(is waiting\|Quick pause\|It.s late\|Time to wind down\)"' smoke/p404-card-after-ui.xml | head -1)
 echo "Card before: $t1 / after: $t2"
-[ -n "$t1" ] && p404 "D116: the turned card shows the same suggestion" "$t2" "$t1" || echo "NOTE: card text not readable in this dump (checked through the hook above)"
+# Review round 1: an unreadable card is a failed check, not a note.
+p404 "D116: the card text was readable before turning" "$([ -n "$t1" ] && echo yes || echo no)" "yes"
+p404 "D116: the turned card shows the same suggestion" "$t2" "$t1"
 r=$(hook --es test_p404 "card_state:$cid"); echo "$r"
 p404 "D116: the re-created card recorded its catch once" "$(val "$r" CARD_RECORDED)" "1"
+# The card after turning was rebuilt from its saved state (replay), not planned anew (the old code always planned).
+p404 "D116: the re-created card replayed its first suggestion" "$(val "$r" CARD_REPLAYED_SAME)" "true"
+adb shell settings put system accelerometer_rotation "${rot0:-1}"
 adb shell input keyevent KEYCODE_BACK; sleep 1
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/apps > /dev/null; sleep 4
 dump_ui p404-apps > /dev/null

@@ -75,7 +75,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
     val tick = minuteTicker()
     val zone = java.time.ZoneId.systemDefault()
     val today = remember(tick) { LocalDate.now() }
-    val sum = remember(s.items, s.logs, period, today) { Wellbeing.summary(period, s.items, s.logs, today, zone) }
+    val sum = remember(s.items, s.logs, period, today, tick) { Wellbeing.summary(period, s.items, s.logs, today, zone) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -187,7 +187,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                 if (!catches!!.learn) Text("Learning from pop-ups is off (Settings › Scroll catcher).", color = C.Faint, fontSize = 12.sp)
             }
         }
-        item { Card { Label("YOUR LAST 20 WEEKS"); Spacer(Modifier.height(10.dp)); Heatmap(s, today) } }
+        item { Card { Label("YOUR LAST 20 WEEKS"); Spacer(Modifier.height(10.dp)); Heatmap(s, today, tick) } }
         if (settings.milestones.isNotEmpty()) item {
             Card {
                 Label("MILESTONES")
@@ -206,7 +206,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                 Label("LAST 14 DAYS")
                 Spacer(Modifier.height(12.dp))
                 val days = (13 downTo 0).map { today.minusDays(it.toLong()) }
-                val mins = remember(s.logs, today) { days.map { s.minutesOn(it) } }
+                val mins = remember(s.logs, today, tick) { days.map { s.minutesOn(it) } }
                 val max = (mins.maxOrNull() ?: 0).coerceAtLeast(30)
                 val desc = remember(mins) { Wellbeing.barsDescription(days.zip(mins).toMap()) }
                 Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = desc }) {
@@ -320,10 +320,10 @@ private fun ShortcutCard(emoji: String, title: String, sub: String, color: Color
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Heatmap(s: Snapshot, today: LocalDate) {
+private fun Heatmap(s: Snapshot, today: LocalDate, tick: Any? = null) {
     val weeks = 20
     val start = today.minusDays(today.dayOfWeek.value.toLong() - 1).minusWeeks(weeks - 1L)
-    val data = remember(s.logs, today) {
+    val data = remember(s.logs, today, tick) {
         (0 until weeks * 7).map { start.plusDays(it.toLong()) }.filter { !it.isAfter(today) }.associateWith { d -> s.momentsOn(d) }
     }
     val desc = remember(data) { Wellbeing.heatmapDescription(data.mapValues { it.value.values.sum() }, weeks) }

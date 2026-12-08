@@ -327,10 +327,12 @@ object ScrollLearning {
      * down" has no title and always shows again. Never plans or rolls anew.
      */
     fun replay(s: Shown, items: List<Item>, off: Set<Moment>): Shown {
-        if (s.itemId == null) return if (s.style == Style.PHONE_DOWN) s else CALM
-        val i = items.firstOrNull { it.id == s.itemId } ?: return CALM
+        // Review round 1: a night card (another moment than QUICK, not a daytime best fit) stays a night card: phone down.
+        val calm = if (s.moment != Moment.QUICK && s.style != Style.BEST) Shown(Style.PHONE_DOWN, s.moment, null, null) else CALM
+        if (s.itemId == null) return if (s.style == Style.PHONE_DOWN) s else calm
+        val i = items.firstOrNull { it.id == s.itemId } ?: return calm
         val ok = i.moment == s.moment && i.moment !in off && !i.setAside && i.moment != Moment.CAR &&
             (i.status == Status.ACTIVE || i.status == Status.UP_NEXT)
-        return if (ok) s else CALM
+        return if (ok) s else calm
     }
 }

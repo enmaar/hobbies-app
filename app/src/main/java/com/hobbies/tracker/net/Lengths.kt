@@ -102,13 +102,17 @@ class Lengths(private val net: Fetch, private val now: () -> Long = System::curr
         try { igdbToken(k); KeyCheck.WORKS }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: java.io.IOException) { KeyCheck.OFFLINE }
-        catch (e: Exception) { KeyCheck.REFUSED }
+        // Review round 1: only a clear "no" from Twitch (400/401/403, or an answer without a token) means a bad key;
+        // a server error, a refused redirect or an oversized answer is "couldn't check", so nobody deletes a good key.
+        catch (e: LookupError) { if (e.message in setOf("HTTP 400", "HTTP 401", "HTTP 403")) KeyCheck.REFUSED else KeyCheck.OFFLINE }
+        catch (e: IllegalStateException) { KeyCheck.REFUSED }
+        catch (e: Exception) { KeyCheck.OFFLINE }
     }
 
     enum class KeyCheck(val text: String) {
         WORKS("Works ✓ Game lengths will come from IGDB."),
         REFUSED("Twitch didn't accept this key. Check the Client ID and Secret."),
-        OFFLINE("Couldn't reach Twitch right now. Try again later."),
+        OFFLINE("Couldn't check with Twitch right now. Try again later."),
         MISSING("Fill in both the Client ID and the Client Secret first."),
     }
 
