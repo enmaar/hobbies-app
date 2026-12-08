@@ -139,8 +139,8 @@ fun ReleasesScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit, onSettings: (
     LaunchedEffect(Unit) { hasRawg = repo.lengthKeys().rawg.isNotBlank() }
     val zone = ZoneId.systemDefault()
     val now = System.currentTimeMillis()
-    val followed = items.filter { Releases.eligible(it) && Releases.switchedOn(file.watch(it.id)) }
-    val groups = followed.groupBy { Releases.group(it, file.watch(it.id), Releases.linkFor(it, file.watch(it.id), hasRawg)) }
+    val followed = items.filter { Releases.eligible(it) && Releases.switchedOn(file.watch(it)) }
+    val groups = followed.groupBy { Releases.group(it, file.watch(it), Releases.linkFor(it, file.watch(it), hasRawg), now) }
     PageScaffold("Releases", onBack) {
         if (!file.enabled) item {
             HCard { SettingRow("New releases are off", "Turn them on in Settings › Notifications. You can still see what's known below.", onClick = onSettings) { TextAction("Open", onSettings) } }
@@ -154,11 +154,15 @@ fun ReleasesScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit, onSettings: (
                     HCard {
                         list.forEachIndexed { n, i ->
                             if (n > 0) CardDivider()
-                            val w = file.watch(i.id)
-                            val line = Releases.statusLine(i, w, file.copy(enabled = true), Releases.linkFor(i, w, hasRawg), now, zone)
-                            Column(Modifier.fillMaxWidth().clickable { onOpenItem(i.id) }.padding(vertical = 6.dp).semantics { contentDescription = "${i.title}. $line. Opens the title." }) {
+                            val w = file.watch(i)
+                            val l = Releases.linkFor(i, w, hasRawg)
+                            val line = Releases.statusLine(i, w, file.copy(enabled = true), l, now, zone)
+                            // P4-05 (D121): where a game's date comes from and what it can't tell.
+                            val scopeLine = Releases.dateScope(i, l)
+                            Column(Modifier.fillMaxWidth().clickable { onOpenItem(i.id) }.padding(vertical = 6.dp).semantics { contentDescription = "${i.title}. $line.${scopeLine?.let { " $it." } ?: ""} Opens the title." }) {
                                 Text("${i.moment.emoji} ${i.title}", color = C.Text, fontWeight = FontWeight.SemiBold)
                                 Text(line, color = C.Muted, fontSize = 13.sp)
+                                scopeLine?.let { Text(it, color = C.Faint, fontSize = 12.sp) }
                             }
                         }
                     }
@@ -178,7 +182,7 @@ fun ReleaseCard(i: Item, state: AppState) {
     val scope = rememberCoroutineScope()
     val f by ReleaseStore.state(ctx).collectAsState()
     val file = f ?: ReleaseFile()
-    val w = file.watch(i.id)
+    val w = file.watch(i)
     var hasRawg by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { hasRawg = repo.lengthKeys().rawg.isNotBlank() }
     val link = Releases.linkFor(i, w, hasRawg)
@@ -193,9 +197,11 @@ fun ReleaseCard(i: Item, state: AppState) {
             Spacer(Modifier.height(6.dp))
             Text(line, color = C.Text.copy(alpha = 0.9f))
             link?.let { l -> Text("Linked to " + providerName(l.provider) + (l.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") + if (l.auto) " (from how you added it)" else "", color = C.Faint, fontSize = 12.sp) }
+            // P4-05 (D121): game dates say what they can't tell (platform, region).
+            Releases.dateScope(i, link)?.let { Text(it, color = C.Faint, fontSize = 12.sp) }
             if (Releases.eligible(i)) {
                 Spacer(Modifier.height(4.dp))
-                SwitchRow("Release alerts for this title", null, Releases.switchedOn(w)) { on -> scope.launch { ReleaseStore.setFollow(ctx, i.id, on) } }
+                SwitchRow("Release alerts for this title", null, Releases.switchedOn(w)) { on -> scope.launch { ReleaseStore.setFollow(ctx, i, on) } }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(enabled = !finding, onClick = {
                         finding = true
@@ -206,7 +212,7 @@ fun ReleaseCard(i: Item, state: AppState) {
                             if (r.isEmpty()) state.toast("Nothing found. Check the title, or try again when you're online.") else found = r
                         }
                     }) { Text(if (finding) "Looking up…" else if (link == null) "Find release info" else "Change link") }
-                    if (link != null) TextButton(onClick = { scope.launch { ReleaseStore.unlink(ctx, i.id); state.toast("Link removed") } }) { Text("Unlink", color = C.Muted) }
+                    if (link != null) TextButton(onClick = { scope.launch { ReleaseStore.unlink(ctx, i); state.toast("Link removed") } }) { Text("Unlink", color = C.Muted) }
                     if (w.snoozeUntil > now) TextButton(onClick = { scope.launch { ReleaseStore.unsnooze(ctx, i.id) } }) { Text("End snooze") }
                     else if (link != null && Releases.switchedOn(w)) TextButton(onClick = { scope.launch { ReleaseStore.snooze(ctx, i.id); state.toast("Snoozed for 7 days") } }) { Text("Snooze 7 days") }
                 }
@@ -226,7 +232,7 @@ fun ReleaseCard(i: Item, state: AppState) {
                             Modifier.fillMaxWidth().clickable {
                                 found = null
                                 scope.launch {
-                                    ReleaseStore.link(ctx, i.id, cand.link)
+                                    ReleaseStore.link(ctx, i, cand.link)
                                     state.toast("Linked. Checking…")
                                     runCatching { checkOne(ctx, i) }
                                 }
@@ -246,7 +252,7 @@ fun ReleaseCard(i: Item, state: AppState) {
 
 /** A first check right after linking: only the baseline (and the status line), never a notification. */
 private suspend fun checkOne(ctx: android.content.Context, i: Item): Unit = withContext(Dispatchers.IO) {
-    val w = ReleaseStore.get(ctx).watch(i.id)
+    val w = ReleaseStore.get(ctx).watch(i)
     val keys = ctx.repo.lengthKeys()
     val hasRawg = keys.rawg.isNotBlank()
     val link = Releases.linkFor(i, w, hasRawg) ?: return@withContext
@@ -255,10 +261,10 @@ private suspend fun checkOne(ctx: android.content.Context, i: Item): Unit = with
     when (val r = ReleaseSources(HttpFetch).check(link, keys)) {
         is com.hobbies.tracker.net.ReleaseResult.Ok -> ReleaseStore.applyAnswer(ctx, i, w.gen, link, hasRawg) { f, cur ->
             val (nw, ev) = Releases.evaluate(i, cur, r.info, link, System.currentTimeMillis(), zone)
-            Releases.enqueue(f.withWatch(i.id, nw), ev)
+            Releases.enqueue(f.withWatch(i, nw), ev)
         }
         is com.hobbies.tracker.net.ReleaseResult.Failed -> ReleaseStore.applyAnswer(ctx, i, w.gen, link, hasRawg) { f, cur ->
-            f.withWatch(i.id, cur.copy(triedAt = System.currentTimeMillis(), problem = r.problem.name))
+            f.withWatch(i, cur.copy(triedAt = System.currentTimeMillis(), problem = r.problem.name))
         }
     }
     Unit

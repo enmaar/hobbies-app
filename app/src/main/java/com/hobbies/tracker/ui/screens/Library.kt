@@ -196,8 +196,8 @@ fun LibraryScreen(
             val newOut = remember(all, rel) {
                 val f = rel
                 if (f == null || !f.enabled) 0 else all.count { i ->
-                    val w = f.watch(i.id)
-                    com.hobbies.tracker.data.Releases.following(f, i) && com.hobbies.tracker.data.Releases.group(i, w, com.hobbies.tracker.data.Releases.linkFor(i, w, true)) == com.hobbies.tracker.data.Releases.Group.OUT
+                    val w = f.watch(i)
+                    com.hobbies.tracker.data.Releases.following(f, i) && com.hobbies.tracker.data.Releases.group(i, w, com.hobbies.tracker.data.Releases.linkFor(i, w, true), System.currentTimeMillis()) == com.hobbies.tracker.data.Releases.Group.OUT
                 }
             }
             if (newOut > 0 && onReleases != null && !filter.searching) Row(Modifier.padding(start = 16.dp, top = 6.dp)) {
@@ -467,7 +467,7 @@ private fun tagOf(item: Item, queuePos: Int?, releases: com.hobbies.tracker.data
     Place.FINISHED -> "FINISHED" + (item.rating?.let { " · " + "★".repeat(it) } ?: "")
     Place.ARCHIVED -> "ARCHIVED · ${item.moment.label.uppercase()} OFF"
     Place.CAUGHT_UP -> "CAUGHT UP" + ((com.hobbies.tracker.data.CaughtUp.newOutText(item)
-        ?: releases?.takeIf { it.enabled }?.let { com.hobbies.tracker.data.Releases.newOutText(item, it.watch(item.id)) })?.let { " · " + it.uppercase() } ?: "")
+        ?: releases?.takeIf { it.enabled }?.let { com.hobbies.tracker.data.Releases.newOutText(item, it.watch(item)) })?.let { " · " + it.uppercase() } ?: "")
     else -> item.place.tag
 }
 

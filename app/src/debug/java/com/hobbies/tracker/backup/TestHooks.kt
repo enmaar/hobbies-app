@@ -103,13 +103,15 @@ object TestHooks {
         val p403 = intent.getStringExtra("test_p403")
         // P4-04 (D111-D117): metadata matching, keys, ranking, the re-created card and future logs (see P404Hooks).
         val p404 = intent.getStringExtra("test_p404")
+        // P4-05 (D118-D123): release tracking reliability through the real checker and store (see P405Hooks).
+        val p405 = intent.getStringExtra("test_p405")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -188,6 +190,7 @@ object TestHooks {
                 if (b25 != null) b25Step(app, b25, out)
                 if (p403 != null) p403Step(app, p403, out)
                 if (p404 != null) P404Hooks.step(app, p404, out)
+                if (p405 != null) P405Hooks.step(app, p405, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -954,7 +957,7 @@ object TestHooks {
     }
 
     /** B25: answers by URL prefix (longest prefix first); a Throwable is thrown, an unknown address is "not found". */
-    private class B25Fetch(val answers: Map<String, Any>) : com.hobbies.tracker.net.Fetch {
+    internal class B25Fetch(val answers: Map<String, Any>) : com.hobbies.tracker.net.Fetch {
         private fun answer(url: String): String {
             val a = answers.entries.sortedByDescending { it.key.length }.firstOrNull { url.startsWith(it.key) }?.value
                 ?: throw com.hobbies.tracker.net.LookupError("not found", notFound = true)
@@ -1096,8 +1099,8 @@ object TestHooks {
                     all.filter { it.id !in mine && R.eligible(it) }.forEach { f = f.withWatch(it.id, f.watch(it.id).copy(follow = false)) }
                     f
                 }
-                S.link(app, mId, com.hobbies.tracker.data.ReleaseLink("mu", "9004", "B25 Manga"))
-                S.link(app, rId, com.hobbies.tracker.data.ReleaseLink("rawg", "9005", "B25 Rawg"))
+                S.link(app, repo.get(mId)!!, com.hobbies.tracker.data.ReleaseLink("mu", "9004", "B25 Manga"))
+                S.link(app, repo.get(rId)!!, com.hobbies.tracker.data.ReleaseLink("rawg", "9005", "B25 Rawg"))
                 out.append("FOLLOWED=").append(repo.allItemsOnce().filter { it.id in mine }.count { R.following(S.get(app), it) }).append('\n')
 
                 fun answers(aniOut: Int, prevEp: Int, nextAt: Long, steamOut: Boolean, mu: Int): Map<String, Any> = mapOf(
@@ -1145,9 +1148,11 @@ object TestHooks {
                 out.append("DIGEST_DRIVING=").append(R.digest(f, items, t(18, 30), zone, false, driving = true) == null).append('\n')
                 S.snooze(app, mId)
                 out.append("SNOOZE_LINES=").append(R.digest(S.get(app), items, t(18, 30), zone, false, false)?.lines?.size ?: 0).append('\n')
-                S.setFollow(app, sId, false)
+                S.setFollow(app, repo.get(sId)!!, false)
                 out.append("OPTOUT_LINES=").append(R.digest(S.get(app), items, t(18, 30), zone, false, false)?.lines?.size ?: 0).append('\n')
-                S.setFollow(app, sId, true)
+                // P4-05 (D120): switching it back on clears its queue (it rebaselines), so the show is no longer in the digest.
+                S.setFollow(app, repo.get(sId)!!, true)
+                out.append("REFOLLOW_QUEUE_CLEARED=").append(S.get(app).pending.none { it.itemId == sId }).append('\n')
                 // Post it for real (the real notification code), remembering the ids first.
                 val p2 = R.digest(S.get(app), items, t(18, 30), zone, false, false)
                 if (p2 != null) {

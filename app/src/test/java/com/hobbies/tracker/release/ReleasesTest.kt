@@ -251,7 +251,7 @@ class ReleasesTest {
         Releases.evaluate(before, w1, ani(9), aniLink, t0, zone)
         // evaluate only returns the watch and the queued releases: the title itself has no new state.
         assertEquals(Status.ON_HOLD, before.status); assertEquals(Shelf.CAUGHT_UP, before.shelf); assertEquals(5, before.episode)
-        assertEquals(Releases.Group.OUT, Releases.group(before, Releases.evaluate(before, w1, ani(9), aniLink, t0, zone).first, aniLink))
+        assertEquals(Releases.Group.OUT, Releases.group(before, Releases.evaluate(before, w1, ani(9), aniLink, t0, zone).first, aniLink, t0))
     }
 
     // ------------------------------------------------------------------ status lines and groups
@@ -275,13 +275,13 @@ class ReleasesTest {
     }
 
     @Test fun releasesScreenGroups() {
-        assertEquals(Releases.Group.CANT, Releases.group(manga, TitleWatch(), null))
-        assertEquals(Releases.Group.CANT, Releases.group(anime, TitleWatch(problem = "OFFLINE"), aniLink))
-        assertEquals(Releases.Group.COMING, Releases.group(anime, TitleWatch(info = ani(5, t0 + 1000)), aniLink))
-        assertEquals(Releases.Group.NO_DATE, Releases.group(anime, TitleWatch(info = ani(5)), aniLink))
-        assertEquals(Releases.Group.OUT, Releases.group(anime, TitleWatch(info = ani(6)), aniLink))
-        assertEquals(Releases.Group.COMING, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", text = "2027", certainty = Certainty.ESTIMATED))), ReleaseLink("steam", "1")))
-        assertEquals(Releases.Group.NO_DATE, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", certainty = Certainty.TBA))), ReleaseLink("steam", "1")))
+        assertEquals(Releases.Group.CANT, Releases.group(manga, TitleWatch(), null, t0))
+        assertEquals(Releases.Group.CANT, Releases.group(anime, TitleWatch(problem = "OFFLINE"), aniLink, t0))
+        assertEquals(Releases.Group.COMING, Releases.group(anime, TitleWatch(info = ani(5, t0 + 1000)), aniLink, t0))
+        assertEquals(Releases.Group.NO_DATE, Releases.group(anime, TitleWatch(info = ani(5)), aniLink, t0))
+        assertEquals(Releases.Group.OUT, Releases.group(anime, TitleWatch(info = ani(6)), aniLink, t0))
+        assertEquals(Releases.Group.COMING, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", text = "2027", certainty = Certainty.ESTIMATED))), ReleaseLink("steam", "1"), t0))
+        assertEquals(Releases.Group.NO_DATE, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", certainty = Certainty.TBA))), ReleaseLink("steam", "1"), t0))
     }
 
     // ------------------------------------------------------------------ B25 closeout (F01–F04)

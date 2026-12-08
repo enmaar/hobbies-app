@@ -1232,7 +1232,8 @@ b25 "no digest in quiet hours" "$(val "$r" DIGEST_QUIET)" "true"
 b25 "no digest while driving" "$(val "$r" DIGEST_DRIVING)" "true"
 b25 "snoozed title left out" "$(val "$r" SNOOZE_LINES)" "3"
 b25 "switched-off title left out" "$(val "$r" OPTOUT_LINES)" "2"
-b25 "digest ids remembered once" "$(val "$r" NOTIFIED)" "3"
+b25 "switched back on: its old queue is cleared (P4-05 D120)" "$(val "$r" REFOLLOW_QUEUE_CLEARED)" "true"
+b25 "digest ids remembered once (anime + game; the show re-based on switch-on, P4-05 D120)" "$(val "$r" NOTIFIED)" "2"
 b25 "one digest a day" "$(val "$r" SECOND_DIGEST_TODAY)" "true"
 b25 "after the digest the same answer queues nothing" "$(val "$r" AFTER_NOTIFY_QUEUED)" "0"
 b25 "caught-up title not moved or progressed" "$(val "$r" CAUGHT_UP_UNCHANGED)" "true"
@@ -1464,6 +1465,64 @@ p404 "core: +1 after the P4-04 checks" "$(val "$r" PLUS)" "ok"
 check p404
 echo "P4-04 device checks failed: $p404_fail"
 crashes=$((crashes + p404_fail))
+
+step "P4-05 release tracking reliability"
+# 8m. P4-05 (D118-D123): synthetic provider sequences through the real release checker and the phone-only releases.json
+#     (Hobbies Test hook, fake answers, no network): high-water marks, a game announced once, queued releases you already
+#     watched dropped before the digest, off -> on starts clean, game date scope, a different save restored through the
+#     real restore (its release memory dropped) and the real save restored again. Then the core +1 and the Releases screen.
+p405_fail=0
+p405() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; p405_fail=$((p405_fail + 1)); fi; }
+r=$(hook --es test_p405 run); echo "$r"
+p405 "no error in the P4-05 scenario" "$(val "$r" ERROR)" ""
+p405 "releases.json is version 2" "$(val "$r" FILE_VERSION)" "2"
+p405 "D118: first answer is a silent baseline" "$(val "$r" HW_BASELINE_QUEUED)" "0"
+p405 "D118: a lower count queues nothing" "$(val "$r" HW_LOWER_QUEUED)" "0"
+p405 "D118: the high-water mark stays at 10" "$(val "$r" HW_HIGH_KEPT)" "10"
+p405 "D118: back to 10 queues nothing" "$(val "$r" HW_BACK_QUEUED)" "0"
+p405 "D118: a real rise to 11 queues one" "$(val "$r" HW_RISE_QUEUED)" "1"
+p405 "D118: only episode 11" "$(val "$r" HW_IDS)" "anilist:9101:ep:11"
+p405 "D118: game out queues one" "$(val "$r" GAME_OUT_QUEUED)" "1"
+p405 "digest lists anime and game" "$(val "$r" DIGEST_LINES)" "2"
+p405 "D118: game not out again queues nothing" "$(val "$r" GAME_NOT_OUT_QUEUED)" "0"
+p405 "D118: game out again is never announced twice" "$(val "$r" GAME_AGAIN_QUEUED)" "0"
+p405 "D118: no repeat even without the announced-ids list" "$(val "$r" HW_NO_LIST_REPEAT_QUEUED)" "0"
+p405 "D119: two new episodes queued" "$(val "$r" CONSUME_QUEUED)" "1"
+p405 "D119: one watched: the line names only what's left" "$(val "$r" CONSUME_PARTIAL_LINE)" "Episode 13 is out"
+p405 "D119: all watched: dropped before the digest" "$(val "$r" CONSUMED_DROPPED)" "true"
+p405 "D119: dropped release is remembered" "$(val "$r" CONSUMED_REMEMBERED)" "true"
+p405 "D119: no digest for it" "$(val "$r" CONSUMED_NO_DIGEST)" "true"
+p405 "D119: the next check doesn't bring it back" "$(val "$r" CONSUMED_RECHECK_QUEUED)" "0"
+p405 "D120: something was queued before switching off" "$(val "$r" OFF_BEFORE_PENDING)" "1"
+p405 "D120: nothing checked while off" "$(val "$r" OFF_CHECKED)" "0"
+p405 "D120: switching on clears the old queue" "$(val "$r" REENABLE_QUEUE_EMPTY)" "true"
+p405 "D120: every title rebaselines" "$(val "$r" REENABLE_REBASE)" "true"
+p405 "D120: what came out while off is not announced" "$(val "$r" REENABLE_QUEUED)" "0"
+p405 "D120: the next real release is announced" "$(val "$r" REENABLE_NEXT_QUEUED)" "1"
+p405 "D121: Steam date scope" "$(val "$r" SCOPE_STEAM)" "Date from the Steam store (US store, PC)"
+p405 "D121: RAWG date scope (region unknown)" "$(val "$r" SCOPE_RAWG)" "Date from RAWG: earliest date on any platform, region unknown"
+p405 "D123: a release was queued before the restore" "$(val "$r" BEFORE_RESTORE_PENDING_ANIME)" "1"
+p405 "core: backup" "$(val "$r" BACKUP)" "ok"
+p405 "D123: different save restored" "$(val "$r" OTHER_SAVE_RESTORE)" "Restored"
+p405 "D123: its title's release memory dropped" "$(val "$r" OTHER_SAVE_MEMORY_DROPPED)" "true"
+p405 "D123: its queued release dropped" "$(val "$r" OTHER_SAVE_QUEUE_DROPPED)" "true"
+p405 "D123: the matching title keeps its memory" "$(val "$r" SAME_TITLE_KEPT)" "true"
+p405 "D123: the other save's title starts with a silent baseline" "$(val "$r" OTHER_SAVE_BASELINE_QUEUED)" "0"
+p405 "core: the real save restored again" "$(val "$r" BACK_RESTORE)" "Restored"
+p405 "core: the real title is back" "$(val "$r" BACK_TITLE)" "true"
+p405 "caught-up title never moved or finished" "$(val "$r" CAUGHT_UP_UNCHANGED)" "true"
+p405 "no log was written for a release" "$(val "$r" NO_LOGS)" "true"
+p405 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+p405 "queued ids are unique" "$(val "$r" PENDING_IDS_STABLE)" "true"
+p405 "releases.json saved as version 2" "$(val "$r" FILE_VERSION_SAVED)" "true"
+r=$(hook --es test_plus_one 1); echo "$r"
+p405 "core: +1 after the P4-05 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route releases > /dev/null; sleep 4
+dump_ui p405-releases > /dev/null
+p405 "D121: the Releases screen shows the game's date scope" "$(grep -c 'Date from the Steam store' smoke/p405-releases-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
+check p405
+echo "P4-05 device checks failed: $p405_fail"
+crashes=$((crashes + p405_fail))
 
 step "B04b reliable sync"
 # 9. B04b: the sync engine on the device against an ISOLATED test server (supabase/tests/test-server.mjs: a throwaway

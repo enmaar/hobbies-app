@@ -80,6 +80,9 @@ class HobbiesApp : Application() {
             runCatching { repo.seedOnce() }
             // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.
             runCatching { repo.settleMomentSwitch() }.onFailure { CrashLog.error(this@HobbiesApp, "moment switch", it) }
+            // P4-05 (D123): release memory takes the fingerprint of its title (B25 files) or is dropped for another save's.
+            if (!com.hobbies.tracker.backup.RestoreGuard.active)
+                runCatching { com.hobbies.tracker.system.ReleaseStore.reconcile(this@HobbiesApp, repo.allItemsOnce()) }
             runCatching { repo.enrichPrefillOnce() }
             runCatching { rpg.process() }
         } finally { startupDone.complete(Unit) } }

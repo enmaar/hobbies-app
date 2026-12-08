@@ -294,6 +294,9 @@ object Backups {
         }
         // Nothing changed (not started, or put back exactly): the hold goes back to what it was.
         if ((r is RestoreResult.NotStarted || r is RestoreResult.RolledBack) && heldBefore <= 0) prefs.setCloudHold(0)
+        // P4-05 (D123): release memory (phone-only, not in backups) follows the restored titles: memory under a title
+        // number that now holds another save's title is dropped. Never fails the restore.
+        if (r is RestoreResult.Restored) reconcileReleases(c)
         WidgetUpdater.update(c)
         r
     }
@@ -313,8 +316,14 @@ object Backups {
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }
+        reconcileReleases(c)
         WidgetUpdater.update(c)
         r
+    }
+
+    /** P4-05 (D123): see [com.hobbies.tracker.data.Releases.reconcile]. Best effort: a failure only means a later check does it. */
+    private suspend fun reconcileReleases(c: Context) {
+        runCatching { com.hobbies.tracker.system.ReleaseStore.reconcile(c, c.repo.allItemsOnce()) }
     }
 
     /** Plain words for what went wrong. */

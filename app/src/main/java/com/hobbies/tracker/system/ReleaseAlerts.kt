@@ -50,8 +50,9 @@ object ReleaseStore {
 
     private fun file(c: Context) = File(c.applicationContext.filesDir, FILE)
 
+    /** P4-05: a B25 file (version 1) is brought up to date in memory; it is saved as version 2 with the next change. */
     private fun load(c: Context): ReleaseFile =
-        runCatching { json.decodeFromString(ReleaseFile.serializer(), file(c).readText()) }.getOrDefault(ReleaseFile())
+        Releases.migrate(runCatching { json.decodeFromString(ReleaseFile.serializer(), file(c).readText()) }.getOrDefault(ReleaseFile(version = Releases.FILE_VERSION)))
 
     fun state(c: Context): StateFlow<ReleaseFile?> {
         if (_state.value == null) _state.value = load(c)
@@ -83,29 +84,36 @@ object ReleaseStore {
 
     suspend fun watch(c: Context, id: Long, f: (TitleWatch) -> TitleWatch) = update(c) { it.withWatch(id, f(it.watch(id))) }
 
-    suspend fun setEnabled(c: Context, on: Boolean) { update(c) { it.copy(enabled = on) }; ReleaseAlerts.reschedule(c) }
+    /** P4-05 (D120): turning it back on clears the old queue and rebaselines every title. */
+    suspend fun setEnabled(c: Context, on: Boolean) { update(c) { Releases.setEnabled(it, on) }; ReleaseAlerts.reschedule(c) }
 
     suspend fun setDigestTime(c: Context, hour: Int, minute: Int) {
         update(c) { it.copy(digestHour = Releases.clampHour(hour), digestMinute = minute.coerceIn(0, 59)) }
         ReleaseAlerts.reschedule(c)
     }
 
-    suspend fun setFollow(c: Context, id: Long, on: Boolean) = watch(c, id) { it.copy(follow = on) }
+    /** P4-05 (D120): turning one title back on clears its queue and rebaselines it. */
+    suspend fun setFollow(c: Context, i: Item, on: Boolean) = update(c) { Releases.setFollow(it, i, on) }
+
+    /** P4-05 (D123): after a restore (or at start): memory that belongs to another save's title is dropped. */
+    suspend fun reconcile(c: Context, items: List<Item>) = update(c) { Releases.reconcile(it, items) }
 
     suspend fun snooze(c: Context, id: Long, now: Long = System.currentTimeMillis()) = watch(c, id) { it.copy(snoozeUntil = now + Releases.SNOOZE_MS) }
 
     suspend fun unsnooze(c: Context, id: Long) = watch(c, id) { it.copy(snoozeUntil = 0) }
 
     /** You picked a match: a new baseline (nothing already out is announced). */
-    suspend fun link(c: Context, id: Long, link: ReleaseLink) = update(c) { f ->
-        val o = f.watch(id)
-        Releases.relinked(f, id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = o.gen + 1))
+    suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { f ->
+        val o = f.watch(i)
+        val g = f.watch(i.id).gen + 1
+        Releases.relinked(f, i.id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = maxOf(g, o.gen + 1), key = Releases.fingerprint(i)))
     }
 
     /** You removed the link (also the automatic one). */
-    suspend fun unlink(c: Context, id: Long) = update(c) { f ->
-        val o = f.watch(id)
-        Releases.relinked(f, id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = o.gen + 1))
+    suspend fun unlink(c: Context, i: Item) = update(c) { f ->
+        val o = f.watch(i)
+        val g = f.watch(i.id).gen + 1
+        Releases.relinked(f, i.id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = maxOf(g, o.gen + 1), key = Releases.fingerprint(i)))
     }
 
     /**
@@ -116,7 +124,7 @@ object ReleaseStore {
         var applied = false
         update(c) { file ->
             val cur = file.watch(item.id)
-            if (!Releases.stillCurrent(item, cur, gen, link, hasRawg)) file else { applied = true; f(file, cur) }
+            if (!Releases.stillCurrent(item, cur, gen, link, hasRawg)) file else { applied = true; f(file, file.watch(item)) }
         }
         return applied
     }
@@ -145,6 +153,8 @@ object ReleaseAlerts {
             if (!file0.enabled && !force) return@withContext RunResult(0, 0, 0, 0)
             if (com.hobbies.tracker.backup.RestoreGuard.active) return@withContext RunResult(0, 0, 0, 0)
             val items = repo.allItemsOnce()
+            // P4-05 (D123): memory of another save's titles never meets this save's titles.
+            ReleaseStore.reconcile(c, items)
             val keys = repo.lengthKeys()
             val zone = ZoneId.systemDefault()
             val sources = ReleaseSources(net, now, { zone })
@@ -152,7 +162,7 @@ object ReleaseAlerts {
             var failed = 0; var queued = 0
             list.forEachIndexed { n, item ->
                 if (n > 0 && pause > 0) delay(pause)
-                val w = ReleaseStore.get(c).watch(item.id)
+                val w = ReleaseStore.get(c).watch(item)
                 val hasRawg = keys.rawg.isNotBlank()
                 val link = Releases.linkFor(item, w, hasRawg)
                 if (link == null) return@forEachIndexed
@@ -163,7 +173,7 @@ object ReleaseAlerts {
                         ReleaseStore.applyAnswer(c, item, w.gen, link, hasRawg) { f, cur ->
                             val (nw, ev) = Releases.evaluate(item, cur, r.info, link, t, zone)
                             val before = f.pending.size
-                            val g = Releases.enqueue(f.withWatch(item.id, nw), ev)
+                            val g = Releases.enqueue(f.withWatch(item, nw), ev)
                             queued += g.pending.size - before
                             g
                         }
@@ -172,7 +182,7 @@ object ReleaseAlerts {
                         failed++
                         val t = now()
                         ReleaseStore.applyAnswer(c, item, w.gen, link, hasRawg) { f, cur ->
-                            f.withWatch(item.id, cur.copy(link = cur.link ?: link.takeIf { l -> !l.auto }, triedAt = t, problem = r.problem.name))
+                            f.withWatch(item, cur.copy(link = cur.link ?: link.takeIf { l -> !l.auto }, triedAt = t, problem = r.problem.name))
                         }
                     }
                 }
@@ -197,6 +207,8 @@ object ReleaseAlerts {
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         // F01: the plan is made from the saved state and claimed (ids remembered, day marked) in the same locked step;
         // the notification is shown only when that claim is safely on disk.
+        // P4-05 (D119): first, releases you have already watched or read leave the queue for good.
+        ReleaseStore.update(c) { Releases.dropConsumed(it, items) }
         val plan = ReleaseStore.claim(c) { f ->
             val p = Releases.digest(f, items, now, zone, quiet, driving)
             if (p == null) f to null else Releases.afterDigest(f, p, today) to p
