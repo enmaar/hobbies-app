@@ -30,7 +30,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 ## Phone app polish and features
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
-| B11 review | Connected apps page: organize each service and its setup instructions better | later UI batch / rethink | Done (P4-04, D111; pending P4-04 acceptance) |
+| B11 review | Connected apps page: organize each service and its setup instructions better | later UI batch / rethink | Done (P4-04, D111; accepted 2026-12-08) |
 | B12–B14 | Widgets and notifications still use the older progress texts and wording | B46 | Open |
 | B15–B16 | Revisit the Collection tab (D58) | B33 | Open |
 | B15–B16 | True shared-element card → detail transition (rest of O05) | B33 | Open |

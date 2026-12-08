@@ -273,6 +273,7 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] On the real phone with the owner's real keys: Settings › Connected apps shows the right status per service; IGDB "Check key" answers Works; release search and game lengths still find IGDB data (the key now travels only in the POST body).
 - [ ] On the isolated copy of the real save: after the update no title's cover, info or length changed by itself (the stricter name rule only affects new look-ups); What now / "Only N left" claims are plausible for real titles.
 - [ ] Physical TalkBack: the Connected apps card headers read "button, Open/Folded".
+- [ ] P4-04 closeout: on the isolated copy of the real save, "Find cover & info" on a title with your own chapter/episode numbers keeps the title and those numbers (only empty values fill in).
 
 ### v1.1 additions (2026-12-07; nothing above removed or weakened)
 - [ ] **FQ01:** one final production release only, after P7-12 (isolated real-save rehearsal) and with each live action approved in P7-13.
