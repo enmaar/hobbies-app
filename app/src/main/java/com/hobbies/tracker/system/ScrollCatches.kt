@@ -99,10 +99,6 @@ object ScrollCatches {
     }
 
     /**
-     * P4-04 (D116, DEF-30): the plan of a re-created card: exactly what it showed first ([shown]), or the calm card when
-     * that title can no longer be suggested. Never records again (the first showing was the catch) and never rolls.
-     */
-    /**
      * P4-04 review round 1 (D116): how each card of a catch was built ("plan" or "replay", with style and title id), in
      * memory only (never saved, backed up or synced; gone when the app process ends). Lets Hobbies Test prove that a
      * re-created card replayed its first suggestion instead of planning anew.
@@ -119,6 +115,10 @@ object ScrollCatches {
 
     fun creationsOf(catchId: String): List<String> = synchronized(creations) { creations[catchId]?.toList() ?: emptyList() }
 
+    /**
+     * P4-04 (D116, DEF-30): the plan of a re-created card: exactly what it showed first ([shown]), or the calm card when
+     * that title can no longer be suggested. Never records again (the first showing was the catch) and never rolls.
+     */
     suspend fun replay(c: Context, shown: ScrollLearning.Shown): Plan {
         val repo = c.repo
         val s = repo.prefs.get()

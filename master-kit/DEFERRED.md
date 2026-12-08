@@ -55,6 +55,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B24 review | Add the B23 pop-up outcome ratio to the Sunday notification in a later recap improvement | rethink (B42 recaps) | Open |
 | B24 review | Verify the Stats and Weekly recap TalkBack descriptions on a physical phone | B47 (accessibility) / owner check | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
+| P4-04 internal review round 2 (2026-12-08) | The Stats "TODAY" line and the Home "hobbies today" total still count a log dated later today (D117 covered Week/Month/Year/All, the week view and goal, the 14-day bars, the heatmap and both recaps). Left as it is because `Snapshot.today` also drives the streak and daily goal (rule 5: reward-adjacent history must not change silently); change only with a "from" timestamp | Stats / Home, a later stats batch | Open |
 
 ## Release tracking (B25 review, 2026-12-06)
 | Source | Item | Proposed home | Status |

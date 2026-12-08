@@ -101,7 +101,7 @@ class P404Test {
         val book = Item(11, "P404 Book", MediaType.EBOOK, Moment.KOBO, Status.ACTIVE, addedAt = 0)
         assertEquals(kobo, ScrollLearning.replay(kobo, listOf(book), emptySet()))
         // Review round 1: a night card stays a night card (phone down, its own moment), never the daytime "Quick pause".
-        val nightCalm = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.KOBO, null, null)
+        val nightCalm = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.BEDTIME, null, null)
         assertEquals("Kobo switched off meanwhile", nightCalm, ScrollLearning.replay(kobo, listOf(book), setOf(Moment.KOBO)))
         assertEquals("book finished meanwhile", nightCalm, ScrollLearning.replay(kobo, listOf(book.copy(status = Status.FINISHED)), emptySet()))
         val bed = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.BEDTIME, null, null)
@@ -398,7 +398,7 @@ class P404Test {
 
     @Test fun r1_d112_choicesShowYearCreatorAndSource() {
         val l = QuickAddRules.choiceLabel(duneB)
-        assertTrue(l, l.contains("2021") && l.contains("Author Two") && l.contains("openlibrary"))
+        assertTrue(l, l.contains("2021") && l.contains("Author Two") && l.contains("Open Library"))
         assertEquals("P404 X", QuickAddRules.choiceLabel(MetaResult("P404 X", "")))
     }
 
@@ -445,6 +445,44 @@ class P404Test {
         listOf("InterceptActivity", "BlockActivity").forEach {
             assertTrue(it, src("java/com/hobbies/tracker/ui/$it.kt").contains("ScrollCatches.noteCreation(catchId, restored != null, p.shown)"))
         }
+    }
+
+    // ------------------------------------------------------------------ Review round 2
+
+    @Test fun r2_d112_remakesFromOneSourceAreAsked() {
+        // An anime and its remake on AniList, both credited to the same original author: two works, the person picks.
+        val old = MetaResult("P404 Hunter", "anilist", "136", creator = "P404 Author", year = "1999")
+        val remake = MetaResult("P404 Hunter (2011)", "anilist", "11061", creator = "P404 Author", year = "2011")
+        assertNull(QuickAddRules.clearMatch("P404 Hunter", listOf(old, remake)))
+        val a = MetaResult("P404 Basket", "anilist", "1", creator = "P404 Mangaka", year = "2001")
+        assertNull(QuickAddRules.clearMatch("P404 Basket", listOf(a, a.copy(externalId = "2", year = "2019"))))
+        // Two Open Library work pages: asked too (the safe side).
+        assertNull(QuickAddRules.clearMatch("P404 Dune", listOf(duneA, duneA.copy(externalId = "/works/C"))))
+        // Google Books lists editions: the same author there stays one work (book covers keep filling in).
+        assertEquals(duneG, QuickAddRules.clearMatch("P404 Dune", listOf(duneG, duneG.copy(externalId = "g9", year = "2019"))))
+        // One source, one page, the same work twice: clear.
+        assertEquals(old, QuickAddRules.clearMatch("P404 Hunter", listOf(old, old)))
+    }
+
+    @Test fun r2_d112_anEmptySearchAgainKeepsTheQuestion() = runBlocking {
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://www.gog.com/en/game/p404_dune")!!, null, MediaType.GAME)
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val d = QuickAddRules.applyLookup(d0, d0.lookId, info)
+        val (loading, id) = QuickAddRules.startLookup(d)
+        val offline = QuickAddRules.applyLookup(loading, id, com.hobbies.tracker.net.LinkInfo(offline = true, note = "offline"))
+        assertTrue(offline.needsChoice); assertEquals(d.choices, offline.choices); assertEquals(LookupState.CHOOSE, offline.lookup)
+        assertTrue(QuickAddRules.blocked(offline, emptyList(), emptySet()))
+        val (l2, id2) = QuickAddRules.startLookup(offline)
+        val empty = QuickAddRules.applyLookup(l2, id2, com.hobbies.tracker.net.LinkInfo())
+        assertTrue(empty.needsChoice && QuickAddRules.blocked(empty, emptyList(), emptySet()))
+        assertFalse(QuickAddRules.blocked(QuickAddRules.pick(empty, null), emptyList(), emptySet()))
+    }
+
+    @Test fun r2_d111_cardsFoldOnlyOnceLoaded() {
+        val extras = src("java/com/hobbies/tracker/ui/screens/SettingsExtras.kt")
+        assertTrue(extras.contains("var chosen by remember(svc) { mutableStateOf<Boolean?>(null) }"))
+        assertTrue(extras.contains("LaunchedEffect(ready) { if (ready && chosen == null) chosen = st != ConnectedApps.State.SET }"))
+        assertFalse(extras.contains("remember(svc, st == ConnectedApps.State.SET)"))
     }
 
     private fun src(path: String): String =

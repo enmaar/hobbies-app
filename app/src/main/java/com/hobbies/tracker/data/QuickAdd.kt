@@ -191,6 +191,10 @@ object QuickAddRules {
         val type = info.type?.takeIf { it != d.type && d.rev == 0 } // a type from the source, only before any change
         val base = if (type != null) d.copy(type = type, moment = if (type in d.moment.types) d.moment else momentFor(type)) else d
         val found = info.meta
+        // P4-04 review round 2 (D112): a search again that comes back empty or offline doesn't answer a pending question:
+        // the earlier matches stay offered and Add stays blocked until the person taps one (or "No info").
+        if (base.needsChoice && found == null && info.choices.isEmpty())
+            return base.copy(lookup = LookupState.CHOOSE, note = info.note ?: com.hobbies.tracker.net.LinkLookup.WHICH_ONE)
         val use = found != null && (!base.titleEdited || sameTitle(base.title, found.title))
         val title = if (base.titleEdited) base.title else (found?.title ?: info.title ?: base.title)
         val choices = if (found != null && found !in info.choices) listOf(found) + info.choices else info.choices
@@ -272,23 +276,34 @@ object QuickAddRules {
         return if (split) null else top
     }
 
-    /**
-     * Review round 1 (P4-04): two same-titled results are different works when both creators are known and differ;
-     * with the same known creator they are one work (editions, or two databases dating it differently). Without both
-     * creators: different pages of the same source, or different known years.
-     */
     /** P4-04 review round 1 (D112): a match as offered in "Which one is it?": title · year · creator · source. */
     fun choiceLabel(m: MetaResult): String =
-        listOfNotNull(m.title.take(28), m.year?.takeIf { it.isNotBlank() }, m.creator?.takeIf { it.isNotBlank() }?.take(20), m.source.takeIf { it.isNotBlank() })
+        listOfNotNull(m.title.take(28), m.year?.takeIf { it.isNotBlank() }, m.creator?.takeIf { it.isNotBlank() }?.take(20), m.source.takeIf { it.isNotBlank() }?.let(::sourceName))
             .joinToString(" · ")
 
+    private fun sourceName(s: String) = when (s) {
+        "openlibrary" -> "Open Library"; "googlebooks" -> "Google Books"; "anilist" -> "AniList"; "tvmaze" -> "TVmaze"
+        "rawg" -> "RAWG"; "steam" -> "Steam"; "wikipedia" -> "Wikipedia"; "igdb" -> "IGDB"; else -> s
+    }
+
+    /**
+     * P4-04 review rounds 1–2 (D112): are two same-titled results different works?
+     * - Two different pages of one source are two works (a remake, a sequel, an adaptation: e.g. an anime from 1999 and
+     *   its 2011 remake on AniList, even with the same original author), except Google Books, which lists editions.
+     * - Otherwise, when both creators are known, they decide (the same book from Open Library and Google Books, which
+     *   date it differently, is one work).
+     * - Otherwise, different known years mean different works.
+     */
     fun differentWorks(a: MetaResult, b: MetaResult): Boolean {
+        if (a.source == b.source && a.source != EDITIONS && a.externalId != b.externalId && (a.externalId != null || b.externalId != null)) return true
         val ca = a.creator?.let(::norm)?.takeIf { it.isNotEmpty() }; val cb = b.creator?.let(::norm)?.takeIf { it.isNotEmpty() }
         if (ca != null && cb != null) return ca != cb
-        if (a.source == b.source && a.externalId != b.externalId && (a.externalId != null || b.externalId != null)) return true
         val ya = a.year?.trim()?.takeIf { it.isNotEmpty() }; val yb = b.year?.trim()?.takeIf { it.isNotEmpty() }
         return ya != null && yb != null && ya != yb
     }
+
+    /** The one source whose different pages are editions of the same book rather than different works. */
+    private const val EDITIONS = "googlebooks"
 
     /**
      * Checked again inside the save transaction (F02), before anything is written: each title's duplicates in the
