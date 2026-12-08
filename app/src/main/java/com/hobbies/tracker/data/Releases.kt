@@ -104,6 +104,12 @@ data class TitleWatch(
     /** P4-05 closeout (correction 3): series: the newest season and episode ever seen out ("S2 E3" = 2, 3). */
     val hiS: Int? = null,
     val hiE: Int? = null,
+    /**
+     * P4-05 closeout round 2 (correction 2): series from a B25 file: an announced or queued episode count ("ep:N") that
+     * the last answer's seasons could not place (TVmaze had rolled the count back). Placed with the seasons of the next
+     * trusted answer that reaches it; until then nothing is announced for this link (owner trade-off: never repeat).
+     */
+    val legacyN: Int? = null,
 )
 
 /** A release waiting for the next digest. [id] is stable: the same release never gets a second id. */
@@ -139,6 +145,11 @@ data class ReleaseFile(
     val lastRunAt: Long = 0,
     /** B25 closeout F04: a digest held back while driving is tried again at this moment (0: none). */
     val retryAt: Long = 0,
+    /**
+     * P4-05 closeout round 2 (correction 3): goes up each time New releases is switched off or on. An answer asked for
+     * under an older value is dropped, also for a title that had no memory yet.
+     */
+    val onGen: Long = 0,
 ) {
     /** The raw memory under a title number (may belong to another save's title: use [watch] with the title). */
     fun watch(id: Long): TitleWatch = titles[id.toString()] ?: TitleWatch()
@@ -199,6 +210,15 @@ object Releases {
      */
     fun fingerprint(i: Item): String = "${i.type.name}:${i.addedAt}"
 
+    /**
+     * Closeout round 2: [a] and [b] are the same title: the same number and the same moment it was added (its type may
+     * have changed, see [adopt]). Another save's title reusing the number was added at another moment.
+     */
+    fun sameTitle(a: Item, b: Item): Boolean = a.id == b.id && a.addedAt == b.addedAt
+
+    /** Closeout round 2: a [fingerprint] carried by a notification still names [i] (type changes allowed, as [sameTitle]). */
+    fun keyMatches(key: String, i: Item): Boolean = key.substringAfter(':') == i.addedAt.toString()
+
     private val countId = Regex("^(.+):(ep|ch):(\\d+)$")
 
     /** "anilist:5:ep:12" → ("anilist:5", 12); null for game ids and anything else. */
@@ -225,8 +245,13 @@ object Releases {
             val l = w0.link
             val w = if (l == null || f.version >= 2) w0 else {
                 val k = "${l.provider}:${l.id}"
-                val hi = listOfNotNull(w0.high, w0.info?.out, counts[k]).maxOrNull()
-                w0.copy(high = hi, gameOut = w0.gameOut || k in outs || w0.info?.released == true)
+                // Closeout round 2 (correction 2): a cancelled answer is not trusted evidence: it neither sets the high
+                // nor the baseline (announced / queued ids still do).
+                val ok = w0.info?.takeIf { !it.cancelled }
+                val hi = listOfNotNull(w0.high, ok?.out, counts[k]).maxOrNull()
+                // An announced TVmaze count the last answer's seasons can't place (rolled back): placed later.
+                val legacy = counts[k]?.takeIf { l.provider == "tvmaze" && posAt(it, w0.info?.perSeason) == null }
+                w0.copy(high = hi, gameOut = w0.gameOut || k in outs || ok?.released == true, legacyN = legacy)
             }
             val info = w.info
             val based = w.based || (info != null && (w.gameOut || info.released != null || w.high != null))
@@ -300,13 +325,24 @@ object Releases {
         return if (away.isEmpty()) f else f.copy(titles = titles, pending = f.pending.filter { it.itemId !in away })
     }
 
+    /**
+     * Closeout round 2 (correction 3): [i] is leaving its list right now (the library write hook). Like [markAway], but
+     * also for a title with no memory yet: its link generation moves on (an answer on its way is dropped), it
+     * rebaselines when it had a baseline, and its queue goes.
+     */
+    fun leave(f: ReleaseFile, i: Item): ReleaseFile {
+        val w = f.watch(i)
+        val g = maxOf(w.gen, f.watch(i.id).gen) + 1
+        return f.withWatch(i, w.copy(gen = g, rebase = w.rebase || w.based || w.info != null)).copy(pending = f.pending.filter { it.itemId != i.id })
+    }
+
     /** P4-05 (D120): turning New releases on after it was off: the old queue is cleared and every title rebaselines. */
     fun setEnabled(f: ReleaseFile, on: Boolean): ReleaseFile = when {
         on == f.enabled -> f
         // Closeout (correction 5): either way the link generations move on, so an answer asked for before the switch
         // can never land after it (it would end the rebaseline with a count from before the pause).
-        !on -> f.copy(enabled = false, retryAt = 0, titles = f.titles.mapValues { (_, w) -> w.copy(gen = w.gen + 1) })
-        else -> f.copy(enabled = true, pending = emptyList(), retryAt = 0, titles = f.titles.mapValues { (_, w) -> w.copy(rebase = true, gen = w.gen + 1) })
+        !on -> f.copy(enabled = false, retryAt = 0, onGen = f.onGen + 1, titles = f.titles.mapValues { (_, w) -> w.copy(gen = w.gen + 1) })
+        else -> f.copy(enabled = true, pending = emptyList(), retryAt = 0, onGen = f.onGen + 1, titles = f.titles.mapValues { (_, w) -> w.copy(rebase = true, gen = w.gen + 1) })
     }
 
     /** P4-05 (D120): this title's own switch. Turning it back on clears its queue and rebaselines it. */
@@ -486,10 +522,16 @@ object Releases {
         val trusted = trusted(i, info)
         // P4-05 (D120): after a pause the answer only becomes the baseline (nothing that came out meanwhile is announced).
         // B25 closeout F03 / closeout correction 4: an untrusted answer (cancelled, unknown) never announces anything.
-        val announce = sameLink && old.based && !old.rebase && trusted
         // P4-05 (D118): the high-water mark of this link (no fallback to an untrusted earlier answer any more).
         val high0 = if (sameLink) old.high else null
-        val hi0 = if (sameLink && old.hiS != null && old.hiE != null) listOf(old.hiS, old.hiE) else null
+        val hiOld = if (sameLink && old.hiS != null && old.hiE != null) listOf(old.hiS, old.hiE) else null
+        // Closeout round 2 (correction 2): a B25 count not placed yet is placed with this trusted answer's seasons; until
+        // it can be, nothing is announced for this link (never the same episode twice).
+        val legacyOld = if (sameLink) old.legacyN else null
+        val placed = if (legacyOld != null && trusted) posAt(legacyOld, info.perSeason) else null
+        val hi0 = if (placed != null && (hiOld == null || after(placed, hiOld))) placed else hiOld
+        val legacy = if (placed != null) null else legacyOld
+        val announce = sameLink && old.based && !old.rebase && trusted && legacy == null
         val wasOut = sameLink && old.gameOut
         val pos = if (i.type == MediaType.SERIES) posOf(info) else null
         val fp = fingerprint(i)
@@ -535,7 +577,7 @@ object Releases {
         val gameOut = wasOut || (trusted && info.released == true)
         // Review B-F1 / correction 4: only a trusted answer ends the rebaseline or sets the baseline.
         val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved, high = high, gameOut = gameOut,
-            rebase = old.rebase && !trusted, based = (sameLink && old.based) || trusted, hiS = hi?.get(0), hiE = hi?.get(1))
+            rebase = old.rebase && !trusted, based = (sameLink && old.based) || trusted, hiS = hi?.get(0), hiE = hi?.get(1), legacyN = legacy)
         return w to events
     }
 

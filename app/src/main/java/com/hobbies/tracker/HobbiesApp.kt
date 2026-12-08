@@ -37,6 +37,10 @@ class HobbiesApp : Application() {
         super.onCreate()
         CrashLog.install(this)
         val db = AppDatabase.build(this)
+        // P4-05 closeout round 2 (correction 3): a title leaving its list is marked away in release memory before the
+        // row changes (also from sync), so a fast leave and return still rebaselines it.
+        com.hobbies.tracker.data.ItemWrites.hook = { old, new -> com.hobbies.tracker.system.ReleaseAlerts.titleWrite(this, old, new) }
+        com.hobbies.tracker.data.ItemWrites.onError = { e -> CrashLog.error(this, "releases", e) }
         repo = Repository(this, db, Prefs(this), scope)
         runCatching { com.hobbies.tracker.rpg.Stickers.load(this) }.onFailure { CrashLog.error(this, "stickers", it) }
         rpg = com.hobbies.tracker.rpg.RpgStore(this)

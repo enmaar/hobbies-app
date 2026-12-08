@@ -253,6 +253,7 @@ object P405Hooks {
         val running = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async { ReleaseAlerts.run(app, held, pause = 0, digest = false) }
         line("CHECK_HELD", asked.await(20, java.util.concurrent.TimeUnit.SECONDS))
         val gameQueue = f().pending.filter { it.itemId == gId }.map { it.id }
+        val seriesA = repo.get(sId)!!
         line("OTHER_SAVE_RESTORE", Backups.restore(app, other).javaClass.simpleName)
         val otherTitle = repo.get(sId)!!
         val pick = com.hobbies.tracker.data.ReleaseLink("tvmaze", "9999", "Other")
@@ -276,10 +277,29 @@ object P405Hooks {
         val at1830 = today.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
         val bLines = Releases.digest(after, repo.allItemsOnce(), at1830, zone, false, false)?.lines.orEmpty()
         line("B_DIGEST_GAME", bLines.any { it.startsWith("P405 Game 2") && it.endsWith("is out 🎮") })
+
+        // Closeout round 2 (correction 1): a screen or notification still holding save A's series (same number, now
+        // another title): unlink, switch, snooze and the notification's Snooze are all refused; B keeps its link.
+        line("A_UNLINK_REFUSED", !ReleaseStore.unlink(app, seriesA))
+        line("A_SWITCH_REFUSED", !ReleaseStore.setFollow(app, seriesA, false))
+        line("A_SNOOZE_REFUSED", !ReleaseStore.snooze(app, seriesA))
+        line("A_NOTIFICATION_SNOOZE_REFUSED", !ReleaseAlerts.snoozeFromNotification(app, sId, Releases.fingerprint(seriesA)) && !ReleaseAlerts.snoozeFromNotification(app, sId, null))
+        val afterA = f()
+        line("B_KEPT_AFTER_A_ACTIONS", afterA.watch(otherTitle).link == pick && afterA.watch(otherTitle).snoozeUntil == 0L && afterA.watch(otherTitle).follow == after.watch(otherTitle).follow && afterA.pending == after.pending)
+        line("B_OWN_SNOOZE_WORKS", ReleaseStore.snooze(app, otherTitle) && f().watch(otherTitle).snoozeUntil > 0)
         line("BACK_RESTORE", Backups.restore(app, original).javaClass.simpleName)
         line("BACK_TITLE", repo.get(sId)?.title?.startsWith("P405 Series") == true)
         line("NO_LOGS", repo.allLogsOnce().none { it.itemId in mine })
         line("ONE_PICK_PER_MOMENT", repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 })
+
+        // Closeout round 2 (correction 3): the game leaves its list and comes straight back (two writes, no wait for the
+        // library observer): marked away by the write hook itself, its queue gone, the same answer stays silent.
+        repo.moveTo(gId, Place.ABANDONED)
+        repo.moveTo(gId, Place.SOMEDAY)
+        val gw = f().watch(repo.get(gId)!!)
+        line("FAST_AWAY_REBASE", gw.rebase)
+        line("FAST_AWAY_QUEUE_GONE", f().pending.none { it.itemId == gId })
+        line("FAST_AWAY_SILENT", check())
         line("FILE_VERSION_SAVED", File(app.filesDir, ReleaseStore.FILE).readText().contains("\"version\":${Releases.FILE_VERSION}"))
     }
 
@@ -310,7 +330,8 @@ object P405Hooks {
         line("PENDING_KEPT", f.pending.map { it.id } == old.pending.filter { it.itemId.toString() in ids0 }.map { it.id })
         line("SWITCHES_KEPT", old.titles.filterKeys { it in ids0 }.all { (k, w) -> f.titles[k]?.follow == w.follow && f.titles[k]?.snoozeUntil == w.snoozeUntil })
         val linked = f.titles.filter { it.value.info != null }
-        line("BASELINES_KEPT", linked.isNotEmpty() && linked.values.all { it.based })
+        // Closeout round 2 (correction 2): a cancelled answer is not a baseline; every trusted one is.
+        line("BASELINES_KEPT", linked.isNotEmpty() && linked.values.filter { it.info?.cancelled != true }.all { it.based })
         line("HIGH_AT_LEAST_LAST", linked.values.all { w -> w.info?.out == null || (w.high ?: -1) >= w.info!!.out!! })
         val items = repo.allItemsOnce()
         val b25 = items.filter { it.title.startsWith("B25 ") }

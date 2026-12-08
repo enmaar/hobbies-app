@@ -104,6 +104,9 @@ class ReleaseChecker(
         if (!f0.enabled && !force) return Checked(0, 0, 0)
         val rawg = hasRawg()
         val todo = Releases.toCheck(if (force) f0.copy(enabled = true) else f0, list)
+        // Round 2 (correction 3): an answer asked for before New releases went off → on is dropped, also for a title
+        // that had no memory yet (its first-ever request).
+        val on0 = f0.onGen
         var failed = 0; var queued = 0; var asked = 0
         for ((n, item) in todo.withIndex()) {
             if (n > 0 && pause > 0) delay(pause)
@@ -113,7 +116,7 @@ class ReleaseChecker(
             asked++
             val a = ask(item, link)
             if (a is ReleaseAnswer.Failed) failed++
-            queued += maxOf(0, apply(gen, item.id, w.gen, link, rawg, a, now(), force))
+            queued += maxOf(0, apply(gen, item, w.gen, on0, link, rawg, a, now(), force))
         }
         // Review A-F4: the titles are read again (edits may have happened meanwhile), all tied to the same generation.
         if (epoch() == gen) {
@@ -126,43 +129,67 @@ class ReleaseChecker(
     /** The first check right after you picked a link (the title page). False when the answer was dropped. */
     suspend fun checkOne(item: Item, link: ReleaseLink, now: () -> Long): Boolean {
         val gen = epoch() ?: return false
-        val w = store.get().watch(item)
+        val f0 = store.get()
+        val w = f0.watch(item)
         val rawg = hasRawg()
         val a = ask(item, link)
         // A check you asked for: also while New releases is off (turning it on rebaselines anyway), never for a title
         // that is switched off or not on its list.
-        return apply(gen, item.id, w.gen, link, rawg, a, now(), force = true) >= 0
+        return apply(gen, item, w.gen, f0.onGen, link, rawg, a, now(), force = true) >= 0
     }
 
     /**
-     * A title action you made (snooze, end snooze, switch, link, unlink) for [intended]. Round-2 failing-first port:
-     * this is what ReleaseStore did until now (the library is read, nothing is checked).
+     * Closeout round 2 (correction 1): a title action you made (snooze, end snooze, switch, link, unlink) for
+     * [intended], the title as the screen showed it. It changes the release memory only if, at the moment it takes
+     * effect, no restore has started since [since] (the generation when you acted) and the library still holds that
+     * same title under its number ([Releases.sameTitle]). An action made for save A's title can never land on save B's
+     * title that reuses the number, however long it was held up. False when it was refused.
      */
     suspend fun act(intended: Item, since: Long?, f: (ReleaseFile, Item) -> ReleaseFile): Boolean {
-        items()
-        store.update(null) { f(it, intended) }
-        return true
+        val gen = epoch() ?: return false
+        if (since != null && since != gen) return false
+        val cur = items().firstOrNull { Releases.sameTitle(it, intended) } ?: return false
+        var done = false
+        store.update(gen) { done = true; f(it, cur) }
+        return done
     }
 
-    /** The digest notification's "Snooze 7 days" (round-2 failing-first port: by number only). */
+    /**
+     * Closeout round 2 (correction 1): the digest notification's "Snooze 7 days". The notification carries the title's
+     * number and its fingerprint ([key]); a notification of another title under that number (a different save was
+     * restored since), or one from before this version without a fingerprint, changes nothing.
+     */
     suspend fun snoozeFromNotification(id: Long, key: String?, until: Long): Boolean {
-        val i = items().firstOrNull { it.id == id } ?: return false
-        return act(i, null) { f, t -> Releases.snooze(f, t, until) }
+        if (key == null) return false
+        val gen = epoch() ?: return false
+        val i = items().firstOrNull { it.id == id && Releases.keyMatches(key, it) } ?: return false
+        return act(i, gen) { f, t -> Releases.snooze(f, t, until) }
     }
 
-    /** Before a title is written to the library (round-2 failing-first port: nothing). */
-    suspend fun titleWrite(old: Item?, new: Item) {}
+    /**
+     * Closeout round 2 (correction 3): runs before a title is written to the library (every update, also from sync).
+     * A title that stops being followed (it leaves its list) is marked away at once ([Releases.leave]), before the row
+     * changes, so leaving and coming back faster than the library observer can see still rebaselines it, and an answer
+     * on its way is dropped. Skipped during a restore (the reconcile after it decides).
+     */
+    suspend fun titleWrite(old: Item?, new: Item) {
+        if (old == null || !Releases.sameTitle(old, new)) return
+        if (!Releases.eligible(old) || Releases.eligible(new)) return
+        val gen = epoch() ?: return
+        store.update(gen) { Releases.leave(it, new) }
+    }
 
     /**
      * Stores one answer if it still applies: no restore since [gen], the title's link generation unchanged ([wGen]),
-     * and the title (read again now) still followed. Returns how many releases it queued (-1: dropped).
+     * New releases not switched off and on since ([on0]), and the same title (read again now, round 2) still
+     * followed. Returns how many releases it queued (-1: dropped).
      */
-    private suspend fun apply(gen: Long, id: Long, wGen: Long, link: ReleaseLink, rawg: Boolean, a: ReleaseAnswer, t: Long, force: Boolean): Int {
+    private suspend fun apply(gen: Long, asked: Item, wGen: Long, on0: Long, link: ReleaseLink, rawg: Boolean, a: ReleaseAnswer, t: Long, force: Boolean): Int {
         if (epoch() != gen) return -1
-        val item = items().firstOrNull { it.id == id } ?: return -1
+        val item = items().firstOrNull { Releases.sameTitle(it, asked) } ?: return -1
         var queued = -1
         store.update(gen) { f ->
-            if (!Releases.applies(f, item, wGen, link, rawg, force)) f else {
+            if (f.onGen != on0 || !Releases.applies(f, item, wGen, link, rawg, force)) f else {
                 val cur = f.watch(item)
                 when (a) {
                     is ReleaseAnswer.Ok -> {

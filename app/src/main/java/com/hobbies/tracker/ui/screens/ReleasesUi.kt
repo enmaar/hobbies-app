@@ -212,9 +212,9 @@ fun ReleaseCard(i: Item, state: AppState) {
                             if (r.isEmpty()) state.toast("Nothing found. Check the title, or try again when you're online.") else found = r
                         }
                     }) { Text(if (finding) "Looking up…" else if (link == null) "Find release info" else "Change link") }
-                    if (link != null) TextButton(onClick = { scope.launch { ReleaseStore.unlink(ctx, i); state.toast("Link removed") } }) { Text("Unlink", color = C.Muted) }
+                    if (link != null) TextButton(onClick = { scope.launch { if (ReleaseStore.unlink(ctx, i)) state.toast("Link removed") } }) { Text("Unlink", color = C.Muted) }
                     if (w.snoozeUntil > now) TextButton(onClick = { scope.launch { ReleaseStore.unsnooze(ctx, i) } }) { Text("End snooze") }
-                    else if (link != null && Releases.switchedOn(w)) TextButton(onClick = { scope.launch { ReleaseStore.snooze(ctx, i); state.toast("Snoozed for 7 days") } }) { Text("Snooze 7 days") }
+                    else if (link != null && Releases.switchedOn(w)) TextButton(onClick = { scope.launch { if (ReleaseStore.snooze(ctx, i)) state.toast("Snoozed for 7 days") } }) { Text("Snooze 7 days") }
                 }
             }
         }
@@ -232,9 +232,11 @@ fun ReleaseCard(i: Item, state: AppState) {
                             Modifier.fillMaxWidth().clickable {
                                 found = null
                                 scope.launch {
-                                    ReleaseStore.link(ctx, i, cand.link)
-                                    state.toast("Linked. Checking…")
-                                    runCatching { checkOne(ctx, i) }
+                                    // Closeout round 2: refused when this title was replaced meanwhile (a restore).
+                                    if (ReleaseStore.link(ctx, i, cand.link)) {
+                                        state.toast("Linked. Checking…")
+                                        runCatching { checkOne(ctx, i) }
+                                    }
                                 }
                             }.padding(vertical = 6.dp).semantics { contentDescription = "${cand.title}, ${cand.detail}. Tap to use." },
                         ) {

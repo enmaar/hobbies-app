@@ -270,12 +270,19 @@ class P405CloseoutTest {
         assertEquals(listOf("Mission: new episodes, up to Episode 13"), digestAll(f, listOf(mi)).second)
     }
 
-    /** Review B-F2: an announced B25 count from before TVmaze lowered an earlier season never hides the real next episode. */
-    @Test fun b25SeriesCountAboveTodaysSeasonsDoesNotHideTheNextEpisode() {
+    /**
+     * Review B-F2, decided in closeout round 2 (correction 2, owner trade-off "never repeat"): a B25 file whose announced
+     * count (13) is above the last answer's seasons ([10, 2]) can't say whether TVmaze rolled S2 E3 back or shrank season 1.
+     * The count is placed with the seasons of the first answer that reaches it: S2 E3 counts as announced (never twice);
+     * the next episode is announced once.
+     */
+    @Test fun b25SeriesCountAboveTodaysSeasonsIsPlacedWhenAnAnswerReachesIt() {
         val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(10, 2))), notified = listOf("tvmaze:15299:ep:13")))
         assertEquals(2, f.watch(series).hiS); assertEquals(2, f.watch(series).hiE)
-        val (_, q) = feed(series, f, tvLink, listOf(tv(10, 2), tv(10, 3), tv(10, 3)))
-        assertEquals(listOf(0, 1, 0), q.map { it.size })
-        assertEquals("tvmaze:15299:s2e3", q[1].single().id)
+        assertEquals(13, f.watch(series).legacyN)
+        val (g, q) = feed(series, f, tvLink, listOf(tv(10, 2), tv(10, 3), tv(10, 3), tv(10, 4)))
+        assertEquals(listOf(0, 0, 0, 1), q.map { it.size })
+        assertEquals("tvmaze:15299:s2e4", q[3].single().id)
+        assertNull(g.watch(series).legacyN)
     }
 }

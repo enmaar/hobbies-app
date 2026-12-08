@@ -176,7 +176,7 @@ class P405Round2Test {
         // B's own notification snoozes B's title.
         assertTrue(p.checker.snoozeFromNotification(b1.id, Releases.fingerprint(b1), t0 + week))
         assertEquals(t0 + week, p.store.get().watch(b1).snoozeUntil)
-        assertEquals("B's queue stays for later", listOf("anilist:171018:ep:6"), p.store.get().pending.map { it.id })
+        assertEquals("B's link kept", linkB, p.store.get().watch(b1).link)
     }
 
     // ------------------------------------------------------------------ correction 3: leave / return without the observer

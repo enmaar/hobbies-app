@@ -82,18 +82,24 @@ object ReleaseStore {
         ReleaseAlerts.reschedule(c)
     }
 
+    /*
+     * Closeout round 2 (correction 1): every title action goes through ReleaseChecker.act: it takes effect only if no
+     * restore started since you acted and the library still holds that same title ([i] as the screen showed it).
+     * False when it was refused (nothing changed).
+     */
+
     /** P4-05 (D120): turning one title back on clears its queue and rebaselines it. */
-    suspend fun setFollow(c: Context, i: Item, on: Boolean) = update(c) { Releases.setFollow(it, i, on) }
+    suspend fun setFollow(c: Context, i: Item, on: Boolean): Boolean = ReleaseAlerts.act(c, i) { f, t -> Releases.setFollow(f, t, on) }
 
-    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { Releases.snooze(it, i, now + Releases.SNOOZE_MS) }
+    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()): Boolean = ReleaseAlerts.act(c, i) { f, t -> Releases.snooze(f, t, now + Releases.SNOOZE_MS) }
 
-    suspend fun unsnooze(c: Context, i: Item) = update(c) { Releases.snooze(it, i, 0) }
+    suspend fun unsnooze(c: Context, i: Item): Boolean = ReleaseAlerts.act(c, i) { f, t -> Releases.snooze(f, t, 0) }
 
     /** You picked a match: a new baseline (the same entry again keeps its memory). */
-    suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { Releases.pick(it, i, link) }
+    suspend fun link(c: Context, i: Item, link: ReleaseLink): Boolean = ReleaseAlerts.act(c, i) { f, t -> Releases.pick(f, t, link) }
 
     /** You removed the link (also the automatic one). */
-    suspend fun unlink(c: Context, i: Item) = update(c) { Releases.unpick(it, i) }
+    suspend fun unlink(c: Context, i: Item): Boolean = ReleaseAlerts.act(c, i) { f, t -> Releases.unpick(f, t) }
 }
 
 /**
@@ -137,9 +143,22 @@ object ReleaseAlerts {
      */
     suspend fun reconcile(c: Context): Boolean = withContext(Dispatchers.IO) { checker(c, noAsk).reconcile() }
 
+    /** Closeout round 2 (correction 1): a title action, tied to the restore generation of the moment you acted. */
+    internal suspend fun act(c: Context, i: Item, f: (ReleaseFile, Item) -> ReleaseFile): Boolean {
+        val since = epoch() ?: return false
+        return withContext(Dispatchers.IO) { checker(c, noAsk).act(i, since, f) }
+    }
+
+    /** Closeout round 2 (correction 1): the digest notification's Snooze, only for the title it was posted for. */
+    suspend fun snoozeFromNotification(c: Context, id: Long, key: String?, now: Long = System.currentTimeMillis()): Boolean =
+        withContext(Dispatchers.IO) { checker(c, noAsk).snoozeFromNotification(id, key, now + Releases.SNOOZE_MS) }
+
+    /** Closeout round 2 (correction 3): before a title is written to the library (data/ItemWrites.kt). */
+    suspend fun titleWrite(c: Context, old: Item?, new: Item) = withContext(Dispatchers.IO) { checker(c, noAsk).titleWrite(old, new) }
+
     /**
      * P4-05 closeout (correction 1): the restore generation, read so that a restore starting during the read is
-     * noticed (the generation goes up before the guard turns on); null while a restore or a needed recovery runs.
+     * noticed (the guard turns on before the generation goes up; data/RestoreEpoch.kt); null while a restore or a needed recovery runs.
      */
     fun epoch(): Long? = com.hobbies.tracker.backup.RestoreGuard.epoch.current()
 
