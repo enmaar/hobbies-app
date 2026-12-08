@@ -144,6 +144,12 @@ object P405Hooks {
         line("BACK_RESTORE", Backups.restore(app, original).javaClass.simpleName)
         line("BACK_TITLE", repo.get(aId)?.title?.startsWith("P405 Anime") == true)
 
+        // Review round 2 (N1): while a restore / recovery holds the guard, the digest path changes nothing.
+        val beforeGuard = f()
+        RestoreGuard.active = true
+        val postedDuringGuard = try { ReleaseAlerts.postIfDue(app, at1830) } finally { RestoreGuard.active = false }
+        line("GUARD_NO_POST", postedDuringGuard == 0 && f() == beforeGuard)
+
         // Caught-up title never moved, finished or logged by any of this (D88).
         val aa = repo.get(aId)!!
         line("CAUGHT_UP_UNCHANGED", aa.place == Place.CAUGHT_UP && aa.finishedAt == null)

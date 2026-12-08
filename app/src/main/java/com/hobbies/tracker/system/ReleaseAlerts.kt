@@ -98,9 +98,9 @@ object ReleaseStore {
     /** P4-05 (D123): after a restore (or at start): memory that belongs to another save's title is dropped. */
     suspend fun reconcile(c: Context, items: List<Item>) = update(c) { Releases.reconcile(it, items) }
 
-    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = now + Releases.SNOOZE_MS)) }
+    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = now + Releases.SNOOZE_MS, gen = maxOf(it.watch(i).gen, it.watch(i.id).gen))) }
 
-    suspend fun unsnooze(c: Context, i: Item) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = 0)) }
+    suspend fun unsnooze(c: Context, i: Item) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = 0, gen = maxOf(it.watch(i).gen, it.watch(i.id).gen))) }
 
     /** You picked a match: a new baseline (nothing already out is announced). */
     suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { f ->
@@ -189,8 +189,9 @@ object ReleaseAlerts {
             }
             // Review A-F4: the titles are read again (a restore may have finished meanwhile); never during a restore.
             if (!com.hobbies.tracker.backup.RestoreGuard.active) {
+                val gen = com.hobbies.tracker.backup.RestoreGuard.generation
                 val fresh = repo.allItemsOnce()
-                ReleaseStore.update(c) { Releases.prune(it, fresh).copy(lastRunAt = now()) }
+                ReleaseStore.update(c) { if (restoredSince(gen)) it else Releases.prune(it, fresh).copy(lastRunAt = now()) }
             }
             val posted = if (digest) postIfDue(c, now()) else 0
             RunResult(list.size, failed, queued, posted)
@@ -202,6 +203,10 @@ object ReleaseAlerts {
      * can only lose one digest, never show the same release twice.
      */
     suspend fun postIfDue(c: Context, now: Long = System.currentTimeMillis()): Int = posting.withLock {
+        // Review round 2 (N1): never during a restore or a recovery that is still needed, and nothing measured against a
+        // title list that a restore replaced meanwhile.
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock 0
+        val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
         val repo = c.repo
         val s = repo.prefs.get()
         val zone = ZoneId.systemDefault()
@@ -213,9 +218,9 @@ object ReleaseAlerts {
         // the notification is shown only when that claim is safely on disk.
         // P4-05 (D119): first, releases you have already watched or read leave the queue for good.
         // Review A-F1: and memory of another save's titles leaves first (the alarm can post without a run).
-        ReleaseStore.update(c) { Releases.dropConsumed(Releases.reconcile(it, items), items) }
+        ReleaseStore.update(c) { if (restoredSince(restoreGen)) it else Releases.dropConsumed(Releases.reconcile(it, items), items) }
         val plan = ReleaseStore.claim(c) { f ->
-            val p = Releases.digest(f, items, now, zone, quiet, driving)
+            val p = if (restoredSince(restoreGen)) null else Releases.digest(f, items, now, zone, quiet, driving)
             if (p == null) f to null else Releases.afterDigest(f, p, today) to p
         }
         if (plan == null) {
@@ -232,6 +237,10 @@ object ReleaseAlerts {
         Notifier.releaseDigest(c, plan, items.associateBy { it.id })
         plan.lines.size
     }
+
+    /** Review round 2 (N1): a restore started (or is still running) since [gen] was read: the title list is out of date. */
+    private fun restoredSince(gen: Long) =
+        com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != gen
 
     /** The 12-hour check and the digest alarm (not in Hobbies Test, which has no background reminders). */
     suspend fun reschedule(c: Context) {
