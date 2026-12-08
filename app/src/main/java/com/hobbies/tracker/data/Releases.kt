@@ -288,14 +288,16 @@ object Releases {
      */
     fun markAway(f: ReleaseFile, items: List<Item>): ReleaseFile {
         val byId = items.associateBy { it.id }
-        var changed = false
+        val away = HashSet<Long>()
         val titles = f.titles.mapValues { (k, w) ->
             val i = k.toLongOrNull()?.let { byId[it] }
             if (i == null || (w.key != null && w.key != fingerprint(i))) w
-            else if (!w.rebase && (w.based || w.info != null) && !(eligible(i) && switchedOn(w))) { changed = true; w.copy(rebase = true, gen = w.gen + 1) }
+            else if (!w.rebase && (w.based || w.info != null) && !(eligible(i) && switchedOn(w))) { away += i.id; w.copy(rebase = true, gen = w.gen + 1) }
             else w
         }
-        return if (changed) f.copy(titles = titles) else f
+        // Internal review A-F2: like switching the title back on (D120), its old queue goes too, so coming back between
+        // two checks never announces a release from before it left.
+        return if (away.isEmpty()) f else f.copy(titles = titles, pending = f.pending.filter { it.itemId !in away })
     }
 
     /** P4-05 (D120): turning New releases on after it was off: the old queue is cleared and every title rebaselines. */
@@ -462,7 +464,9 @@ object Releases {
 
     /** The season and episode of the [n]th episode with these counts (null: unknown). */
     internal fun posAt(n: Int, per: List<Int>?): List<Int>? {
-        if (per.isNullOrEmpty() || n <= 0) return null
+        // Internal review B-F2: never beyond the episodes these counts know about (a count from before a provider lowered
+        // an earlier season would otherwise point past the real newest episode).
+        if (per.isNullOrEmpty() || n <= 0 || n > per.sum()) return null
         var rest = n
         per.forEachIndexed { k, c -> if (rest <= c || k == per.lastIndex) return listOf(k + 1, rest); rest -= c }
         return null
@@ -547,7 +551,8 @@ object Releases {
     /** What a B25 line said was the newest ("… up to Episode 12", "…: Chapter 9 is out"), for entries without [PendingRelease.what]. */
     private fun legacyWhat(text: String): String? {
         val t = text.removeSuffix(" (reported)")
-        return t.substringAfter("up to ", "").ifEmpty { null } ?: t.substringAfter(": ", "").removeSuffix(" is out").takeIf { t.endsWith(" is out") && it.isNotEmpty() }
+        // Internal review A-F3: the title itself may contain ": " ("Mission: Impossible: Episode 13 is out").
+        return t.substringAfterLast("up to ", "").ifEmpty { null } ?: t.substringAfterLast(": ", "").removeSuffix(" is out").takeIf { t.endsWith(" is out") && it.isNotEmpty() }
     }
 
     /** D87: a date that moved, disappeared or was cancelled is noted for the app only (never a buzz). */

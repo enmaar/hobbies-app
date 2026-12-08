@@ -141,10 +141,7 @@ object ReleaseAlerts {
      * P4-05 closeout (correction 1): the restore generation, read so that a restore starting during the read is
      * noticed (the generation goes up before the guard turns on); null while a restore or a needed recovery runs.
      */
-    fun epoch(): Long? {
-        val g = com.hobbies.tracker.backup.RestoreGuard.generation
-        return if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != g) null else g
-    }
+    fun epoch(): Long? = com.hobbies.tracker.backup.RestoreGuard.epoch.current()
 
     private fun answer(r: ReleaseResult): ReleaseAnswer = when (r) {
         is ReleaseResult.Ok -> ReleaseAnswer.Ok(r.info)

@@ -28,11 +28,13 @@ object RestoreGuard {
      */
     val running = kotlinx.coroutines.flow.MutableStateFlow(false)
     val flow: kotlinx.coroutines.flow.StateFlow<Boolean> get() = running
-    @Volatile var active: Boolean = false
-        set(v) { if (v) generation++; field = v }
+    /** P4-05 closeout (review B-F1): the guard turns on before the generation goes up (see [com.hobbies.tracker.data.RestoreEpoch]). */
+    val epoch = com.hobbies.tracker.data.RestoreEpoch()
+    var active: Boolean
+        get() = epoch.active
+        set(v) { epoch.active = v }
     /** Goes up every time a restore starts, so work that began before it can tell its data is stale. */
-    @Volatile var generation: Long = 0
-        private set
+    val generation: Long get() = epoch.generation
 }
 
 /** The phone's real stores behind [SaveStores]. */

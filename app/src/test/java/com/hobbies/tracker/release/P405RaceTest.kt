@@ -10,6 +10,7 @@ import com.hobbies.tracker.data.ReleaseInfo
 import com.hobbies.tracker.data.ReleaseLink
 import com.hobbies.tracker.data.ReleaseStoreCore
 import com.hobbies.tracker.data.Releases
+import com.hobbies.tracker.data.RestoreEpoch
 import com.hobbies.tracker.data.Shelf
 import com.hobbies.tracker.data.Status
 import kotlinx.coroutines.CompletableDeferred
@@ -49,11 +50,9 @@ class P405RaceTest {
     private fun ani(out: Int) = ReleaseInfo(out = out, latest = "Episode $out")
 
     /** The phone: the library, the restore generation, the file on disk, and where a checker should stop. */
-    private inner class Phone(var items: List<Item>, var disk: ReleaseFile) {
-        var gen = 1L
-        var restoring = false
+    private inner class Phone(var items: List<Item>, var disk: ReleaseFile, val guard: RestoreEpoch = RestoreEpoch()) {
         var clock = t0
-        val epoch: () -> Long? = { if (restoring) null else gen }
+        val epoch: () -> Long? = { guard.current() }
         val store = ReleaseStoreCore({ disk }, { disk = it; true }, epoch)
         val answers = HashMap<String, ArrayDeque<Int>>()
 
@@ -84,9 +83,9 @@ class P405RaceTest {
 
         /** What Backups.restore does: guard on (generation up), the library is replaced, guard off, then reconcile. */
         suspend fun restore(to: List<Item>) {
-            restoring = true; gen++
+            guard.active = true
             items = to
-            restoring = false
+            guard.active = false
             checker.reconcile()
         }
 
@@ -294,5 +293,41 @@ class P405RaceTest {
         runBlocking { store.update { it.copy(digestMinute = 5) } }
         assertEquals(listOf("anilist:1:ep:2"), disk.notified)
         assertTrue(disk.pending.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ internal review round 1
+
+    /**
+     * Review B-F1: a reader that lands exactly while the guard turns on (between its two writes) must never get the
+     * new generation with the guard still off: then work that read save A would pass the check against save B.
+     */
+    @Test fun readingTheGenerationWhileTheGuardTurnsOnNeverPassesAfterTheRestore() = runBlocking {
+        var inWindow: Long? = -1
+        var p: Phone? = null
+        val guard = RestoreEpoch(between = { inWindow = p!!.epoch() })
+        p = Phone(saveA, ReleaseFile(enabled = true, version = Releases.FILE_VERSION), guard)
+        p.answer("154587", 10); p.checker.check({ p.clock })
+        p.restore(saveB)
+        p.useSaveB()
+        // Work that captured the window value now tries to apply save A's reconcile: it must change nothing.
+        val stale = inWindow
+        if (stale != null) p.store.update(stale) { Releases.reconcile(it, saveA) }
+        p.assertSaveBSurvived()
+    }
+
+    /** Review A-F2: a title that leaves and comes back between checks also loses its old queue (like switching it back on). */
+    @Test fun titleLeavingAndReturningDropsItsOldQueue() = runBlocking {
+        val p = phoneOnA()
+        p.answer("154587", 11); p.checker.check({ p.clock })
+        assertEquals(1, p.store.get().pending.size)
+        p.items = listOf(a1.copy(status = Status.FINISHED)); p.checker.reconcile()
+        p.items = saveA; p.checker.reconcile()
+        assertTrue(p.store.get().pending.isEmpty())
+        assertTrue(p.checker.digest(digestAt, quiet = false, driving = false) is ReleaseChecker.Digest.None)
+        p.answer("154587", 12, 13)
+        p.checker.check({ p.clock })
+        assertTrue(p.store.get().pending.isEmpty())
+        p.checker.check({ p.clock })
+        assertEquals(listOf("anilist:154587:ep:13"), p.store.get().pending.map { it.id })
     }
 }

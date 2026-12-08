@@ -260,4 +260,22 @@ class P405CloseoutTest {
         assertNotNull(Releases.healthText(w, aniLink, t0, zone, enabled = true))
         assertNull(Releases.healthText(w, aniLink, t0, zone, enabled = false))
     }
+
+    // ------------------------------------------------------------------ internal review round 1
+
+    /** Review A-F3: a B25 line of a title with ": " in its name keeps the right "newest". */
+    @Test fun b25LineOfATitleWithAColon() {
+        val mi = anime.copy(title = "Mission: Impossible", episode = 11)
+        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("1" to TitleWatch(link = aniLink, info = ani(13))), pending = listOf(legacy(13, "Mission: Impossible: Episode 13 is out"))))
+        assertEquals(listOf("Mission: new episodes, up to Episode 13"), digestAll(f, listOf(mi)).second)
+    }
+
+    /** Review B-F2: an announced B25 count from before TVmaze lowered an earlier season never hides the real next episode. */
+    @Test fun b25SeriesCountAboveTodaysSeasonsDoesNotHideTheNextEpisode() {
+        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(10, 2))), notified = listOf("tvmaze:15299:ep:13")))
+        assertEquals(2, f.watch(series).hiS); assertEquals(2, f.watch(series).hiE)
+        val (_, q) = feed(series, f, tvLink, listOf(tv(10, 2), tv(10, 3), tv(10, 3)))
+        assertEquals(listOf(0, 1, 0), q.map { it.size })
+        assertEquals("tvmaze:15299:s2e3", q[1].single().id)
+    }
 }

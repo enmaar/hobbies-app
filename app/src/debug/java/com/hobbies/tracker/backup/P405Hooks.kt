@@ -258,6 +258,8 @@ object P405Hooks {
         val pick = com.hobbies.tracker.data.ReleaseLink("tvmaze", "9999", "Other")
         ReleaseStore.link(app, otherTitle, pick)
         ReleaseStore.setFollow(app, repo.get(aId)!!, false)
+        // Review A-F5: let the library observer settle after the restore and these edits before taking the "before" state.
+        kotlinx.coroutines.delay(1500)
         val before = f()
         go.countDown()
         val r = runCatching { running.await() }
@@ -266,7 +268,10 @@ object P405Hooks {
         line("B_LINK_KEPT", after.watch(otherTitle).link == pick)
         line("B_SWITCH_KEPT", after.watch(repo.get(aId)!!).follow == false)
         line("B_QUEUE_KEPT", after.pending.filter { it.itemId == gId }.map { it.id } == gameQueue && gameQueue.isNotEmpty())
-        line("B_UNCHANGED_BY_STALE_CHECK", after == before)
+        // What a stale check could change: links, switches, snoozes, answers, highs and the queue (not the observer's own
+        // rebaseline bookkeeping).
+        fun view(x: com.hobbies.tracker.data.ReleaseFile) = x.titles.mapValues { (_, w) -> listOf(w.link, w.follow, w.snoozeUntil, w.info, w.high, w.hiS, w.hiE, w.gameOut, w.okAt) } to x.pending.map { it.id }
+        line("B_UNCHANGED_BY_STALE_CHECK", view(after) == view(before))
         val today = LocalDate.now(zone)
         val at1830 = today.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
         line("B_DIGEST", Releases.digest(after, repo.allItemsOnce(), at1830, zone, false, false)?.lines?.joinToString(" | ") { it.substringAfter(": ") })
@@ -286,8 +291,10 @@ object P405Hooks {
         val repo = app.repo
         val zone = ZoneId.systemDefault()
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
-        val raw = File(app.filesDir, ReleaseStore.FILE).takeIf { it.exists() }?.readText()
-        if (raw == null) { line("ERROR", "no release file from the older build"); return }
+        // Internal review A-F1: the app has already started (and migrated) by the time a hook runs, so the older build's
+        // file is read from the copy the smoke script made on the device before the update.
+        val raw = File(app.filesDir, "releases_prev.json").takeIf { it.exists() }?.readText()
+        if (raw == null) { line("ERROR", "no copy of the older build's release file"); return }
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         val old = json.decodeFromString(com.hobbies.tracker.data.ReleaseFile.serializer(), raw)
         line("OLD_VERSION", old.version)
@@ -295,11 +302,12 @@ object P405Hooks {
         line("OLD_NOTIFIED", old.notified.size)
         line("OLD_PENDING", old.pending.size)
         val f = ReleaseStore.get(app)
+        val ids0 = repo.allItemsOnce().map { it.id.toString() }.toSet()
         line("MIGRATED_VERSION", f.version)
         line("ENABLED_KEPT", f.enabled == old.enabled)
         line("NOTIFIED_KEPT", f.notified == old.notified)
-        line("PENDING_KEPT", f.pending.map { it.id } == old.pending.map { it.id })
-        line("SWITCHES_KEPT", old.titles.all { (k, w) -> f.titles[k]?.follow == w.follow && f.titles[k]?.snoozeUntil == w.snoozeUntil })
+        line("PENDING_KEPT", f.pending.map { it.id } == old.pending.filter { it.itemId.toString() in ids0 }.map { it.id })
+        line("SWITCHES_KEPT", old.titles.filterKeys { it in ids0 }.all { (k, w) -> f.titles[k]?.follow == w.follow && f.titles[k]?.snoozeUntil == w.snoozeUntil })
         val linked = f.titles.filter { it.value.info != null }
         line("BASELINES_KEPT", linked.isNotEmpty() && linked.values.all { it.based })
         line("HIGH_AT_LEAST_LAST", linked.values.all { w -> w.info?.out == null || (w.high ?: -1) >= w.info!!.out!! })

@@ -92,6 +92,9 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   adb shell am force-stop $PKG
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "Before update: $before"
+  # P4-05 closeout (internal review A-F1): keep the older build's release file as it is, because the new build migrates
+  # it at its first start (before any hook can read it).
+  [ -n "${prev_releases:-}" ] && adb shell "run-as $PKG cp files/releases.json files/releases_prev.json"
   out=$(adb install -r -d "$APK" 2>&1); echo "$out"
   after=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "After update:  $after"
