@@ -65,6 +65,7 @@ import androidx.core.content.ContextCompat
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.cloud
 import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.ConnectedApps
 import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.system.AppLinks
@@ -288,9 +289,10 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.NOTIFICATIONS -> item { ReleaseSettingsCard(state, onOpenReleases = onReleases) }
 
                 SettingsPage.APPS -> {
+                    item { ConnectedOverview(s) }
                     item { AppsCard(s, state) }
                     item { CompositionLocalProvider(LocalCardTitles provides true) { AppLinksSection(s, state) } }
-                    item { GameInfoCard(state) }
+                    item { GameInfoCard(s, state) }
                 }
 
                 SettingsPage.WIDGETS -> item { WidgetsCard() }
@@ -378,34 +380,53 @@ private fun AppsCard(s: Settings, state: AppState) {
     }
 }
 
-/** The optional RAWG key for better game info. B05a: kept with the other secrets (never in a backup), shown as dots. */
+/**
+ * The optional RAWG key for better game info. B05a: kept with the other secrets (never in a backup), shown as dots.
+ * P4-04 (D111, D114): RAWG and IGDB are two service cards; IGDB gets "Check key" (one token request; the answer says only
+ * whether Twitch accepted it, never the key).
+ */
 @Composable
-private fun GameInfoCard(state: AppState) {
+private fun GameInfoCard(s: Settings, state: AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sec by ctx.repo.prefs.secrets.flow.collectAsState(initial = com.hobbies.tracker.data.SecretValues())
+    val input = connectedInput(s, sec, false)
     var key by remember(sec.rawgKey) { mutableStateOf(sec.rawgKey) }
-    HCard {
-        CardTitle("Game info (optional)")
-        Note("Game covers come from Steam and Wikipedia for free. For even better game info, you can add a free RAWG key from rawg.io/apidocs.")
-        Spacer(Modifier.height(Space.xs))
-        Field(key, { key = it }, "RAWG key", secret = true)
-        if (key != sec.rawgKey) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.cards)) {
+        ServiceCard(ConnectedApps.Service.RAWG, ConnectedApps.state(ConnectedApps.Service.RAWG, input), null) {
+            Note("Game covers come from Steam and Wikipedia for free. For even better game info:\n1. Make a free account at rawg.io and open rawg.io/apidocs.\n2. Copy your API key.\n3. Paste it here and tap Save key.")
             Spacer(Modifier.height(Space.xs))
-            PrimaryButton("Save key", { scope.launch { ctx.repo.prefs.setRawg(key); state.toast("Saved") } })
+            Field(key, { key = it }, "RAWG key", secret = true)
+            if (key != sec.rawgKey) {
+                Spacer(Modifier.height(Space.xs))
+                PrimaryButton("Save key", { scope.launch { ctx.repo.prefs.setRawg(key); state.toast("Saved") } })
+            }
         }
         // B20: game lengths. IGDB "time to beat" is the only official source of real game lengths (HowLongToBeat has no API).
         var igId by remember(sec.igdbId) { mutableStateOf(sec.igdbId) }
         var igSecret by remember(sec.igdbSecret) { mutableStateOf(sec.igdbSecret) }
-        CardDivider()
-        Note("Game lengths (\"time to beat\"): make a free app at dev.twitch.tv/console (category: Application Integration), then paste its Client ID and Client Secret here. Without them, you can still type a game's length yourself, and a RAWG key gives a rough average.")
-        Spacer(Modifier.height(Space.xs))
-        Field(igId, { igId = it }, "IGDB / Twitch Client ID", secret = true)
-        Spacer(Modifier.height(Space.xs))
-        Field(igSecret, { igSecret = it }, "IGDB / Twitch Client Secret", secret = true)
-        if (igId != sec.igdbId || igSecret != sec.igdbSecret) {
+        var checking by remember { mutableStateOf(false) }
+        var checkResult by remember(sec.igdbId, sec.igdbSecret) { mutableStateOf<String?>(null) }
+        ServiceCard(ConnectedApps.Service.IGDB, ConnectedApps.state(ConnectedApps.Service.IGDB, input), null) {
+            Note("1. Make a free app at dev.twitch.tv/console (category: Application Integration).\n2. Copy its Client ID and make a Client Secret.\n3. Paste both here, tap Save IGDB key, then Check key.\nWithout them you can still type a game's length yourself, and a RAWG key gives a rough average.")
             Spacer(Modifier.height(Space.xs))
-            PrimaryButton("Save IGDB key", { scope.launch { ctx.repo.prefs.secrets.setIgdb(igId, igSecret); state.toast(if (igId.isBlank() || igSecret.isBlank()) "Removed" else "Saved") } })
+            Field(igId, { igId = it }, "IGDB / Twitch Client ID", secret = true)
+            Spacer(Modifier.height(Space.xs))
+            Field(igSecret, { igSecret = it }, "IGDB / Twitch Client Secret", secret = true)
+            if (igId != sec.igdbId || igSecret != sec.igdbSecret) {
+                Spacer(Modifier.height(Space.xs))
+                PrimaryButton("Save IGDB key", { scope.launch { ctx.repo.prefs.secrets.setIgdb(igId, igSecret); state.toast(if (igId.isBlank() || igSecret.isBlank()) "Removed" else "Saved") } })
+            } else if (sec.igdbId.isNotBlank() && sec.igdbSecret.isNotBlank()) {
+                TextAction(if (checking) "Checking…" else "Check key", {
+                    checking = true
+                    scope.launch {
+                        val r = com.hobbies.tracker.net.Lengths(com.hobbies.tracker.net.HttpFetch)
+                            .checkIgdb(com.hobbies.tracker.net.Lengths.Keys(igdbId = sec.igdbId, igdbSecret = sec.igdbSecret))
+                        checkResult = r.text; checking = false
+                    }
+                }, enabled = !checking)
+            }
+            checkResult?.let { Note(it) }
         }
     }
 }
