@@ -133,7 +133,8 @@ class ReleasesTest {
         val link = ReleaseLink("tvmaze", "15299")
         val (w, _) = Releases.evaluate(show.copy(season = 3, episode = 1), TitleWatch(), info.copy(out = 17, perSeason = listOf(8, 8, 1), latest = "S3 E1"), link, t0, zone)
         val (_, ev) = Releases.evaluate(show.copy(season = 3, episode = 1), w, info, link, t0, zone)
-        assertEquals("tvmaze:15299:ep:18", ev.single().id)
+        // P4-05 closeout (correction 3): a series release is identified by season and episode.
+        assertEquals("tvmaze:15299:s3e2", ev.single().id)
         assertEquals("The Boys: S3 E2 is out", ev.single().text)
     }
 
@@ -304,7 +305,8 @@ class ReleasesTest {
 
     /** F03: a cancelled answer announces nothing; an answer without a count keeps the old baseline. */
     @Test fun cancelledAndIncompleteAnswersNeverAnnounce() {
-        val base = TitleWatch(link = aniLink, info = ani(5))
+        // P4-05 closeout: a baseline set by a trusted answer (as migration and every real check give it).
+        val base = TitleWatch(link = aniLink, info = ani(5), high = 5, based = true)
         val (_, ev) = Releases.evaluate(anime, base, ani(8).copy(cancelled = true, ended = true), aniLink, t0, zone)
         assertTrue(ev.isEmpty())
         val (w1, ev1) = Releases.evaluate(anime, base, ReleaseInfo(out = null), aniLink, t0, zone)

@@ -81,11 +81,19 @@ class HobbiesApp : Application() {
             // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.
             runCatching { repo.settleMomentSwitch() }.onFailure { CrashLog.error(this@HobbiesApp, "moment switch", it) }
             // P4-05 (D123): release memory takes the fingerprint of its title (B25 files) or is dropped for another save's.
-            if (!com.hobbies.tracker.backup.RestoreGuard.active)
-                runCatching { com.hobbies.tracker.system.ReleaseStore.reconcile(this@HobbiesApp, repo.allItemsOnce()) }
+            // Closeout (correction 1): tied to the restore generation (nothing at all while a restore or recovery runs).
+            runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(this@HobbiesApp) }
             runCatching { repo.enrichPrefillOnce() }
             runCatching { rpg.process() }
         } finally { startupDone.complete(Unit) } }
+        // P4-05 closeout (correction 5): whenever the library changes (here, the web, Claude, a sync, a restore that just
+        // ended), release memory follows it at once: a title that stops being followed rebaselines then, not only at
+        // the next check, so leaving and coming back between two checks never announces what came out meanwhile.
+        scope.launch {
+            startupDone.await()
+            kotlinx.coroutines.flow.combine(repo.allItems, com.hobbies.tracker.backup.RestoreGuard.running) { _, running -> running }
+                .collect { running -> if (!running) runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(this@HobbiesApp) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "releases", e) } }
+        }
         // P4-03 (D101, "the switch wins"): whenever the library or the switch changes (here, a sync from the web or
         // Claude, a restore that just ended), a switched-off moment's pick and Up next are archived again and a switched-on
         // moment's archived titles come back. Idempotent: a settled save emits nothing to do.

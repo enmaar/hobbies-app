@@ -151,7 +151,7 @@ class P405ReleasesTest {
         assertEquals(10, m.watch(1).high)
         // A version 2 file is still a valid B25-shaped file for an older reader (unknown fields ignored).
         val text = json.encodeToString(ReleaseFile.serializer(), m)
-        assertTrue(text.contains("\"version\":2"))
+        assertTrue(text.contains("\"version\":${Releases.FILE_VERSION}"))
         assertTrue(text.contains("\"high\":10"))
     }
 
@@ -302,7 +302,7 @@ class P405ReleasesTest {
         assertEquals(Releases.fingerprint(anime), f.watch(1).key)
         // Another save restored: title 1 is now a different show (other added-at moment).
         val otherTitle = anime.copy(title = "Dandadan", addedAt = 9_999L, externalId = "171018")
-        assertEquals(TitleWatch(), f.watch(otherTitle))   // reads never mix
+        assertEquals(TitleWatch(gen = f.watch(1).gen + 1), f.watch(otherTitle))   // reads never mix (closeout: newer link generation)
         val r = Releases.reconcile(f, listOf(otherTitle))
         assertNull(r.watch(1).info); assertNull(r.watch(1).link); assertNull(r.watch(1).high)
         assertEquals(0L, r.watch(1).snoozeUntil)
@@ -348,7 +348,7 @@ class P405ReleasesTest {
         val writes = listOf("repo.save(", "repo.moveTo(", "repo.makeActive(", "repo.finish", "repo.plusOne(", "repo.addProgress(", "repo.setStatus(", "repo.update(", "repo.delete(", "logTime(", "rpg")
         writes.forEach { w -> assertFalse("release code must not call $w", src.contains(w)) }
         // The pure rules and the release screens too (review B-F5).
-        listOf("data/Releases.kt", "ui/screens/ReleasesUi.kt", "net/ReleaseSources.kt").forEach { rel ->
+        listOf("data/Releases.kt", "data/ReleaseCore.kt", "ui/screens/ReleasesUi.kt", "net/ReleaseSources.kt").forEach { rel ->
             val f = listOf(File("src/main/java/com/hobbies/tracker/$rel"), File("app/src/main/java/com/hobbies/tracker/$rel")).first { it.exists() }.readText()
             writes.forEach { w -> assertFalse("$rel must not call $w", f.contains(w)) }
         }

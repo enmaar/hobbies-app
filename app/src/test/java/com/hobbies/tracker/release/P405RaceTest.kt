@@ -53,7 +53,8 @@ class P405RaceTest {
         var gen = 1L
         var restoring = false
         var clock = t0
-        val store = ReleaseStoreCore({ disk }, { disk = it; true })
+        val epoch: () -> Long? = { if (restoring) null else gen }
+        val store = ReleaseStoreCore({ disk }, { disk = it; true }, epoch)
         val answers = HashMap<String, ArrayDeque<Int>>()
 
         /** Set to stop the next library read that returns save [stopOn] (after the read) until [gate] opens. */
@@ -65,7 +66,7 @@ class P405RaceTest {
 
         val checker = ReleaseChecker(
             store = store,
-            epoch = { if (restoring) null else gen },
+            epoch = epoch,
             items = {
                 val snap = items
                 if (stopOn != null && snap === stopOn) { stopOn = null; reached.complete(Unit); gate.await() }
@@ -271,7 +272,7 @@ class P405RaceTest {
             val snap = disk
             if (Thread.currentThread().name == "ui") { uiRead.countDown(); uiGo.await(5, TimeUnit.SECONDS) }
             snap
-        }, { disk = it; true })
+        }, { disk = it; true }, { 1L })
         val ui = Thread({ store.state() }, "ui")
         ui.start()
         assertTrue(uiRead.await(5, TimeUnit.SECONDS))

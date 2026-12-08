@@ -324,7 +324,8 @@ object Backups {
 
     /** P4-05 (D123): see [com.hobbies.tracker.data.Releases.reconcile]. Best effort: a failure only means a later check does it. */
     private suspend fun reconcileReleases(c: Context) {
-        runCatching { com.hobbies.tracker.system.ReleaseStore.reconcile(c, c.repo.allItemsOnce()) }
+        // Closeout (correction 1): tied to the restore generation, so a later restore overtaking it changes nothing.
+        runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(c) }
     }
 
     /** Plain words for what went wrong. */

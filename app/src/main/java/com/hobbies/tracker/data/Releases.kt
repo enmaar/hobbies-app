@@ -96,6 +96,14 @@ data class TitleWatch(
     val rebase: Boolean = false,
     /** P4-05 (D123): which title this memory belongs to ([Releases.fingerprint]); another save's title doesn't match. */
     val key: String? = null,
+    /**
+     * P4-05 closeout (correction 4): a trusted answer (a count, or a game's known state, not cancelled) has set this
+     * link's baseline. Until then nothing is announced: an unknown or cancelled answer is never a baseline.
+     */
+    val based: Boolean = false,
+    /** P4-05 closeout (correction 3): series: the newest season and episode ever seen out ("S2 E3" = 2, 3). */
+    val hiS: Int? = null,
+    val hiE: Int? = null,
 )
 
 /** A release waiting for the next digest. [id] is stable: the same release never gets a second id. */
@@ -107,6 +115,11 @@ data class PendingRelease(
     val base: Int? = null,
     /** P4-05 (D119): the newest one in words ("Episode 7"), to rewrite the line before the digest. */
     val what: String? = null,
+    /** P4-05 closeout (correction 2): the fingerprint of the title it was made for; another title never shows it. */
+    val key: String? = null,
+    /** P4-05 closeout (correction 3): series: the episode it reaches and the high it was above, as [season, episode]. */
+    val top: List<Int>? = null,
+    val from: List<Int>? = null,
 )
 
 @Serializable
@@ -131,17 +144,35 @@ data class ReleaseFile(
     fun watch(id: Long): TitleWatch = titles[id.toString()] ?: TitleWatch()
     fun withWatch(id: Long, w: TitleWatch) = copy(titles = titles + (id.toString() to w))
 
-    /** P4-05 (D123): this title's memory, or a fresh one when the memory under its number belongs to another title. */
-    fun watch(i: Item): TitleWatch {
-        val w = titles[i.id.toString()] ?: return TitleWatch()
-        return if (w.key == null || w.key == Releases.fingerprint(i)) w else TitleWatch()
-    }
+    /**
+     * P4-05 (D123): this title's memory, or a fresh one when the memory under its number belongs to another title.
+     * Closeout (correction 2): the same title whose type changed keeps its switch and snooze ([Releases.adopt]).
+     */
+    fun watch(i: Item): TitleWatch = Releases.adopt(titles[i.id.toString()], i)
 
-    /** P4-05 (D123, review A-F1): a queued release of [i] that was made for another save's title under that number. */
+    /** P4-05 (D123, review A-F1): the memory under [i]'s number was made for another save's title. */
     fun foreign(i: Item): Boolean = titles[i.id.toString()]?.key.let { it != null && it != Releases.fingerprint(i) }
 
-    /** P4-05 (D123): saves [w] for [i], stamped with the title's fingerprint. */
-    fun withWatch(i: Item, w: TitleWatch) = withWatch(i.id, w.copy(key = Releases.fingerprint(i)))
+    /**
+     * P4-05 closeout (correction 2): [p] was queued for [i] itself: by its own fingerprint, or (entries from before
+     * fingerprints) by the fingerprint of the memory it was queued under.
+     */
+    fun belongs(p: PendingRelease, i: Item): Boolean {
+        if (p.itemId != i.id) return false
+        val k = p.key ?: titles[i.id.toString()]?.key
+        return k == null || k == Releases.fingerprint(i)
+    }
+
+    /**
+     * P4-05 (D123): saves [w] for [i], stamped with the title's fingerprint. Closeout (correction 2): releases queued
+     * under this number for another title leave the queue in the same step (a snooze or switch edit made before the
+     * next reconcile can never adopt them); older entries without a fingerprint take this title's.
+     */
+    fun withWatch(i: Item, w: TitleWatch): ReleaseFile {
+        val fp = Releases.fingerprint(i)
+        val q = pending.mapNotNull { p -> when { p.itemId != i.id -> p; !belongs(p, i) -> null; p.key == null -> p.copy(key = fp); else -> p } }
+        return copy(titles = titles + (i.id.toString() to w.copy(key = fp)), pending = q)
+    }
 }
 
 /** What the next digest notification says. [itemIds]: one per line; [ids]: every release id it covers. */
@@ -156,8 +187,11 @@ object Releases {
     const val STALE_MS = 3L * 24 * 3600_000
     const val MAX_NOTIFIED = 1000
     const val MAX_PER_RUN = 30
-    /** P4-05: the current releases.json version (2: high-water marks, fingerprints, rebaseline, recheck fields). */
-    const val FILE_VERSION = 2
+    /**
+     * P4-05: the current releases.json version (2: high-water marks, fingerprints, rebaseline, recheck fields; 3, the
+     * closeout: trusted baselines, series positions, queued releases tied to their title).
+     */
+    const val FILE_VERSION = 3
 
     /**
      * P4-05 (D123): what identifies a title across saves: its type and the moment it was added (never edited). The
@@ -174,6 +208,9 @@ object Releases {
      * P4-05: brings a B25 file (version 1) up to date. Each linked title's high-water mark becomes the highest of its
      * last answer and every release id already announced or queued for that link; a game whose ":out" id was announced
      * counts as already out. Queued releases get their count back from their id. Nothing is announced by this.
+     * Closeout (version 3): a title with a usable last answer keeps it as its baseline ([TitleWatch.based]); a series
+     * gets its newest season and episode (from the last answer and from announced ids); queued releases take the
+     * fingerprint of the memory they were queued under.
      */
     fun migrate(f: ReleaseFile): ReleaseFile {
         if (f.version >= FILE_VERSION) return f
@@ -184,16 +221,39 @@ object Releases {
             countOf(id)?.let { (k, n) -> counts[k] = maxOf(counts[k] ?: 0, n) }
             if (id.endsWith(":out")) outs += id.removeSuffix(":out")
         }
-        val titles = f.titles.mapValues { (_, w) ->
-            val l = w.link
-            if (l == null) w else {
+        val titles = f.titles.mapValues { (_, w0) ->
+            val l = w0.link
+            val w = if (l == null || f.version >= 2) w0 else {
                 val k = "${l.provider}:${l.id}"
-                val hi = listOfNotNull(w.high, w.info?.out, counts[k]).maxOrNull()
-                w.copy(high = hi, gameOut = w.gameOut || k in outs || w.info?.released == true)
+                val hi = listOfNotNull(w0.high, w0.info?.out, counts[k]).maxOrNull()
+                w0.copy(high = hi, gameOut = w0.gameOut || k in outs || w0.info?.released == true)
             }
+            val info = w.info
+            val based = w.based || (info != null && (w.gameOut || info.released != null || w.high != null))
+            var hi: List<Int>? = if (w.hiS != null && w.hiE != null) listOf(w.hiS, w.hiE) else null
+            if (l?.provider == "tvmaze" && info != null) {
+                listOfNotNull(posOf(info), counts["${l.provider}:${l.id}"]?.let { posAt(it, info.perSeason) }, w.high?.let { posAt(it, info.perSeason) })
+                    .forEach { p -> if (hi == null || after(p, hi!!)) hi = p }
+            }
+            w.copy(based = based, hiS = hi?.get(0), hiE = hi?.get(1))
         }
-        val pending = f.pending.map { p -> if (p.upTo != null) p else countOf(p.id)?.let { (_, n) -> p.copy(upTo = n) } ?: p }
+        val pending = f.pending.map { p ->
+            val q = if (p.upTo != null) p else countOf(p.id)?.let { (_, n) -> p.copy(upTo = n) } ?: p
+            if (q.key == null) titles[q.itemId.toString()]?.key?.let { q.copy(key = it) } ?: q else q
+        }
         return f.copy(version = FILE_VERSION, titles = titles, pending = pending)
+    }
+
+    /**
+     * P4-05 closeout (correction 2): what is kept from [w] for [i]. The same title (or memory from before fingerprints)
+     * keeps everything; the same title whose type changed keeps its switch and snooze only; another title's memory is
+     * not kept. The link generation moves on, so an answer that was on its way for the old memory is thrown away.
+     */
+    fun adopt(w: TitleWatch?, i: Item): TitleWatch = when {
+        w == null -> TitleWatch()
+        w.key == null || w.key == fingerprint(i) -> w
+        w.key.substringAfter(':') == i.addedAt.toString() -> TitleWatch(gen = w.gen + 1, follow = w.follow, snoozeUntil = w.snoozeUntil)
+        else -> TitleWatch(gen = w.gen + 1)
     }
 
     /**
@@ -204,38 +264,55 @@ object Releases {
      */
     fun reconcile(f: ReleaseFile, items: List<Item>): ReleaseFile {
         val byId = items.associateBy { it.id }
-        val dropped = HashSet<Long>()
         val titles = HashMap<String, TitleWatch>()
         f.titles.forEach { (k, w) ->
-            val id = k.toLongOrNull() ?: return@forEach
-            val i = byId[id]
-            when {
-                i == null -> dropped += id
-                w.key == null -> titles[k] = w.copy(key = fingerprint(i))
-                w.key == fingerprint(i) -> titles[k] = w
-                // Review B-F2: the same title whose type you changed ("It's actually a series") keeps your switch and
-                // snooze; only its provider memory starts again.
-                w.key.substringAfter(':') == i.addedAt.toString() -> { dropped += id; titles[k] = TitleWatch(key = fingerprint(i), gen = w.gen + 1, follow = w.follow, snoozeUntil = w.snoozeUntil) }
-                else -> { dropped += id; titles[k] = TitleWatch(key = fingerprint(i), gen = w.gen + 1) }
-            }
+            val i = k.toLongOrNull()?.let { byId[it] } ?: return@forEach
+            // Review B-F2: the same title whose type you changed ("It's actually a series") keeps your switch and
+            // snooze; only its provider memory starts again ([adopt]).
+            titles[k] = adopt(w, i).copy(key = fingerprint(i))
         }
-        val pending = f.pending.filter { it.itemId !in dropped && it.itemId in byId }
+        // Closeout (correction 2): a queued release stays only with the title it was made for.
+        val pending = f.pending.mapNotNull { p ->
+            val i = byId[p.itemId]?.takeIf { f.belongs(p, it) } ?: return@mapNotNull null
+            if (p.key == null) p.copy(key = fingerprint(i)) else p
+        }
         val n = f.copy(titles = titles, pending = pending)
         return if (n == f) f else n
+    }
+
+    /**
+     * P4-05 closeout (correction 5): a title that stopped being followed (its switch is off, or it left its list:
+     * finished, paused, abandoned) rebaselines at once, not only at the next check, so leaving and coming back between
+     * two checks never announces what came out meanwhile. The link generation moves on, so an answer that was on its
+     * way is thrown away. Run whenever the library changes (and at each check).
+     */
+    fun markAway(f: ReleaseFile, items: List<Item>): ReleaseFile {
+        val byId = items.associateBy { it.id }
+        var changed = false
+        val titles = f.titles.mapValues { (k, w) ->
+            val i = k.toLongOrNull()?.let { byId[it] }
+            if (i == null || (w.key != null && w.key != fingerprint(i))) w
+            else if (!w.rebase && (w.based || w.info != null) && !(eligible(i) && switchedOn(w))) { changed = true; w.copy(rebase = true, gen = w.gen + 1) }
+            else w
+        }
+        return if (changed) f.copy(titles = titles) else f
     }
 
     /** P4-05 (D120): turning New releases on after it was off: the old queue is cleared and every title rebaselines. */
     fun setEnabled(f: ReleaseFile, on: Boolean): ReleaseFile = when {
         on == f.enabled -> f
-        !on -> f.copy(enabled = false, retryAt = 0)
-        else -> f.copy(enabled = true, pending = emptyList(), retryAt = 0, titles = f.titles.mapValues { (_, w) -> w.copy(rebase = true) })
+        // Closeout (correction 5): either way the link generations move on, so an answer asked for before the switch
+        // can never land after it (it would end the rebaseline with a count from before the pause).
+        !on -> f.copy(enabled = false, retryAt = 0, titles = f.titles.mapValues { (_, w) -> w.copy(gen = w.gen + 1) })
+        else -> f.copy(enabled = true, pending = emptyList(), retryAt = 0, titles = f.titles.mapValues { (_, w) -> w.copy(rebase = true, gen = w.gen + 1) })
     }
 
     /** P4-05 (D120): this title's own switch. Turning it back on clears its queue and rebaselines it. */
     fun setFollow(f: ReleaseFile, i: Item, on: Boolean): ReleaseFile {
         val w = f.watch(i)
         if (on == switchedOn(w)) return f
-        val g = maxOf(w.gen, f.watch(i.id).gen)
+        // Closeout (correction 5): the link generation moves on (see [setEnabled]).
+        val g = maxOf(w.gen, f.watch(i.id).gen) + 1
         val n = if (on) w.copy(follow = true, rebase = true, gen = g) else w.copy(follow = false, gen = g)
         return f.withWatch(i, n).copy(pending = if (on) f.pending.filter { it.itemId != i.id } else f.pending)
     }
@@ -290,18 +367,32 @@ object Releases {
     fun stillCurrent(i: Item, cur: TitleWatch, gen: Long, link: ReleaseLink, hasRawg: Boolean): Boolean =
         cur.gen == gen && (cur.key == null || cur.key == fingerprint(i)) && link.same(linkFor(i, cur, hasRawg))
 
-    /** You picked a match ("Find release info"): a new baseline (nothing already out is announced). */
+    /**
+     * P4-05 closeout (correction 5): an answer is stored only if [stillCurrent] and the title ([i] as the library has it
+     * now) is still followed: an answer for a title that was switched off or left its list meanwhile is refused.
+     * [force]: a check asked for while New releases is off.
+     */
+    fun applies(f: ReleaseFile, i: Item, gen: Long, link: ReleaseLink, hasRawg: Boolean, force: Boolean = false): Boolean =
+        stillCurrent(i, f.watch(i.id), gen, link, hasRawg) && eligible(i) && switchedOn(f.watch(i)) && (f.enabled || force)
+
+    /**
+     * You picked a match ("Find release info"). Another entry: a new baseline (nothing already out is announced).
+     * Closeout (correction 3): the entry it already follows (picked again, or the automatic one picked by hand) keeps
+     * its memory: its high-water mark, baseline and queue, so nothing is announced twice even without announced ids.
+     */
     fun pick(f: ReleaseFile, i: Item, link: ReleaseLink): ReleaseFile {
         val o = f.watch(i)
-        val g = f.watch(i.id).gen + 1
-        return relinked(f, i.id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = maxOf(g, o.gen + 1), key = fingerprint(i)))
+        val g = maxOf(f.watch(i.id).gen, o.gen) + 1
+        val current = o.link ?: if (o.unlinked) null else autoLink(i, hasRawg = true)
+        if (link.same(current)) return f.withWatch(i, o.copy(link = link, unlinked = false, gen = g))
+        return relinked(f, i.id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = g, key = fingerprint(i)))
     }
 
     /** You removed the link (also the automatic one). */
     fun unpick(f: ReleaseFile, i: Item): ReleaseFile {
         val o = f.watch(i)
-        val g = f.watch(i.id).gen + 1
-        return relinked(f, i.id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = maxOf(g, o.gen + 1), key = fingerprint(i)))
+        val g = maxOf(f.watch(i.id).gen, o.gen) + 1
+        return relinked(f, i.id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = g, key = fingerprint(i)))
     }
 
     /** Snooze for a week ([until] > now) or end the snooze (0). */
@@ -346,26 +437,79 @@ object Releases {
     private fun unitWord(t: MediaType) = if (t == MediaType.MANGA) "ch" else "ep"
 
     /**
+     * P4-05 closeout (correction 4): an answer that may set a baseline or move a high: not cancelled, and with real
+     * evidence: a count (shows, manga), a season and episode (series) or a known out / not-out state (games). Unknown
+     * is neither "out" nor "not out".
+     */
+    fun trusted(i: Item, info: ReleaseInfo): Boolean = !info.cancelled && when (i.type) {
+        MediaType.GAME -> info.released != null
+        MediaType.SERIES -> info.out != null || posOf(info) != null
+        else -> info.out != null
+    }
+
+    private val seRegex = Regex("^S(\\d+) E(\\d+)$")
+
+    /** P4-05 closeout (correction 3): a series answer's newest episode as [season, episode] ("S2 E3"), or null. */
+    internal fun posOf(info: ReleaseInfo?): List<Int>? =
+        info?.latest?.let { seRegex.find(it.trim()) }?.let { m -> listOfNotNull(m.groupValues[1].toIntOrNull(), m.groupValues[2].toIntOrNull()).takeIf { it.size == 2 && it[0] >= 1 } }
+
+    /** [a] comes after [b] (season first, then episode). */
+    internal fun after(a: List<Int>, b: List<Int>) = a[0] > b[0] || (a[0] == b[0] && a[1] > b[1])
+
+    /** Position from the very first episode, with these episodes-per-season counts (null: unknown). */
+    internal fun index(p: List<Int>, per: List<Int>?): Int? =
+        if (p[0] == 1) p[1] else per?.takeIf { it.size >= p[0] - 1 }?.take(p[0] - 1)?.sum()?.plus(p[1])
+
+    /** The season and episode of the [n]th episode with these counts (null: unknown). */
+    internal fun posAt(n: Int, per: List<Int>?): List<Int>? {
+        if (per.isNullOrEmpty() || n <= 0) return null
+        var rest = n
+        per.forEachIndexed { k, c -> if (rest <= c || k == per.lastIndex) return listOf(k + 1, rest); rest -= c }
+        return null
+    }
+
+    /**
      * Compares a new answer with the last good one (the baseline). Returns the updated watch and the releases to put in
-     * the digest. The first answer for a link (or after picking another link) only becomes the baseline: nothing that
-     * was already out is announced (D87). A release is announced only when it is out and you haven't had it yet.
+     * the digest. The first trusted answer for a link (or after picking another link) only becomes the baseline:
+     * nothing that was already out is announced (D87). A release is announced only when it is out and you haven't had
+     * it yet. Closeout: only a trusted answer ([trusted]) can set the baseline, move the high or end a rebaseline
+     * (correction 4); a series is followed by season and episode, so TVmaze recounting an earlier season never
+     * announces an episode twice (correction 3); every release carries its title's fingerprint (correction 2).
      */
     fun evaluate(i: Item, old: TitleWatch, info: ReleaseInfo, link: ReleaseLink, now: Long, zone: ZoneId): Pair<TitleWatch, List<PendingRelease>> {
-        val sameLink = link.same(old.link) || (old.link == null && old.info != null)
+        val sameLink = link.same(old.link) || (old.link == null && (old.info != null || old.based))
         val prev = old.info.takeIf { sameLink }
+        val trusted = trusted(i, info)
         // P4-05 (D120): after a pause the answer only becomes the baseline (nothing that came out meanwhile is announced).
-        val announce = prev != null && !old.rebase && !info.cancelled
-        // P4-05 (D118): the high-water mark of this link (B25 files without one use the last answer's count).
-        val high0 = if (sameLink) old.high ?: prev?.out else null
-        val wasOut = sameLink && (old.gameOut || prev?.released == true)
+        // B25 closeout F03 / closeout correction 4: an untrusted answer (cancelled, unknown) never announces anything.
+        val announce = sameLink && old.based && !old.rebase && trusted
+        // P4-05 (D118): the high-water mark of this link (no fallback to an untrusted earlier answer any more).
+        val high0 = if (sameLink) old.high else null
+        val hi0 = if (sameLink && old.hiS != null && old.hiE != null) listOf(old.hiS, old.hiE) else null
+        val wasOut = sameLink && old.gameOut
+        val pos = if (i.type == MediaType.SERIES) posOf(info) else null
+        val fp = fingerprint(i)
         val events = mutableListOf<PendingRelease>()
         val name = shortTitle(i.title)
-        // B25 closeout F03: a cancelled answer never announces anything (its counts can't be trusted).
         if (announce) {
             if (i.type == MediaType.GAME) {
                 if (info.released == true && !wasOut)
-                    events += PendingRelease("${link.provider}:${link.id}:out", i.id, "$name is out 🎮", now)
-            } else {
+                    events += PendingRelease("${link.provider}:${link.id}:out", i.id, "$name is out 🎮", now, key = fp)
+            } else if (pos != null && hi0 != null) {
+                // Correction 3: a series release is "S2 E3", whatever TVmaze says about earlier seasons later.
+                if (after(pos, hi0)) {
+                    val per = info.perSeason
+                    val top = index(pos, per)
+                    val from = index(hi0, per)
+                    val what = "S${pos[0]} E${pos[1]}"
+                    val fresh = if (top != null && from != null) top - maxOf(done(i, info) ?: from, from) else null
+                    if (fresh == null || fresh > 0) {
+                        val text = if (fresh != null) countText(name, fresh, what, false)
+                            else if (pos[0] == hi0[0] && pos[1] == hi0[1] + 1) "$name: $what is out" else noCountText(name, i.type, what, false)
+                        events += PendingRelease("${link.provider}:${link.id}:s${pos[0]}e${pos[1]}", i.id, text, now, upTo = top, base = from, what = what, key = fp, top = pos, from = hi0)
+                    }
+                }
+            } else if (i.type != MediaType.SERIES || hi0 == null) {
                 val o = info.out
                 if (o != null && high0 != null && o > high0) {
                     val base = maxOf(done(i, info) ?: high0, high0)
@@ -373,7 +517,7 @@ object Releases {
                     if (fresh > 0) {
                         val what = info.latest ?: (if (i.type == MediaType.MANGA) "Chapter $o" else "Episode $o")
                         val rep = info.certainty == Certainty.REPORTED
-                        events += PendingRelease("${link.provider}:${link.id}:${unitWord(i.type)}:$o", i.id, countText(name, fresh, what, rep), now, upTo = o, base = high0, what = what)
+                        events += PendingRelease("${link.provider}:${link.id}:${unitWord(i.type)}:$o", i.id, countText(name, fresh, what, rep), now, upTo = o, base = high0, what = what, key = fp)
                     }
                 }
             }
@@ -381,19 +525,29 @@ object Releases {
         val moved = movedNote(prev, info, zone) ?: old.moved.takeIf { prev != null && (info.next ?: info.date)?.dateKey == (prev.next ?: prev.date)?.dateKey }
         // B25 closeout F03: an answer without a count (incomplete) keeps the count from the last good answer.
         val kept = if (prev != null && info.out == null && i.type != MediaType.GAME) info.copy(out = prev.out, latest = info.latest ?: prev.latest, perSeason = info.perSeason ?: prev.perSeason) else info
-        // D118: the high only goes up (a cancelled answer's count is not trusted); a new link starts from its first answer.
-        val high = if (info.cancelled) high0 else listOfNotNull(high0, kept.out).maxOrNull()
-        val gameOut = wasOut || (info.released == true && !info.cancelled)
-        // Review B-F1: only a trusted answer (with a count, or a game's state, and not cancelled) ends the rebaseline,
-        // otherwise the next complete answer would announce the pause after all.
-        val trusted = !info.cancelled && (i.type == MediaType.GAME || info.out != null)
-        val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved, high = high, gameOut = gameOut, rebase = old.rebase && !trusted)
+        // D118: the high only goes up, and only with a trusted answer; a new link starts from its first trusted answer.
+        val high = if (trusted) listOfNotNull(high0, info.out).maxOrNull() else high0
+        val hi = if (trusted && pos != null && (hi0 == null || after(pos, hi0))) pos else hi0
+        val gameOut = wasOut || (trusted && info.released == true)
+        // Review B-F1 / correction 4: only a trusted answer ends the rebaseline or sets the baseline.
+        val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved, high = high, gameOut = gameOut,
+            rebase = old.rebase && !trusted, based = (sameLink && old.based) || trusted, hiS = hi?.get(0), hiE = hi?.get(1))
         return w to events
     }
 
     private fun countText(name: String, fresh: Int, what: String, reported: Boolean): String {
         val rep = if (reported) " (reported)" else ""
         return if (fresh == 1) "$name: $what is out$rep" else "$name: $fresh new, up to $what$rep"
+    }
+
+    /** P4-05 closeout (correction 6): the line when the first new one can't be known: no number is claimed. */
+    private fun noCountText(name: String, t: MediaType, what: String, reported: Boolean): String =
+        "$name: new ${if (t == MediaType.MANGA) "chapters" else "episodes"}, up to $what" + if (reported) " (reported)" else ""
+
+    /** What a B25 line said was the newest ("… up to Episode 12", "…: Chapter 9 is out"), for entries without [PendingRelease.what]. */
+    private fun legacyWhat(text: String): String? {
+        val t = text.removeSuffix(" (reported)")
+        return t.substringAfter("up to ", "").ifEmpty { null } ?: t.substringAfter(": ", "").removeSuffix(" is out").takeIf { t.endsWith(" is out") && it.isNotEmpty() }
     }
 
     /** D87: a date that moved, disappeared or was cancelled is noted for the app only (never a buzz). */
@@ -418,7 +572,7 @@ object Releases {
 
     /** Forgets titles that were deleted, and drops queued releases of titles no longer followed. */
     fun prune(f: ReleaseFile, items: List<Item>): ReleaseFile {
-        val g = reconcile(f, items)
+        val g = markAway(reconcile(f, items), items)
         val byId = items.associateBy { it.id }
         val pending = g.pending.filter { p -> byId[p.itemId]?.let { following(g, it) } == true }
         // P4-05 (D120): a title that is not followed now (switch off, finished, moved off its list) rebaselines when it
@@ -430,32 +584,53 @@ object Releases {
         return g.copy(titles = titles, pending = pending)
     }
 
+    /** How far a queued release reaches, counted the way [done] counts (series: from its season and episode). */
+    private fun upToOf(p: PendingRelease, info: ReleaseInfo?): Int? = p.top?.let { index(it, info?.perSeason) } ?: p.upTo ?: countOf(p.id)?.second
+
+    /** The high a queued release was above, counted the same way (null: unknown, as for B25 entries). */
+    private fun baseOf(p: PendingRelease, info: ReleaseInfo?): Int? = if (p.from != null) index(p.from, info?.perSeason) else p.base
+
     /**
      * P4-05 (D119): just before the digest, queued releases you have already watched or read leave the queue (and are
-     * remembered, so they never come back). Entries of another save's title are never measured against this title.
+     * remembered, so they never come back). Entries made for another title are never measured against this title.
      */
     fun dropConsumed(f: ReleaseFile, items: List<Item>): ReleaseFile {
         val byId = items.associateBy { it.id }
         val gone = f.pending.filter { p ->
-            val i = byId[p.itemId]?.takeIf { !f.foreign(it) } ?: return@filter false
-            val upTo = p.upTo ?: countOf(p.id)?.second ?: return@filter false
-            val d = done(i, f.watch(i).info) ?: return@filter false
+            val i = byId[p.itemId]?.takeIf { f.belongs(p, it) } ?: return@filter false
+            val info = f.watch(i).info
+            val upTo = upToOf(p, info) ?: return@filter false
+            val d = done(i, info) ?: return@filter false
             d >= upTo
         }.map { it.id }.toSet()
         if (gone.isEmpty()) return f
         return f.copy(pending = f.pending.filter { it.id !in gone }, notified = (f.notified + gone.filter { it !in f.notified }).takeLast(MAX_NOTIFIED))
     }
 
-    /** P4-05 (D119): the digest line for one title's queued releases, counted against what you have had now. */
+    /**
+     * P4-05 (D119): the digest line for one title's queued releases, counted against what you have had now.
+     * Closeout (correction 6): when the first new one is not known for every entry (B25 entries, or B25 and newer ones
+     * mixed), no number is claimed: "new episodes, up to Episode 14", or "Episode 14 is out" when only one is left.
+     */
     internal fun lineFor(i: Item, ps: List<PendingRelease>, w: TitleWatch): String? {
         val newest = ps.maxBy { it.at }
-        val counted = ps.filter { it.upTo != null && it.base != null && it.what != null }
-        if (i.type == MediaType.GAME || counted.isEmpty()) return newest.text
-        val top = counted.maxBy { it.upTo!! }
-        val base = counted.minOf { it.base!! }
-        val fresh = top.upTo!! - maxOf(done(i, w.info) ?: base, base)
+        if (i.type == MediaType.GAME) return newest.text
+        val info = w.info
+        val top = ps.maxBy { upToOf(it, info) ?: -1 }
+        val topN = upToOf(top, info)
+        val what = top.what ?: legacyWhat(top.text) ?: return newest.text
+        val rep = info?.certainty == Certainty.REPORTED || ps.any { it.text.endsWith("(reported)") }
+        val d = done(i, info)
+        if (topN != null && d != null && d >= topN) return null
+        val bases = ps.map { baseOf(it, info) }
+        val name = shortTitle(i.title)
+        if (topN == null || bases.any { it == null }) {
+            return if (topN != null && d != null && topN - d == 1) "$name: $what is out" + (if (rep) " (reported)" else "") else noCountText(name, i.type, what, rep)
+        }
+        val base = bases.filterNotNull().min()
+        val fresh = topN - maxOf(d ?: base, base)
         if (fresh <= 0) return null
-        return countText(shortTitle(i.title), fresh, top.what!!, w.info?.certainty == Certainty.REPORTED || top.text.endsWith("(reported)"))
+        return countText(name, fresh, what, rep)
     }
 
     /**
@@ -470,8 +645,9 @@ object Releases {
         val byId = items.associateBy { it.id }
         val ready = f.pending.filter { p ->
             val i = byId[p.itemId]
-            // Review A-F1: a release queued for another save's title under this number is never announced as this one.
-            i != null && !f.foreign(i) && following(f, i) && f.watch(i).snoozeUntil <= now && p.id !in f.notified
+            // Review A-F1 / closeout correction 2: a release queued for another title under this number is never
+            // announced as this one, whatever edits were made to this title's memory before the next reconcile.
+            i != null && f.belongs(p, i) && following(f, i) && f.watch(i).snoozeUntil <= now && p.id !in f.notified
         }
         if (ready.isEmpty()) return null
         val perItem = ready.groupBy { it.itemId }
@@ -573,7 +749,9 @@ object Releases {
     private fun problemOf(w: TitleWatch) = w.problem?.let { p -> runCatching { ReleaseProblem.valueOf(p) }.getOrNull() }
 
     fun health(w: TitleWatch, link: ReleaseLink?, now: Long, enabled: Boolean = true): Health {
-        val p = problemOf(w)
+        // Closeout (correction 7): while New releases is off nothing is checked, so a passing problem (offline, an odd
+        // answer) from before is no problem now; a key or a missing entry still needs you.
+        val p = problemOf(w)?.takeIf { enabled || it == ReleaseProblem.KEY || it == ReleaseProblem.NOT_FOUND }
         val old = w.okAt > 0 && now - w.okAt > STALE_MS
         return when {
             link == null || p == ReleaseProblem.KEY || p == ReleaseProblem.NOT_FOUND -> Health.NEEDS_YOU

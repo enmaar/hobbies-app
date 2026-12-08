@@ -250,24 +250,13 @@ fun ReleaseCard(i: Item, state: AppState) {
     }
 }
 
-/** A first check right after linking: only the baseline (and the status line), never a notification. */
-private suspend fun checkOne(ctx: android.content.Context, i: Item): Unit = withContext(Dispatchers.IO) {
-    val w = ReleaseStore.get(ctx).watch(i)
-    val keys = ctx.repo.lengthKeys()
-    val hasRawg = keys.rawg.isNotBlank()
-    val link = Releases.linkFor(i, w, hasRawg) ?: return@withContext
-    val zone = ZoneId.systemDefault()
-    // B25 closeout F02: an answer is kept only if the title still has this link (not linked / unlinked meanwhile).
-    when (val r = ReleaseSources(HttpFetch).check(link, keys)) {
-        is com.hobbies.tracker.net.ReleaseResult.Ok -> ReleaseStore.applyAnswer(ctx, i, w.gen, link, hasRawg) { f, cur ->
-            val (nw, ev) = Releases.evaluate(i, cur, r.info, link, System.currentTimeMillis(), zone)
-            Releases.enqueue(f.withWatch(i, nw), ev)
-        }
-        is com.hobbies.tracker.net.ReleaseResult.Failed -> ReleaseStore.applyAnswer(ctx, i, w.gen, link, hasRawg) { f, cur ->
-            f.withWatch(i, cur.copy(triedAt = System.currentTimeMillis(), problem = r.problem.name))
-        }
-    }
-    Unit
+/**
+ * A first check right after linking: only the baseline (and the status line), never a notification. P4-05 closeout
+ * (correction 1): through the same checker as the background run, so the answer is dropped if a restore, a relink or
+ * a switch change overtook it.
+ */
+private suspend fun checkOne(ctx: android.content.Context, i: Item) {
+    com.hobbies.tracker.system.ReleaseAlerts.checkOne(ctx, i)
 }
 
 private fun providerName(p: String) = when (p) {

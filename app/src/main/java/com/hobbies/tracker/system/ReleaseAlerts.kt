@@ -13,7 +13,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.ReleaseAnswer
+import com.hobbies.tracker.data.ReleaseChecker
 import com.hobbies.tracker.data.ReleaseFile
+import com.hobbies.tracker.data.ReleaseStoreCore
 import com.hobbies.tracker.data.ReleaseLink
 import com.hobbies.tracker.data.Releases
 import com.hobbies.tracker.data.TitleWatch
@@ -23,8 +26,6 @@ import com.hobbies.tracker.net.ReleaseResult
 import com.hobbies.tracker.net.ReleaseSources
 import com.hobbies.tracker.repo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,45 +45,34 @@ import java.util.concurrent.TimeUnit
  */
 object ReleaseStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val lock = Mutex()
-    private val _state = MutableStateFlow<ReleaseFile?>(null)
+    @Volatile private var inst: ReleaseStoreCore? = null
     const val FILE = "releases.json"
 
     private fun file(c: Context) = File(c.applicationContext.filesDir, FILE)
 
-    /** P4-05: a B25 file (version 1) is brought up to date in memory; it is saved as version 2 with the next change. */
+    /** P4-05: a B25 file (version 1) or a version 2 file is brought up to date in memory; saved as the current version with the next change. */
     private fun load(c: Context): ReleaseFile =
         Releases.migrate(runCatching { json.decodeFromString(ReleaseFile.serializer(), file(c).readText()) }.getOrDefault(ReleaseFile(version = Releases.FILE_VERSION)))
 
-    fun state(c: Context): StateFlow<ReleaseFile?> {
-        if (_state.value == null) _state.value = load(c)
-        return _state
-    }
-
-    suspend fun get(c: Context): ReleaseFile = lock.withLock { _state.value ?: load(c).also { _state.value = it } }
-
-    suspend fun update(c: Context, f: (ReleaseFile) -> ReleaseFile): ReleaseFile = withContext(Dispatchers.IO) {
-        lock.withLock {
-            val cur = _state.value ?: load(c)
-            val n = f(cur)
-            if (n != cur && ScrollCatches.persist(file(c), json.encodeToString(ReleaseFile.serializer(), n))) { _state.value = n; n } else cur
+    /** P4-05 closeout: the store itself (one lock for writes, serialized first read; data/ReleaseCore.kt). */
+    internal fun core(c: Context): ReleaseStoreCore = inst ?: synchronized(this) {
+        inst ?: run {
+            val app = c.applicationContext
+            ReleaseStoreCore({ load(app) }, { n -> ScrollCatches.persist(file(app), json.encodeToString(ReleaseFile.serializer(), n)) }, ReleaseAlerts::epoch).also { inst = it }
         }
     }
+
+    fun state(c: Context): StateFlow<ReleaseFile?> = core(c).state()
+
+    suspend fun get(c: Context): ReleaseFile = withContext(Dispatchers.IO) { core(c).get() }
+
+    suspend fun update(c: Context, f: (ReleaseFile) -> ReleaseFile): ReleaseFile = withContext(Dispatchers.IO) { core(c).update(null, f) }
 
     /**
      * B25 closeout F01: one atomic step that also says whether it was saved. [f] returns the new state and a result;
      * the result comes back only when the new state is on disk (null when nothing changed or the write failed).
      */
-    suspend fun <T : Any> claim(c: Context, f: (ReleaseFile) -> Pair<ReleaseFile, T?>): T? = withContext(Dispatchers.IO) {
-        lock.withLock {
-            val cur = _state.value ?: load(c)
-            val (n, r) = f(cur)
-            if (r == null || n == cur) return@withLock null
-            if (ScrollCatches.persist(file(c), json.encodeToString(ReleaseFile.serializer(), n))) { _state.value = n; r } else null
-        }
-    }
-
-    suspend fun watch(c: Context, id: Long, f: (TitleWatch) -> TitleWatch) = update(c) { it.withWatch(id, f(it.watch(id))) }
+    suspend fun <T : Any> claim(c: Context, f: (ReleaseFile) -> Pair<ReleaseFile, T?>): T? = withContext(Dispatchers.IO) { core(c).claim(null, f) }
 
     /** P4-05 (D120): turning it back on clears the old queue and rebaselines every title. */
     suspend fun setEnabled(c: Context, on: Boolean) { update(c) { Releases.setEnabled(it, on) }; ReleaseAlerts.reschedule(c) }
@@ -95,31 +85,15 @@ object ReleaseStore {
     /** P4-05 (D120): turning one title back on clears its queue and rebaselines it. */
     suspend fun setFollow(c: Context, i: Item, on: Boolean) = update(c) { Releases.setFollow(it, i, on) }
 
-    /** P4-05 (D123): after a restore (or at start): memory that belongs to another save's title is dropped. */
-    suspend fun reconcile(c: Context, items: List<Item>) = update(c) { Releases.reconcile(it, items) }
-
     suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { Releases.snooze(it, i, now + Releases.SNOOZE_MS) }
 
     suspend fun unsnooze(c: Context, i: Item) = update(c) { Releases.snooze(it, i, 0) }
 
-    /** You picked a match: a new baseline (nothing already out is announced). */
+    /** You picked a match: a new baseline (the same entry again keeps its memory). */
     suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { Releases.pick(it, i, link) }
 
     /** You removed the link (also the automatic one). */
     suspend fun unlink(c: Context, i: Item) = update(c) { Releases.unpick(it, i) }
-
-    /**
-     * B25 closeout F02: stores a provider answer only if the title still has the link (and link generation) it was
-     * asked with. Used by the background run and by the first check right after linking.
-     */
-    suspend fun applyAnswer(c: Context, item: Item, gen: Long, link: ReleaseLink, hasRawg: Boolean, f: (ReleaseFile, TitleWatch) -> ReleaseFile): Boolean {
-        var applied = false
-        update(c) { file ->
-            val cur = file.watch(item.id)
-            if (!Releases.stillCurrent(item, cur, gen, link, hasRawg)) file else { applied = true; f(file, file.watch(item)) }
-        }
-        return applied
-    }
 }
 
 /**
@@ -140,99 +114,75 @@ object ReleaseAlerts {
      */
     suspend fun run(c: Context, net: Fetch = HttpFetch, now: () -> Long = System::currentTimeMillis, pause: Long = 700, force: Boolean = false, digest: Boolean = true): RunResult = running.withLock {
         withContext(Dispatchers.IO) {
-            val repo = c.repo
-            val file0 = ReleaseStore.get(c)
-            if (!file0.enabled && !force) return@withContext RunResult(0, 0, 0, 0)
-            if (com.hobbies.tracker.backup.RestoreGuard.active) return@withContext RunResult(0, 0, 0, 0)
-            val items = repo.allItemsOnce()
-            // P4-05 (D123): memory of another save's titles never meets this save's titles.
-            ReleaseStore.reconcile(c, items)
-            val keys = repo.lengthKeys()
-            val zone = ZoneId.systemDefault()
-            val sources = ReleaseSources(net, now, { zone })
-            val list = Releases.toCheck(if (force) file0.copy(enabled = true) else file0, items)
-            var failed = 0; var queued = 0
-            list.forEachIndexed { n, item ->
-                if (n > 0 && pause > 0) delay(pause)
-                val w = ReleaseStore.get(c).watch(item)
-                val hasRawg = keys.rawg.isNotBlank()
-                val link = Releases.linkFor(item, w, hasRawg)
-                if (link == null) return@forEachIndexed
-                when (val r = sources.check(link, keys)) {
-                    is ReleaseResult.Ok -> {
-                        val t = now()
-                        // F02: dropped when the title was linked / unlinked while the answer was on its way.
-                        ReleaseStore.applyAnswer(c, item, w.gen, link, hasRawg) { f, cur ->
-                            val (nw, ev) = Releases.evaluate(item, cur, r.info, link, t, zone)
-                            val before = f.pending.size
-                            val g = Releases.enqueue(f.withWatch(item, nw), ev)
-                            queued += g.pending.size - before
-                            g
-                        }
-                    }
-                    is ReleaseResult.Failed -> {
-                        failed++
-                        val t = now()
-                        ReleaseStore.applyAnswer(c, item, w.gen, link, hasRawg) { f, cur ->
-                            f.withWatch(item, cur.copy(link = cur.link ?: link.takeIf { l -> !l.auto }, triedAt = t, problem = r.problem.name))
-                        }
-                    }
-                }
-            }
-            // Review A-F4: the titles are read again (a restore may have finished meanwhile); never during a restore.
-            if (!com.hobbies.tracker.backup.RestoreGuard.active) {
-                val gen = com.hobbies.tracker.backup.RestoreGuard.generation
-                val fresh = repo.allItemsOnce()
-                ReleaseStore.update(c) { if (restoredSince(gen)) it else Releases.prune(it, fresh).copy(lastRunAt = now()) }
-            }
+            val keys = c.repo.lengthKeys()
+            val sources = ReleaseSources(net, now, { ZoneId.systemDefault() })
+            // P4-05 closeout (correction 1): data/ReleaseCore.kt does the work, every change tied to one restore generation.
+            val r = checker(c) { _, link -> answer(sources.check(link, keys)) }.check(now, pause, force)
             val posted = if (digest) postIfDue(c, now()) else 0
-            RunResult(list.size, failed, queued, posted)
+            RunResult(r.checked, r.failed, r.queued, posted)
         }
     }
+
+    /** The first check right after you picked a link (the title page): only the baseline, never a notification. */
+    suspend fun checkOne(c: Context, i: Item, net: Fetch = HttpFetch): Boolean = withContext(Dispatchers.IO) {
+        val keys = c.repo.lengthKeys()
+        val link = Releases.linkFor(i, ReleaseStore.get(c).watch(i), keys.rawg.isNotBlank()) ?: return@withContext false
+        val sources = ReleaseSources(net)
+        checker(c) { _, l -> answer(sources.check(l, keys)) }.checkOne(i, link, System::currentTimeMillis)
+    }
+
+    /**
+     * P4-05 (D123) / closeout corrections 1 and 5: release memory follows the library (another save's titles dropped,
+     * titles that stopped being followed rebaseline). At start, after a restore or recovery, and on every library change.
+     */
+    suspend fun reconcile(c: Context): Boolean = withContext(Dispatchers.IO) { checker(c, noAsk).reconcile() }
+
+    /**
+     * P4-05 closeout (correction 1): the restore generation, read so that a restore starting during the read is
+     * noticed (the generation goes up before the guard turns on); null while a restore or a needed recovery runs.
+     */
+    fun epoch(): Long? {
+        val g = com.hobbies.tracker.backup.RestoreGuard.generation
+        return if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != g) null else g
+    }
+
+    private fun answer(r: ReleaseResult): ReleaseAnswer = when (r) {
+        is ReleaseResult.Ok -> ReleaseAnswer.Ok(r.info)
+        is ReleaseResult.Failed -> ReleaseAnswer.Failed(r.problem)
+    }
+
+    private val noAsk: suspend (Item, ReleaseLink) -> ReleaseAnswer = { _, _ -> ReleaseAnswer.Failed(com.hobbies.tracker.data.ReleaseProblem.ERROR) }
+
+    private fun checker(c: Context, ask: suspend (Item, ReleaseLink) -> ReleaseAnswer) = ReleaseChecker(
+        store = ReleaseStore.core(c),
+        epoch = ReleaseAlerts::epoch,
+        items = { c.repo.allItemsOnce() },
+        hasRawg = { c.repo.lengthKeys().rawg.isNotBlank() },
+        ask = ask,
+        zone = { ZoneId.systemDefault() },
+    )
 
     /**
      * Posts the digest when due (D87). The ids are remembered BEFORE the notification is shown, so a crash in between
      * can only lose one digest, never show the same release twice.
      */
     suspend fun postIfDue(c: Context, now: Long = System.currentTimeMillis()): Int = posting.withLock {
-        // Review round 2 (N1): never during a restore or a recovery that is still needed, and nothing measured against a
-        // title list that a restore replaced meanwhile.
-        if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock 0
-        val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
-        val repo = c.repo
-        val s = repo.prefs.get()
+        // Review round 2 (N1) / closeout correction 1: never during a restore or a recovery that is still needed, and
+        // nothing (clean-up, claim, driving retry) measured against a title list that a restore replaced meanwhile.
+        val s = c.repo.prefs.get()
         val zone = ZoneId.systemDefault()
         val quiet = QuietHours.isQuiet(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalTime())
         val driving = com.hobbies.tracker.ui.fx.Motion.driving(s, now)
-        val items = repo.allItemsOnce()
-        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         // F01: the plan is made from the saved state and claimed (ids remembered, day marked) in the same locked step;
         // the notification is shown only when that claim is safely on disk.
-        // P4-05 (D119): first, releases you have already watched or read leave the queue for good.
-        // Review A-F1: and memory of another save's titles leaves first (the alarm can post without a run).
-        ReleaseStore.update(c) { if (restoredSince(restoreGen)) it else Releases.dropConsumed(Releases.reconcile(it, items), items) }
-        val plan = ReleaseStore.claim(c) { f ->
-            val p = if (restoredSince(restoreGen)) null else Releases.digest(f, items, now, zone, quiet, driving)
-            if (p == null) f to null else Releases.afterDigest(f, p, today) to p
+        when (val d = checker(c, noAsk).digest(now, quiet, driving)) {
+            is ReleaseChecker.Digest.Post -> { Notifier.releaseDigest(c, d.plan, d.items.associateBy { it.id }); d.plan.lines.size }
+            // Held back only because you were driving: tried again in half an hour (F04: saved, so the next daily alarm
+            // can't overwrite it).
+            is ReleaseChecker.Digest.Retry -> { scheduleAt(c, d.at); 0 }
+            ReleaseChecker.Digest.None -> 0
         }
-        if (plan == null) {
-            // Held back only because you were driving: try again in half an hour (still before quiet hours). F04: the
-            // retry is saved, so the next daily alarm can't overwrite it.
-            val f = ReleaseStore.get(c)
-            if (driving && f.enabled && f.pending.isNotEmpty() && f.lastDigestDay != today.toString()) {
-                val at = now + 30 * 60_000L
-                ReleaseStore.update(c) { it.copy(retryAt = at) }
-                scheduleAt(c, at)
-            }
-            return@withLock 0
-        }
-        Notifier.releaseDigest(c, plan, items.associateBy { it.id })
-        plan.lines.size
     }
-
-    /** Review round 2 (N1): a restore started (or is still running) since [gen] was read: the title list is out of date. */
-    private fun restoredSince(gen: Long) =
-        com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != gen
 
     /** The 12-hour check and the digest alarm (not in Hobbies Test, which has no background reminders). */
     suspend fun reschedule(c: Context) {

@@ -10,6 +10,7 @@ import com.hobbies.tracker.repo
 import com.hobbies.tracker.system.ReleaseAlerts
 import com.hobbies.tracker.system.ReleaseStore
 import java.io.File
+import kotlinx.coroutines.async
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -18,13 +19,20 @@ import java.time.ZoneId
  * it makes is synthetic ("P405 …"); no key, account or network is used: provider answers are recorded fake answers fed
  * through the real release checker ([ReleaseAlerts.run]) and the real phone-only store (releases.json).
  *
- *   test_p405 run – synthetic provider sequences (high-water, game out/not out/out, consumed before the digest, off/on,
- *                   different-save restore through the real [Backups.restore], same save kept, date scope, file version).
+ *   test_p405 run      – synthetic provider sequences (high-water, game out/not out/out, consumed before the digest, off/on,
+ *                        different-save restore through the real [Backups.restore], same save kept, date scope, file version).
+ *   test_p405 closeout – the closeout corrections on the device: a TVmaze season recount, Steam's empty release date,
+ *                        a title leaving and coming back between checks (the library observer), and a real restore of
+ *                        another save overtaking a running check whose provider answer is held back.
+ *   test_p405 upgrade  – after updating over an older build (smoke update step): the release file that build left behind
+ *                        (B25 format) is read, migrated and checked, and the same answers announce nothing twice.
  */
 object P405Hooks {
     suspend fun step(app: Context, step: String, out: StringBuilder) {
         when (step) {
             "run" -> run(app, out)
+            "closeout" -> closeout(app, out)
+            "upgrade" -> upgrade(app, out)
             else -> out.append("P405=unknown step\n")
         }
     }
@@ -156,6 +164,178 @@ object P405Hooks {
         line("NO_LOGS", repo.allLogsOnce().none { it.itemId in mine })
         line("ONE_PICK_PER_MOMENT", repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 })
         line("PENDING_IDS_STABLE", f().pending.map(PendingRelease::id).let { it.size == it.toSet().size })
+        line("FILE_VERSION_SAVED", File(app.filesDir, ReleaseStore.FILE).readText().contains("\"version\":${Releases.FILE_VERSION}"))
+    }
+
+    // ------------------------------------------------------------------ closeout (external review 8.2)
+
+    private fun tvShow(per: List<Int>) = mapOf(
+        "https://api.tvmaze.com/shows/9102/seasons" to per.indices.joinToString(",", "[", "]") { k -> """{"number":${k + 1},"episodeOrder":${if (k == per.lastIndex) 10 else per[k]}}""" },
+        "https://api.tvmaze.com/shows/9102" to """{"id":9102,"name":"P405 Series","status":"Running","_embedded":{"previousepisode":{"season":${per.size},"number":${per.last()}}}}""",
+    )
+
+    private fun steam2(body: String) = """{"9104":{"success":true,"data":{"name":"P405 Game 2","release_date":$body}}}"""
+
+    private suspend fun closeout(app: Context, out: StringBuilder) {
+        val repo = app.repo
+        val zone = ZoneId.systemDefault()
+        val stamp = System.currentTimeMillis()
+        val future = stamp / 1000 + 3 * 24 * 3600L
+        fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+
+        val sId = repo.add("P405 Series $stamp", MediaType.SERIES, Moment.BEDTIME)
+        repo.save(repo.get(sId)!!.copy(source = "tvmaze", externalId = "9102", season = 2, episode = 1))
+        repo.moveTo(sId, Place.UP_NEXT)
+        val gId = repo.add("P405 Game 2 $stamp", MediaType.GAME, Moment.DECK, someday = true)
+        repo.save(repo.get(gId)!!.copy(source = "steam", externalId = "9104"))
+        val aId = repo.add("P405 Away $stamp", MediaType.ANIME, Moment.BEDTIME)
+        repo.save(repo.get(aId)!!.copy(source = "anilist", externalId = "9105", episode = 10))
+        repo.moveTo(aId, Place.CAUGHT_UP)
+        val mine = setOf(sId, gId, aId)
+        val all = repo.allItemsOnce()
+        ReleaseStore.update(app) { f0 ->
+            var f = Releases.setEnabled(f0.copy(enabled = false), true).copy(notified = emptyList(), lastDigestDay = "")
+            all.filter { it.id !in mine && Releases.eligible(it) }.forEach { f = f.withWatch(it, f.watch(it).copy(follow = false)) }
+            f
+        }
+        var per = listOf(10, 1)
+        var steamBody = """{"coming_soon":true,"date":"Q2 2027"}"""
+        var aniNext = 11
+        fun answers(): Map<String, Any> = tvShow(per) + mapOf(
+            "https://store.steampowered.com/api/appdetails" to steam2(steamBody),
+            "https://graphql.anilist.co" to ani(aniNext, future),
+        )
+        suspend fun check() = ReleaseAlerts.run(app, TestHooks.B25Fetch(answers()), pause = 0, digest = false).queued
+        suspend fun f() = ReleaseStore.get(app)
+        line("FILE_VERSION", f().version)
+
+        // Correction 3: TVmaze recounts season 1 between checks: S2 E2 and S2 E3 are each announced once.
+        val tv = listOf(listOf(10, 1), listOf(10, 2), listOf(11, 2), listOf(11, 3)).map { per = it; check() }
+        line("TV_QUEUED", tv.joinToString(","))
+        line("TV_IDS", f().pending.filter { it.itemId == sId }.map { it.id }.sorted().joinToString(","))
+
+        // Correction 4: Steam answers "release_date": {} (no state): unknown, never "out"; the real release still alerts.
+        steamBody = "{}"; line("STEAM_EMPTY_QUEUED", check())
+        val g = repo.get(gId)!!
+        line("STEAM_EMPTY_UNKNOWN", f().watch(g).info?.released == null && !f().watch(g).gameOut && f().watch(g).based)
+        steamBody = """{"coming_soon":false,"date":"8 Dec, 2026"}"""; line("STEAM_OUT_QUEUED", check())
+
+        // Correction 5: the anime leaves its list and comes back between two checks (the library observer sees both):
+        // what came out meanwhile stays silent, the next new episode alerts.
+        repo.moveTo(aId, Place.SOMEDAY)
+        var away = false
+        repeat(20) { if (!away) { kotlinx.coroutines.delay(250); away = f().watch(repo.get(aId)!!).rebase } }
+        line("AWAY_REBASE", away)
+        repo.moveTo(aId, Place.CAUGHT_UP)
+        kotlinx.coroutines.delay(500)
+        aniNext = 13; line("AWAY_RETURN_QUEUED", check())
+        aniNext = 14; line("AWAY_NEXT_QUEUED", check())
+        line("AWAY_IDS", f().pending.filter { it.itemId == aId }.joinToString(",") { it.id })
+
+        // Correction 1: a check is running (its provider answer held back) when another save is restored: the series'
+        // number now holds another title. Right after the restore you link that title and switch the anime off. The
+        // check then finishes: none of that is undone, and the game's queue and digest are intact.
+        line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed")
+        val file = File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
+        val ins = file?.let { Backups.inspectFile(it) }
+        if (ins !is Inspection.Ok) { line("ERROR", "no backup to restore"); return }
+        val original = ins.data
+        val other = BackupFormat.seal(original.copy(items = original.items.map { if (it.id == sId) it.copy(title = "P405 Other series $stamp", addedAt = it.addedAt + 1) else it }))
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        aniNext = 20; per = listOf(11, 5)
+        val held = object : com.hobbies.tracker.net.Fetch {
+            val inner = TestHooks.B25Fetch(answers())
+            private fun hold() { asked.countDown(); go.await(60, java.util.concurrent.TimeUnit.SECONDS) }
+            override fun get(url: String): String { hold(); return inner.get(url) }
+            override fun post(url: String, body: String): String { hold(); return inner.post(url, body) }
+        }
+        val running = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async { ReleaseAlerts.run(app, held, pause = 0, digest = false) }
+        line("CHECK_HELD", asked.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        val gameQueue = f().pending.filter { it.itemId == gId }.map { it.id }
+        line("OTHER_SAVE_RESTORE", Backups.restore(app, other).javaClass.simpleName)
+        val otherTitle = repo.get(sId)!!
+        val pick = com.hobbies.tracker.data.ReleaseLink("tvmaze", "9999", "Other")
+        ReleaseStore.link(app, otherTitle, pick)
+        ReleaseStore.setFollow(app, repo.get(aId)!!, false)
+        val before = f()
+        go.countDown()
+        val r = runCatching { running.await() }
+        line("HELD_CHECK_FINISHED", r.isSuccess)
+        val after = f()
+        line("B_LINK_KEPT", after.watch(otherTitle).link == pick)
+        line("B_SWITCH_KEPT", after.watch(repo.get(aId)!!).follow == false)
+        line("B_QUEUE_KEPT", after.pending.filter { it.itemId == gId }.map { it.id } == gameQueue && gameQueue.isNotEmpty())
+        line("B_UNCHANGED_BY_STALE_CHECK", after == before)
+        val today = LocalDate.now(zone)
+        val at1830 = today.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
+        line("B_DIGEST", Releases.digest(after, repo.allItemsOnce(), at1830, zone, false, false)?.lines?.joinToString(" | ") { it.substringAfter(": ") })
+        line("BACK_RESTORE", Backups.restore(app, original).javaClass.simpleName)
+        line("BACK_TITLE", repo.get(sId)?.title?.startsWith("P405 Series") == true)
+        line("NO_LOGS", repo.allLogsOnce().none { it.itemId in mine })
+        line("ONE_PICK_PER_MOMENT", repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 })
+        line("FILE_VERSION_SAVED", File(app.filesDir, ReleaseStore.FILE).readText().contains("\"version\":${Releases.FILE_VERSION}"))
+    }
+
+    /**
+     * After updating over an older build (P4-04 build 251 in the closeout run) whose B25 scenario left a populated
+     * release file behind: it reads as that format, migrates without announcing anything, keeps every switch, snooze,
+     * announced id and queued release, and the same provider answers queue nothing a second time.
+     */
+    private suspend fun upgrade(app: Context, out: StringBuilder) {
+        val repo = app.repo
+        val zone = ZoneId.systemDefault()
+        fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+        val raw = File(app.filesDir, ReleaseStore.FILE).takeIf { it.exists() }?.readText()
+        if (raw == null) { line("ERROR", "no release file from the older build"); return }
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val old = json.decodeFromString(com.hobbies.tracker.data.ReleaseFile.serializer(), raw)
+        line("OLD_VERSION", old.version)
+        line("OLD_TITLES", old.titles.size)
+        line("OLD_NOTIFIED", old.notified.size)
+        line("OLD_PENDING", old.pending.size)
+        val f = ReleaseStore.get(app)
+        line("MIGRATED_VERSION", f.version)
+        line("ENABLED_KEPT", f.enabled == old.enabled)
+        line("NOTIFIED_KEPT", f.notified == old.notified)
+        line("PENDING_KEPT", f.pending.map { it.id } == old.pending.map { it.id })
+        line("SWITCHES_KEPT", old.titles.all { (k, w) -> f.titles[k]?.follow == w.follow && f.titles[k]?.snoozeUntil == w.snoozeUntil })
+        val linked = f.titles.filter { it.value.info != null }
+        line("BASELINES_KEPT", linked.isNotEmpty() && linked.values.all { it.based })
+        line("HIGH_AT_LEAST_LAST", linked.values.all { w -> w.info?.out == null || (w.high ?: -1) >= w.info!!.out!! })
+        val items = repo.allItemsOnce()
+        val b25 = items.filter { it.title.startsWith("B25 ") }
+        val anime = b25.firstOrNull { it.type == MediaType.ANIME }
+        val show = b25.firstOrNull { it.type == MediaType.SERIES }
+        if (anime == null || show == null) { line("ERROR", "no B25 titles from the older build"); return }
+        line("SERIES_POSITION", f.watch(show).let { "${it.hiS}/${it.hiE}" })
+        // The answers the older build saw last: nothing is announced again.
+        val future = System.currentTimeMillis() / 1000 + 3 * 24 * 3600L
+        fun answers(aniOut: Int, prevEp: Int): Map<String, Any> = mapOf(
+            "https://graphql.anilist.co" to """{"data":{"Media":{"title":{"english":"B25 Anime"},"status":"RELEASING","episodes":24,"nextAiringEpisode":{"episode":${aniOut + 1},"airingAt":$future}}}}""",
+            "https://api.tvmaze.com/shows/9002/seasons" to """[{"number":1,"episodeOrder":10}]""",
+            "https://api.tvmaze.com/shows/9002" to """{"id":9002,"name":"B25 Show","status":"Running","_embedded":{"previousepisode":{"season":1,"number":$prevEp}}}""",
+            "https://store.steampowered.com/api/appdetails" to """{"9003":{"success":true,"data":{"name":"B25 Game","release_date":{"coming_soon":false,"date":"8 Dec, 2026"}}}}""",
+            "https://api.mangaupdates.com/v1/series/9004" to """{"series_id":9004,"title":"B25 Manga","latest_chapter":102,"completed":false}""",
+        )
+        suspend fun run(a: Map<String, Any>) = ReleaseAlerts.run(app, TestHooks.B25Fetch(a), pause = 0, digest = false)
+        val pendingBefore = ReleaseStore.get(app).pending.map { it.id }
+        line("REPEAT_QUEUED", run(answers(7, 4)).queued)
+        line("PENDING_AFTER_REPEAT", ReleaseStore.get(app).pending.map { it.id }.filter { it !in pendingBefore }.joinToString(","))
+        // A genuinely new episode after the update still alerts, under the new series identity.
+        line("RISE_QUEUED", run(answers(8, 5)).queued)
+        line("RISE_IDS", ReleaseStore.get(app).pending.map { it.id }.filter { it !in pendingBefore }.sorted().joinToString(","))
+        // B25 entries still queued (no first-new count known): the digest line claims no number.
+        val g = ReleaseStore.get(app)
+        val legacy = g.pending.filter { it.base == null && it.from == null && !it.id.endsWith(":out") }
+        line("LEGACY_PENDING", legacy.size)
+        val today = LocalDate.now(zone)
+        val at1830 = today.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
+        val unsnoozed = g.copy(lastDigestDay = "", titles = g.titles.mapValues { it.value.copy(snoozeUntil = 0, follow = null) })
+        val lines = Releases.digest(unsnoozed, repo.allItemsOnce(), at1830, zone, false, false)?.lines.orEmpty()
+        line("DIGEST_LINES", lines.joinToString(" | "))
+        val legacyTitles = legacy.mapNotNull { p -> items.firstOrNull { it.id == p.itemId } }.map { Releases.shortTitle(it.title) }
+        line("LEGACY_LINES_HONEST", lines.filter { l -> legacyTitles.any { l.startsWith(it) } }.none { Regex(": \\d+ new").containsMatchIn(it) })
         line("FILE_VERSION_SAVED", File(app.filesDir, ReleaseStore.FILE).readText().contains("\"version\":${Releases.FILE_VERSION}"))
     }
 }
