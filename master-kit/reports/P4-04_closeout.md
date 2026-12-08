@@ -31,4 +31,4 @@ Two fresh-context reviewers on `197ef16`: 9.1 / 9.1 (ACCEPT WITH MINOR FOLLOW-UP
 - Nothing else visible changes.
 
 ## Emulator re-run (test-side fix `17d371d`, same app code `f90ca97`)
-Pending at the time of writing; the result is added here when it finishes.
+Run [48084014346](https://github.com/enmaar/hobbies-app/actions/runs/48084014346) on `17d371d` (app code unchanged from `f90ca97`; the build of this commit is an identical-app Hobbies Test 252, the phone test stays on 251): **704 "OK: " lines, 0 failed, 0 crashes; "P4-04 device checks failed: 0"**, including "closeout: the Shorts card shows the calm headline". Every core step passed.
