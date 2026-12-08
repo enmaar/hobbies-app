@@ -137,6 +137,9 @@ data class ReleaseFile(
         return if (w.key == null || w.key == Releases.fingerprint(i)) w else TitleWatch()
     }
 
+    /** P4-05 (D123, review A-F1): a queued release of [i] that was made for another save's title under that number. */
+    fun foreign(i: Item): Boolean = titles[i.id.toString()]?.key.let { it != null && it != Releases.fingerprint(i) }
+
     /** P4-05 (D123): saves [w] for [i], stamped with the title's fingerprint. */
     fun withWatch(i: Item, w: TitleWatch) = withWatch(i.id, w.copy(key = Releases.fingerprint(i)))
 }
@@ -210,6 +213,9 @@ object Releases {
                 i == null -> dropped += id
                 w.key == null -> titles[k] = w.copy(key = fingerprint(i))
                 w.key == fingerprint(i) -> titles[k] = w
+                // Review B-F2: the same title whose type you changed ("It's actually a series") keeps your switch and
+                // snooze; only its provider memory starts again.
+                w.key.substringAfter(':') == i.addedAt.toString() -> { dropped += id; titles[k] = TitleWatch(key = fingerprint(i), gen = w.gen + 1, follow = w.follow, snoozeUntil = w.snoozeUntil) }
                 else -> { dropped += id; titles[k] = TitleWatch(key = fingerprint(i), gen = w.gen + 1) }
             }
         }
@@ -229,7 +235,8 @@ object Releases {
     fun setFollow(f: ReleaseFile, i: Item, on: Boolean): ReleaseFile {
         val w = f.watch(i)
         if (on == switchedOn(w)) return f
-        val n = if (on) w.copy(follow = true, rebase = true) else w.copy(follow = false)
+        val g = maxOf(w.gen, f.watch(i.id).gen)
+        val n = if (on) w.copy(follow = true, rebase = true, gen = g) else w.copy(follow = false, gen = g)
         return f.withWatch(i, n).copy(pending = if (on) f.pending.filter { it.itemId != i.id } else f.pending)
     }
 
@@ -359,7 +366,10 @@ object Releases {
         // D118: the high only goes up (a cancelled answer's count is not trusted); a new link starts from its first answer.
         val high = if (info.cancelled) high0 else listOfNotNull(high0, kept.out).maxOrNull()
         val gameOut = wasOut || (info.released == true && !info.cancelled)
-        val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved, high = high, gameOut = gameOut, rebase = false)
+        // Review B-F1: only a trusted answer (with a count, or a game's state, and not cancelled) ends the rebaseline,
+        // otherwise the next complete answer would announce the pause after all.
+        val trusted = !info.cancelled && (i.type == MediaType.GAME || info.out != null)
+        val w = old.copy(link = link, info = kept, okAt = now, triedAt = now, problem = null, moved = moved, high = high, gameOut = gameOut, rebase = old.rebase && !trusted)
         return w to events
     }
 
@@ -404,12 +414,12 @@ object Releases {
 
     /**
      * P4-05 (D119): just before the digest, queued releases you have already watched or read leave the queue (and are
-     * remembered, so they never come back). Returns the new file and how many were dropped.
+     * remembered, so they never come back). Entries of another save's title are never measured against this title.
      */
     fun dropConsumed(f: ReleaseFile, items: List<Item>): ReleaseFile {
         val byId = items.associateBy { it.id }
         val gone = f.pending.filter { p ->
-            val i = byId[p.itemId] ?: return@filter false
+            val i = byId[p.itemId]?.takeIf { !f.foreign(it) } ?: return@filter false
             val upTo = p.upTo ?: countOf(p.id)?.second ?: return@filter false
             val d = done(i, f.watch(i).info) ?: return@filter false
             d >= upTo
@@ -442,7 +452,8 @@ object Releases {
         val byId = items.associateBy { it.id }
         val ready = f.pending.filter { p ->
             val i = byId[p.itemId]
-            i != null && following(f, i) && f.watch(i).snoozeUntil <= now && p.id !in f.notified
+            // Review A-F1: a release queued for another save's title under this number is never announced as this one.
+            i != null && !f.foreign(i) && following(f, i) && f.watch(i).snoozeUntil <= now && p.id !in f.notified
         }
         if (ready.isEmpty()) return null
         val perItem = ready.groupBy { it.itemId }
@@ -493,19 +504,19 @@ object Releases {
         else "${u.label}: ${whenText(u, zone, today)} (${u.certainty.label})"
 
     /** The title page's one line (D89). */
-    fun statusLine(i: Item, w: TitleWatch, f: ReleaseFile, link: ReleaseLink?, now: Long, zone: ZoneId): String {
+    fun statusLine(i: Item, w: TitleWatch, f: ReleaseFile, link: ReleaseLink?, now: Long, zone: ZoneId, showOff: Boolean = true): String {
         if (!supported(i.type)) return "Release alerts aren't available for books."
         if (!eligible(i)) return if (i.type == MediaType.GAME) "Only for games on your Someday or Up next list." else "Only for titles you're watching, reading or caught up with."
         if (!switchedOn(w)) return "Off for this title."
         if (link == null) return "Not linked yet: tap Find release info."
         val parts = mutableListOf<String>()
-        if (!f.enabled) parts += "New releases are off (Settings › Notifications)"
+        if (!f.enabled && showOff) parts += "New releases are off (Settings › Notifications)"
         if (w.snoozeUntil > now) parts += "Snoozed until " + dayFmt.format(Instant.ofEpochMilli(w.snoozeUntil).atZone(zone).toLocalDate())
         val info = w.info
         // P4-05 (D122): the same rule as the Releases screen's "Can't check" group.
-        healthText(w, link, now, zone)?.let { parts += it }
+        healthText(w, link, now, zone, f.enabled)?.let { parts += it }
         if (info != null) parts += infoText(i, info, zone)
-        else if (health(w, link, now) == Health.OK) parts += "Not checked yet."
+        else if (health(w, link, now, f.enabled) == Health.OK) parts += "Not checked yet."
         w.moved?.let { parts += it }
         return parts.joinToString(" · ")
     }
@@ -535,28 +546,34 @@ object Releases {
 
     /**
      * P4-05 (D122): one rule for problems, used by the title page and the Releases screen. NEEDS_YOU: no link, key not
-     * accepted, or not found. FAILING: never answered well, or nothing good for [Releases.STALE_MS] while the tries
-     * since then failed. A single failed try after a recent good answer is still OK (shown normally).
+     * accepted, or not found. FAILING: never answered well, or no good answer for [Releases.STALE_MS] (while New
+     * releases is on: checks should have run; review A-F2, as B25 showed it). A single failed try after a recent good
+     * answer is still OK (shown normally). While New releases is off nothing is checked, so age alone is no problem.
      */
     enum class Health { OK, NEEDS_YOU, FAILING }
 
     private fun problemOf(w: TitleWatch) = w.problem?.let { p -> runCatching { ReleaseProblem.valueOf(p) }.getOrNull() }
 
-    fun health(w: TitleWatch, link: ReleaseLink?, now: Long): Health {
+    fun health(w: TitleWatch, link: ReleaseLink?, now: Long, enabled: Boolean = true): Health {
         val p = problemOf(w)
+        val old = w.okAt > 0 && now - w.okAt > STALE_MS
         return when {
             link == null || p == ReleaseProblem.KEY || p == ReleaseProblem.NOT_FOUND -> Health.NEEDS_YOU
-            p != null && (w.okAt == 0L || now - w.okAt > STALE_MS) -> Health.FAILING
+            p != null && (w.okAt == 0L || old) -> Health.FAILING
+            enabled && old -> Health.FAILING
             else -> Health.OK
         }
     }
 
     /** P4-05 (D122): the reason shown for [health], the same words everywhere (null when OK). */
-    fun healthText(w: TitleWatch, link: ReleaseLink?, now: Long, zone: ZoneId): String? = when (health(w, link, now)) {
+    fun healthText(w: TitleWatch, link: ReleaseLink?, now: Long, zone: ZoneId, enabled: Boolean = true): String? = when (health(w, link, now, enabled)) {
         Health.OK -> null
-        Health.NEEDS_YOU -> if (link == null) "Not linked yet: tap Find release info." else problemOf(w)!!.text
-        Health.FAILING -> if (w.okAt == 0L) problemOf(w)!!.text
-            else "Couldn't check since " + dayFmt.format(Instant.ofEpochMilli(w.okAt).atZone(zone).toLocalDate()) + " (" + problemOf(w)!!.text.substringBefore(",").lowercase() + ")"
+        Health.NEEDS_YOU -> if (link == null) "Not linked yet: tap Find release info." else problemOf(w)?.text ?: "Not linked yet: tap Find release info."
+        Health.FAILING -> {
+            val p = problemOf(w)
+            if (w.okAt == 0L) p?.text ?: ReleaseProblem.ERROR.text
+            else "Couldn't check since " + dayFmt.format(Instant.ofEpochMilli(w.okAt).atZone(zone).toLocalDate()) + (p?.let { " (" + it.text.substringBefore(",").lowercase() + ")" } ?: "")
+        }
     }
 
     /**
@@ -564,15 +581,15 @@ object Releases {
      * platform, region unknown. Null for shows and manga.
      */
     fun dateScope(i: Item, link: ReleaseLink?): String? = if (i.type != MediaType.GAME || link == null) null else when (link.provider) {
-        "steam" -> "Date from the Steam store (US store, PC)"
+        "steam" -> "Date from the Steam store (US store)"
         "rawg" -> "Date from RAWG: earliest date on any platform, region unknown"
         "igdb" -> "Date from IGDB: earliest date on any platform, region unknown"
         else -> null
     }
 
-    fun group(i: Item, w: TitleWatch, link: ReleaseLink?, now: Long): Group {
+    fun group(i: Item, w: TitleWatch, link: ReleaseLink?, now: Long, enabled: Boolean = true): Group {
         val info = w.info
-        if (info == null || health(w, link, now) != Health.OK) return Group.CANT
+        if (info == null || health(w, link, now, enabled) != Health.OK) return Group.CANT
         if (i.type == MediaType.GAME) return when {
             info.released == true -> Group.OUT
             info.date != null && (info.date.at != null || info.date.day != null || info.date.certainty != Certainty.TBA) -> Group.COMING

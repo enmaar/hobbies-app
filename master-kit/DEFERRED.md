@@ -67,13 +67,15 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 ## Release tracking (B25 review, 2026-12-06)
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
-| B25 review | Reliable release-count high-water marks (a lower count after a provider correction, then a rise, relies on notified ids only; the closeout keeps the old count only when an answer has none) | rethink | Done (P4-05, D118) |
-| B25 review | Recheck queued releases against current progress before the digest (an episode watched after it was queued can still be announced) | rethink | Done (P4-05, D119) |
-| B25 review | Stale queue handling after New releases is turned off and on again (old queued items may come back) | rethink | Done (P4-05, D120) |
-| B25 review | Platform / region availability limits of RAWG and IGDB release dates (one global date, no platform or region) | rethink | Done (P4-05, D121: disclosed, not guessed) |
-| B25 review | More consistent stale / error grouping on the Releases screen (stale answers and failed checks shown under one rule) | rethink | Done (P4-05, D122) |
-| B25 review | Reconcile local release links after restoring a different save (releases.json is phone-only, keyed by title id; titles from another save may meet old links) | rethink | Done (P4-05, D123) |
+| B25 review | Reliable release-count high-water marks (a lower count after a provider correction, then a rise, relies on notified ids only; the closeout keeps the old count only when an answer has none) | rethink | Fixed in P4-05, pending acceptance (D118) |
+| B25 review | Recheck queued releases against current progress before the digest (an episode watched after it was queued can still be announced) | rethink | Fixed in P4-05, pending acceptance (D119) |
+| B25 review | Stale queue handling after New releases is turned off and on again (old queued items may come back) | rethink | Fixed in P4-05, pending acceptance (D120) |
+| B25 review | Platform / region availability limits of RAWG and IGDB release dates (one global date, no platform or region) | rethink | Fixed in P4-05, pending acceptance (D121: disclosed, not guessed) |
+| B25 review | More consistent stale / error grouping on the Releases screen (stale answers and failed checks shown under one rule) | rethink | Fixed in P4-05, pending acceptance (D122) |
+| B25 review | Reconcile local release links after restoring a different save (releases.json is phone-only, keyed by title id; titles from another save may meet old links) | rethink | Fixed in P4-05, pending acceptance (D123) |
 | B25 review | Real-device check of the background release check, the daily digest notification and the driving retry (Hobbies Test has no background run) | release gate / owner check | Open: kept for the final gate (P7-12 under C09; RELEASE_GATE B25 + P4-05) |
+| P4-05 internal review A-F6 | One wrong count spike from a provider (e.g. 10 → 500 → 11) silences that title's alerts until the count passes the spike or you pick the link again (high-water trade-off, D118: missed, never repeated). Possible later: forget a high that no later answer confirms within N checks | rethink | Open |
+| P4-05 internal review A-F1 | "Use my online profile on this phone" replaces the save without an immediate release reconcile; covered by the digest's own fingerprint guard and the reconcile at the next check / alarm / app start (no wrong alert possible), a direct call would need a Context in the sync engine | rethink | Open (low) |
 
 ## Test tooling
 | Source | Item | Proposed home | Status |

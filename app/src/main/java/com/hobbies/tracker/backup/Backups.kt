@@ -316,7 +316,8 @@ object Backups {
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }
-        reconcileReleases(c)
+        // Reviews A-F3 / B-F3: only on a save that is whole again (never while recovery is still needed).
+        if (!RestoreGuard.active) reconcileReleases(c)
         WidgetUpdater.update(c)
         r
     }

@@ -62,7 +62,7 @@ class ActionReceiver : BroadcastReceiver() {
             UNDO -> work(context) { context.repo.undoLast() }
             SNOOZE_RELEASE -> work(context) {
                 val id = intent.getLongExtra(EXTRA_ITEM, -1)
-                if (id > 0) ReleaseStore.snooze(context, id)
+                if (id > 0) context.repo.get(id)?.let { ReleaseStore.snooze(context, it) }
                 Notifier.cancel(context, Notifier.ID_RELEASES)
             }
         }

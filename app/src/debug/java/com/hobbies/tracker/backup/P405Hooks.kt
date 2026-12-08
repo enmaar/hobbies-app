@@ -32,6 +32,9 @@ object P405Hooks {
     private fun ani(next: Int, at: Long) =
         """{"data":{"Media":{"title":{"english":"P405 Anime"},"status":"RELEASING","episodes":48,"nextAiringEpisode":{"episode":$next,"airingAt":$at}}}}"""
 
+    /** Review B-F1: AniList on a break: still airing but no next episode, so no count (an incomplete answer). */
+    private const val ANI_NO_NEXT = """{"data":{"Media":{"title":{"english":"P405 Anime"},"status":"HIATUS","episodes":48,"nextAiringEpisode":null}}}"""
+
     private fun steam(out: Boolean) =
         """{"9103":{"success":true,"data":{"name":"P405 Game","release_date":{"coming_soon":${!out},"date":"${if (out) "8 Dec, 2026" else "Q2 2027"}"}}}}"""
 
@@ -57,8 +60,9 @@ object P405Hooks {
         }
         var aniNext = 11
         var steamOut = false
+        var noNext = false
         suspend fun check() = ReleaseAlerts.run(app, TestHooks.B25Fetch(mapOf(
-            "https://graphql.anilist.co" to ani(aniNext, future),
+            "https://graphql.anilist.co" to if (noNext) ANI_NO_NEXT else ani(aniNext, future),
             "https://store.steampowered.com/api/appdetails" to steam(steamOut),
         )), pause = 0, digest = false).queued
         suspend fun f() = ReleaseStore.get(app)
@@ -105,9 +109,14 @@ object P405Hooks {
         line("OFF_BEFORE_PENDING", f().pending.count { it.itemId == aId })
         ReleaseStore.setEnabled(app, false)
         aniNext = 17; line("OFF_CHECKED", check())
+        line("OFF_QUEUE_KEPT", f().pending.count { it.itemId == aId })
         ReleaseStore.setEnabled(app, true)
         line("REENABLE_QUEUE_EMPTY", f().pending.isEmpty())
         line("REENABLE_REBASE", f().watch(a()).rebase)
+        // Review B-F1: an answer without a count first (on a break) doesn't end the fresh start.
+        noNext = true; line("REENABLE_INCOMPLETE_QUEUED", check())
+        line("REENABLE_STILL_REBASE", f().watch(a()).rebase)
+        noNext = false
         line("REENABLE_QUEUED", check())
         aniNext = 18; line("REENABLE_NEXT_QUEUED", check())
 

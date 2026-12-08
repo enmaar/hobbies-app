@@ -1146,7 +1146,7 @@ object TestHooks {
                 out.append("DIGEST_BEFORE_TIME=").append(R.digest(f, items, t(17, 0), zone, false, false) == null).append('\n')
                 out.append("DIGEST_QUIET=").append(R.digest(f, items, t(21, 30), zone, com.hobbies.tracker.system.QuietHours.isQuiet(java.time.LocalTime.of(21, 30)), false) == null).append('\n')
                 out.append("DIGEST_DRIVING=").append(R.digest(f, items, t(18, 30), zone, false, driving = true) == null).append('\n')
-                S.snooze(app, mId)
+                S.snooze(app, repo.get(mId)!!)
                 out.append("SNOOZE_LINES=").append(R.digest(S.get(app), items, t(18, 30), zone, false, false)?.lines?.size ?: 0).append('\n')
                 S.setFollow(app, repo.get(sId)!!, false)
                 out.append("OPTOUT_LINES=").append(R.digest(S.get(app), items, t(18, 30), zone, false, false)?.lines?.size ?: 0).append('\n')

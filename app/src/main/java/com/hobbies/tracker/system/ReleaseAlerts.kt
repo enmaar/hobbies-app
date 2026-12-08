@@ -98,9 +98,9 @@ object ReleaseStore {
     /** P4-05 (D123): after a restore (or at start): memory that belongs to another save's title is dropped. */
     suspend fun reconcile(c: Context, items: List<Item>) = update(c) { Releases.reconcile(it, items) }
 
-    suspend fun snooze(c: Context, id: Long, now: Long = System.currentTimeMillis()) = watch(c, id) { it.copy(snoozeUntil = now + Releases.SNOOZE_MS) }
+    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = now + Releases.SNOOZE_MS)) }
 
-    suspend fun unsnooze(c: Context, id: Long) = watch(c, id) { it.copy(snoozeUntil = 0) }
+    suspend fun unsnooze(c: Context, i: Item) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = 0)) }
 
     /** You picked a match: a new baseline (nothing already out is announced). */
     suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { f ->
@@ -187,7 +187,11 @@ object ReleaseAlerts {
                     }
                 }
             }
-            ReleaseStore.update(c) { Releases.prune(it, items).copy(lastRunAt = now()) }
+            // Review A-F4: the titles are read again (a restore may have finished meanwhile); never during a restore.
+            if (!com.hobbies.tracker.backup.RestoreGuard.active) {
+                val fresh = repo.allItemsOnce()
+                ReleaseStore.update(c) { Releases.prune(it, fresh).copy(lastRunAt = now()) }
+            }
             val posted = if (digest) postIfDue(c, now()) else 0
             RunResult(list.size, failed, queued, posted)
         }
@@ -208,7 +212,8 @@ object ReleaseAlerts {
         // F01: the plan is made from the saved state and claimed (ids remembered, day marked) in the same locked step;
         // the notification is shown only when that claim is safely on disk.
         // P4-05 (D119): first, releases you have already watched or read leave the queue for good.
-        ReleaseStore.update(c) { Releases.dropConsumed(it, items) }
+        // Review A-F1: and memory of another save's titles leaves first (the alarm can post without a run).
+        ReleaseStore.update(c) { Releases.dropConsumed(Releases.reconcile(it, items), items) }
         val plan = ReleaseStore.claim(c) { f ->
             val p = Releases.digest(f, items, now, zone, quiet, driving)
             if (p == null) f to null else Releases.afterDigest(f, p, today) to p

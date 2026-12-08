@@ -140,7 +140,7 @@ fun ReleasesScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit, onSettings: (
     val zone = ZoneId.systemDefault()
     val now = System.currentTimeMillis()
     val followed = items.filter { Releases.eligible(it) && Releases.switchedOn(file.watch(it)) }
-    val groups = followed.groupBy { Releases.group(it, file.watch(it), Releases.linkFor(it, file.watch(it), hasRawg), now) }
+    val groups = followed.groupBy { Releases.group(it, file.watch(it), Releases.linkFor(it, file.watch(it), hasRawg), now, file.enabled) }
     PageScaffold("Releases", onBack) {
         if (!file.enabled) item {
             HCard { SettingRow("New releases are off", "Turn them on in Settings › Notifications. You can still see what's known below.", onClick = onSettings) { TextAction("Open", onSettings) } }
@@ -156,7 +156,7 @@ fun ReleasesScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit, onSettings: (
                             if (n > 0) CardDivider()
                             val w = file.watch(i)
                             val l = Releases.linkFor(i, w, hasRawg)
-                            val line = Releases.statusLine(i, w, file.copy(enabled = true), l, now, zone)
+                            val line = Releases.statusLine(i, w, file, l, now, zone, showOff = false)
                             // P4-05 (D121): where a game's date comes from and what it can't tell.
                             val scopeLine = Releases.dateScope(i, l)
                             Column(Modifier.fillMaxWidth().clickable { onOpenItem(i.id) }.padding(vertical = 6.dp).semantics { contentDescription = "${i.title}. $line.${scopeLine?.let { " $it." } ?: ""} Opens the title." }) {
@@ -213,8 +213,8 @@ fun ReleaseCard(i: Item, state: AppState) {
                         }
                     }) { Text(if (finding) "Looking up…" else if (link == null) "Find release info" else "Change link") }
                     if (link != null) TextButton(onClick = { scope.launch { ReleaseStore.unlink(ctx, i); state.toast("Link removed") } }) { Text("Unlink", color = C.Muted) }
-                    if (w.snoozeUntil > now) TextButton(onClick = { scope.launch { ReleaseStore.unsnooze(ctx, i.id) } }) { Text("End snooze") }
-                    else if (link != null && Releases.switchedOn(w)) TextButton(onClick = { scope.launch { ReleaseStore.snooze(ctx, i.id); state.toast("Snoozed for 7 days") } }) { Text("Snooze 7 days") }
+                    if (w.snoozeUntil > now) TextButton(onClick = { scope.launch { ReleaseStore.unsnooze(ctx, i) } }) { Text("End snooze") }
+                    else if (link != null && Releases.switchedOn(w)) TextButton(onClick = { scope.launch { ReleaseStore.snooze(ctx, i); state.toast("Snoozed for 7 days") } }) { Text("Snooze 7 days") }
                 }
             }
         }
