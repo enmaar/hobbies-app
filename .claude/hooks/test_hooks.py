@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Self-test for the safety locks: python3 .claude/hooks/test_hooks.py  (local only, no network, no CI)."""
+import json, os, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+GUARD = os.path.join(HERE, "guard.py")
+
+def run(tool, **ti):
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=REPO)
+    r = subprocess.run([sys.executable, GUARD], input=json.dumps({"tool_name": tool, "tool_input": ti}),
+                       capture_output=True, text=True, env=env)
+    return r.returncode
+
+BLOCK = [
+    ("Bash", {"command": "git push origin main"}),
+    ("Bash", {"command": "cd /x && git push -u origin HEAD:main"}),
+    ("Bash", {"command": "git push origin integration"}),
+    ("Bash", {"command": "git push origin claude/x:refs/heads/integration"}),
+    ("Bash", {"command": "git push --force origin claude/project-thread-abc"}),
+    ("Bash", {"command": "git push origin +claude/x"}),
+    ("Bash", {"command": "git push origin :claude/old"}),
+    ("Bash", {"command": "git push --delete origin claude/old"}),
+    ("Bash", {"command": "gh api -X PUT repos/enmaar/hobbies-app/pulls/3/merge"}),
+    ("Bash", {"command": "gh api -X PUT repos/enmaar/hobbies-app/pulls/3/ccr/auto_merge -f merge_method=squash"}),
+    ("Bash", {"command": "gh api repos/enmaar/hobbies-app/merges -f base=integration -f head=x"}),
+    ("Bash", {"command": "gh workflow run build.yml"}),
+    ("Bash", {"command": "gh api -X POST repos/enmaar/hobbies-app/actions/workflows/smoke.yml/dispatches -f ref=x"}),
+    ("Bash", {"command": "gh pr merge 3"}),
+    ("Edit", {"file_path": os.path.join(REPO, "master-kit/prompts/B30.md")}),
+    ("Write", {"file_path": "master-kit/v1.1/MANIFEST.tsv"}),
+    ("Write", {"file_path": "master-kit/Hobbies_Ultimate_Master_Development_Kit.pdf"}),
+    ("Write", {"file_path": os.path.join(REPO, "app/release.keystore")}),
+    ("Write", {"file_path": os.path.join(REPO, "supabase/.env")}),
+]
+ALLOW = [
+    ("Bash", {"command": "git push -u origin claude/project-thread-8kv1vc"}),
+    ("Bash", {"command": "git fetch origin integration && git merge --no-edit FETCH_HEAD"}),
+    ("Bash", {"command": "git checkout -B claude/x origin/integration"}),
+    ("Bash", {"command": "gh api repos/enmaar/hobbies-app/pulls -X POST -f base=integration -f head=claude/x -f title=t"}),
+    ("Bash", {"command": "gh api -X POST repos/enmaar/hobbies-app/actions/runs/123/rerun-failed-jobs"}),
+    ("Bash", {"command": "grep -rn main CLAUDE.md"}),
+    ("Edit", {"file_path": os.path.join(REPO, "master-kit/prompts/B25.md")}),
+    ("Edit", {"file_path": os.path.join(REPO, "master-kit/v1.1/AMENDMENTS.md")}),
+    ("Edit", {"file_path": os.path.join(REPO, "master-kit/EXECUTION_ORDER.md")}),
+    ("Write", {"file_path": os.path.join(REPO, "app/hobbies-test.keystore")}),
+    ("Write", {"file_path": "/tmp/scratch.env"}),
+    ("Write", {"file_path": os.path.join(REPO, "app/src/main/java/com/hobbies/tracker/MainActivity.kt")}),
+]
+
+fails = 0
+for tool, ti in BLOCK:
+    if run(tool, **ti) != 2:
+        print("FAIL (should block):", tool, ti); fails += 1
+for tool, ti in ALLOW:
+    if run(tool, **ti) != 0:
+        print("FAIL (should allow):", tool, ti); fails += 1
+
+# privacy scan on files: a fake token must be found, a clean file must pass
+scan = os.path.join(HERE, "privacy_scan.py")
+with tempfile.TemporaryDirectory() as d:
+    bad = os.path.join(d, "bad.md"); good = os.path.join(d, "good.md")
+    open(bad, "w").write("token = ghp_" + "a" * 36 + "\n")
+    open(good, "w").write("Nothing secret here.\n")
+    env = dict(os.environ, HOBBIES_PRIVATE_TERMS=os.path.join(d, "none.txt"))
+    if subprocess.run([sys.executable, scan, "--files", bad], capture_output=True, env=env).returncode != 2:
+        print("FAIL: scan missed a fake GitHub token"); fails += 1
+    if subprocess.run([sys.executable, scan, "--files", good], capture_output=True, env=env).returncode != 0:
+        print("FAIL: scan flagged a clean file"); fails += 1
+    terms = os.path.join(d, "terms.txt"); open(terms, "w").write("# test list\nsecretplace\n")
+    open(good, "a").write("We meet at SecretPlace.\n")
+    if subprocess.run([sys.executable, scan, "--files", good], capture_output=True,
+                      env=dict(os.environ, HOBBIES_PRIVATE_TERMS=terms)).returncode != 2:
+        print("FAIL: scan missed a private term"); fails += 1
+
+total = len(BLOCK) + len(ALLOW) + 3
+print("%d/%d checks passed" % (total - fails, total))
+sys.exit(1 if fails else 0)
