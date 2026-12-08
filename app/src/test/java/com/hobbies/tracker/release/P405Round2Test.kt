@@ -296,4 +296,23 @@ class P405Round2Test {
         assertEquals(listOf(0, 1), q.map { it.size })
         assertEquals("anilist:154587:ep:7", q[1].single().id)
     }
+
+    /** Internal review round 2 (M1): a B25 series whose last answer had no season sizes is not held back at all. */
+    @Test fun b25SeriesWithoutSeasonSizesIsNeverHeldBack() {
+        val noSizes = ReleaseInfo(out = 4, latest = "S1 E4")
+        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = noSizes)), notified = listOf("tvmaze:15299:ep:4")))
+        assertEquals(null, f.watch(series).legacyN)
+        val (_, q) = feed(series, f, tvLink, listOf(tv(4), tv(5)))
+        assertEquals(listOf(0, 1), q.map { it.size })
+    }
+
+    /** Internal review round 2 (M1): a held count that later answers without season sizes can't place: silent once, then alerts. */
+    @Test fun heldB25CountMeetingAnswersWithoutSeasonSizesAlertsAgain() {
+        val f = Releases.migrate(on.copy(version = 1, titles = mapOf("2" to TitleWatch(link = tvLink, info = tv(3))), notified = listOf("tvmaze:15299:ep:4")))
+        assertEquals(4, f.watch(series).legacyN)
+        val unsized = { e: Int -> ReleaseInfo(out = e, latest = "S1 E$e") }
+        val (g, q) = feed(series, f, tvLink, listOf(unsized(4), unsized(5)))
+        assertEquals(listOf(0, 1), q.map { it.size })
+        assertEquals(null, g.watch(series).legacyN)
+    }
 }

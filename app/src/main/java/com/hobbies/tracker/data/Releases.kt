@@ -250,7 +250,9 @@ object Releases {
                 val ok = w0.info?.takeIf { !it.cancelled }
                 val hi = listOfNotNull(w0.high, ok?.out, counts[k]).maxOrNull()
                 // An announced TVmaze count the last answer's seasons can't place (rolled back): placed later.
-                val legacy = counts[k]?.takeIf { l.provider == "tvmaze" && posAt(it, w0.info?.perSeason) == null }
+                // Internal review round 2 (M1): only a proven roll-back (known seasons that sum below the count), never
+                // merely missing season sizes.
+                val legacy = counts[k]?.takeIf { n -> l.provider == "tvmaze" && w0.info?.perSeason?.let { it.isNotEmpty() && it.sum() < n } == true }
                 w0.copy(high = hi, gameOut = w0.gameOut || k in outs || ok?.released == true, legacyN = legacy)
             }
             val info = w.info
@@ -528,9 +530,12 @@ object Releases {
         // Closeout round 2 (correction 2): a B25 count not placed yet is placed with this trusted answer's seasons; until
         // it can be, nothing is announced for this link (never the same episode twice).
         val legacyOld = if (sameLink) old.legacyN else null
-        val placed = if (legacyOld != null && trusted) posAt(legacyOld, info.perSeason) else null
+        // Internal review round 2 (M1): an answer without season sizes can't place it: its own newest episode becomes the
+        // silent high instead (nothing announced with that answer), so the series is never silenced for good.
+        val unsized = legacyOld != null && trusted && info.perSeason.isNullOrEmpty()
+        val placed = if (legacyOld != null && trusted) (if (unsized) posOf(info) else posAt(legacyOld, info.perSeason)) else null
         val hi0 = if (placed != null && (hiOld == null || after(placed, hiOld))) placed else hiOld
-        val legacy = if (placed != null) null else legacyOld
+        val legacy = if (placed != null || unsized) null else legacyOld
         val announce = sameLink && old.based && !old.rebase && trusted && legacy == null
         val wasOut = sameLink && old.gameOut
         val pos = if (i.type == MediaType.SERIES) posOf(info) else null

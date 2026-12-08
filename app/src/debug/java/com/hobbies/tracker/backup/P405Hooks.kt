@@ -292,14 +292,15 @@ object P405Hooks {
         line("NO_LOGS", repo.allLogsOnce().none { it.itemId in mine })
         line("ONE_PICK_PER_MOMENT", repo.activeNow().groupBy { it.moment }.values.all { it.size == 1 })
 
-        // Closeout round 2 (correction 3): the game leaves its list and comes straight back (two writes, no wait for the
-        // library observer): marked away by the write hook itself, its queue gone, the same answer stays silent.
-        repo.moveTo(gId, Place.ABANDONED)
-        repo.moveTo(gId, Place.SOMEDAY)
-        val gw = f().watch(repo.get(gId)!!)
-        line("FAST_AWAY_REBASE", gw.rebase)
-        line("FAST_AWAY_QUEUE_GONE", f().pending.none { it.itemId == gId })
-        line("FAST_AWAY_SILENT", check())
+        // Closeout round 2 (correction 3): the series (fresh memory after the two restores) gets its baseline, then leaves
+        // its list and comes straight back (two writes, read at once, before the library observer has had its turn):
+        // the write hook has marked it away, the episode that came out meanwhile stays silent, the next one alerts.
+        per = listOf(11, 5); line("FAST_BASELINE_QUEUED", check())
+        repo.moveTo(sId, Place.ABANDONED)
+        repo.moveTo(sId, Place.UP_NEXT)
+        line("FAST_AWAY_REBASE", f().watch(repo.get(sId)!!).rebase)
+        per = listOf(11, 6); line("FAST_AWAY_SILENT", check())
+        per = listOf(11, 7); line("FAST_AWAY_NEXT_QUEUED", check())
         line("FILE_VERSION_SAVED", File(app.filesDir, ReleaseStore.FILE).readText().contains("\"version\":${Releases.FILE_VERSION}"))
     }
 
