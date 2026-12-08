@@ -101,13 +101,15 @@ object TestHooks {
         val b25 = intent.getStringExtra("test_b25")
         // P4-03 (D100-D104): the Kobo switch, archive and exact restore, and one eligibility rule everywhere.
         val p403 = intent.getStringExtra("test_p403")
+        // P4-04 (D111-D117): metadata matching, keys, ranking, the re-created card and future logs (see P404Hooks).
+        val p404 = intent.getStringExtra("test_p404")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -185,6 +187,7 @@ object TestHooks {
                 if (b24 != null) b24Step(app, b24, out)
                 if (b25 != null) b25Step(app, b25, out)
                 if (p403 != null) p403Step(app, p403, out)
+                if (p404 != null) P404Hooks.step(app, p404, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

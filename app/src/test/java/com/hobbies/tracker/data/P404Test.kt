@@ -1,0 +1,362 @@
+package com.hobbies.tracker.data
+
+import com.hobbies.tracker.data.ConnectedApps.Service as CaService
+import com.hobbies.tracker.data.ConnectedApps.State as CaState
+import com.hobbies.tracker.net.Fetch
+import com.hobbies.tracker.net.Lengths
+import com.hobbies.tracker.net.LinkLookup
+import com.hobbies.tracker.net.LookupError
+import com.hobbies.tracker.net.MetaResult
+import com.hobbies.tracker.net.ShareLinks
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/**
+ * P4-04 (D111–D117): failing-first cases per sub-scope (written against `integration` 6555ae3, where each part below
+ * fails or does not compile) plus the accepted behaviour each part must keep. Synthetic titles only, no key, no network.
+ */
+class P404Test {
+    private val zone: ZoneId = ZoneOffset.UTC
+    private fun ms(t: LocalDateTime) = t.toInstant(ZoneOffset.UTC).toEpochMilli()
+    private fun log(i: Item, at: Long, minutes: Int = 30, kind: String = "PLUS") = LogEntry(0, i.id, i.moment, i.type, at, minutes, 1.0, kind)
+
+    // ------------------------------------------------------------------ D117 (DEF-32): no future logs in period stats
+
+    private val wed = LocalDateTime.of(2026, 12, 2, 12, 0)
+    private val manga = Item(1, "P404 Manga", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, chapter = 5, addedAt = 0)
+
+    @Test fun d117_futureLogLeftOutOfEveryPeriod() {
+        val now = ms(wed)
+        val logs = listOf(log(manga, now - 3_600_000, 20), log(manga, now + 3_600_000, 500), log(manga, ms(wed.plusDays(2)), 400))
+        for (p in Wellbeing.Period.entries) {
+            val s = Wellbeing.summary(p, listOf(manga), logs, wed.toLocalDate(), zone, now)
+            assertEquals("$p counts only the past log", 20, s.time.total)
+            assertEquals("$p active days", 1, s.activeDays)
+        }
+    }
+
+    @Test fun d117_futureCountsOnceItsTimeHasCome() {
+        val now = ms(wed)
+        val logs = listOf(log(manga, now + 3_600_000, 500))
+        assertEquals(0, Wellbeing.summary(Wellbeing.Period.WEEK, listOf(manga), logs, wed.toLocalDate(), zone, now).time.total)
+        assertEquals(500, Wellbeing.summary(Wellbeing.Period.WEEK, listOf(manga), logs, wed.toLocalDate(), zone, now + 7_200_000).time.total)
+    }
+
+    @Test fun d117_futureFinishAndWeekRecap() {
+        val now = ms(wed)
+        val done = manga.copy(id = 2, title = "P404 Done", status = Status.FINISHED, finishedAt = now + 86_400_000)
+        val mon = LocalDate.of(2026, 11, 30)
+        val w = WeekSummary.build(listOf(manga, done), listOf(log(manga, now - 1000, 10), log(manga, now + 1000, 99)), mon, mon.plusDays(6), zone, now = now)
+        assertEquals(10, w.minutes)
+        assertTrue("a finish dated tomorrow is not finished yet", w.finished.isEmpty())
+        assertTrue(w.highlights.none { it.contains("Finished") })
+        assertEquals(0, Wellbeing.summary(Wellbeing.Period.WEEK, listOf(done), emptyList(), wed.toLocalDate(), zone, now).finished)
+        // Accepted behaviour: past logs and finishes count exactly as before.
+        val past = done.copy(finishedAt = now - 1000)
+        assertEquals(1, Wellbeing.summary(Wellbeing.Period.WEEK, listOf(past), emptyList(), wed.toLocalDate(), zone, now).finished)
+    }
+
+    // ------------------------------------------------------------------ D116 (DEF-30): the re-created card
+
+    private val pick = Item(10, "P404 Pick", MediaType.GAME, Moment.DECK, Status.ACTIVE, addedAt = 0)
+
+    @Test fun d116_savedStateRoundTrip() {
+        val s = ScrollLearning.Shown(ScrollLearning.Style.BEST, Moment.DECK, 10, "You usually play")
+        assertEquals(s, ScrollLearning.Shown.fromStrings(s.toStrings()))
+        val none = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.BEDTIME, null, null)
+        assertEquals(none, ScrollLearning.Shown.fromStrings(none.toStrings()))
+        assertNull(ScrollLearning.Shown.fromStrings(null))
+        assertNull(ScrollLearning.Shown.fromStrings(arrayOf("NOPE", "DECK", "", "")))
+        assertNull(ScrollLearning.Shown.fromStrings(arrayOf("BEST", "DECK")))
+    }
+
+    @Test fun d116_replayShowsTheSameTitle() {
+        val s = ScrollLearning.Shown(ScrollLearning.Style.BEST, Moment.DECK, 10, "why")
+        assertEquals(s, ScrollLearning.replay(s, listOf(pick), emptySet()))
+        // Next up of its moment still counts (the manga card can show the top of the queue).
+        val queued = pick.copy(status = Status.UP_NEXT)
+        assertEquals(s, ScrollLearning.replay(s, listOf(queued), emptySet()))
+        val night = ScrollLearning.Shown(ScrollLearning.Style.PHONE_DOWN, Moment.BEDTIME, null, null)
+        assertEquals(night, ScrollLearning.replay(night, emptyList(), emptySet()))
+    }
+
+    @Test fun d116_ineligibleFallsBackToCalm() {
+        val s = ScrollLearning.Shown(ScrollLearning.Style.BEST, Moment.DECK, 10, "why")
+        val calm = ScrollLearning.CALM
+        assertEquals(calm, ScrollLearning.replay(s, emptyList(), emptySet()))                                   // deleted
+        assertEquals(calm, ScrollLearning.replay(s, listOf(pick.copy(status = Status.FINISHED)), emptySet()))   // finished
+        assertEquals(calm, ScrollLearning.replay(s, listOf(pick.copy(status = Status.ON_HOLD, shelf = Shelf.SOMEDAY)), emptySet()))
+        assertEquals(calm, ScrollLearning.replay(s, listOf(pick.copy(moment = Moment.BIG_SCREEN)), emptySet())) // moved
+        val kobo = ScrollLearning.Shown(ScrollLearning.Style.KOBO, Moment.KOBO, 11, null)
+        val book = Item(11, "P404 Book", MediaType.EBOOK, Moment.KOBO, Status.ACTIVE, addedAt = 0)
+        assertEquals(kobo, ScrollLearning.replay(kobo, listOf(book), emptySet()))
+        assertEquals("Kobo switched off meanwhile", calm, ScrollLearning.replay(kobo, listOf(book), setOf(Moment.KOBO)))
+        assertEquals(ScrollLearning.Style.NONE, calm.style); assertNull(calm.itemId)
+    }
+
+    @Test fun d116_recordedCatchReplaysItsShowing() {
+        val c = Catch("c:1:1", 0, "UTC", "app", ScrollLearning.CARD_OPEN, "MANGA", 1, "QUICK", false)
+        assertEquals(ScrollLearning.Shown(ScrollLearning.Style.MANGA, Moment.QUICK, 1, null), ScrollLearning.shownOf(c))
+        assertNull(ScrollLearning.shownOf(c.copy(style = "??")))
+    }
+
+    @Test fun d116_cardsUseTheSavedStateAndNeverRecordTwice() {
+        for (f in listOf("ui/InterceptActivity.kt", "ui/BlockActivity.kt")) {
+            val s = src("java/com/hobbies/tracker/$f")
+            assertTrue(f, s.contains("override fun onSaveInstanceState(outState: Bundle)") && s.contains("outState.putStringArray(SHOWN_KEY, it.toStrings())"))
+            assertTrue(f, s.contains("restored?.let { ScrollCatches.replay(applicationContext, it) } ?: ScrollCatches.plan("))
+        }
+        val sc = src("java/com/hobbies/tracker/system/ScrollCatches.kt")
+        assertTrue(sc.contains("return Plan(r.style, r.moment, item, r.reason, null)"))
+        assertTrue(sc.contains("get(c).records.firstOrNull { it.id == catchId }?.let(ScrollLearning::shownOf)?.let { return replay(c, it) }"))
+    }
+
+    // ------------------------------------------------------------------ D115 (DEF-28): ranking reuses B20 data
+
+    private val now = ms(wed)
+    private fun look(chapters: Int? = null, episodes: List<Int>? = null, ongoing: Boolean? = null, planned: Int? = null, epMin: Int? = null,
+                     minutes: Int = 600, source: String = "anilist", conf: Confidence = Confidence.MEDIUM) =
+        LengthEstimate(minutes, source = source, confidence = conf.name, at = now, ongoing = ongoing, chapters = chapters, episodes = episodes, planned = planned, episodeMinutes = epMin)
+
+    @Test fun d115_lookupChaptersGiveOnlyNLeft() {
+        val m = manga.copy(chapter = 38, length = look(chapters = 40))
+        assertEquals("Only 2 chapters left", WhatNow.almostDone(m, now))
+        assertEquals("Almost done", WhatNow.almostDone(m.copy(chapter = 30, length = look(chapters = 34)), now)) // 88 %, 4 left
+        assertNull("far from the end", WhatNow.almostDone(m.copy(chapter = 3), now))
+    }
+
+    @Test fun d115_ongoingAndMissingMakeNoClaim() {
+        assertNull("more chapters coming", WhatNow.almostDone(manga.copy(chapter = 38, length = look(chapters = 40, ongoing = true)), now))
+        assertNull("nothing known", WhatNow.almostDone(manga.copy(chapter = 38), now))
+        val airing = Item(20, "P404 Show", MediaType.ANIME, Moment.BEDTIME, Status.ACTIVE, season = 1, episode = 11, addedAt = 0,
+            length = look(episodes = listOf(12), ongoing = true))
+        assertNull("airing without a known plan", WhatNow.almostDone(airing, now))
+        assertEquals("airing with a known plan", "Only 1 episode left", WhatNow.almostDone(airing.copy(length = look(episodes = listOf(12), ongoing = true, planned = 12)), now))
+        assertEquals("ended show", "Only 1 episode left", WhatNow.almostDone(airing.copy(length = look(episodes = listOf(12))), now))
+    }
+
+    @Test fun d115_yourOwnNumbersWin() {
+        // Your total says 100: 38 of 100 is not almost done, whatever the look-up says.
+        assertNull(WhatNow.almostDone(manga.copy(chapter = 38, totalChapters = 100, length = look(chapters = 40)), now))
+        // Accepted B22 cases unchanged.
+        assertEquals("Only 3 chapters left", WhatNow.almostDone(manga.copy(chapter = 97, totalChapters = 100), now))
+        val show = Item(21, "P404 Own show", MediaType.ANIME, Moment.BEDTIME, Status.ACTIVE, season = 1, episode = 9, seasonEpisodes = "10", addedAt = 0,
+            length = look(episodes = listOf(24)))
+        assertEquals("Only 1 episode left", WhatNow.almostDone(show, now))
+    }
+
+    @Test fun d115_gamesOnlyWithATrustedLength() {
+        val g = Item(30, "P404 Game", MediaType.GAME, Moment.DECK, Status.ACTIVE, hoursPlayed = 9.0, addedAt = 0)
+        assertNull("no length", WhatNow.almostDone(g, now))
+        assertNull("LOW confidence", WhatNow.almostDone(g.copy(length = look(minutes = 600, source = "rawg", conf = Confidence.LOW)), now))
+        assertEquals("HIGH confidence, 90 %", "Almost done", WhatNow.almostDone(g.copy(length = look(minutes = 600, source = "igdb", conf = Confidence.HIGH)), now))
+        assertEquals("MEDIUM confidence", "Almost done", WhatNow.almostDone(g.copy(length = look(minutes = 600, source = "igdb", conf = Confidence.MEDIUM)), now))
+        assertEquals("your own length", "Almost done", WhatNow.almostDone(g.copy(length = LengthEstimate.manual(600, now)), now))
+        assertNull("played past the estimate", WhatNow.almostDone(g.copy(hoursPlayed = 12.0, length = look(minutes = 600, source = "igdb", conf = Confidence.HIGH)), now))
+        assertNull("finished titles never", WhatNow.almostDone(g.copy(status = Status.FINISHED, length = look(minutes = 600, source = "igdb", conf = Confidence.HIGH)), now))
+    }
+
+    @Test fun d115_episodeMinutesFromTheLookUp() {
+        val show = Item(22, "P404 Long eps", MediaType.SERIES, Moment.BEDTIME, Status.ACTIVE, season = 1, episode = 2, addedAt = 0, length = look(epMin = 50, source = "tvmaze"))
+        assertEquals(50, WhatNow.stepNeed(show))
+        assertEquals("yours win", 20, WhatNow.stepNeed(show.copy(episodeMinutes = 20)))
+        assertEquals("unknown: the default", MediaType.SERIES.defaultMinutes, WhatNow.stepNeed(show.copy(length = null)))
+        // "15 min" no longer claims a 50-minute episode fits.
+        val r = WhatNow.rank(listOf(show), emptyList(), WhatNow.Ask(time = WhatNow.Time.M15), wed, now, zone)
+        assertTrue(r.single().reasons.none { it.startsWith("Fits") })
+    }
+
+    // ------------------------------------------------------------------ D112 (DEF-22): name look-ups never pick silently
+
+    private val duneA = MetaResult("P404 Dune", "openlibrary", "/works/A", creator = "Author One", year = "1965")
+    private val duneB = MetaResult("P404 Dune", "openlibrary", "/works/B", creator = "Author Two", year = "2021")
+    private val duneG = MetaResult("P404 Dune", "googlebooks", "g1", creator = "Author One", year = "1965")
+
+    @Test fun d112_clearMatchRules() {
+        assertEquals(duneA, QuickAddRules.clearMatch("P404 Dune", listOf(duneA)))
+        assertEquals("the same work from two sources", duneA, QuickAddRules.clearMatch("P404 Dune", listOf(duneA, duneG)))
+        assertNull("two different works", QuickAddRules.clearMatch("P404 Dune", listOf(duneA, duneB)))
+        assertNull("the top match is another title", QuickAddRules.clearMatch("P404 Dune", listOf(duneA.copy(title = "P404 Dune Messiah"))))
+        assertNull("nothing found", QuickAddRules.clearMatch("P404 Dune", emptyList()))
+        assertEquals("other titles don't make it ambiguous", duneA, QuickAddRules.clearMatch("P404 Dune", listOf(duneA, duneB.copy(title = "P404 Dune Messiah"))))
+    }
+
+    private object NoNet : Fetch {
+        override fun get(url: String): String = throw LookupError("not found", notFound = true)
+        override fun post(url: String, body: String): String = throw LookupError("not found", notFound = true)
+    }
+
+    @Test fun d112_ambiguousShareIsNeverSavedUnchosen() = runBlocking {
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://www.gog.com/en/game/p404_dune")!!, null, MediaType.GAME)
+        assertNull(info.meta); assertTrue(info.ambiguous); assertEquals(2, info.choices.size); assertEquals(LinkLookup.WHICH_ONE, info.note)
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val d = QuickAddRules.applyLookup(d0, d0.lookId, info)
+        assertTrue(d.needsChoice); assertNull(d.meta); assertEquals(LookupState.CHOOSE, d.lookup)
+        assertTrue("Add blocked", QuickAddRules.blocked(d, emptyList(), emptySet()))
+        // Even if a save were built, the save check refuses it before anything is written.
+        assertEquals(d.title, QuickAddRules.saveProblem(emptyList(), listOf(QuickAddRules.saveOf(d, emptyList(), emptySet()))))
+        // A tap on a match, on "No info", a typed title or another type answers the question.
+        assertFalse(QuickAddRules.blocked(QuickAddRules.pick(d, duneB), emptyList(), emptySet()))
+        assertEquals(duneB, QuickAddRules.pick(d, duneB).meta)
+        assertFalse(QuickAddRules.blocked(QuickAddRules.pick(d, null), emptyList(), emptySet()))
+        assertFalse(QuickAddRules.editTitle(d, "P404 Dune (my edition)").needsChoice)
+        assertFalse(QuickAddRules.changeType(d, MediaType.EBOOK).needsChoice)
+        assertNull(QuickAddRules.saveProblem(emptyList(), listOf(QuickAddRules.saveOf(QuickAddRules.pick(d, duneB), emptyList(), emptySet()))))
+    }
+
+    @Test fun d112_clearMatchStillFillsIn() = runBlocking {
+        val info = LinkLookup(NoNet) { _, _ -> listOf(duneA, duneG) }.byName("P404 Dune", MediaType.EBOOK)
+        assertEquals(duneA, info.meta); assertFalse(info.ambiguous)
+        val d0 = QuickAddRules.drafts(ShareLinks.parse("https://www.gog.com/en/game/p404_dune").entries).single()
+        val d = QuickAddRules.applyLookup(d0, d0.lookId, info)
+        assertFalse(d.needsChoice); assertEquals(LookupState.FOUND, d.lookup); assertEquals(duneA, d.meta)
+    }
+
+    @Test fun d112_idLookupsUnchanged() = runBlocking {
+        val steam = """{"1245620":{"success":true,"data":{"name":"P404 Ring","release_date":{"date":"25 Feb, 2022"},"developers":["Dev"]}}}"""
+        val f = object : Fetch {
+            override fun get(url: String) = steam
+            override fun post(url: String, body: String) = throw LookupError("no")
+        }
+        val r = LinkLookup(f) { _, _ -> listOf(duneA, duneB) }.lookup(ShareLinks.classify("https://store.steampowered.com/app/1245620/x/")!!, null, null)
+        assertEquals("P404 Ring", r.meta?.title); assertFalse(r.ambiguous)
+    }
+
+    @Test fun d112_namelessLinksSayWhatToDo() = runBlocking {
+        val none = LinkLookup(NoNet) { _, _ -> emptyList() }.lookup(ShareLinks.classify("https://store.playstation.com/en-us/product/UP9000-PPSA01411_00-GAME000000000000")!!, null, MediaType.GAME)
+        assertNull(none.title); assertEquals(LinkLookup.NO_NAME, none.note)
+        val movie = LinkLookup(NoNet) { _, _ -> emptyList() }.lookup(ShareLinks.classify("https://www.imdb.com/title/tt0111161/")!!, null, null)
+        assertNull(movie.meta); assertEquals(LinkLookup.IMDB_MOVIE, movie.note)
+    }
+
+    @Test fun d112_backgroundFillInUsesOnlyAClearMatch() {
+        val repo = src("java/com/hobbies/tracker/data/Repository.kt")
+        assertTrue(repo.contains("val best = QuickAddRules.clearMatch(i.title, results) ?: return false"))
+        assertFalse(repo.contains("results.firstOrNull() ?: return false"))
+    }
+
+    // ------------------------------------------------------------------ D113 (DEF-23): one safe transport
+
+    @Test fun d113_everyTitleSearchUsesHttpFetch() {
+        val meta = src("java/com/hobbies/tracker/net/Metadata.kt")
+        assertFalse("the old transport is gone", meta.contains("LegacyFetch") || meta.contains("HttpURLConnection") || meta.contains("openConnection"))
+        assertTrue(meta.contains("rawgKey: String = \"\", net: Fetch = HttpFetch)"))
+        assertTrue(meta.contains("suspend fun details(m: MetaResult, net: Fetch = HttpFetch)"))
+        Regex("\"(https?://[^\"$]+)").findAll(meta).forEach { assertTrue(it.value, it.groupValues[1].startsWith("https://")) }
+    }
+
+    @Test fun d113_searchParsesThroughTheGivenTransport() = runBlocking {
+        val asked = mutableListOf<String>()
+        val f = object : Fetch {
+            override fun get(url: String): String { asked += url; return """[{"show":{"id":7,"name":"P404 Show","premiered":"2020-01-01"}}]""" }
+            override fun post(url: String, body: String): String = throw LookupError("no")
+        }
+        val r = com.hobbies.tracker.net.Metadata.search("P404 Show", MediaType.SERIES, net = f)
+        assertEquals("P404 Show", r.single().title)
+        assertTrue(asked.single().startsWith("https://api.tvmaze.com/search/shows?q="))
+        val d = com.hobbies.tracker.net.Metadata.details(r.single(), object : Fetch {
+            override fun get(url: String): String { asked += url; return """[{"episodeOrder":10},{"episodeOrder":8}]""" }
+            override fun post(url: String, body: String): String = throw LookupError("no")
+        })
+        assertEquals(listOf(10, 8), d.seasonEpisodes)
+        assertEquals("https://api.tvmaze.com/shows/7/seasons", asked.last())
+    }
+
+    // ------------------------------------------------------------------ D114 (DEF-24): IGDB key
+
+    private class Rec(val answer: () -> String) : Fetch {
+        val urls = mutableListOf<String>(); val bodies = mutableListOf<String>()
+        override fun get(url: String): String { urls += url; return answer() }
+        override fun post(url: String, body: String): String { urls += url; bodies += body; return answer() }
+        override fun post(url: String, body: String, headers: Map<String, String>, contentType: String): String = post(url, body)
+    }
+
+    @Test fun d114_secretOnlyInTheBody() = runBlocking {
+        val keys = Lengths.Keys(igdbId = "p404 id", igdbSecret = "p404-s&cret")
+        val r = Rec { """{"access_token":"tok","expires_in":3600}""" }
+        assertEquals(Lengths.KeyCheck.WORKS, Lengths(r).checkIgdb(keys))
+        assertEquals(listOf(Lengths.TOKEN_URL), r.urls)
+        assertFalse(r.urls.any { it.contains("p404") || it.contains("client_secret") })
+        assertEquals("client_id=p404+id&client_secret=p404-s%26cret&grant_type=client_credentials", r.bodies.single())
+    }
+
+    @Test fun d114_checkAnswersPlainlyWithoutTheKey() = runBlocking {
+        val keys = Lengths.Keys(igdbId = "p404-id", igdbSecret = "p404-secret")
+        assertEquals(Lengths.KeyCheck.REFUSED, Lengths(Rec { throw LookupError("HTTP 400") }).checkIgdb(keys))
+        assertEquals(Lengths.KeyCheck.REFUSED, Lengths(Rec { """{"status":400}""" }).checkIgdb(keys))
+        assertEquals(Lengths.KeyCheck.OFFLINE, Lengths(Rec { throw java.net.UnknownHostException("id.twitch.tv") }).checkIgdb(keys))
+        assertEquals(Lengths.KeyCheck.MISSING, Lengths(Rec { "{}" }).checkIgdb(keys.copy(igdbSecret = "")))
+        Lengths.KeyCheck.entries.forEach { assertFalse(it.text.contains("p404")) }
+    }
+
+    @Test fun d114_lengthLookUpsSendTheSecretInTheBodyToo() = runBlocking {
+        val calls = mutableListOf<Pair<String, String>>()
+        val f = object : Fetch {
+            override fun get(url: String): String = throw LookupError("no")
+            override fun post(url: String, body: String): String = throw LookupError("no")
+            override fun post(url: String, body: String, headers: Map<String, String>, contentType: String): String {
+                calls += url to body
+                return if (url == Lengths.TOKEN_URL) """{"access_token":"tok","expires_in":3600}""" else "[]"
+            }
+        }
+        Lengths(f).find("P404 Game", MediaType.GAME, Lengths.Keys(igdbId = "p404-id", igdbSecret = "p404-secret"))
+        assertTrue(calls.isNotEmpty())
+        assertTrue(calls.none { (u, _) -> u.contains("p404") })
+        assertTrue(calls.first().second.contains("client_secret=p404-secret"))
+    }
+
+    @Test fun d114_noBuiltInKey() {
+        val gradle = listOf(File("build.gradle.kts"), File("app/build.gradle.kts")).first { it.exists() }.readText()
+        listOf("RAWG", "IGDB", "TWITCH").forEach { assertFalse(it, gradle.uppercase().contains("\"$it")) }
+        val lengths = src("java/com/hobbies/tracker/net/Lengths.kt")
+        assertFalse(lengths.contains("client_secret=\${enc(k.igdbSecret)}&grant_type"))
+    }
+
+    // ------------------------------------------------------------------ D111 (DEF-14): Connected apps overview
+
+    @Test fun d111_states() {
+        val none = ConnectedApps.Input()
+        assertTrue(ConnectedApps.overview(none).all { it.second == CaState.NOT_SET })
+        assertEquals(7, ConnectedApps.overview(none).size)
+        assertEquals("0 of 7 connected", ConnectedApps.summary(none))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.ANILIST, none.copy(anilistUser = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.TRAKT, none.copy(traktConnected = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.TRAKT, none.copy(traktClientId = true, traktUser = true)))
+        assertEquals(CaState.ATTENTION, ConnectedApps.state(CaService.TRAKT, none.copy(traktClientId = true)))
+        assertEquals(CaState.ATTENTION, ConnectedApps.state(CaService.LISTEN, none.copy(listenOn = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.LISTEN, none.copy(listenOn = true, listenAccess = true)))
+        assertEquals(CaState.ATTENTION, ConnectedApps.state(CaService.STEAM, none.copy(steamKey = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.STEAM, none.copy(steamKey = true, steamId = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.PSN, none.copy(psnRefresh = true, psnDaysLeft = 40)))
+        assertEquals(CaState.ATTENTION, ConnectedApps.state(CaService.PSN, none.copy(psnRefresh = true, psnDaysLeft = 3)))
+        assertEquals(CaState.ATTENTION, ConnectedApps.state(CaService.PSN, none.copy(psnCode = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.RAWG, none.copy(rawgKey = true)))
+        assertEquals(CaState.ATTENTION, ConnectedApps.state(CaService.IGDB, none.copy(igdbId = true)))
+        assertEquals(CaState.SET, ConnectedApps.state(CaService.IGDB, none.copy(igdbId = true, igdbSecret = true)))
+        assertEquals("2 of 7 connected · 1 needs attention", ConnectedApps.summary(none.copy(anilistUser = true, rawgKey = true, igdbId = true)))
+    }
+
+    @Test fun d111_pageWiring() {
+        val page = src("java/com/hobbies/tracker/ui/screens/SettingsScreen.kt")
+        assertTrue(page.contains("item { ConnectedOverview(s) }"))
+        val extras = src("java/com/hobbies/tracker/ui/screens/SettingsExtras.kt")
+        ConnectedApps.Service.entries.filter { it != ConnectedApps.Service.RAWG && it != ConnectedApps.Service.IGDB }
+            .forEach { assertTrue(it.name, extras.contains("ServiceCard(ConnectedApps.Service.${it.name},")) }
+        assertTrue(page.contains("ServiceCard(ConnectedApps.Service.RAWG,") && page.contains("ServiceCard(ConnectedApps.Service.IGDB,"))
+        // The rules never see a key: only whether one is there.
+        assertFalse(extras.contains("ConnectedApps.Input(") && Regex("""= sec\.\w+,""").containsMatchIn(extras))
+    }
+
+    private fun src(path: String): String =
+        listOf(File("src/main/$path"), File("app/src/main/$path")).first { it.exists() }.readText()
+}

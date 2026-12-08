@@ -1352,6 +1352,60 @@ check p403
 echo "P4-03 device checks failed: $p403_fail"
 crashes=$((crashes + p403_fail))
 
+step "P4-04 metadata, keys, ranking, re-created card, future logs"
+# 8l. P4-04 (D111-D117): through the real repository, stores and rules (Hobbies Test hook, synthetic "P404" titles, fake
+# look-up answers, no key or network): a future log is not counted yet; a look-up chapter count gives "Only 2 chapters
+# left" (never while ongoing, never over your own count); a name matching two works is not chosen and cannot be saved
+# until picked; the IGDB key travels only in the request body; the card's saved state shows the same title again.
+p404_fail=0
+p404() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; p404_fail=$((p404_fail + 1)); fi; }
+r=$(hook --es test_p404 run); echo "$r"
+p404 "no error in the P4-04 scenario" "$(val "$r" ERROR)" ""
+p404 "D117: a future log is left out of the week" "$(val "$r" FUTURE_LEFT_OUT)" "true"
+p404 "D117: it counts once its time has come" "$(val "$r" FUTURE_COUNTS_LATER)" "true"
+p404 "D115: look-up chapters give 'Only 2 chapters left'" "$(val "$r" LOOKUP_ALMOST)" "Only 2 chapters left"
+p404 "D115: an ongoing look-up makes no claim" "$(val "$r" ONGOING_NO_CLAIM)" "true"
+p404 "D115: your own chapter count wins" "$(val "$r" OWN_WINS)" "true"
+p404 "D112: two possible works: nothing chosen" "$(val "$r" AMBIGUOUS_NOT_CHOSEN)" "true"
+p404 "D112: Add is blocked until a choice" "$(val "$r" AMBIGUOUS_BLOCKED)" "true"
+p404 "D112: an un-chosen title is never saved" "$(val "$r" UNCHOSEN_NOT_SAVED)" "true"
+p404 "D112: picking a match unblocks Add" "$(val "$r" PICK_UNBLOCKS)" "true"
+p404 "D112: one clear match is used" "$(val "$r" CLEAR_MATCH_USED)" "true"
+p404 "D114: a refused key says so" "$(val "$r" KEY_CHECK)" "REFUSED"
+p404 "D114: the key is not in any address" "$(val "$r" SECRET_NOT_IN_URL)" "true"
+p404 "D114: the key travels in the body" "$(val "$r" SECRET_IN_BODY)" "true"
+p404 "D114: the check texts never contain a key" "$(val "$r" CHECK_TEXT_NO_SECRET)" "true"
+p404 "D111: the overview lists every service" "$(val "$r" OVERVIEW_LINES)" "7"
+p404 "D116: the card's saved state round-trips" "$(val "$r" SHOWN_ROUNDTRIP)" "true"
+p404 "D116: a re-created card shows the same title" "$(val "$r" REPLAY_SAME)" "true"
+p404 "D116: an ineligible title falls back to the calm card" "$(val "$r" REPLAY_INELIGIBLE_CALM)" "true"
+p404 "the checks wrote no log" "$(val "$r" NO_LOG_WRITTEN)" "true"
+p404 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+# D116 on the real card: open it, turn the screen (Android re-creates the card), and the catch is still recorded once.
+# The screen text is compared before and after; a dump that fails is reported, not retried (D32).
+r=$(hook --es test_p404 card); echo "$r"; cid=$(val "$r" CATCH_ID)
+sleep 4
+dump_ui p404-card-before > /dev/null
+t1=$(grep -o 'text="[^"]*\(is waiting\|Quick pause\|It.s late\|Time to wind down\)"' smoke/p404-card-before-ui.xml | head -1)
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1; sleep 4
+adb shell settings put system user_rotation 0; sleep 4
+dump_ui p404-card-after > /dev/null
+t2=$(grep -o 'text="[^"]*\(is waiting\|Quick pause\|It.s late\|Time to wind down\)"' smoke/p404-card-after-ui.xml | head -1)
+echo "Card before: $t1 / after: $t2"
+[ -n "$t1" ] && p404 "D116: the turned card shows the same suggestion" "$t2" "$t1" || echo "NOTE: card text not readable in this dump (checked through the hook above)"
+r=$(hook --es test_p404 "card_state:$cid"); echo "$r"
+p404 "D116: the re-created card recorded its catch once" "$(val "$r" CARD_RECORDED)" "1"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/apps > /dev/null; sleep 4
+dump_ui p404-apps > /dev/null
+p404 "D111: Connected apps shows the overview" "$(grep -c 'text="Overview"' smoke/p404-apps-ui.xml)" "1"
+r=$(hook --es test_plus_one 1); echo "$r"
+p404 "core: +1 after the P4-04 checks" "$(val "$r" PLUS)" "ok"
+check p404
+echo "P4-04 device checks failed: $p404_fail"
+crashes=$((crashes + p404_fail))
+
 step "B04b reliable sync"
 # 9. B04b: the sync engine on the device against an ISOLATED test server (supabase/tests/test-server.mjs: a throwaway
 #    database with the real migrations and one made-up user, on this test machine; never the live project). Hobbies Test
