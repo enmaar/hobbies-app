@@ -1,6 +1,6 @@
 # P4-03 final fixes: F06-R, F08-R, F03-R, F05-R and the executed test count (RISKY)
 
-Final review (round 2 of 2): **ACCEPT WITH FIXES, 9.3/10.** Only the bounded corrections below were made; nothing accepted earlier was reopened. No third review is requested. Branch `claude/project-thread-n0mqnx`, fixes commit `fb55600` (app code). G02 stays OPEN for its remaining stages; the B04b real-save blocker, D71, D85 and the Ultimate Bug Check are unchanged.
+**ACCEPTED 2026-12-08 at 9.3/10** (owner; phone test of Hobbies Test 244 passed). Final review (round 2 of 2): **ACCEPT WITH FIXES, 9.3/10.** Only the bounded corrections below were made; nothing accepted earlier was reopened. No third review is requested. Branch `claude/project-thread-n0mqnx`, fixes commit `fb55600` (app code). G02 stays OPEN for its remaining stages; the B04b real-save blocker, D71, D85 and the Ultimate Bug Check are unchanged.
 
 ## 1. Corrections
 
