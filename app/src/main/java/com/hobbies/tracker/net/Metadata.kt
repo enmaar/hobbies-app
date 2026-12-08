@@ -17,8 +17,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 data class MetaResult(
@@ -43,13 +41,13 @@ data class MetaResult(
  */
 object Metadata {
     private val json = Json { ignoreUnknownKeys = true }
-    private const val UA = "HobbyTracker/1.0 (personal Android app)"
 
     /**
-     * [net]: the transport. The normal Add search keeps the original one ([LegacyFetch]); Quick add (B19) passes
-     * [HttpFetch] (https only, 1 MB cap, redirects only to the same host, port and no user info).
+     * [net]: the transport. P4-04 (D113, DEF-23): every title search (the normal Add search, "Refresh info", Quick add)
+     * uses [HttpFetch] (https only, 1 MB cap, redirects only to the same host, port and no user info); the old
+     * unrestricted transport is gone. Tests pass recorded answers.
      */
-    suspend fun search(query: String, type: MediaType, rawgKey: String = "", net: Fetch = LegacyFetch): List<MetaResult> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, type: MediaType, rawgKey: String = "", net: Fetch = HttpFetch): List<MetaResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         when (type) {
             MediaType.ANIME -> safe { aniList(net, query, "ANIME") }
@@ -73,11 +71,11 @@ object Metadata {
     }
 
     /** Extra lookups done once a result is picked (e.g. episodes per season). */
-    suspend fun details(m: MetaResult): MetaResult = withContext(Dispatchers.IO) {
+    suspend fun details(m: MetaResult, net: Fetch = HttpFetch): MetaResult = withContext(Dispatchers.IO) {
         when (m.source) {
             "tvmaze" -> m.externalId?.let { id ->
                 runCatching {
-                    val arr = get(LegacyFetch, "https://api.tvmaze.com/shows/$id/seasons").jsonArray
+                    val arr = get(net, "https://api.tvmaze.com/shows/$id/seasons").jsonArray
                     val counts = arr.mapNotNull { s -> s.obj?.int("episodeOrder") ?: s.obj?.let { 0 } }
                     m.copy(seasonEpisodes = counts.takeIf { it.isNotEmpty() })
                 }.getOrNull()
@@ -256,30 +254,6 @@ object Metadata {
     private fun get(net: Fetch, url: String): JsonElement = json.parseToJsonElement(net.get(url))
 
     private fun post(net: Fetch, url: String, body: String): JsonElement = json.parseToJsonElement(net.post(url, body))
-
-    /** The transport the normal Add search has always used (unchanged since before B19). */
-    object LegacyFetch : Fetch {
-        private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000; readTimeout = 15_000
-            setRequestProperty("User-Agent", UA)
-            setRequestProperty("Accept", "application/json")
-        }
-
-        override fun get(url: String): String {
-            val c = open(url)
-            try { return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
-        }
-
-        override fun post(url: String, body: String): String {
-            val c = open(url)
-            c.requestMethod = "POST"; c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            try {
-                c.outputStream.use { it.write(body.toByteArray()) }
-                return c.inputStream.bufferedReader().readText()
-            } finally { c.disconnect() }
-        }
-    }
 
     private val JsonElement.obj: JsonObject? get() = this as? JsonObject
     private val JsonElement.str: String? get() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
