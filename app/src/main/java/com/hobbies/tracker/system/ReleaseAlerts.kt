@@ -98,23 +98,15 @@ object ReleaseStore {
     /** P4-05 (D123): after a restore (or at start): memory that belongs to another save's title is dropped. */
     suspend fun reconcile(c: Context, items: List<Item>) = update(c) { Releases.reconcile(it, items) }
 
-    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = now + Releases.SNOOZE_MS, gen = maxOf(it.watch(i).gen, it.watch(i.id).gen))) }
+    suspend fun snooze(c: Context, i: Item, now: Long = System.currentTimeMillis()) = update(c) { Releases.snooze(it, i, now + Releases.SNOOZE_MS) }
 
-    suspend fun unsnooze(c: Context, i: Item) = update(c) { it.withWatch(i, it.watch(i).copy(snoozeUntil = 0, gen = maxOf(it.watch(i).gen, it.watch(i.id).gen))) }
+    suspend fun unsnooze(c: Context, i: Item) = update(c) { Releases.snooze(it, i, 0) }
 
     /** You picked a match: a new baseline (nothing already out is announced). */
-    suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { f ->
-        val o = f.watch(i)
-        val g = f.watch(i.id).gen + 1
-        Releases.relinked(f, i.id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = maxOf(g, o.gen + 1), key = Releases.fingerprint(i)))
-    }
+    suspend fun link(c: Context, i: Item, link: ReleaseLink) = update(c) { Releases.pick(it, i, link) }
 
     /** You removed the link (also the automatic one). */
-    suspend fun unlink(c: Context, i: Item) = update(c) { f ->
-        val o = f.watch(i)
-        val g = f.watch(i.id).gen + 1
-        Releases.relinked(f, i.id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = maxOf(g, o.gen + 1), key = Releases.fingerprint(i)))
-    }
+    suspend fun unlink(c: Context, i: Item) = update(c) { Releases.unpick(it, i) }
 
     /**
      * B25 closeout F02: stores a provider answer only if the title still has the link (and link generation) it was

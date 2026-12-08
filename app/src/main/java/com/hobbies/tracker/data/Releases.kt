@@ -290,6 +290,24 @@ object Releases {
     fun stillCurrent(i: Item, cur: TitleWatch, gen: Long, link: ReleaseLink, hasRawg: Boolean): Boolean =
         cur.gen == gen && (cur.key == null || cur.key == fingerprint(i)) && link.same(linkFor(i, cur, hasRawg))
 
+    /** You picked a match ("Find release info"): a new baseline (nothing already out is announced). */
+    fun pick(f: ReleaseFile, i: Item, link: ReleaseLink): ReleaseFile {
+        val o = f.watch(i)
+        val g = f.watch(i.id).gen + 1
+        return relinked(f, i.id, TitleWatch(link = link, follow = o.follow, snoozeUntil = o.snoozeUntil, gen = maxOf(g, o.gen + 1), key = fingerprint(i)))
+    }
+
+    /** You removed the link (also the automatic one). */
+    fun unpick(f: ReleaseFile, i: Item): ReleaseFile {
+        val o = f.watch(i)
+        val g = f.watch(i.id).gen + 1
+        return relinked(f, i.id, TitleWatch(follow = o.follow, snoozeUntil = o.snoozeUntil, unlinked = true, gen = maxOf(g, o.gen + 1), key = fingerprint(i)))
+    }
+
+    /** Snooze for a week ([until] > now) or end the snooze (0). */
+    fun snooze(f: ReleaseFile, i: Item, until: Long): ReleaseFile =
+        f.withWatch(i, f.watch(i).copy(snoozeUntil = until, gen = maxOf(f.watch(i).gen, f.watch(i.id).gen)))
+
     /** B25 closeout F02: a new link (or none) starts over: queued releases of the previous link leave the queue. */
     fun relinked(f: ReleaseFile, id: Long, w: TitleWatch): ReleaseFile =
         f.withWatch(id, w).copy(pending = f.pending.filter { it.itemId != id })
