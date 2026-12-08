@@ -135,6 +135,25 @@ class ReleaseChecker(
     }
 
     /**
+     * A title action you made (snooze, end snooze, switch, link, unlink) for [intended]. Round-2 failing-first port:
+     * this is what ReleaseStore did until now (the library is read, nothing is checked).
+     */
+    suspend fun act(intended: Item, since: Long?, f: (ReleaseFile, Item) -> ReleaseFile): Boolean {
+        items()
+        store.update(null) { f(it, intended) }
+        return true
+    }
+
+    /** The digest notification's "Snooze 7 days" (round-2 failing-first port: by number only). */
+    suspend fun snoozeFromNotification(id: Long, key: String?, until: Long): Boolean {
+        val i = items().firstOrNull { it.id == id } ?: return false
+        return act(i, null) { f, t -> Releases.snooze(f, t, until) }
+    }
+
+    /** Before a title is written to the library (round-2 failing-first port: nothing). */
+    suspend fun titleWrite(old: Item?, new: Item) {}
+
+    /**
      * Stores one answer if it still applies: no restore since [gen], the title's link generation unchanged ([wGen]),
      * and the title (read again now) still followed. Returns how many releases it queued (-1: dropped).
      */
