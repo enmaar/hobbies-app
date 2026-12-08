@@ -113,7 +113,7 @@ object WhatNow {
 
             if (ask.mood != Mood.NEW && (recentCount[i.id] ?: 0) > 0) parts += 1.0 to "You're on a roll"
 
-            almostDone(i)?.let { parts += 1.5 to it }
+            almostDone(i, nowMillis)?.let { parts += 1.5 to it }
 
             if (idleDays != null && idleDays >= 14 && ask.mood != Mood.NEW) parts += 0.3 to "Been a while. Pick it back up?"
 
@@ -128,6 +128,8 @@ object WhatNow {
         i.moment == Moment.BIG_SCREEN -> 60
         i.type == MediaType.GAME -> 30
         i.type == MediaType.EBOOK -> 15
+        // P4-04 (D115, DEF-28): a show's looked-up minutes per episode when you entered none (yours always win).
+        i.type == MediaType.ANIME || i.type == MediaType.SERIES -> Durations.episodeMinutes(i) ?: i.type.defaultMinutes
         else -> Suggest.stepMinutes(i)
     }
 
@@ -165,20 +167,53 @@ object WhatNow {
         }
     }
 
-    /** "Only 2 chapters left" / "Almost done" when 3 steps or fewer, or 85 % or more, remain to the known end. */
-    fun almostDone(i: Item): String? {
-        val left: Int? = when (i.type) {
-            MediaType.MANGA, MediaType.AUDIOBOOK -> i.totalChapters?.takeIf { it > 0 }?.let { it - i.chapter }
-            MediaType.ANIME, MediaType.SERIES -> i.seasonCounts.takeIf { it.isNotEmpty() && it.sum() > 0 }?.let { c -> c.sum() - (c.take(i.season - 1).sum() + i.episode) }
-            else -> null
-        }
+    /**
+     * "Only 2 chapters left" / "Almost done" when 3 steps or fewer, or 85 % or more, remain to the known end.
+     *
+     * P4-04 (D115, DEF-28): your own numbers decide first, exactly as before. Only when they say nothing, the B20 look-up
+     * data is used ([Durations]): chapters out (not while the source says more are coming), the aired / planned episodes
+     * (a show still airing without a known plan never gets a count), and for games a whole length that is your own or
+     * a HIGH / MEDIUM confidence look-up. A missing or LOW-confidence length makes no claim (unknown stays unknown).
+     */
+    fun almostDone(i: Item, now: Long = System.currentTimeMillis()): String? {
+        if (i.status == Status.FINISHED) return null
         val unit = when (i.type) {
             MediaType.ANIME, MediaType.SERIES -> "episode"
             else -> "chapter"
         }
-        if (left != null && left in 1..3) return "Only $left $unit${if (left == 1) "" else "s"} left"
-        val f = Progress.fraction(i) ?: return null
-        return if (f >= 0.85f && f < 1f) "Almost done" else null
+        fun leftText(left: Int?): String? = if (left != null && left in 1..3) "Only $left $unit${if (left == 1) "" else "s"} left" else null
+        fun fractionText(f: Float?): String? = if (f != null && f >= 0.85f && f < 1f) "Almost done" else null
+
+        // 1. Your own numbers (the B22 rule, unchanged).
+        val ownLeft: Int? = when (i.type) {
+            MediaType.MANGA, MediaType.AUDIOBOOK -> i.totalChapters?.takeIf { it > 0 }?.let { it - i.chapter }
+            MediaType.ANIME, MediaType.SERIES -> i.seasonCounts.takeIf { it.isNotEmpty() && it.sum() > 0 }?.let { c -> c.sum() - (c.take(i.season - 1).sum() + i.episode) }
+            else -> null
+        }
+        leftText(ownLeft)?.let { return it }
+        val ownFraction = Progress.fraction(i)
+        fractionText(ownFraction)?.let { return it }
+        if (ownLeft != null || ownFraction != null) return null
+
+        // 2. Nothing of your own: the look-up data, honestly.
+        val ongoing = i.length?.ongoing == true
+        return when (i.type) {
+            MediaType.MANGA, MediaType.AUDIOBOOK -> {
+                val total = i.length?.chapters?.takeIf { it > 0 && !ongoing } ?: return null
+                leftText(total - i.chapter) ?: fractionText(i.chapter.toFloat() / total)
+            }
+            MediaType.ANIME, MediaType.SERIES -> {
+                val series = Durations.episodes(i, Durations.whole(i, now)).series ?: return null
+                leftText(series)
+            }
+            MediaType.GAME -> {
+                val info = Durations.whole(i, now) ?: return null
+                if (!info.manual && info.confidence == Confidence.LOW) return null
+                val whole = info.whole.minutes.takeIf { it > 0 } ?: return null
+                fractionText((i.hoursPlayed * 60 / whole).toFloat())
+            }
+            MediaType.EBOOK -> null
+        }
     }
 
     private fun isWeekend(t: LocalDateTime) = t.dayOfWeek == DayOfWeek.SATURDAY || t.dayOfWeek == DayOfWeek.SUNDAY
