@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Safety locks for Claude Code sessions in this repository (owner-approved tooling step 2, 2026-12-08).
+
+Claude Code runs this before every Bash, Edit and Write call (see .claude/settings.json) and passes
+the planned call as JSON on stdin. Exit code 2 blocks the call and shows the reason to Claude.
+Exit 0 lets it through. Any crash also lets the call through (a hook error never blocks work),
+so these locks catch accidents; they are not a security boundary.
+
+What is blocked, and the repository rule behind it:
+  * pushing to main or integration, force pushes, deleting remote branches   (rules 1, 12)
+  * merging a pull request from a session (API merge, auto-merge)             (rules 1, 12, 19: integration merges are owner stops)
+  * starting a workflow by hand (workflow_dispatch)                          (rule 12)
+  * git commit when the staged changes contain a key/token or a private term (rules 0, 9, 16) via privacy_scan.py
+  * editing frozen files: B26-B49 prompts, the v1.0 kit PDF, the v1.1 MANIFEST (D94/D95, kit read-only)
+  * writing key/secret files (keystores other than the test key, .env, google-services.json) (rule 9)
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+REPO = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def block(reason):
+    sys.stderr.write("BLOCKED by the repository safety lock (.claude/hooks/guard.py): " + reason +
+                     "\nIf the owner explicitly asked for exactly this, tell them it was blocked and why; "
+                     "only the owner changes these locks.\n")
+    sys.exit(2)
+
+
+# ---------- Bash ----------
+PROTECTED_BRANCHES = ("main", "integration")
+
+
+def split_commands(cmd):
+    # Rough split on shell separators so "cd x && git push origin main" is still seen.
+    return [c.strip() for c in re.split(r"&&|\|\||;|\n|\|", cmd) if c.strip()]
+
+
+def check_git_push(part):
+    tokens = part.split()
+    if "push" not in tokens:
+        return
+    i = tokens.index("push")
+    args = tokens[i + 1:]
+    if any(a in ("--force", "-f", "--force-with-lease", "--mirror", "--delete", "-d", "--all") or a.startswith("--force") for a in args):
+        block("force pushes, mirror pushes and remote branch deletes are not allowed from a session.")
+    for a in args:
+        if a.startswith("-"):
+            continue
+        if a.startswith("+"):
+            block("force-push refspecs (+ref) are not allowed.")
+        ref = a
+        src, dst = ref.split(":", 1) if ":" in ref else (ref, ref)
+        if ":" in ref and src == "":
+            block("pushing an empty source (':branch' deletes a remote branch) is not allowed.")
+        dst = dst.replace("refs/heads/", "")
+        if dst in PROTECTED_BRANCHES:
+            block("pushing to '%s' is not allowed. main is the production release (rule 1); integration only "
+                  "changes through an owner-merged pull request (rule 12)." % dst)
+
+
+def current_branch():
+    try:
+        return subprocess.run(["git", "-C", REPO, "rev-parse", "--abbrev-ref", "HEAD"],
+                              capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        return ""
+
+
+def check_bash(cmd):
+    for part in split_commands(cmd):
+        tokens = part.split()
+        # git push (also bare "git push" while on a protected branch)
+        if re.search(r"(^|\s|/)git(\s+-C\s+\S+)?\s+push\b", part):
+            check_git_push(part)
+            rest = [t for t in tokens[tokens.index("push") + 1:] if not t.startswith("-")]
+            if len(rest) <= 1 and current_branch() in PROTECTED_BRANCHES:
+                block("a plain 'git push' while on '%s' is not allowed (rules 1, 12)." % current_branch())
+        # merges and workflow dispatches through gh
+        if re.search(r"(^|\s|/)gh\s", part):
+            if re.search(r"\bgh\s+pr\s+merge\b", part) or re.search(r"\bgh\s+workflow\s+run\b", part):
+                block("merging pull requests and starting workflows by hand are owner actions (rules 1, 12, 19).")
+            if re.search(r"/pulls/\d+/merge\b", part) or re.search(r"/merges\b", part) or re.search(r"/ccr/auto_merge\b", part):
+                block("merging (or enabling auto-merge) from a session is not allowed; integration merges are owner stops (rule 19).")
+            if re.search(r"/dispatches\b", part):
+                block("workflow_dispatch / repository_dispatch runs are not allowed unless the owner asks (rule 12).")
+            if re.search(r"/git/refs/heads/(main|integration)\b", part) and re.search(r"-X\s*(PATCH|DELETE|POST)|--method\s+(PATCH|DELETE|POST)", part):
+                block("changing the main or integration branch through the API is not allowed.")
+        # curl/wget straight at the GitHub API with merge/dispatch
+        if re.search(r"\b(curl|wget)\b", part) and "api.github.com" in part and re.search(r"/merge\b|/dispatches\b|/merges\b", part):
+            block("merge or dispatch calls to the GitHub API are not allowed from a session.")
+        # git commit -> privacy scan of the staged changes
+        if re.search(r"(^|\s|/)git(\s+-C\s+\S+)?\s+commit\b", part):
+            scan = os.path.join(REPO, ".claude", "hooks", "privacy_scan.py")
+            try:
+                r = subprocess.run([sys.executable, scan, "--staged"], capture_output=True, text=True, timeout=60,
+                                   cwd=REPO)
+            except Exception as e:  # never block on a scanner crash
+                sys.stderr.write("privacy scan could not run: %s\n" % e)
+                continue
+            if r.returncode == 2:
+                block("the staged changes look like they contain a secret or private detail:\n" + r.stdout.strip() +
+                      "\nRemove it (or unstage the file) and commit again. Rule 0/9/16.")
+
+
+# ---------- Edit / Write ----------
+FROZEN = [
+    re.compile(r"(^|/)master-kit/prompts/B(2[6-9]|3\d|4\d)\.md$"),           # B26-B49 historical, byte-identical (D95)
+    re.compile(r"(^|/)master-kit/Hobbies_Ultimate_Master_Development_Kit\.pdf$"),  # v1.0 PDF kept (D96)
+    re.compile(r"(^|/)master-kit/v1\.1/MANIFEST\.tsv$"),                      # hashes of the read-only Drive kit
+]
+SECRET_FILES = re.compile(r"(\.(jks|keystore|p12|pfx|pem|key)$)|(^|/)\.env(\.|$)|(^|/)google-services\.json$|(^|/)local\.properties$")
+ALLOWED_SECRET_FILES = re.compile(r"(^|/)app/hobbies-test\.keystore$")
+
+
+def check_path(path):
+    if not path:
+        return
+    p = path.replace("\\", "/")
+    rel = os.path.relpath(p, REPO).replace("\\", "/") if os.path.isabs(p) else p
+    if rel.startswith(".."):
+        return  # outside the repository (scratch files, project files): not our business
+    for f in FROZEN:
+        if f.search(rel):
+            block("'%s' is frozen (B26-B49 prompts stay byte-identical, the v1.0 PDF is kept, MANIFEST.tsv mirrors the "
+                  "read-only private kit)." % rel)
+    if SECRET_FILES.search(rel) and not ALLOWED_SECRET_FILES.search(rel):
+        block("'%s' looks like a key or secrets file; keys live only in GitHub secrets or the phone's secrets store (rule 9)." % rel)
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        sys.exit(0)
+    tool = data.get("tool_name", "")
+    ti = data.get("tool_input") or {}
+    if tool == "Bash":
+        check_bash(ti.get("command", ""))
+    elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        check_path(ti.get("file_path") or ti.get("notebook_path") or "")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:  # a bug in the lock must never stop normal work
+        sys.stderr.write("guard.py error (call allowed): %s\n" % e)
+        sys.exit(0)
