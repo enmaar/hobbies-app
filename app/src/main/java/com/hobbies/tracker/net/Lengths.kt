@@ -55,6 +55,14 @@ class Lengths(private val net: Fetch, private val now: () -> Long = System::curr
         val hasIgdb get() = igdbId.isNotBlank() && igdbSecret.isNotBlank()
     }
 
+    companion object {
+        /** The fixed Twitch token address: no key or secret is ever added to it (P4-04, D114). */
+        const val TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+        /** The form body of the token request (client credentials). */
+        fun tokenBody(k: Keys): String =
+            "client_id=${URLEncoder.encode(k.igdbId, "UTF-8")}&client_secret=${URLEncoder.encode(k.igdbSecret, "UTF-8")}&grant_type=client_credentials"
+    }
+
     /** Up to 3 candidates, best first. Never throws: a failing service gives fewer (or no) candidates. */
     suspend fun find(title: String, type: MediaType, keys: Keys): List<LengthFound> = withContext(Dispatchers.IO) {
         val q = title.trim().take(120)
@@ -76,11 +84,32 @@ class Lengths(private val net: Fetch, private val now: () -> Long = System::curr
 
     private fun igdbToken(k: Keys): String {
         token?.takeIf { now() < tokenUntil }?.let { return it }
-        val url = "https://id.twitch.tv/oauth2/token?client_id=${enc(k.igdbId)}&client_secret=${enc(k.igdbSecret)}&grant_type=client_credentials"
-        val o = parse(net.post(url, "", emptyMap(), "application/x-www-form-urlencoded")).obj ?: error("no token")
+        // P4-04 (D114, DEF-24): the id and secret travel in the request body, never in the address (addresses can end up
+        // in logs); see [tokenBody].
+        val o = parse(net.post(TOKEN_URL, tokenBody(k), emptyMap(), "application/x-www-form-urlencoded")).obj ?: error("no token")
         val t = o.str("access_token") ?: error("no token")
         token = t; tokenUntil = now() + ((o.long("expires_in") ?: 3600) - 60) * 1000
         return t
+    }
+
+    /**
+     * P4-04 (D114): "Check key" in Connected apps: one token request with the pasted key. Never throws and never returns or
+     * logs the key: only whether Twitch accepted it.
+     */
+    suspend fun checkIgdb(k: Keys): KeyCheck = withContext(Dispatchers.IO) {
+        if (!k.hasIgdb) return@withContext KeyCheck.MISSING
+        token = null; tokenUntil = 0L
+        try { igdbToken(k); KeyCheck.WORKS }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: java.io.IOException) { KeyCheck.OFFLINE }
+        catch (e: Exception) { KeyCheck.REFUSED }
+    }
+
+    enum class KeyCheck(val text: String) {
+        WORKS("Works ✓ Game lengths will come from IGDB."),
+        REFUSED("Twitch didn't accept this key. Check the Client ID and Secret."),
+        OFFLINE("Couldn't reach Twitch right now. Try again later."),
+        MISSING("Fill in both the Client ID and the Client Secret first."),
     }
 
     internal fun igdb(q: String, k: Keys): List<LengthFound> {
