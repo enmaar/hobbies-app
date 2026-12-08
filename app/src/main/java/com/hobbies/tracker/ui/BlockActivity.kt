@@ -150,7 +150,7 @@ class BlockActivity : ComponentActivity() {
                 var pick by remember { mutableStateOf<Item?>(null) }
                 var best by remember { mutableStateOf(false) }
                 var planned by remember { mutableStateOf<ScrollLearning.Style?>(null) }
-                var replayedCard by remember { mutableStateOf(false) }
+                var calmCard by remember { mutableStateOf(false) }
                 var reason by remember { mutableStateOf<String?>(null) }
                 var mihonPkg by remember { mutableStateOf("") }
                 var unlocking by remember { mutableStateOf(false) }
@@ -168,14 +168,14 @@ class BlockActivity : ComponentActivity() {
                     p.catch?.let { ScrollCatches.record(applicationContext, it) }
                     best = p.style == ScrollLearning.Style.BEST
                     planned = p.style
-                    replayedCard = restored != null || p.replayed
+                    calmCard = p.reason == ScrollLearning.CALM_REASON
                     reason = p.reason
                     moment = p.moment
                     pick = p.item
                 }
                 val accent = moment.accent
                 // P4-04 closeout (D116): the main button's words and action follow what is shown (the calm card included).
-                val button = planned?.let { ScrollLearning.shortsButton(it, moment, pick != null, replayedCard) }
+                val button = planned?.let { ScrollLearning.shortsButton(it, moment, pick != null, calmCard) }
                     ?: if (moment == Moment.BEDTIME) ScrollLearning.ShortsButton.PHONE_DOWN else ScrollLearning.ShortsButton.READ_MANGA // still loading
                 val calm = button == ScrollLearning.ShortsButton.FIND_BETTER
                 Box(

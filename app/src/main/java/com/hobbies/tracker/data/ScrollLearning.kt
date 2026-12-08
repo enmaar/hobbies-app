@@ -327,7 +327,9 @@ object ScrollLearning {
     }
 
     /** The calm card when the first suggestion can't be shown again ("Quick pause"). */
-    val CALM = Shown(Style.NONE, Moment.QUICK, null, null)
+    /** Internal review round 2: marks the calm card shown INSTEAD of a title that can't be suggested any more. */
+    const val CALM_REASON = "calm"
+    val CALM = Shown(Style.NONE, Moment.QUICK, null, CALM_REASON)
 
     /**
      * The suggestion to show again. A title must still be a current pick or next up of its moment (not finished,
@@ -338,7 +340,9 @@ object ScrollLearning {
         // Review round 1: a night card (another moment than QUICK, not a daytime best fit) stays a night card: phone down.
         // Round 2: in its bedtime form (like plan() does without a Kobo book), so a switched-off Kobo never shows again.
         val calm = if (s.moment != Moment.QUICK && s.style != Style.BEST) Shown(Style.PHONE_DOWN, Moment.BEDTIME, null, null) else CALM
-        if (s.itemId == null) return if (s.style == Style.PHONE_DOWN) s else calm
+        // Internal review round 2: a card that had no title to begin with (night phone down, or nothing to suggest) shows
+        // again exactly as it was.
+        if (s.itemId == null) return if (s.style == Style.PHONE_DOWN || s.style == Style.NONE) s else calm
         val i = items.firstOrNull { it.id == s.itemId } ?: return calm
         // P4-04 closeout: a best fit is checked like the first time (What now never suggests a hidden moment).
         val ok = i.moment == s.moment && i.moment !in off && !i.setAside && i.moment != Moment.CAR &&
@@ -350,14 +354,15 @@ object ScrollLearning {
     /** What the Shorts card's main button does (P4-04 closeout): its words and its action always match what is shown. */
     enum class ShortsButton { PHONE_DOWN, KOBO, DECK, READ_MANGA, GO_TO_PICK, FIND_BETTER }
 
-    fun shortsButton(style: Style, moment: Moment, hasPick: Boolean, replayed: Boolean = false): ShortsButton = when {
+    fun shortsButton(style: Style, moment: Moment, hasPick: Boolean, calm: Boolean = false): ShortsButton = when {
         moment == Moment.BEDTIME && style != Style.BEST -> ShortsButton.PHONE_DOWN
         style == Style.BEST -> if (hasPick) ShortsButton.GO_TO_PICK else ShortsButton.FIND_BETTER
         moment == Moment.KOBO -> ShortsButton.KOBO
         moment == Moment.DECK -> ShortsButton.DECK
         moment == Moment.QUICK && hasPick -> ShortsButton.READ_MANGA
-        // A first card with nothing to suggest (no manga at all) stays the card it has always been.
-        style == Style.NONE && !replayed -> ShortsButton.READ_MANGA
+        // A card with nothing to suggest (no manga at all) stays the card it has always been; only the calm card shown
+        // instead of a title that became unavailable says "Find something better".
+        style == Style.NONE && !calm -> ShortsButton.READ_MANGA
         // The calm card (nothing left to suggest, e.g. the first title became ineligible): open What now.
         else -> ShortsButton.FIND_BETTER
     }

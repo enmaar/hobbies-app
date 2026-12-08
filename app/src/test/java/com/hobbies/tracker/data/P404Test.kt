@@ -664,9 +664,10 @@ class P404Test {
 
     @Test fun c4_theShortsButtonMatchesTheCard() {
         // The calm card (a daytime suggestion became ineligible): words and action both "Find something better".
-        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(ScrollLearning.CALM.style, ScrollLearning.CALM.moment, false, replayed = true))
-        // Internal review round 1: a FIRST card with nothing to suggest (no manga at all) keeps its old button.
-        assertEquals(SbB.READ_MANGA, ScrollLearning.shortsButton(SlS.NONE, Moment.QUICK, false, replayed = false))
+        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(ScrollLearning.CALM.style, ScrollLearning.CALM.moment, false, calm = true))
+        // Internal review rounds 1-2: a card with nothing to suggest (no manga at all) keeps its old button, also when
+        // re-created (it replays unchanged, see ir2_aCardWithoutATitleReplaysUnchanged).
+        assertEquals(SbB.READ_MANGA, ScrollLearning.shortsButton(SlS.NONE, Moment.QUICK, false, calm = false))
         assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(SlS.BEST, Moment.DECK, false))
         assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(SlS.MANGA, Moment.QUICK, false))
         // Night keeps "Phone down".
@@ -677,7 +678,7 @@ class P404Test {
         assertEquals(SbB.KOBO, ScrollLearning.shortsButton(SlS.KOBO, Moment.KOBO, true))
         val block = src("java/com/hobbies/tracker/ui/BlockActivity.kt")
         assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> \"✨ Find something better\""))
-        assertTrue(block.contains("ScrollLearning.shortsButton(it, moment, pick != null, replayedCard)") && block.contains("replayedCard = restored != null || p.replayed"))
+        assertTrue(block.contains("ScrollLearning.shortsButton(it, moment, pick != null, calmCard)") && block.contains("calmCard = p.reason == ScrollLearning.CALM_REASON"))
         assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }"))
         assertTrue(block.contains("answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)"))
     }
@@ -714,6 +715,18 @@ class P404Test {
         // And a file with a reason, read by a build that doesn't know the field, is ignored there (ignoreUnknownKeys).
         val new = json.encodeToString(CatchFile.serializer(), f.copy(records = f.records.map { it.copy(reason = "why") }))
         assertTrue(new.contains("\"reason\":\"why\""))
+    }
+
+    @Test fun ir2_aCardWithoutATitleReplaysUnchanged() {
+        val none = ScrollLearning.Shown(ScrollLearning.Style.NONE, Moment.QUICK, null, null)
+        assertEquals("no-manga card stays itself", none, ScrollLearning.replay(none, emptyList(), emptySet(), emptySet()))
+        assertEquals(SbB.READ_MANGA, ScrollLearning.shortsButton(none.style, none.moment, false, none.reason == ScrollLearning.CALM_REASON))
+        // The calm card (instead of a title that became unavailable) stays calm when re-created again.
+        val calm = ScrollLearning.replay(ScrollLearning.Shown(ScrollLearning.Style.MANGA, Moment.QUICK, 99, null), emptyList(), emptySet())
+        assertEquals(ScrollLearning.CALM, calm)
+        val again = ScrollLearning.Shown.fromStrings(calm.toStrings())!!
+        assertEquals(ScrollLearning.CALM, ScrollLearning.replay(again, emptyList(), emptySet()))
+        assertEquals(SbB.FIND_BETTER, ScrollLearning.shortsButton(again.style, again.moment, false, again.reason == ScrollLearning.CALM_REASON))
     }
 
     private fun src(path: String): String =
