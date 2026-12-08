@@ -30,7 +30,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 ## Phone app polish and features
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
-| B11 review | Connected apps page: organize each service and its setup instructions better | later UI batch / rethink | Open |
+| B11 review | Connected apps page: organize each service and its setup instructions better | later UI batch / rethink | Done (P4-04, D111; pending P4-04 acceptance) |
 | B12–B14 | Widgets and notifications still use the older progress texts and wording | B46 | Open |
 | B15–B16 | Revisit the Collection tab (D58) | B33 | Open |
 | B15–B16 | True shared-element card → detail transition (rest of O05) | B33 | Open |
@@ -56,6 +56,9 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B24 review | Verify the Stats and Weekly recap TalkBack descriptions on a physical phone | B47 (accessibility) / owner check | Open |
 | Post-Phase-3 ideas (owner, 2026-12-05) | See the idea pack in the project files (`chatgpt-pack/`) | rethink | Open |
 | P4-04 internal review round 2 (2026-12-08) | The Stats "TODAY" line and the Home "hobbies today" total still count a log dated later today (D117 covered Week/Month/Year/All, the week view and goal, the 14-day bars, the heatmap and both recaps). Left as it is because `Snapshot.today` also drives the streak and daily goal (rule 5: reward-adjacent history must not change silently); change only with a "from" timestamp | Stats / Home, a later stats batch | Open |
+| P4-04 internal review round 3 (2026-12-08) | A name search with one Steam result and a single Wikipedia page "Title (… video game)" that carry no year or creator still counts as one work and uses the top match (two or more pages of one source always ask). Possible: read the year from the Wikipedia "(YYYY video game)" suffix | Quick add / metadata, later metadata batch | Open |
+| P4-04 internal review round 3 (2026-12-08) | RAWG and Steam keys are sent as `?key=` in the address (pre-existing; both providers take the key there; `Redact.kt` scrubs `key=` from error texts). Revisit if either offers a header | metadata / sync | Open |
+| P4-04 internal review round 3 (2026-12-08) | Add a test that a second IGDB call within the token lifetime reuses the cached token (one POST to the token address); the cached token is not tied to the key it was made with (short-lived instances, minimal impact) | test tooling | Open |
 
 ## Release tracking (B25 review, 2026-12-06)
 | Source | Item | Proposed home | Status |
