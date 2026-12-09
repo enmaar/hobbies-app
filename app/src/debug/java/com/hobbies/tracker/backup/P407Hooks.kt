@@ -83,7 +83,16 @@ object P407Hooks {
                 line("SETTLED_UPGRADE_NEW_DELIVERIES", store.deliveredForTest().count { it.second !in prevTitles })
                 val minted = com.hobbies.tracker.rpg.RewardRound.pay(cur, listOf(com.hobbies.tracker.rpg.RpgEvent("drop:p407neg:1", "drop", 25, 0, null, "negative control", 1)), System.currentTimeMillis(), false) { _, _ -> null }.state
                     .let { it.copy(pending = it.pending + com.hobbies.tracker.rpg.BigMoment("kill", "Negative control!", "never saved")) }
-                line("SETTLED_UPGRADE_NEG_CONTROL", P402Expect.upgradeChanges(prevJson, minted).joinToString(","))
+                // The negative control is measured against the hero as it is now, so it shows only what minting changed.
+                val curJson = json.encodeToJsonElement(RpgState.serializer(), cur) as kotlinx.serialization.json.JsonObject
+                line("SETTLED_UPGRADE_NEG_CONTROL", P402Expect.upgradeChanges(curJson, minted).joinToString(","))
+                // Diagnostics (synthetic test data only): what the update paid or showed, if anything.
+                line("SETTLED_UPGRADE_NEW_CLAIMS", (cur.claimed - prev.claimed).sorted().joinToString(","))
+                line("SETTLED_UPGRADE_LOST_CLAIMS", (prev.claimed - cur.claimed).sorted().joinToString(","))
+                line("SETTLED_UPGRADE_LEVEL", "${prev.lastLevel}->${cur.lastLevel}")
+                line("SETTLED_UPGRADE_XP_BOOK", "${P402Expect.independentCheckpoint(prevJson, 0, "x").xpBook}->${P402Expect.independentCheckpoint(curJson, 0, "x").xpBook}")
+                line("SETTLED_UPGRADE_ENTRIES", cur.ledger.entries.joinToString(",") { "${it.cls}:${it.ref}:${it.d.gold}" })
+                line("SETTLED_UPGRADE_NEW_PENDING", cur.pending.filter { p -> prev.pending.none { it == p } }.joinToString(",") { it.title })
             }
             "run" -> {
                 if (store.state.value.cls == null) store.create(com.hobbies.tracker.rpg.HeroClass.MONK, "Ledger test")
