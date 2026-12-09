@@ -105,9 +105,9 @@ class RpgStore(private val context: Context) {
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
-        // P4-07 closeout (finding 1): when this round starts reading the history (a surprise paid after it by another round
-        // is never taken back because of this round's older copy).
-        val readAt = System.currentTimeMillis()
+        // P4-07 closeout (finding 1, final verification 1): where this round starts reading the history, in the order of
+        // payments (not the wall clock): a surprise another round pays after it is never taken back by this older copy.
+        val readTick = book.readTick()
         // P4-03 closeout F05: the history as the Kobo switch says it is (a pick still settling never counts as going).
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
@@ -129,7 +129,7 @@ class RpgStore(private val context: Context) {
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
             if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) { stale = true; return@update start }
             // B03a: the hero comes back migrated (once) and with its stable inputs brought up to date; that is saved too.
-            val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, readAt = readAt)
+            val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, protect = book.paidAfter(readTick))
             // P4-07 closeout (finding 5): an event id is paid (and celebrated) once, also if it came twice.
             val events = events0.distinctBy { it.id }
             val base = hero.state
@@ -137,6 +137,7 @@ class RpgStore(private val context: Context) {
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
             }
+            book.notePaid(payout.got.map { it.first.id }.filter { Surprises.isSurprise(it) })
             val pulled = payout.got.mapNotNull { it.second }
             val kills = events.filter { it.kind == "kill" }
             val stash = base.stash.toMutableList()

@@ -212,6 +212,21 @@ object Ledger {
     }
 
     /**
+     * P4-07 closeout (finding 5, final verification 3): a reward the ledger shows as paid (net once) but that isn't
+     * claimed is claimed again, and one paid more than once net is noted; both stay visible as issues and no currency
+     * moves. Run on every write ([guard]) and BEFORE a reward round works out what to pay ([RewardRound.prepare] and
+     * [RewardRound.pay]), so a paid id with a lost claim is never paid a second time.
+     */
+    fun reconcileClaims(st: RpgState): RpgState {
+        val a = audit(st)
+        if (a.overPaid.isEmpty() && a.unclaimed.isEmpty()) return st
+        val found = a.overPaid.map { "twice:$it" } + a.unclaimed.map { "unclaimed:$it" }
+        val fresh = found.filter { it !in st.ledger.issues }
+        if (fresh.isEmpty() && a.unclaimed.isEmpty()) return st
+        return st.copy(claimed = st.claimed + a.unclaimed, ledger = st.ledger.copy(issues = (st.ledger.issues + fresh).takeLast(ISSUES_KEEP)))
+    }
+
+    /**
      * Every hero change on the phone passes here ([RpgStore] update): the checkpoint is made first if needed, a change
      * of the balances that no entry explains is booked as a visible `drift` entry (nothing is paid or taken back
      * because of it), and the oldest entries are folded when there are too many.
@@ -228,12 +243,7 @@ object Ledger {
         if (!diff.isZero) n = post(n, "drift:${n.ledger.seq + 1}", DRIFT, now, diff, note = "balances changed without an entry")
         // P4-07 closeout (finding 5): invariants 2 and 3 on every write too. A reward paid but not claimed is claimed again
         // (no currency: it only stops a second payment); one paid more than once net is noted. Both stay visible.
-        val a = audit(n)
-        if (a.overPaid.isNotEmpty() || a.unclaimed.isNotEmpty()) {
-            val found = a.overPaid.map { "twice:$it" } + a.unclaimed.map { "unclaimed:$it" }
-            val issues = (n.ledger.issues + found.filter { it !in n.ledger.issues }).takeLast(ISSUES_KEEP)
-            n = n.copy(claimed = n.claimed + a.unclaimed, ledger = n.ledger.copy(issues = issues))
-        }
+        n = reconcileClaims(n)
         // Folded until at most FOLD_AT entries are left, also after one write that added very many. A ledger without a
         // checkpoint (only a damaged file) can't be folded: noted as an issue, nothing paid or taken back (round 2 F1/F2).
         while (n.ledger.entries.size > FOLD_AT) {

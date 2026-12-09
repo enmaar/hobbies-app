@@ -239,7 +239,9 @@ class HeroBookTest {
         // A rollback whose mark removal fails: the phone's own hero keeps its celebrations.
         val own = hero(7).copy(pending = celebrations(now))
         b.replaceExact(own, "restore", imported = false)
-        assertNotNull("the mark is still there", b.restoreMark())
+        // Final verification 4: a mark that can't be deleted is overwritten so it never acts again.
+        assertNull("the mark no longer acts", b.restoreMark())
+        assertEquals(HeroBook.VOID_MARK, b.markFile.readText())
         b.update { it.copy(name = "x") }
         assertEquals(own.pending, b.state.value.pending)
         assertEquals("update", b.state.value.ledger.cp!!.why)
@@ -248,7 +250,7 @@ class HeroBookTest {
         val b2 = HeroBook(File(dir, "two").also { it.mkdirs() }, clock = { now })
         b2.replaceExact(hero().copy(pending = celebrations(now)), "restore", imported = true)
         b2.update { it.copy(name = "first") }
-        assertNotNull(b2.restoreMark())
+        assertNull("used once, then void", b2.restoreMark())
         b2.update { it.copy(pending = it.pending + BigMoment("level", "Level 3!", "old-looking", at = now - 120_000)) }
         assertTrue(b2.state.value.pending.any { it.text == "old-looking" })
     }
@@ -276,4 +278,50 @@ class HeroBookTest {
         assertEquals(now - 10_000, again.state.value.ledger.cp!!.at)
         assertNull(again.restoreMark())
     }
+
+    // ------------------------------------------------------------------ P4-07 final verification (owner 2026-12-09, 280)
+
+    @Test fun v1_theOrderOfPaymentsDoesNotUseTheWallClock() = runBlocking {
+        // The clock runs backwards between the reads and the payments: the order stays right.
+        var t = now
+        val b = HeroBook(dir, clock = { t.also { t -= 60_000 } })
+        val tickA = b.readTick() // round A starts reading its history
+        b.update { it.copy(name = "round B") }.also { b.notePaid(listOf("chest:77")) }
+        assertEquals("paid after A read: A keeps it", setOf("chest:77"), b.paidAfter(tickA))
+        val tickC = b.readTick() // a later round (a genuine Undo) reads after the payment
+        assertTrue("a round that read after the payment may take it back", b.paidAfter(tickC).isEmpty())
+        // Bounded.
+        repeat(HeroBook.PAID_KEEP + 50) { b.notePaid(listOf("chest:x$it")) }
+        assertTrue(b.paidAfter(0).size <= HeroBook.PAID_KEEP)
+    }
+
+    @Test fun v4_aRollbackToAByteIdenticalHeroWhoseMarkCanNotBeDeletedKeepsThePhonesCelebrationsAndOrigin() = runBlocking {
+        val b = book()
+        val same = hero().copy(pending = celebrations(now))
+        b.replaceExact(same, "restore", imported = true)
+        assertNotNull(b.restoreMark())
+        // The restore is rolled back to the phone's own hero, which is byte for byte the imported one; deleting the mark fails.
+        HeroFile.delete = { false }
+        b.replaceExact(same, "restore", imported = false)
+        assertTrue(b.hashOf(same) == b.hashOf(b.state.value))
+        b.update { it.copy(name = "after the rollback") }
+        assertEquals("the phone's own celebrations stay", same.pending, b.state.value.pending)
+        assertEquals("checkpoint origin: not a restore", "update", b.state.value.ledger.cp!!.why)
+        // After a restart too.
+        val again = book()
+        assertNull(again.restoreMark())
+        assertEquals(same.pending, again.state.value.pending)
+        // Delete AND overwrite failing: the mark still doesn't act in this app run.
+        val b2 = HeroBook(File(dir, "two").also { it.mkdirs() }, clock = { now }, report = { w, _ -> reports += w })
+        HeroFile.delete = oldDelete
+        b2.replaceExact(same, "restore", imported = true)
+        HeroFile.delete = { false }
+        failWrites("rpg_restore_mark")
+        b2.replaceExact(same, "restore", imported = false)
+        b2.update { it.copy(name = "after the rollback") }
+        assertEquals(same.pending, b2.state.value.pending)
+        assertEquals("update", b2.state.value.ledger.cp!!.why)
+        assertTrue("restore mark void" in reports)
+    }
+
 }

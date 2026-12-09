@@ -418,6 +418,29 @@ object P402Expect {
         )
     }
 
+    /**
+     * P4-07 final verification 5: what changed between a SETTLED older hero ([prev], its file's JSON) and the hero after the
+     * update ([cur]), worked out from the JSON fields alone (not the ledger code): "claims" (the exact set), "balances"
+     * (every balance: gold, gold earned, shards, freezes, packs, home, perks, stickers), "level", "celebrations" (a pending
+     * celebration the older hero didn't have) and "entries" (any ledger entry: nothing may be paid or booked). Empty = the
+     * update changed none of it.
+     */
+    fun upgradeChanges(prev: kotlinx.serialization.json.JsonObject, cur: RpgState): List<String> {
+        val j = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val now = j.encodeToJsonElement(RpgState.serializer(), cur) as kotlinx.serialization.json.JsonObject
+        fun claims(o: kotlinx.serialization.json.JsonObject) = (o["claimed"] as? kotlinx.serialization.json.JsonArray)?.map { it.jsonPrimitive.content }.orEmpty().toSet()
+        fun pending(o: kotlinx.serialization.json.JsonObject) = (o["pending"] as? kotlinx.serialization.json.JsonArray)?.map { it.toString() }.orEmpty()
+        val a = independentCheckpoint(prev, 0, "x"); val b = independentCheckpoint(now, 0, "x")
+        val out = mutableListOf<String>()
+        if (claims(prev) != claims(now)) out += "claims"
+        if (a.bal != b.bal) out += "balances"
+        if (a.level != b.level) out += "level"
+        if (!pending(prev).containsAll(pending(now))) out += "celebrations"
+        val entries = (now["ledger"] as? kotlinx.serialization.json.JsonObject)?.get("entries") as? kotlinx.serialization.json.JsonArray
+        if (!entries.isNullOrEmpty()) out += "entries"
+        return out
+    }
+
     fun sameHero(a: RpgState, b: RpgState): Boolean =
         BackupFormat.fingerprint(emptyList(), emptyList(), a, null) == BackupFormat.fingerprint(emptyList(), emptyList(), b, null)
 }

@@ -123,4 +123,25 @@ class P402ExpectTest {
         assertEquals(P402Expect.settledHero(hero, held, false, false, 1_800_000_000_000 to "restore"),
             P402Expect.settledHero(hero, held, false, false, 1_800_000_000_000 to "restore", obj))
     }
+
+    /** P4-07 final verification 5: the settled-upgrade comparison passes an unchanged hero and catches a minted reward. */
+    @Test fun p407_aSettledUpgradeChangesNothingAndAMintedRewardIsCaught() {
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val prev = exact.copy(gold = 300, goldEarned = 900, lastLevel = 7, claimed = setOf("kill:3", "drop:3:10"),
+            stickers = mapOf("FF9:a" to 1), pending = listOf(com.hobbies.tracker.rpg.BigMoment("level", "Level 7!", "old one", at = 1_700_000_000_000)))
+        val prevJson = json.encodeToJsonElement(RpgState.serializer(), prev) as kotlinx.serialization.json.JsonObject
+        // The update only added the checkpoint (and may have shown the old celebration): nothing changed.
+        val cur = com.hobbies.tracker.rpg.Ledger.ensure(prev, 1_800_000_000_000, "update")
+        assertEquals(emptyList<String>(), P402Expect.upgradeChanges(prevJson, cur))
+        assertEquals(emptyList<String>(), P402Expect.upgradeChanges(prevJson, cur.copy(pending = emptyList())))
+        // Negative control: one minted reward (and its celebration) is caught on every count it touches.
+        val minted = com.hobbies.tracker.rpg.RewardRound.pay(cur, listOf(com.hobbies.tracker.rpg.RpgEvent("drop:p407neg:1", "drop", 25, 0, null, "negative control", 1)), 1_800_000_000_001, false) { _, _ -> null }.state
+            .let { it.copy(pending = it.pending + com.hobbies.tracker.rpg.BigMoment("kill", "Negative control!", "never saved")) }
+        assertEquals(listOf("claims", "balances", "celebrations", "entries"), P402Expect.upgradeChanges(prevJson, minted))
+        // Each on its own too.
+        assertEquals(listOf("claims"), P402Expect.upgradeChanges(prevJson, cur.copy(claimed = cur.claimed + "kill:9")))
+        assertEquals(listOf("balances"), P402Expect.upgradeChanges(prevJson, cur.copy(shards = 1)))
+        assertEquals(listOf("level"), P402Expect.upgradeChanges(prevJson, cur.copy(lastLevel = 8)))
+    }
+
 }

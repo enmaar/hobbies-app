@@ -57,7 +57,9 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override suspend fun heroCloud(): JsonElement? = hero?.let { JsonObject(it + ("summary" to buildJsonObject { put("level", 3) })) }
     override fun heroFingerprint(): Int = hero.toString().hashCode()
     override fun heroReadable(e: JsonElement): Boolean = e is JsonObject
-    override suspend fun replaceHero(e: JsonElement): Boolean { hero = JsonObject((e as JsonObject) - "summary"); return true }
+    /** P4-07 final verification 2: the phone's hero can't be replaced (its reward records copy fails, as in HeroBook). */
+    var heroReplaceFails = false
+    override suspend fun replaceHero(e: JsonElement): Boolean { if (heroReplaceFails) return false; hero = JsonObject((e as JsonObject) - "summary"); return true }
     override fun setHeroReadOnly(readOnly: Boolean) { heroRO = readOnly }
     override suspend fun reserveIds(above: Long) { reservedAbove = above; store.reserve(SyncEngine.idBlock(above)) }
     /** Titles are made with explicit ids in these tests; sessions are numbered by [store] (see FakeProgressStore). */

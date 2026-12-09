@@ -74,6 +74,16 @@ object P407Hooks {
                 // Gold now = the older hero's gold (read from its JSON) + exactly the gold the new entries paid.
                 val prevGold = (prevJson["gold"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
                 line("GOLD_EXPLAINED", cur.gold == prevGold + cur.ledger.entries.sumOf { it.d.gold })
+                // P4-07 final verification 5: the older hero was settled by its own build before the update, so the update
+                // must change nothing: exact claims, every balance, level, no new celebration, no entry; nothing delivered
+                // that the older hero wasn't already waiting to show. A negative control mints one reward on a copy (never
+                // saved) and must be caught.
+                line("SETTLED_UPGRADE_CHANGES", P402Expect.upgradeChanges(prevJson, cur).joinToString(",").ifEmpty { "none" })
+                val prevTitles = prev.pending.map { it.title }.toSet()
+                line("SETTLED_UPGRADE_NEW_DELIVERIES", store.deliveredForTest().count { it.second !in prevTitles })
+                val minted = com.hobbies.tracker.rpg.RewardRound.pay(cur, listOf(com.hobbies.tracker.rpg.RpgEvent("drop:p407neg:1", "drop", 25, 0, null, "negative control", 1)), System.currentTimeMillis(), false) { _, _ -> null }.state
+                    .let { it.copy(pending = it.pending + com.hobbies.tracker.rpg.BigMoment("kill", "Negative control!", "never saved")) }
+                line("SETTLED_UPGRADE_NEG_CONTROL", P402Expect.upgradeChanges(prevJson, minted).joinToString(","))
             }
             "run" -> {
                 if (store.state.value.cls == null) store.create(com.hobbies.tracker.rpg.HeroClass.MONK, "Ledger test")

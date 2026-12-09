@@ -39,6 +39,12 @@ class HeroBook(
 
     class Mark(val at: Long, val why: String, val hash: String)
 
+    companion object {
+        const val PAID_KEEP = 500
+        /** What a mark that couldn't be deleted is overwritten with: it never acts. */
+        const val VOID_MARK = "0 void -"
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val file = File(dir, "rpg_state.json")
     val markFile = File(dir, "rpg_restore_mark.txt")
@@ -47,6 +53,28 @@ class HeroBook(
     val lock = Mutex()
     private val _state = MutableStateFlow(load())
     val state: StateFlow<RpgState> = _state
+
+    // ------------------------------------------------------------------ order of payments (final verification 1)
+
+    // A reward round that read the history before another round paid a surprise must not take that surprise back. Which
+    // came first is kept here as a per-app-run counter, never the wall clock (which can be set back or jump). Nothing is
+    // saved: after a restart no round from before it can still be running.
+    private val ticks = java.util.concurrent.atomic.AtomicLong()
+    private val paidTick = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Taken by a reward round BEFORE it reads the history. */
+    fun readTick(): Long = ticks.get()
+
+    /** Called (under the lock, inside [update]) by a round for the surprises it pays. */
+    fun notePaid(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val t = ticks.incrementAndGet()
+        ids.forEach { paidTick[it] = t }
+        if (paidTick.size > PAID_KEEP) paidTick.entries.sortedBy { it.value }.take(paidTick.size - PAID_KEEP).forEach { paidTick.remove(it.key, it.value) }
+    }
+
+    /** The surprises paid after [tick] (by another round): a round that read its history at [tick] keeps them. */
+    fun paidAfter(tick: Long): Set<String> = paidTick.filterValues { it > tick }.keys.toSet()
 
     fun encode(s: RpgState): String = json.encodeToString(RpgState.serializer(), s)
     fun decode(text: String): RpgState = json.decodeFromString(RpgState.serializer(), text)
@@ -94,7 +122,7 @@ class HeroBook(
             }
             _state.value = n
         }
-        if (m != null) dropMark()
+        if (m != null || markVoid) dropMark()
         // D139: an unexplained change or a broken check is logged (counts only, no personal data).
         if (n.ledger.drift > start.ledger.drift) report("reward ledger", IllegalStateException("drift entries: ${n.ledger.drift - start.ledger.drift}"))
         if (n.ledger.issues.size > start.ledger.issues.size || n.ledger.issues != start.ledger.issues) report("reward ledger", IllegalStateException("checks to look at: ${n.ledger.issues.size}"))
@@ -132,22 +160,34 @@ class HeroBook(
     suspend fun replaceExact(s: RpgState, why: String, imported: Boolean) = lock.withLock { replaceLocked(s, why, imported) }
 
     private fun replaceLocked(s: RpgState, why: String, imported: Boolean) {
-        if (imported) HeroFile.write(markFile, "${clock()} $why ${hashOf(s)}") else dropMark()
+        if (imported) { HeroFile.write(markFile, "${clock()} $why ${hashOf(s)}"); markVoid = false } else dropMark()
         write(s)
         _state.value = s
     }
 
     fun restoreMark(): Mark? = readMark()
 
-    /** Removes the mark (a failure is harmless: a mark only acts on the exact hero it was written for). */
+    /**
+     * Removes the mark. Final verification 4: the hero put back (a rollback) can be byte-identical to the imported one, so
+     * a mark that stays could still act on the phone's own hero. If deleting fails, the mark is overwritten with
+     * [VOID_MARK]; whatever happens, it no longer acts in this app run ([markVoid]). (Only if both the delete and the
+     * overwrite fail AND the app restarts before the next save removes it, it could act once: logged.)
+     */
     fun dropMark() {
-        runCatching { if (markFile.exists() && !HeroFile.delete(markFile)) throw java.io.IOException("mark not removed") }
-            .onFailure { report("restore mark", it) }
+        if (!markFile.exists()) return
+        markVoid = true
+        val gone = runCatching { HeroFile.delete(markFile) }.getOrElse { report("restore mark", it); false }
+        if (gone) return
+        report("restore mark", java.io.IOException("mark not removed"))
+        runCatching { HeroFile.write(markFile, VOID_MARK) }.onFailure { report("restore mark void", it) }
     }
 
-    private fun readMark(): Mark? = runCatching {
+    /** Set when a mark is removed (or should have been); a new import clears it. */
+    @Volatile private var markVoid = false
+
+    private fun readMark(): Mark? = if (markVoid) null else runCatching {
         if (!markFile.exists()) null else markFile.readText().trim().split(' ').let { Mark(it[0].toLong(), it.getOrElse(1) { "restore" }, it.getOrElse(2) { "" }) }
-    }.getOrNull()
+    }.getOrNull()?.takeIf { it.why != "void" }
 
     // ------------------------------------------------------------------ the online profile's hero (finding 2)
 

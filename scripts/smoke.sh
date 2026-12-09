@@ -105,7 +105,17 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   # it at its first start (before any hook can read it).
   [ -n "${prev_releases:-}" ] && adb shell "run-as $PKG cp files/releases.json files/releases_prev.json"
   # P4-07: keep the hero exactly as the older build left it; the new build adds the ledger checkpoint at its first start.
+  # Final verification 5: settled first. The older build is started once more and its hero file must read the same
+  # twice 10 s apart (its own reward round has paid everything), so the update is compared with a settled hero.
   if [ "${prev_tag#hobbies-test-}" -ge 190 ] 2>/dev/null; then
+    timeout 60 adb shell am start -W -n $ACT > /dev/null
+    adb exec-out "run-as $PKG cat files/rpg_state.json" > smoke/prev-hero.json 2>/dev/null
+    for _ in 1 2 3 4 5 6; do
+      sleep 10; adb exec-out "run-as $PKG cat files/rpg_state.json" > smoke/prev-hero.next 2>/dev/null
+      cmp -s smoke/prev-hero.json smoke/prev-hero.next && break; mv smoke/prev-hero.next smoke/prev-hero.json
+    done
+    rm -f smoke/prev-hero.next
+    adb shell am force-stop $PKG
     if adb shell "run-as $PKG cp files/rpg_state.json files/rpg_state_prev.json && echo copied" | grep -q copied; then prev_hero=1
     else echo "FAILED: P4-07 upgrade: the older build's hero could not be kept for the check"; crashes=$((crashes + 1)); fi
   fi
@@ -183,6 +193,11 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     led "P4-07 upgrade: no unexpected payout since the checkpoint" "$(lval "$r" UNEXPECTED_PAYOUTS)" "0"
     led "P4-07 upgrade: one entry per new claim" "$(lval "$r" NEW_REWARD_ENTRIES_EQUAL_NEW_CLAIMS)" "true"
     led "P4-07 upgrade: gold = older gold + the gold the new entries paid" "$(lval "$r" GOLD_EXPLAINED)" "true"
+    # P4-07 final verification 5: the older hero was settled by its own build, so the update changes nothing at all
+    # (exact claims, every balance, level, no new celebration or entry, nothing new delivered); a minted reward is caught.
+    led "P4-07 upgrade (settled): claims, balances, level, celebrations, entries all unchanged" "$(lval "$r" SETTLED_UPGRADE_CHANGES)" "none"
+    led "P4-07 upgrade (settled): no new celebration delivered" "$(lval "$r" SETTLED_UPGRADE_NEW_DELIVERIES)" "0"
+    led "P4-07 upgrade (settled): negative control, a minted reward is caught" "$(lval "$r" SETTLED_UPGRADE_NEG_CONTROL)" "claims,balances,celebrations,entries"
     # D140 on the device: Undo of a +1 that gave a surprise books a linked correction (net 0, books balance).
     r=$(hook --es test_p407 undo); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407 state); }; echo "$r"
     case "$(lval "$r" UNDO_TESTED)" in

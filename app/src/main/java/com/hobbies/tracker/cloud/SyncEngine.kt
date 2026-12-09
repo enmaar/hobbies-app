@@ -1097,14 +1097,18 @@ class SyncEngine(
             if (Ids.phoneBlock(above) == null) return Choice.Failed(NUMBERS_USED_UP)
             local.safetyBackup("recover")
             // Replaced and checked in one go: no +1 or edit can slip in between.
-            val problem = local.exclusive {
+            // P4-07 final verification 2: if the hero can't be replaced (its full reward records copy failed, or the save
+            // failed), the titles and sessions just replaced are rolled back (the transaction fails), the settings are not
+            // touched, this phone claims nothing and adopts nothing, and the same recovery can simply be tried again. (A
+            // hero whose online fields equal this one's would otherwise pass the check below without being replaced.)
+            val problem = try { local.exclusive {
                 local.replaceAll(items, logs)
+                if (hero != null && !local.replaceHero(hero)) throw HeroNotReplaced()
                 // Closeout F03: the whole profile replaces this phone's save: a settings row from before P4-03 (or none)
                 // means Kobo off, as on the web and in Claude.
                 local.applyPrefs(prefs ?: JsonObject(emptyMap()), complete = true)
-                if (hero != null) local.replaceHero(hero)
                 compare(online)
-            }
+            } } catch (e: HeroNotReplaced) { return Choice.Failed(HERO_NOT_REPLACED) }
             problem?.let {
                 save(state.copy(needs = "recovery"))
                 return Choice.Failed("Checking the recovered save found a difference ($it). Syncing stays paused; your backup from just before is kept.")
@@ -1273,6 +1277,10 @@ class SyncEngine(
             return Ids.maxPhoneKey(keys, "item") to Ids.maxPhoneKey(keys, "log")
         }
         const val ASIDE_CLASH = "This phone's save has the number of an online title or session that can't be read as itself (left untouched online). Nothing was replaced; your save and the online profile are as they were. Please tell the developer (P4-06 set aside)."
+        const val HERO_NOT_REPLACED = "This phone's hero couldn't be swapped for the online one (its reward records couldn't be kept safely first). Nothing was changed; try again."
         const val NUMBERS_USED_UP = "This phone can't take new title numbers that stay apart from the web version's any more. Nothing was changed; your save is safe. Please tell the developer (P4-06 number band)."
     }
 }
+
+/** P4-07 final verification 2: the online hero couldn't replace this phone's; the recovery changes nothing. */
+private class HeroNotReplaced : Exception("hero not replaced")

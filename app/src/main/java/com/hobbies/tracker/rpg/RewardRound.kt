@@ -8,16 +8,19 @@ import com.hobbies.tracker.data.Snapshot
  */
 object RewardRound {
     /** The hero for [now] (migrated once and with its stable inputs up to date) and the rewards not paid yet. */
-    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), readAt: Long = Long.MAX_VALUE): Pair<Hero, List<RpgEvent>> {
+    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), protect: Set<String> = emptySet()): Pair<Hero, List<RpgEvent>> {
         // P4-07 (D141): the ledger's checkpoint is the hero exactly as this round found it (once; nothing else changes).
         var st0 = Ledger.ensure(start, now, "update")
+        // Final verification 3: a reward the ledger shows as paid but whose claim is missing is claimed again (and noted)
+        // before anything is worked out, so this round never pays it a second time.
+        st0 = Ledger.reconcileClaims(st0)
         // Surprises only count logs made from now on, so old history never pays out all at once.
         if (st0.surprisesFrom == 0L) st0 = st0.copy(surprisesFrom = now)
         // A surprise whose log was undone within a few minutes is taken back.
         // (A new log that stands in for an undone one keeps that roll alive: B03a corrections.)
-        // P4-07 closeout (finding 1): [readAt] = when [snap] started being read; a surprise paid after it is never taken back
-        // because of this (older) history.
-        st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now, readAt)
+        // P4-07 closeout (finding 1): [protect] = surprises paid by another round after [snap] started being read; they are
+        // never taken back because of this (older) history.
+        st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now, protect)
         val h = Rpg.hero(snap, st0, unlocked, freezeOn, now, zone)
         // B21 closeout F03: completion records list their run's boss rewards in EVERY round, also one that pays nothing
         // (the store keeps this state even then), so a record made by the migration lists loot earned long before.
@@ -34,7 +37,7 @@ object RewardRound {
     /** Pays [events] once each onto [base]. [roll] draws the sticker of a pull (null in tests without stickers). */
     fun pay(start: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {
         // P4-07 (D139): every paid event is one ledger entry with its exact change, in this same hero write.
-        val base = Ledger.ensure(start, now, "update")
+        val base = Ledger.reconcileClaims(Ledger.ensure(start, now, "update"))
         // P4-07 closeout (finding 5): a repeated event id (or one already claimed) is paid once at most.
         val once = events.distinctBy { it.id }.filter { it.id !in base.claimed }
         var book = base

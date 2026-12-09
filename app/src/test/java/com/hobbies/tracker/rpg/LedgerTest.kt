@@ -58,10 +58,10 @@ class LedgerTest {
         /** RpgStore.update(process) without Android. */
         fun update(f: (RpgState) -> RpgState) { val b = st; st = Ledger.guard(b, f(b), now) }
 
-        fun process(firstTime: Boolean = false, history: Snapshot? = null, readAt: Long = Long.MAX_VALUE): List<RpgEvent> {
+        fun process(firstTime: Boolean = false, history: Snapshot? = null, protect: Set<String> = emptySet()): List<RpgEvent> {
             var paid = emptyList<RpgEvent>()
             update { start ->
-                val (h, ev) = RewardRound.prepare(start, history ?: snap(), emptySet(), freezeOn, now, readAt = readAt)
+                val (h, ev) = RewardRound.prepare(start, history ?: snap(), emptySet(), freezeOn, now, protect = protect)
                 var s = h.state
                 paid = ev
                 if (ev.isNotEmpty() || h.level != s.lastLevel) {
@@ -93,7 +93,7 @@ class LedgerTest {
             return lid
         }
 
-        fun undo(before: Item, logId: Long, readAt: Long = Long.MAX_VALUE) { set(before); logs.removeAll { it.id == logId }; process(readAt = readAt) }
+        fun undo(before: Item, logId: Long, protect: Set<String> = emptySet()) { set(before); logs.removeAll { it.id == logId }; process(protect = protect) }
         fun finish(id: Long) { set(item(id).copy(status = Status.FINISHED, finishedAt = now)); process() }
         fun days(n: Long) { now += n * day }
         fun minutes(n: Long) { now += n * min }
@@ -541,20 +541,26 @@ class LedgerTest {
 
     @Test fun c01_aStaleRoundCanNotTakeBackASurprisePaidAfterItReadTheHistory() {
         val (s, _, _) = surpriseSim() ?: return fail("no seed gave a surprise")
-        // Round A starts reading the history…
-        val readA = s.now
+        // The order of payments as the phone keeps it (HeroBook), never the wall clock.
+        val order = HeroBook(kotlin.io.path.createTempDirectory("p407order").toFile(), clock = { s.now })
+        // Round A starts reading the history (its clock 10 minutes ahead)…
+        val probed = s.now
+        s.now += 10 * 60_000
+        val tickA = order.readTick()
         val historyA = s.snap()
-        s.now += 2_000
+        // …the phone's clock is set back 10 minutes (final verification 1), so B pays "before" A read…
+        s.now = probed
         // …round B (a +1 that lands meanwhile) pays a surprise…
         val before = s.item(1)
         val lid = s.plus(1)
         val sid = s.st.claimed.first { Surprises.isSurprise(it) && Surprises.logIdOf(it) == lid }
+        order.notePaid(listOf(sid))
         val afterB = s.st
         val day = s.st.recentSurprises.getValue(sid).day!!
         val dayCount = s.st.stable.surpriseDays.getValue(day).count
         // …then round A resumes with its older copy of the history (without B's log).
         s.now += 1_000
-        s.process(history = historyA, readAt = readA)
+        s.process(history = historyA, protect = order.paidAfter(tickA))
         assertTrue("the claim stays", sid in s.st.claimed)
         assertEquals("the gift stays", afterB.recentSurprises[sid], s.st.recentSurprises[sid])
         assertEquals("the gold stays", afterB.gold, s.st.gold)
@@ -573,7 +579,7 @@ class LedgerTest {
         // A real Undo (a round that reads the history after it, with a read time as the app passes it) still takes it
         // back, and the redo pays it once.
         s.minutes(1)
-        s.undo(before, lid, readAt = s.now)
+        s.undo(before, lid, protect = order.paidAfter(order.readTick()))
         assertFalse(sid in s.st.claimed)
         assertEquals(sid, s.st.ledger.entries.last().link)
         s.assertBooks("after undo")
@@ -600,6 +606,7 @@ class LedgerTest {
             val gift = s.st.recentSurprises.getValue(sid)
             if (gift.gold < Gear.FREEZE_COST) continue
             val gold0 = s.st.gold
+            val earned0 = s.st.goldEarned - gift.gold
             // Spend it: one streak freeze.
             s.update { RewardRound.buyFreeze(it, s.now)!! }
             val afterSpend = s.st.gold
@@ -619,6 +626,9 @@ class LedgerTest {
             assertEquals(afterSpend - afterUndo, -corr.d.gold)
             assertTrue(afterUndo >= 0)
             assertEquals("one surprise is worth one surprise", gift.gold, power)
+            // Final verification 1: lifetime gold earned went up by exactly one surprise too.
+            println("C02 gold earned: +${s.st.goldEarned - earned0} for one surprise of ${gift.gold}")
+            assertEquals("lifetime gold earned: one surprise", gift.gold, s.st.goldEarned - earned0)
             assertTrue("the short-back is used up", sid !in s.st.stable.undoShort)
             return
         }
@@ -746,4 +756,40 @@ class LedgerTest {
         assertTrue("nocheckpoint" in w.ledger.issues)
         assertEquals(4_001, w.ledger.entries.size)
     }
+
+    // ------------------------------------------------------------------ P4-07 final verification (owner 2026-12-09, 280)
+
+    @Test fun v3_aPaidRewardWhoseClaimIsLostIsReconciledBeforeTheFirstRewardRoundPays() {
+        val s = Sim(listOf(manga(total = 30)), st = hero(0)).also { it.process(firstTime = true) }
+        // Real progress until a loot drop is paid.
+        var id: String? = null
+        for (n in 1..20) {
+            s.minutes(5); s.plus(1)
+            id = s.st.claimed.firstOrNull { it.startsWith("drop:") }
+            if (id != null) break
+        }
+        assertNotNull("a loot drop was paid", id)
+        // C05's state: the ledger shows it paid, the claim is lost (no write since, so no guard ran).
+        s.st = s.st.copy(claimed = s.st.claimed - id!!)
+        assertEquals(listOf(id), Ledger.audit(s.st).unclaimed)
+        val gold = s.st.gold; val stickers = s.st.stickers; val entries = s.st.ledger.entries.count { it.ref == id }
+        // The first operation is a real reward round.
+        s.minutes(1)
+        s.process()
+        assertEquals("no extra gold", gold, s.st.gold)
+        assertEquals("no extra stickers", stickers, s.st.stickers)
+        assertEquals("no extra entry for it", entries, s.st.ledger.entries.count { it.ref == id })
+        assertTrue("claimed again", id in s.st.claimed)
+        assertTrue("visible", "unclaimed:$id" in s.st.ledger.issues)
+        assertTrue(Ledger.summary(s.st)!!.contains("to check"))
+        s.assertBooks("after the reconcile")
+        // Undo and redo still work afterwards.
+        val before = s.item(1)
+        val lid = s.plus(1)
+        s.minutes(1); s.undo(before, lid)
+        s.minutes(1); s.plus(1)
+        s.assertBooks("after undo and redo")
+        assertTrue(Ledger.audit(s.st).overPaid.isEmpty())
+    }
+
 }
