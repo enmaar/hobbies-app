@@ -352,12 +352,14 @@ begin
     return jsonb_build_object('status', 'incomplete', 'staged', staged);
   end if;
   -- P4-06 closeout round 2: a save holding the key of a set-aside row (a live title or session not readable as itself,
-  -- or a session of a set-aside title) would overwrite it: nothing is replaced and nothing is recorded ('aside').
+  -- or a session of a set-aside title) would overwrite it: nothing is replaced and nothing is recorded ('aside'). Only rows
+  -- with a safe number can be set aside: old key spellings ("007") keep working, restore included (D126).
   if exists (select 1 from public.restore_stage s join public.records r on r.user_id = s.user_id and r.kind = s.kind and r.id = s.id
              where s.user_id = v_user and s.restore_id = p_restore_id and s.kind in ('item', 'log') and not r.deleted
+               and public.hobbies_safe_id(r.id)
                and (not public.hobbies_row_ok(r.kind, r.id, r.data, r.deleted)
                     or (r.kind = 'log' and exists (select 1 from public.records t where t.user_id = v_user and t.kind = 'item' and not t.deleted
-                          and t.id = r.data ->> 'itemId' and not public.hobbies_row_ok(t.kind, t.id, t.data, t.deleted))))) then
+                          and t.id = r.data ->> 'itemId' and public.hobbies_safe_id(t.id) and not public.hobbies_row_ok(t.kind, t.id, t.data, t.deleted))))) then
     return jsonb_build_object('status', 'aside',
       'message', 'This save has the number of an online title or session that can''t be read as itself. Nothing was replaced.');
   end if;
