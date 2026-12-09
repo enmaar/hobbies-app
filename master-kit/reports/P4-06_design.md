@@ -1,6 +1,6 @@
 # P4-06 Stable IDs and operation contracts: design for owner approval
 
-**Status:** PROPOSED 2026-12-09, for the owner's decision card (RISKY design, rule 19 owner stop). Nothing below is built yet.
+**Status:** APPROVED by the owner 2026-12-09 09:19 UTC (decision card, "Approve as proposed").
 
 RISKY (gate G04, stage "ID/wire/writer options and read-only inventory"). Branch `claude/project-thread-r48ifu` from integration `22fd8bf` (P4-05 merged, PR #6). Kit prompt `prompts/P4-06.md` and 9 supporting kit files read through the Drive connector, every SHA-256 equal to `v1.1/MANIFEST.tsv`. Trace: A03, A04, DEF-01, I11, C01/C08/C11, B26/B32/B34/B45/B47 (no primary original cases; those cases belong to P4-14, P5-13, P5-14, P7-04, P7-05, P7-06, P7-08).
 
