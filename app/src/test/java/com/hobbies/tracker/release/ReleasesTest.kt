@@ -133,7 +133,8 @@ class ReleasesTest {
         val link = ReleaseLink("tvmaze", "15299")
         val (w, _) = Releases.evaluate(show.copy(season = 3, episode = 1), TitleWatch(), info.copy(out = 17, perSeason = listOf(8, 8, 1), latest = "S3 E1"), link, t0, zone)
         val (_, ev) = Releases.evaluate(show.copy(season = 3, episode = 1), w, info, link, t0, zone)
-        assertEquals("tvmaze:15299:ep:18", ev.single().id)
+        // P4-05 closeout (correction 3): a series release is identified by season and episode.
+        assertEquals("tvmaze:15299:s3e2", ev.single().id)
         assertEquals("The Boys: S3 E2 is out", ev.single().text)
     }
 
@@ -251,7 +252,7 @@ class ReleasesTest {
         Releases.evaluate(before, w1, ani(9), aniLink, t0, zone)
         // evaluate only returns the watch and the queued releases: the title itself has no new state.
         assertEquals(Status.ON_HOLD, before.status); assertEquals(Shelf.CAUGHT_UP, before.shelf); assertEquals(5, before.episode)
-        assertEquals(Releases.Group.OUT, Releases.group(before, Releases.evaluate(before, w1, ani(9), aniLink, t0, zone).first, aniLink))
+        assertEquals(Releases.Group.OUT, Releases.group(before, Releases.evaluate(before, w1, ani(9), aniLink, t0, zone).first, aniLink, t0))
     }
 
     // ------------------------------------------------------------------ status lines and groups
@@ -275,13 +276,13 @@ class ReleasesTest {
     }
 
     @Test fun releasesScreenGroups() {
-        assertEquals(Releases.Group.CANT, Releases.group(manga, TitleWatch(), null))
-        assertEquals(Releases.Group.CANT, Releases.group(anime, TitleWatch(problem = "OFFLINE"), aniLink))
-        assertEquals(Releases.Group.COMING, Releases.group(anime, TitleWatch(info = ani(5, t0 + 1000)), aniLink))
-        assertEquals(Releases.Group.NO_DATE, Releases.group(anime, TitleWatch(info = ani(5)), aniLink))
-        assertEquals(Releases.Group.OUT, Releases.group(anime, TitleWatch(info = ani(6)), aniLink))
-        assertEquals(Releases.Group.COMING, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", text = "2027", certainty = Certainty.ESTIMATED))), ReleaseLink("steam", "1")))
-        assertEquals(Releases.Group.NO_DATE, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", certainty = Certainty.TBA))), ReleaseLink("steam", "1")))
+        assertEquals(Releases.Group.CANT, Releases.group(manga, TitleWatch(), null, t0))
+        assertEquals(Releases.Group.CANT, Releases.group(anime, TitleWatch(problem = "OFFLINE"), aniLink, t0))
+        assertEquals(Releases.Group.COMING, Releases.group(anime, TitleWatch(info = ani(5, t0 + 1000)), aniLink, t0))
+        assertEquals(Releases.Group.NO_DATE, Releases.group(anime, TitleWatch(info = ani(5)), aniLink, t0))
+        assertEquals(Releases.Group.OUT, Releases.group(anime, TitleWatch(info = ani(6)), aniLink, t0))
+        assertEquals(Releases.Group.COMING, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", text = "2027", certainty = Certainty.ESTIMATED))), ReleaseLink("steam", "1"), t0))
+        assertEquals(Releases.Group.NO_DATE, Releases.group(game, TitleWatch(info = ReleaseInfo(released = false, date = Upcoming("Release", certainty = Certainty.TBA))), ReleaseLink("steam", "1"), t0))
     }
 
     // ------------------------------------------------------------------ B25 closeout (F01–F04)
@@ -304,7 +305,8 @@ class ReleasesTest {
 
     /** F03: a cancelled answer announces nothing; an answer without a count keeps the old baseline. */
     @Test fun cancelledAndIncompleteAnswersNeverAnnounce() {
-        val base = TitleWatch(link = aniLink, info = ani(5))
+        // P4-05 closeout: a baseline set by a trusted answer (as migration and every real check give it).
+        val base = TitleWatch(link = aniLink, info = ani(5), high = 5, based = true)
         val (_, ev) = Releases.evaluate(anime, base, ani(8).copy(cancelled = true, ended = true), aniLink, t0, zone)
         assertTrue(ev.isEmpty())
         val (w1, ev1) = Releases.evaluate(anime, base, ReleaseInfo(out = null), aniLink, t0, zone)

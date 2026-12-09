@@ -91,7 +91,10 @@ interface OpDao {
 @Database(entities = [Item::class, LogEntry::class, OpRecord::class, OutboxEntry::class], version = 7, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
-    abstract fun items(): ItemDao
+    /** The rows themselves; use [items] (P4-05 closeout round 2: title updates pass through [ItemWrites]). */
+    abstract fun itemRows(): ItemDao
+    @Volatile private var itemsWrapped: ItemDao? = null
+    fun items(): ItemDao = itemsWrapped ?: ItemWrites.wrap(itemRows()).also { itemsWrapped = it }
     abstract fun logs(): LogDao
     abstract fun ops(): OpDao
 

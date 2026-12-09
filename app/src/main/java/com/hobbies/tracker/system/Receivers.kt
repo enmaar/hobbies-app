@@ -35,6 +35,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val EXTRA_NOTIF = "notif"
         /** B04a: one id per offered session, so the button firing twice saves it once. */
         const val EXTRA_OP = "op"
+        /** P4-05 closeout round 2: the release digest's title fingerprint (Releases.fingerprint). */
+        const val EXTRA_KEY = "key"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -62,7 +64,9 @@ class ActionReceiver : BroadcastReceiver() {
             UNDO -> work(context) { context.repo.undoLast() }
             SNOOZE_RELEASE -> work(context) {
                 val id = intent.getLongExtra(EXTRA_ITEM, -1)
-                if (id > 0) ReleaseStore.snooze(context, id)
+                // Closeout round 2 (correction 1): only the title this notification was posted for (another save's title
+                // under the same number, or a notification without a fingerprint, is left alone).
+                if (id > 0) ReleaseAlerts.snoozeFromNotification(context, id, intent.getStringExtra(EXTRA_KEY))
                 Notifier.cancel(context, Notifier.ID_RELEASES)
             }
         }

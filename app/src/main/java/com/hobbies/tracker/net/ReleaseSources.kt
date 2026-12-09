@@ -234,9 +234,11 @@ class ReleaseSources(private val net: Fetch, private val now: () -> Long = Syste
 
     internal fun steamOne(data: JsonObject): ReleaseInfo? {
         val rd = data["release_date"]?.obj ?: return null
-        val soon = rd.bool("coming_soon") == true
+        // P4-05 closeout (correction 4): only Steam's own "coming_soon" says out or not; without it ("release_date": {})
+        // the state is unknown, never "out".
+        val released = when (rd.bool("coming_soon")) { true -> false; false -> true; null -> null }
         val date = steamDate(rd.str("date"))
-        return ReleaseInfo(released = !soon, date = date, name = data.str("name"))
+        return ReleaseInfo(released = released, date = date, name = data.str("name"))
     }
 
     /** Steam's date words: exact day = confirmed; a month, quarter or year = estimated; anything else = no date yet. */
@@ -279,7 +281,10 @@ class ReleaseSources(private val net: Fetch, private val now: () -> Long = Syste
             tba || day == null -> Upcoming("Release", certainty = Certainty.TBA)
             else -> Upcoming("Release", day = day.toString(), certainty = Certainty.CONFIRMED)
         }
-        return ReleaseInfo(released = !tba && day != null && !day.isAfter(today), date = date, name = g.str("name"))
+        // P4-05 closeout (correction 4): "to be announced" = not out; a date = out once it has passed; no date and not
+        // "to be announced" = unknown.
+        val released = when { tba -> false; day == null -> null; else -> !day.isAfter(today) }
+        return ReleaseInfo(released = released, date = date, name = g.str("name"))
     }
 
     private fun searchRawg(q: String, key: String): List<ReleaseCandidate> {
@@ -321,7 +326,7 @@ class ReleaseSources(private val net: Fetch, private val now: () -> Long = Syste
         val first = g.long("first_release_date")
         val dates = (g["release_dates"] as? JsonArray)?.mapNotNull { it.obj } ?: emptyList()
         val match = dates.firstOrNull { it.long("date") == first } ?: dates.minByOrNull { it.long("date") ?: Long.MAX_VALUE }
-        val fmt = match?.int("date_format") ?: match?.int("category") ?: if (first != null) 0 else 7
+        val fmt = match?.int("date_format") ?: match?.int("category") ?: if (first != null) 0 else -1
         val day = first?.let { Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC).toLocalDate() }
         val date = when {
             day == null || fmt == 7 -> Upcoming("Release", certainty = Certainty.TBA)
@@ -331,7 +336,16 @@ class ReleaseSources(private val net: Fetch, private val now: () -> Long = Syste
             else -> Upcoming("Release", text = "${day.year}", certainty = Certainty.ESTIMATED)
         }
         val today = Instant.ofEpochMilli(now()).atZone(zone()).toLocalDate()
-        return ReleaseInfo(released = fmt == 0 && day != null && !day.isAfter(today), date = date, name = g.str("name"))
+        // P4-05 closeout (correction 4): out only on an exact date that has passed; "to be decided" or any date still
+        // ahead = not out; no date at all, or a vague date (a month, quarter or year) that has started = unknown.
+        val released = when {
+            fmt == 7 -> false
+            day == null -> null
+            day.isAfter(today) -> false
+            fmt == 0 -> true
+            else -> null
+        }
+        return ReleaseInfo(released = released, date = date, name = g.str("name"))
     }
 
     private fun searchIgdb(q: String, k: Lengths.Keys): List<ReleaseCandidate> {

@@ -28,11 +28,13 @@ object RestoreGuard {
      */
     val running = kotlinx.coroutines.flow.MutableStateFlow(false)
     val flow: kotlinx.coroutines.flow.StateFlow<Boolean> get() = running
-    @Volatile var active: Boolean = false
-        set(v) { if (v) generation++; field = v }
+    /** P4-05 closeout (review B-F1): the guard turns on before the generation goes up (see [com.hobbies.tracker.data.RestoreEpoch]). */
+    val epoch = com.hobbies.tracker.data.RestoreEpoch()
+    var active: Boolean
+        get() = epoch.active
+        set(v) { epoch.active = v }
     /** Goes up every time a restore starts, so work that began before it can tell its data is stale. */
-    @Volatile var generation: Long = 0
-        private set
+    val generation: Long get() = epoch.generation
 }
 
 /** The phone's real stores behind [SaveStores]. */
@@ -294,6 +296,9 @@ object Backups {
         }
         // Nothing changed (not started, or put back exactly): the hold goes back to what it was.
         if ((r is RestoreResult.NotStarted || r is RestoreResult.RolledBack) && heldBefore <= 0) prefs.setCloudHold(0)
+        // P4-05 (D123): release memory (phone-only, not in backups) follows the restored titles: memory under a title
+        // number that now holds another save's title is dropped. Never fails the restore.
+        if (r is RestoreResult.Restored) reconcileReleases(c)
         WidgetUpdater.update(c)
         r
     }
@@ -313,8 +318,16 @@ object Backups {
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }
+        // Reviews A-F3 / B-F3: only on a save that is whole again (never while recovery is still needed).
+        if (!RestoreGuard.active) reconcileReleases(c)
         WidgetUpdater.update(c)
         r
+    }
+
+    /** P4-05 (D123): see [com.hobbies.tracker.data.Releases.reconcile]. Best effort: a failure only means a later check does it. */
+    private suspend fun reconcileReleases(c: Context) {
+        // Closeout (correction 1): tied to the restore generation, so a later restore overtaking it changes nothing.
+        runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(c) }
     }
 
     /** Plain words for what went wrong. */

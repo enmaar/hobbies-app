@@ -78,11 +78,23 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     pb=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
     [ -n "$pb" ] && adb exec-out "run-as $PKG cat files/backups/$pb" > smoke/prev-backup.json
     echo "Backup made by $prev_tag: ${pb:-none} ($( [ -f smoke/prev-backup.json ] && wc -c < smoke/prev-backup.json || echo 0) bytes)"
+    # P4-05 closeout: the previous build's own release scenario (B25, since build 228) leaves a populated release file
+    # (switches, links, a snooze, announced ids, a queued release) that this build must migrate on the update below.
+    if [ "${prev_tag#hobbies-test-}" -ge 228 ] 2>/dev/null; then
+      r=$(hook --es test_b25 run); [ -z "$r" ] && { sleep 10; r=$(hook --es test_b25 run); }
+      echo "B25 scenario on $prev_tag: $(echo "$r" | grep -E '^(NOTIFIED|QUEUED_IDS|ERROR)=' | tr '\n' ' ')"
+      adb exec-out "run-as $PKG cat files/releases.json" > smoke/prev-releases.json 2>/dev/null
+      echo "Release file left by $prev_tag: $(wc -c < smoke/prev-releases.json) bytes"
+      prev_releases=1
+    fi
     timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
   fi
   adb shell am force-stop $PKG
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "Before update: $before"
+  # P4-05 closeout (internal review A-F1): keep the older build's release file as it is, because the new build migrates
+  # it at its first start (before any hook can read it).
+  [ -n "${prev_releases:-}" ] && adb shell "run-as $PKG cp files/releases.json files/releases_prev.json"
   out=$(adb install -r -d "$APK" 2>&1); echo "$out"
   after=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "After update:  $after"
@@ -90,6 +102,33 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     echo "OK: update-over-previous-test-build"
   else
     echo "FAILED: update-over-previous-test-build"; crashes=$((crashes + 1))
+  fi
+  if [ -n "${prev_releases:-}" ]; then
+    # P4-05 closeout: the release file the previous build left behind, read and migrated by this build.
+    upg_fail=0
+    uval() { echo "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
+    upg() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; upg_fail=$((upg_fail + 1)); fi; }
+    r=$(hook --es test_p405 upgrade); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p405 upgrade); }; echo "$r"
+    upg "upgrade: no error" "$(uval "$r" ERROR)" ""
+    upg "upgrade: the old file is the B25 format" "$(uval "$r" OLD_VERSION)" "1"
+    upg "upgrade: the old file had release memory" "$( [ "$(uval "$r" OLD_TITLES)" -gt 0 ] 2>/dev/null && echo yes || echo no)" "yes"
+    upg "upgrade: migrated to version 3" "$(uval "$r" MIGRATED_VERSION)" "3"
+    upg "upgrade: New releases switch kept" "$(uval "$r" ENABLED_KEPT)" "true"
+    upg "upgrade: announced ids kept" "$(uval "$r" NOTIFIED_KEPT)" "true"
+    upg "upgrade: queued releases kept" "$(uval "$r" PENDING_KEPT)" "true"
+    upg "upgrade: per-title switches and snoozes kept" "$(uval "$r" SWITCHES_KEPT)" "true"
+    upg "upgrade: every checked title keeps its baseline" "$(uval "$r" BASELINES_KEPT)" "true"
+    upg "upgrade: high-water marks at least the last count" "$(uval "$r" HIGH_AT_LEAST_LAST)" "true"
+    upg "upgrade: the series' newest episode is known" "$(uval "$r" SERIES_POSITION)" "1/4"
+    upg "upgrade: the same answers announce nothing again" "$(uval "$r" REPEAT_QUEUED)" "0"
+    upg "upgrade: nothing new queued by them" "$(uval "$r" PENDING_AFTER_REPEAT)" ""
+    upg "upgrade: genuinely new releases still alert" "$(uval "$r" RISE_QUEUED)" "2"
+    upg "upgrade: under stable ids (series = season + episode)" "$(uval "$r" RISE_IDS)" "anilist:9001:ep:8,tvmaze:9002:s1e5"
+    upg "upgrade: B25 queue lines claim no number" "$(uval "$r" LEGACY_LINES_HONEST)" "true"
+    upg "upgrade: that line had B25 entries to check" "$( [ "$(uval "$r" LEGACY_PENDING)" -ge 1 ] 2>/dev/null && echo yes || echo no)" "yes"
+    upg "upgrade: saved as version 3" "$(uval "$r" FILE_VERSION_SAVED)" "true"
+    echo "Upgrade release checks failed: $upg_fail"
+    crashes=$((crashes + upg_fail))
   fi
   adb shell pm uninstall $PKG > /dev/null
 else
@@ -1217,7 +1256,7 @@ b25 "first answer: silent baseline (nothing queued)" "$(val "$r" BASELINE_QUEUED
 b25 "first answer recorded for every linked title" "$(val "$r" BASELINE_INFO)" "true"
 b25 "a vague Steam date is labelled estimated" "$(val "$r" STEAM_ESTIMATED)" "true"
 b25 "simulated releases: 4 queued" "$(val "$r" RELEASES_QUEUED)" "4"
-b25 "stable release ids" "$(val "$r" QUEUED_IDS)" "anilist:9001:ep:7,mu:9004:ch:102,steam:9003:out,tvmaze:9002:ep:4"
+b25 "stable release ids" "$(val "$r" QUEUED_IDS)" "anilist:9001:ep:7,mu:9004:ch:102,steam:9003:out,tvmaze:9002:s1e4"
 b25 "duplicate answer: nothing new" "$(val "$r" DUPLICATE_QUEUED)" "0"
 b25 "moved air date: nothing queued" "$(val "$r" MOVED_QUEUED)" "0"
 b25 "moved air date: noted in the app" "$(val "$r" MOVED_NOTE)" "true"
@@ -1232,7 +1271,8 @@ b25 "no digest in quiet hours" "$(val "$r" DIGEST_QUIET)" "true"
 b25 "no digest while driving" "$(val "$r" DIGEST_DRIVING)" "true"
 b25 "snoozed title left out" "$(val "$r" SNOOZE_LINES)" "3"
 b25 "switched-off title left out" "$(val "$r" OPTOUT_LINES)" "2"
-b25 "digest ids remembered once" "$(val "$r" NOTIFIED)" "3"
+b25 "switched back on: its old queue is cleared (P4-05 D120)" "$(val "$r" REFOLLOW_QUEUE_CLEARED)" "true"
+b25 "digest ids remembered once (anime + game; the show re-based on switch-on, P4-05 D120)" "$(val "$r" NOTIFIED)" "2"
 b25 "one digest a day" "$(val "$r" SECOND_DIGEST_TODAY)" "true"
 b25 "after the digest the same answer queues nothing" "$(val "$r" AFTER_NOTIFY_QUEUED)" "0"
 b25 "caught-up title not moved or progressed" "$(val "$r" CAUGHT_UP_UNCHANGED)" "true"
@@ -1464,6 +1504,104 @@ p404 "core: +1 after the P4-04 checks" "$(val "$r" PLUS)" "ok"
 check p404
 echo "P4-04 device checks failed: $p404_fail"
 crashes=$((crashes + p404_fail))
+
+step "P4-05 release tracking reliability"
+# 8m. P4-05 (D118-D123): synthetic provider sequences through the real release checker and the phone-only releases.json
+#     (Hobbies Test hook, fake answers, no network): high-water marks, a game announced once, queued releases you already
+#     watched dropped before the digest, off -> on starts clean, game date scope, a different save restored through the
+#     real restore (its release memory dropped) and the real save restored again. Then the core +1 and the Releases screen.
+p405_fail=0
+p405() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; p405_fail=$((p405_fail + 1)); fi; }
+r=$(hook --es test_p405 run); echo "$r"
+p405 "no error in the P4-05 scenario" "$(val "$r" ERROR)" ""
+p405 "releases.json is version 3 (P4-05 closeout)" "$(val "$r" FILE_VERSION)" "3"
+p405 "D118: first answer is a silent baseline" "$(val "$r" HW_BASELINE_QUEUED)" "0"
+p405 "D118: a lower count queues nothing" "$(val "$r" HW_LOWER_QUEUED)" "0"
+p405 "D118: the high-water mark stays at 10" "$(val "$r" HW_HIGH_KEPT)" "10"
+p405 "D118: back to 10 queues nothing" "$(val "$r" HW_BACK_QUEUED)" "0"
+p405 "D118: a real rise to 11 queues one" "$(val "$r" HW_RISE_QUEUED)" "1"
+p405 "D118: only episode 11" "$(val "$r" HW_IDS)" "anilist:9101:ep:11"
+p405 "D118: game out queues one" "$(val "$r" GAME_OUT_QUEUED)" "1"
+p405 "digest lists anime and game" "$(val "$r" DIGEST_LINES)" "2"
+p405 "D118: game not out again queues nothing" "$(val "$r" GAME_NOT_OUT_QUEUED)" "0"
+p405 "D118: game out again is never announced twice" "$(val "$r" GAME_AGAIN_QUEUED)" "0"
+p405 "D118: no repeat even without the announced-ids list" "$(val "$r" HW_NO_LIST_REPEAT_QUEUED)" "0"
+p405 "D119: two new episodes queued" "$(val "$r" CONSUME_QUEUED)" "1"
+p405 "D119: one watched: the line names only what's left" "$(val "$r" CONSUME_PARTIAL_LINE)" "Episode 13 is out"
+p405 "D119: all watched: dropped before the digest" "$(val "$r" CONSUMED_DROPPED)" "true"
+p405 "D119: dropped release is remembered" "$(val "$r" CONSUMED_REMEMBERED)" "true"
+p405 "D119: no digest for it" "$(val "$r" CONSUMED_NO_DIGEST)" "true"
+p405 "D119: the next check doesn't bring it back" "$(val "$r" CONSUMED_RECHECK_QUEUED)" "0"
+p405 "D120: something was queued before switching off" "$(val "$r" OFF_BEFORE_PENDING)" "1"
+p405 "D120: nothing checked while off" "$(val "$r" OFF_CHECKED)" "0"
+p405 "D120: while off the queue waits (nothing is posted)" "$(val "$r" OFF_QUEUE_KEPT)" "1"
+p405 "D120: switching on clears the old queue" "$(val "$r" REENABLE_QUEUE_EMPTY)" "true"
+p405 "D120: every title rebaselines" "$(val "$r" REENABLE_REBASE)" "true"
+p405 "D120 (review B-F1): an answer without a count first queues nothing" "$(val "$r" REENABLE_INCOMPLETE_QUEUED)" "0"
+p405 "D120 (review B-F1): and keeps the fresh start" "$(val "$r" REENABLE_STILL_REBASE)" "true"
+p405 "D120: what came out while off is not announced" "$(val "$r" REENABLE_QUEUED)" "0"
+p405 "D120: the next real release is announced" "$(val "$r" REENABLE_NEXT_QUEUED)" "1"
+p405 "D121: Steam date scope" "$(val "$r" SCOPE_STEAM)" "Date from the Steam store (US store)"
+p405 "D121: RAWG date scope (region unknown)" "$(val "$r" SCOPE_RAWG)" "Date from RAWG: earliest date on any platform, region unknown"
+p405 "D123: a release was queued before the restore" "$(val "$r" BEFORE_RESTORE_PENDING_ANIME)" "1"
+p405 "core: backup" "$(val "$r" BACKUP)" "ok"
+p405 "D123: different save restored" "$(val "$r" OTHER_SAVE_RESTORE)" "Restored"
+p405 "D123: its title's release memory dropped" "$(val "$r" OTHER_SAVE_MEMORY_DROPPED)" "true"
+p405 "D123: its queued release dropped" "$(val "$r" OTHER_SAVE_QUEUE_DROPPED)" "true"
+p405 "D123: the matching title keeps its memory" "$(val "$r" SAME_TITLE_KEPT)" "true"
+p405 "D123: the other save's title starts with a silent baseline" "$(val "$r" OTHER_SAVE_BASELINE_QUEUED)" "0"
+p405 "core: the real save restored again" "$(val "$r" BACK_RESTORE)" "Restored"
+p405 "core: the real title is back" "$(val "$r" BACK_TITLE)" "true"
+p405 "review N1: nothing changes or posts while a restore holds the guard" "$(val "$r" GUARD_NO_POST)" "true"
+p405 "caught-up title never moved or finished" "$(val "$r" CAUGHT_UP_UNCHANGED)" "true"
+p405 "no log was written for a release" "$(val "$r" NO_LOGS)" "true"
+p405 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+p405 "queued ids are unique" "$(val "$r" PENDING_IDS_STABLE)" "true"
+p405 "releases.json saved as version 3" "$(val "$r" FILE_VERSION_SAVED)" "true"
+# P4-05 closeout (external review 8.2): the corrections on the device, through the real checker, store and restore.
+r=$(hook --es test_p405 closeout); echo "$r"
+p405 "closeout: no error" "$(val "$r" ERROR)" ""
+p405 "closeout 3: TVmaze recounts season 1: S2 E2 and S2 E3 each once" "$(val "$r" TV_QUEUED)" "0,1,0,1"
+p405 "closeout 3: series releases are season + episode" "$(val "$r" TV_IDS)" "tvmaze:9102:s2e2,tvmaze:9102:s2e3"
+p405 "closeout 4: Steam release_date {} queues nothing" "$(val "$r" STEAM_EMPTY_QUEUED)" "0"
+p405 "closeout 4: and is unknown, not out (baseline kept)" "$(val "$r" STEAM_EMPTY_UNKNOWN)" "true"
+p405 "closeout 4: the real release then alerts once" "$(val "$r" STEAM_OUT_QUEUED)" "1"
+p405 "closeout 5: leaving the list rebaselines at once (library observer)" "$(val "$r" AWAY_REBASE)" "true"
+p405 "closeout 5: back on the list: what came out meanwhile is silent" "$(val "$r" AWAY_RETURN_QUEUED)" "0"
+p405 "closeout 5: the next new episode alerts" "$(val "$r" AWAY_NEXT_QUEUED)" "1"
+p405 "closeout 5: only episode 13" "$(val "$r" AWAY_IDS)" "anilist:9105:ep:13"
+p405 "closeout 1: core backup" "$(val "$r" BACKUP)" "ok"
+p405 "closeout 1: a check was waiting for its provider answer" "$(val "$r" CHECK_HELD)" "true"
+p405 "closeout 1: another save restored meanwhile" "$(val "$r" OTHER_SAVE_RESTORE)" "Restored"
+p405 "closeout 1: the held check finished" "$(val "$r" HELD_CHECK_FINISHED)" "true"
+p405 "closeout 1: the restored save's link survived" "$(val "$r" B_LINK_KEPT)" "true"
+p405 "closeout 1: the restored save's switch survived" "$(val "$r" B_SWITCH_KEPT)" "true"
+p405 "closeout 1: the restored save's queue survived" "$(val "$r" B_QUEUE_KEPT)" "true"
+p405 "closeout 1: the stale check changed nothing" "$(val "$r" B_UNCHANGED_BY_STALE_CHECK)" "true"
+p405 "closeout 1: the digest still announces the game" "$(val "$r" B_DIGEST_GAME)" "true"
+p405 "round 2: unlink for save A's title is refused" "$(val "$r" A_UNLINK_REFUSED)" "true"
+p405 "round 2: switch for save A's title is refused" "$(val "$r" A_SWITCH_REFUSED)" "true"
+p405 "round 2: snooze for save A's title is refused" "$(val "$r" A_SNOOZE_REFUSED)" "true"
+p405 "round 2: save A's notification Snooze is refused" "$(val "$r" A_NOTIFICATION_SNOOZE_REFUSED)" "true"
+p405 "round 2: save B's link, snooze, switch and queue kept" "$(val "$r" B_KEPT_AFTER_A_ACTIONS)" "true"
+p405 "round 2: save B's own snooze works" "$(val "$r" B_OWN_SNOOZE_WORKS)" "true"
+p405 "closeout: the real save restored again" "$(val "$r" BACK_RESTORE)" "Restored"
+p405 "closeout: the real title is back" "$(val "$r" BACK_TITLE)" "true"
+p405 "round 2: the series' first answer is a silent baseline" "$(val "$r" FAST_BASELINE_QUEUED)" "0"
+p405 "round 2: a leave and return read at once is already marked away (hook or observer; unit tests prove the hook)" "$(val "$r" FAST_AWAY_REBASE)" "true"
+p405 "round 2: the episode out while it was away stays silent" "$(val "$r" FAST_AWAY_SILENT)" "0"
+p405 "round 2: the next new episode alerts" "$(val "$r" FAST_AWAY_NEXT_QUEUED)" "1"
+p405 "closeout: no log was written for a release" "$(val "$r" NO_LOGS)" "true"
+p405 "closeout: one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
+p405 "closeout: releases.json saved as version 3" "$(val "$r" FILE_VERSION_SAVED)" "true"
+r=$(hook --es test_plus_one 1); echo "$r"
+p405 "core: +1 after the P4-05 checks" "$(val "$r" PLUS)" "ok"
+timeout 60 adb shell am start -W -n $ACT --es open_route releases > /dev/null; sleep 4
+dump_ui p405-releases > /dev/null
+p405 "D121: the Releases screen shows the game's date scope" "$(grep -c 'Date from the Steam store' smoke/p405-releases-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
+check p405
+echo "P4-05 device checks failed: $p405_fail"
+crashes=$((crashes + p405_fail))
 
 step "B04b reliable sync"
 # 9. B04b: the sync engine on the device against an ISOLATED test server (supabase/tests/test-server.mjs: a throwaway

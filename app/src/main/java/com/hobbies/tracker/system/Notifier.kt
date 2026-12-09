@@ -185,6 +185,7 @@ object Notifier {
         if (plan.lines.size > 1) b.setStyle(NotificationCompat.InboxStyle().also { st -> plan.lines.take(6).forEach { st.addLine(it) }; if (plan.lines.size > 6) st.setSummaryText("+${plan.lines.size - 6} more") })
         if (single != null) {
             val si = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.SNOOZE_RELEASE).putExtra(ActionReceiver.EXTRA_ITEM, single)
+                .putExtra(ActionReceiver.EXTRA_KEY, items[single]?.let { com.hobbies.tracker.data.Releases.fingerprint(it) })
             b.addAction(0, "Snooze 7 days", PendingIntent.getBroadcast(c, 2600, si, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
         post(c, ID_RELEASES, b.build())
