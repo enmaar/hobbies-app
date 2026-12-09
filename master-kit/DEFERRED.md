@@ -86,6 +86,13 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | P4-05 round 2 review B-L4b | A release digest posted before this version carries no title fingerprint: its "Snooze 7 days" now does nothing (the notification just closes) | none (one-off after the update) | open (info) |
 | P4-05 round 2 review L3/B-L3 | Every title update/upsert now reads the row once more for the write hook (one extra SELECT; bulk sync upserts slightly slower) | performance, if it ever shows | open (info) |
 
+## Financial journal (P4-09a, 2026-12-09)
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| P4-09a final review | Mandatory: `lab` branch owner-only in practice (safety-lock push/refs block, block deployment-approval and environment/ruleset API writes, owner-merged PRs into `lab`, no bypass list) | P4-09b acceptance | Open |
+| P4-09a final review | Mandatory: `INTENT` / `INTENT_STATUS` / `LATE_ANSWER` chained events so intents rebuild from the chain | P4-09b acceptance | Open |
+| P4-09a final review | Gateway role writes `RELEASE`/`HOLD`/`SETTLE`; `REVOKE EXECUTE FROM PUBLIC`; head advances per row; `RECEIVED → RELEASED` for documented free refusals; billed "free" refusal freezes; envelope used includes `ADJUST`, no double margin; `UNMATCHED_CHARGE` account rule; freeze threshold per run and per line; CI export credential; order and hash by sequence not time | P4-09b | Open |
+
 ## Test tooling
 | Source | Item | Proposed home | Status |
 |---|---|---|---|

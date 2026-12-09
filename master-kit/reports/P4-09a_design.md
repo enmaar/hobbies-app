@@ -1,6 +1,6 @@
 # P4-09a Financial architecture: design for owner approval
 
-**Status:** DRAFT round 3 (internal reviews: round 1 A 8.4 / B 8.6, round 2 C 8.7 / D 8.8; this text applies the second and last corrective round, D110), waiting for verification of the fixes and the owner's decision card. Not approved.
+**Status:** internally reviewed (D110): round 1 8.4 / 8.6 → fixes → round 2 8.7 / 8.8 → second and last corrective round → final verification **9.2 / 9.0 (lower 9.0 governs), accept with the P4-09b preconditions in §13**. Waiting for the owner's decision card. Not approved; not accepted until P4-06 is accepted.
 
 **Authorization record (C01).** Owner exact words: "ok start" (2026-12-09 09:47 UTC) to the offer "open G07, and I start the P4-09a money plan beside P4-06", then the card choice "Yes, plan now, accept after P4-06" (09:48 UTC). Gate G07, stage *design only* (AM-01). Scope: paper design of the financial authority. Not permitted: code, fixtures, builds, tests, provider or backend accounts, keys, spending. Evidence due now: this design + two internal reviews; evidence due later (P4-09b): executed C02 F01–F06. Dependencies: P4-08 accepted; P4-06 **design approved (D125–D130), not yet accepted**: P4-09a is accepted only after P4-06 is accepted, with a re-check against P4-06's final ID rules (owner card). Expiry: none; G07 stays OPEN after P4-09a and after P4-09b (AM-01).
 
@@ -197,3 +197,13 @@ Risk RISKY (money + persistence); one external ChatGPT review (D110). C09: no ba
 - Every paid run and admin write needs the owner's click in GitHub: deliberate, but it adds a small step to each lab session.
 - For product jobs (P4-13) the logical request key also needs the save-history id and canon version (P4-06 D128: ids are never compared across save histories); checked in the P4-06 re-check.
 - The product gateway for app-triggered generation (P4-13) may need an always-on server (option B or similar): decided at G10, extending this journal, never a second ledger (AM-01).
+
+## 13. Carried to P4-09b (from the final internal verification, 9.2 / 9.0)
+
+**Mandatory preconditions** (part of P4-09b's acceptance; both internal corrective rounds of P4-09a are used, D110):
+1. **`lab` branch really owner-only.** Claude pushes with the owner's GitHub identity, so GitHub alone can't tell them apart. P4-09b adds `lab` to Claude's safety lock (push and refs-API block) and blocks the pending-deployment approval API and environment/ruleset API writes, with tests; `lab` changes only through an owner-merged PR whose workflow diff the owner sees; environments: no bypass list, "prevent self-review" off. The real gate is the owner's per-run approval of a reviewed commit.
+2. **Intents in the chain.** Add `INTENT`, `INTENT_STATUS` and `LATE_ANSWER` ledger events whose canonical payload hashes the intent's fixed fields (logical key, quote version, maxima, privacy class), so intents and duplicate-key protection can be rebuilt from the chain; rebuild test.
+
+**Settled in P4-09b** (listed in `DEFERRED.md`): gateway role also writes `RELEASE`/`HOLD`/`SETTLE` for its own steps and the sweep; `REVOKE EXECUTE … FROM PUBLIC` on every function; the head advances once per inserted row; legal move `RECEIVED → RELEASED` for a documented free refusal (or `SETTLE 0`); any billed "free" refusal freezes; envelope "used" includes `ADJUST` and envelopes use no second margin; `UNMATCHED_CHARGE` goes to the provider account's single envelope account, otherwise `INITIAL`, and freezes; freeze threshold per reconciliation run and per line; the CI export uses the `lab-reconcile` read rights (not `fin_reader`); hash and order by sequence, never by time.
+
+**At P4-09a closeout:** privacy check of the public commit (rule 16), the spec-hash record above (rule 17), EXECUTION_ORDER / DECISIONS (final D-numbers) / CHATGPT_HANDOVER updates.
