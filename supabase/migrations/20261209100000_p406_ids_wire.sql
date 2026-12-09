@@ -175,8 +175,9 @@ begin
     -- P4-06 closeout round 2: a set-aside title or session (a live row with a safe number that is not readable as
     -- itself), a session of a set-aside title, and a session that would join a set-aside title are never changed by any
     -- write (delete included): 'aside'. Rows under an old key spelling ("007") are no title of any number and stay
-    -- editable and deletable as D126 decided.
-    if v_kind in ('item', 'log') and (
+    -- editable and deletable as D126 decided. Round 3: a create onto any existing row is left to the create check below
+    -- (a clash, 'conflict', nothing written), so the web and Claude try a fresh number (D127) and the phone pauses (D44).
+    if v_kind in ('item', 'log') and not (v_mode = 'create' and cur.id is not null) and (
          (cur.id is not null and not cur.deleted and public.hobbies_safe_id(cur.id) and not public.hobbies_row_ok(cur.kind, cur.id, cur.data, cur.deleted))
       or (v_kind = 'log' and exists (select 1 from public.records t where t.user_id = v_user and t.kind = 'item' and not t.deleted
             and t.id in (cur.data ->> 'itemId', w -> 'data' ->> 'itemId') and public.hobbies_safe_id(t.id)
