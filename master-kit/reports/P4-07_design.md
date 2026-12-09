@@ -1,6 +1,6 @@
 # P4-07 Auditable reward ledger and legacy migration: design for owner approval
 
-**Status:** PROPOSED 2026-12-09 (owner decision card). No code before approval.
+**Status:** APPROVED by the owner 2026-12-09 14:33 UTC (decision card, "Approve as proposed").
 
 RISKY (gates G04 + G05, stage "ledger-vs-D20 and C05 reward taxonomy proposal"). Branch `claude/project-thread-i7e0fe` from integration `5890bfa` (P4-06 merged, PR #7). Kit prompt `prompts/P4-07.md` and 9 supporting kit files read through the Drive connector; every hash matches `v1.1/MANIFEST.tsv`. No reward rate, odds, cap or gear/home price changes in this batch (those need the G05 simulations of P4-14).
 
