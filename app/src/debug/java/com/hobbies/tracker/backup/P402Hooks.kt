@@ -171,11 +171,21 @@ object P402Hooks {
         val exact = runCatching { BackupFormat.decode(f.readText()) }.getOrNull()
         val exactHero = exact?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
         val exactSettings = exact?.settings
+        val capturedAt = f.lastModified()
         f.delete(); g.delete() // one capture is used once
         if (exact == null || exactHero == null || exactSettings == null) { out.append("SETTLED_OK=false:exact capture unreadable\n"); return }
         // Closeout F01: the expected settled save comes only from the exact capture and the rules' inputs read before the
         // clean-up (recaps still waiting, read-only, the screen's motion level), never from the state after it.
+        val markBefore = c.rpgStore.restoreMark()
         val cu = cleanUp(c)
+        // P4-07 (D141/D142): a restored hero without a ledger gets its checkpoint at the first change after the restore
+        // (balances, claims and level exactly the restored ones; only its time and reason come from the live hero, and
+        // those are checked here: reason "restore"/"recovery" from the mark, time not before the restore's capture).
+        val liveCp = c.rpgStore.state.value.ledger.cp
+        val newCp = exactHero.ledger.version < com.hobbies.tracker.rpg.Ledger.VERSION && liveCp != null
+        out.append("SETTLED_LEDGER=").append(when { exactHero.ledger.version >= com.hobbies.tracker.rpg.Ledger.VERSION -> "kept"; liveCp == null -> "none"; else -> "new:" + liveCp.why }).append('\n')
+        out.append("SETTLED_MARK_BEFORE=").append(markBefore?.second ?: "none").append('\n')
+        if (newCp) out.append("SETTLED_CP_AT_OK=").append(liveCp!!.at >= capturedAt - 60_000 && liveCp.at <= System.currentTimeMillis()).append('\n')
         // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's
         // pick and Up next go to the Archived shelf). Run that documented settle here too, so the check never races the
         // app's own collector, and expect exactly MomentSwitch.reconcile of the captured titles (nothing else changes).
@@ -193,7 +203,7 @@ object P402Hooks {
         val now = readAll(c)
         // F08-R: the settled look is exactly the captured restored look (settling never changes the switch or the look).
         out.append("SETTLED_UI_OK=").append(now.ui != null && com.hobbies.tracker.data.UiPrefs.decode(now.ui) == com.hobbies.tracker.data.UiPrefs.decode(capturedUi)).append('\n')
-        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver)
+        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver, if (newCp) liveCp!!.at to liveCp.why else null)
         val expected = BackupFormat.fingerprint(expectedItems, exact.logs, expectedHero, exactSettings)
         out.append("SETTLED_FRESH=true\n")
         out.append("SETTLED_OK=").append(expected == now.fp).append('\n')
@@ -347,13 +357,20 @@ object P402Expect {
      * After the clean-up: read-only (another phone writes the hero) changes nothing; otherwise the moments queue keeps only
      * the boss rewards whose recap still waits ([com.hobbies.tracker.rpg.RecapRewards.settle]) and the stash is empty
      * exactly when the rules hand it over. Every other field stays as it was.
+     * P4-07 (D141/D142): when the restored hero had no ledger and the clean-up started it ([checkpoint] = its time and
+     * reason), the ledger is exactly [com.hobbies.tracker.rpg.Ledger.ensure] of the restored hero: its balances, claims,
+     * level and XP book, no entries. A hero that already had a ledger keeps it exactly (settling books nothing).
      */
-    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean): RpgState =
-        if (readOnly) exact
-        else exact.copy(
+    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean, checkpoint: Pair<Long, String>? = null): RpgState {
+        if (readOnly) return exact
+        val ledger = if (checkpoint != null && exact.ledger.version < com.hobbies.tracker.rpg.Ledger.VERSION)
+            com.hobbies.tracker.rpg.Ledger.ensure(exact, checkpoint.first, checkpoint.second).ledger else exact.ledger
+        return exact.copy(
             pending = com.hobbies.tracker.rpg.RecapRewards.settle(exact.pending, held).keep,
             stash = if (stashHandedOver) emptyList() else exact.stash,
+            ledger = ledger,
         )
+    }
 
     fun sameHero(a: RpgState, b: RpgState): Boolean =
         BackupFormat.fingerprint(emptyList(), emptyList(), a, null) == BackupFormat.fingerprint(emptyList(), emptyList(), b, null)

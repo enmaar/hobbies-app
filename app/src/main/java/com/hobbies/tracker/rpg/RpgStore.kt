@@ -3,6 +3,7 @@ package com.hobbies.tracker.rpg
 import android.content.Context
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.repo
+import com.hobbies.tracker.system.CrashLog
 import com.hobbies.tracker.system.Notifier
 import com.hobbies.tracker.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ class RpgStore(private val context: Context) {
          * never a day that had already ended when it was bought.
          */
         const val FREEZE_READY = Stable.FREEZE_READY
+        const val SAVE_FAILED = "Couldn't save. Nothing was spent."
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -60,6 +62,15 @@ class RpgStore(private val context: Context) {
      */
     private val mark = File(context.filesDir, "rpg_restore_mark.txt")
     private fun writeMark(at: Long, why: String) = runCatching { mark.writeText("$at $why") }
+    /** Hobbies Test only (debug hooks in this module): a change through the same guarded, ledger-checked update. */
+    internal suspend fun updateForTest(f: (RpgState) -> RpgState): RpgState = update(f = f)
+
+    /** P4-07: the pending restore mark (time, reason), or null. Read by the Hobbies Test restore check. */
+    fun restoreMark(): Pair<Long, String>? = readMark()
+
+    /** P4-07 closeout: a rolled-back restore put the phone's own hero back; its celebrations are not dropped. */
+    fun clearRestoreMark() { runCatching { mark.delete() } }
+
     private fun readMark(): Pair<Long, String>? = runCatching {
         if (!mark.exists()) null else mark.readText().trim().split(' ', limit = 2).let { it[0].toLong() to it.getOrElse(1) { "restore" } }
     }.getOrNull()
@@ -69,18 +80,33 @@ class RpgStore(private val context: Context) {
         _state.value = s
     }
 
-    private suspend fun update(f: (RpgState) -> RpgState): RpgState = lock.withLock {
+    /**
+     * P4-07 closeout: [onFail] runs when the hero file can't be written (full storage, rename refused). The old file and
+     * the state on screen then stay exactly as they were, nothing is claimed, and the app doesn't crash.
+     */
+    private suspend fun update(onFail: () -> Unit = {}, f: (RpgState) -> RpgState): RpgState = lock.withLock {
         // B02b: no hero changes at all (shop, gear, perks, rewards, renames) while a backup is restored or recovered.
         if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock _state.value
         // B04b: only the hero's writer device changes it.
         if (_readOnly.value) return@withLock _state.value
         val now = System.currentTimeMillis()
         val m = readMark()
-        val start = m?.let { Ledger.afterRestore(_state.value, it.first, it.second) } ?: _state.value
+        val old = _state.value
+        val start = m?.let { Ledger.afterRestore(old, it.first, it.second) } ?: old
         // P4-07 (D139): every change passes the ledger guard (checkpoint first, unexplained changes booked as drift).
         val n = Ledger.guard(start, f(start), now)
-        if (n != _state.value) save(n)
+        if (n != old) {
+            try { save(n) } catch (e: Exception) {
+                runCatching { CrashLog.error(context, "hero save", e) }
+                onFail()
+                return@withLock old
+            }
+        }
         if (m != null) runCatching { mark.delete() }
+        // D139: an unexplained change is logged (counts only, no personal data).
+        if (n.ledger.drift > start.ledger.drift) {
+            runCatching { CrashLog.error(context, "reward ledger", IllegalStateException("drift entries: ${n.ledger.drift - start.ledger.drift}")) }
+        }
         n
     }
 
@@ -125,7 +151,8 @@ class RpgStore(private val context: Context) {
         // Surprises wait quietly at night and while driving; they're shown together later.
         val calm = com.hobbies.tracker.system.QuietHours.isQuiet() || com.hobbies.tracker.ui.fx.Motion.driving(prefs)
         val now = System.currentTimeMillis()
-        update { start ->
+        var saved = true
+        update(onFail = { saved = false }) { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
             if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) return@update start
             // B03a: the hero comes back migrated (once) and with its stable inputs brought up to date; that is saved too.
@@ -184,6 +211,8 @@ class RpgStore(private val context: Context) {
             val keptTagged = st.pending.filter { it.item != null }
             st.copy(lastLevel = hero.level, pending = keptTagged + tagged + (st.pending.filter { it.item == null } + moments).takeLast(12))
         }
+        // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
+        if (!saved) return
         loot?.let { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         surpriseBanners.take(3).forEach { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         // (B17: boss rewards kept for a recap are not in [notify]: the recap is that completion's one celebration.)
@@ -254,7 +283,7 @@ class RpgStore(private val context: Context) {
 
     suspend fun buyHome(): Buy {
         var r: Buy = Buy.No("")
-        update { st ->
+        update(onFail = { r = Buy.No(SAVE_FAILED) }) { st ->
             val cost = Gear.homeCost.getOrNull(st.home)
             val bought = Shop.home(st, System.currentTimeMillis())
             when {
@@ -273,7 +302,7 @@ class RpgStore(private val context: Context) {
     /** A sticker pack: three stickers, common to very rare. */
     suspend fun buyPack(): Buy {
         var r: Buy = Buy.No("")
-        update { st ->
+        update(onFail = { r = Buy.No(SAVE_FAILED) }) { st ->
             val rnd = java.util.Random(st.seed * 17 + st.packsOpened * 7919L + 3)
             // P4-07: the same rolls as before, as one `spend` entry ([Shop.pack]).
             val (bought, got) = Shop.pack(st, System.currentTimeMillis()) { Rpg.roll("pack", st.perk(Perk.LUCKY), rnd) }
@@ -291,7 +320,7 @@ class RpgStore(private val context: Context) {
         runCatching { process() }
         var r: Buy = Buy.No("")
         val now = System.currentTimeMillis()
-        update { st ->
+        update(onFail = { r = Buy.No(SAVE_FAILED) }) { st ->
             val bought = RewardRound.buyFreeze(st, now)
             if (bought == null) { r = Buy.No("You need ${Gear.FREEZE_COST} gold."); st }
             else { r = Buy.Ok(FREEZE_READY); bought }
@@ -303,7 +332,9 @@ class RpgStore(private val context: Context) {
     suspend fun addPerk(p: Perk): Boolean {
         val h = hero()
         if (h.skillPoints <= 0 || h.state.perk(p) >= p.max) return false
-        update { Shop.perk(it, p, System.currentTimeMillis()) }
+        var saved = true
+        update(onFail = { saved = false }) { Shop.perk(it, p, System.currentTimeMillis()) }
+        if (!saved) return false
         process()
         return true
     }
@@ -418,7 +449,8 @@ class RpgStore(private val context: Context) {
     suspend fun replaceExact(s: RpgState, why: String = "restore") {
         // P4-07 (D142): written exactly (the restore check compares it); the mark makes the first change afterwards drop
         // the old celebrations and start the ledger with this reason.
-        lock.withLock { writeMark(System.currentTimeMillis(), why); save(s) }
+        // The mark is written only after the hero file is saved (a failed save leaves no mark behind).
+        lock.withLock { val at = System.currentTimeMillis(); save(s); writeMark(at, why) }
         WidgetUpdater.update(context)
     }
 

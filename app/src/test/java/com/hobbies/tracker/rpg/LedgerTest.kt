@@ -447,4 +447,78 @@ class LedgerTest {
         assertTrue(text!!, text.contains("books balance"))
         assertNull(Ledger.summary(RpgState()))
     }
+
+    // ------------------------------------------------------------------ round 1 corrections (internal reviews)
+
+    @Test fun l23_undoOfAPaymentMadeBeforeTheCheckpointKeepsTheBooksBalanced() {
+        // B-F4 / A-F3: build 272 paid a surprise, the update came inside the Undo window, then the +1 was undone.
+        for (seed in 1L..400L) {
+            val s = Sim(listOf(manga(total = 200)), st = hero().copy(seed = seed)).also { it.process(firstTime = true) }
+            s.minutes(5)
+            val before = s.item(1)
+            val lid = s.plus(1)
+            val sid = s.st.claimed.firstOrNull { Surprises.isSurprise(it) && Surprises.logIdOf(it) == lid } ?: continue
+            // The update: the hero as build 272 left it (no ledger), then its checkpoint.
+            s.st = s.st.copy(ledger = RewardLedger())
+            s.minutes(1)
+            s.undo(before, lid)
+            val corr = s.st.ledger.entries.last()
+            assertEquals(Ledger.CORRECTION, corr.cls)
+            assertEquals(sid, corr.link)
+            assertFalse(sid in s.st.claimed)
+            s.assertBooks("undo of a pre-checkpoint surprise")
+            assertTrue(Ledger.summary(s.st)!!.contains("books balance"))
+            return
+        }
+        fail("no seed gave a surprise")
+    }
+
+    @Test fun l24_aSecondCorrectionOfTheSamePaymentIsStillCaught() {
+        val st0 = Ledger.ensure(hero(), t0, "update")
+        val paid = Ledger.post(st0.copy(gold = st0.gold + 10, goldEarned = st0.goldEarned + 10, claimed = st0.claimed + "crit:9"), "crit:9", Ledger.SURPRISE, t0, Bal(gold = 10, earned = 10))
+        val once = Ledger.post(paid.copy(gold = paid.gold - 10, goldEarned = paid.goldEarned - 10, claimed = paid.claimed - "crit:9"), "undo:crit:9:1", Ledger.CORRECTION, t0, Bal(gold = -10, earned = -10), link = "crit:9")
+        assertTrue(Ledger.audit(once).overPaid.isEmpty())
+        val twice = Ledger.post(once, "undo:crit:9:2", Ledger.CORRECTION, t0, Bal(), link = "crit:9")
+        assertEquals(listOf("crit:9"), Ledger.audit(twice).overPaid)
+    }
+
+    @Test fun l25_def26AKnownLengthWithoutAPositionCountsOnlyTheLoggedTime() {
+        // B-F5: a length but no position says nothing about how far this run got.
+        val logs = listOf(LogEntry(1, 3, Moment.CAR, MediaType.AUDIOBOOK, t0 + hour, 280, 0.0, "TIMER"))
+        val noPosition = book(0, Status.FINISHED, t0 + 2 * hour).copy(minutesLeft = null)
+        assertEquals(280.0, Runs.runProgress(logs, noPosition, replay(t0), speedFrom = t0 - day), 0.001)
+        val noLength = book(0, Status.FINISHED, t0 + 2 * hour).copy(totalMinutes = null)
+        assertEquals(280.0, Runs.runProgress(logs, noLength, replay(t0), speedFrom = t0 - day), 0.001)
+    }
+
+    @Test fun l26_aSaveThatFailsWhileWritingKeepsTheOldFileByteForByte() {
+        // B-F2: the temp file is flushed to the disk and read back before the rename; a failed write throws and leaves
+        // the old file exactly as it was (and no temp file behind).
+        val dir = kotlin.io.path.createTempDirectory("p407w").toFile()
+        val f = java.io.File(dir, "rpg_state.json")
+        HeroFile.write(f, "old hero")
+        val old = f.readBytes()
+        val real = HeroFile.open
+        try {
+            HeroFile.open = { file -> object : java.io.FileOutputStream(file) { override fun write(b: ByteArray) { super.write(b, 0, b.size / 2); throw java.io.IOException("disk full") } } }
+            try { HeroFile.write(f, "new hero that is longer"); fail("a failed write must throw") } catch (e: java.io.IOException) { }
+            assertTrue(old.contentEquals(f.readBytes()))
+            assertFalse(java.io.File(f.path + ".tmp").exists())
+            // A write whose bytes come back different is refused too.
+            HeroFile.open = { file -> java.io.FileOutputStream(file).also { it.write("x".toByteArray()) } }
+            try { HeroFile.write(f, "y"); fail("a write that reads back different must throw") } catch (e: java.io.IOException) { }
+            assertTrue(old.contentEquals(f.readBytes()))
+        } finally { HeroFile.open = real }
+        HeroFile.write(f, "new")
+        assertEquals("new", f.readText())
+        dir.deleteRecursively()
+    }
+
+    @Test fun l27_aChangeWithEqualContentStartsNoCheckpoint() {
+        // The P4-02 settled rule relies on this: a clean-up that changes nothing books nothing.
+        val st = hero()
+        val same = st.copy(pending = st.pending.toList())
+        assertTrue(Ledger.guard(st, same, t0).ledger.version == 0)
+        assertEquals(Ledger.VERSION, Ledger.guard(st, st.copy(stash = listOf("x")), t0).ledger.version)
+    }
 }

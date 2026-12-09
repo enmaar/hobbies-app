@@ -57,15 +57,27 @@ object P407Hooks {
                 val s0 = store.state.value
                 line("START_VERSION", s0.ledger.version)
                 line("START_BOOKS", books(s0))
-                // A +1: its rewards are entries.
+                // +1s until at least one reward is paid (at most 12): every new claim has its entry.
                 val active = app.repo.activeNow().minByOrNull { it.id }
-                if (active != null) app.repo.addProgress(active.id, 1.0)
-                runCatching { store.process() }
+                var plus = 0
+                while (active != null && plus < 12 && (store.state.value.claimed - s0.claimed).isEmpty()) {
+                    app.repo.addProgress(active.id, 1.0); plus++
+                    runCatching { store.process() }
+                }
                 val s1 = store.state.value
                 line("PLUS_DONE", active != null)
+                line("PLUS_TAPS", plus)
+                line("PLUS_NEW_CLAIMS", (s1.claimed - s0.claimed).size)
+                line("PLUS_NEW_ENTRIES", s1.ledger.seq - s0.ledger.seq)
                 line("PLUS_NEW_CLAIMS_HAVE_ENTRIES", (s1.claimed - s0.claimed).all { c -> s1.ledger.entries.any { it.ref == c } })
                 line("PLUS_BOOKS", books(s1))
-                // Shop spends (only what the gold allows; nothing is given for the test).
+                // Test gold, booked as a compensation entry (so the shop spends below always run), and one old
+                // celebration without a title (so the D142 restore check has something to drop).
+                store.updateForTest { st ->
+                    val g = Ledger.record(st, st.copy(gold = st.gold + 1500, goldEarned = st.goldEarned + 1500), "fix:test:gold:${st.ledger.seq + 1}", Ledger.COMP, System.currentTimeMillis(), note = "Hobbies Test")
+                    g.copy(pending = g.pending + com.hobbies.tracker.rpg.BigMoment("test", "P4-07 test", "An old celebration"))
+                }
+                line("TEST_GOLD_BOOKS", books(store.state.value))
                 val freeze = store.buyFreeze()
                 val pack = store.buyPack()
                 val s2 = store.state.value
@@ -85,6 +97,7 @@ object P407Hooks {
                 val fileHero = data?.rpg?.let { BackupFormat.decodeHero(it) }
                 val atBackup = store.state.value
                 line("BACKUP_LEDGER_EQUAL", fileHero?.ledger == atBackup.ledger && fileHero != null && fileHero.ledger.version == Ledger.VERSION)
+                line("BACKUP_HAS_OLD_CELEBRATION", fileHero?.pending?.any { it.item == null } == true)
                 // Exact restore of that backup: the ledger comes back exactly; the first change after it keeps it.
                 if (data != null) {
                     val restoreAt = System.currentTimeMillis()
@@ -103,6 +116,35 @@ object P407Hooks {
                 line("DRIFT", end.ledger.drift)
                 line("ENTRIES", end.ledger.entries.size)
                 line("CLOUD_HAS_NO_LEDGER", !store.cloudJson().toString().contains("\"ledger\""))
+            }
+            "undo" -> {
+                // D140: +1s until one gives a surprise (pity guarantees a chest within Surprises.PITY logs, if the day
+                // has room), then Undo of that +1: the take-back is a correction linked to the surprise, its net is 0.
+                runCatching { store.process() }
+                val active = app.repo.activeNow().minByOrNull { it.id }
+                if (active == null) { line("UNDO_TESTED", "no-active-title"); return }
+                var id: String? = null
+                var taps = 0
+                while (id == null && taps < com.hobbies.tracker.rpg.Surprises.PITY + 2) {
+                    val before = store.state.value.recentSurprises.keys
+                    app.repo.addProgress(active.id, 1.0); taps++
+                    runCatching { store.process() }
+                    id = (store.state.value.recentSurprises.keys - before).firstOrNull()
+                }
+                line("UNDO_TAPS", taps)
+                line("DAY_MAX_SURPRISES", store.state.value.stable.surpriseDays.values.maxOfOrNull { it.count } ?: 0)
+                if (id == null) { line("UNDO_TESTED", "no-surprise"); return }
+                val paid = store.state.value
+                line("SURPRISE_PAID_ENTRY", paid.ledger.entries.any { it.ref == id && it.cls == Ledger.SURPRISE })
+                app.repo.undoLast()
+                runCatching { store.process() }
+                val st = store.state.value
+                line("UNDO_TESTED", "true")
+                line("UNDO_CORRECTION", st.ledger.entries.any { it.cls == Ledger.CORRECTION && it.link == id })
+                line("UNDO_UNCLAIMED", id !in st.claimed)
+                line("UNDO_NET_ZERO", (Ledger.net(st)[id] ?: 0) == 0)
+                line("UNDO_BOOKS", books(st))
+                line("UNDO_DRIFT", st.ledger.drift)
             }
             "state" -> {
                 val st = store.state.value

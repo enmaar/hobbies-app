@@ -183,7 +183,9 @@ object Ledger {
         val out = mutableMapOf<String, Int>()
         for (e in st.ledger.entries) {
             if (e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")) out[e.ref] = (out[e.ref] ?: 0) + 1
-            if (e.cls == CORRECTION && e.link != null) out[e.link] = (out[e.link] ?: 0) - 1
+            // P4-07 closeout: a correction of a payment made before the checkpoint (or folded into it) has no payment
+            // entry to net against; its money is still in the balances check (invariant 1), not in this one.
+            if (e.cls == CORRECTION && e.link != null && e.link in out) out[e.link] = (out[e.link] ?: 0) - 1
         }
         return out
     }
@@ -206,7 +208,8 @@ object Ledger {
      * because of it), and the oldest entries are folded when there are too many.
      */
     fun guard(before: RpgState, after: RpgState, now: Long): RpgState {
-        if (after === before) return after
+        // Nothing changed (same object or equal content): no checkpoint, no entry.
+        if (after === before || after == before) return after
         var n = after
         if (n.ledger.version < VERSION) {
             val base = ensure(before, now, "update")
@@ -292,15 +295,27 @@ object Shop {
     }
 }
 
-/** P4-07 (D141): the hero file write, failing closed: a temp file, then a rename that must succeed. */
+/**
+ * P4-07 (D141): the hero file write, failing closed: a temp file flushed to the disk and read back, then a rename that
+ * must succeed. The old file is never deleted first: if anything fails, it stays as it was and the save throws.
+ * [open] is only replaced in tests (to simulate a full disk).
+ */
 object HeroFile {
+    @Volatile var open: (java.io.File) -> java.io.OutputStream = { java.io.FileOutputStream(it) }
+
     fun write(f: java.io.File, text: String) {
         val tmp = java.io.File(f.path + ".tmp")
-        tmp.writeText(text)
-        // The old file is never deleted first: if the rename fails, it stays as it was and the save fails.
-        if (!tmp.renameTo(f)) {
+        try {
+            open(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+                (out as? java.io.FileOutputStream)?.fd?.sync()
+            }
+            if (tmp.readText() != text) throw java.io.IOException("The hero file didn't save correctly.")
+            if (!tmp.renameTo(f)) throw java.io.IOException("The hero could not be saved.")
+        } catch (e: Exception) {
             tmp.delete()
-            throw java.io.IOException("The hero could not be saved.")
+            throw if (e is java.io.IOException) e else java.io.IOException("The hero could not be saved.", e)
         }
     }
 }

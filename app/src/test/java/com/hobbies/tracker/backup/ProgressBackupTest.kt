@@ -69,7 +69,7 @@ class ProgressBackupTest {
         assertTrue(engine(other).restore((BackupCheck.inspect(first, true) as Inspection.Ok).data) is RestoreResult.Restored)
         val again = engine(other).snapshot()
         assertEquals(1_796_100_000_000, BackupFormat.dayRuleAtOf(again))
-        assertEquals(12, again.version) // B17 closeout F06: format 7; B18: format 8; B20: format 9; B21: format 10; B22: format 11; P4-03: format 12
+        assertEquals(13, again.version) // B17 closeout F06: format 7; B18: format 8; B20: format 9; B21: format 10; B22: format 11; P4-03: format 12; P4-07: format 13
         // A third device restores the re-exported file: still the same moment.
         val third = Stores(BackupRestoreTest.FakeStores(), dayRuleAt = 1_800_500_000_000)
         assertTrue(engine(third).restore((BackupCheck.inspect(BackupFormat.encode(again), true) as Inspection.Ok).data) is RestoreResult.Restored)

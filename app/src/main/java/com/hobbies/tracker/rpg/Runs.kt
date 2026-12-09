@@ -215,6 +215,8 @@ object Runs {
     fun runProgress(logs: List<LogEntry>, i: Item, tr: TitleRuns, speedFrom: Long): Double {
         val logged = loggedInRun(logs, i.id, tr)
         if (tr.goalUnit != "min" || i.type != MediaType.AUDIOBOOK || speedFrom <= 0L || tr.runStart < speedFrom) return logged
+        // P4-07 closeout: only a known position counts (a length without a position says nothing about this run).
+        if (i.minutesLeft == null || (i.totalMinutes ?: 0) <= 0) return logged
         val position = reachedIn(i, tr, "min")
         return max(logged, minOf(position, SPEED_CAP * logged))
     }

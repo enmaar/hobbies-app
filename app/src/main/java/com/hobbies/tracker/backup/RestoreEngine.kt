@@ -23,6 +23,8 @@ interface SaveStores {
     suspend fun readHero(): RpgState
     /** Replaces the hero exactly (no merging of claimed rewards). */
     suspend fun writeHero(s: RpgState)
+    /** P4-07 closeout: a rolled-back restore put the phone's own hero back, so no restore mark (D142) stays for it. */
+    suspend fun clearRestoreMark() {}
     /** B04a: the one-day-rule switch-over moment of a save without a hero (`Settings.dayRuleAt`, 0 = not set). */
     suspend fun readDayRuleAt(): Long = 0L
     suspend fun writeDayRuleAt(at: Long) {}
@@ -161,6 +163,7 @@ class RestoreEngine(
         } catch (e: Exception) {
             try {
                 applyExactly(safety, safety)
+                stores.clearRestoreMark()
                 stores.putBackOutbox(pending)
                 checkpoint("rolled-back")
                 journal.delete()

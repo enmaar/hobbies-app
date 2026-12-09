@@ -74,4 +74,28 @@ class P402ExpectTest {
         assertFalse(P402Expect.sameHero(e, right.copy(gold = 501)))
         assertFalse(P402Expect.sameHero(e, right.copy(name = "Other")))
     }
+
+    // P4-07 round 1 (internal reviews A-F1 / B-F1): the settled hero after a restore of a hero without a ledger.
+    @Test fun p407_restoredHeroWithoutALedgerGetsExactlyItsCheckpoint() {
+        val e = P402Expect.settledHero(exact, held, readOnly = false, stashHandedOver = false, checkpoint = 1_800_000_000_000 to "restore")
+        val cp = e.ledger.cp!!
+        assertEquals("restore", cp.why)
+        assertEquals(1_800_000_000_000, cp.at)
+        assertEquals(com.hobbies.tracker.rpg.Ledger.balances(exact), cp.bal)
+        assertEquals(exact.claimed.size, cp.claimed)
+        assertTrue(e.ledger.entries.isEmpty())
+        // A clean-up that changed the balances (or skipped the checkpoint) is refused.
+        assertFalse(P402Expect.sameHero(e, e.copy(gold = e.gold + 1)))
+        assertFalse(P402Expect.sameHero(e, e.copy(ledger = com.hobbies.tracker.rpg.RewardLedger())))
+        assertFalse(P402Expect.sameHero(e, e.copy(ledger = e.ledger.copy(cp = cp.copy(bal = cp.bal.copy(gold = 1))))))
+    }
+
+    @Test fun p407_aHeroThatHadALedgerKeepsItExactly() {
+        val withLedger = com.hobbies.tracker.rpg.Ledger.ensure(exact, 1_700_000_000_000, "update")
+        val e = P402Expect.settledHero(withLedger, held, readOnly = false, stashHandedOver = false, checkpoint = 1_800_000_000_000 to "restore")
+        assertEquals(withLedger.ledger, e.ledger)
+        // Without a checkpoint (read-only or nothing changed), the ledger stays as it was too.
+        assertEquals(exact.ledger, P402Expect.settledHero(exact, held, readOnly = false, stashHandedOver = false).ledger)
+        assertEquals(exact, P402Expect.settledHero(exact, held, readOnly = true, stashHandedOver = true, checkpoint = 1L to "restore"))
+    }
 }

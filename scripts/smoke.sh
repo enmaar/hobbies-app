@@ -99,7 +99,8 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   [ -n "${prev_releases:-}" ] && adb shell "run-as $PKG cp files/releases.json files/releases_prev.json"
   # P4-07: keep the hero exactly as the older build left it; the new build adds the ledger checkpoint at its first start.
   if [ "${prev_tag#hobbies-test-}" -ge 190 ] 2>/dev/null; then
-    adb shell "run-as $PKG cp files/rpg_state.json files/rpg_state_prev.json" && prev_hero=1
+    if adb shell "run-as $PKG cp files/rpg_state.json files/rpg_state_prev.json && echo copied" | grep -q copied; then prev_hero=1
+    else echo "FAILED: P4-07 upgrade: the older build's hero could not be kept for the check"; crashes=$((crashes + 1)); fi
   fi
   out=$(adb install -r -d "$APK" 2>&1); echo "$out"
   after=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
@@ -166,6 +167,22 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     led "P4-07 upgrade: no unexplained change" "$(lval "$r" DRIFT)" "0"
     led "P4-07 upgrade: same hero (class, name, seed, perks)" "$(lval "$r" IDENTITY_KEPT)" "true"
     led "P4-07 upgrade: audiobook speed rule starts now (D143)" "$(lval "$r" SPEED_FROM_SET)" "true"
+    # D140 on the device: Undo of a +1 that gave a surprise books a linked correction (net 0, books balance).
+    r=$(hook --es test_p407 undo); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407 state); }; echo "$r"
+    case "$(lval "$r" UNDO_TESTED)" in
+      true)
+        led "P4-07 undo: the surprise was paid as an entry" "$(lval "$r" SURPRISE_PAID_ENTRY)" "true"
+        led "P4-07 undo: the take-back is a linked correction" "$(lval "$r" UNDO_CORRECTION)" "true"
+        led "P4-07 undo: the surprise is no longer claimed" "$(lval "$r" UNDO_UNCLAIMED)" "true"
+        led "P4-07 undo: its net is 0" "$(lval "$r" UNDO_NET_ZERO)" "true"
+        led "P4-07 undo: the books balance" "$(lval "$r" UNDO_BOOKS)" "true"
+        led "P4-07 undo: no unexplained change" "$(lval "$r" UNDO_DRIFT)" "0" ;;
+      no-surprise)
+        # Only acceptable when the day's surprise cap was already used; otherwise pity must have given one.
+        if [ "$(lval "$r" DAY_MAX_SURPRISES)" -ge 3 ] 2>/dev/null; then echo "NOT RUN: P4-07 undo on the device (the day's 3 surprises were already given; unit test LedgerTest l06 covers it)"
+        else led "P4-07 undo: a surprise came within the pity limit" "no-surprise" "true"; fi ;;
+      *) led "P4-07 undo: the check ran" "$(lval "$r" UNDO_TESTED)" "true" ;;
+    esac
     echo "P4-07 upgrade checks failed: $led_fail"
     crashes=$((crashes + led_fail))
   fi
@@ -275,6 +292,11 @@ exact_restore() {
   $fn "P4-02 settled: after the screen's clean-up, exactly the expected settled save" "$(val "$s" SETTLED_OK)" "true"
   $fn "P4-03 F08-R settled: the settled look is exactly the captured restored look" "$(val "$s" SETTLED_UI_OK)" "true"
   $fn "P4-03 F08-R settled: the live switch is the captured restored switch" "$(val "$s" SETTLED_OFF_LIVE_SAME)" "true"
+  # P4-07 (D141/D142): a restored hero keeps its ledger exactly, or (no ledger in the file) starts one with a restore
+  # checkpoint of exactly its balances (the settled check above compares those), timed after the restore.
+  local lg; lg=$(val "$s" SETTLED_LEDGER)
+  case "$lg" in kept) ;; new:restore|new:recovery) $fn "P4-07 settled: the restore checkpoint is timed at the restore" "$(val "$s" SETTLED_CP_AT_OK)" "true" ;; none) [ "$(val "$s" SETTLED_READ_ONLY)" = "true" ] || lg="none (not read-only)" ;; esac
+  $fn "P4-07 settled: the ledger is kept or starts with a restore checkpoint" "$(echo "$lg" | sed -E 's/^(kept|new:restore|new:recovery|none)$/ok/')" "ok"
   p402_exact=$((p402_exact + 1))
 }
 # checked_backup <check function> <test_backup_checked output>: closeout F02, source -> backup completeness.
@@ -360,6 +382,7 @@ fpA=$(val "$r" FINGERPRINT)
 # can tidy the save between the source read and the backup.
 s=$(hook --es test_restore_settled 1); echo "$s"
 expect "P4-02 settled: the v2 restore settles exactly as expected" "$(val "$s" SETTLED_OK)" "true"
+expect "P4-07: the v2 restore starts the ledger with a restore checkpoint" "$(val "$s" SETTLED_LEDGER)" "new:restore"
 partsA=$(val "$(hook --es test_fingerprint 1)" PARTS)
 r=$(hook --es test_backup_checked 1); echo "$r"
 expect "create a checked backup" "$(val "$r" BACKUP)" "ok"
@@ -1045,6 +1068,9 @@ if [ -s smoke/prev-backup.json ]; then
   b20 "C01: the previous build's sealed backup restores (seal still matches)" "$(val "$r" RESTORE)" "Restored"
   # P4-02 (AM-06 check 3): the previous Hobbies Test's own backup restores exactly in this build, then settles strictly.
   exact_restore b20 "$r" ""
+  # P4-07 (D141): the older build's backup (format 12, no ledger) starts the ledger with a restore checkpoint whose
+  # balances, claims and level are exactly the file's (compared by the strict settled check above).
+  b20 "P4-07: the format-$prev_fmt backup starts the ledger with a restore checkpoint" "$(val "$last_settled" SETTLED_LEDGER)" "new:restore"
   p402_prev_backup=$(val "$r" EXACT_MATCHES_FILE)
   sleep 3
   st=$(hook --es test_b20 state); echo "$st"
@@ -1651,14 +1677,19 @@ r=$(hook --es test_p407 run); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407
 p407 "ledger on at start" "$(val "$r" START_VERSION)" "1"
 p407 "books balance at start" "$(val "$r" START_BOOKS)" "true"
 p407 "a +1 was logged" "$(val "$r" PLUS_DONE)" "true"
-p407 "every reward of the +1 has an entry" "$(val "$r" PLUS_NEW_CLAIMS_HAVE_ENTRIES)" "true"
-p407 "books balance after the +1" "$(val "$r" PLUS_BOOKS)" "true"
-[ "$(val "$r" FREEZE)" = "true" ] && p407 "a bought freeze is a spend entry" "$(val "$r" FREEZE_ENTRY)" "true"
-[ "$(val "$r" PACK)" = "true" ] && p407 "an opened pack is a spend entry" "$(val "$r" PACK_ENTRY)" "true"
+p407 "the +1s paid at least one reward" "$( [ "$(val "$r" PLUS_NEW_CLAIMS)" -ge 1 ] 2>/dev/null && echo yes || echo no)" "yes"
+p407 "every reward of the +1s has an entry" "$(val "$r" PLUS_NEW_CLAIMS_HAVE_ENTRIES)" "true"
+p407 "books balance after the +1s" "$(val "$r" PLUS_BOOKS)" "true"
+p407 "test gold is a booked entry" "$(val "$r" TEST_GOLD_BOOKS)" "true"
+p407 "a freeze was bought" "$(val "$r" FREEZE)" "true"
+p407 "the bought freeze is a spend entry" "$(val "$r" FREEZE_ENTRY)" "true"
+p407 "a pack was opened" "$(val "$r" PACK)" "true"
+p407 "the opened pack is a spend entry" "$(val "$r" PACK_ENTRY)" "true"
 p407 "books balance after the shop" "$(val "$r" SHOP_BOOKS)" "true"
 p407 "backup made" "$(val "$r" BACKUP)" "true"
 p407 "backup is format 13" "$(val "$r" BACKUP_FORMAT)" "13"
 p407 "backup carries the same ledger" "$(val "$r" BACKUP_LEDGER_EQUAL)" "true"
+p407 "the backup holds an old celebration (for the D142 check)" "$(val "$r" BACKUP_HAS_OLD_CELEBRATION)" "true"
 p407 "restore done" "$(val "$r" RESTORE)" "Restored"
 p407 "restore brings the ledger back exactly" "$(val "$r" RESTORE_LEDGER_EQUAL)" "true"
 p407 "the checkpoint survives the restore" "$(val "$r" AFTER_RESTORE_CP_KEPT)" "true"
