@@ -107,6 +107,12 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   # twice 10 s apart (its own reward round has paid everything), so the update is compared with a settled hero.
   if [ "${prev_tag#hobbies-test-}" -ge 190 ] 2>/dev/null; then
     timeout 60 adb shell am start -W -n $ACT > /dev/null
+    # Run 48393266207: the hero file read the same twice while the older build's start-up (and its reward round) was
+    # still running, so it wasn't settled yet. A hook answers only after start-up has finished (startupDone, which ends
+    # with the reward round); then the file must still read the same twice.
+    r=$(hook --es test_fingerprint 1); [ -z "$r" ] && { sleep 10; r=$(hook --es test_fingerprint 1); }
+    if echo "$r" | grep -q "STARTUP=still running"; then r=$(hook --es test_fingerprint 1); fi
+    echo "Older build start-up before settling: $(echo "$r" | grep -q 'STARTUP=still running' && echo 'still running' || echo done)"
     adb exec-out "run-as $PKG cat files/rpg_state.json" > smoke/prev-hero.json 2>/dev/null
     hero_settled=no
     for _ in 1 2 3 4 5 6; do
@@ -114,6 +120,7 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
       if cmp -s smoke/prev-hero.json smoke/prev-hero.next; then hero_settled=yes; break; fi; mv smoke/prev-hero.next smoke/prev-hero.json
     done
     rm -f smoke/prev-hero.next
+    echo "$r" | grep -q "STARTUP=still running" && hero_settled=no
     if [ "$hero_settled" = yes ]; then echo "OK: P4-07 upgrade: the older build's hero settled before the update"
     else echo "FAILED: P4-07 upgrade: the older build's hero did not settle within a minute"; crashes=$((crashes + 1)); fi
     adb shell am force-stop $PKG
