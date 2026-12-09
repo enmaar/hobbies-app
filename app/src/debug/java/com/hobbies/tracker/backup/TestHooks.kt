@@ -105,6 +105,8 @@ object TestHooks {
         val p404 = intent.getStringExtra("test_p404")
         // P4-05 (D118-D123): release tracking reliability through the real checker and store (see P405Hooks).
         val p405 = intent.getStringExtra("test_p405")
+        // P4-06 (D126): new phone numbers stay in the phone band on the real database (see P406Hooks).
+        val p406 = intent.getStringExtra("test_p406")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
@@ -191,6 +193,7 @@ object TestHooks {
                 if (p403 != null) p403Step(app, p403, out)
                 if (p404 != null) P404Hooks.step(app, p404, out)
                 if (p405 != null) P405Hooks.step(app, p405, out)
+                if (p406 != null) P406Hooks.step(app, p406, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

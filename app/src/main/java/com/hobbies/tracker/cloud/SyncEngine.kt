@@ -198,7 +198,7 @@ class SyncEngine(
     private fun str(o: JsonObject?, k: String) = o?.get(k)?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull }
     /** P4-06 (D129): why this app may not sync with the profile whose head is [head] (it needs a newer version), or null. */
     private fun wireRefusal(head: JsonObject): String? =
-        if ((lng(head, "wireMin") ?: 1L) > Ids.WIRE) "Your online profile needs a newer version of the app. Update the app to keep syncing; nothing was sent or changed." else null
+        if (Ids.wireMin(head["wireMin"]) > Ids.WIRE) "Your online profile needs a newer version of the app. Update the app to keep syncing; nothing was sent or changed." else null
 
     private fun lng(o: JsonObject?, k: String) = o?.get(k)?.let { if (it is JsonNull) null else it.jsonPrimitive.longOrNull }
 
@@ -216,14 +216,16 @@ class SyncEngine(
 
     private suspend fun syncOrThrow(userId: String, sendStatus: Boolean): Outcome {
         val head = remote.head()
-        // P4-06 (D129): a profile that needs a newer contract version is neither written nor read by this app.
-        wireRefusal(head)?.let { return Outcome.Failed(it) }
+        // P4-06 (D129): a profile that needs a newer contract version is still read (rows this version can't read are set
+        // aside as always), but nothing is sent: no operation, edit, hero or status, and no first upload.
+        val wireBlock = wireRefusal(head)
         val sameUser = state.userId == userId
         if (!sameUser) save(SyncState(userId = userId))
         state.pendingReplace?.let { return Outcome.Needs("replace") }
         if (state.needs != null) return Outcome.Needs(state.needs!!)
 
         if (state.version < 2) {
+            if (wireBlock != null && !(sameUser && state.hashes.isNotEmpty())) return Outcome.Failed(wireBlock)
             firstContact(head, upgrade = sameUser && state.hashes.isNotEmpty())?.let { return it }
         }
         if (str(head, "epoch") != state.epoch) {
@@ -239,6 +241,7 @@ class SyncEngine(
 
         pull()
         state.needs?.let { return Outcome.Needs(it) }
+        wireBlock?.let { return Outcome.Failed(it) }
         pushOutbox()?.let { return it }
         pushEdits(sendStatus)?.let { return it }
         if (local.outbox().isEmpty()) save(state.copy(lastGood = clock()))
@@ -955,10 +958,15 @@ class SyncEngine(
             wireRefusal(remote.head())?.let { return Choice.Failed(it) } // P4-06 (D129): read with this version's rules only
             if (state.userId != userId) save(SyncState(userId = userId))
             val all = readAll()
-            val online = all.filter { !it.deleted }
-            // P4-06 (D126): every title and session must have a safe plain number; otherwise nothing is brought over.
-            val items = online.filter { it.kind == "item" }.map { r -> CloudRows.rowNumber(r.kind, r.id, r.data, false)?.let { CloudRows.itemOf(r.data, it) } ?: return Choice.Failed("A title online can't be read (${r.id}). Nothing was changed.") }
-            val logs = online.filter { it.kind == "log" }.map { r -> CloudRows.rowNumber(r.kind, r.id, r.data, false)?.let { CloudRows.logOf(r.data, it) } ?: return Choice.Failed("A session online can't be read (${r.id}). Nothing was changed.") }
+            val live = all.filter { !it.deleted }
+            // P4-06 (D126, review round 1): a title or session row without a safe plain number of its own (an old alias
+            // like "07", a number JavaScript can't hold, an `id` field naming another number) is SET ASIDE: left online
+            // untouched, never read as another title, remembered as unreadable like in a normal sync. A row with a safe
+            // number whose contents can't be read still stops the recovery (nothing changed).
+            val aside = live.filter { (it.kind == "item" || it.kind == "log") && CloudRows.rowNumber(it.kind, it.id, it.data, false) == null }.map { it.key }.toSet()
+            val online = live.filter { it.key !in aside }
+            val items = online.filter { it.kind == "item" }.map { r -> CloudRows.itemOf(r.data, Ids.number(r.id)!!) ?: return Choice.Failed("A title online can't be read (${r.id}). Nothing was changed.") }
+            val logs = online.filter { it.kind == "log" }.map { r -> CloudRows.logOf(r.data, Ids.number(r.id)!!) ?: return Choice.Failed("A session online can't be read (${r.id}). Nothing was changed.") }
                 .filter { l -> items.any { it.id == l.itemId } }
             val prefs = online.firstOrNull { it.kind == "prefs" && it.id == "main" }?.data as? JsonObject
             val hero = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }?.data
@@ -991,9 +999,11 @@ class SyncEngine(
                 elsewhere = str(c, "status") != "claimed"
             }
             adopt(online, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere)
+            if (aside.isNotEmpty()) save(state.copy(unreadable = aside.sorted()))
             local.setHeroReadOnly(elsewhere)
             local.changedFromRemote()
-            return Choice.Done(if (elsewhere) "Your online profile is on this phone now. The hero is kept by another phone." else "Your online profile is on this phone now, hero included.")
+            val asideNote = if (aside.isEmpty()) "" else " ${aside.size} old online row(s) with an unusual number were left online untouched and not brought over."
+            return Choice.Done((if (elsewhere) "Your online profile is on this phone now. The hero is kept by another phone." else "Your online profile is on this phone now, hero included.") + asideNote)
         } catch (e: OfflineError) {
             return Choice.Failed("No connection. Nothing was changed; try again when you're online.")
         } catch (e: Exception) {

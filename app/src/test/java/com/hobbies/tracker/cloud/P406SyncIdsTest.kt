@@ -67,6 +67,8 @@ class P406SyncIdsTest {
             "insert into public.records(user_id, kind, id, data, deleted, updated_by) values ('$user', '$kind', '$id', '$data'::jsonb, false, 'web'); " +
             "alter table public.records enable trigger records_check_ids")
 
+    private fun opCount(): Long = java.sql.DriverManager.getConnection(dbUrl).use { c -> c.createStatement().use { st -> st.executeQuery("select count(*) from public.sync_ops").use { it.next(); it.getLong(1) } } }
+
     private fun itemJson(id: String, title: String) = CloudRows.item(item(7).copy(title = title)).let { JsonObject(it + ("id" to JsonPrimitive(id.toLongOrNull() ?: 0))) }.toString()
 
     @Test fun p406_aRowSpelled007IsSetAsideNotReadAsTitle7() = runBlocking {
@@ -125,20 +127,82 @@ class P406SyncIdsTest {
         assertTrue(b.local.safety.isEmpty())
     }
 
-    @Test fun p406_aNewerWireVersionStopsSyncingBeforeAnythingIsSentOrRead() = runBlocking {
+    @Test fun p406_aNewerWireVersionStopsSendingButKeepsReading() = runBlocking {
+        // D129: reads keep working (rows this version can't read are set aside as always); nothing is sent.
         val user = newUser(); val a = seeded(user)
         a.local.ops.plus(2, null, null)
+        a.local.store.items[3] = a.local.store.items[3]!!.copy(title = "Renamed here")
         oldRow(user, "item", "40", itemJson("40", "Made by a newer client"))
+        val ops0 = opCount()
         DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 2, wire_min = 2")
         try {
             val r = a.sync()
             assertTrue(r.toString(), r is Outcome.Failed && r.why.contains("Update"))
             assertEquals(1, a.local.store.outbox.size) // the +1 waits here, not sent
-            assertNull(a.local.store.items[40])        // nothing read either
+            assertEquals("Made by a newer client", a.local.store.items[40]?.title) // read
             assertEquals(10, CloudRows.itemOf(a.remote.row("item", "2")!!.data, 2)!!.chapter)
+            assertEquals("Title 3", CloudRows.itemOf(a.remote.row("item", "3")!!.data, 3)!!.title) // the edit not sent
+            assertEquals(ops0, opCount())
         } finally { DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 1, wire_min = 1") }
         assertEquals(Outcome.Done, a.sync())
         assertEquals(11, CloudRows.itemOf(a.remote.row("item", "2")!!.data, 2)!!.chapter)
+        assertEquals("Renamed here", CloudRows.itemOf(a.remote.row("item", "3")!!.data, 3)!!.title)
+    }
+
+    @Test fun p406_newPhoneNumbersStayInThePhoneBandAfterPullingWebRows() = runBlocking {
+        // Review round 1 (reviewer B, F1): Room's AUTOINCREMENT would number the next session above a pulled web
+        // number. The phone now numbers new sessions itself (Ids.phoneNext), modelled by FakeProgressStore.
+        val user = newUser(); val a = seeded(user)
+        val web = Ids.WEB_NEW_START + 12_345
+        oldRow(user, "log", web.toString(), """{"id":$web,"itemId":2,"moment":"QUICK","type":"MANGA","at":$t0,"minutes":6,"units":1.0,"kind":"PLUS"}""")
+        oldRow(user, "item", (Ids.WEB_NEW_START + 5).toString(), itemJson((Ids.WEB_NEW_START + 5).toString(), "Added on the web"))
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(web in a.local.store.logs)
+        a.local.ops.plus(2, null, null)
+        val mine = a.local.store.logs.keys.filter { it != web }.max()
+        assertEquals(Ids.Band.PHONE, Ids.band(mine))
+        assertEquals(2L, mine) // the seeded session was 1
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.remote.row("log", "2") != null)
+    }
+
+    @Test fun p406_anOlderSaveStillGetsNumbersAboveEveryOneUsed() = runBlocking {
+        // Restore across histories: the phone's floor is never lowered, so a restored older save numbers above it.
+        val user = newUser(); val a = seeded(user)
+        repeat(3) { a.local.ops.plus(2, 1.0, null) } // an amount, so no double-tap guard
+        val top = a.local.store.logs.keys.max()
+        assertEquals(4L, top)
+        a.local.replaceAll(a.local.store.items.values.toList(), a.local.store.logs.values.filter { it.id == 1L })
+        a.local.ops.plus(2, 1.0, null)
+        assertEquals(top + 1, a.local.store.logs.keys.max())
+    }
+
+    @Test fun p406_recoveryLeavesAnOldAliasRowOnlineAndBringsTheRest() = runBlocking {
+        // Review round 1 (reviewer A, F1): an alias row "02" never stops "Use my online profile"; it is set aside.
+        val user = newUser(); seeded(user)
+        oldRow(user, "item", "02", itemJson("2", "Alias of two"))
+        val b = Dev(user, "phoneB")
+        val r = b.engine.recoverOnline(user, b.engine.preview { null })
+        assertTrue(r.toString(), r is SyncEngine.Choice.Done)
+        assertEquals(3, b.local.store.items.size)
+        assertEquals("Title 2", b.local.store.items[2]!!.title)
+        assertTrue(b.store.s.unreadable.toString(), "item:02" in b.store.s.unreadable)
+        assertTrue(b.remote.row("item", "02")?.deleted == false) // left online untouched
+        assertEquals(Outcome.Done, b.sync())
+    }
+
+    @Test fun p406_replaceNeverNumbersAPhoneIntoTheWebBand() = runBlocking {
+        val user = newUser(); seeded(user)
+        oldRow(user, "item", "99999000000001", itemJson("99999000000001", "High phone number"))
+        val b = Dev(user, "phoneB")
+        b.local.store.items[50] = item(50)
+        val before = b.local.store.items.toMap()
+        val r = b.engine.replaceOnline(user, b.engine.preview { null })
+        assertTrue(r.toString(), r is SyncEngine.Choice.Failed && r.message == SyncEngine.NUMBERS_USED_UP)
+        assertEquals(before, b.local.store.items.toMap())
+        assertEquals(-1L, b.local.reservedAbove)
+        assertNull(b.remote.row("item", "50"))
+        assertEquals("Title 2", CloudRows.itemOf(b.remote.row("item", "2")!!.data, 2)!!.title)
     }
 
     @Test fun p406_aNewerWireVersionAlsoStopsReplaceAndRecover() = runBlocking {

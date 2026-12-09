@@ -129,6 +129,26 @@ await check("D126 server: old rows in an old spelling stay usable (edit, delete)
   eq((await row(A, "item", "007")).deleted, true);
   ok((await tryWrite(A, { p_writes: [{ kind: "item", id: "0007", mode: "create", data: item(7) }] })).error);
 });
+await check("D126 server (review round 1): an edit can't make a row's own id or a session's title number disagree; null = absent", async () => {
+  const cur = await row(B, "item", "61");
+  for (const mode of ["replace", "merge"]) {
+    const r = await tryWrite(B, { p_writes: [{ kind: "item", id: "61", mode, base_rev: +cur.rev, base: cur.data, data: { ...cur.data, id: 62 } }] });
+    ok(r.error || r.r.status !== "applied", `${mode} with another id refused: ${JSON.stringify(r)}`);
+    eq(JSON.stringify((await row(B, "item", "61")).data), JSON.stringify(cur.data), "row unchanged");
+  }
+  let refused = false;
+  try { await as(B, (c) => c.query("update public.records set data = jsonb_set(data, '{id}', '62') where user_id = $1 and kind = 'item' and id = '61'", [B])); } catch (e) { refused = /does not match/i.test(e.message); }
+  ok(refused, "direct update refused");
+  eq((await write(B, { p_writes: [{ kind: "log", id: "64", mode: "create", data: logRow(64, 61) }] })).status, "applied");
+  const lg = await row(B, "log", "64");
+  refused = false;
+  try { await as(B, (c) => c.query("update public.records set data = jsonb_set(data, '{itemId}', '\"061\"') where user_id = $1 and kind = 'log' and id = '64'", [B])); } catch (e) { refused = /not a safe/i.test(e.message); }
+  ok(refused, "a session's title number can't become unsafe");
+  eq(JSON.stringify((await row(B, "log", "64")).data), JSON.stringify(lg.data));
+  // An ordinary edit that leaves the fields alone is fine; JSON null id is treated as absent (as on every client).
+  eq((await write(B, { p_writes: [{ kind: "item", id: "61", mode: "merge", base: cur.data, data: { ...cur.data, note: "ok" } }] })).status, "applied");
+  eq((await write(B, { p_writes: [{ kind: "item", id: "65", mode: "create", data: { ...item(65), id: null } }] })).status, "applied");
+});
 await check("D126 server: a direct table insert (old app path) is checked too; other kinds are not numbers and are untouched", async () => {
   let refused = false;
   try { await as(B, (c) => c.query("insert into public.records(user_id,kind,id,data) values ($1,'item','08',$2)", [B, JSON.stringify(item(8))])); } catch (e) { refused = /not a safe/i.test(e.message); }

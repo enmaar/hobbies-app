@@ -1,6 +1,6 @@
 // P4-06 (D125-D129): runs the shared ID cases (test-fixtures/p4-06/ids-golden.json) against the REAL id modules of the
 // web version (web/ids.js) and the Claude connector (supabase/functions/hobbies-mcp/ids.ts). The phone runs the same
-// file in IdsTest, the server check runs it in supabase/tests/sync-db.test.mjs. Run: node scripts/ids-check.mjs
+// file in IdsTest, the server check runs it in supabase/tests/p406-ids-db.test.mjs. Run: node scripts/ids-check.mjs
 import { readFileSync } from "node:fs";
 import * as web from "../web/ids.js";
 import * as connector from "../supabase/functions/hobbies-mcp/ids.ts";
@@ -44,6 +44,13 @@ for (const [name, impl] of [["web", web], ["connector", connector]]) {
   // D129: a head without wire fields is version 1; a newer minimum stops writes.
   ran++;
   if (impl.wireRefusal({}) !== null || impl.wireRefusal(null) !== null || impl.wireRefusal({ wireMin: 1 }) !== null || !impl.wireRefusal({ wireMin: 2 })) bad(`${name}: wireRefusal`);
+  for (const c of fx.wireMin) { ran++; if ((impl.wireRefusal(c.head) !== null) !== c.blocked) bad(`${name}: wireRefusal(${JSON.stringify(c.head)})`); }
+  // Review round 1: a row is read only when its own id field (and a session's title number) agree (phone: CloudRows.rowNumber).
+  for (const c of fx.rowNumber) {
+    ran++;
+    const got = impl.rowNumber(c.kind, c.id, c.data, c.deleted);
+    if (got !== (c.n == null ? null : Number(c.n))) bad(`${name}: rowNumber(${JSON.stringify(c)}) = ${got}`);
+  }
 }
 console.log(fail === 0 ? `PASS: ${ran} shared ID cases (web + Claude connector)` : `${fail} FAILURES of ${ran}`);
 process.exit(fail ? 1 : 0);

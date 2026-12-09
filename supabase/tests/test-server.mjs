@@ -14,6 +14,7 @@
 //   POST /__control/web_hero           the web version tries to write the hero (must be refused: not the writer)
 //   POST /__control/elsewhere          another device replaces the online profile (new epoch) with a copy of it
 //   POST /__control/p406_alias?id=N    P4-06: an OLD row "0N" (an alias of title N, as written before the P4-06 server check)
+//   POST /__control/web_rows?item=N  P4-06: the web adds a title and a session for title N with new web numbers (2^52 +)
 //   POST /__control/wire?min=N         P4-06: the online profile asks for wire version N or newer (D129)
 import pg from "pg";
 import http from "node:http";
@@ -127,6 +128,19 @@ async function control(path, q, res) {
         [U, "0" + id, JSON.stringify({ ...row.data, title: "Alias row (P4-06 test)" })]);
     } finally { await su("alter table public.records enable trigger records_check_ids"); }
     return send(res, 200, { status: "ok", id: "0" + id });
+  }
+  if (path === "web_rows") {
+    const item = q.get("item");
+    if (!/^[0-9]{1,15}$/.test(item ?? "")) return send(res, 400, { status: "bad item" });
+    const base = 4503599627370496 + 777; // 2^52 + 777: the new web band (exact in JavaScript)
+    const epoch = (await su("select epoch from public.sync_heads where user_id = $1", [U])).rows[0]?.epoch ?? null;
+    const it = { id: base, title: "Added on the web (P4-06 test)", type: "MANGA", moment: "QUICK", status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0,
+      chapter: 0, totalChapters: null, minutesLeft: null, totalMinutes: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, seasonEpisodes: null,
+      episodeMinutes: null, addedAt: Date.now(), startedAt: null, finishedAt: null, lastActivityAt: null, rating: null, note: null };
+    const lg = { id: base + 1, itemId: +item, moment: "QUICK", type: "MANGA", at: Date.now() - 3600000, minutes: 1, units: 0, kind: "TIMER" };
+    const r = await rpc(asService, "hobbies_write", JSON.stringify({ p_writes: [{ kind: "item", id: String(base), mode: "create", data: it },
+      { kind: "log", id: String(base + 1), mode: "create", data: lg }], p_atomic: true, p_device: "web-test", p_source: "web", p_user: U, p_epoch: epoch }));
+    return sendRaw(res, 200, r);
   }
   if (path === "wire") {
     const min = Number(q.get("min") ?? "1");

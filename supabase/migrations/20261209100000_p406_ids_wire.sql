@@ -13,31 +13,42 @@ language sql immutable set search_path = '' as $$
 $$;
 
 -- Every NEW title or session row (any path: the safe functions, a restore, an old app's direct insert) must have a safe
--- number, its own `id` field (when it has one) must be that number, and a session's title number must be safe.
--- Rows that already exist are not checked again (an old row in an old spelling stays editable and deletable).
+-- number. On a new row, and on an update that CHANGES the field (review round 1), a live row's own `id` field (when
+-- present and not null) must name that number and a session's `itemId` (when present and not null) must be safe.
+-- Rows that already exist keep working as they are: an old row in an old spelling stays editable and deletable as long
+-- as an edit doesn't change those fields. JSON null counts as absent, as on the phone, the web and in Claude.
 create or replace function public.records_check_ids() returns trigger
 language plpgsql set search_path = '' as $$
+declare
+  fresh boolean := tg_op = 'INSERT';
 begin
   if new.kind not in ('item', 'log') then return new; end if;
-  if exists (select 1 from public.records r where r.user_id = new.user_id and r.kind = new.kind and r.id = new.id) then
-    return new;
+  if fresh then
+    -- An upsert of a row that already exists becomes an update, which the update trigger checks.
+    if exists (select 1 from public.records r where r.user_id = new.user_id and r.kind = new.kind and r.id = new.id) then
+      return new;
+    end if;
+    if not public.hobbies_safe_id(new.id) then
+      raise exception 'Not a safe title or session number: %', left(new.id, 40) using errcode = '22023';
+    end if;
   end if;
-  if not public.hobbies_safe_id(new.id) then
-    raise exception 'Not a safe title or session number: %', left(new.id, 40) using errcode = '22023';
+  if coalesce(new.deleted, false) or jsonb_typeof(new.data) is distinct from 'object' then return new; end if;
+  if jsonb_typeof(new.data -> 'id') is distinct from 'null' and new.data ? 'id'
+     and (fresh or (old.data -> 'id') is distinct from (new.data -> 'id'))
+     and (new.data ->> 'id') is distinct from new.id then
+    raise exception 'The row''s own id does not match its number %', left(new.id, 40) using errcode = '22023';
   end if;
-  if jsonb_typeof(new.data) = 'object' and new.data ? 'id' and (new.data ->> 'id') is distinct from new.id then
-    raise exception 'The row''s own id does not match its number %', new.id using errcode = '22023';
-  end if;
-  if new.kind = 'log' and jsonb_typeof(new.data) = 'object' and new.data ? 'itemId'
+  if new.kind = 'log' and new.data ? 'itemId' and jsonb_typeof(new.data -> 'itemId') is distinct from 'null'
+     and (fresh or (old.data -> 'itemId') is distinct from (new.data -> 'itemId'))
      and not public.hobbies_safe_id(new.data ->> 'itemId') then
-    raise exception 'Not a safe title number in session %', new.id using errcode = '22023';
+    raise exception 'Not a safe title number in session %', left(new.id, 40) using errcode = '22023';
   end if;
   return new;
 end $$;
 
 drop trigger if exists records_check_ids on public.records;
 -- Named so it runs before records_rev and records_touch (triggers of one event run in name order).
-create trigger records_check_ids before insert on public.records
+create trigger records_check_ids before insert or update on public.records
   for each row execute function public.records_check_ids();
 
 -- ---------------------------------------------------------------- D129: wire version

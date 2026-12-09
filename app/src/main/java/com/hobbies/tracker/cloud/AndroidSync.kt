@@ -75,7 +75,8 @@ class AndroidLocalSave(
     override suspend fun reserveIds(above: Long) {
         val next = SyncEngine.idBlock(above)
         val w = db.openHelper.writableDatabase
-        for (t in listOf("items", "logs")) {
+        for (t in listOf("items", "logs", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs")) {
+            // (P4-06: the phone's own number floors too, which new titles and sessions are numbered from.)
             // AUTOINCREMENT tables: the next id is one above the stored sequence (never lowered).
             w.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", arrayOf<Any>(next - 1, t))
             w.execSQL("INSERT INTO sqlite_sequence(name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", arrayOf<Any>(t, next - 1, t))

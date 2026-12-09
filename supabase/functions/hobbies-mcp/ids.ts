@@ -57,13 +57,16 @@ export const KINDS = ["run", "enc", "rwd", "ent", "ast", "job", "imp"];
 const PART = /^[a-z0-9-]{1,64}$/;
 const MINTED = /^([a-z]{2,4})_([0-9a-f]{32})$/;
 
+/** A part made only of digits is a number and has one spelling: no leading zero ("0" itself is fine). */
+function canonicalPart(p) { return p[0] !== "0" || p === "0" || !/^[0-9]+$/.test(p); }
+
 /** A derived id `<kind>:<part>[:<part>...]` from stable sources; throws on anything that could be spelled two ways. */
 export function derivedId(kind, ...parts) {
   if (!KINDS.includes(kind)) throw new Error(`unknown id kind: ${kind}`);
   if (!parts.length) throw new Error("a derived id needs at least one part");
   return kind + ":" + parts.map((p) => {
     if (typeof p === "number") { if (!Number.isSafeInteger(p) || p < 0) throw new Error(`bad part: ${p}`); return String(p); }
-    if (typeof p === "string" && PART.test(p)) return p;
+    if (typeof p === "string" && PART.test(p) && canonicalPart(p)) return p;
     throw new Error(`bad part: ${p}`);
   }).join(":");
 }
@@ -80,13 +83,35 @@ export function isNewKindId(id) {
   if (m) return KINDS.includes(m[1]);
   const parts = id.split(":");
   if (parts.length < 2 || !KINDS.includes(parts[0])) return false;
-  return parts.slice(1).every((p) => PART.test(p) && (p[0] !== "0" || p === "0" || !/^[0-9]+$/.test(p)));
+  return parts.slice(1).every((p) => PART.test(p) && canonicalPart(p));
 }
 
 // ------------------------------------------------------------------ D129: wire version
 
 /** null when this client may write to the profile whose head is `head`; otherwise the plain reason it may not. */
+export function wireMin(head) {
+  const v = head ? head.wireMin : undefined;
+  if (v === undefined || v === null) return 1;
+  const t = typeof v === "number" ? String(v) : v;
+  return typeof t === "string" && /^[0-9]{1,9}$/.test(t) ? Number(t) : Infinity; // anything unreadable blocks
+}
+
+/**
+ * The number of a title or session row, or null when it must be set aside (never read as another title): the row id is
+ * a safe number; a live row's own `id` field, when present and not null, names the same number; a live session's
+ * `itemId`, when present and not null, is a safe number.
+ */
+export function rowNumber(kind, id, data, deleted) {
+  const n = idNumber(id);
+  if (n == null) return null;
+  if (deleted || (kind !== "item" && kind !== "log") || !data || typeof data !== "object") return n;
+  const same = (v) => v === undefined || v === null || idNumber(v) === n;
+  if (!same(data.id)) return null;
+  if (kind === "log" && data.itemId !== undefined && data.itemId !== null && idNumber(data.itemId) == null) return null;
+  return n;
+}
+
 export function wireRefusal(head) {
-  const min = head && typeof head.wireMin === "number" ? head.wireMin : 1;
+  const min = wireMin(head);
   return min > WIRE ? "Your online profile now needs a newer version of this app. Update it (reload the page) to keep syncing; nothing was sent." : null;
 }

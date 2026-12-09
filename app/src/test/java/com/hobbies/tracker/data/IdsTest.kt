@@ -33,6 +33,28 @@ class IdsTest {
         assertEquals(null, Ids.band(0)); assertEquals(null, Ids.band(Ids.MAX_SAFE + 1)); assertEquals(null, Ids.band(-5))
     }
 
+    @Test fun p406_phoneNumbersFollowTheSharedCases() {
+        // Review round 1: new phone numbers never follow a web number pulled into the table.
+        fun l(c: JsonObject, k: String) = str(c, k)?.toLong()
+        val cases = fx["phoneNext"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size >= 6)
+        for (c in cases) assertEquals(c.toString(), l(c, "next"), Ids.phoneNext(l(c, "floor"), l(c, "tableSeq"), l(c, "maxPhone")))
+    }
+
+    @Test fun p406_rowNumbersFollowTheSharedCases() {
+        val cases = fx["rowNumber"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size >= 10)
+        for (c in cases) assertEquals(c.toString(), str(c, "n")?.toLong(),
+            com.hobbies.tracker.cloud.CloudRows.rowNumber(str(c, "kind")!!, str(c, "id")!!, c["data"]!!, c["deleted"]!!.jsonPrimitive.booleanOrNull!!))
+    }
+
+    @Test fun p406_wireMinFollowsTheSharedCases() {
+        for (c in fx["wireMin"]!!.jsonArray.map { it.jsonObject }) {
+            val blocked = Ids.wireMin(c["head"]!!.jsonObject["wireMin"]) > Ids.WIRE
+            assertEquals(c.toString(), c["blocked"]!!.jsonPrimitive.booleanOrNull, blocked)
+        }
+    }
+
     @Test fun p406_phoneBlocksStayBelowTheWebBand() {
         for (c in fx["phoneBlock"]!!.jsonArray.map { it.jsonObject }) assertEquals("above ${str(c, "above")}", str(c, "next")?.toLong(), Ids.phoneBlock(str(c, "above")!!.toLong()))
         // Every block that is handed out fits whole below the web band.

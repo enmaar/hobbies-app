@@ -1755,6 +1755,18 @@ else
   r=$(hook --es test_sync now); echo "$r"
   b04b "P4-06: back to version 1: up to date" "$(val "$r" STATUS)" "UP_TO_DATE"
   b04b "P4-06: the waiting +1 arrives once" "$(( $(sstate '.ops') - ops6 ))" "1"
+  # P4-06 review round 1: after this phone holds rows with new web numbers (2^52 and up), a new title and a new session
+  # made here still get phone numbers (below 10^14) on the real database (Room's AUTOINCREMENT would follow the web's).
+  w=$(srv "web_rows?item=$item" POST); echo "$w"
+  b04b "P4-06: the web adds a title and a session with new web numbers" "$(echo "$w" | jq -r '.status')" "applied"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: the web's rows arrive" "$(val "$r" STATUS)" "UP_TO_DATE"
+  r=$(hook --es test_p406 newids); echo "$r"
+  b04b "P4-06: this phone holds rows with web numbers" "$( [ "$(val "$r" WEB_ROWS_HERE)" -ge 2 ] 2>/dev/null && echo yes || echo no)" "yes"
+  b04b "P4-06: a new title here gets a phone number" "$(val "$r" NEW_ITEM_BAND)" "PHONE"
+  b04b "P4-06: a new session here gets a phone number" "$(val "$r" NEW_LOG_BAND)" "PHONE"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: they sync like any other" "$(val "$r" STATUS)" "UP_TO_DATE"
 
   # h. Another phone replaces the online profile (a restore there): this phone stops and waits for your choice.
   srv elsewhere POST; echo

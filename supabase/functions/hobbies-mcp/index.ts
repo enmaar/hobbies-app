@@ -14,7 +14,7 @@ import { gameDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday } from "./progress.ts";
 import { runOperation, newOpId, mergeWrite, opHash, createClash, withFreshIds } from "./syncwrite.ts";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash and the wire version (shared cases in CI).
-import { newWebId, idNumber, wireRefusal } from "./ids.ts";
+import { newWebId, idNumber, rowNumber, wireRefusal } from "./ids.ts";
 import { isArchived, setAside as sharedSetAside, momentOff as offIn, placeOf as placeIn, refusesPlace } from "./eligibility.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -129,16 +129,19 @@ class Store {
   }
   async rows(kind: string): Promise<{ id: string; data: any; updated_at: string; rev: number }[]> {
     // B05a: every value in a query is encoded, so no text can add filters (the user filter always applies).
-    return this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=id,data,rev,updated_at`));
+    const rows = this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=id,data,rev,updated_at`));
+    // P4-06 (D126): a title or session row without a safe number of its own (an old "007", one too big, an `id` field
+    // naming another number, a session pointing at an unsafe title) is left aside, never read as another title.
+    return kind === "item" || kind === "log" ? (rows ?? []).filter((r: any) => rowNumber(kind, r.id, r.data, false) != null) : rows;
   }
   async items(): Promise<Item[]> {
     // P4-06 (D126): a row whose number isn't a safe plain number (an old "007", or too big) is left aside.
-    return (await this.rows("item")).filter((r) => idNumber(r.id) != null).map((r) => r.data as Item);
+    return (await this.rows("item")).map((r) => r.data as Item);
   }
   async item(id: number | string): Promise<Item> {
     if (idNumber(typeof id === "string" ? id : Number(id)) == null) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
     const rows = this.keep("item", await db(`records?user_id=eq.${this.user}&kind=eq.item&id=eq.${encodeURIComponent(String(id))}&deleted=is.false&select=id,data,rev`));
-    if (!rows?.length) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
+    if (!rows?.length || rowNumber("item", rows[0].id, rows[0].data, false) == null) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
     return rows[0].data;
   }
   async one(kind: string, id: string): Promise<any | null> {

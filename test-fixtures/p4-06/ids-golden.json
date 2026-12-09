@@ -1,80 +1,551 @@
 {
-  "about": "P4-06 (D125-D129) shared ID cases, run on the phone (IdsTest), the web version and the Claude connector (scripts/ids-check.mjs) and the server trigger (supabase/tests/sync-db.test.mjs). Numbers are written as text so JavaScript can't round them while reading this file. Synthetic only.",
-  "number": [
-    {"s": "1", "n": "1"},
-    {"s": "7", "n": "7"},
-    {"s": "42", "n": "42"},
-    {"s": "99999999999999", "n": "99999999999999"},
-    {"s": "100000000000000", "n": "100000000000000"},
-    {"s": "1800000000000123", "n": "1800000000000123"},
-    {"s": "4503599627370496", "n": "4503599627370496"},
-    {"s": "9007199254740991", "n": "9007199254740991"},
-    {"s": "9007199254740992", "n": null},
-    {"s": "9007199254740993", "n": null},
-    {"s": "18446744073709551615", "n": null},
-    {"s": "0", "n": null},
-    {"s": "007", "n": null},
-    {"s": "07", "n": null},
-    {"s": "-7", "n": null},
-    {"s": "+7", "n": null},
-    {"s": "7.0", "n": null},
-    {"s": "1e3", "n": null},
-    {"s": " 7", "n": null},
-    {"s": "7 ", "n": null},
-    {"s": "0x10", "n": null},
-    {"s": "", "n": null},
-    {"s": "abc", "n": null},
-    {"s": "main", "n": null},
-    {"s": "٣", "n": null}
-  ],
-  "band": [
-    {"n": "1", "band": "PHONE"},
-    {"n": "1000000000", "band": "PHONE"},
-    {"n": "99999999999999", "band": "PHONE"},
-    {"n": "100000000000000", "band": "WEB_LEGACY"},
-    {"n": "1800000000000123", "band": "WEB_LEGACY"},
-    {"n": "4503599627370495", "band": "WEB_LEGACY"},
-    {"n": "4503599627370496", "band": "WEB"},
-    {"n": "9007199254740991", "band": "WEB"}
-  ],
-  "phoneBlock": [
-    {"above": "0", "next": "1000000000"},
-    {"above": "150", "next": "1000000000"},
-    {"above": "999999999", "next": "1000000000"},
-    {"above": "1000000000", "next": "2000000000"},
-    {"above": "98999999999999", "next": "99000000000000"},
-    {"above": "99000000000000", "next": "99001000000000"},
-    {"above": "99998999999999", "next": "99999000000000"},
-    {"above": "99999000000000", "next": null},
-    {"above": "99999999999999", "next": null}
-  ],
-  "derived": [
-    {"kind": "rwd", "parts": ["drop", 12, 3], "id": "rwd:drop:12:3"},
-    {"kind": "run", "parts": [12, 2], "id": "run:12:2"},
-    {"kind": "ent", "parts": ["rwd-12-3", "card", 0], "id": "ent:rwd-12-3:card:0"},
-    {"kind": "enc", "parts": [4503599627370496, 1], "id": "enc:4503599627370496:1"},
-    {"kind": "xyz", "parts": [1], "id": null},
-    {"kind": "rwd", "parts": [], "id": null},
-    {"kind": "rwd", "parts": ["Drop"], "id": null},
-    {"kind": "rwd", "parts": ["a:b"], "id": null},
-    {"kind": "rwd", "parts": [-1], "id": null}
-  ],
-  "newKind": [
-    {"id": "rwd:drop:12:3", "ok": true},
-    {"id": "run:12:2", "ok": true},
-    {"id": "ast_0123456789abcdef0123456789abcdef", "ok": true},
-    {"id": "job_ffffffffffffffffffffffffffffffff", "ok": true},
-    {"id": "ast_0123456789ABCDEF0123456789abcdef", "ok": false},
-    {"id": "xyz_0123456789abcdef0123456789abcdef", "ok": false},
-    {"id": "ast_0123", "ok": false},
-    {"id": "rwd", "ok": false},
-    {"id": "rwd:", "ok": false},
-    {"id": "rwd:007", "ok": false},
-    {"id": "drop:12:3", "ok": false},
-    {"id": "kill:12", "ok": false}
-  ],
-  "legacyKept": [
-    "drop:12:0", "drop:12:r2:1", "kill:12", "kill:12:r2", "chest:345", "crit:345", "lucky:345",
-    "quest:2026-11-30", "golden:2026-W48", "raid:2026-11-30", "ach:first-finish", "level:5", "12:1764500000000"
-  ]
+ "about": "P4-06 (D125-D129) shared ID cases, run on the phone (IdsTest), the web version and the Claude connector (scripts/ids-check.mjs) and the server trigger (supabase/tests/sync-db.test.mjs). Numbers are written as text so JavaScript can't round them while reading this file. Synthetic only.",
+ "number": [
+  {
+   "s": "1",
+   "n": "1"
+  },
+  {
+   "s": "7",
+   "n": "7"
+  },
+  {
+   "s": "42",
+   "n": "42"
+  },
+  {
+   "s": "99999999999999",
+   "n": "99999999999999"
+  },
+  {
+   "s": "100000000000000",
+   "n": "100000000000000"
+  },
+  {
+   "s": "1800000000000123",
+   "n": "1800000000000123"
+  },
+  {
+   "s": "4503599627370496",
+   "n": "4503599627370496"
+  },
+  {
+   "s": "9007199254740991",
+   "n": "9007199254740991"
+  },
+  {
+   "s": "9007199254740992",
+   "n": null
+  },
+  {
+   "s": "9007199254740993",
+   "n": null
+  },
+  {
+   "s": "18446744073709551615",
+   "n": null
+  },
+  {
+   "s": "0",
+   "n": null
+  },
+  {
+   "s": "007",
+   "n": null
+  },
+  {
+   "s": "07",
+   "n": null
+  },
+  {
+   "s": "-7",
+   "n": null
+  },
+  {
+   "s": "+7",
+   "n": null
+  },
+  {
+   "s": "7.0",
+   "n": null
+  },
+  {
+   "s": "1e3",
+   "n": null
+  },
+  {
+   "s": " 7",
+   "n": null
+  },
+  {
+   "s": "7 ",
+   "n": null
+  },
+  {
+   "s": "0x10",
+   "n": null
+  },
+  {
+   "s": "",
+   "n": null
+  },
+  {
+   "s": "abc",
+   "n": null
+  },
+  {
+   "s": "main",
+   "n": null
+  },
+  {
+   "s": "\u0663",
+   "n": null
+  }
+ ],
+ "band": [
+  {
+   "n": "1",
+   "band": "PHONE"
+  },
+  {
+   "n": "1000000000",
+   "band": "PHONE"
+  },
+  {
+   "n": "99999999999999",
+   "band": "PHONE"
+  },
+  {
+   "n": "100000000000000",
+   "band": "WEB_LEGACY"
+  },
+  {
+   "n": "1800000000000123",
+   "band": "WEB_LEGACY"
+  },
+  {
+   "n": "4503599627370495",
+   "band": "WEB_LEGACY"
+  },
+  {
+   "n": "4503599627370496",
+   "band": "WEB"
+  },
+  {
+   "n": "9007199254740991",
+   "band": "WEB"
+  }
+ ],
+ "phoneBlock": [
+  {
+   "above": "0",
+   "next": "1000000000"
+  },
+  {
+   "above": "150",
+   "next": "1000000000"
+  },
+  {
+   "above": "999999999",
+   "next": "1000000000"
+  },
+  {
+   "above": "1000000000",
+   "next": "2000000000"
+  },
+  {
+   "above": "98999999999999",
+   "next": "99000000000000"
+  },
+  {
+   "above": "99000000000000",
+   "next": "99001000000000"
+  },
+  {
+   "above": "99998999999999",
+   "next": "99999000000000"
+  },
+  {
+   "above": "99999000000000",
+   "next": null
+  },
+  {
+   "above": "99999999999999",
+   "next": null
+  }
+ ],
+ "derived": [
+  {
+   "kind": "rwd",
+   "parts": [
+    "drop",
+    12,
+    3
+   ],
+   "id": "rwd:drop:12:3"
+  },
+  {
+   "kind": "run",
+   "parts": [
+    12,
+    2
+   ],
+   "id": "run:12:2"
+  },
+  {
+   "kind": "ent",
+   "parts": [
+    "rwd-12-3",
+    "card",
+    0
+   ],
+   "id": "ent:rwd-12-3:card:0"
+  },
+  {
+   "kind": "enc",
+   "parts": [
+    4503599627370496,
+    1
+   ],
+   "id": "enc:4503599627370496:1"
+  },
+  {
+   "kind": "xyz",
+   "parts": [
+    1
+   ],
+   "id": null
+  },
+  {
+   "kind": "rwd",
+   "parts": [],
+   "id": null
+  },
+  {
+   "kind": "rwd",
+   "parts": [
+    "Drop"
+   ],
+   "id": null
+  },
+  {
+   "kind": "rwd",
+   "parts": [
+    "a:b"
+   ],
+   "id": null
+  },
+  {
+   "kind": "rwd",
+   "parts": [
+    -1
+   ],
+   "id": null
+  },
+  {
+   "kind": "run",
+   "parts": [
+    "007"
+   ],
+   "id": null
+  },
+  {
+   "kind": "run",
+   "parts": [
+    "0"
+   ],
+   "id": "run:0"
+  },
+  {
+   "kind": "rwd",
+   "parts": [
+    "drop",
+    "012"
+   ],
+   "id": null
+  },
+  {
+   "kind": "rwd",
+   "parts": [
+    "drop",
+    "12"
+   ],
+   "id": "rwd:drop:12"
+  }
+ ],
+ "newKind": [
+  {
+   "id": "rwd:drop:12:3",
+   "ok": true
+  },
+  {
+   "id": "run:12:2",
+   "ok": true
+  },
+  {
+   "id": "ast_0123456789abcdef0123456789abcdef",
+   "ok": true
+  },
+  {
+   "id": "job_ffffffffffffffffffffffffffffffff",
+   "ok": true
+  },
+  {
+   "id": "ast_0123456789ABCDEF0123456789abcdef",
+   "ok": false
+  },
+  {
+   "id": "xyz_0123456789abcdef0123456789abcdef",
+   "ok": false
+  },
+  {
+   "id": "ast_0123",
+   "ok": false
+  },
+  {
+   "id": "rwd",
+   "ok": false
+  },
+  {
+   "id": "rwd:",
+   "ok": false
+  },
+  {
+   "id": "rwd:007",
+   "ok": false
+  },
+  {
+   "id": "drop:12:3",
+   "ok": false
+  },
+  {
+   "id": "kill:12",
+   "ok": false
+  }
+ ],
+ "legacyKept": [
+  "drop:12:0",
+  "drop:12:r2:1",
+  "kill:12",
+  "kill:12:r2",
+  "chest:345",
+  "crit:345",
+  "lucky:345",
+  "quest:2026-11-30",
+  "golden:2026-W48",
+  "raid:2026-11-30",
+  "ach:first-finish",
+  "level:5",
+  "12:1764500000000"
+ ],
+ "phoneNext": [
+  {
+   "floor": null,
+   "tableSeq": null,
+   "maxPhone": null,
+   "next": 1
+  },
+  {
+   "floor": null,
+   "tableSeq": 41,
+   "maxPhone": 40,
+   "next": 42
+  },
+  {
+   "floor": null,
+   "tableSeq": 4503599627382841,
+   "maxPhone": 40,
+   "next": 41,
+   "why": "a sequence raised by a pulled web row is ignored"
+  },
+  {
+   "floor": 55,
+   "tableSeq": 4503599627382841,
+   "maxPhone": 40,
+   "next": 56,
+   "why": "the phone's own floor keeps deleted numbers unused"
+  },
+  {
+   "floor": 10,
+   "tableSeq": 1000000000,
+   "maxPhone": 12,
+   "next": 1000000001,
+   "why": "a D43 block reserved by recovery"
+  },
+  {
+   "floor": 99999999999998,
+   "tableSeq": null,
+   "maxPhone": null,
+   "next": 99999999999999
+  },
+  {
+   "floor": 99999999999999,
+   "tableSeq": null,
+   "maxPhone": null,
+   "next": null,
+   "why": "no phone number left below the web band"
+  }
+ ],
+ "rowNumber": [
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "id": 7
+   },
+   "deleted": false,
+   "n": 7
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "id": "7"
+   },
+   "deleted": false,
+   "n": 7
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "title": "no id field"
+   },
+   "deleted": false,
+   "n": 7
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "id": null
+   },
+   "deleted": false,
+   "n": 7
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "id": 8
+   },
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "id": "07"
+   },
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "007",
+   "data": {
+    "id": 7
+   },
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "data": {
+    "id": 8
+   },
+   "deleted": true,
+   "n": 7
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "data": {
+    "id": 5,
+    "itemId": 7
+   },
+   "deleted": false,
+   "n": 5
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "data": {
+    "id": 5,
+    "itemId": 9007199254740993
+   },
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "data": {
+    "id": 5,
+    "itemId": "07"
+   },
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "data": {
+    "id": 5,
+    "itemId": null
+   },
+   "deleted": false,
+   "n": 5
+  }
+ ],
+ "wireMin": [
+  {
+   "head": {},
+   "blocked": false
+  },
+  {
+   "head": {
+    "wireMin": null
+   },
+   "blocked": false
+  },
+  {
+   "head": {
+    "wireMin": 1
+   },
+   "blocked": false
+  },
+  {
+   "head": {
+    "wireMin": "1"
+   },
+   "blocked": false
+  },
+  {
+   "head": {
+    "wireMin": 2
+   },
+   "blocked": true
+  },
+  {
+   "head": {
+    "wireMin": "2"
+   },
+   "blocked": true
+  },
+  {
+   "head": {
+    "wireMin": "two"
+   },
+   "blocked": true
+  },
+  {
+   "head": {
+    "wireMin": 1.5
+   },
+   "blocked": true
+  }
+ ]
 }

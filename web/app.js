@@ -5,7 +5,7 @@ import { gameDay, zoneAt } from "./dayrules.js";
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
 import { runOperation, newOpId, mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
-import { newWebId, wireRefusal, idNumber } from "./ids.js";
+import { newWebId, wireRefusal, idNumber, rowNumber } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
@@ -102,7 +102,7 @@ function remember(results) {
   }
 }
 // Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
-async function save(kind, list, { atomic = false } = {}) {
+async function save(kind, list, { atomic = false, clashRetry = false } = {}) {
   saveClash = false;
   if (!list.length) return true;
   let ok = true;
@@ -117,7 +117,12 @@ async function save(kind, list, { atomic = false } = {}) {
     const chunk = writes.slice(n, n + 200);
     try { res = await write(chunk, { atomic }); } catch (e) { toast(wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
     // P4-06 (D127): a new number that is taken online: the caller tries again with a fresh one (nothing overwritten).
-    if (createClash(res, chunk)) { saveClash = true; render(); return false; }
+    if (createClash(res, chunk)) {
+      saveClash = true;
+      // Only createTitle tries again with fresh numbers; anywhere else the change is honestly reported as not saved.
+      if (!clashRetry) { toast("Couldn't save; nothing was changed. Showing what's online."); await loadAll().catch(() => {}); }
+      render(); return false;
+    }
     const refused = (res.results ?? []).filter((r) => r.status !== "applied" && r.status !== "demoted");
     if (refused.some((r) => r.status === "deleted")) toast("That title was deleted on another device.");
     else if (refused.length) toast("Some changes couldn't be saved; showing what's online.");
@@ -137,17 +142,22 @@ async function saveItems(list, opts) {
 async function createTitle(make) {
   const res = await withFreshIds(async () => {
     const list = make();
-    const ok = await saveItems(list, { atomic: true });
+    const ok = await saveItems(list, { atomic: true, clashRetry: true });
     return saveClash ? { status: "clash" } : { status: ok ? "applied" : "failed", item: list[0] };
   });
-  if (res.status !== "applied") { if (res.why) { toast("Couldn't save; nothing was changed."); await loadAll().catch(() => {}); render(); } return null; }
+  // Not saved (a clash three times, or any other refusal): the page shows only what is online again, so no unsaved new
+  // title stays on screen (review round 1).
+  if (res.status !== "applied") { if (res.why) toast("Couldn't save; nothing was changed."); await loadAll().catch(() => {}); render(); return null; }
   return res.item;
 }
 
 function applyRow(r) {
   // P4-06 (D126): a title or session row whose number isn't a safe plain number (an old "007", or one too big for this
   // page to hold exactly) is left aside: never shown, edited or confused with another title.
-  if ((r.kind === "item" || r.kind === "log") && idNumber(r.id) == null) return;
+  // Also a live row whose own `id` field names another number, or a session pointing at an unsafe title (rowNumber).
+  if ((r.kind === "item" || r.kind === "log") && rowNumber(r.kind, r.id, r.data, r.deleted) == null) {
+    (r.kind === "item" ? state.items : state.logs).delete(r.id); return;
+  }
   const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
   if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
   else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;

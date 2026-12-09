@@ -82,7 +82,7 @@ object Ids {
             when (p) {
                 is Long -> { require(p >= 0) { "negative part" }; p.toString() }
                 is Int -> { require(p >= 0) { "negative part" }; p.toString() }
-                is String -> { require(partRegex.matches(p)) { "part must be [a-z0-9-]: $p" }; p }
+                is String -> { require(partRegex.matches(p) && canonicalPart(p)) { "part must be [a-z0-9-], digits without a leading zero: $p" }; p }
                 else -> throw IllegalArgumentException("unsupported part: $p")
             }
         }
@@ -101,7 +101,29 @@ object Ids {
         mintedRegex.matchEntire(id)?.let { return it.groupValues[1] in KINDS }
         val parts = id.split(':')
         if (parts.size < 2 || parts[0] !in KINDS) return false
-        return parts.drop(1).all { partRegex.matches(it) && (it[0] != '0' || it == "0" || !it.all(Char::isDigit)) }
+        return parts.drop(1).all { partRegex.matches(it) && canonicalPart(it) }
+    }
+
+    /** A part made only of digits is a number and has one spelling: no leading zero ("0" itself is fine). */
+    private fun canonicalPart(p: String): Boolean = p[0] != '0' || p == "0" || !p.all(Char::isDigit)
+
+    /**
+     * P4-06 review round 1: the next number for a new title or session on the phone, given the phone's own floor (the
+     * highest phone number ever given out or reserved), the table's SQLite sequence and the highest phone-band number in
+     * the table. A sequence raised past the phone band by a row pulled from the web is ignored, so pulling web rows never
+     * moves the phone into the web band. Null when no number is left below [PHONE_END].
+     */
+    fun phoneNext(floor: Long?, tableSeq: Long?, maxPhone: Long?): Long? {
+        val top = maxOf(floor ?: 0L, tableSeq?.takeIf { it < PHONE_END } ?: 0L, maxPhone?.takeIf { it < PHONE_END } ?: 0L)
+        val next = top + 1
+        return if (next in 1 until PHONE_END) next else null
+    }
+
+    /** The wire version a profile head asks for: missing or null = 1; a whole number or its digits; anything else blocks. */
+    fun wireMin(e: kotlinx.serialization.json.JsonElement?): Long {
+        if (e == null || e is kotlinx.serialization.json.JsonNull) return 1
+        val p = e as? kotlinx.serialization.json.JsonPrimitive ?: return Long.MAX_VALUE
+        return p.content.takeIf { Regex("[0-9]{1,9}").matches(it) }?.toLong() ?: Long.MAX_VALUE
     }
 
     private val secure = SecureRandom()
