@@ -79,6 +79,8 @@ data class StableRewards(
     val runs: Map<String, TitleRuns> = emptyMap(),
     /** B21: when the runs were first set up on this hero (0 = not yet; then every finished title gets its run-1 record). */
     val runsFrom: Long = 0,
+    /** P4-07 (D143): replay runs of audiobooks that start from this moment count the book position (up to 2× the time). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val speedFrom: Long = 0,
 )
 
 /**

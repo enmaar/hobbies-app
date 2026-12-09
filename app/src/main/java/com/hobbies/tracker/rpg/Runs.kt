@@ -202,6 +202,9 @@ object Runs {
     fun loggedInRun(logs: List<LogEntry>, itemId: Long, tr: TitleRuns): Double =
         progressLogs(logs, itemId, tr.runStart).sumOf { recorded(it, tr.goalUnit) }
 
+    /** P4-07 failing-first skeleton (D143). */
+    fun runProgress(logs: List<LogEntry>, i: Item, tr: TitleRuns, speedFrom: Long): Double = loggedInRun(logs, i.id, tr)
+
     /**
      * Progress in the title's own unit, for the sync gate: chapters, minutes listened (audiobooks with time left),
      * percent (e-books, games with a %), episodes watched in all.

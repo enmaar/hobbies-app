@@ -38,7 +38,7 @@ object RecapRewards {
 
     fun itemOfKill(e: RpgEvent): Long? = if (e.kind == "kill") e.id.removePrefix("kill:").substringBefore(':').toLongOrNull() else null
 
-    fun split(got: List<Pair<RpgEvent, Sticker?>>, kills: List<RpgEvent>, held: Set<Long>, levelUpTo: Int?, now: Long = System.currentTimeMillis()): Split {
+    fun split(got: List<Pair<RpgEvent, Sticker?>>, kills: List<RpgEvent>, held: Set<Long>, levelUpTo: Int?, now: Long = System.currentTimeMillis(), refunds: Map<String, Int> = emptyMap()): Split {
         val recapped = mutableSetOf<String>()
         val tagged = mutableListOf<BigMoment>()
         for (k in kills) {

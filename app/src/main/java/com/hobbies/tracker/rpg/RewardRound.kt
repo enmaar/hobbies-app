@@ -21,7 +21,7 @@ object RewardRound {
         return hero to Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
     }
 
-    class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>)
+    class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>, val refunds: Map<String, Int> = emptyMap())
 
     /** Pays [events] once each onto [base]. [roll] draws the sticker of a pull (null in tests without stickers). */
     fun pay(base: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {

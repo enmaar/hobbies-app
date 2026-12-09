@@ -122,6 +122,8 @@ data class RpgState(
     val stash: List<String> = emptyList(),
     /** B03a: reward inputs that must not change after the fact (freezes, XP per title, quests, tiers, surprises). */
     val stable: StableRewards = StableRewards(),
+    /** P4-07 (D139, D141): the audit ledger (phone only; left out of the online hero row). Empty in every older file. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val ledger: RewardLedger = RewardLedger(),
 ) {
     val cls: HeroClass? get() = heroClass?.let { runCatching { HeroClass.valueOf(it) }.getOrNull() }
     fun perk(p: Perk): Int = perks[p.name] ?: 0
