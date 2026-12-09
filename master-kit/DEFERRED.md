@@ -26,7 +26,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B21 | Web shows Caught up only as a set-aside place (no "New chapters out", no history); Claude shows no history | B45 (history: B38) | Open |
 | B25 | Web and Claude have no release view or switches (release state is phone-only, D90) | B45 | Open |
 | B12–B14 | Hosted-staging check of cross-device look / Home-order sync | B45 / staging | Open |
-| P4-06 review round 1 (2026-12-09) | Server: answer an unsafe or disagreeing title/session number per row (`invalid` in the `hobbies_apply` verdicts) instead of an error that refuses the whole call; the phone then sets such an outbox entry aside with a note instead of retrying it. Today no client makes such numbers (phone band, `newWebId`), so the error path is a backstop | first real release server work (D85) or P7-04 | Open |
+| P4-06 review round 1 (2026-12-09) | Server: answer an unsafe or disagreeing title/session number per row (`invalid` in the `hobbies_write` per-row verdicts) instead of an error that refuses the whole call; the phone then sets such an outbox entry aside with a note instead of retrying it. Today no client makes such numbers (phone band, `newWebId`), so the error path is a backstop | first real release server work (D85) or P7-04 | Open |
 | P4-06 review round 1 (2026-12-09) | Web: re-read `wireMin` on realtime reconnect and treat a failing head read as "unknown" instead of keeping the last answer (today only `loadAll` reads it) | next web batch | Open |
 | P4-06 review round 1 (2026-12-09) | The head's `items`/`logs` counts (preview before replace/recover) still include rows that readers set aside | next sync batch | Open |
 

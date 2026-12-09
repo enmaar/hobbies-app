@@ -80,6 +80,11 @@ interface LocalSave {
      * new phone, so the two phones never pick the same new number).
      */
     suspend fun reserveIds(above: Long)
+    /**
+     * P4-06 round 2: new phone numbers will be above [n] (a phone-band number seen online, a tombstone included), so a
+     * number another history or this phone already used online is never given out again. Never lowers anything.
+     */
+    suspend fun raisePhoneFloor(items: Long, logs: Long)
     /** Replaces titles and logs exactly (also clears the outbox). */
     suspend fun replaceAll(items: List<Item>, logs: List<LogEntry>)
     suspend fun status(): JsonElement?
@@ -197,6 +202,12 @@ class SyncEngine(
     private fun parse(s: String?): JsonObject? = s?.let { runCatching { CloudRows.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
     private fun str(o: JsonObject?, k: String) = o?.get(k)?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull }
     /** P4-06 (D129): why this app may not sync with the profile whose head is [head] (it needs a newer version), or null. */
+    /** P4-06 round 2: new phone numbers go above every phone-band title/session number this phone has seen online. */
+    private suspend fun raiseFloors() {
+        val keys = state.revs.keys + state.hashes.keys + state.bases.keys + state.unreadable
+        local.raisePhoneFloor(Ids.maxPhoneKey(keys, "item"), Ids.maxPhoneKey(keys, "log"))
+    }
+
     private fun wireRefusal(head: JsonObject): String? =
         if (Ids.wireMin(head["wireMin"]) > Ids.WIRE) "Your online profile needs a newer version of the app. Update the app to keep syncing; nothing was sent or changed." else null
 
@@ -239,7 +250,10 @@ class SyncEngine(
         if (elsewhere != state.heroElsewhere || gen != state.heroGen) save(state.copy(heroElsewhere = elsewhere, heroGen = gen))
         local.setHeroReadOnly(elsewhere)
 
+        raiseFloors()
         pull()
+        // Every phone-band number seen online (also deleted ones and other phones') is below the next new one.
+        raiseFloors()
         state.needs?.let { return Outcome.Needs(it) }
         wireBlock?.let { return Outcome.Failed(it) }
         pushOutbox()?.let { return it }

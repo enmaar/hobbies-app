@@ -1,5 +1,6 @@
 package com.hobbies.tracker.cloud
 
+import com.hobbies.tracker.data.FakeProgressStore
 import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LogEntry
@@ -164,6 +165,27 @@ class P406SyncIdsTest {
         assertEquals(2L, mine) // the seeded session was 1
         assertEquals(Outcome.Done, a.sync())
         assertTrue(a.remote.row("log", "2") != null)
+    }
+
+    @Test fun p406_anUpdatedPhoneNeverReusesANumberDeletedOnline() = runBlocking {
+        // Review round 2: on the first number after updating, the phone has no floor of its own yet; a session number
+        // above its highest one that was deleted online (a tombstone) must not be given out again.
+        val user = newUser(); val a = seeded(user)
+        a.local.ops.plus(2, 1.0, null); a.local.ops.plus(2, 1.0, null)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(setOf(1L, 2L, 3L), a.local.store.logs.keys)
+        DbRemote.su(dbUrl, "update public.records set deleted = true where user_id = '$user' and kind = 'log' and id = '3'")
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(setOf(1L, 2L), a.local.store.logs.keys)
+        // The update: a new app version starts with the same save and sync state, without the phone's own floor.
+        val upgraded = MemLocalSave(FakeProgressStore(a.local.store.items.values.toList(), a.local.store.logs.values.toList()), clock = { now })
+        val engine = SyncEngine(a.remote, upgraded, a.store, "phoneA", { now }, { "phoneA-u-${UUID.randomUUID()}" }, page = 3)
+        assertEquals(Outcome.Done, engine.sync(user))
+        upgraded.ops.plus(2, 1.0, null)
+        assertEquals(4L, upgraded.store.logs.keys.max())
+        assertEquals(Outcome.Done, engine.sync(user))
+        assertTrue(a.remote.row("log", "4")?.deleted == false)
+        assertTrue(a.remote.row("log", "3")!!.deleted)
     }
 
     @Test fun p406_anOlderSaveStillGetsNumbersAboveEveryOneUsed() = runBlocking {

@@ -1767,6 +1767,12 @@ else
   b04b "P4-06: a new session here gets a phone number" "$(val "$r" NEW_LOG_BAND)" "PHONE"
   r=$(hook --es test_sync now); echo "$r"
   b04b "P4-06: they sync like any other" "$(val "$r" STATUS)" "UP_TO_DATE"
+  # Round 2: a phone updated from an older build (sequence past 10^14, no floor yet) never reuses a deleted number.
+  r=$(hook --es test_p406 upgrade_seed); echo "$r"
+  b04b "P4-06: after the update a new title never reuses a deleted number" "$(val "$r" NEXT_ABOVE_DELETED)" "true"
+  b04b "P4-06: and stays in the phone band" "$(val "$r" NEXT_BAND)" "PHONE"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: up to date after the update case" "$(val "$r" STATUS)" "UP_TO_DATE"
 
   # h. Another phone replaces the online profile (a restore there): this phone stops and waits for your choice.
   srv elsewhere POST; echo

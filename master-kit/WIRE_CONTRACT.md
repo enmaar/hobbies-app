@@ -42,7 +42,7 @@ Deleting writes a tombstone (`deleted = true`, data kept for recovery). A delete
 
 | band | range | made by |
 |---|---|---|
-| phone | 1 … 10^14 − 1 | the phone: Room ids given out explicitly by `Repository` with `Ids.phoneNext` (floor kept per table as `sqlite_sequence` rows `p406_phone_items/logs`); after a recovery or replacement new numbers continue in a block of 10^9 above every phone number online (D43), never reaching 10^14 (`Ids.phoneBlock`; otherwise "numbers used up", nothing changed) |
+| phone | 1 … 10^14 − 1 | the phone: Room ids given out explicitly by `Repository` with `Ids.phoneNext` (floor kept per table as `sqlite_sequence` rows `p406_phone_items/logs`, raised before and after every pull to the highest phone-band number seen online, deleted ones included; the first number after updating a phone whose SQLite sequence already passed 10^14 starts a fresh 10^9 block); after a recovery or replacement new numbers continue in a block of 10^9 above every phone number online (D43), never reaching 10^14 (`Ids.phoneBlock`; otherwise "numbers used up", nothing changed) |
 | legacy web | 10^14 … 2^52 − 1 | old web/Claude numbers (time-based); kept as they are, no new ones |
 | web | 2^52 … 2^53 − 1 | web and Claude: 52 random bits from a secure source (`newWebId`) |
 
@@ -69,8 +69,9 @@ number is taken (by another record or a tombstone): nothing was written. The web
 numbers, at most 3 times in all, then say "couldn't save, nothing changed". The web uses a fresh operation id for each
 try. **Refinement (P4-06 review):** the Claude connector keeps the caller's `operation_id` for its tries, because
 Claude may repeat that id later and must then get `duplicate`, not a second session; this is safe because a clashing
-atomic call stores nothing for the id, and the intent hash contains no record numbers. The phone never hits a clash on
-its own numbers (bands); a phone row that meets a different record online pauses sync for your choice (D44).
+atomic call stores nothing for the id, and the intent hash contains no record numbers. The phone numbers above every
+phone-band number it has seen online (tombstones included) and in its own band, so its own new numbers don't meet
+existing records; if one still does (a phone that never saw the tombstone), sync pauses for your choice (D44).
 
 ## 4. Reads
 

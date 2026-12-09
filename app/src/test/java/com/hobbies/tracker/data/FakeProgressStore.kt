@@ -61,6 +61,9 @@ class FakeProgressStore(items: List<Item> = emptyList(), logs: List<LogEntry> = 
     /** B04b: like raising the phone's number floor (D43 block): new logs get ids from [next] on. */
     fun reserve(next: Long) { seq = maxOf(seq, next - 1) }
 
+    /** Like an app version before P4-06 (or a fresh install): no floor of its own, only the numbers in the save. */
+    fun forgetFloor() { seq = logs.keys.filter { it < Ids.PHONE_END }.maxOrNull() ?: 0L }
+
     /** Like importing rows from the web or a backup: kept with their own ids. */
     fun import(l: LogEntry) { logs[l.id] = l }
 }

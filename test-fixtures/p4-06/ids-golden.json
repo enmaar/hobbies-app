@@ -355,8 +355,8 @@
    "floor": null,
    "tableSeq": 4503599627382841,
    "maxPhone": 40,
-   "next": 41,
-   "why": "a sequence raised by a pulled web row is ignored"
+   "next": 1000000000,
+   "why": "first number after an update whose sequence went past the band: a fresh D43 block (never reuses a deleted number)"
   },
   {
    "floor": 55,
@@ -384,6 +384,20 @@
    "maxPhone": null,
    "next": null,
    "why": "no phone number left below the web band"
+  },
+  {
+   "floor": null,
+   "tableSeq": 120000000000005,
+   "maxPhone": 99,
+   "next": 1000000000,
+   "why": "round 2: deleted 100 is not given out again"
+  },
+  {
+   "floor": 1000000000,
+   "tableSeq": 120000000000005,
+   "maxPhone": 99,
+   "next": 1000000001,
+   "why": "after the first, numbers continue from the floor"
   }
  ],
  "rowNumber": [
@@ -546,6 +560,18 @@
     "wireMin": 1.5
    },
    "blocked": true
+  },
+  {
+   "head": {
+    "wireMin": "1.0"
+   },
+   "blocked": true
+  },
+  {
+   "head": {
+    "wireMin": 1.0
+   },
+   "blocked": false
   }
  ]
 }

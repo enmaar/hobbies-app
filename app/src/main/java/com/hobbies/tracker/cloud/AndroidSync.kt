@@ -82,6 +82,15 @@ class AndroidLocalSave(
             w.execSQL("INSERT INTO sqlite_sequence(name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", arrayOf<Any>(t, next - 1, t))
         }
     }
+    override suspend fun raisePhoneFloor(items: Long, logs: Long) {
+        val w = db.openHelper.writableDatabase
+        for ((t, n) in listOf("items" to items, "logs" to logs)) {
+            if (n <= 0 || n >= com.hobbies.tracker.data.Ids.PHONE_END) continue
+            val name = com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + t
+            w.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", arrayOf<Any>(n, name))
+            w.execSQL("INSERT INTO sqlite_sequence(name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", arrayOf<Any>(name, n, name))
+        }
+    }
     override suspend fun status(): JsonElement? = runCatching { statusJson() }.getOrNull()
 
     override suspend fun changedFromRemote() {

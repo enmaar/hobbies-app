@@ -779,6 +779,9 @@ class Repository(
     private suspend fun insertLogRow(l: LogEntry): Long =
         if (l.id != 0L) logs.insert(l) else db.withTransaction { logs.insert(l.copy(id = newPhoneId("logs"))) }
 
+    /** Hobbies Test hooks only (P4-06): set up the SQLite sequence state of a phone updated from an older build. */
+    suspend fun sqlForTest(sql: String, vararg args: Any) = db.withTransaction { db.openHelper.writableDatabase.execSQL(sql, args) }
+
     private fun newPhoneId(table: String): Long {
         val w = db.openHelper.writableDatabase
         fun one(sql: String, vararg args: Any): Long? = w.query(sql, args).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }

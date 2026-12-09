@@ -28,6 +28,20 @@ object P406Hooks {
                 line("NEW_LOG", log)
                 line("NEW_LOG_BAND", log?.let { Ids.band(it)?.name })
             }
+            "upgrade_seed" -> {
+                // Round 2: a phone updated from a build before P4-06 that pulled a web row: its SQLite sequence is past
+                // 10^14 and it has no floor of its own. A title number it used and deleted must not come back.
+                val repo = app.repo
+                val gone = repo.add("P4-06 deleted title", MediaType.MANGA, Moment.QUICK, someday = true)
+                repo.delete(gone)
+                repo.sqlForTest("UPDATE sqlite_sequence SET seq = ? WHERE name = 'items'", Ids.PHONE_END + 5)
+                repo.sqlForTest("DELETE FROM sqlite_sequence WHERE name = ?", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items")
+                val next = repo.add("P4-06 after the update", MediaType.MANGA, Moment.QUICK, someday = true)
+                line("DELETED", gone)
+                line("NEXT", next)
+                line("NEXT_ABOVE_DELETED", next > gone)
+                line("NEXT_BAND", Ids.band(next)?.name)
+            }
             else -> line("P406", "unknown step")
         }
     }
