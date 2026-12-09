@@ -1,5 +1,5 @@
-# P4-07 owner phone check (Hobbies Test BUILD_N, about 5 minutes)
-Install https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-BUILD_N over your Hobbies Test (never over the real app).
+# P4-07 owner phone check (Hobbies Test 276, about 5 minutes)
+Install https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-276 over your Hobbies Test (never over the real app).
 P4-07 adds a record of every reward and purchase to the hero, kept on the phone only. Rewards themselves don't change, so these steps check that nothing visible changed and that the new record line is right.
 
 1. **Update:** install over Hobbies Test 272. Home, Library and Hero look as before (same level, gold, stickers, gear).
