@@ -187,4 +187,38 @@ class P406Round3Test {
         assertEquals("one pick here, the one online", online, here)
         assertEquals(1, here.size)
     }
+
+    // ------------------------------------------------------------------ focused check of the fix (reviewer E4)
+
+    @Test fun r3_aSessionMadeHereOnASetAsideTitleMeetingASetAsideRowPauses() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        setAside(user, 2)
+        assertEquals(Outcome.Done, a.sync())
+        a.local.ops.plus(2, 1.0, null) // its session is kept back with its set-aside title
+        val n = a.local.store.logs.keys.max()
+        assertEquals(Outcome.Done, a.sync())
+        oldRow(user, "log", "$n", """{"id": ${n + 5}, "itemId": 3, "moment": "QUICK", "type": "MANGA", "at": 1, "chapter": 6, "amount": 1.0, "source": "PLUS"}""")
+        val logs = a.local.store.logs.toMap(); val outbox = a.local.store.outbox.toList(); val online = allOnline(user)
+        assertEquals(Outcome.Needs("reconcile"), a.sync())
+        assertEquals(logs, a.local.store.logs.toMap()); assertEquals(outbox, a.local.store.outbox.toList())
+        assertEquals(online, allOnline(user))
+    }
+
+    @Test fun r3_aNeverSentTitleOnAPhoneFromBeforeB04bMeetingASetAsideRowPauses() = runBlocking {
+        val user = newUser()
+        val b = Dev(user, "phoneB")
+        (1L..3L).forEach { b.local.store.items[it] = item(it, if (it == 1L) Status.ACTIVE else Status.UP_NEXT) }
+        b.local.store.logs[1] = log(1, 1)
+        assertEquals(Outcome.Done, b.sync())
+        oldRow(user, "item", "50", """{"id": 77, "title": "Foreign", "type": "MANGA", "moment": "QUICK", "status": "UP_NEXT", "queueOrder": 0}""")
+        val online = snapshot(user)
+        val a = Dev(user, "phoneA", store = MemState(SyncState(userId = user, hashes = mapOf("log:1" to 1, "item:1" to 1, "item:2" to 2, "item:3" to 3), version = 0)))
+        (1L..3L).forEach { a.local.store.items[it] = item(it, if (it == 1L) Status.ACTIVE else Status.UP_NEXT) }
+        a.local.store.logs[1] = log(1, 1)
+        a.local.store.items[50] = item(50) // made here, never sent
+        val outs = listOf(a.sync(), a.sync())
+        assertTrue(outs.toString(), Outcome.Needs("reconcile") in outs)
+        assertEquals(online, snapshot(user))
+        assertEquals("Title 50", a.local.store.items[50]!!.title)
+    }
 }
