@@ -51,6 +51,7 @@ smoke_self_test() {
   smoke_select "x [smoke-only:P4-07, B17] [smoke-from:hobbies-test-284]"; t "spaces are ignored" "$SMOKE_ONLY" ",P4-07,B17,"
   smoke_select "x [smoke-only:P4-7]" > /dev/null; t "an unknown name stops the run" "$?" "2"
   smoke_select "x [smoke-only:]" > /dev/null; t "an empty list stops the run" "$?" "2"
+  smoke_select "docs: [smoke-only:<sections>] [smoke]" > /dev/null; t "a placeholder in the message stops the run (CI run 48417377623)" "$?" "2"
   echo "smoke-select self-test failures: $fails"
   return $fails
 }
