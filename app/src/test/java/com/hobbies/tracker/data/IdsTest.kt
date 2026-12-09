@@ -75,6 +75,22 @@ class IdsTest {
         assertNull(com.hobbies.tracker.cloud.SyncEngine.seenFloors("not json"))
     }
 
+    /** Round 3 (review A2 F4): the state file as the phone reads it before its first new number. */
+    @Test fun p406_theStateFileIsReadFailClosed() {
+        val dir = java.nio.file.Files.createTempDirectory("p406floor").toFile()
+        val f = java.io.File(dir, "cloud_sync_state.json")
+        val st = com.hobbies.tracker.cloud.SyncState(revs = mapOf("item:7000" to 1L, "log:950" to 2L))
+        val text = com.hobbies.tracker.cloud.CloudRows.json.encodeToString(com.hobbies.tracker.cloud.SyncState.serializer(), st)
+        assertEquals("no file at all: nothing known", 0L to 0L, com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(f))
+        java.io.File(f.path + ".tmp").writeText(text)
+        assertEquals("only the temporary file (a save cut short): it is read", 7000L to 950L, com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(f))
+        f.mkdir() // there but can't be read as a file
+        assertNull("there but unreadable: unknown", com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(f))
+        f.delete(); f.writeText(text)
+        assertEquals(7000L to 950L, com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(f))
+        dir.deleteRecursively()
+    }
+
     /** P4-06 closeout (correction 4): rows exactly as the server prints them; the phone reads the raw text. */
     @Test fun p406_rawRowsFollowTheSharedCases() {
         val cases = fx["rawRow"]!!.jsonArray.map { it.jsonObject }
