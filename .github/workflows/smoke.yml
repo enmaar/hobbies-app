@@ -12,6 +12,10 @@ jobs:
   smoke:
     # Runs when asked: a commit message containing [smoke], or "Run workflow" by hand. Unit tests and the
     # build checks still run on every push (build.yml). Run it at the end of a batch and after risky data changes.
+    # D145 (owner 2026-12-09): a batch normally runs a TARGETED check: "[smoke][smoke-only:P4-07,B17]" = the core set
+    # (install, update over the previous build, startup, +1, backup/restore round trip) + only the named sections.
+    # Without [smoke-only:...] (and for a manual run) every section runs: required at each phase end and in the
+    # Ultimate Bug Check (master-kit/RELEASE_GATE.md, master-kit/TESTING.md).
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[smoke]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -31,6 +35,12 @@ jobs:
       # Plain text check before Gradle, with a self-test that the known slip is caught.
       - name: Hobbies Test hook guard
         run: bash scripts/check-test-hooks.sh --self-test && bash scripts/check-test-hooks.sh
+
+      # D145: the targeted-run selector checks itself, then the commit's section list (an unknown name stops here).
+      - name: Smoke section selector
+        env:
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: bash scripts/smoke-select.sh --self-test && bash scripts/smoke-select.sh
 
       - uses: actions/setup-java@v4
         with:

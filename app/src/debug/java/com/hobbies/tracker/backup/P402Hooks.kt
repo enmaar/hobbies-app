@@ -422,8 +422,9 @@ object P402Expect {
      * P4-07 final verification 5: what changed between a SETTLED older hero ([prev], its file's JSON) and the hero after the
      * update ([cur]), worked out from the JSON fields alone (not the ledger code): "claims" (the exact set), "balances"
      * (every balance: gold, gold earned, shards, freezes, packs, home, perks, stickers), "level", "celebrations" (a pending
-     * celebration the older hero didn't have) and "entries" (any ledger entry: nothing may be paid or booked). Empty = the
-     * update changed none of it.
+     * celebration the older hero didn't have) and "entries" (any ledger entry the older hero's own ledger didn't hold,
+     * exactly and in order: nothing may be paid or booked; an older build without a ledger has none). Empty = the update
+     * changed none of it.
      */
     fun upgradeChanges(prev: kotlinx.serialization.json.JsonObject, cur: RpgState): List<String> {
         val j = kotlinx.serialization.json.Json { encodeDefaults = true }
@@ -436,8 +437,11 @@ object P402Expect {
         if (a.bal != b.bal) out += "balances"
         if (a.level != b.level) out += "level"
         if (!pending(prev).containsAll(pending(now))) out += "celebrations"
-        val entries = (now["ledger"] as? kotlinx.serialization.json.JsonObject)?.get("entries") as? kotlinx.serialization.json.JsonArray
-        if (!entries.isNullOrEmpty()) out += "entries"
+        // Decoded entries (not raw JSON), so a field the older file left out at its default value can't count as a change.
+        fun entries(o: kotlinx.serialization.json.JsonObject): List<com.hobbies.tracker.rpg.LedgerEntry> =
+            ((o["ledger"] as? kotlinx.serialization.json.JsonObject)?.get("entries") as? kotlinx.serialization.json.JsonArray)
+                ?.let { Json { ignoreUnknownKeys = true }.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.hobbies.tracker.rpg.LedgerEntry.serializer()), it) }.orEmpty()
+        if (entries(now) != entries(prev)) out += "entries"
         return out
     }
 
