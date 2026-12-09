@@ -138,7 +138,7 @@ object P407Hooks {
                 // P4-07 closeout (finding 7): every hand-over is observed (also the screen's own), and a celebration earned
                 // after the restore is the positive control: it is handed over exactly once.
                 val old = com.hobbies.tracker.rpg.BigMoment("test", "P4-07 old celebration", "From before the restore", at = 1L)
-                val handedBefore = store.deliveredForTest().size
+                val handedBefore = store.deliveredSeqForTest()
                 store.replaceExact(store.state.value.let { it.copy(pending = it.pending + old) })
                 val shown = store.takePending(emptySet())
                 val fresh = com.hobbies.tracker.rpg.BigMoment("test", "P4-07 new celebration", "Earned after the restore", at = System.currentTimeMillis() + 1)
@@ -146,7 +146,7 @@ object P407Hooks {
                 // Give the screen time to hand over (and play) what it may, then take the rest here.
                 kotlinx.coroutines.delay(4_000)
                 store.takePending(app.completions.heldItems())
-                val handed = store.deliveredForTest().drop(handedBefore)
+                val handed = store.deliveredForTest().filter { it.first > handedBefore }.map { it.second }
                 line("D142_OLD_SHOWN", shown.any { it.title == old.title })
                 line("D142_OLD_DELIVERIES", handed.count { it == old.title })
                 line("D142_NEW_DELIVERIES", handed.count { it == fresh.title })

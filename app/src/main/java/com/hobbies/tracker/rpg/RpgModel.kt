@@ -92,6 +92,12 @@ data class SurpriseGift(
     val at: Long, val gold: Int = 0, val shards: Int = 0, val freezes: Int = 0, val sticker: String? = null,
     /** B03a: the game day it counted for, and whether it was a guaranteed (pity) chest, so Undo can give both back. */
     val day: String? = null, val pity: Boolean = false,
+    /**
+     * P4-07 closeout (finding 1): gold and gear held back from this payment because an earlier Undo of the same surprise
+     * fell short. An Undo of this payment owes them again (they stay off the next redo).
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val held: Int = 0,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val heldShards: Int = 0,
 )
 
 /** Everything about the hero that is chosen or earned once (the rest is worked out from your hobby history). */

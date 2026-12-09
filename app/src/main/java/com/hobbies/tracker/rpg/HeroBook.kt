@@ -109,6 +109,9 @@ class HeroBook(
      */
     suspend fun takeRecapReward(itemId: Long, current: () -> Boolean): Boolean {
         if (_state.value.pending.none { it.item == itemId }) return current()
+        // Round 2 (A-F3): while another phone writes the hero, this one can't change it (its hero is replaced by the online
+        // one); the recap is acknowledged as before, so it doesn't come back again and again.
+        if (blocked() && current()) return true
         var ok = true
         val c = update { st ->
             if (!current()) { ok = false; st }

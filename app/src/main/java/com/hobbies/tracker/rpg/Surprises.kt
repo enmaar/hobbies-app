@@ -167,7 +167,7 @@ object Surprises {
      * paid at or after that moment (by another round) can't be in that history, so a missing log says nothing about it:
      * it is kept, and the next round, which reads the history again, decides.
      */
-    fun revokeUndone(st: RpgState, logIds: Set<Long>, now: Long, readAt: Long = now): RpgState {
+    fun revokeUndone(st: RpgState, logIds: Set<Long>, now: Long, readAt: Long = Long.MAX_VALUE): RpgState {
         if (st.recentSurprises.isEmpty()) return st
         var s = st
         val keep = mutableMapOf<String, SurpriseGift>()
@@ -188,8 +188,9 @@ object Surprises {
                         stickers = stickers,
                     )
                     // P4-07 closeout (finding 1): what was already spent and couldn't be taken back is kept off a redo.
-                    val shortGold = gift.gold - (before.gold - s.gold)
-                    val shortShards = gift.shards - (before.shards - s.shards)
+                    // (Plus what this payment itself held back for an earlier short Undo: still owed.)
+                    val shortGold = gift.gold - (before.gold - s.gold) + gift.held
+                    val shortShards = gift.shards - (before.shards - s.shards) + gift.heldShards
                     if (shortGold > 0 || shortShards > 0) stable = stable.copy(undoShort = stable.undoShort + (id to UndoShort(now, shortGold, shortShards)))
                     // P4-07 (D140): the take-back is a correction entry linked to the surprise it undoes (its exact change,
                     // never below 0). A later redo reuses the frozen roll and is a new payment of the same id.

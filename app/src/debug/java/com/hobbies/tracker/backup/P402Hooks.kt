@@ -195,7 +195,9 @@ object P402Hooks {
             out.append("SETTLED_CP_CLAIMS_OK=").append(liveCp.claimed == ind.claimed && liveCp.claimedHash == ind.claimedHash).append('\n')
             out.append("SETTLED_CP_LEVEL_OK=").append(liveCp.level == ind.level && liveCp.peakLevel == ind.peakLevel).append('\n')
             out.append("SETTLED_CP_ORIGIN_OK=").append(liveCp.why in setOf("restore", "recovery") &&
-                (markBefore == null || (markBefore.first == liveCp.at && markBefore.second == liveCp.why))).append('\n')
+                (if (markBefore == null) liveCp.at >= capturedAt - 60_000 && liveCp.at <= System.currentTimeMillis()
+                 else markBefore.first == liveCp.at && markBefore.second == liveCp.why)).append('\n')
+            out.append("SETTLED_CP_MARK_SEEN=").append(markBefore != null).append('\n')
             out.append("SETTLED_CP_ENTRIES=").append(c.rpgStore.state.value.ledger.entries.size).append('\n')
         }
         // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's

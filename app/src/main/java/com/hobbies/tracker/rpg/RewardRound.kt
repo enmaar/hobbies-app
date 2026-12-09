@@ -8,7 +8,7 @@ import com.hobbies.tracker.data.Snapshot
  */
 object RewardRound {
     /** The hero for [now] (migrated once and with its stable inputs up to date) and the rewards not paid yet. */
-    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), readAt: Long = now): Pair<Hero, List<RpgEvent>> {
+    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), readAt: Long = Long.MAX_VALUE): Pair<Hero, List<RpgEvent>> {
         // P4-07 (D141): the ledger's checkpoint is the hero exactly as this round found it (once; nothing else changes).
         var st0 = Ledger.ensure(start, now, "update")
         // Surprises only count logs made from now on, so old history never pays out all at once.
@@ -44,27 +44,31 @@ object RewardRound {
         var gold = base.gold; var earned = base.goldEarned; var shards = base.shards; var freezes = base.freezesBought
         val gifts = base.recentSurprises.toMutableMap()
         val got = mutableListOf<Pair<RpgEvent, Sticker?>>()
-        // P4-07 closeout (finding 1): a redo of a surprise whose Undo fell short pays that much less (never below 0).
+        // P4-07 closeout (finding 1): a redo of a surprise whose Undo fell short pays that much less (never below 0): the
+        // short gold comes off everything the redo pays, its duplicate-sticker refund included (round-2 A-F1).
         val shortBack = base.stable.undoShort.toMutableMap()
-        val events = once.map { e0 ->
-            val sb = shortBack.remove(e0.id) ?: return@map e0
-            e0.copy(gold = (e0.gold - sb.gold).coerceAtLeast(0), shards = (e0.shards - sb.shards).coerceAtLeast(0))
-        }
-        for (e in events) {
-            gold += e.gold; earned += e.gold; shards += e.shards; freezes += e.freezes
+        val events = mutableListOf<RpgEvent>()
+        for (e0 in once) {
+            val sb = shortBack.remove(e0.id)
+            val e1 = if (sb == null) e0 else e0.copy(shards = (e0.shards - sb.shards).coerceAtLeast(0))
+            var s: Sticker? = null
+            var rolledRefund = 0
+            e1.pull?.let { pull ->
+                s = roll(pull, e1.id)
+                s?.let { st -> if ((stickers[st.id] ?: 0) > 0) rolledRefund = st.rarity.refund }
+            }
+            val cut = minOf(sb?.gold ?: 0, e1.gold + rolledRefund)
+            val fromGold = minOf(cut, e1.gold)
+            val e = e1.copy(gold = e1.gold - fromGold)
+            val refund = rolledRefund - (cut - fromGold)
+            events += e
+            gold += e.gold + refund; earned += e.gold + refund; shards += e.shards; freezes += e.freezes
             // A freeze from a chest protects days from now on (B03a), like a bought one.
             if (e.freezes > 0 && base.stable.version >= Stable.VERSION) repeat(e.freezes) { n -> tokens += FreezeToken(if (n == 0) e.id else "${e.id}#$n", now) }
-            var s: Sticker? = null
-            var refund = 0
-            e.pull?.let { pull ->
-                s = roll(pull, e.id)
-                s?.let { st ->
-                    if ((stickers[st.id] ?: 0) > 0) { refund = st.rarity.refund; gold += refund; earned += refund }
-                    stickers[st.id] = (stickers[st.id] ?: 0) + 1
-                }
-            }
+            s?.let { st -> stickers[st.id] = (stickers[st.id] ?: 0) + 1 }
             if (Surprises.isSurprise(e.id) && !firstTime) {
-                gifts[e.id] = SurpriseGift(now, gold = e.gold + refund, shards = e.shards, freezes = e.freezes, sticker = s?.id, day = e.day, pity = e.pity)
+                gifts[e.id] = SurpriseGift(now, gold = e.gold + refund, shards = e.shards, freezes = e.freezes, sticker = s?.id, day = e.day, pity = e.pity,
+                    held = cut, heldShards = e0.shards - e1.shards)
             }
             if (refund > 0) refunds[e.id] = refund
             val d = Bal(gold = e.gold + refund, earned = e.gold + refund, shards = e.shards, freezes = e.freezes, stickers = s?.let { mapOf(it.id to 1) } ?: emptyMap())

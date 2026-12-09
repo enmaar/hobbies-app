@@ -187,6 +187,14 @@ class HeroBookTest {
         assertTrue(b.takeRecapReward(7) { true })
         assertTrue(b.state.value.pending.isEmpty())
         assertTrue("nothing there any more: done", b.takeRecapReward(7) { true })
+        // Round 2 (A-F3): while another phone writes the hero, the recap is acknowledged (its reward can't be removed
+        // here and the online hero replaces this one), so it doesn't come back again and again.
+        val ro = HeroBook(File(dir, "ro").also { it.mkdirs() }, clock = { now }, blocked = { true })
+        assertTrue(ro.state.value.pending.isEmpty())
+        HeroFile.write(ro.file, ro.encode(hero().copy(pending = listOf(BigMoment("kill", "Boss defeated!", "+1", at = now, item = 7)))))
+        val ro2 = HeroBook(File(dir, "ro"), clock = { now }, blocked = { true })
+        assertTrue(ro2.takeRecapReward(7) { true })
+        assertFalse("not during a restore", ro2.takeRecapReward(7) { false })
     }
 
     // ------------------------------------------------------------------ finding 6: the restore mark (D142, DEF-20)

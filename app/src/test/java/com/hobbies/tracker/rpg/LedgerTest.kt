@@ -58,7 +58,7 @@ class LedgerTest {
         /** RpgStore.update(process) without Android. */
         fun update(f: (RpgState) -> RpgState) { val b = st; st = Ledger.guard(b, f(b), now) }
 
-        fun process(firstTime: Boolean = false, history: Snapshot? = null, readAt: Long = now): List<RpgEvent> {
+        fun process(firstTime: Boolean = false, history: Snapshot? = null, readAt: Long = Long.MAX_VALUE): List<RpgEvent> {
             var paid = emptyList<RpgEvent>()
             update { start ->
                 val (h, ev) = RewardRound.prepare(start, history ?: snap(), emptySet(), freezeOn, now, readAt = readAt)
@@ -706,5 +706,43 @@ class LedgerTest {
         val split = RecapRewards.split(kills.map { it to null }, kills, held, null, t0)
         assertEquals("only the real finish's boss goes into its recap", listOf(9L), split.tagged.map { it.item })
         assertFalse("the backfilled boss is celebrated on its own (B17)", "kill:7" in split.recapped)
+    }
+
+    /** Round 2 (A-F1): spend, Undo, redo with a duplicate sticker in the surprise: never worth more than once, 3 cycles. */
+    @Test fun c09_aRedoWithADuplicateStickerRefundIsNotWorthMoreThanOnce() {
+        for (r in Rarity.entries) {
+            val dup = stk("dup", r)
+            var st = Ledger.ensure(hero(0).copy(stickers = mapOf(dup.id to 1)), t0, "update")
+            val chest = RpgEvent("chest:77", "chest", 100, 0, "daily", "Mystery chest", 1, day = "2026-11-30")
+            val value = chest.gold + r.refund
+            var spent = 0
+            var t = t0
+            repeat(3) { cycle ->
+                st = RewardRound.pay(st, listOf(chest), t, false) { _, _ -> dup }.state
+                // Spend every coin (booked).
+                val g = st.gold; spent += g
+                st = Ledger.record(st, st.copy(gold = 0), "shop:test:$cycle", Ledger.SPEND, t)
+                t += min
+                // Undo (the log is gone), then the redo pays the same roll again.
+                st = Surprises.revokeUndone(st, emptySet(), t)
+                assertFalse("chest:77" in st.claimed)
+                t += min
+            }
+            st = RewardRound.pay(st, listOf(chest), t, false) { _, _ -> dup }.state
+            val power = spent + st.gold
+            assertTrue("$r: purchasing power $power for one surprise of $value", power <= value)
+            val a = Ledger.audit(st)
+            assertTrue(a.ok); assertTrue(a.overPaid.isEmpty())
+        }
+    }
+
+    /** Round 2 (F1/F2): a damaged ledger without a checkpoint and over 4,000 entries can't hang a write. */
+    @Test(timeout = 5_000) fun c10_aLedgerWithoutACheckpointNeverHangsAWrite() {
+        var st = Ledger.ensure(hero(0), t0, "update")
+        st = st.copy(ledger = st.ledger.copy(cp = null, entries = (1..4_001).map { LedgerEntry(it.toLong(), "drop:9:$it", Ledger.LOOT, t0) }, seq = 4_001))
+        val w = Ledger.guard(st, st.copy(name = "x"), t0 + 1)
+        assertEquals(st.gold, w.gold)
+        assertTrue("nocheckpoint" in w.ledger.issues)
+        assertEquals(4_001, w.ledger.entries.size)
     }
 }

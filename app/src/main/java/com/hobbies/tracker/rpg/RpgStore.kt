@@ -233,13 +233,15 @@ class RpgStore(private val context: Context) {
             st.copy(pending = s.keep)
         }
         // P4-07 closeout (finding 7): every hand-over is noted (titles only, last 50, in memory) for the Hobbies Test check.
-        if (out.isNotEmpty()) synchronized(delivered) { delivered += out.map { it.title }; while (delivered.size > 50) delivered.removeAt(0) }
+        if (out.isNotEmpty()) synchronized(delivered) { out.forEach { delivered += (++deliveredSeq) to it.title }; while (delivered.size > 50) delivered.removeAt(0) }
         return out
     }
 
-    private val delivered = mutableListOf<String>()
-    /** Hobbies Test only: the titles of the big moments handed out to be played, oldest first (any caller). */
-    internal fun deliveredForTest(): List<String> = synchronized(delivered) { delivered.toList() }
+    private val delivered = mutableListOf<Pair<Long, String>>()
+    private var deliveredSeq = 0L
+    /** Hobbies Test only: (number, title) of the big moments handed out to be played, oldest first (any caller). */
+    internal fun deliveredForTest(): List<Pair<Long, String>> = synchronized(delivered) { delivered.toList() }
+    internal fun deliveredSeqForTest(): Long = synchronized(delivered) { deliveredSeq }
 
     /** B17: the boss reward kept for the recap of [itemId] (or null), left in place until [takeRecapReward]. */
     fun recapReward(itemId: Long): BigMoment? = _state.value.pending.lastOrNull { it.item == itemId }

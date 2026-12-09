@@ -234,8 +234,16 @@ object Ledger {
             val issues = (n.ledger.issues + found.filter { it !in n.ledger.issues }).takeLast(ISSUES_KEEP)
             n = n.copy(claimed = n.claimed + a.unclaimed, ledger = n.ledger.copy(issues = issues))
         }
-        // Folded until at most FOLD_AT entries are left, also after one write that added very many.
-        while (n.ledger.entries.size > FOLD_AT) n = fold(n)
+        // Folded until at most FOLD_AT entries are left, also after one write that added very many. A ledger without a
+        // checkpoint (only a damaged file) can't be folded: noted as an issue, nothing paid or taken back (round 2 F1/F2).
+        while (n.ledger.entries.size > FOLD_AT) {
+            val f = fold(n)
+            if (f === n || f.ledger.entries.size >= n.ledger.entries.size) {
+                if ("nocheckpoint" !in n.ledger.issues) n = n.copy(ledger = n.ledger.copy(issues = (n.ledger.issues + "nocheckpoint").takeLast(ISSUES_KEEP)))
+                break
+            }
+            n = f
+        }
         return n
     }
 
