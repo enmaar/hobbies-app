@@ -171,7 +171,7 @@ class P406Round2Test {
         val r = DbRemote(dbUrl, user)
         val before = snapshot(user)
         val cur = r.row("item", "70")!!
-        val epoch = r.head()["epoch"]?.let { (it as? JsonPrimitive)?.content }
+        val epoch = r.head()["epoch"]?.let { if (it is kotlinx.serialization.json.JsonNull) null else (it as JsonPrimitive).content }
         val writes = listOf(
             buildJsonObject { put("kind", "item"); put("id", "70"); put("mode", "merge"); put("base", cur.data); put("data", JsonObject((cur.data as JsonObject) + ("title" to JsonPrimitive("Changed")))) },
             buildJsonObject { put("kind", "item"); put("id", "70"); put("mode", "replace"); put("base_rev", cur.rev); put("data", CloudRows.item(item(70))) },
@@ -180,7 +180,7 @@ class P406Round2Test {
             buildJsonObject { put("kind", "log"); put("id", "73"); put("mode", "create"); put("data", CloudRows.log(log(73, 70))) })
         for (w in writes) {
             val res = r.write(JsonArray(listOf(w)), false, null, null, epoch, "web")
-            val row = res["results"]!!.jsonArray.first().jsonObject
+            val row = res["results"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("$w -> $res")
             assertEquals("$w -> $res", "aside", row["status"]!!.jsonPrimitive.content)
         }
         assertEquals("nothing changed", before, snapshot(user))

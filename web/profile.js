@@ -56,7 +56,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       if (!r || r.rev == null) continue;
       // Closeout (correction 4): a title or session the server answered with but this page didn't write as it is (a
       // conflict or a deletion: someone else's row, maybe set aside) is read again with its exact id texts.
-      if ((r.kind === "item" || r.kind === "log") && (r.status === "conflict" || r.status === "deleted")) { await reread(r.kind, String(r.id)); continue; }
+      if ((r.kind === "item" || r.kind === "log") && (r.status === "conflict" || r.status === "deleted" || r.status === "aside")) { await reread(r.kind, String(r.id)); continue; }
       const key = `${r.kind}:${r.id}`;
       seen.set(key, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
       if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });

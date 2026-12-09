@@ -806,7 +806,7 @@ class Repository(
     private fun phoneFloor(table: String): Long {
         one("SELECT seq FROM sqlite_sequence WHERE name = ?", PHONE_FLOOR_PREFIX + table)?.let { return it }
         val seen = com.hobbies.tracker.cloud.SyncEngine.seenFloors(runCatching { java.io.File(context.filesDir, "cloud_sync_state.json").readText() }.getOrNull())
-        val start = Ids.phoneFloorStart(seqOf(table), maxPhoneIn(table), if (table == "items") seen.first else seen.second)
+        val start = Ids.phoneFloorStart(seqOf(table), maxPhoneIn(table), seen?.let { if (table == "items") it.first else it.second })
             ?: throw IllegalStateException(com.hobbies.tracker.cloud.SyncEngine.NUMBERS_USED_UP)
         setFloor(table, start)
         return start

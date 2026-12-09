@@ -172,6 +172,18 @@ begin
     select * into cur from public.records r where r.user_id = v_user and r.kind = v_kind and r.id = v_id;
     if not found then cur := null; end if;
 
+    -- P4-06 closeout round 2: a set-aside title or session (a live row with a safe number that is not readable as
+    -- itself), a session of a set-aside title, and a session that would join a set-aside title are never changed by any
+    -- write (delete included): 'aside'. Rows under an old key spelling ("007") are no title of any number and stay
+    -- editable and deletable as D126 decided.
+    if v_kind in ('item', 'log') and (
+         (cur.id is not null and not cur.deleted and public.hobbies_safe_id(cur.id) and not public.hobbies_row_ok(cur.kind, cur.id, cur.data, cur.deleted))
+      or (v_kind = 'log' and exists (select 1 from public.records t where t.user_id = v_user and t.kind = 'item' and not t.deleted
+            and t.id in (cur.data ->> 'itemId', w -> 'data' ->> 'itemId') and public.hobbies_safe_id(t.id)
+            and not public.hobbies_row_ok(t.kind, t.id, t.data, t.deleted)))) then
+      verdict[i + 1] := 'aside'; continue;
+    end if;
+
     if v_mode = 'delete' then continue; end if;
     if cur.id is not null and cur.deleted then verdict[i + 1] := 'deleted'; continue; end if;
 
@@ -337,6 +349,16 @@ begin
   select count(*) into staged from public.restore_stage where user_id = v_user and restore_id = p_restore_id;
   if staged <> p_expected_count then
     return jsonb_build_object('status', 'incomplete', 'staged', staged);
+  end if;
+  -- P4-06 closeout round 2: a save holding the key of a set-aside row (a live title or session not readable as itself,
+  -- or a session of a set-aside title) would overwrite it: nothing is replaced and nothing is recorded ('aside').
+  if exists (select 1 from public.restore_stage s join public.records r on r.user_id = s.user_id and r.kind = s.kind and r.id = s.id
+             where s.user_id = v_user and s.restore_id = p_restore_id and s.kind in ('item', 'log') and not r.deleted
+               and (not public.hobbies_row_ok(r.kind, r.id, r.data, r.deleted)
+                    or (r.kind = 'log' and exists (select 1 from public.records t where t.user_id = v_user and t.kind = 'item' and not t.deleted
+                          and t.id = r.data ->> 'itemId' and not public.hobbies_row_ok(t.kind, t.id, t.data, t.deleted))))) then
+    return jsonb_build_object('status', 'aside',
+      'message', 'This save has the number of an online title or session that can''t be read as itself. Nothing was replaced.');
   end if;
 
   insert into public.records_archive (archive_id, user_id, kind, id, data, deleted, rev)

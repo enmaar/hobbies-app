@@ -47,6 +47,8 @@ export async function runOperation({ call, opId, intent, current, plan, epoch = 
       continue;
     }
     if (res.status === "deleted") return { status: "deleted" };
+    // P4-06 closeout round 2: the title (or its session) is set aside online: nothing was changed.
+    if (res.status === "aside") return { status: "failed", why: "That title can't be read as itself online (set aside). Nothing was changed." };
     return { status: res.status, message: res.message };
   }
   return { status: "failed", why: "too many changes at the same time; try again" };

@@ -89,10 +89,10 @@ object P406Hooks {
                 line("ITEM_FLOOR_BEFORE", itemFloorBefore ?: "none")
                 line("LOG_FLOOR_BEFORE", logFloorBefore ?: "none")
                 line("NEW_ITEM", item)
-                line("NEW_ITEM_ABOVE_SEEN", item > st.first)
+                line("NEW_ITEM_ABOVE_SEEN", item > (st?.first ?: Long.MAX_VALUE))
                 line("NEW_ITEM_BAND", Ids.band(item)?.name)
                 line("NEW_LOG", log)
-                line("NEW_LOG_ABOVE_SEEN", log != null && log > st.second)
+                line("NEW_LOG_ABOVE_SEEN", log != null && log > (st?.second ?: Long.MAX_VALUE))
                 line("NEW_LOG_BAND", log?.let { Ids.band(it)?.name })
                 line("ITEM_FLOOR_AFTER_IS_NEW", floor(app, "items") == item)
             }

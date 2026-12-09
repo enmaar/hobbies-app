@@ -295,21 +295,31 @@ class SyncEngine(
     private suspend fun pull(adoptOnly: Boolean = false) {
         // Rows that couldn't be read last time are fetched again first.
         if (state.unreadable.isNotEmpty()) {
+            // Round 2: titles first; before the sessions, the set-aside list holds only the titles still set aside, so a
+            // session is taken (or sent) as soon as its title reads again.
+            val keys = state.unreadable.sortedBy { if (it.startsWith("log:")) 1 else 0 }
             val still = mutableListOf<String>()
-            for (key in state.unreadable) {
+            for ((n, key) in keys.withIndex()) {
+                if (key.startsWith("log:") && (n == 0 || !keys[n - 1].startsWith("log:"))) save(state.copy(unreadable = still + keys.drop(n)))
                 val (kind, id) = key.split(':', limit = 2)
                 val r = remote.get(kind, id)
-                val bad = if (r == null) listOf(key) else applyPage(listOf(r), adoptOnly, recount = false) ?: return
+                val bad = when {
+                    r != null -> applyPage(listOf(r), adoptOnly, recount = false) ?: return
+                    // A session made here and never sent, kept back while its title was set aside: free again once the
+                    // title reads (or is gone here).
+                    kind == "log" -> if (Ids.number(id)?.let { local.log(it) }?.let { "item:${it.itemId}" in still } == true) listOf(key) else emptyList()
+                    else -> listOf(key)
+                }
                 if (bad.isNotEmpty()) still += key
             }
-            save(state.copy(unreadable = still))
+            save(state.copy(unreadable = withSessions(still)))
         }
         while (true) {
             val rows = remote.pull(state.rev, page)
             if (rows.isEmpty()) break
             // A page that can't be applied whole (D44) is not applied at all, and the cursor stays before it.
             val bad = applyPage(rows, adoptOnly, recount = true) ?: return
-            save(state.copy(rev = rows.maxOf { it.rev }, unreadable = (state.unreadable + bad).distinct()))
+            save(state.copy(rev = rows.maxOf { it.rev }, unreadable = withSessions(state.unreadable + bad)))
             if (rows.size < page) break
         }
     }
@@ -389,6 +399,8 @@ class SyncEngine(
                         // yet) is set aside too: not taken, not remembered as sent, so it is never deleted online from here.
                         // It is read again on every sync and taken as soon as its title is here.
                         if (local.item(log.itemId) == null) { bad += key; continue }
+                        // Round 2 (review A F1): so is a session whose title is set aside (known here or not).
+                        if ("item:${log.itemId}" in s.unreadable || "item:${log.itemId}" in bad) { bad += key; continue }
                         if (cur != log) { local.putLog(log); changed = true }
                         revs[key] = r.rev; hashes[key] = CloudRows.fingerprint(CloudRows.log(log))
                     }
@@ -465,7 +477,7 @@ class SyncEngine(
         if (entries.isEmpty()) return null
         val byItem = LinkedHashMap<Long, MutableList<OutboxEntry>>()
         entries.forEach { byItem.getOrPut(it.itemId) { mutableListOf() } += it }
-        for ((itemId, list) in byItem) {
+        titles@ for ((itemId, list) in byItem) {
             val key = "item:$itemId"
             // P4-06 closeout (correction 3): the title is set aside online (it can't be read as this title now): its
             // operations wait here untouched; nothing is sent onto that row.
@@ -567,7 +579,15 @@ class SyncEngine(
                                         }
                                         throw ServerError("The online profile refused a change (conflict).")
                                     }
+                                    // Round 2 (review B F3): the title became set aside online since it was read: its
+                                    // operations wait here untouched (nothing is planned onto that row).
+                                    if (CloudRows.rowNumber(mine.kind, mine.id, mine.data, false) == null) { setAside(listOf(key)); continue@titles }
                                     onlineJson = mine.data; online = CloudRows.itemOf(mine.data, itemId) ?: online; rev = mine.rev
+                                }
+                                "aside" -> {
+                                    // Round 2: the server refused it (the title or a session of it is set aside online):
+                                    // nothing was applied; its operations wait here untouched.
+                                    setAside(listOf(key)); continue@titles
                                 }
                                 "deleted" -> {
                                     val rs = results(res)
@@ -675,7 +695,7 @@ class SyncEngine(
         val items = local.items()
         val present = HashSet<String>()
         // P4-06 closeout (correction 3): rows set aside online are never written, edited or deleted from here.
-        val aside = state.unreadable.toSet()
+        var aside = state.unreadable.toSet()
         for (i in items) {
             val key = "item:${i.id}"; present += key
             if (key in aside) continue
@@ -707,6 +727,7 @@ class SyncEngine(
         if (sendStatus) local.status()?.let { writes += write("status", "phone", "put", it as? JsonObject ?: JsonObject(emptyMap()), null) }
 
         send(writes)?.let { return it }
+        aside = state.unreadable.toSet() // titles the answer just set aside (round 2), with their sessions
         // Sessions go after their titles, and only for titles that are online now: a session is never sent while its
         // title's number could still turn out to belong to a different title online (closeout §5, references stay right).
         val logWrites = mutableListOf<JsonObject>()
@@ -718,9 +739,19 @@ class SyncEngine(
             val data = CloudRows.log(l)
             if (state.hashes[key] != CloudRows.fingerprint(data)) logWrites += write("log", l.id.toString(), "create", data, null)
         }
-        state.hashes.keys.filter { it.startsWith("log:") && it !in logsHere && it !in aside }.forEach { key ->
+        val heldBack = mutableListOf<String>()
+        for (key in state.hashes.keys.filter { it.startsWith("log:") && it !in logsHere && it !in aside }) {
+            // Round 2 (review A F1): a session removed here whose title is set aside online now (it was removed before the
+            // title was set aside, so this phone can't know its title any more): the online row says; never deleted then.
+            if (aside.any { it.startsWith("item:") }) {
+                val online = remote.get("log", key.removePrefix("log:"))
+                val parent = online?.takeIf { !it.deleted }?.let { CloudRows.logOf(it.data, Ids.number(it.id) ?: -1)?.itemId }
+                if (online != null && !online.deleted && (parent == null || "item:$parent" in aside ||
+                        CloudRows.rowNumber(online.kind, online.id, online.data, false) == null)) { heldBack += key; continue }
+            }
             logWrites += buildJsonObject { put("kind", "log"); put("id", key.removePrefix("log:")); put("mode", "delete") }
         }
+        if (heldBack.isNotEmpty()) setAside(heldBack)
         send(logWrites)?.let { return it }
         heroWrite?.let { pushHero(it) }
         return null
@@ -805,6 +836,8 @@ class SyncEngine(
                 if ((r.kind == "item" || r.kind == "log") && (r.updatedBy == "applied" || r.updatedBy == "demoted") &&
                     CloudRows.rowNumber(r.kind, r.id, r.data, r.deleted) == null) { aside += key; continue }
                 when (r.updatedBy) { // here: the per-row status
+                    // Round 2: the server refused a write onto a set-aside row (or a session of a set-aside title).
+                    "aside" -> { if (r.kind == "item" || r.kind == "log") aside += key }
                     "applied", "demoted" -> {
                         revs[key] = r.rev
                         when (r.kind) {
@@ -865,7 +898,7 @@ class SyncEngine(
                 }
             }
         }
-        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = localOnly.distinct(), unreadable = aside.distinct()))
+        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = localOnly.distinct(), unreadable = withSessions(aside)))
         if (changed) local.changedFromRemote()
         collision?.let { pause(it) }
     }
@@ -918,6 +951,11 @@ class SyncEngine(
                 // Closeout §7: the copy is exactly the profile in the preview. A change after the preview would make it a
                 // different profile (and the commit below would refuse anyway): nothing is replaced, preview again.
                 if ((before.maxOfOrNull { it.rev } ?: 0) > p.onlineRev) return Choice.Changed("The online profile changed after the preview. Nothing was replaced. Look at the new preview and confirm again.")
+                // Round 2 (reviews A F2 / B F1): the save would overwrite a row set aside online (a title or session that
+                // can't be read as itself, or a session of such a title): nothing is replaced (D44). The server checks too.
+                val asideOnline = asideIn(before)
+                val mine = local.exclusive { local.items().map { "item:${it.id}" } + local.logs().map { "log:${it.id}" } }
+                if (mine.any { it in asideOnline }) return Choice.Failed(ASIDE_CLASH)
                 local.keepCopy("online-profile-before-replace-${clock()}.json", JsonArray(before.map { buildJsonObject { put("kind", it.kind); put("id", it.id); put("deleted", it.deleted); put("data", it.data) } }).toString())
                 // The save as it is at this moment (no progress can happen while it is read). Operations made up to now are
                 // part of it; later ones are sent normally after the replacement.
@@ -948,6 +986,7 @@ class SyncEngine(
                 "replaced", "duplicate" -> Unit
                 "changed" -> { save(state.copy(pendingReplace = null)); return Choice.Changed("The online profile changed after the preview. Nothing was replaced. Look at the new preview and confirm again.") }
                 "incomplete" -> return Choice.Failed("The upload didn't arrive completely. Nothing was replaced. Try again.")
+                "aside" -> { save(state.copy(pendingReplace = null)); return Choice.Failed(ASIDE_CLASH) }
                 else -> return Choice.Failed(str(res, "message") ?: "The online profile wasn't replaced (${str(res, "status")}).")
             }
             // Read back and check before syncing resumes.
@@ -1134,6 +1173,18 @@ class SyncEngine(
      * that can't be read as a title or session of its own ([CloudRows.rowNumber]), and a valid session whose title is not
      * a readable title among [rows]. The server's hobbies_row_ok draws the same line for the first kind.
      */
+    private suspend fun setAside(keys: Collection<String>) = save(state.copy(unreadable = withSessions(state.unreadable + keys)))
+
+    /**
+     * Round 2 (review A F1): [keys] plus the sessions on this phone of every set-aside title among them, so they are never
+     * sent, edited or deleted online from here while their title is set aside (they are read again on every sync).
+     */
+    private suspend fun withSessions(keys: Collection<String>): List<String> {
+        val titles = keys.filter { it.startsWith("item:") }.mapNotNull { Ids.number(it.removePrefix("item:")) }.toSet()
+        if (titles.isEmpty()) return keys.distinct()
+        return (keys + local.logs().filter { it.itemId in titles }.map { "log:${it.id}" }).distinct()
+    }
+
     private fun asideIn(rows: List<RemoteRow>): Set<String> {
         val live = rows.filter { !it.deleted && (it.kind == "item" || it.kind == "log") }
         val bad = live.filter { CloudRows.rowNumber(it.kind, it.id, it.data, false) == null }.map { it.key }.toMutableSet()
@@ -1158,14 +1209,17 @@ class SyncEngine(
         fun idBlock(above: Long): Long = Ids.phoneBlock(above) ?: error("no phone number block left below the web band")
         /**
          * P4-06 closeout (correction 2): from the saved sync state's text (cloud_sync_state.json), the highest phone-band
-         * title and session numbers it knows online (deleted ones included). (0, 0) when there is none or it can't be read.
+         * title and session numbers it knows online (deleted ones included). (0, 0) when there is none; null when the file is there but can't be read.
          * Read by the phone before its first new number (Repository), so no number known online is given out again.
          */
-        fun seenFloors(stateText: String?): Pair<Long, Long> {
-            val st = stateText?.let { runCatching { CloudRows.json.decodeFromString(SyncState.serializer(), it) }.getOrNull() } ?: return 0L to 0L
+        fun seenFloors(stateText: String?): Pair<Long, Long>? {
+            if (stateText == null) return 0L to 0L
+            // Round 2 (review A F4): a state file that exists but can't be read is unknown (null), not "nothing known".
+            val st = runCatching { CloudRows.json.decodeFromString(SyncState.serializer(), stateText) }.getOrNull() ?: return null
             val keys = st.revs.keys + st.hashes.keys + st.bases.keys + st.unreadable
             return Ids.maxPhoneKey(keys, "item") to Ids.maxPhoneKey(keys, "log")
         }
+        const val ASIDE_CLASH = "This phone's save has the number of an online title or session that can't be read as itself (left untouched online). Nothing was replaced; your save and the online profile are as they were. Please tell the developer (P4-06 set aside)."
         const val NUMBERS_USED_UP = "This phone can't take new title numbers that stay apart from the web version's any more. Nothing was changed; your save is safe. Please tell the developer (P4-06 number band)."
     }
 }
