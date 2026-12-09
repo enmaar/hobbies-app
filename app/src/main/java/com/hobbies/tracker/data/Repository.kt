@@ -36,6 +36,9 @@ data class FinishResult(val finished: Item, val promoted: Item?, val suggested: 
 const val NOTE_MAX = 140
 const val QUOTE_MAX = 280
 
+/** P4-06: the phone's own number floor per table, kept as an extra row of sqlite_sequence (see Repository.insertItem). */
+const val PHONE_FLOOR_PREFIX = "p406_phone_"
+
 class Repository(
     private val context: Context,
     private val db: AppDatabase,
@@ -108,7 +111,7 @@ class Repository(
         override suspend fun <T> transaction(block: suspend () -> T): T = db.withTransaction { block() }
         override suspend fun item(id: Long) = items.get(id)
         override suspend fun update(item: Item) = items.update(item)
-        override suspend fun insertLog(log: LogEntry) = logs.insert(log)
+        override suspend fun insertLog(log: LogEntry) = insertLogRow(log)
         override suspend fun logExists(id: Long) = logs.count(id) > 0
         override suspend fun deleteLog(id: Long) = logs.deleteById(id)
         override suspend fun log(id: Long) = logs.get(id)
@@ -359,7 +362,7 @@ class Repository(
             chapter = if (type == MediaType.AUDIOBOOK || type == MediaType.MANGA) 0 else 0,
             episode = 0,
         )
-        return items.insert(meta?.let { applyMeta(base, it) } ?: base)
+        return insertItem(meta?.let { applyMeta(base, it) } ?: base)
     }
 
     /** B19: the outcome of a Quick Add. */
@@ -397,7 +400,7 @@ class Repository(
                 val base = Item(title = s.title.trim().take(200), type = s.type, moment = s.moment)
                 val (new, demoted) = QuickAddRules.place(inMoment, s.meta?.let { applyMeta(base, it, keepTitle = true) } ?: base, s.dest, System.currentTimeMillis())
                 demoted.forEach { items.update(it) }
-                ids += items.insert(new)
+                ids += insertItem(new)
             }
             QuickResult.Added(ids)
         }
@@ -484,7 +487,7 @@ class Repository(
             val left = e.hoursToGo?.let { it * 60 }
             val total = if (left != null && e.percentRead != null && e.percentRead < 100)
                 (left / (1 - e.percentRead / 100.0)).toInt() else null
-            added += items.insert(
+            added += insertItem(
                 Item(
                     title = e.title, type = e.type, moment = e.moment, creator = e.creator,
                     status = if (hasActive) Status.UP_NEXT else Status.ACTIVE,
@@ -762,6 +765,61 @@ class Repository(
     suspend fun outboxOnce(): List<OutboxEntry> = opDao.outbox()
     /** Closeout §3: the unsent operations of the save that was put back (rollback of a failed or interrupted restore). */
     suspend fun putBackOutbox(entries: List<OutboxEntry>) { if (entries.isNotEmpty()) db.withTransaction { opDao.putBack(entries) } }
+
+    /**
+     * P4-06 (D126, review round 1): a new title or session gets an explicit phone number from [Ids.phoneNext], never
+     * Room's AUTOINCREMENT: SQLite would number the next row above the highest id in the table, which after syncing a
+     * title from the web (10^14 and up) is in the web band. The phone's own floor (the highest phone number ever given
+     * out or reserved) is kept as an extra row of sqlite_sequence, so a deleted number is not given out again and a
+     * restored older save still gets numbers above every one used before. Number and insert are one transaction.
+     */
+    private suspend fun insertItem(i: Item): Long =
+        if (i.id != 0L) items.insert(i) else db.withTransaction { items.insert(i.copy(id = newPhoneId("items"))) }
+
+    private suspend fun insertLogRow(l: LogEntry): Long =
+        if (l.id != 0L) logs.insert(l) else db.withTransaction { logs.insert(l.copy(id = newPhoneId("logs"))) }
+
+    private fun newPhoneId(table: String): Long {
+        val floor = phoneFloor(table)
+        val next = Ids.phoneNext(floor, seqOf(table), maxPhoneIn(table)) ?: throw IllegalStateException(com.hobbies.tracker.cloud.SyncEngine.NUMBERS_USED_UP)
+        setFloor(table, next)
+        return next
+    }
+
+    private fun one(sql: String, vararg args: Any): Long? =
+        db.openHelper.writableDatabase.query(sql, args).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+    private fun seqOf(table: String) = one("SELECT seq FROM sqlite_sequence WHERE name = ?", table)
+    private fun maxPhoneIn(table: String) = one("SELECT MAX(id) FROM $table WHERE id < ?", Ids.PHONE_END)
+    private fun setFloor(table: String, n: Long) {
+        val w = db.openHelper.writableDatabase
+        val name = PHONE_FLOOR_PREFIX + table
+        w.execSQL("DELETE FROM sqlite_sequence WHERE name = ?", arrayOf<Any>(name))
+        w.execSQL("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)", arrayOf<Any>(name, n))
+    }
+
+    /**
+     * P4-06 closeout (correction 2): the phone's own floor for [table], set up first if this phone has none yet (the first
+     * new number after updating, on a cold start too): from the table, its sequence and every phone number the saved sync
+     * state knows online ([com.hobbies.tracker.cloud.SyncEngine.seenFloors], read from the file, no network). So setting
+     * the floor up is part of giving out the number itself: nothing has to have run before. Call inside a transaction.
+     */
+    private fun phoneFloor(table: String): Long {
+        one("SELECT seq FROM sqlite_sequence WHERE name = ?", PHONE_FLOOR_PREFIX + table)?.let { return it }
+        val seen = com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(java.io.File(context.filesDir, "cloud_sync_state.json"))
+        val start = Ids.phoneFloorStart(seqOf(table), maxPhoneIn(table), seen?.let { if (table == "items") it.first else it.second })
+            ?: throw IllegalStateException(com.hobbies.tracker.cloud.SyncEngine.NUMBERS_USED_UP)
+        setFloor(table, start)
+        return start
+    }
+
+    /**
+     * P4-06: new numbers of [table] go above [n] (a phone number seen online). The floor is set up first if missing
+     * ([phoneFloor]) and never lowered. One transaction.
+     */
+    suspend fun raisePhoneFloor(table: String, n: Long) = db.withTransaction {
+        val f = phoneFloor(table)
+        if (n in (f + 1) until Ids.PHONE_END) setFloor(table, n)
+    }
 
     /** Replaces items and history in one Room transaction: if anything fails, neither changes. */
     suspend fun replaceAll(newItems: List<Item>, newLogs: List<LogEntry>, newOps: List<OpRecord>? = null) {

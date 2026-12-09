@@ -79,7 +79,15 @@ class AndroidLocalSave(
             // AUTOINCREMENT tables: the next id is one above the stored sequence (never lowered).
             w.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", arrayOf<Any>(next - 1, t))
             w.execSQL("INSERT INTO sqlite_sequence(name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", arrayOf<Any>(t, next - 1, t))
+            // P4-06: and the phone's own number floor, which new titles and sessions are numbered from (set up first if
+            // missing, never lowered).
+            repo.raisePhoneFloor(t, next - 1)
         }
+    }
+    // P4-06 closeout: through the repository, which sets the floor up properly first when this phone has none yet.
+    override suspend fun raisePhoneFloor(items: Long, logs: Long) {
+        repo.raisePhoneFloor("items", items)
+        repo.raisePhoneFloor("logs", logs)
     }
     override suspend fun status(): JsonElement? = runCatching { statusJson() }.getOrNull()
 

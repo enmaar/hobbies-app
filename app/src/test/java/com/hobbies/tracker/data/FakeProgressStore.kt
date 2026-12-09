@@ -2,13 +2,14 @@ package com.hobbies.tracker.data
 
 /**
  * B04a: an in-memory [ProgressStore] with real transaction semantics (everything a failed transaction wrote is put
- * back) and switches to make a write fail, so atomicity can be tested without a phone. Log ids are given like Room's
- * AUTOINCREMENT: one more than the highest id ever used (also after a large imported id).
+ * back) and switches to make a write fail, so atomicity can be tested without a phone. Log ids are given like the
+ * phone's Repository since P4-06: [Ids.phoneNext] from the phone's floor ([seq], never lowered) and the highest
+ * phone-band id, so a large id pulled from the web never moves new numbers into the web band.
  */
 class FakeProgressStore(items: List<Item> = emptyList(), logs: List<LogEntry> = emptyList()) : ProgressStore {
     val items = LinkedHashMap<Long, Item>().apply { items.forEach { put(it.id, it) } }
     val logs = LinkedHashMap<Long, LogEntry>().apply { logs.forEach { put(it.id, it) } }
-    private var seq = (logs.maxOfOrNull { it.id } ?: 0L)
+    private var seq = (logs.filter { it.id < Ids.PHONE_END }.maxOfOrNull { it.id } ?: 0L)
     var failOnInsertLog = false
     var failOnUpdate = false
     var failOnDeleteLog = false
@@ -42,7 +43,7 @@ class FakeProgressStore(items: List<Item> = emptyList(), logs: List<LogEntry> = 
         inTx()
         if (failOnInsertLog) throw IllegalStateException("injected: insert log")
         if (log.opId != null && logs.values.any { it.opId == log.opId }) throw IllegalStateException("UNIQUE constraint failed: logs.opId")
-        seq = maxOf(seq, logs.keys.maxOrNull() ?: 0L) + 1
+        seq = Ids.phoneNext(seq, null, logs.keys.filter { it < Ids.PHONE_END }.maxOrNull()) ?: throw IllegalStateException("no phone number left")
         logs[seq] = log.copy(id = seq)
         return seq
     }
@@ -57,8 +58,11 @@ class FakeProgressStore(items: List<Item> = emptyList(), logs: List<LogEntry> = 
 
     override suspend fun pickAndQueue(moment: Moment) = items.values.filter { it.moment == moment && (it.status == Status.ACTIVE || it.status == Status.UP_NEXT) }
 
-    /** B04b: like raising Room's AUTOINCREMENT sequence: new logs get ids from [next] on. */
+    /** B04b: like raising the phone's number floor (D43 block): new logs get ids from [next] on. */
     fun reserve(next: Long) { seq = maxOf(seq, next - 1) }
+
+    /** Like an app version before P4-06 (or a fresh install): no floor of its own, only the numbers in the save. */
+    fun forgetFloor() { seq = logs.keys.filter { it < Ids.PHONE_END }.maxOrNull() ?: 0L }
 
     /** Like importing rows from the web or a backup: kept with their own ids. */
     fun import(l: LogEntry) { logs[l.id] = l }

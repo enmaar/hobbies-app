@@ -85,7 +85,9 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
       echo "B25 scenario on $prev_tag: $(echo "$r" | grep -E '^(NOTIFIED|QUEUED_IDS|ERROR)=' | tr '\n' ' ')"
       adb exec-out "run-as $PKG cat files/releases.json" > smoke/prev-releases.json 2>/dev/null
       echo "Release file left by $prev_tag: $(wc -c < smoke/prev-releases.json) bytes"
-      prev_releases=1
+      # P4-06: the B25 -> version 3 migration checks apply to builds before P4-05 (256); a newer build's file is already
+      # version 3 and must simply come through the update unchanged in what it remembers.
+      if [ "${prev_tag#hobbies-test-}" -lt 256 ] 2>/dev/null; then prev_releases=1; else prev_releases_v3=1; fi
     fi
     timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
   fi
@@ -129,6 +131,16 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     upg "upgrade: saved as version 3" "$(uval "$r" FILE_VERSION_SAVED)" "true"
     echo "Upgrade release checks failed: $upg_fail"
     crashes=$((crashes + upg_fail))
+  fi
+  if [ -n "${prev_releases_v3:-}" ]; then
+    # P4-06: updating over a P4-05+ build keeps the release file's memory (switches, announced ids, queue) as it was.
+    adb exec-out "run-as $PKG cat files/releases.json" > smoke/after-releases.json 2>/dev/null
+    rkeep() { jq -cS '{version, enabled, notified, pending: [.pending[]?.id], titles: (.titles // {} | with_entries(.value |= {follow, snoozeUntil}))}' "$1" 2>/dev/null; }
+    if [ -n "$(rkeep smoke/prev-releases.json)" ] && [ "$(rkeep smoke/prev-releases.json)" = "$(rkeep smoke/after-releases.json)" ]; then
+      echo "OK: update keeps the release file's memory (version 3)"
+    else
+      echo "FAILED: update keeps the release file's memory (before: $(rkeep smoke/prev-releases.json | head -c 300); after: $(rkeep smoke/after-releases.json | head -c 300))"; crashes=$((crashes + 1))
+    fi
   fi
   adb shell pm uninstall $PKG > /dev/null
 else
@@ -1718,6 +1730,64 @@ else
   b04b "B19: the quick-added title reaches the online profile" "$(srv state | jq -r --arg t "$qt" '[.titles[] | select(. == $t)] | length')" "1"
   b04b "B19: one more title online" "$(sstate '.titles | length')" "$((t0 + 1))"
   b04b "B19: up to date after the quick add" "$(val "$r" STATUS)" "UP_TO_DATE"
+
+  # P4-06 (D126, D129): an old alias row "0N" online is set aside, never read as title N; a newer wire version stops syncing.
+  r=$(hook --es test_sync now); echo "$r"
+  item=$(val "$r" ITEM); title6=$(val "$r" TITLE); titles_now=$(val "$r" TITLES); un6=$(val "$r" UNREADABLE)
+  a=$(srv "p406_alias?id=$item" POST); echo "$a"
+  b04b "P4-06: old alias row written on the test server" "$(echo "$a" | jq -r '.status')" "ok"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: syncing goes on with an alias row online" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "P4-06: the alias row never renames the real title" "$(val "$r" TITLE)" "$title6"
+  b04b "P4-06: the alias row is set aside (counted, not read)" "$(val "$r" UNREADABLE)" "$((un6 + 1))"
+  b04b "P4-06: no title was made from the alias row" "$(val "$r" TITLES)" "$titles_now"
+  w=$(srv "wire?min=2" POST); echo "$w"
+  r=$(hook --es test_notif_plus "notif:p406:1"); echo "$r"
+  p7=$(val "$r" PROGRESS)
+  ops6=$(sstate '.ops')
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: a newer online version stops syncing" "$(val "$r" STATUS)" "FAILED"
+  b04b "P4-06: it asks to update the app" "$(val "$r" ERROR_TEXT | grep -c 'newer version of the app')" "1"
+  b04b "P4-06: the +1 waits on this phone" "$(val "$r" PENDING)" "1"
+  b04b "P4-06: nothing was sent" "$(sstate '.ops')" "$ops6"
+  b04b "P4-06: the +1 stays on this phone" "$(val "$r" PROGRESS)" "$p7"
+  srv "wire?min=1" POST; echo
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: back to version 1: up to date" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "P4-06: the waiting +1 arrives once" "$(( $(sstate '.ops') - ops6 ))" "1"
+  # P4-06 review round 1: after this phone holds rows with new web numbers (2^52 and up), a new title and a new session
+  # made here still get phone numbers (below 10^14) on the real database (Room's AUTOINCREMENT would follow the web's).
+  w=$(srv "web_rows?item=$item" POST); echo "$w"
+  b04b "P4-06: the web adds a title and a session with new web numbers" "$(echo "$w" | jq -r '.status')" "applied"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: the web's rows arrive" "$(val "$r" STATUS)" "UP_TO_DATE"
+  r=$(hook --es test_p406 newids); echo "$r"
+  b04b "P4-06: this phone holds rows with web numbers" "$( [ "$(val "$r" WEB_ROWS_HERE)" -ge 2 ] 2>/dev/null && echo yes || echo no)" "yes"
+  b04b "P4-06: a new title here gets a phone number" "$(val "$r" NEW_ITEM_BAND)" "PHONE"
+  b04b "P4-06: a new session here gets a phone number" "$(val "$r" NEW_LOG_BAND)" "PHONE"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: they sync like any other" "$(val "$r" STATUS)" "UP_TO_DATE"
+  # Round 2: a phone updated from an older build (sequence past 10^14, no floor yet) never reuses a deleted number.
+  r=$(hook --es test_p406 upgrade_seed); echo "$r"
+  b04b "P4-06: after the update a new title never reuses a deleted number" "$(val "$r" NEXT_ABOVE_DELETED)" "true"
+  b04b "P4-06: and stays in the phone band" "$(val "$r" NEXT_BAND)" "PHONE"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: up to date after the update case" "$(val "$r" STATUS)" "UP_TO_DATE"
+  # Closeout (correction 2): a genuine cold start right after the update: high title sequence, no floors yet, the saved
+  # sync state knows phone numbers online above the tables; the very first title and session set the floor up themselves.
+  r=$(hook --es test_p406 cold_prep); echo "$r"
+  b04b "P4-06 closeout: no number floors before the cold start" "$(val "$r" FLOORS_LEFT)" "none"
+  adb shell am force-stop $PKG
+  r=$(hook --es test_p406 cold_insert); echo "$r"
+  b04b "P4-06 closeout: the first title after the cold start had no floor yet" "$(val "$r" ITEM_FLOOR_BEFORE)" "none"
+  b04b "P4-06 closeout: the first session after the cold start had no floor yet" "$(val "$r" LOG_FLOOR_BEFORE)" "none"
+  b04b "P4-06 closeout: the new title is above every title number known online" "$(val "$r" NEW_ITEM_ABOVE_SEEN)" "true"
+  b04b "P4-06 closeout: the new title is in the phone band" "$(val "$r" NEW_ITEM_BAND)" "PHONE"
+  b04b "P4-06 closeout: the new session is above every session number known online" "$(val "$r" NEW_LOG_ABOVE_SEEN)" "true"
+  b04b "P4-06 closeout: the new session is in the phone band" "$(val "$r" NEW_LOG_BAND)" "PHONE"
+  b04b "P4-06 closeout: the title floor now starts from the new title" "$(val "$r" ITEM_FLOOR_AFTER_IS_NEW)" "true"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06 closeout: up to date after the cold start" "$(val "$r" STATUS)" "UP_TO_DATE"
 
   # h. Another phone replaces the online profile (a restore there): this phone stops and waits for your choice.
   srv elsewhere POST; echo

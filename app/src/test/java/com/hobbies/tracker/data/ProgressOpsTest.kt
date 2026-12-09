@@ -289,20 +289,20 @@ class ProgressOpsTest {
     }
 
     @Test fun b04a_26_importedIdsAndLaterLocalIds() = runBlocking {
-        // Room uses AUTOINCREMENT: after a large id imported from the web/Claude (time-based, ~1.8e15), the phone's next
-        // id is one higher. Web and Claude ids are now*1000+random, so they grow ~1000 per millisecond and stay far
-        // above anything the phone counts up to; all stay below 2^53 so JavaScript keeps them exact.
+        // P4-06 (D126) supersedes the B04a expectation "next id = imported web id + 1" (that was Room's AUTOINCREMENT,
+        // which moved the phone into the web band). Now: after a large id imported from the web/Claude, the phone's next
+        // id is the next phone number (below 10^14), and the imported id is kept exactly as it is (D125).
         val s = FakeProgressStore(listOf(manga()))
         val webId = 1_796_167_800_000L * 1000 + 417
         s.import(LogEntry(webId, 1, Moment.QUICK, MediaType.MANGA, t0, 6, 1.0, "PLUS"))
         val r = done(ops(s).plus(1, 1.0))
-        assertEquals(webId + 1, r.logId)
+        assertEquals(1L, r.logId)
+        assertEquals(Ids.Band.PHONE, Ids.band(r.logId!!))
         assertTrue("existing ids unchanged", s.logs.containsKey(webId))
-        assertTrue(r.logId!! < (1L shl 53))
-        // 10,000 more phone logs right after that stay below the web's next id one second later.
-        val webOneSecondLater = (t0 + 1000) * 1000
-        assertTrue(r.logId!! + 10_000 < webOneSecondLater)
-        // The web/Claude id scheme itself stays below 2^53 until the year ~2255.
+        val r2 = done(ops(s).plus(1, 1.0))
+        assertEquals(2L, r2.logId)
+        // Legacy web/Claude ids (now*1000+random) stay below 2^53 until the year ~2255 and in their own band.
+        assertEquals(Ids.Band.WEB_LEGACY, Ids.band(webId))
         val year2100 = Instant.parse("2100-01-01T00:00:00Z").toEpochMilli()
         assertTrue(year2100 * 1000 + 999 < (1L shl 53))
     }

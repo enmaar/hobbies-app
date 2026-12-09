@@ -83,6 +83,7 @@ Implemented in B04b (reports/B04b.md §13 maps each to its tests); re-check each
 - [ ] All B02b, B03a and B03b safeguards still pass.
 
 ### B04b — Reliable, recoverable sync (check only against an isolated or staging profile, never the live one before approval)
+- [ ] P4-06: deploy `20261209100000_p406_ids_wire.sql` right after the B04b migration (same order and owner approval); then `hobbies_head` answers `wire` 1 / `wireMin` 1, a new title/session with an unsafe or disagreeing number is refused, old rows stay editable; the real app updated from production numbers new titles and sessions below 10^14 (reports/P4-06.md).
 - [ ] Deployment order followed: migration → connector + website → phone app → strict step last (reports/B04b.md §12), each with the owner's approval; checked first on a Supabase branch/staging project.
 - [ ] Offline: +1, timer and drive time wait on the phone ("Offline — changes saved"), survive a restart, and arrive online exactly once.
 - [ ] The same notification button or timer delivered again (also after a restart) adds nothing.

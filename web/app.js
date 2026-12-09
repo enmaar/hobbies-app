@@ -3,7 +3,10 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { gameDay, zoneAt } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
-import { runOperation, newOpId, mergeWrite } from "./syncwrite.js";
+import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
+import { makeProfile, PAGE_SELECT } from "./profile.js";
+// P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
+import { newWebId } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
@@ -32,11 +35,9 @@ const PLUS_LABEL = { AUDIOBOOK: "+1 chapter", MANGA: "+1 chapter", EBOOK: "+5%",
 const STATUS_LABEL = { ACTIVE: "Current pick", UP_NEXT: "Up next", ON_HOLD: "On hold", FINISHED: "Finished" };
 
 const state = { session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "" };
-// B04b: each row as last read from the online profile ({ data, rev }): the base for safe writes. And the profile's save history.
-const seen = new Map();
-let epoch = null;
 
-function newId() { return Date.now() * 1000 + Math.floor(Math.random() * 1000); }
+// P4-06 (D126): new titles and sessions get random numbers from 2^52 up (never the same as any number made before).
+function newId() { return newWebId(); }
 function blankItem(p) {
   return {
     id: newId(), title: "", type: "GAME", moment: "DECK", status: "UP_NEXT", queueOrder: 0,
@@ -75,84 +76,21 @@ function progressFraction(i) {
 
 // ------------------------------------------------------------------ data
 
-// B04b: every write goes through the database function hobbies_write: edits send only the fields that changed (newer
-// changes to other fields stay), progress is an operation with an id (applied once, re-planned on the newest title if
-// someone else changed it), deleted titles stay deleted, and nothing is written into a profile that was replaced
-// meanwhile (save history "epoch").
-async function write(writes, { atomic = false, opId = null, opHash = null } = {}) {
-  const { data, error } = await sb.rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: epoch, p_device: SOURCE, p_source: SOURCE });
-  if (error) { toast("Couldn't save: " + error.message); throw error; }
-  if (data.status === "epoch") { toast("Your online profile was replaced from your phone. Showing it now."); await loadAll(); throw new Error("epoch"); }
-  remember(data.results ?? data.result?.results ?? []);
-  return data;
-}
-function remember(results) {
-  for (const r of results) {
-    if (!r || r.rev == null) continue;
-    const key = `${r.kind}:${r.id}`;
-    seen.set(key, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
-    if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });
-  }
-}
-// Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
-async function save(kind, list) {
-  if (!list.length) return true;
-  let ok = true;
-  const writes = list.map((x) => {
-    const id = String(x.id); const prev = seen.get(`${kind}:${id}`);
-    if (x.deleted) return { kind, id, mode: "delete" };
-    if (!prev) return { kind, id, mode: "create", data: x.data ?? x };
-    return { ...mergeWrite(kind, prev.data, x.data ?? x), id };
-  });
-  for (let n = 0; n < writes.length; n += 200) {
-    let res;
-    try { res = await write(writes.slice(n, n + 200)); } catch (e) { toast("Couldn't save; check your connection."); render(); return false; }
-    const refused = (res.results ?? []).filter((r) => r.status !== "applied" && r.status !== "demoted");
-    if (refused.some((r) => r.status === "deleted")) toast("That title was deleted on another device.");
-    else if (refused.length) toast("Some changes couldn't be saved; showing what's online.");
-    if (refused.length || (res.status && !["applied", "partial"].includes(res.status))) ok = false;
-  }
-  render();
-  return ok;
-}
-async function saveItems(list) {
-  list.forEach((i) => state.items.set(String(i.id), i));
-  render();
-  return save("item", list.map((i) => ({ id: i.id, data: i })));
-}
-
-function applyRow(r) {
-  const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
-  if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
-  else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
-  else if (r.kind === "status" && r.id === "phone") state.status = r.deleted ? null : { ...r.data, reportedAt: r.updated_at };
-  else if (r.kind === "rpg" && r.id === "hero") state.zones = r.deleted ? null : (r.data?.stable?.zones ?? null); // read only
-}
-
-async function loadAll() {
-  state.items.clear(); state.logs.clear(); seen.clear();
-  const head = await sb.rpc("hobbies_head");
-  if (!head.error) epoch = head.data?.epoch ?? null;
-  let since = 0;
-  while (true) {
-    const { data, error } = await sb.from("records").select("kind,id,data,deleted,rev,updated_at").gt("rev", since).order("rev").limit(1000);
-    if (error) { toast(error.message); break; }
-    data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted }); if (!r.deleted) applyRow(r); });
-    if (data.length < 1000) break;
-    since = data[data.length - 1].rev;
-  }
-  render();
-}
+// The online profile: reading, the base for safe writes, and writing (web/profile.js, tested in CI on a real database).
+const profile = makeProfile({
+  rpc: (name, args) => sb.rpc(name, args),
+  page: (since) => sb.from("records").select(PAGE_SELECT).gt("rev", since).order("rev").limit(1000),
+  one: (kind, id) => sb.from("records").select(PAGE_SELECT).eq("kind", kind).eq("id", id),
+  state, toast: (t) => toast(t), render: () => render(), source: SOURCE,
+});
+const { seen, write, save, saveItems, createTitle, applyRow, loadAll } = profile;
 
 let channel = null;
 function goLive() {
   if (channel) sb.removeChannel(channel);
   channel = sb.channel("hobbies-web")
     .on("postgres_changes", { event: "*", schema: "public", table: "records", filter: `user_id=eq.${state.session.user.id}` }, (p) => {
-      if (p.new && p.new.kind) {
-        const prev = seen.get(`${p.new.kind}:${p.new.id}`);
-        if (!prev || p.new.rev == null || p.new.rev > prev.rev) { seen.set(`${p.new.kind}:${p.new.id}`, { data: structuredClone(p.new.data), rev: p.new.rev, deleted: p.new.deleted }); applyRow(p.new); render(); }
-      }
+      profile.live(p.new);
     })
     .subscribe((status) => {
       const was = state.live;
@@ -181,23 +119,26 @@ async function plusOne(id) {
   const plan = planPlus(i, null, now);
   if (plan.refused === "AT_END") { toast(`${MOMENTS[i.moment].emoji} ${i.title} is already at the end. Mark it finished?`); return; }
   if (plan.refused) return;
-  const logId = newId();
-  const opId = newOpId("web:plus");
   plusBusy.add(key); lastPlusAt.set(key, now);
   let res;
   try {
     state.items.set(key, plan.after); render();
     // One operation: planned again on the newest title if the phone or Claude changed it meanwhile (both +1s count).
-    res = await runOperation({
-      call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
-      opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
-      plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
-      source: SOURCE,
+    // P4-06 (D127): if its new session number is taken online nothing was applied; a fresh number and id are tried.
+    res = await withFreshIds(() => {
+      const logId = newId();
+      const opId = newOpId("web:plus");
+      return runOperation({
+        call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+        opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
+        plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
+        source: SOURCE,
+      });
     });
   } finally { plusBusy.delete(key); }
   if (res.status !== "applied" && res.status !== "duplicate") {
     state.items.set(key, seen.get(`item:${key}`)?.data ?? i); render();
-    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : "Couldn't save; nothing was changed.");
+    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
     return;
   }
   render();
@@ -227,25 +168,28 @@ async function finish(id, rating, note, quote) {
   const promote = promotesOnFinish(i.moment);
   // P4-03 closeout F06: a switched-off moment gets no new current pick (nor an Up next suggestion) when a title finishes.
   const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items(), promote, now);
-  const logId = newId();
-  const opId = newOpId("web:finish");
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.
-  const res = await runOperation({
-    call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
-    opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
-    plan: (cur) => {
-      const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
-      const nx = next && promote ? seen.get(`item:${next.id}`) : null;
-      return { writes: [
-        { kind: "item", id: String(i.id), data: { ...p.after, rating: rating ?? cur.rating, note: note ?? cur.note, ...memQuote(quote, cur) } },
-        ...(nx ? [mergeWrite("item", nx.data, next)] : []),
-        { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
-      ] };
-    },
-    source: SOURCE,
+  // P4-06 (D127): a FINISH log number taken online applies nothing; a fresh number and id are tried.
+  const res = await withFreshIds(() => {
+    const logId = newId();
+    const opId = newOpId("web:finish");
+    return runOperation({
+      call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+      opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
+      plan: (cur) => {
+        const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
+        const nx = next && promote ? seen.get(`item:${next.id}`) : null;
+        return { writes: [
+          { kind: "item", id: String(i.id), data: { ...p.after, rating: rating ?? cur.rating, note: note ?? cur.note, ...memQuote(quote, cur) } },
+          ...(nx ? [mergeWrite("item", nx.data, next)] : []),
+          { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
+        ] };
+      },
+      source: SOURCE,
+    });
   });
   if (res.status === "refused") { toast(`${i.title} is already finished`); return; }
-  if (res.status !== "applied" && res.status !== "duplicate") { toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : "Couldn't save; nothing was changed."); return; }
+  if (res.status !== "applied" && res.status !== "duplicate") { toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't save; nothing was changed.")); return; }
   render();
   toast(next && promote ? `🎉 Finished ${i.title}. Up now: ${next.title}` : next ? `🎉 Finished ${i.title}. Up next: ${next.title}, start it when you're ready.` : `🎉 Finished ${i.title}`);
 }
@@ -263,16 +207,19 @@ async function moveInQueue(id, dir) {
 async function addTitle(title, moment, type, where) {
   // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
   if (momentOff(state.prefs, moment)) {
-    const s = blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null });
-    await saveItems([s]);
+    const s = await createTitle(() => [blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null })]);
+    if (!s) return;
     toast(`Added ${s.title} to Someday: ${offText(MOMENTS[moment].label)}`);
     return;
   }
   const hasActive = inMoment(moment, "ACTIVE").length > 0;
   const q = inMoment(moment, "UP_NEXT").map((x) => x.queueOrder);
   const status = where === "now" || !hasActive ? "ACTIVE" : "UP_NEXT";
-  const i = blankItem({ title: title.trim(), moment, type, status, queueOrder: where === "top" ? Math.min(0, ...q) - 1 : Math.max(0, ...q) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
-  await saveItems([i, ...(status === "ACTIVE" ? demoteOthers(i) : [])]);
+  const i = await createTitle(() => {
+    const n = blankItem({ title: title.trim(), moment, type, status, queueOrder: where === "top" ? Math.min(0, ...q) - 1 : Math.max(0, ...q) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
+    return [n, ...(status === "ACTIVE" ? demoteOthers(n) : [])];
+  });
+  if (!i) return;
   toast(`Added ${i.title}. Your phone will fill in the cover.`);
 }
 

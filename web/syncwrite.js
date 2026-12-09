@@ -23,7 +23,7 @@ export function newOpId(prefix) {
  * - call(args) does the RPC hobbies_write and returns its JSON answer.
  * - current: { data, rev } of the title as last read.
  * - plan(item) returns { writes } (the title write needs no base_rev: it is added here) or { refused }.
- * Returns { status: 'applied' | 'duplicate' | 'refused' | 'deleted' | 'mismatch' | 'epoch' | 'failed', ... }.
+ * Returns { status: 'applied' | 'duplicate' | 'refused' | 'deleted' | 'clash' | 'mismatch' | 'epoch' | 'failed', ... }.
  */
 export async function runOperation({ call, opId, intent, current, plan, epoch = null, source, maxTries = 5 }) {
   let cur = current;
@@ -34,6 +34,9 @@ export async function runOperation({ call, opId, intent, current, plan, epoch = 
     if (p.refused) return { status: "refused", reason: p.refused, item: cur.data };
     const writes = p.writes.map((w) => (w.kind === "item" && String(w.id) === String(cur.data.id) && !w.mode ? { ...w, mode: "replace", base_rev: cur.rev } : w));
     const res = await call({ p_writes: writes, p_atomic: true, p_op_id: opId, p_op_hash: hash, p_epoch: epoch, p_source: source });
+    // P4-06 (D127): a number this operation creates is taken online: nothing was applied. Never planned again with the same
+    // numbers (that can't succeed, and must not look like "deleted"): the caller retries with fresh numbers and a new id.
+    if ((res.status === "conflict" || res.status === "deleted") && createClash(res, writes)) return { status: "clash" };
     if (res.status === "applied") return { status: "applied", results: res.results, plan: p };
     if (res.status === "duplicate") return { status: "duplicate", results: res.result?.results ?? [] };
     if (res.status === "conflict") {
@@ -43,6 +46,8 @@ export async function runOperation({ call, opId, intent, current, plan, epoch = 
       continue;
     }
     if (res.status === "deleted") return { status: "deleted" };
+    // P4-06 closeout round 2: the title (or its session) is set aside online: nothing was changed.
+    if (res.status === "aside") return { status: "failed", why: "That title can't be read as itself online (set aside). Nothing was changed." };
     return { status: res.status, message: res.message };
   }
   return { status: "failed", why: "too many changes at the same time; try again" };
@@ -51,4 +56,28 @@ export async function runOperation({ call, opId, intent, current, plan, epoch = 
 /** A plain edit of some fields: only what changed compared with [base] is sent; newer changes to other fields stay. */
 export function mergeWrite(kind, base, data) {
   return { kind, id: String(data.id ?? base?.id ?? "main"), mode: "merge", base: base ?? null, data };
+}
+
+// ------------------------------------------------------------------ D127: a create that meets a taken number
+
+/**
+ * Whether the answer to `writes` means "a number I was creating is already used by a different (or deleted) record": a
+ * create refused with conflict/deleted where that record exists online (it has a change number). Nothing of an atomic
+ * call was applied then; try again with fresh numbers and a fresh operation id (the first id was never applied).
+ */
+export function createClash(res, writes) {
+  const results = res?.results ?? res?.result?.results ?? [];
+  if (!Array.isArray(results) || !Array.isArray(writes)) return false;
+  const created = new Set(writes.filter((w) => w.mode === "create" && (w.kind === "item" || w.kind === "log")).map((w) => `${w.kind}:${w.id}`));
+  return results.some((r) => created.has(`${r.kind}:${r.id}`) && (r.status === "conflict" || r.status === "deleted") && r.rev != null);
+}
+
+/** Runs `attempt` (which makes its own fresh numbers each time) until it is not a clash, at most `tries` times. */
+export async function withFreshIds(attempt, tries = 3) {
+  let res;
+  for (let k = 1; k <= tries; k++) {
+    res = await attempt(k);
+    if (res?.status !== "clash") return { ...res, tries: k };
+  }
+  return { status: "failed", why: "couldn't find a free number; nothing was changed", tries };
 }

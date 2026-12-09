@@ -105,20 +105,23 @@ object TestHooks {
         val p404 = intent.getStringExtra("test_p404")
         // P4-05 (D118-D123): release tracking reliability through the real checker and store (see P405Hooks).
         val p405 = intent.getStringExtra("test_p405")
+        // P4-06 (D126): new phone numbers stay in the phone band on the real database (see P406Hooks).
+        val p406 = intent.getStringExtra("test_p406")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
             val out = StringBuilder()
             // B04b closeout: the checks start only after the app's own start-up work (cover look-ups, rewards) has
             // finished, so a check compares what it did, not what start-up happened to do at the same moment.
-            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+            // P4-06 closeout: the cold-start number check runs at once (that is what it checks).
+            if (p406 != "cold_insert") kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
                 ?: out.append("STARTUP=still running\n")
             runCatching {
                 if (ui != null) {
@@ -191,6 +194,7 @@ object TestHooks {
                 if (p403 != null) p403Step(app, p403, out)
                 if (p404 != null) P404Hooks.step(app, p404, out)
                 if (p405 != null) P405Hooks.step(app, p405, out)
+                if (p406 != null) P406Hooks.step(app, p406, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

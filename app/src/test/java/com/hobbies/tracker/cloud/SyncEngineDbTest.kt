@@ -862,6 +862,9 @@ class SyncEngineDbTest {
         a.remote.write(buildJsonArray { add(buildJsonObject { put("kind", "log"); put("id", "3"); put("mode", "delete") }) }, false, null, null, epoch(a.remote), "web")
         assertEquals(Outcome.Done, a.sync())
         assertNull(a.local.store.logs[3])
+        // Since P4-06 the phone numbers above every session number it has seen online, so the reuse needs a phone that
+        // doesn't know the tombstone (an app version before P4-06, or a fresh install): the D44 safety net still holds.
+        a.local.store.forgetFloor()
         val d = a.plus(1) as ProgressOps.Result.Done
         assertEquals(3L, d.logId)
         assertEquals(Outcome.Needs("reconcile"), a.sync())

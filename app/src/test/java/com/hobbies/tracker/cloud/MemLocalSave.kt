@@ -60,6 +60,8 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override suspend fun replaceHero(e: JsonElement): Boolean { hero = JsonObject((e as JsonObject) - "summary"); return true }
     override fun setHeroReadOnly(readOnly: Boolean) { heroRO = readOnly }
     override suspend fun reserveIds(above: Long) { reservedAbove = above; store.reserve(SyncEngine.idBlock(above)) }
+    /** Titles are made with explicit ids in these tests; sessions are numbered by [store] (see FakeProgressStore). */
+    override suspend fun raisePhoneFloor(items: Long, logs: Long) { if (logs > 0) store.reserve(logs + 1) }
     override suspend fun replaceAll(items: List<Item>, logs: List<LogEntry>) {
         store.items.clear(); store.logs.clear(); store.outbox.clear()
         items.forEach { store.items[it.id] = it }; logs.forEach { store.logs[it.id] = it }
