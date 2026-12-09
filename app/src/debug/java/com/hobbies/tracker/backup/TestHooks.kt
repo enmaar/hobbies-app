@@ -1341,8 +1341,15 @@ object TestHooks {
                 if (a == null || r == null) out.append("LIFE=shown\n") else {
                     out.append("LIFE=tested\n")
                     val hasHero = app.rpgStore.state.value.cls != null
+                    // P4-07 (run 48340431040): titles finished right after being added no longer get a recap (D142, DEF-19),
+                    // so this recap can be the first in line and the open screen may show it before this step. Then the
+                    // hook's prepare is its quiet second showing (the same rule the replay check below proves); a fresh one
+                    // must be the full celebration. Which case happened is reported.
+                    val screenFirst = r.opened != null
                     val p1 = com.hobbies.tracker.ui.RecapFlow(ports).prepare(r)
-                    out.append("LIFE_PREPARED=").append(p1 != null && !p1.replay && p1.style == com.hobbies.tracker.ui.fx.CelebrationStyle.FULL).append('\n')
+                    out.append("LIFE_SCREEN_FIRST=").append(screenFirst).append('\n')
+                    out.append("LIFE_PREPARED=").append(p1 != null && p1.replay == screenFirst &&
+                        p1.style == (if (screenFirst) com.hobbies.tracker.ui.fx.CelebrationStyle.QUIET else com.hobbies.tracker.ui.fx.CelebrationStyle.FULL)).append('\n')
                     out.append("LIFE_OPENED_SAVED=").append(inbox.state.value.recaps.firstOrNull { it.key == r.key }?.opened != null).append('\n')
                     out.append("LIFE_REWARD=").append(if (!hasHero) "no hero" else if (p1?.reward != null) "with loot" else "missing").append('\n')
                     // The app stops while the recap is on screen: it comes back once more, quietly, with the same rewards.

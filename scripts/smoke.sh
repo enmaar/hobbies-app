@@ -83,7 +83,14 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     if [ "${prev_tag#hobbies-test-}" -ge 228 ] 2>/dev/null; then
       r=$(hook --es test_b25 run); [ -z "$r" ] && { sleep 10; r=$(hook --es test_b25 run); }
       echo "B25 scenario on $prev_tag: $(echo "$r" | grep -E '^(NOTIFIED|QUEUED_IDS|ERROR)=' | tr '\n' ' ')"
+      # P4-07 (run 48338160164): when both hook answers time out, the scenario is still writing; keep the file only once
+      # two reads 10 s apart agree (at most about a minute), so the update check compares the scenario's final state.
       adb exec-out "run-as $PKG cat files/releases.json" > smoke/prev-releases.json 2>/dev/null
+      for _ in 1 2 3 4 5 6; do
+        sleep 10; adb exec-out "run-as $PKG cat files/releases.json" > smoke/prev-releases.next 2>/dev/null
+        cmp -s smoke/prev-releases.json smoke/prev-releases.next && break; mv smoke/prev-releases.next smoke/prev-releases.json
+      done
+      rm -f smoke/prev-releases.next
       echo "Release file left by $prev_tag: $(wc -c < smoke/prev-releases.json) bytes"
       # P4-06: the B25 -> version 3 migration checks apply to builds before P4-05 (256); a newer build's file is already
       # version 3 and must simply come through the update unchanged in what it remembers.
@@ -670,7 +677,7 @@ b17 "Not yet is remembered: not asked again" "$(val "$r" DECLINED_NOT_ASKED_AGAI
 # recap acknowledged only when it is closed), and the Bedtime promotion when its next-day recap closes (once).
 r=$(hook --es test_b17 life); echo "$r"
 if [ "$(val "$r" LIFE)" = tested ]; then
-  b17 "recap: prepared without a timeout, full celebration" "$(val "$r" LIFE_PREPARED)" "true"
+  b17 "recap: prepared without a timeout, full celebration (quiet when the screen showed it first: LIFE_SCREEN_FIRST=$(val "$r" LIFE_SCREEN_FIRST))" "$(val "$r" LIFE_PREPARED)" "true"
   b17 "recap: marked opened before it shows" "$(val "$r" LIFE_OPENED_SAVED)" "true"
   b17 "recap: shows the loot it earned (or there is no hero)" "$( [ "$(val "$r" LIFE_REWARD)" != missing ] && echo ok || echo missing)" "ok"
   b17 "recap: after a stop it comes back once, quietly" "$(val "$r" LIFE_REPLAY)" "true/QUIET"
