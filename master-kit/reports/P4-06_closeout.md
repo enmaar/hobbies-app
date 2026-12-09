@@ -1,7 +1,7 @@
 # P4-06 closeout: external review 7.8 (Hobbies Test 266), six corrections
 
-**Status:** CLOSEOUT READY FOR OWNER PHONE TEST. Final code `8cbde9d` = Hobbies Test 271
-(https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-271). CI and emulator results: §4.
+**Status:** CLOSEOUT READY FOR OWNER PHONE TEST. Final code `210f3b5` = Hobbies Test 272
+(https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-272). CI and emulator results: §4.
 **Review path (D110):** the external ChatGPT review of 266 scored 7.8 (CLOSEOUT REQUIRED). External rounds are used up, so
 the corrections were verified internally:
 - round 1: 8.1 / 8.6;
@@ -44,19 +44,23 @@ Every round's findings were fixed failing-first.
 | 2 (`b29a2da`) | 8.3 / 8.4 | No online damage left, but some cases stalled silently: an `aside` answer set aside the readable title; a promotion was planned onto a set-aside title; a never-sent record on a set-aside number never paused; the replacement pre-check was stricter than the server. |
 | extra (`c2d6cc7`) | 9.2 / 8.6 | A false pause without a way forward on the update path from before B04b (the owner's real phone takes that path at release). Two picks on the phone after a finish whose next title is set aside. |
 | focused (`2e0f96b`) | both resolved | A "set aside here" term hid real D44 collisions. Removed exactly as the reviewer executed it (their variant 115/115); 2 regressions added. |
+| emulator (`8cbde9d`) | 2 checks | The restore check refused a replacement keeping an old-spelling row (§4). Fixed in `210f3b5`. |
 
 Non-blocking findings are in `DEFERRED.md` (rows "P4-06 closeout"). One of them is a **precondition for deploying the
 B04b strict step**: `records_one_pick` must exempt set-aside rows.
 
 ## 4. Executed evidence on the final code
-- **Local bench (PostgreSQL 16), `8cbde9d`:**
-  - JVM: every `cloud.*Test` + `IdsTest`, 114 run, 0 failed;
+- **Local bench (PostgreSQL 16), `210f3b5`:**
+  - JVM: every `cloud.*Test` + `IdsTest`, 115 run, 0 failed;
   - `sync-db` 56/0, `p406-ids-db` 17/0, `p406-closeout-db` 16/0;
   - `connector-db` PASS (126 calls); `ids-check` 274 PASS; `http-body` PASS.
-- **CI:**
-  - Build APK (all unit tests + DB suites) green on `3099b6a`, `b29a2da`, `c2d6cc7` and `2e0f96b` (928 unit tests on `c2d6cc7`).
-  - Emulator on `3099b6a`: green, including the cold-start lines.
-  - Final `8cbde9d`: see the status line added below when the runs finish.
+- **CI on the final `210f3b5`:**
+  - Build APK (all unit tests and the DB suites): green, run 48308871792.
+  - Targeted emulator run 48308871937: green. 808 OK lines, every batch group "device checks failed: 0", no crash and no ANR. It includes:
+    - the core set (install, update over the previous test build, startup, +1, backup/restore);
+    - the 9 "P4-06 closeout" cold-start lines (high SQLite sequence, saved sync keys, force-stop, immediate title and +1);
+    - all P4-06 checks.
+- **The emulator caught one case** (runs on `b29a2da`, `c2d6cc7`, `2e0f96b`, `8cbde9d`: 2 B04b checks failed). The test server's "another phone replaces the profile" copies the old alias row `066`, and the round-2 restore check refused that replacement. Fixed in `210f3b5`: only safe-number rows can be set aside in a replacement too, so old spellings keep working (D126). Failing-first: `P406Round3Test.r3_aReplacementThatKeepsAnOldSpellingRowStillWorks` failed on `8cbde9d`, passes now.
 
 ## 5. Residual risks
 - The migration is undeployed; live behaviour depends on deploying it with the release work (D85).
