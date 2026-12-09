@@ -112,9 +112,11 @@ class P406CloseoutTest {
         assertEquals(Outcome.Needs("reconcile"), b.sync())
         assertEquals(items, a.local.store.items.toMap())
         assertEquals(logs, a.local.store.logs.toMap())
-        // A title that was never online carries its own progress (B04b: its operations are folded into it before it is
-        // sent, so none can count twice); the +1 is in the title, and its session is kept.
-        assertTrue(outbox.isNotEmpty())
+        // A title that was never online carries its own progress (B04b, intended: its operations are folded into it
+        // before it is sent, so none can count twice). So its one waiting operation is gone from the outbox AFTER the
+        // sync, and the +1 is in the title (chapter 11) with its session kept above.
+        assertEquals("one operation was waiting before the sync", 1, outbox.count { it.itemId == 61L })
+        assertEquals("folded into the title after the sync", 0, a.local.store.outbox.count { it.itemId == 61L })
         assertEquals(11, a.local.store.items[61]!!.chapter)
         assertEquals(online, snapshot(user))
     }

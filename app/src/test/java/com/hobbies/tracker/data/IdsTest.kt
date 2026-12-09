@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +56,9 @@ class IdsTest {
         assertEquals(null, Ids.phoneFloorStart(tableSeq = Ids.PHONE_END - 1, maxPhone = 1, seenOnline = 0))
         // A web-band number in the state never counts as a phone number.
         assertEquals(20L, Ids.phoneFloorStart(tableSeq = 20, maxPhone = 10, seenOnline = Ids.WEB_NEW_START + 1))
+        // Round 2: unknown (unreadable sync state): a fresh D43 block above everything here, never just the table.
+        assertEquals(1_000_000_000L - 1, Ids.phoneFloorStart(tableSeq = 20, maxPhone = 10, seenOnline = null))
+        assertEquals(2_000_000_000L - 1, Ids.phoneFloorStart(tableSeq = 1_000_000_005, maxPhone = 10, seenOnline = null))
         // Next number after starting = floor + 1.
         assertEquals(501L, Ids.phoneNext(500, 20, 10))
     }
@@ -67,7 +71,8 @@ class IdsTest {
         val text = com.hobbies.tracker.cloud.CloudRows.json.encodeToString(com.hobbies.tracker.cloud.SyncState.serializer(), st)
         assertEquals(7000L to 950L, com.hobbies.tracker.cloud.SyncEngine.seenFloors(text))
         assertEquals(0L to 0L, com.hobbies.tracker.cloud.SyncEngine.seenFloors(null))
-        assertEquals(0L to 0L, com.hobbies.tracker.cloud.SyncEngine.seenFloors("not json"))
+        // Round 2 (review A F4): a state file that exists but can't be read is not "nothing known online".
+        assertNull(com.hobbies.tracker.cloud.SyncEngine.seenFloors("not json"))
     }
 
     /** P4-06 closeout (correction 4): rows exactly as the server prints them; the phone reads the raw text. */

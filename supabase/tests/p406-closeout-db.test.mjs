@@ -249,6 +249,15 @@ await check("C4 server: hobbies_row_ok and the ->> texts agree with the shared r
   }
 });
 
+await check("C4 server: other number spellings are stored in one printed form, which the shared raw cases judge", async () => {
+  const raws = new Set(fx.rawRow.map((c) => c.raw));
+  for (const c of fx.spelling.cases) {
+    const r = (await su("select $1::jsonb::text t", [c.sent])).rows[0];
+    eq(r.t, c.printed, `${c.sent} is printed as`);
+    ok(raws.has(c.printed), `${c.printed} is a shared raw case`);
+  }
+});
+
 await check("C4 server: a title or session row can't change its number or kind (an old row stays editable)", async () => {
   const u = await newUser();
   await oldRow(u, "item", "007", JSON.stringify(item(7)));

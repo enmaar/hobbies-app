@@ -98,7 +98,7 @@
    "n": null
   },
   {
-   "s": "\u0663",
+   "s": "٣",
    "n": null
   }
  ],
@@ -799,6 +799,80 @@
    "itemIdText": null,
    "deleted": true,
    "n": "7"
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": \"\"}",
+   "idText": "",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": \" 7\"}",
+   "idText": " 7",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": \"7 \"}",
+   "idText": "7 ",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": \"\"}",
+   "idText": "5",
+   "itemIdText": "",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": 7.00}",
+   "idText": "7.00",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
   }
- ]
+ ],
+ "spelling": {
+  "note": "P4-06 closeout round 2: other number spellings a client may send. PostgreSQL keeps jsonb in one printed form, so the phone, the web and the connector only ever read the printed text, which the rawRow cases judge (the server test checks both).",
+  "cases": [
+   {
+    "sent": "{\"id\": 7e0}",
+    "printed": "{\"id\": 7}"
+   },
+   {
+    "sent": "{\"id\": 7E+0}",
+    "printed": "{\"id\": 7}"
+   },
+   {
+    "sent": "{\"id\": 70e-1}",
+    "printed": "{\"id\": 7.0}"
+   },
+   {
+    "sent": "{\"id\": 0.7e1}",
+    "printed": "{\"id\": 7}"
+   },
+   {
+    "sent": "{\"id\":7}",
+    "printed": "{\"id\": 7}"
+   },
+   {
+    "sent": "{\"id\": 7.00}",
+    "printed": "{\"id\": 7.00}"
+   }
+  ]
+ }
 }
