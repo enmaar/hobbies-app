@@ -12,8 +12,6 @@
 
 ---
 
----
-
 ## 1. What the financial authority is (and is not)
 
 One **journal** outside every game save: the only place that says how much money is approved, reserved, spent or uncertain. Every paid request in this project (lab images now; AI Workshop, story, chat, recommendations later: AM-02) asks the journal first and is recorded before it leaves. The journal grants no reward, holds no game state, and the phone app never writes it in P4-09a/b/P4-10.
