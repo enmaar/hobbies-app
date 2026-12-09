@@ -77,7 +77,7 @@ interface LocalSave {
     fun setHeroReadOnly(readOnly: Boolean)
     /**
      * New titles and sessions made here get ids from the next block of a billion above [above] (after recovering on a
-     * new phone, so the two phones never pick the same new number).
+     * new phone, so the two phones rarely pick the same new number (two phones both active can still meet; D44 then pauses for your choice)).
      */
     suspend fun reserveIds(above: Long)
     /**
@@ -201,13 +201,16 @@ class SyncEngine(
 
     private fun parse(s: String?): JsonObject? = s?.let { runCatching { CloudRows.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
     private fun str(o: JsonObject?, k: String) = o?.get(k)?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull }
-    /** P4-06 (D129): why this app may not sync with the profile whose head is [head] (it needs a newer version), or null. */
     /** P4-06 round 2: new phone numbers go above every phone-band title/session number this phone has seen online. */
     private suspend fun raiseFloors() {
         val keys = state.revs.keys + state.hashes.keys + state.bases.keys + state.unreadable
         local.raisePhoneFloor(Ids.maxPhoneKey(keys, "item"), Ids.maxPhoneKey(keys, "log"))
     }
 
+    /** P4-06 extra check: the same at app start, from the saved sync state only (no network), before any new number. */
+    suspend fun raiseFloorsFromState() = raiseFloors()
+
+    /** P4-06 (D129): why this app may not sync with the profile whose head is [head] (it needs a newer version), or null. */
     private fun wireRefusal(head: JsonObject): String? =
         if (Ids.wireMin(head["wireMin"]) > Ids.WIRE) "Your online profile needs a newer version of the app. Update the app to keep syncing; nothing was sent or changed." else null
 

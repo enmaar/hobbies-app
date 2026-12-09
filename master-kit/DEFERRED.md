@@ -28,6 +28,8 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B12–B14 | Hosted-staging check of cross-device look / Home-order sync | B45 / staging | Open |
 | P4-06 review round 1 (2026-12-09) | Server: answer an unsafe or disagreeing title/session number per row (`invalid` in the `hobbies_write` per-row verdicts) instead of an error that refuses the whole call; the phone then sets such an outbox entry aside with a note instead of retrying it. Today no client makes such numbers (phone band, `newWebId`), so the error path is a backstop | first real release server work (D85) or P7-04 | Open |
 | P4-06 review round 1 (2026-12-09) | Web: re-read `wireMin` on realtime reconnect and treat a failing head read as "unknown" instead of keeping the last answer (today only `loadAll` reads it) | next web batch | Open |
+| P4-06 extra check (2026-12-09) | Two phones that are both active can still hand out the same new number (each follows the highest number it has pulled); D44 then pauses for your choice. Same as before P4-06 (AUTOINCREMENT); revisit with the D130 two-phone trigger (P7-04) | P7-04 | Open |
+| P4-06 extra check (2026-12-09) | A backup restored on a fresh install that never syncs numbers above the backup's highest only (the floor is not in the backup), so a reward id of a number used after that backup could be met again (never paid twice; at most not paid). Same as before P4-06; option: raise the floors from the numbers in `RpgState.claimed` after a restore | next backup/restore batch | Open |
 | P4-06 review round 1 (2026-12-09) | The head's `items`/`logs` counts (preview before replace/recover) still include rows that readers set aside | next sync batch | Open |
 
 ## Phone app polish and features

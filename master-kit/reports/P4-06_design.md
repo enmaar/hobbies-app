@@ -14,7 +14,7 @@ RISKY (gate G04, stage "ID/wire/writer options and read-only inventory"). Branch
 | Reward / claim ids | text from stable sources: `drop:<title>:<n>`, `kill:<title>[:r<run>]`, `chest:<log>`, `crit:`, `lucky:`, `quest:<day>`, `golden:<week>`, `raid:<monday>`, `ach:`, `level:`, `legacy:` … | phone only (hero writer) | yes; they point at title/log numbers, so those must never change (rule 4) |
 | Run record | text `<title>:<finishedAt>` | phone | yes |
 | Online row key | (`user`, `kind`, `id` text) | server | **gap 2:** the phone reads a row id with `toLongOrNull`, so `"007"` and `"7"` both become title 7, and a number above 2^53 (which the web can't hold exactly) is accepted; a few sync paths use `toLong()` and would stop the whole sync on a bad id instead of setting that row aside |
-| Server | accepts any text id for titles and sessions | `hobbies_apply` (B04b, not deployed: D85) | **gap 3:** no check that the id is a safe whole number or equals the row's own `id` field |
+| Server | accepts any text id for titles and sessions | `hobbies_write` (B04b, not deployed: D85) | **gap 3:** no check that the id is a safe whole number or equals the row's own `id` field |
 | Wire version | none | — | **gap 4:** no way for a newer server to tell an older client "update first" |
 
 Already proven earlier and kept: title + session + operation record + outbox entry in one Room transaction (B04a/B04b), operation ids applied once with a request hash, tombstones kept forever (D40), D44 pause instead of partial sends, stale save histories never acknowledged, phone-only hero writer with a server-side writer claim (D37), profile isolation by row-level security (B04b tests).

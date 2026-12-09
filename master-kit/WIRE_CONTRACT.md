@@ -67,7 +67,7 @@ applied (atomic) stores nothing for the id.
 **Create clash (D127):** a `create` of a title or session answered `conflict` or `deleted` *with a `rev`* means the
 number is taken (by another record or a tombstone): nothing was written. The web and Claude try again with fresh
 numbers, at most 3 times in all, then say "couldn't save, nothing changed". The web uses a fresh operation id for each
-try. **Refinement (P4-06 review):** the Claude connector keeps the caller's `operation_id` for its tries, because
+try. **D127 note (owner, 2026-12-09):** the Claude connector keeps the caller's `operation_id` for its tries, because
 Claude may repeat that id later and must then get `duplicate`, not a second session; this is safe because a clashing
 atomic call stores nothing for the id, and the intent hash contains no record numbers. The phone numbers above every
 phone-band number it has seen online (tombstones included) and in its own band, so its own new numbers don't meet

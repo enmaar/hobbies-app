@@ -1,0 +1,11 @@
+Review P4-06 (Stable IDs and operation contracts, RISKY, gate G04) for Hobbies v1.1. Repository enmaar/hobbies-app, branch claude/project-thread-r48ifu (from integration 22fd8bf), final code FINAL_SHA = Hobbies Test N. Report: master-kit/reports/P4-06.md. Owner-approved design (D125–D130): master-kit/reports/P4-06_design.md. Wire contract v1: master-kit/WIRE_CONTRACT.md. The code diff is attached. Internal review (D110): round 1 8.3 / 8.0 → fixes; round 2 7.0 / 7.6 → fixes (both rounds used; see the report for the owner's choice of next step).
+
+Please check:
+1. D125/D126: no existing id re-keyed; one spelling rule (1..2^53−1, no leading zero) and the same "set aside, never misread" row rule on phone, web, connector and server. Can any reader take a row as a different title, or delete or overwrite a set-aside row? Does a set-aside row ever stop a sync or a recovery?
+2. Phone number band: explicit numbering (Ids.phoneNext, floor rows in sqlite_sequence, raised before and after each pull from every phone-band key seen online including tombstones; fresh 10^9 block on the first number after updating a phone whose sequence passed 10^14). Can a phone ever reuse a number used online, enter the web band, or reach 2^53? Are restores of older saves and D43 reserves safe? Is the changed B04a-26 expectation justified (D126), not weakened?
+3. D127: create clash only on create + conflict/deleted with a rev; at most 3 tries; nothing merged; no double count. Connector keeps Claude's operation_id across tries (owner question): safe?
+4. D129: wire v1; a newer wireMin stops every write path on phone/web/connector while reads keep working; an older server without the fields = version 1.
+5. Server migration (additive, NOT deployed, D85): trigger on INSERT OR UPDATE vs every B04b path (write modes, restore commit, tombstones, hero/prefs/status), idempotent, rows unchanged.
+6. Tests: failing-first evidence; executed CI unit counts and emulator run (update over 262, core set, P4-06 device steps on real Room) vs static counts.
+
+Apply D73 and the v1.1 safeguard (no acceptance with an open data-loss, corruption, update, restore, signing, privacy, security or financial failure). Give a score, findings by severity, and accept / accept with fixes / closeout.

@@ -34,8 +34,11 @@ object P406Hooks {
                 val repo = app.repo
                 val gone = repo.add("P4-06 deleted title", MediaType.MANGA, Moment.QUICK, someday = true)
                 repo.delete(gone)
-                repo.sqlForTest("UPDATE sqlite_sequence SET seq = ? WHERE name = 'items'", Ids.PHONE_END + 5)
-                repo.sqlForTest("DELETE FROM sqlite_sequence WHERE name = ?", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items")
+                // Test-only access to the app's database (no raw SQL entry point in the app itself).
+                val db = com.hobbies.tracker.data.Repository::class.java.getDeclaredField("db").apply { isAccessible = true }.get(repo) as com.hobbies.tracker.data.AppDatabase
+                val w = db.openHelper.writableDatabase
+                w.execSQL("UPDATE sqlite_sequence SET seq = ? WHERE name = 'items'", arrayOf<Any>(Ids.PHONE_END + 5))
+                w.execSQL("DELETE FROM sqlite_sequence WHERE name = ?", arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items"))
                 val next = repo.add("P4-06 after the update", MediaType.MANGA, Moment.QUICK, someday = true)
                 line("DELETED", gone)
                 line("NEXT", next)
