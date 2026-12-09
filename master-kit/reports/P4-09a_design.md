@@ -1,6 +1,6 @@
 # P4-09a Financial architecture: design for owner approval
 
-**Status:** design **APPROVED by the owner 2026-12-09 10:09 UTC** (decision card "Approve the money plan: EUR140 while building, then EUR10 a month that runs by itself?" → "Approve"; Neon option A; includes the owner clarification in §2). Internal review (D110): 8.4/8.6 → 8.7/8.8 → final 9.2/9.0 with the P4-09b preconditions in §13. **Not accepted** until P4-06 is accepted and this design is re-checked against P4-06's final ID rules.
+**Status:** **ACCEPTED 2026-12-09** (DESIGN, delegated technical acceptance under D110: final internal verification 9.2 / 9.0; design approved by the owner 10:09 UTC; condition "accept after P4-06" met: P4-06 accepted 13:54 UTC; re-check in §14 found no conflict). G07 stays OPEN; nothing built, bought or set up.
 
 **Authorization record (C01).** Owner exact words: "ok start" (2026-12-09 09:47 UTC) to the offer "open G07, and I start the P4-09a money plan beside P4-06", then the card choice "Yes, plan now, accept after P4-06" (09:48 UTC). Gate G07, stage *design only* (AM-01). Scope: paper design of the financial authority. Not permitted: code, fixtures, builds, tests, provider or backend accounts, keys, spending. Evidence due now: this design + two internal reviews; evidence due later (P4-09b): executed C02 F01–F06. Dependencies: P4-08 accepted; P4-06 **design approved (D125–D130), not yet accepted**: P4-09a is accepted only after P4-06 is accepted, with a re-check against P4-06's final ID rules (owner card). Expiry: none; G07 stays OPEN after P4-09a and after P4-09b (AM-01).
 
@@ -208,3 +208,18 @@ Risk RISKY (money + persistence); one external ChatGPT review (D110). C09: no ba
 **Settled in P4-09b** (listed in `DEFERRED.md`): gateway role also writes `RELEASE`/`HOLD`/`SETTLE` for its own steps and the sweep; `REVOKE EXECUTE … FROM PUBLIC` on every function; the head advances once per inserted row; legal move `RECEIVED → RELEASED` for a documented free refusal (or `SETTLE 0`); any billed "free" refusal freezes; envelope "used" includes `ADJUST` and envelopes use no second margin; `UNMATCHED_CHARGE` goes to the provider account's single envelope account, otherwise `INITIAL`, and freezes; freeze threshold per reconciliation run and per line; the CI export uses the `lab-reconcile` read rights (not `fin_reader`); hash and order by sequence, never by time.
 
 **At P4-09a closeout:** privacy check of the public commit (rule 16), the spec-hash record above (rule 17), EXECUTION_ORDER / DECISIONS (final D-numbers) / CHATGPT_HANDOVER updates.
+
+## 14. Re-check against P4-06's final ID rules (2026-12-09, after P4-06 acceptance)
+
+Checked against P4-06's final branch (`dc0fde1`, app `210f3b5` = Hobbies Test 272): `DECISIONS.md` D125–D130 (final text; the closeout only added a note to D127), `data/Ids.kt` (`KINDS`, `minted`, `mintedRegex = [a-z]{2,4}_[0-9a-f]{32}`) and `WIRE_CONTRACT.md` §6.
+
+| Point | Result |
+|---|---|
+| Minted spelling `<kind>_<32 lowercase hex>` (D128) | matches §3 (`apr_`, `fint_`, `fatt_`, `frec_`) |
+| Kind names fit the registry pattern (2–4 lowercase letters) | yes: `apr` 3, `fint` 4, `fatt` 4, `frec` 4; none clashes with `run`, `enc`, `rwd`, `ent`, `ast`, `job`, `imp` |
+| "A new kind is a recorded decision" (`Ids.kt`) | the four kinds are part of the owner-approved design (§3) under D136; P4-09b adds them to `Ids.KINDS`, the web/connector copies and `WIRE_CONTRACT.md` §6 together, after PR #7 is merged |
+| Wire contract v1 (D129) | not touched: the journal lives in its own database, never in the sync `records` table |
+| Single hero writer (D130), legacy ids (D125), safe numbers (D126), create clash (D127) | not touched: the journal stores no game ids except an optional text entitlement/job reference (P4-13) |
+| "IDs are never compared across save histories" (D128) | consistent with §12: product logical keys (P4-13) carry the save-history id |
+
+No change to D131–D138 needed. Integration order: P4-06 (PR #7) first, then this docs-only branch; register conflicts (EXECUTION_ORDER, DECISIONS, DEFERRED) resolved after #7 merges.
