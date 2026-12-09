@@ -1252,6 +1252,10 @@ object TestHooks {
                 val stamp = System.currentTimeMillis()
                 val a = repo.add("B17 Boss $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK)
                 val b = repo.add("B17 Next $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK)
+                // P4-07 (D142, DEF-19): a title finished at a time before it was added is a backfill and gets no recap, so
+                // this scenario's titles were added days ago (as a real title being played is).
+                suspend fun addedEarlier(id: Long) { repo.get(id)?.let { repo.save(it.copy(addedAt = stamp - 3 * 86_400_000L)) } }
+                addedEarlier(a); addedEarlier(b)
                 repo.makeActive(a); repo.moveToTop(b)
                 val logs0 = repo.allLogsOnce().count { it.itemId == a }
                 val at = System.currentTimeMillis() - 90_000
@@ -1276,6 +1280,7 @@ object TestHooks {
                 out.append("SEPARATE_KILL_MOMENTS=").append(hero.pending.count { it.item == null && it.kind == "kill" && it.text.contains("B17 Boss") }).append('\n')
                 // Bedtime: nothing promoted, nothing started; the recap waits for the next game day.
                 val sh = repo.add("B17 Show $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
+                addedEarlier(sh)
                 val sq = repo.add("B17 Show Next $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
                 repo.makeActive(sh); repo.moveToTop(sq)
                 val fb = repo.finish(sh)
