@@ -41,6 +41,18 @@ class IdsTest {
         for (c in cases) assertEquals(c.toString(), l(c, "next"), Ids.phoneNext(l(c, "floor"), l(c, "tableSeq"), l(c, "maxPhone")))
     }
 
+    /** P4-06 closeout (correction 4): rows exactly as the server prints them; the phone reads the raw text. */
+    @Test fun p406_rawRowsFollowTheSharedCases() {
+        val cases = fx["rawRow"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size >= 20)
+        for (c in cases) {
+            val data = Json.parseToJsonElement(str(c, "raw")!!)
+            val want = str(c, "n")?.toLong()
+            assertEquals(c.toString(), want,
+                com.hobbies.tracker.cloud.CloudRows.rowNumber(str(c, "kind")!!, str(c, "id")!!, data, c["deleted"]!!.jsonPrimitive.booleanOrNull!!))
+        }
+    }
+
     @Test fun p406_rowNumbersFollowTheSharedCases() {
         val cases = fx["rowNumber"]!!.jsonArray.map { it.jsonObject }
         assertTrue(cases.size >= 10)

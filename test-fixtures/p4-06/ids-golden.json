@@ -1,5 +1,5 @@
 {
- "about": "P4-06 (D125-D129) shared ID cases, run on the phone (IdsTest), the web version and the Claude connector (scripts/ids-check.mjs) and the server trigger (supabase/tests/sync-db.test.mjs). Numbers are written as text so JavaScript can't round them while reading this file. Synthetic only.",
+ "about": "P4-06 (D125-D129) shared ID cases, run on the phone (IdsTest), the web version and the Claude connector (scripts/ids-check.mjs) and the server trigger (supabase/tests/sync-db.test.mjs). Numbers are written as text so JavaScript can't round them while reading this file. Synthetic only. rawRow (P4-06 closeout): rows exactly as PostgreSQL prints them (jsonb text); idText/itemIdText are what data->>'id' / data->>'itemId' return. The phone reads the raw text; the web and the connector read the ->> texts (before JavaScript can round a number); the server's hobbies_row_ok must agree.",
  "number": [
   {
    "s": "1",
@@ -572,6 +572,233 @@
     "wireMin": 1.0
    },
    "blocked": false
+  }
+ ],
+ "rawRow": [
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": 7}",
+   "idText": "7",
+   "itemIdText": null,
+   "deleted": false,
+   "n": "7"
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": \"7\"}",
+   "idText": "7",
+   "itemIdText": null,
+   "deleted": false,
+   "n": "7"
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": 7.0}",
+   "idText": "7.0",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": 7.0000000000000001}",
+   "idText": "7.0000000000000001",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": 6.9999999999999999}",
+   "idText": "6.9999999999999999",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "9007199254740991",
+   "raw": "{\"id\": 9007199254740990.9999999}",
+   "idText": "9007199254740990.9999999",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "9007199254740991",
+   "raw": "{\"id\": 9007199254740991}",
+   "idText": "9007199254740991",
+   "itemIdText": null,
+   "deleted": false,
+   "n": "9007199254740991"
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": \"07\"}",
+   "idText": "07",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": null}",
+   "idText": null,
+   "itemIdText": null,
+   "deleted": false,
+   "n": "7"
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"title\": \"no id field\"}",
+   "idText": null,
+   "itemIdText": null,
+   "deleted": false,
+   "n": "7"
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": true}",
+   "idText": "true",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": {\"n\": 7}}",
+   "idText": "{\"n\": 7}",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "007",
+   "raw": "{\"id\": 7}",
+   "idText": "7",
+   "itemIdText": null,
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": 3}",
+   "idText": "5",
+   "itemIdText": "3",
+   "deleted": false,
+   "n": "5"
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": \"3\"}",
+   "idText": "5",
+   "itemIdText": "3",
+   "deleted": false,
+   "n": "5"
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": 3.0}",
+   "idText": "5",
+   "itemIdText": "3.0",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": 3.00000000000000001}",
+   "idText": "5",
+   "itemIdText": "3.00000000000000001",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": 2.99999999999999999}",
+   "idText": "5",
+   "itemIdText": "2.99999999999999999",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": \"03\"}",
+   "idText": "5",
+   "itemIdText": "03",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": null}",
+   "idText": "5",
+   "itemIdText": null,
+   "deleted": false,
+   "n": "5"
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5}",
+   "idText": "5",
+   "itemIdText": null,
+   "deleted": false,
+   "n": "5"
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": 4.5}",
+   "idText": "5",
+   "itemIdText": "4.5",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5, \"itemId\": 9007199254740993}",
+   "idText": "5",
+   "itemIdText": "9007199254740993",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "log",
+   "id": "5",
+   "raw": "{\"id\": 5.00000000000000001, \"itemId\": 3}",
+   "idText": "5.00000000000000001",
+   "itemIdText": "3",
+   "deleted": false,
+   "n": null
+  },
+  {
+   "kind": "item",
+   "id": "7",
+   "raw": "{\"id\": 9.5}",
+   "idText": "9.5",
+   "itemIdText": null,
+   "deleted": true,
+   "n": "7"
   }
  ]
 }

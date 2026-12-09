@@ -65,7 +65,9 @@ globalThis.fetch = async (url, init = {}) => {
     if (m[1] === "is") where.push(`${k} is ${m[2] === "false" ? "false" : "true"}`);
     else { vals.push(decodeURIComponent(m[2])); where.push(`${k}::text = $${vals.length}`); }
   }
-  const r = await asService((c) => c.query(`select kind, id, data, deleted, rev, updated_at from public.records ${where.length ? "where " + where.join(" and ") : ""} order by rev`, vals));
+  // P4-06 closeout: "alias:data->>field" in select= is PostgREST's text of a JSON field (read before JavaScript rounds it).
+  const extra = (q.get("select") ?? "").split(",").map((x) => /^([a-z_]+):data->>([A-Za-z]+)$/.exec(x)).filter(Boolean).map((m) => `, data ->> '${m[2]}' as ${m[1]}`).join("");
+  const r = await asService((c) => c.query(`select kind, id, data, deleted, rev, updated_at${extra} from public.records ${where.length ? "where " + where.join(" and ") : ""} order by rev`, vals));
   return ok(r.rows.map((x) => ({ ...x, rev: +x.rev })));
 };
 
@@ -448,6 +450,21 @@ check("closeout: a new operation after the replacement works normally", (await g
   check("P4-06: an old row spelled 060 is not read as a title", !!r.error, JSON.stringify(r));
   r = await call("list_items", {});
   check("P4-06: list_items leaves the 060 row aside", !JSON.stringify(r).includes("Alias"), JSON.stringify(r).slice(0, 200));
+
+  // P4-06 closeout (correction 4): an old row whose id field is a number JavaScript would round to the row's number
+  // (7.0000000000000001 -> 7) is still set aside: the connector judges the exact text the server reads.
+  {
+    const c = await pool.connect();
+    try {
+      await c.query("alter table public.records disable trigger records_check_ids");
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '9070', $2::jsonb, 'web')", [U, '{"id": 9070.0000000000001, "title": "Near nine thousand seventy", "type": "MANGA", "moment": "QUICK", "status": "UP_NEXT", "queueOrder": 0}']);
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '9071', $2::jsonb, 'web')", [U, '{"id": 9071, "title": "Plain nine thousand seventy-one", "type": "MANGA", "moment": "QUICK", "status": "UP_NEXT", "queueOrder": 0}']);
+    } finally { await c.query("alter table public.records enable trigger records_check_ids"); c.release(); }
+  }
+  r = await call("get_item", { id: 9070 });
+  check("P4-06 closeout: a near-whole id field (9070.0000000000001) is not read as title 9070", !!r.error, JSON.stringify(r));
+  r = await call("list_items", {});
+  check("P4-06 closeout: list_items leaves it aside and keeps the plain row", !JSON.stringify(r).includes("Near nine") && JSON.stringify(r).includes("Plain nine"), JSON.stringify(r).slice(0, 200));
 
   // D129: a profile that needs a newer contract version gets nothing from this connector.
   await su("update public.hobbies_wire set wire = 2, wire_min = 2");

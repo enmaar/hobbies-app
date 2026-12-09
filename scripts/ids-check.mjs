@@ -51,6 +51,14 @@ for (const [name, impl] of [["web", web], ["connector", connector]]) {
     const got = impl.rowNumber(c.kind, c.id, c.data, c.deleted);
     if (got !== (c.n == null ? null : Number(c.n))) bad(`${name}: rowNumber(${JSON.stringify(c)}) = ${got}`);
   }
+  // P4-06 closeout (correction 4): rows as the server prints them. JavaScript rounds a number such as 7.0000000000000001
+  // to 7 while reading JSON, so the web and the connector judge the id fields by their exact text (data->>'id' and
+  // data->>'itemId', read with the row); the phone reads the same raw text; the server agrees (p406-closeout-db).
+  for (const c of fx.rawRow) {
+    ran++;
+    const got = impl.rowNumber(c.kind, c.id, JSON.parse(c.raw), c.deleted, { id: c.idText, itemId: c.itemIdText });
+    if (got !== (c.n == null ? null : Number(c.n))) bad(`${name}: raw row ${c.kind}:${c.id} ${c.raw} = ${got}`);
+  }
 }
 console.log(fail === 0 ? `PASS: ${ran} shared ID cases (web + Claude connector)` : `${fail} FAILURES of ${ran}`);
 process.exit(fail ? 1 : 0);
