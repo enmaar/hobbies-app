@@ -2379,6 +2379,63 @@ echo "P4-02 device checks failed: $p402_fail"
 crashes=$((crashes + p402_fail))
 
 fi
+if smoke_want "P4-10m"; then
+step "P4-10m free motion test: the living Hero scene (D146)"
+# D146: the Hero screen's painted scene, alive (breathing hero, camera drift, light, fireflies or dust), Hobbies Test only,
+# in memory only. Checks: it draws new frames while shown, the looks and skies can be picked, Motion Off gives one still
+# frame, +1 still works, no crash. Short screen recordings are kept for the owner's demo (smoke/p410m-*.mp4).
+p410m_fail=0
+p410m() { if [ "$2" = "$3" ]; then echo "P4-10m ok: $1"; else echo "P4-10m FAILED: $1 (got '$2', expected '$3')"; p410m_fail=$((p410m_fail + 1)); fi; }
+hero_route() { timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep "${1:-5}"; }
+frames_now() { val "$(hook --es test_scene get)" FRAMES; }
+# The emulator starts with Android's animations off (= a still frame); switch them on and start fresh so the app sees it.
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+hook --es test_ui set: > /dev/null
+adb shell am force-stop $PKG
+hero_route 6
+r=$(hook --es test_scene set:style=GENTLE,sky=dusk); echo "$r"
+p410m "the Hobbies Test may show the living scene" "$(val "$r" ALLOWED)" "true"
+p410m "the Gentle look is picked" "$(val "$r" STYLE)" "GENTLE"
+hero_route 6
+f1=$(frames_now); hero_route 4; f2=$(frames_now)
+echo "P4-10m info: frames $f1 -> $f2"
+p410m "the scene draws new frames while it is on screen (Gentle, dusk)" "$([ "${f2:-0}" -gt $(( ${f1:-0} + 10 )) ] && echo yes || echo "f1=$f1 f2=$f2")" "yes"
+r=$(hook --es test_scene get)
+p410m "the dusk scene is the one shown" "$(val "$r" SHOWN | cut -d: -f2-)" "GENTLE:dusk"
+adb exec-out screencap -p > smoke/p410m-a.png; sleep 1; adb exec-out screencap -p > smoke/p410m-b.png
+p410m "two moments look different (it moves)" "$([ "$(md5sum < smoke/p410m-a.png)" != "$(md5sum < smoke/p410m-b.png)" ] && echo yes || echo no)" "yes"
+check p410m-gentle
+# Demo recordings: each look at a few skies (8 s each).
+for combo in GENTLE:dusk LIVELY:dusk GENTLE:night LIVELY:night GENTLE:day LIVELY:day LIVELY:dawn; do
+  hook --es test_scene "set:style=${combo%%:*},sky=${combo##*:}" > /dev/null
+  hero_route 5
+  adb shell screenrecord --time-limit 8 --bit-rate 6000000 /sdcard/p410m.mp4 > /dev/null 2>&1
+  adb pull /sdcard/p410m.mp4 "smoke/p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-').mp4" > /dev/null 2>&1 || echo "P4-10m info: no recording for $combo"
+  adb exec-out screencap -p > "smoke/p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-').png"
+done
+r=$(hook --es test_scene get); echo "$r"
+p410m "the Lively look and every sky draw without trouble" "$(val "$r" SHOWN | cut -d: -f2-)" "LIVELY:dawn"
+check p410m-looks
+# Motion Off (Settings) = one still frame with the same light: no new frames while it stays on screen.
+hook --es test_ui set:motion=OFF > /dev/null
+hero_route 6
+f1=$(frames_now); hero_route 4; f2=$(frames_now)
+echo "P4-10m info: Motion Off frames $f1 -> $f2"
+p410m "Motion Off: the scene stays still (no new frames beyond a redraw or two)" "$([ "${f2:-0}" -le $(( ${f1:-0} + 3 )) ] && echo yes || echo "f1=$f1 f2=$f2")" "yes"
+hook --es test_ui set: > /dev/null
+# Still picture = the old Hero picture, unchanged.
+r=$(hook --es test_scene set:style=STILL,sky=now)
+p410m "the Still look is the old picture" "$(val "$r" STYLE)" "STILL"
+hero_route 4
+r=$(hook --es test_plus_one 1)
+p410m "core: +1 with the motion test" "$(val "$r" PLUS)" "ok"
+hook --es test_scene set:style=GENTLE,sky=now > /dev/null
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+check p410m
+echo "P4-10m device checks failed: $p410m_fail"
+crashes=$((crashes + p410m_fail))
+
+fi
 if smoke_want "Screenshots"; then
 step "Screenshots"
 # Screenshots of the Backup & recovery screen and the restore preview, printed into the log (base64) for the report.
