@@ -93,7 +93,7 @@ class LedgerTest {
             return lid
         }
 
-        fun undo(before: Item, logId: Long) { set(before); logs.removeAll { it.id == logId }; process() }
+        fun undo(before: Item, logId: Long, readAt: Long = Long.MAX_VALUE) { set(before); logs.removeAll { it.id == logId }; process(readAt = readAt) }
         fun finish(id: Long) { set(item(id).copy(status = Status.FINISHED, finishedAt = now)); process() }
         fun days(n: Long) { now += n * day }
         fun minutes(n: Long) { now += n * min }
@@ -570,9 +570,10 @@ class LedgerTest {
         val again = HeroBook(dir, clock = { s.now }).state.value
         assertEquals(s.st, again)
         dir.deleteRecursively()
-        // A real Undo (a round that reads the history after it) still takes it back, and the redo pays it once.
+        // A real Undo (a round that reads the history after it, with a read time as the app passes it) still takes it
+        // back, and the redo pays it once.
         s.minutes(1)
-        s.undo(before, lid)
+        s.undo(before, lid, readAt = s.now)
         assertFalse(sid in s.st.claimed)
         assertEquals(sid, s.st.ledger.entries.last().link)
         s.assertBooks("after undo")
