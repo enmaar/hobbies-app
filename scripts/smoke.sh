@@ -405,7 +405,10 @@ fpA=$(val "$r" FINGERPRINT)
 # can tidy the save between the source read and the backup.
 s=$(hook --es test_restore_settled 1); echo "$s"
 expect "P4-02 settled: the v2 restore settles exactly as expected" "$(val "$s" SETTLED_OK)" "true"
-expect "P4-07: the v2 restore starts the ledger with a restore checkpoint" "$(val "$s" SETTLED_LEDGER)" "new:restore"
+# P4-07 closeout (correction 6): the v2 fixture has no hero and the hero file was removed above, so nothing is imported:
+# no restore mark is written and there is no hero, hence no ledger (277 wrongly marked a hero-less restore).
+expect "P4-07: the hero-less v2 restore writes no restore mark" "$(val "$s" SETTLED_MARK_BEFORE)" "none"
+expect "P4-07: the hero-less v2 restore creates no ledger (no hero)" "$(val "$s" SETTLED_LEDGER)" "none"
 partsA=$(val "$(hook --es test_fingerprint 1)" PARTS)
 r=$(hook --es test_backup_checked 1); echo "$r"
 expect "create a checked backup" "$(val "$r" BACKUP)" "ok"

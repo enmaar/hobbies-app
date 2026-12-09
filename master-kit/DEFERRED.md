@@ -140,7 +140,19 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-07 review A-F3 / C / D | After a fold, a second payment of an id whose first payment was folded is not caught by the audit (invariant 2); `claimed` still blocks it in practice. Possible fix: keep a hash set of folded reward ids in the checkpoint | rethink (before the ledger reaches 4,000 entries) | Open |
 | P4-07 review C-3 | A correction whose linked payment is not among the kept entries (before the checkpoint or folded) is left out of invariant 2; its money still counts in invariant 1 | rethink | Open (accepted limit) |
 | P4-07 review A-F5 | Heroes from before B03a get checkpoint peakLevel / XP book 0 (the checkpoint is made before that round's migration); records only, no money | rethink | Open |
-| P4-07 review A-F6 | DEF-19 uses a 60-second grace ("finished within 60 s of being added" = added already finished), a refinement of the approved D142 wording | owner note at review | Open (needs owner OK) |
+| P4-07 review A-F6 | DEF-19 uses a 60-second grace ("finished within 60 s of being added" = added already finished), a refinement of the approved D142 wording | owner note at review | **Done (P4-07 closeout, `34cc41b`)**: strict D142 boundary `finishedAt <= addedAt` |
 | P4-07 review A-F7 | D143 uses the absolute book position (a replay starts from 0 after the B21 reset); a run that starts mid-book can count up to 2× real time; no engine-level replay-kill test yet | rethink | Open |
 | P4-07 review B-F9 | `stable.speedFrom` travels in the cloud hero row (web and server don't read `stable`) | B45 | Open (info) |
-| P4-07 review C-5 / D-F6 | No fsync of the folder after the hero-file rename; the restore mark is written after the save, so dying between the two gives an `update` checkpoint and keeps old celebrations (no money) | rethink | Open (accepted) |
+| P4-07 review C-5 / D-F6 | No fsync of the folder after the hero-file rename; the restore mark is written after the save, so dying between the two gives an `update` checkpoint and keeps old celebrations (no money) | rethink | **Done (P4-07 closeout, `34cc41b`)**: folder fsync after rename; mark written before the hero, bound to its hash |
+
+## P4-07 closeout internal reviews, 2026-12-09
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| P4-07 closeout A-F4 | The restore mark acts only while the hero hash matches; a sticker clean-up of the restored hero before its first change makes the mark stop applying, so old untagged celebrations may show once more (no money) | rethink | Open |
+| P4-07 closeout B-F4 | `normalize` is clock-dependent in the debug hook's `differsFromFile` (can falsely report "hero differs" for legacy stickers); app unaffected | rethink | Open (debug only) |
+| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14 | Open (info) |
+| P4-07 closeout B-F7 | Restore marks written by Hobbies Test 277 (old format) are ignored (same harmless outcome as A-F4); the connector `add_item` single-timestamp change needs an owner deploy OK (D85) | first release deploy (D85) | Open |
+| P4-07 closeout r2 A-N2 / B-N1 | A recap closed in read-only mode leaves its tagged reward queued; when this phone becomes the writer again, the boss reward or a folded level-up can show once more as a standalone moment (no money) | rethink | Open |
+| P4-07 closeout r2 A-N4 / B-N2 | A damaged current-version ledger without a checkpoint is never folded; each write may add a drift entry (grows without limit; nothing paid; "nocheckpoint" issue visible) | rethink | Open |
+| P4-07 closeout r2 B-N3 | The stale-round guard uses the wall clock; a clock step backwards between rounds could let a stale round take back a surprise (the next round pays it again from the same frozen roll). A per-process sequence would remove it | rethink | Open |
+| P4-07 closeout r2 A-N3 / B-N4 | `SETTLED_CP_MARK_SEEN` is printed but not asserted by smoke.sh where a mark is expected | next emulator-touching batch | Open |
