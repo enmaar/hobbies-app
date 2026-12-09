@@ -99,8 +99,6 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
   fi
   adb shell am force-stop $PKG
-  before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
-  echo "Before update: $before"
   # P4-05 closeout (internal review A-F1): keep the older build's release file as it is, because the new build migrates
   # it at its first start (before any hook can read it).
   [ -n "${prev_releases:-}" ] && adb shell "run-as $PKG cp files/releases.json files/releases_prev.json"
@@ -110,15 +108,21 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   if [ "${prev_tag#hobbies-test-}" -ge 190 ] 2>/dev/null; then
     timeout 60 adb shell am start -W -n $ACT > /dev/null
     adb exec-out "run-as $PKG cat files/rpg_state.json" > smoke/prev-hero.json 2>/dev/null
+    hero_settled=no
     for _ in 1 2 3 4 5 6; do
       sleep 10; adb exec-out "run-as $PKG cat files/rpg_state.json" > smoke/prev-hero.next 2>/dev/null
-      cmp -s smoke/prev-hero.json smoke/prev-hero.next && break; mv smoke/prev-hero.next smoke/prev-hero.json
+      if cmp -s smoke/prev-hero.json smoke/prev-hero.next; then hero_settled=yes; break; fi; mv smoke/prev-hero.next smoke/prev-hero.json
     done
     rm -f smoke/prev-hero.next
+    if [ "$hero_settled" = yes ]; then echo "OK: P4-07 upgrade: the older build's hero settled before the update"
+    else echo "FAILED: P4-07 upgrade: the older build's hero did not settle within a minute"; crashes=$((crashes + 1)); fi
     adb shell am force-stop $PKG
     if adb shell "run-as $PKG cp files/rpg_state.json files/rpg_state_prev.json && echo copied" | grep -q copied; then prev_hero=1
     else echo "FAILED: P4-07 upgrade: the older build's hero could not be kept for the check"; crashes=$((crashes + 1)); fi
   fi
+  # Captured after the older build's last run (P4-07 final review B-F1), right before the update.
+  before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
+  echo "Before update: $before"
   out=$(adb install -r -d "$APK" 2>&1); echo "$out"
   after=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "After update:  $after"

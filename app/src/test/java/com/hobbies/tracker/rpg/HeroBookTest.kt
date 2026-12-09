@@ -286,12 +286,17 @@ class HeroBookTest {
         var t = now
         val b = HeroBook(dir, clock = { t.also { t -= 60_000 } })
         val tickA = b.readTick() // round A starts reading its history
-        b.update { it.copy(name = "round B") }.also { b.notePaid(listOf("chest:77")) }
-        assertEquals("paid after A read: A keeps it", setOf("chest:77"), b.paidAfter(tickA))
+        val tickB = b.readTick() // round B reads after A (with the new log)
+        b.update { it.copy(name = "round B") }.also { b.notePaid(listOf("chest:77"), tickB) }
+        assertEquals("B read after A: A keeps B's surprise", setOf("chest:77"), b.paidAfter(tickA))
         val tickC = b.readTick() // a later round (a genuine Undo) reads after the payment
-        assertTrue("a round that read after the payment may take it back", b.paidAfter(tickC).isEmpty())
+        assertTrue("a round that read after the payer may take it back", b.paidAfter(tickC).isEmpty())
+        // Review A-F1: B reads (log there), the user taps Undo, C reads (log gone), THEN B pays: C may take it back.
+        val tB2 = b.readTick(); val tC2 = b.readTick()
+        b.notePaid(listOf("chest:78"), tB2)
+        assertFalse("C read after B: not shielded from C", "chest:78" in b.paidAfter(tC2))
         // Bounded.
-        repeat(HeroBook.PAID_KEEP + 50) { b.notePaid(listOf("chest:x$it")) }
+        repeat(HeroBook.PAID_KEEP + 50) { b.notePaid(listOf("chest:x$it"), b.readTick()) }
         assertTrue(b.paidAfter(0).size <= HeroBook.PAID_KEEP)
     }
 

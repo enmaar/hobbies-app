@@ -62,18 +62,21 @@ class HeroBook(
     private val ticks = java.util.concurrent.atomic.AtomicLong()
     private val paidTick = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** Taken by a reward round BEFORE it reads the history. */
-    fun readTick(): Long = ticks.get()
+    /** Taken by a reward round BEFORE it reads the history: every round gets its own, increasing number. */
+    fun readTick(): Long = ticks.incrementAndGet()
 
-    /** Called (under the lock, inside [update]) by a round for the surprises it pays. */
-    fun notePaid(ids: Collection<String>) {
+    /**
+     * Called (under the lock, inside [update]) by a round for the surprises it pays, with ITS OWN [readTick]: what counts
+     * is whose history read came first, not who paid first (internal review A-F1: a round that read the log before an
+     * Undo and pays after it must not shield its surprise from the round that read after the Undo).
+     */
+    fun notePaid(ids: Collection<String>, payerReadTick: Long) {
         if (ids.isEmpty()) return
-        val t = ticks.incrementAndGet()
-        ids.forEach { paidTick[it] = t }
+        ids.forEach { paidTick[it] = payerReadTick }
         if (paidTick.size > PAID_KEEP) paidTick.entries.sortedBy { it.value }.take(paidTick.size - PAID_KEEP).forEach { paidTick.remove(it.key, it.value) }
     }
 
-    /** The surprises paid after [tick] (by another round): a round that read its history at [tick] keeps them. */
+    /** The surprises paid by a round that read its history after [tick]: a round that read at [tick] keeps them. */
     fun paidAfter(tick: Long): Set<String> = paidTick.filterValues { it > tick }.keys.toSet()
 
     fun encode(s: RpgState): String = json.encodeToString(RpgState.serializer(), s)
@@ -207,6 +210,8 @@ class HeroBook(
         }
         try { replaceLocked(s, "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
+            // Internal review A-F2: the mark was written for a hero that never arrived.
+            dropMark()
             return@withLock false
         }
         true

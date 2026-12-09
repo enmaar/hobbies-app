@@ -137,7 +137,7 @@ class RpgStore(private val context: Context) {
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
             }
-            book.notePaid(payout.got.map { it.first.id }.filter { Surprises.isSurprise(it) })
+            book.notePaid(payout.got.map { it.first.id }.filter { Surprises.isSurprise(it) }, readTick)
             val pulled = payout.got.mapNotNull { it.second }
             val kills = events.filter { it.kind == "kill" }
             val stash = base.stash.toMutableList()

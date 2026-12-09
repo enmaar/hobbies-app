@@ -775,7 +775,9 @@ class StableRewardsTest {
             val l = s.logs.first { it.id == Surprises.logIdOf(id) }; Rpg.gameDay(l.at) >= Rpg.gameDay(t0 - day) })
         assertTrue("nothing claimed is paid again", ev.none { it in legacy.claimed })
         // The same legacy save, migrated again (e.g. restored twice), gives the same result.
-        val s2 = Sim(s.items.toList(), s.logs.toList(), st = s.st.copy(stable = StableRewards(), claimed = (oldQuests - skipped + oldDrops + "level:2").toSet(), gold = legacy.gold), now = t0 + 2 * hour)
+        // (A legacy save has no reward ledger: P4-07 final verification 3 claims ids the ledger shows as paid before paying,
+        // so keeping the first round's ledger here would rightly pay nothing.)
+        val s2 = Sim(s.items.toList(), s.logs.toList(), st = s.st.copy(stable = StableRewards(), claimed = (oldQuests - skipped + oldDrops + "level:2").toSet(), gold = legacy.gold, ledger = RewardLedger()), now = t0 + 2 * hour)
         assertEquals(ev, s2.process().map { it.id })
     }
 

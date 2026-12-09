@@ -1109,6 +1109,12 @@ class SyncEngine(
                 local.applyPrefs(prefs ?: JsonObject(emptyMap()), complete = true)
                 compare(online)
             } } catch (e: HeroNotReplaced) { return Choice.Failed(HERO_NOT_REPLACED) }
+            catch (e: Exception) {
+                // Internal review B-F2: anything failing after the hero was swapped (settings, the check) leaves titles
+                // rolled back but the online hero in place: syncing pauses for a recovery, the backup from before is kept.
+                if (hero != null) save(state.copy(needs = "recovery"))
+                throw e
+            }
             problem?.let {
                 save(state.copy(needs = "recovery"))
                 return Choice.Failed("Checking the recovered save found a difference ($it). Syncing stays paused; your backup from just before is kept.")

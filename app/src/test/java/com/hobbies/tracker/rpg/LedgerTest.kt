@@ -554,7 +554,7 @@ class LedgerTest {
         val before = s.item(1)
         val lid = s.plus(1)
         val sid = s.st.claimed.first { Surprises.isSurprise(it) && Surprises.logIdOf(it) == lid }
-        order.notePaid(listOf(sid))
+        order.notePaid(listOf(sid), order.readTick()) // B read after A
         val afterB = s.st
         val day = s.st.recentSurprises.getValue(sid).day!!
         val dayCount = s.st.stable.surpriseDays.getValue(day).count
