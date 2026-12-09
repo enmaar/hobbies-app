@@ -12,7 +12,9 @@
 import { gameDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
 // B04a: the same progression rules as the phone and the web version (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday } from "./progress.ts";
-import { runOperation, newOpId, mergeWrite, opHash } from "./syncwrite.ts";
+import { runOperation, newOpId, mergeWrite, opHash, createClash, withFreshIds } from "./syncwrite.ts";
+// P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash and the wire version (shared cases in CI).
+import { newWebId, idNumber, wireRefusal } from "./ids.ts";
 import { isArchived, setAside as sharedSetAside, momentOff as offIn, placeOf as placeIn, refusesPlace } from "./eligibility.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -72,9 +74,9 @@ function newItem(p: Partial<Item>): Item {
   } as Item;
 }
 
-/** Ids made here are large and time-based so they never clash with ids the phone makes. */
+/** P4-06 (D126): new titles and sessions get random numbers from 2^52 up, apart from every number made before. */
 function newId(): number {
-  return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  return newWebId();
 }
 
 // ---------------------------------------------------------------- database
@@ -130,9 +132,11 @@ class Store {
     return this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=id,data,rev,updated_at`));
   }
   async items(): Promise<Item[]> {
-    return (await this.rows("item")).map((r) => r.data as Item);
+    // P4-06 (D126): a row whose number isn't a safe plain number (an old "007", or too big) is left aside.
+    return (await this.rows("item")).filter((r) => idNumber(r.id) != null).map((r) => r.data as Item);
   }
   async item(id: number | string): Promise<Item> {
+    if (idNumber(typeof id === "string" ? id : Number(id)) == null) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
     const rows = this.keep("item", await db(`records?user_id=eq.${this.user}&kind=eq.item&id=eq.${encodeURIComponent(String(id))}&deleted=is.false&select=id,data,rev`));
     if (!rows?.length) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
     return rows[0].data;
@@ -145,13 +149,21 @@ class Store {
     return await db(`rpc/${fn}`, { method: "POST", body: JSON.stringify({ ...args, p_user: this.user }) });
   }
   async epoch(): Promise<string | null> {
-    if (this.epochCache === undefined) this.epochCache = (await this.rpc("hobbies_head", {}))?.epoch ?? null;
+    if (this.epochCache === undefined) {
+      const head = await this.rpc("hobbies_head", {});
+      this.epochCache = head?.epoch ?? null;
+      this.wireBlock = wireRefusal(head);
+    }
     return this.epochCache!;
   }
+  /** P4-06 (D129): why this connector may not write to the profile (it needs a newer contract version), or null. */
+  private wireBlock: string | null = null;
   async write(writes: any[], o: { atomic?: boolean; opId?: string | null; opHash?: string | null } = {}): Promise<any> {
+    const epoch = await this.epoch();
+    if (this.wireBlock) throw new UserError("The online profile needs a newer version of the Claude connector. Nothing was changed.");
     const res = await this.rpc("hobbies_write", {
       p_writes: writes, p_atomic: !!o.atomic, p_op_id: o.opId ?? null, p_op_hash: o.opHash ?? null,
-      p_epoch: await this.epoch(), p_device: SOURCE, p_source: SOURCE,
+      p_epoch: epoch, p_device: SOURCE, p_source: SOURCE,
     });
     if (res?.status === "epoch") throw new UserError("The online profile was just replaced from the phone. Please try again.");
     for (const r of res?.results ?? res?.result?.results ?? []) if (r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
@@ -175,19 +187,44 @@ class Store {
   async putItems(items: Item[]) {
     await this.put("item", items.map((i) => ({ id: i.id, data: i })));
   }
+  /**
+   * P4-06 (D127): saves a NEW title and the changes it brings in one step. make() builds the list (new title first) with a
+   * fresh number each time; if that number is taken online nothing is written and it is made again (at most 3 tries).
+   */
+  async createItem(make: () => Item[]): Promise<Item[]> {
+    const res = await withFreshIds(async () => {
+      const list = make();
+      const writes = list.map((x, n) => {
+        const id = String(x.id); const prev = this.seen.get(`item:${id}`);
+        return n === 0 || !prev ? { kind: "item", id, mode: "create", data: x } : { ...mergeWrite("item", prev.data, x), id };
+      });
+      const r = await this.write(writes, { atomic: true });
+      if (createClash(r, writes)) return { status: "clash" };
+      const bad = (r.results ?? []).filter((x: any) => x.status !== "applied" && x.status !== "demoted");
+      if (bad.length) throw new Error(`Some changes were refused (${[...new Set(bad.map((x: any) => x.status))].join(", ")}). Read the titles again and retry.`);
+      return { status: "applied", list };
+    });
+    if (res.status !== "applied") throw new Error("Couldn't find a free number for the new title. Nothing was changed; try again.");
+    return res.list;
+  }
   /** One progress operation (see syncwrite.ts). */
-  async operation(opId: string, intent: Record<string, unknown>, itemId: number | string, plan: (cur: any) => any): Promise<any> {
-    const cur = this.seen.get(`item:${itemId}`);
-    const res = await runOperation({
-      call: (args: any) => this.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
-      opId, intent, current: cur ? { data: cur.data, rev: cur.rev, deleted: false } : null, plan, source: SOURCE,
+  // P4-06 (D127): makePlan() gives the plan with FRESH session numbers each time it is called. When a number is taken
+  // online nothing is applied (and no operation recorded), so the same operation id is sent again with new numbers: the
+  // request (intent) doesn't contain the numbers, so a later retry with the same operation_id is still recognised.
+  async operation(opId: string, intent: Record<string, unknown>, itemId: number | string, makePlan: () => (cur: any) => any): Promise<any> {
+    const res = await withFreshIds(() => {
+      const cur = this.seen.get(`item:${itemId}`);
+      return runOperation({
+        call: (args: any) => this.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
+        opId, intent, current: cur ? { data: cur.data, rev: cur.rev, deleted: false } : null, plan: makePlan(), source: SOURCE,
+      });
     });
     if (res.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
     if (res.status === "deleted") throw new UserError("That title was deleted.");
     // B04b closeout: this operation_id was applied before the online profile was replaced, and its effect isn't part of
     // the profile now. Nothing was written; say so instead of reporting it as done.
     if (res.status === "stale") throw new UserError(res.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
-    if (res.status === "failed" || res.status === "invalid" || res.status === "conflict") throw new Error(res.why ?? res.message ?? `Not saved (${res.status}). Try again.`);
+    if (res.status === "failed" || res.status === "invalid" || res.status === "conflict" || res.status === "clash") throw new Error(res.why ?? res.message ?? `Not saved (${res.status}). Try again.`);
     return res;
   }
 }
@@ -455,7 +492,8 @@ const tools: Record<string, Tool> = {
       const off = refusesPlace(prefs?.data, item.moment, placeIn(item));
       if (off) item = { ...item, status: "ON_HOLD", shelf: "SOMEDAY", startedAt: a.fields?.startedAt != null ? item.startedAt : null };
       const changes = item.status === "ACTIVE" ? demoteOthers(all, item) : [];
-      await s.putItems([item, ...changes]);
+      // P4-06 (D127): a fresh number on every try (a taken number writes nothing).
+      await s.createItem(() => { item = { ...item, id: newId() }; return [item, ...changes]; });
       return { added: brief(item), movedToUpNext: changes.map((c) => c.title), note: off ? `${MOMENTS[item.moment].label} is switched off on the phone, so this title waits in Someday.` : undefined };
     },
   },
@@ -551,10 +589,9 @@ const tools: Record<string, Tool> = {
       // P4-03 closeout F06: a switched-off moment gets no new current pick when a title finishes (even a transient one).
       const next = momentOff(await s.one("prefs", "main"), i.moment) ? null : nextAfterFinish(i, all, promote === true, now);
       const promoted = next && promote === true ? next : null;
-      const logId = newId();
       const opId = newOpId("claude:finish");
       // B04b: one operation (title, new pick, FINISH log): all saved or none, planned again on the newest title if needed.
-      const res = await s.operation(opId, { kind: "FINISH", itemId: i.id }, i.id, (cur: any) => {
+      const res = await s.operation(opId, { kind: "FINISH", itemId: i.id }, i.id, () => { const logId = newId(); return (cur: any) => {
         const p = planFinish(cur, now);
         if (p.refused) return { refused: p.refused };
         const prev = promoted ? s.seen.get(`item:${promoted.id}`) : null;
@@ -563,7 +600,7 @@ const tools: Record<string, Tool> = {
           ...(promoted && prev ? [{ ...mergeWrite("item", prev.data, promoted), id: String(promoted.id) }] : []),
           { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
         ] };
-      });
+      }; });
       if (res.status === "refused") return { finished: i.title, alreadyFinished: true, newCurrentPick: null };
       return { finished: done.title, newCurrentPick: promoted?.title ?? null, upNext: !promoted && next ? next.title : undefined };
     },
@@ -607,10 +644,9 @@ const tools: Record<string, Tool> = {
       // B04b: an operation with an id: a retried call with the same operation_id is applied once (checked by the
       // database), the same id with a different request is refused, and a +1 made on the phone meanwhile still counts.
       const opId = op ? `claude:${op}` : newOpId("claude:log");
-      const logId = newId();
       let after: any = null; let logged: any = null;
       const intent = { kind: "PLUS", itemId: i.id, amount: a.amount ?? null, minutes: a.minutes ?? null };
-      const res = await s.operation(opId, intent, i.id, (cur: any) => {
+      const res = await s.operation(opId, intent, i.id, () => { const logId = newId(); return (cur: any) => {
         // Final closeout C02: checked on the title as the server has it, so also on every conflict retry (the title may
         // have been set aside on the phone meanwhile). Nothing is written: no progress, no log, so no reward.
         if (setAside(cur)) return { refused: "SET_ASIDE" };
@@ -618,7 +654,7 @@ const tools: Record<string, Tool> = {
         if (p.refused) return { refused: p.refused };
         after = p.after; logged = p.log;
         return { writes: [{ kind: "item", id: String(i.id), data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }] };
-      });
+      }; });
       if (res.status === "duplicate") return { duplicate: true, item: brief(await s.item(a.id)) };
       if (res.status === "refused") {
         if (res.reason === "SET_ASIDE") {

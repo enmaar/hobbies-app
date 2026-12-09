@@ -1,5 +1,6 @@
 package com.hobbies.tracker.cloud
 
+import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.data.ProgressFields
@@ -38,6 +39,24 @@ object CloudRows {
         val o = withExtra(json.encodeToJsonElement(LogEntry.serializer(), l).jsonObject, l.extra)
         // Logs without an operation id are sent without the field (as before B04b), so nothing changes for them online.
         return if (l.opId == null) JsonObject(o - "opId") else o
+    }
+
+    /**
+     * P4-06 (D126): the number of a title or session row, or null when the row must be set aside (counted, never read as
+     * another title). The id must be canonical safe digits; a live row's own "id" field, when present, must name the same
+     * number; a live session's "itemId" must be a safe number too. Deleted rows only need a safe id.
+     */
+    fun rowNumber(kind: String, id: String, data: JsonElement, deleted: Boolean): Long? {
+        val n = Ids.number(id) ?: return null
+        if (deleted || kind !in setOf("item", "log")) return n
+        val o = data as? JsonObject ?: return n
+        fun same(e: JsonElement?): Boolean = e == null || e is JsonNull || (e is JsonPrimitive && Ids.number(e.content) == n)
+        if (!same(o["id"])) return null
+        if (kind == "log") {
+            val item = o["itemId"]
+            if (item != null && item !is JsonNull && (item !is JsonPrimitive || Ids.number(item.content) == null)) return null
+        }
+        return n
     }
 
     /** A row's data as a title; null when it can't be read (counted and retried, never silently skipped). */

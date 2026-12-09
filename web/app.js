@@ -3,7 +3,9 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { gameDay, zoneAt } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
-import { runOperation, newOpId, mergeWrite } from "./syncwrite.js";
+import { runOperation, newOpId, mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
+// P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
+import { newWebId, wireRefusal, idNumber } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
@@ -35,8 +37,11 @@ const state = { session: null, items: new Map(), logs: new Map(), prefs: null, s
 // B04b: each row as last read from the online profile ({ data, rev }): the base for safe writes. And the profile's save history.
 const seen = new Map();
 let epoch = null;
+let wireBlock = null; // P4-06 (D129): why this page may not write (a newer wire version), or null
+let saveClash = false; // P4-06 (D127): the last save() met a number that is already taken online
 
-function newId() { return Date.now() * 1000 + Math.floor(Math.random() * 1000); }
+// P4-06 (D126): new titles and sessions get random numbers from 2^52 up (never the same as any number made before).
+function newId() { return newWebId(); }
 function blankItem(p) {
   return {
     id: newId(), title: "", type: "GAME", moment: "DECK", status: "UP_NEXT", queueOrder: 0,
@@ -80,6 +85,8 @@ function progressFraction(i) {
 // someone else changed it), deleted titles stay deleted, and nothing is written into a profile that was replaced
 // meanwhile (save history "epoch").
 async function write(writes, { atomic = false, opId = null, opHash = null } = {}) {
+  // P4-06 (D129): a profile that needs a newer contract version gets nothing from this page (reads keep working).
+  if (wireBlock) { toast(wireBlock); throw new Error("wire"); }
   const { data, error } = await sb.rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: epoch, p_device: SOURCE, p_source: SOURCE });
   if (error) { toast("Couldn't save: " + error.message); throw error; }
   if (data.status === "epoch") { toast("Your online profile was replaced from your phone. Showing it now."); await loadAll(); throw new Error("epoch"); }
@@ -95,7 +102,8 @@ function remember(results) {
   }
 }
 // Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
-async function save(kind, list) {
+async function save(kind, list, { atomic = false } = {}) {
+  saveClash = false;
   if (!list.length) return true;
   let ok = true;
   const writes = list.map((x) => {
@@ -106,7 +114,10 @@ async function save(kind, list) {
   });
   for (let n = 0; n < writes.length; n += 200) {
     let res;
-    try { res = await write(writes.slice(n, n + 200)); } catch (e) { toast("Couldn't save; check your connection."); render(); return false; }
+    const chunk = writes.slice(n, n + 200);
+    try { res = await write(chunk, { atomic }); } catch (e) { toast(wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
+    // P4-06 (D127): a new number that is taken online: the caller tries again with a fresh one (nothing overwritten).
+    if (createClash(res, chunk)) { saveClash = true; render(); return false; }
     const refused = (res.results ?? []).filter((r) => r.status !== "applied" && r.status !== "demoted");
     if (refused.some((r) => r.status === "deleted")) toast("That title was deleted on another device.");
     else if (refused.length) toast("Some changes couldn't be saved; showing what's online.");
@@ -115,13 +126,28 @@ async function save(kind, list) {
   render();
   return ok;
 }
-async function saveItems(list) {
+async function saveItems(list, opts) {
   list.forEach((i) => state.items.set(String(i.id), i));
   render();
-  return save("item", list.map((i) => ({ id: i.id, data: i })));
+  return save("item", list.map((i) => ({ id: i.id, data: i })), opts);
+}
+
+// P4-06 (D127): saves a new title (with the changes it brings) in one step; if its number is taken online, nothing is
+// written and it is made again with a fresh number (at most 3 tries). make() builds the list, the new title first.
+async function createTitle(make) {
+  const res = await withFreshIds(async () => {
+    const list = make();
+    const ok = await saveItems(list, { atomic: true });
+    return saveClash ? { status: "clash" } : { status: ok ? "applied" : "failed", item: list[0] };
+  });
+  if (res.status !== "applied") { if (res.why) { toast("Couldn't save; nothing was changed."); await loadAll().catch(() => {}); render(); } return null; }
+  return res.item;
 }
 
 function applyRow(r) {
+  // P4-06 (D126): a title or session row whose number isn't a safe plain number (an old "007", or one too big for this
+  // page to hold exactly) is left aside: never shown, edited or confused with another title.
+  if ((r.kind === "item" || r.kind === "log") && idNumber(r.id) == null) return;
   const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
   if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
   else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
@@ -132,7 +158,7 @@ function applyRow(r) {
 async function loadAll() {
   state.items.clear(); state.logs.clear(); seen.clear();
   const head = await sb.rpc("hobbies_head");
-  if (!head.error) epoch = head.data?.epoch ?? null;
+  if (!head.error) { epoch = head.data?.epoch ?? null; wireBlock = wireRefusal(head.data); }
   let since = 0;
   while (true) {
     const { data, error } = await sb.from("records").select("kind,id,data,deleted,rev,updated_at").gt("rev", since).order("rev").limit(1000);
@@ -181,23 +207,26 @@ async function plusOne(id) {
   const plan = planPlus(i, null, now);
   if (plan.refused === "AT_END") { toast(`${MOMENTS[i.moment].emoji} ${i.title} is already at the end. Mark it finished?`); return; }
   if (plan.refused) return;
-  const logId = newId();
-  const opId = newOpId("web:plus");
   plusBusy.add(key); lastPlusAt.set(key, now);
   let res;
   try {
     state.items.set(key, plan.after); render();
     // One operation: planned again on the newest title if the phone or Claude changed it meanwhile (both +1s count).
-    res = await runOperation({
-      call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
-      opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
-      plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
-      source: SOURCE,
+    // P4-06 (D127): if its new session number is taken online nothing was applied; a fresh number and id are tried.
+    res = await withFreshIds(() => {
+      const logId = newId();
+      const opId = newOpId("web:plus");
+      return runOperation({
+        call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+        opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
+        plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
+        source: SOURCE,
+      });
     });
   } finally { plusBusy.delete(key); }
   if (res.status !== "applied" && res.status !== "duplicate") {
     state.items.set(key, seen.get(`item:${key}`)?.data ?? i); render();
-    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : "Couldn't save; nothing was changed.");
+    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : (wireBlock ?? "Couldn't save; nothing was changed."));
     return;
   }
   render();
@@ -227,25 +256,28 @@ async function finish(id, rating, note, quote) {
   const promote = promotesOnFinish(i.moment);
   // P4-03 closeout F06: a switched-off moment gets no new current pick (nor an Up next suggestion) when a title finishes.
   const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items(), promote, now);
-  const logId = newId();
-  const opId = newOpId("web:finish");
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.
-  const res = await runOperation({
-    call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
-    opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
-    plan: (cur) => {
-      const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
-      const nx = next && promote ? seen.get(`item:${next.id}`) : null;
-      return { writes: [
-        { kind: "item", id: String(i.id), data: { ...p.after, rating: rating ?? cur.rating, note: note ?? cur.note, ...memQuote(quote, cur) } },
-        ...(nx ? [mergeWrite("item", nx.data, next)] : []),
-        { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
-      ] };
-    },
-    source: SOURCE,
+  // P4-06 (D127): a FINISH log number taken online applies nothing; a fresh number and id are tried.
+  const res = await withFreshIds(() => {
+    const logId = newId();
+    const opId = newOpId("web:finish");
+    return runOperation({
+      call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+      opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
+      plan: (cur) => {
+        const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
+        const nx = next && promote ? seen.get(`item:${next.id}`) : null;
+        return { writes: [
+          { kind: "item", id: String(i.id), data: { ...p.after, rating: rating ?? cur.rating, note: note ?? cur.note, ...memQuote(quote, cur) } },
+          ...(nx ? [mergeWrite("item", nx.data, next)] : []),
+          { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
+        ] };
+      },
+      source: SOURCE,
+    });
   });
   if (res.status === "refused") { toast(`${i.title} is already finished`); return; }
-  if (res.status !== "applied" && res.status !== "duplicate") { toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : "Couldn't save; nothing was changed."); return; }
+  if (res.status !== "applied" && res.status !== "duplicate") { toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : (wireBlock ?? "Couldn't save; nothing was changed.")); return; }
   render();
   toast(next && promote ? `🎉 Finished ${i.title}. Up now: ${next.title}` : next ? `🎉 Finished ${i.title}. Up next: ${next.title}, start it when you're ready.` : `🎉 Finished ${i.title}`);
 }
@@ -263,16 +295,19 @@ async function moveInQueue(id, dir) {
 async function addTitle(title, moment, type, where) {
   // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
   if (momentOff(state.prefs, moment)) {
-    const s = blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null });
-    await saveItems([s]);
+    const s = await createTitle(() => [blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null })]);
+    if (!s) return;
     toast(`Added ${s.title} to Someday: ${offText(MOMENTS[moment].label)}`);
     return;
   }
   const hasActive = inMoment(moment, "ACTIVE").length > 0;
   const q = inMoment(moment, "UP_NEXT").map((x) => x.queueOrder);
   const status = where === "now" || !hasActive ? "ACTIVE" : "UP_NEXT";
-  const i = blankItem({ title: title.trim(), moment, type, status, queueOrder: where === "top" ? Math.min(0, ...q) - 1 : Math.max(0, ...q) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
-  await saveItems([i, ...(status === "ACTIVE" ? demoteOthers(i) : [])]);
+  const i = await createTitle(() => {
+    const n = blankItem({ title: title.trim(), moment, type, status, queueOrder: where === "top" ? Math.min(0, ...q) - 1 : Math.max(0, ...q) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
+    return [n, ...(status === "ACTIVE" ? demoteOthers(n) : [])];
+  });
+  if (!i) return;
   toast(`Added ${i.title}. Your phone will fill in the cover.`);
 }
 

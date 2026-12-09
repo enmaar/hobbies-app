@@ -410,6 +410,54 @@ check("closeout: Claude retrying that operation_id afterwards is told it isn't p
 r = await call("log_progress", { id: 50, operation_id: "op-across-2" });
 check("closeout: a new operation after the replacement works normally", (await get(50)).chapter === 4, JSON.stringify(r));
 
+// ------------------------------------------------------------------ P4-06 (D126, D127, D129)
+{
+  // The next web number made by the connector is forced once (secure random replaced for one call), so a clash can be
+  // made on purpose: that number is already used online by another session / title.
+  const realRandom = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  const forceNext = (byte) => { let once = true; globalThis.crypto.getRandomValues = (b) => { if (once && b.length === 7) { once = false; b.fill(byte); return b; } return realRandom(b); }; };
+  const forced = (byte) => 2 ** 52 + (byte * (256 ** 6 - 1) / 255) * 16 + (byte & 15);
+  const restoreRandom = () => { globalThis.crypto.getRandomValues = realRandom; };
+  try {
+    await put("item", item({ id: 6060, title: "Clash target", moment: "QUICK", type: "MANGA", status: "ACTIVE", chapter: 5, totalChapters: 100 }));
+    const taken = forced(0x11);
+    await put("log", { id: taken, itemId: 6060, moment: "QUICK", type: "MANGA", at: 1, minutes: 6, units: 1, kind: "PLUS" });
+    forceNext(0x11);
+    let r = await call("log_progress", { id: 6060, operation_id: "op-p406-clash" });
+    check("P4-06: Claude's session number taken online: tried again with a fresh number, counted once", !r.error && (await get(6060)).chapter === 6, JSON.stringify(r));
+    const mine = (await logs()).filter((l) => l.opId === "claude:op-p406-clash");
+    check("P4-06: the new session has a fresh safe number, the other session is untouched", mine.length === 1 && mine[0].id !== taken && mine[0].id >= 2 ** 52 && Number.isSafeInteger(mine[0].id)
+      && (await su("select data from public.records where user_id=$1 and kind='log' and id=$2", [U, String(taken)])).rows[0].data.opId === undefined, JSON.stringify(mine));
+    r = await call("log_progress", { id: 6060, operation_id: "op-p406-clash" });
+    check("P4-06: retrying that operation_id later still counts once", r.duplicate === true && (await get(6060)).chapter === 6, JSON.stringify(r));
+
+    const takenTitle = forced(0x22);
+    await put("item", item({ id: takenTitle, title: "Already here", moment: "DECK", type: "GAME", status: "UP_NEXT" }));
+    forceNext(0x22);
+    r = await call("add_item", { title: "Brand new", moment: "DECK" });
+    const added = (await su("select id, data from public.records where user_id=$1 and kind='item' and data->>'title' = 'Brand new'", [U])).rows;
+    check("P4-06: a new title whose number is taken gets a fresh number; the other title is untouched",
+      !r.error && added.length === 1 && added[0].id !== String(takenTitle) && (await get(takenTitle)).title === "Already here", JSON.stringify(r));
+  } finally { restoreRandom(); }
+
+  // D126: a number in another spelling is not a title here.
+  await su("set session_replication_role = replica");
+  await su("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '060', $2, 'web')", [U, JSON.stringify(item({ id: 60, title: "Alias" }))]);
+  await su("set session_replication_role = origin");
+  let r = await call("get_item", { id: "060" });
+  check("P4-06: an old row spelled 060 is not read as a title", !!r.error, JSON.stringify(r));
+  r = await call("list_items", {});
+  check("P4-06: list_items leaves the 060 row aside", !JSON.stringify(r).includes("Alias"), JSON.stringify(r).slice(0, 200));
+
+  // D129: a profile that needs a newer contract version gets nothing from this connector.
+  await su("update public.hobbies_wire set wire = 2, wire_min = 2");
+  const before = (await su("select count(*) n from public.records where user_id=$1", [U])).rows[0].n;
+  r = await call("add_item", { title: "Too new", moment: "DECK" });
+  const after = (await su("select count(*) n from public.records where user_id=$1", [U])).rows[0].n;
+  check("P4-06: wire version 2 required: the connector refuses to write and nothing is written", /newer version/.test(r.error ?? "") && before === after, JSON.stringify(r));
+  await su("update public.hobbies_wire set wire = 1, wire_min = 1");
+}
+
 await pool.end();
 await admin.query(`drop database if exists ${DB}`);
 await admin.end();

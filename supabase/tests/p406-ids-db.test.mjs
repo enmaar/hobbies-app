@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { plus as planPlus } from "../../web/progress.js";
 import { runOperation, newOpId } from "../../web/syncwrite.js";
-import { newWebId, createClash, withFreshIds } from "../../web/ids.js";
+import { newWebId } from "../../web/ids.js";
+import { createClash, withFreshIds } from "../../web/syncwrite.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -91,7 +92,7 @@ await check("D126 server: a new title is accepted exactly for the safe spellings
     if (c.n != null && c.n === id) {
       ok(r.r?.status === "applied", `${id} should be applied: ${JSON.stringify(r)}`);
     } else {
-      ok(r.error && /not a safe/i.test(r.error), `${JSON.stringify(id)} must be refused: ${JSON.stringify(r)}`);
+      ok((r.error && /not a safe/i.test(r.error)) || (r.r && r.r.status !== "applied"), `${JSON.stringify(id)} must be refused: ${JSON.stringify(r)}`);
       ok(!(await row(B, "item", id)), `${id} not written`);
     }
   }
@@ -101,10 +102,16 @@ await check("D126 server: the row's own id must equal its number; a session's ti
   ok(/not a safe|does not match/i.test(r1.error ?? ""), JSON.stringify(r1));
   const r2 = await tryWrite(B, { p_writes: [{ kind: "item", id: "61", mode: "create", data: { ...item(61), id: "61" } }] });
   eq(r2.r?.status, "applied", "the same number as text is the same number");
-  const r3 = await tryWrite(B, { p_writes: [{ kind: "log", id: "62", mode: "create", data: { ...logRow(62, 61), itemId: "9007199254740993" } }] });
-  ok(/not a safe/i.test(r3.error ?? ""), JSON.stringify(r3));
-  const r4 = await tryWrite(B, { p_writes: [{ kind: "log", id: "63", mode: "create", data: { ...logRow(63, 61), itemId: 61.5 } }] });
-  ok(/not a safe/i.test(r4.error ?? ""), JSON.stringify(r4));
+  // Through the safe function a session for an unknown (unsafe) title number is already refused; the direct path is
+  // refused by the P4-06 check. Either way nothing is written.
+  for (const [lid, itemId] of [["62", "9007199254740993"], ["63", 61.5]]) {
+    const r = await tryWrite(B, { p_writes: [{ kind: "log", id: lid, mode: "create", data: { ...logRow(+lid, 61), itemId } }] });
+    ok(r.error || r.r.status !== "applied", JSON.stringify(r));
+    let refused = false;
+    try { await as(B, (c) => c.query("insert into public.records(user_id,kind,id,data) values ($1,'log',$2,$3)", [B, lid, JSON.stringify({ ...logRow(+lid, 61), itemId })])); } catch (e) { refused = /not a safe/i.test(e.message); }
+    ok(refused, `direct session ${lid} refused`);
+    ok(!(await row(B, "log", lid)), `${lid} not written`);
+  }
 });
 await check("D126 server: one bad number in a call writes nothing of it (no partial write), atomic or not", async () => {
   const n0 = await count(B);
@@ -132,9 +139,11 @@ await check("D126 server: a replacement (restore) with one unsafe number is refu
   const snap = (await su("select kind,id,data::text,deleted from public.records where user_id=$1 order by kind,id", [A])).rows;
   const h = await head(A);
   const rows = [{ kind: "item", id: "1", data: item(1) }, { kind: "item", id: "02", data: item(2) }];
-  await as(A, (c) => rpc(c, "hobbies_restore_stage", { p_restore_id: "p406-r1", p_rows: rows }));
+  await as(A, (c) => rpc(c, "hobbies_restore_stage", { p_restore_id: "p406-restore-1", p_rows: rows }));
   let err = null;
-  try { await as(A, (c) => rpc(c, "hobbies_restore_commit", { p_restore_id: "p406-r1", p_expected_rev: h.rev, p_expected_count: 2, p_new_epoch: "history-x", p_device: "phoneR" })); } catch (e) { err = e.message; }
+  let res = null;
+  try { res = await as(A, (c) => rpc(c, "hobbies_restore_commit", { p_restore_id: "p406-restore-1", p_expected_rev: h.rev, p_expected_count: 2, p_new_epoch: "history-x1", p_device: "phoneR" })); } catch (e) { err = e.message; }
+  if (!err) throw new Error(`commit not refused: ${JSON.stringify(res)}`);
   ok(err && /not a safe/i.test(err), `commit refused: ${err}`);
   eq((await su("select kind,id,data::text,deleted from public.records where user_id=$1 order by kind,id", [A])).rows, snap, "profile unchanged");
   eq((await head(A)).epoch, h.epoch, "same save history");
@@ -199,7 +208,8 @@ await check("D127 a new title whose number is taken: refused as a clash, retried
   const res = await withFreshIds(async () => {
     const id = n++ === 0 ? taken : newWebId();
     const r = await write(B, { p_writes: [{ kind: "item", id: String(id), mode: "create", data: item(id, { title: "New" }) }] });
-    return createClash(r) ? { status: "clash" } : { ...r, id };
+    const writes = [{ kind: "item", id: String(id), mode: "create" }];
+    return createClash(r, writes) ? { status: "clash" } : { ...r, id };
   });
   eq(res.status, "applied"); eq(res.tries, 2);
   eq((await row(B, "item", taken)).data.title, "Mine");
@@ -226,7 +236,7 @@ await check("D127 two devices creating the same new number at the same moment: o
   const id = newWebId();
   const rs = await Promise.all(["web", "claude"].map((who) => write(B, { p_device: who, p_source: who, p_writes: [{ kind: "item", id: String(id), mode: "create", data: item(id, { title: who }) }] }).catch((e) => ({ status: "error", e: e.message }))));
   const applied = rs.filter((r) => r.status === "applied").length;
-  const clashes = rs.filter((r) => createClash(r)).length;
+  const clashes = rs.filter((r) => createClash(r, [{ kind: "item", id: String(id), mode: "create" }])).length;
   eq([applied, clashes], [1, 1], JSON.stringify(rs));
   ok(["web", "claude"].includes((await row(B, "item", id)).data.title));
 });

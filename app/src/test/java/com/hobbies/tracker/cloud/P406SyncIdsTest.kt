@@ -61,11 +61,11 @@ class P406SyncIdsTest {
         return a
     }
 
-    /** An old row written before the P4-06 server check existed (the check is switched off for this one insert). */
+    /** An old row written before the P4-06 server check existed (only the P4-06 check trigger is switched off for this one insert; the others, such as the sync sequence, still run). */
     private fun oldRow(user: String, kind: String, id: String, data: String) = DbRemote.su(dbUrl,
-        "set session_replication_role = replica; " +
+        "alter table public.records disable trigger records_check_ids; " +
             "insert into public.records(user_id, kind, id, data, deleted, updated_by) values ('$user', '$kind', '$id', '$data'::jsonb, false, 'web'); " +
-            "set session_replication_role = origin")
+            "alter table public.records enable trigger records_check_ids")
 
     private fun itemJson(id: String, title: String) = CloudRows.item(item(7).copy(title = title)).let { JsonObject(it + ("id" to JsonPrimitive(id.toLongOrNull() ?: 0))) }.toString()
 
@@ -139,6 +139,25 @@ class P406SyncIdsTest {
         } finally { DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 1, wire_min = 1") }
         assertEquals(Outcome.Done, a.sync())
         assertEquals(11, CloudRows.itemOf(a.remote.row("item", "2")!!.data, 2)!!.chapter)
+    }
+
+    @Test fun p406_aNewerWireVersionAlsoStopsReplaceAndRecover() = runBlocking {
+        val user = newUser(); seeded(user)
+        val b = Dev(user, "phoneB")
+        b.local.store.items[50] = item(50)
+        val before = b.local.store.items.toMap()
+        val p = b.engine.preview { null }
+        DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 2, wire_min = 2")
+        try {
+            val r1 = b.engine.recoverOnline(user, p)
+            assertTrue(r1.toString(), r1 is SyncEngine.Choice.Failed && r1.message.contains("Update"))
+            val r2 = b.engine.replaceOnline(user, p)
+            assertTrue(r2.toString(), r2 is SyncEngine.Choice.Failed && r2.message.contains("Update"))
+            assertEquals(before, b.local.store.items.toMap())
+            assertTrue(b.local.safety.isEmpty())
+            assertEquals("Title 2", CloudRows.itemOf(b.remote.row("item", "2")!!.data, 2)!!.title)
+            assertNull(b.remote.row("item", "50"))
+        } finally { DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 1, wire_min = 1") }
     }
 
     @Test fun p406_aServerWithoutWireFieldsIsVersionOne() = runBlocking {

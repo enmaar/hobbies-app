@@ -85,7 +85,9 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
       echo "B25 scenario on $prev_tag: $(echo "$r" | grep -E '^(NOTIFIED|QUEUED_IDS|ERROR)=' | tr '\n' ' ')"
       adb exec-out "run-as $PKG cat files/releases.json" > smoke/prev-releases.json 2>/dev/null
       echo "Release file left by $prev_tag: $(wc -c < smoke/prev-releases.json) bytes"
-      prev_releases=1
+      # P4-06: the B25 -> version 3 migration checks apply to builds before P4-05 (256); a newer build's file is already
+      # version 3 and must simply come through the update unchanged in what it remembers.
+      if [ "${prev_tag#hobbies-test-}" -lt 256 ] 2>/dev/null; then prev_releases=1; else prev_releases_v3=1; fi
     fi
     timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
   fi
@@ -129,6 +131,16 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     upg "upgrade: saved as version 3" "$(uval "$r" FILE_VERSION_SAVED)" "true"
     echo "Upgrade release checks failed: $upg_fail"
     crashes=$((crashes + upg_fail))
+  fi
+  if [ -n "${prev_releases_v3:-}" ]; then
+    # P4-06: updating over a P4-05+ build keeps the release file's memory (switches, announced ids, queue) as it was.
+    adb exec-out "run-as $PKG cat files/releases.json" > smoke/after-releases.json 2>/dev/null
+    rkeep() { jq -cS '{version, enabled, notified, pending: [.pending[]?.id], titles: (.titles // {} | with_entries(.value |= {follow, snoozeUntil}))}' "$1" 2>/dev/null; }
+    if [ -n "$(rkeep smoke/prev-releases.json)" ] && [ "$(rkeep smoke/prev-releases.json)" = "$(rkeep smoke/after-releases.json)" ]; then
+      echo "OK: update keeps the release file's memory (version 3)"
+    else
+      echo "FAILED: update keeps the release file's memory (before: $(rkeep smoke/prev-releases.json | head -c 300); after: $(rkeep smoke/after-releases.json | head -c 300))"; crashes=$((crashes + 1))
+    fi
   fi
   adb shell pm uninstall $PKG > /dev/null
 else
@@ -1718,6 +1730,31 @@ else
   b04b "B19: the quick-added title reaches the online profile" "$(srv state | jq -r --arg t "$qt" '[.titles[] | select(. == $t)] | length')" "1"
   b04b "B19: one more title online" "$(sstate '.titles | length')" "$((t0 + 1))"
   b04b "B19: up to date after the quick add" "$(val "$r" STATUS)" "UP_TO_DATE"
+
+  # P4-06 (D126, D129): an old alias row "0N" online is set aside, never read as title N; a newer wire version stops syncing.
+  r=$(hook --es test_sync now); echo "$r"
+  item=$(val "$r" ITEM); title6=$(val "$r" TITLE); titles_now=$(val "$r" TITLES); un6=$(val "$r" UNREADABLE)
+  a=$(srv "p406_alias?id=$item" POST); echo "$a"
+  b04b "P4-06: old alias row written on the test server" "$(echo "$a" | jq -r '.status')" "ok"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: syncing goes on with an alias row online" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "P4-06: the alias row never renames the real title" "$(val "$r" TITLE)" "$title6"
+  b04b "P4-06: the alias row is set aside (counted, not read)" "$(val "$r" UNREADABLE)" "$((un6 + 1))"
+  b04b "P4-06: no title was made from the alias row" "$(val "$r" TITLES)" "$titles_now"
+  w=$(srv "wire?min=2" POST); echo "$w"
+  r=$(hook --es test_notif_plus "notif:p406:1"); echo "$r"
+  p7=$(val "$r" PROGRESS)
+  ops6=$(sstate '.ops')
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: a newer online version stops syncing" "$(val "$r" STATUS)" "FAILED"
+  b04b "P4-06: it asks to update the app" "$(val "$r" ERROR_TEXT | grep -c 'newer version of the app')" "1"
+  b04b "P4-06: the +1 waits on this phone" "$(val "$r" PENDING)" "1"
+  b04b "P4-06: nothing was sent" "$(sstate '.ops')" "$ops6"
+  b04b "P4-06: the +1 stays on this phone" "$(val "$r" PROGRESS)" "$p7"
+  srv "wire?min=1" POST; echo
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06: back to version 1: up to date" "$(val "$r" STATUS)" "UP_TO_DATE"
+  b04b "P4-06: the waiting +1 arrives once" "$(( $(sstate '.ops') - ops6 ))" "1"
 
   # h. Another phone replaces the online profile (a restore there): this phone stops and waits for your choice.
   srv elsewhere POST; echo

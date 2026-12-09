@@ -81,6 +81,12 @@ jobs:
       - name: The Claude connector's copy of the shared write rules matches the web version's
         run: diff <(tail -n +2 supabase/functions/hobbies-mcp/syncwrite.ts) web/syncwrite.js
 
+      - name: Stable ID rules of the web version and the Claude connector (P4-06 shared golden cases)
+        run: node scripts/ids-check.mjs
+
+      - name: The Claude connector's copy of the ID rules matches the web version's
+        run: diff <(tail -n +2 supabase/functions/hobbies-mcp/ids.ts) web/ids.js
+
       - name: B04b sync database functions on an isolated test database (migration, conflicts, restore, isolation)
         env:
           PGHOST: localhost
@@ -92,6 +98,8 @@ jobs:
           node supabase/tests/sync-db.test.mjs
           # The Claude connector's real tools on the same isolated database (B04a finish/log_progress/retries + B04b safe writes).
           node supabase/tests/connector-db.test.mjs
+          # P4-06: safe title/session numbers, create clashes retried with fresh ids, wire version (D125-D130).
+          node supabase/tests/p406-ids-db.test.mjs
           # B22: the emulator's isolated test server reads bodies with split characters exactly (hero read-back finding).
           node supabase/tests/http-body.test.mjs
           # P4-02: strict synthetic hero read-back through the whole isolated HTTP path (the real-save blocker stays open).
