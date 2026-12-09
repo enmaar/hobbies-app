@@ -441,11 +441,14 @@ class SyncEngine(
             val id = CloudRows.rowNumber(r.kind, r.id, r.data, r.deleted) ?: run {
                 // Round 3: a set-aside row on the number of a title or session made here and never sent: another history
                 // used that number. Never taken, never overwritten; syncing waits (D44) instead of stalling silently.
+                // Extra check (C3 F1): a key this phone already knows online (fingerprint, base, change number, or set aside
+                // before, e.g. by the first contact after updating from before B04b) is its own title, never a collision.
                 val n = Ids.number(r.id)
-                if (n != null && !r.deleted) when (r.kind) {
-                    "item" -> local.item(n)?.let { cur -> if (s.bases[r.key] == null && s.revs[r.key] == null)
+                val known = s.bases[r.key] != null || s.revs[r.key] != null || s.hashes[r.key] != null || r.key in s.unreadable
+                if (n != null && !r.deleted && !known) when (r.kind) {
+                    "item" -> local.item(n)?.let { cur ->
                         return "“${cur.title}” on this phone has the same number as a title from another device that can't be read as itself. Nothing was overwritten; syncing waits for your choice." }
-                    "log" -> if (local.log(n) != null && s.hashes[r.key] == null)
+                    "log" -> if (local.log(n) != null)
                         return "A session on this phone has the same number as a session from another device that can't be read as itself. Nothing was overwritten; syncing waits for your choice."
                 }
                 null
@@ -681,7 +684,9 @@ class SyncEngine(
         // phone did with it since (put it on hold, finished it, ...) is newer and goes online with the next edits.
         if (localPick != onlinePick) for (id in setOfNotNull(localPick, onlinePick)) {
             val cur = local.item(id) ?: continue
-            val o = onlineRow(id, fresh)?.let { CloudRows.itemOf(it.first, id) } ?: continue
+            // Extra check (C3 F2): a title set aside online follows its last version read here (never planned on, but this
+            // phone's own promotion of it is undone, so there is one pick).
+            val o = (onlineRow(id, fresh)?.first ?: parse(state.bases["item:$id"]))?.let { CloudRows.itemOf(it, id) } ?: continue
             val mayFollow = if (id == localPick && id != onlinePick) cur.status == com.hobbies.tracker.data.Status.ACTIVE else cur.status == com.hobbies.tracker.data.Status.UP_NEXT || id == localPick
             if (mayFollow && (cur.status != o.status || cur.queueOrder != o.queueOrder || cur.startedAt != o.startedAt))
                 local.putItem(cur.copy(status = o.status, queueOrder = o.queueOrder, startedAt = o.startedAt))
