@@ -5,7 +5,7 @@ Nothing here is skipped because an earlier batch passed. Each batch adds its own
 
 ## How to run it
 1. **All unit tests** pass in CI on the release commit (`build.yml`, step "Unit tests").
-2. **Full emulator regression suite** (`smoke.yml` on the release commit): every step of `scripts/smoke.sh`, 0 failures.
+2. **Full emulator regression suite** (`smoke.yml` on the release commit): every step of `scripts/smoke.sh`, 0 failures. A FULL run (`[smoke]` without `[smoke-only:…]`, log line "SMOKE MODE: FULL"); targeted runs (D145) never count here.
 3. **Every earlier batch's phone checklist** (list below) on Hobbies Test built from the release commit.
 4. **Upgrade from the current real app with an isolated copy of the owner's real save:**
    - Make a backup in the real app; copy it only to the owner's own phone/computer (never into logs, reports or the repo).
