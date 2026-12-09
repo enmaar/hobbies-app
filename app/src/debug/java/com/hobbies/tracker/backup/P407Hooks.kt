@@ -5,6 +5,7 @@ import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.Ledger
 import com.hobbies.tracker.rpg.RewardLedger
 import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.Stable
 import com.hobbies.tracker.rpgStore
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -71,11 +72,9 @@ object P407Hooks {
                 line("PLUS_NEW_ENTRIES", s1.ledger.seq - s0.ledger.seq)
                 line("PLUS_NEW_CLAIMS_HAVE_ENTRIES", (s1.claimed - s0.claimed).all { c -> s1.ledger.entries.any { it.ref == c } })
                 line("PLUS_BOOKS", books(s1))
-                // Test gold, booked as a compensation entry (so the shop spends below always run), and one old
-                // celebration without a title (so the D142 restore check has something to drop).
+                // Test gold, booked as a compensation entry (so the shop spends below always run).
                 store.updateForTest { st ->
-                    val g = Ledger.record(st, st.copy(gold = st.gold + 1500, goldEarned = st.goldEarned + 1500), "fix:test:gold:${st.ledger.seq + 1}", Ledger.COMP, System.currentTimeMillis(), note = "Hobbies Test")
-                    g.copy(pending = g.pending + com.hobbies.tracker.rpg.BigMoment("test", "P4-07 test", "An old celebration"))
+                    Ledger.record(st, st.copy(gold = st.gold + 1500, goldEarned = st.goldEarned + 1500), "fix:test:gold:${st.ledger.seq + 1}", Ledger.COMP, System.currentTimeMillis(), note = "Hobbies Test")
                 }
                 line("TEST_GOLD_BOOKS", books(store.state.value))
                 val freeze = store.buyFreeze()
@@ -97,7 +96,6 @@ object P407Hooks {
                 val fileHero = data?.rpg?.let { BackupFormat.decodeHero(it) }
                 val atBackup = store.state.value
                 line("BACKUP_LEDGER_EQUAL", fileHero?.ledger == atBackup.ledger && fileHero != null && fileHero.ledger.version == Ledger.VERSION)
-                line("BACKUP_HAS_OLD_CELEBRATION", fileHero?.pending?.any { it.item == null } == true)
                 // Exact restore of that backup: the ledger comes back exactly; the first change after it keeps it.
                 if (data != null) {
                     val restoreAt = System.currentTimeMillis()
@@ -109,9 +107,18 @@ object P407Hooks {
                     val after = store.state.value
                     line("AFTER_RESTORE_CP_KEPT", after.ledger.cp == fileHero.ledger.cp)
                     line("AFTER_RESTORE_BOOKS", books(after))
-                    // D142 (DEF-20): no celebration from before the restore is left to play.
                     line("AFTER_RESTORE_OLD_CELEBRATIONS", after.pending.count { it.item == null && it.at <= restoreAt })
                 }
+                // D142 (DEF-20), free of the screen's own clean-up race (round 2 D-F1): an exact hero write (what a restore
+                // does) of a hero holding an old celebration without a title. Whoever settles the moments first (this
+                // hook or the screen) goes through the guarded update, which drops it before anything is handed out.
+                val old = com.hobbies.tracker.rpg.BigMoment("test", "P4-07 old celebration", "From before the restore", at = 1L)
+                store.replaceExact(store.state.value.let { it.copy(pending = it.pending + old) })
+                val shown = store.takePending(emptySet())
+                line("D142_OLD_SHOWN", shown.any { it.title == old.title })
+                line("D142_OLD_LEFT", store.state.value.pending.any { it.title == old.title })
+                line("D142_MARK_LEFT", store.restoreMark() != null)
+                line("D142_BOOKS", books(store.state.value))
                 val end = store.state.value
                 line("DRIFT", end.ledger.drift)
                 line("ENTRIES", end.ledger.entries.size)
@@ -125,6 +132,7 @@ object P407Hooks {
                 if (active == null) { line("UNDO_TESTED", "no-active-title"); return }
                 var id: String? = null
                 var taps = 0
+                val undoStart = System.currentTimeMillis()
                 while (id == null && taps < com.hobbies.tracker.rpg.Surprises.PITY + 2) {
                     val before = store.state.value.recentSurprises.keys
                     app.repo.addProgress(active.id, 1.0); taps++
@@ -132,7 +140,10 @@ object P407Hooks {
                     id = (store.state.value.recentSurprises.keys - before).firstOrNull()
                 }
                 line("UNDO_TAPS", taps)
-                line("DAY_MAX_SURPRISES", store.state.value.stable.surpriseDays.values.maxOfOrNull { it.count } ?: 0)
+                // Round 2 D-F5: today's game-day count (not the highest of the window) and how many taps really logged.
+                val today = Stable.clockOf(store.state.value, java.time.ZoneId.systemDefault()).gameDay(System.currentTimeMillis()).toString()
+                line("TODAY_SURPRISES", store.state.value.stable.surpriseDays[today]?.count ?: 0)
+                line("UNDO_LOGGED_TAPS", app.repo.allLogsOnce().count { it.itemId == active.id && it.at >= undoStart })
                 if (id == null) { line("UNDO_TESTED", "no-surprise"); return }
                 val paid = store.state.value
                 line("SURPRISE_PAID_ENTRY", paid.ledger.entries.any { it.ref == id && it.cls == Ledger.SURPRISE })

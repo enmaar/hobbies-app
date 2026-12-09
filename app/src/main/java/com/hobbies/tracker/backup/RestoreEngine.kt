@@ -190,6 +190,8 @@ class RestoreEngine(
             ?: return RestoreResult.NeedsRecovery("The safety copy ${j.safetyCopy} is damaged.")
         return try {
             applyExactly(ok.data, ok.data)
+            // P4-07 round 2 (D-F3): the phone's own save is back, so no restore mark (D142) stays for it.
+            stores.clearRestoreMark()
             stores.putBackOutbox(j.outbox)
             journal.delete()
             RestoreResult.RolledBack("The app was closed during a restore", j.safetyCopy)

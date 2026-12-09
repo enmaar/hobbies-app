@@ -238,7 +238,8 @@ class RpgStore(private val context: Context) {
     /** Surprises found at night or in the car, handed over once and cleared. */
     suspend fun takeStash(): List<String> {
         var out = emptyList<String>()
-        update { out = it.stash; it.copy(stash = emptyList()) }
+        // P4-07 round 2 (C-1): nothing is handed over when the save fails (it stays for the next time).
+        update(onFail = { out = emptyList() }) { out = it.stash; it.copy(stash = emptyList()) }
         return out
     }
 
@@ -250,7 +251,7 @@ class RpgStore(private val context: Context) {
      */
     suspend fun takePending(held: Set<Long> = emptySet()): List<BigMoment> {
         var out = emptyList<BigMoment>()
-        update { st ->
+        update(onFail = { out = emptyList() }) { st ->
             val s = RecapRewards.settle(st.pending, held)
             out = s.show
             st.copy(pending = s.keep)
@@ -270,7 +271,9 @@ class RpgStore(private val context: Context) {
         lock.withLock {
             if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen || _readOnly.value) return@withLock
             val st = _state.value
-            if (st.pending.any { it.item == itemId }) save(st.copy(pending = st.pending.filterNot { it.item == itemId }))
+            // P4-07 round 2 (D-F4): a failed save keeps the reward queued (shown again later), never a crash.
+            if (st.pending.any { it.item == itemId }) runCatching { save(st.copy(pending = st.pending.filterNot { it.item == itemId })) }
+                .onFailure { runCatching { CrashLog.error(context, "hero save", it) } }
         }
     }
 
@@ -360,7 +363,13 @@ class RpgStore(private val context: Context) {
         val k = i.id.toString()
         val clock = Stable.clockOf(st, java.time.ZoneId.systemDefault())
         val r = Runs.open(st.stable.runs[k], i, logs, opId, now, clock::gameDay)
-        if (r is Runs.Open.Ok) save(st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to r.runs))))
+        if (r is Runs.Open.Ok) {
+            // P4-07 round 2 (D-F4): a hero that can't be saved refuses the replay, so the title is never reset unrecorded.
+            try { save(st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to r.runs)))) } catch (e: Exception) {
+                runCatching { CrashLog.error(context, "hero save", e) }
+                return@withLock Runs.Open.No(Runs.Refusal.BUSY)
+            }
+        }
         r
     }
 

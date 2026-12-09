@@ -179,7 +179,7 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
         led "P4-07 undo: no unexplained change" "$(lval "$r" UNDO_DRIFT)" "0" ;;
       no-surprise)
         # Only acceptable when the day's surprise cap was already used; otherwise pity must have given one.
-        if [ "$(lval "$r" DAY_MAX_SURPRISES)" -ge 3 ] 2>/dev/null; then echo "NOT RUN: P4-07 undo on the device (the day's 3 surprises were already given; unit test LedgerTest l06 covers it)"
+        if [ "$(lval "$r" TODAY_SURPRISES)" -ge 3 ] 2>/dev/null && [ "$(lval "$r" UNDO_LOGGED_TAPS)" -ge 1 ] 2>/dev/null; then echo "NOT RUN: P4-07 undo on the device (today's 3 surprises were already given; unit test LedgerTest l06 covers it)"
         else led "P4-07 undo: a surprise came within the pity limit" "no-surprise" "true"; fi ;;
       *) led "P4-07 undo: the check ran" "$(lval "$r" UNDO_TESTED)" "true" ;;
     esac
@@ -1689,12 +1689,15 @@ p407 "books balance after the shop" "$(val "$r" SHOP_BOOKS)" "true"
 p407 "backup made" "$(val "$r" BACKUP)" "true"
 p407 "backup is format 13" "$(val "$r" BACKUP_FORMAT)" "13"
 p407 "backup carries the same ledger" "$(val "$r" BACKUP_LEDGER_EQUAL)" "true"
-p407 "the backup holds an old celebration (for the D142 check)" "$(val "$r" BACKUP_HAS_OLD_CELEBRATION)" "true"
 p407 "restore done" "$(val "$r" RESTORE)" "Restored"
 p407 "restore brings the ledger back exactly" "$(val "$r" RESTORE_LEDGER_EQUAL)" "true"
 p407 "the checkpoint survives the restore" "$(val "$r" AFTER_RESTORE_CP_KEPT)" "true"
 p407 "books balance after the restore" "$(val "$r" AFTER_RESTORE_BOOKS)" "true"
 p407 "D142 (DEF-20): no old celebration left after the restore" "$(val "$r" AFTER_RESTORE_OLD_CELEBRATIONS)" "0"
+p407 "D142 (DEF-20): an old celebration in a restored hero is not handed out" "$(val "$r" D142_OLD_SHOWN)" "false"
+p407 "D142 (DEF-20): it is dropped from the queue" "$(val "$r" D142_OLD_LEFT)" "false"
+p407 "D142: the restore mark is used up" "$(val "$r" D142_MARK_LEFT)" "false"
+p407 "D142: books balance after it" "$(val "$r" D142_BOOKS)" "true"
 p407 "no unexplained change" "$(val "$r" DRIFT)" "0"
 p407 "the ledger never goes to the cloud" "$(val "$r" CLOUD_HAS_NO_LEDGER)" "true"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/backup > /dev/null; sleep 4

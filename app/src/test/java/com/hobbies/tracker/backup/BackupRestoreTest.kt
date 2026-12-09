@@ -63,11 +63,14 @@ class BackupRestoreTest {
         override suspend fun readSettings() = settings
         override suspend fun writeSettings(s: PortableSettings) { step("settings"); writes++; settings = s.over(settings) }
         override suspend fun readHero(): RpgState { step("verify"); return hero }
+        /** P4-07: like the phone, an exact hero write leaves a D142 restore mark; rollback and recovery clear it. */
+        var mark = false
         override suspend fun writeHero(s: RpgState) {
             step("hero"); writes++
-            hero = s
+            hero = s; mark = true
             interfere?.invoke()
         }
+        override suspend fun clearRestoreMark() { mark = false }
         fun fp() = BackupFormat.fingerprint(items, logs, hero, settings)
     }
 
@@ -334,6 +337,8 @@ class BackupRestoreTest {
             assertEquals("$step: everything is back", fp, s.fp())
             assertFalse(File(dir, RestoreEngine.JOURNAL).exists())
             assertTrue((r as RestoreResult.RolledBack).safetyCopy.startsWith("before-restore-"))
+            // P4-07 (round 1 B-F6): the phone's own hero is back, so no restore mark is left for it.
+            assertFalse("$step: no restore mark after a rollback", s.mark)
         }
     }
 
@@ -354,6 +359,8 @@ class BackupRestoreTest {
             assertTrue("$step: $r", r is RestoreResult.RolledBack)
             assertEquals("$step: the save before the restore is back", fp, s.fp())
             assertFalse(engine(s).restoreInProgress())
+            // P4-07 (round 2 D-F3): recovery on the next start leaves no restore mark either.
+            assertFalse("$step: no restore mark after recovery", s.mark)
         }
     }
 
