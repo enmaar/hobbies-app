@@ -441,10 +441,11 @@ class SyncEngine(
             val id = CloudRows.rowNumber(r.kind, r.id, r.data, r.deleted) ?: run {
                 // Round 3: a set-aside row on the number of a title or session made here and never sent: another history
                 // used that number. Never taken, never overwritten; syncing waits (D44) instead of stalling silently.
-                // Extra check (C3 F1): a key this phone already knows online (fingerprint, base, change number, or set aside
-                // before, e.g. by the first contact after updating from before B04b) is its own title, never a collision.
+                // Extra check (C3 F1, E4): a key this phone already knows online (fingerprint, base or change number; e.g. its
+                // own title after updating from before B04b) is its own, never a collision. Being set aside here is not
+                // knowing it (a session made here on a set-aside title is set aside too).
                 val n = Ids.number(r.id)
-                val known = s.bases[r.key] != null || s.revs[r.key] != null || s.hashes[r.key] != null || r.key in s.unreadable
+                val known = s.bases[r.key] != null || s.revs[r.key] != null || s.hashes[r.key] != null
                 if (n != null && !r.deleted && !known) when (r.kind) {
                     "item" -> local.item(n)?.let { cur ->
                         return "“${cur.title}” on this phone has the same number as a title from another device that can't be read as itself. Nothing was overwritten; syncing waits for your choice." }
