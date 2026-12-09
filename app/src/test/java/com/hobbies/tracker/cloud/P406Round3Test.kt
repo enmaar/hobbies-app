@@ -155,4 +155,36 @@ class P406Round3Test {
         }
         assertEquals(before, snapshot(user))
     }
+
+    // ------------------------------------------------------------------ extra internal check (reviewer C3)
+
+    @Test fun r3_updatingFromBeforeB04bWithASetAsideTitleOfItsOwnDoesNotPause() = runBlocking {
+        val user = newUser()
+        val b = Dev(user, "phoneB")
+        (1L..3L).forEach { b.local.store.items[it] = item(it, if (it == 1L) Status.ACTIVE else Status.UP_NEXT) }
+        b.local.store.logs[1] = log(1, 1)
+        assertEquals(Outcome.Done, b.sync())
+        setAside(user, 2) // an old online row of this phone's own title 2 that can't be read as itself
+        val online = snapshot(user)
+        // The same save on a phone that synced before B04b (state version 0, fingerprints known): the real phone's update.
+        val a = Dev(user, "phoneA", store = MemState(SyncState(userId = user, hashes = mapOf("log:1" to 1, "item:1" to 1, "item:2" to 2, "item:3" to 3), version = 0)))
+        (1L..3L).forEach { a.local.store.items[it] = item(it, if (it == 1L) Status.ACTIVE else Status.UP_NEXT) }
+        a.local.store.logs[1] = log(1, 1)
+        repeat(2) { assertEquals(Outcome.Done, a.sync()) }
+        assertEquals(online, snapshot(user))
+        assertTrue(a.store.s.unreadable.toString(), "item:2" in a.store.s.unreadable)
+        assertEquals("Title 2", a.local.store.items[2]!!.title)
+    }
+
+    @Test fun r3_aFinishWhoseNextTitleIsSetAsideLeavesOnePickHere() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        setAside(user, 2)
+        assertEquals(Outcome.Done, a.sync())
+        a.local.ops.finish(1, null) { true } // this phone promotes title 2 (next in its queue)
+        repeat(2) { assertEquals(Outcome.Done, a.sync()) }
+        val here = a.local.store.items.values.filter { it.moment == Moment.QUICK && it.status == Status.ACTIVE }.map { it.id }
+        val online = a.remote.live("item").filter { (it.data as JsonObject)["status"]?.jsonPrimitive?.content == "ACTIVE" }.map { it.id.toLong() }
+        assertEquals("one pick here, the one online", online, here)
+        assertEquals(1, here.size)
+    }
 }
