@@ -1,6 +1,7 @@
 package com.hobbies.tracker.backup
 
 import android.content.Context
+import com.hobbies.tracker.completions
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.Ledger
 import com.hobbies.tracker.rpg.RewardLedger
@@ -51,6 +52,28 @@ object P407Hooks {
                 // Apart from rewards paid since (each with an entry), the hero is the old one: same class, name, perks.
                 line("IDENTITY_KEPT", cur.heroClass == prev.heroClass && cur.name == prev.name && cur.seed == prev.seed && cur.perks == prev.perks)
                 line("SPEED_FROM_SET", cur.stable.speedFrom > 0)
+                // P4-07 closeout (finding 7): the checkpoint against one worked out from the older file's JSON alone (not the
+                // ledger code), its origin and time, and no unexpected payout since.
+                val prevJson = json.parseToJsonElement(f.readText()) as kotlinx.serialization.json.JsonObject
+                val copiedAt = f.lastModified()
+                if (cp != null) {
+                    val ind = P402Expect.independentCheckpoint(prevJson, cp.at, cp.why)
+                    line("CP_BAL_INDEPENDENT", cp.bal == ind.bal)
+                    line("CP_CLAIMS_HASH_INDEPENDENT", cp.claimed == ind.claimed && cp.claimedHash == ind.claimedHash)
+                    line("CP_LEVEL_INDEPENDENT", cp.level == ind.level && cp.peakLevel == ind.peakLevel)
+                    line("CP_XP_INDEPENDENT", kotlin.math.abs(cp.xpBook - ind.xpBook) < 1e-6)
+                    line("CP_AT_AFTER_UPDATE", cp.at >= copiedAt && cp.at <= System.currentTimeMillis())
+                }
+                val prevClaims = prev.claimed
+                val rewardCls = setOf(Ledger.LOOT, Ledger.VICTORY, Ledger.QUEST, Ledger.RAID, Ledger.SURPRISE, Ledger.LEVEL)
+                // Unexpected: an entry paying something the older hero had already claimed, one not claimed now, or any
+                // other kind of change (spend, correction, compensation, drift): nothing but new rewards ran since.
+                val unexpected = cur.ledger.entries.count { e -> if (e.cls in rewardCls) e.ref in prevClaims || e.ref !in cur.claimed else true }
+                line("UNEXPECTED_PAYOUTS", unexpected)
+                line("NEW_REWARD_ENTRIES_EQUAL_NEW_CLAIMS", cur.ledger.entries.count { it.cls in rewardCls } == (cur.claimed - prevClaims).size)
+                // Gold now = the older hero's gold (read from its JSON) + exactly the gold the new entries paid.
+                val prevGold = (prevJson["gold"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                line("GOLD_EXPLAINED", cur.gold == prevGold + cur.ledger.entries.sumOf { it.d.gold })
             }
             "run" -> {
                 if (store.state.value.cls == null) store.create(com.hobbies.tracker.rpg.HeroClass.MONK, "Ledger test")
@@ -112,10 +135,21 @@ object P407Hooks {
                 // D142 (DEF-20), free of the screen's own clean-up race (round 2 D-F1): an exact hero write (what a restore
                 // does) of a hero holding an old celebration without a title. Whoever settles the moments first (this
                 // hook or the screen) goes through the guarded update, which drops it before anything is handed out.
+                // P4-07 closeout (finding 7): every hand-over is observed (also the screen's own), and a celebration earned
+                // after the restore is the positive control: it is handed over exactly once.
                 val old = com.hobbies.tracker.rpg.BigMoment("test", "P4-07 old celebration", "From before the restore", at = 1L)
+                val handedBefore = store.deliveredForTest().size
                 store.replaceExact(store.state.value.let { it.copy(pending = it.pending + old) })
                 val shown = store.takePending(emptySet())
+                val fresh = com.hobbies.tracker.rpg.BigMoment("test", "P4-07 new celebration", "Earned after the restore", at = System.currentTimeMillis() + 1)
+                store.updateForTest { it.copy(pending = it.pending + fresh) }
+                // Give the screen time to hand over (and play) what it may, then take the rest here.
+                kotlinx.coroutines.delay(4_000)
+                store.takePending(app.completions.heldItems())
+                val handed = store.deliveredForTest().drop(handedBefore)
                 line("D142_OLD_SHOWN", shown.any { it.title == old.title })
+                line("D142_OLD_DELIVERIES", handed.count { it == old.title })
+                line("D142_NEW_DELIVERIES", handed.count { it == fresh.title })
                 line("D142_OLD_LEFT", store.state.value.pending.any { it.title == old.title })
                 line("D142_MARK_LEFT", store.restoreMark() != null)
                 line("D142_BOOKS", books(store.state.value))

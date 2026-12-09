@@ -214,7 +214,7 @@ internal class AndroidRecapPorts(private val ctx: android.content.Context) : Rec
     override suspend fun item(id: Long) = ctx.repo.get(id)
     override suspend fun reconcile() = ctx.completions.reconcile(ctx.repo.allNow())
     override fun canEarn() = ctx.rpgStore.canEarn()
-    override suspend fun rewardRound() { runCatching { ctx.rpgStore.process() } }
+    override suspend fun rewardRound() = runCatching { ctx.rpgStore.process() }.getOrDefault(false)
     override fun reward(itemId: Long) = ctx.rpgStore.recapReward(itemId)
     override fun restoreGen() = com.hobbies.tracker.backup.RestoreGuard.generation
     override suspend fun opened(r: Recap) = ctx.completions.opened(r)

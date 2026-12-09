@@ -98,4 +98,29 @@ class P402ExpectTest {
         assertEquals(exact.ledger, P402Expect.settledHero(exact, held, readOnly = false, stashHandedOver = false).ledger)
         assertEquals(exact, P402Expect.settledHero(exact, held, readOnly = true, stashHandedOver = true, checkpoint = 1L to "restore"))
     }
+    /**
+     * P4-07 closeout (finding 7): the independent checkpoint (from the hero's JSON alone) agrees with the ledger code's on
+     * a rich synthetic hero (perks, stickers, claims, XP book, highest level), and differs as soon as one input differs.
+     */
+    @Test fun p407_theIndependentCheckpointAgreesWithTheLedgerAndCatchesEachField() {
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val hero = exact.copy(
+            goldEarned = 900, shards = 7, home = 2, freezesBought = 3, packsOpened = 4, lastLevel = 11,
+            perks = mapOf("SCHOLAR" to 2, "LUCKY" to 0), stickers = mapOf("FF9:b" to 2, "FF9:a" to 1),
+            claimed = setOf("kill:3", "drop:3:10", "level:11", "chest:42"),
+            stable = com.hobbies.tracker.rpg.StableRewards(version = 1, peakLevel = 12, xpAdjust = 12.5,
+                xp = mapOf("3" to com.hobbies.tracker.rpg.ItemXp(hiMin = 600.0, hiXp = 700.0, min = 450.0), "4" to com.hobbies.tracker.rpg.ItemXp(hiMin = 0.0, hiXp = 5.0, min = 1.0))),
+        )
+        val obj = json.encodeToJsonElement(RpgState.serializer(), hero) as kotlinx.serialization.json.JsonObject
+        val ind = P402Expect.independentCheckpoint(obj, 1_800_000_000_000, "restore")
+        assertEquals(com.hobbies.tracker.rpg.Ledger.ensure(hero, 1_800_000_000_000, "restore").ledger.cp, ind)
+        for (changed in listOf(hero.copy(gold = 501), hero.copy(claimed = hero.claimed + "kill:9"), hero.copy(lastLevel = 10),
+                hero.copy(stickers = mapOf("FF9:a" to 1)), hero.copy(stable = hero.stable.copy(peakLevel = 13)))) {
+            val o = json.encodeToJsonElement(RpgState.serializer(), changed) as kotlinx.serialization.json.JsonObject
+            assertFalse(P402Expect.independentCheckpoint(o, 1_800_000_000_000, "restore") == ind)
+        }
+        // The settled expectation built from it equals the one from the ledger code.
+        assertEquals(P402Expect.settledHero(hero, held, false, false, 1_800_000_000_000 to "restore"),
+            P402Expect.settledHero(hero, held, false, false, 1_800_000_000_000 to "restore", obj))
+    }
 }

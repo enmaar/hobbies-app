@@ -32,10 +32,6 @@ class RpgStore(private val context: Context) {
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val file = File(context.filesDir, "rpg_state.json")
-    private val lock = Mutex()
-    private val _state = MutableStateFlow(load())
-    val state: StateFlow<RpgState> = _state
 
     /**
      * B04b: true while another device is the hero's writer (after you recovered your profile on a new phone). The hero
@@ -45,69 +41,39 @@ class RpgStore(private val context: Context) {
     val readOnly: StateFlow<Boolean> = _readOnly
     fun setReadOnly(on: Boolean) { _readOnly.value = on }
 
-    private fun load(): RpgState {
-        val st = runCatching { json.decodeFromString(RpgState.serializer(), file.readText()) }.getOrDefault(RpgState())
-        // One-time clean-up for the picture sticker album: renamed stickers move, removed ones become gold.
-        val m = runCatching { StickerMigration.migrate(st) }.getOrNull() ?: return st
-        if (m.changed) runCatching { write(m.state) }
-        return m.state
-    }
-
-    /** P4-07 (D141): fails closed. If the file can't be replaced, the old one stays and nothing is shown or claimed. */
-    private fun write(s: RpgState) = HeroFile.write(file, json.encodeToString(RpgState.serializer(), s))
-
     /**
-     * P4-07 (D142, DEF-20): set by an exact restore or a profile recovery; the first hero change after it (when no restore
-     * runs any more) drops the old file's untagged celebrations and makes the ledger checkpoint with that reason.
+     * P4-07 closeout: the hero file, its lock, the ledger guard and the restore mark ([HeroBook], unit-tested). B02b: no
+     * hero changes at all while a backup is restored or recovered; B04b: only the hero's writer device changes it.
      */
-    private val mark = File(context.filesDir, "rpg_restore_mark.txt")
-    private fun writeMark(at: Long, why: String) = runCatching { mark.writeText("$at $why") }
+    private val book = HeroBook(
+        context.filesDir,
+        blocked = { com.hobbies.tracker.backup.RestoreGuard.active || _readOnly.value },
+        report = { what, e -> runCatching { CrashLog.error(context, what, e) } },
+    )
+    private val lock get() = book.lock
+    private val _state get() = book.state
+    val state: StateFlow<RpgState> = book.state
+
     /** Hobbies Test only (debug hooks in this module): a change through the same guarded, ledger-checked update. */
-    internal suspend fun updateForTest(f: (RpgState) -> RpgState): RpgState = update(f = f)
+    internal suspend fun updateForTest(f: (RpgState) -> RpgState): RpgState = book.update(f).state
 
     /** P4-07: the pending restore mark (time, reason), or null. Read by the Hobbies Test restore check. */
-    fun restoreMark(): Pair<Long, String>? = readMark()
+    fun restoreMark(): Pair<Long, String>? = book.restoreMark()?.let { it.at to it.why }
 
     /** P4-07 closeout: a rolled-back restore put the phone's own hero back; its celebrations are not dropped. */
-    fun clearRestoreMark() { runCatching { mark.delete() } }
+    fun clearRestoreMark() = book.dropMark()
 
-    private fun readMark(): Pair<Long, String>? = runCatching {
-        if (!mark.exists()) null else mark.readText().trim().split(' ', limit = 2).let { it[0].toLong() to it.getOrElse(1) { "restore" } }
-    }.getOrNull()
-
-    private fun save(s: RpgState) {
-        write(s)
-        _state.value = s
-    }
+    /** Hobbies Test only: the kept full copies of heroes replaced by the online profile's (P4-07 closeout). */
+    fun keptLedgers(): List<java.io.File> = book.keptLedgers()
 
     /**
      * P4-07 closeout: [onFail] runs when the hero file can't be written (full storage, rename refused). The old file and
      * the state on screen then stay exactly as they were, nothing is claimed, and the app doesn't crash.
      */
-    private suspend fun update(onFail: () -> Unit = {}, f: (RpgState) -> RpgState): RpgState = lock.withLock {
-        // B02b: no hero changes at all (shop, gear, perks, rewards, renames) while a backup is restored or recovered.
-        if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock _state.value
-        // B04b: only the hero's writer device changes it.
-        if (_readOnly.value) return@withLock _state.value
-        val now = System.currentTimeMillis()
-        val m = readMark()
-        val old = _state.value
-        val start = m?.let { Ledger.afterRestore(old, it.first, it.second) } ?: old
-        // P4-07 (D139): every change passes the ledger guard (checkpoint first, unexplained changes booked as drift).
-        val n = Ledger.guard(start, f(start), now)
-        if (n != old) {
-            try { save(n) } catch (e: Exception) {
-                runCatching { CrashLog.error(context, "hero save", e) }
-                onFail()
-                return@withLock old
-            }
-        }
-        if (m != null) runCatching { mark.delete() }
-        // D139: an unexplained change is logged (counts only, no personal data).
-        if (n.ledger.drift > start.ledger.drift) {
-            runCatching { CrashLog.error(context, "reward ledger", IllegalStateException("drift entries: ${n.ledger.drift - start.ledger.drift}")) }
-        }
-        n
+    private suspend fun update(onFail: () -> Unit = {}, f: (RpgState) -> RpgState): RpgState {
+        val c = book.update(f)
+        if (c.outcome == HeroBook.Outcome.FAILED) onFail()
+        return c.state
     }
 
     suspend fun hero(st: RpgState = _state.value): Hero {
@@ -127,18 +93,25 @@ class RpgStore(private val context: Context) {
 
     // ------------------------------------------------------------------ rewards
 
-    /** Gives every reward that hasn't been given yet. Call after any change to progress. */
-    suspend fun process(firstTime: Boolean = false) {
+    /**
+     * Gives every reward that hasn't been given yet. Call after any change to progress. P4-07 closeout (finding 4): true
+     * when the round's result is on disk (or there was nothing to pay); false when it couldn't run or its save failed, so
+     * a Boss defeated recap waiting on it is not opened (it is tried again later).
+     */
+    suspend fun process(firstTime: Boolean = false): Boolean {
         // No rewards are worked out while a backup is being restored (B02b).
-        if (com.hobbies.tracker.backup.RestoreGuard.active) return
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return false
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
-        if (_state.value.cls == null) return
+        if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
+        // P4-07 closeout (finding 1): when this round starts reading the history (a surprise paid after it by another round
+        // is never taken back because of this round's older copy).
+        val readAt = System.currentTimeMillis()
         // P4-03 closeout F05: the history as the Kobo switch says it is (a pick still settling never counts as going).
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
-        val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return
+        val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return false
         val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off))
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
@@ -151,12 +124,14 @@ class RpgStore(private val context: Context) {
         // Surprises wait quietly at night and while driving; they're shown together later.
         val calm = com.hobbies.tracker.system.QuietHours.isQuiet() || com.hobbies.tracker.ui.fx.Motion.driving(prefs)
         val now = System.currentTimeMillis()
-        var saved = true
-        update(onFail = { saved = false }) { start ->
+        var stale = false
+        val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
-            if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) return@update start
+            if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) { stale = true; return@update start }
             // B03a: the hero comes back migrated (once) and with its stable inputs brought up to date; that is saved too.
-            val (hero, events) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now)
+            val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, readAt = readAt)
+            // P4-07 closeout (finding 5): an event id is paid (and celebrated) once, also if it came twice.
+            val events = events0.distinctBy { it.id }
             val base = hero.state
             if (events.isEmpty() && hero.level == base.lastLevel) return@update base
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
@@ -212,12 +187,13 @@ class RpgStore(private val context: Context) {
             st.copy(lastLevel = hero.level, pending = keptTagged + tagged + (st.pending.filter { it.item == null } + moments).takeLast(12))
         }
         // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
-        if (!saved) return
+        if (!commit.ok || stale) return false
         loot?.let { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         surpriseBanners.take(3).forEach { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         // (B17: boss rewards kept for a recap are not in [notify]: the recap is that completion's one celebration.)
         notify.forEach { m -> runCatching { Notifier.milestone(context, if (m.kind == "level") "⬆️" else if (m.kind == "kill") "💀" else "🌟", m.title, Moment.DECK, m.text) } }
         WidgetUpdater.update(context)
+        return true
     }
 
     /** The banner (day) and the stash line (night) for one surprise. */
@@ -256,8 +232,14 @@ class RpgStore(private val context: Context) {
             out = s.show
             st.copy(pending = s.keep)
         }
+        // P4-07 closeout (finding 7): every hand-over is noted (titles only, last 50, in memory) for the Hobbies Test check.
+        if (out.isNotEmpty()) synchronized(delivered) { delivered += out.map { it.title }; while (delivered.size > 50) delivered.removeAt(0) }
         return out
     }
+
+    private val delivered = mutableListOf<String>()
+    /** Hobbies Test only: the titles of the big moments handed out to be played, oldest first (any caller). */
+    internal fun deliveredForTest(): List<String> = synchronized(delivered) { delivered.toList() }
 
     /** B17: the boss reward kept for the recap of [itemId] (or null), left in place until [takeRecapReward]. */
     fun recapReward(itemId: Long): BigMoment? = _state.value.pending.lastOrNull { it.item == itemId }
@@ -267,14 +249,10 @@ class RpgStore(private val context: Context) {
      * twice). Closeout F03: only on the hero the recap read ([restoreGen]): never while a restore runs or after one
      * replaced the hero, and never while another phone is the hero's writer (read-only).
      */
-    suspend fun takeRecapReward(itemId: Long, restoreGen: Long) {
-        lock.withLock {
-            if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen || _readOnly.value) return@withLock
-            val st = _state.value
-            // P4-07 round 2 (D-F4): a failed save keeps the reward queued (shown again later), never a crash.
-            if (st.pending.any { it.item == itemId }) runCatching { save(st.copy(pending = st.pending.filterNot { it.item == itemId })) }
-                .onFailure { runCatching { CrashLog.error(context, "hero save", it) } }
-        }
+    suspend fun takeRecapReward(itemId: Long, restoreGen: Long): Boolean {
+        // P4-07 closeout (finding 4): true only when the reward is off the list on disk (or was not there). A failed save,
+        // a restore or another writer keeps it queued, and the recap is then not acknowledged (shown again later).
+        return book.takeRecapReward(itemId) { com.hobbies.tracker.backup.RestoreGuard.generation == restoreGen && !com.hobbies.tracker.backup.RestoreGuard.active }
     }
 
     /** F03: whether a reward round can pay here now (a hero, this phone is its writer, no restore running). */
@@ -333,11 +311,18 @@ class RpgStore(private val context: Context) {
     }
 
     suspend fun addPerk(p: Perk): Boolean {
-        val h = hero()
-        if (h.skillPoints <= 0 || h.state.perk(p) >= p.max) return false
-        var saved = true
-        update(onFail = { saved = false }) { Shop.perk(it, p, System.currentTimeMillis()) }
-        if (!saved) return false
+        // P4-07 closeout (finding 4): the skill points are checked again on the hero under the lock (two quick taps can't
+        // both spend the last point), and it is a success only when the new rank is saved.
+        val repo = context.repo
+        val snap = repo.snapshotNow()
+        val prefs = repo.prefs.get()
+        var allowed = false
+        val c = book.update { st ->
+            val next = Shop.perkIfAllowed(st, p, System.currentTimeMillis()) { Rpg.hero(snap, it, prefs.unlocked, prefs.streakFreeze).skillPoints }
+            allowed = next != null
+            next ?: st
+        }
+        if (!(allowed && c.saved)) return false
         process()
         return true
     }
@@ -355,22 +340,25 @@ class RpgStore(private val context: Context) {
      * commits the run). Refused while a restore runs, when another device writes the hero, or by [Runs.open]'s rules.
      */
     suspend fun openReplay(i: com.hobbies.tracker.data.Item, logs: List<com.hobbies.tracker.data.LogEntry>, opId: String, now: Long): Runs.Open = lock.withLock {
-        if (com.hobbies.tracker.backup.RestoreGuard.active || _readOnly.value) return@withLock Runs.Open.No(Runs.Refusal.BUSY)
+        if (com.hobbies.tracker.backup.RestoreGuard.active || _readOnly.value) return@withLock null to Runs.Open.No(Runs.Refusal.BUSY)
         val st = _state.value
         // B21 closeout F03: a hero that has no class yet keeps no history, so the title is not reset (its finish would be
         // lost); one not migrated yet (before its first reward round) is asked again in a moment.
-        Runs.notReady(st)?.let { return@withLock Runs.Open.No(it) }
+        Runs.notReady(st)?.let { return@withLock st to Runs.Open.No(it) }
         val k = i.id.toString()
         val clock = Stable.clockOf(st, java.time.ZoneId.systemDefault())
-        val r = Runs.open(st.stable.runs[k], i, logs, opId, now, clock::gameDay)
-        if (r is Runs.Open.Ok) {
-            // P4-07 round 2 (D-F4): a hero that can't be saved refuses the replay, so the title is never reset unrecorded.
-            try { save(st.copy(stable = st.stable.copy(runs = st.stable.runs + (k to r.runs)))) } catch (e: Exception) {
-                runCatching { CrashLog.error(context, "hero save", e) }
-                return@withLock Runs.Open.No(Runs.Refusal.BUSY)
-            }
+        st to Runs.open(st.stable.runs[k], i, logs, opId, now, clock::gameDay)
+    }.let { (st, r) ->
+        if (r !is Runs.Open.Ok) return r
+        // P4-07 round 2 (D-F4) / closeout: saved through the guarded update; a hero that can't be saved (or that changed in
+        // the meantime) refuses the replay, so the title is never reset unrecorded.
+        var same = true
+        val k = i.id.toString()
+        val c = book.update { cur ->
+            // (Only this title's runs matter: a restore mark's clean-up of old celebrations doesn't refuse it.)
+            if (st == null || cur.stable.runs[k] != st.stable.runs[k] || Runs.notReady(cur) != null) { same = false; cur } else cur.copy(stable = cur.stable.copy(runs = cur.stable.runs + (k to r.runs)))
         }
-        r
+        if (same && c.saved) r else Runs.Open.No(Runs.Refusal.BUSY)
     }
 
     /** D67: the sync gate opened (the linked app was reset for the new run). */
@@ -450,21 +438,29 @@ class RpgStore(private val context: Context) {
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
-        replaceExact(normalize(decoded), why = "recovery")
-        return true
+        // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
+        // first; if that fails, nothing is replaced.
+        val ok = book.replaceFromCloud(normalize(decoded, "recovery"))
+        if (ok) WidgetUpdater.update(context)
+        return ok
     }
 
     /** B02b exact restore: the saved hero becomes exactly [s]. Nothing is merged (unlike [applyRemote]). */
-    suspend fun replaceExact(s: RpgState, why: String = "restore") {
-        // P4-07 (D142): written exactly (the restore check compares it); the mark makes the first change afterwards drop
-        // the old celebrations and start the ledger with this reason.
-        // The mark is written only after the hero file is saved (a failed save leaves no mark behind).
-        lock.withLock { val at = System.currentTimeMillis(); save(s); writeMark(at, why) }
+    suspend fun replaceExact(s: RpgState, why: String = "restore", imported: Boolean = true) {
+        // P4-07 (D142): written exactly (the restore check compares it). Closeout (finding 6): only an imported hero gets
+        // the mark (written first, bound to this hero's hash); the phone's own hero put back gets none ([HeroBook]).
+        book.replaceExact(s, why, imported)
         WidgetUpdater.update(context)
     }
 
-    /** The sticker clean-up that every load applies, for a hero coming from a backup. */
-    fun normalize(s: RpgState): RpgState = runCatching { StickerMigration.migrate(s).state }.getOrDefault(s)
+    /**
+     * The sticker clean-up that every load applies, for a hero coming from a backup or the online profile. P4-07 closeout
+     * (finding 3): when it trades anything, the hero as it came gets its checkpoint first ([why]) and the trade is booked.
+     */
+    fun normalize(s: RpgState, why: String = "restore"): RpgState = runCatching {
+        if (!StickerMigration.migrate(s).changed) s
+        else { val now = System.currentTimeMillis(); StickerMigration.migrate(Ledger.ensure(s, now, why), now = now).state }
+    }.getOrDefault(s)
 
     /** The full saved state for a backup file (pending celebrations included). */
     fun backupJson(): JsonElement = json.encodeToJsonElement(RpgState.serializer(), _state.value)

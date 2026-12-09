@@ -174,6 +174,15 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     led "P4-07 upgrade: no unexplained change" "$(lval "$r" DRIFT)" "0"
     led "P4-07 upgrade: same hero (class, name, seed, perks)" "$(lval "$r" IDENTITY_KEPT)" "true"
     led "P4-07 upgrade: audiobook speed rule starts now (D143)" "$(lval "$r" SPEED_FROM_SET)" "true"
+    # P4-07 closeout (finding 7): independent of the ledger code (the older file's JSON), origin/time, no unexpected payout.
+    led "P4-07 upgrade: checkpoint balances = the older file's (independent)" "$(lval "$r" CP_BAL_INDEPENDENT)" "true"
+    led "P4-07 upgrade: checkpoint claims and their hash = the older file's (independent)" "$(lval "$r" CP_CLAIMS_HASH_INDEPENDENT)" "true"
+    led "P4-07 upgrade: checkpoint level and highest level = the older file's" "$(lval "$r" CP_LEVEL_INDEPENDENT)" "true"
+    led "P4-07 upgrade: checkpoint XP book = the older file's" "$(lval "$r" CP_XP_INDEPENDENT)" "true"
+    led "P4-07 upgrade: checkpoint made after the update" "$(lval "$r" CP_AT_AFTER_UPDATE)" "true"
+    led "P4-07 upgrade: no unexpected payout since the checkpoint" "$(lval "$r" UNEXPECTED_PAYOUTS)" "0"
+    led "P4-07 upgrade: one entry per new claim" "$(lval "$r" NEW_REWARD_ENTRIES_EQUAL_NEW_CLAIMS)" "true"
+    led "P4-07 upgrade: gold = older gold + the gold the new entries paid" "$(lval "$r" GOLD_EXPLAINED)" "true"
     # D140 on the device: Undo of a +1 that gave a surprise books a linked correction (net 0, books balance).
     r=$(hook --es test_p407 undo); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407 state); }; echo "$r"
     case "$(lval "$r" UNDO_TESTED)" in
@@ -302,7 +311,14 @@ exact_restore() {
   # P4-07 (D141/D142): a restored hero keeps its ledger exactly, or (no ledger in the file) starts one with a restore
   # checkpoint of exactly its balances (the settled check above compares those), timed after the restore.
   local lg; lg=$(val "$s" SETTLED_LEDGER)
-  case "$lg" in kept) ;; new:restore|new:recovery) $fn "P4-07 settled: the restore checkpoint is timed at the restore" "$(val "$s" SETTLED_CP_AT_OK)" "true" ;; none) [ "$(val "$s" SETTLED_READ_ONLY)" = "true" ] || lg="none (not read-only)" ;; esac
+  case "$lg" in kept) ;; new:restore|new:recovery) $fn "P4-07 settled: the restore checkpoint is timed at the restore" "$(val "$s" SETTLED_CP_AT_OK)" "true"
+      # P4-07 closeout (finding 7): checked against a checkpoint worked out independently from the restored hero's JSON.
+      $fn "P4-07 settled: checkpoint balances = the restored hero's (independent)" "$(val "$s" SETTLED_CP_BAL_OK)" "true"
+      $fn "P4-07 settled: checkpoint claims and their hash = the restored hero's (independent)" "$(val "$s" SETTLED_CP_CLAIMS_OK)" "true"
+      $fn "P4-07 settled: checkpoint level and highest level = the restored hero's" "$(val "$s" SETTLED_CP_LEVEL_OK)" "true"
+      $fn "P4-07 settled: checkpoint comes from the restore mark (reason and time)" "$(val "$s" SETTLED_CP_ORIGIN_OK)" "true"
+      $fn "P4-07 settled: nothing paid by settling" "$(val "$s" SETTLED_CP_ENTRIES)" "0" ;;
+    none) [ "$(val "$s" SETTLED_READ_ONLY)" = "true" ] || lg="none (not read-only)" ;; esac
   $fn "P4-07 settled: the ledger is kept or starts with a restore checkpoint" "$(echo "$lg" | sed -E 's/^(kept|new:restore|new:recovery|none)$/ok/')" "ok"
   p402_exact=$((p402_exact + 1))
 }
@@ -1704,6 +1720,9 @@ p407 "D142 (DEF-20): no old celebration left after the restore" "$(val "$r" AFTE
 p407 "D142 (DEF-20): an old celebration in a restored hero is not handed out" "$(val "$r" D142_OLD_SHOWN)" "false"
 p407 "D142 (DEF-20): it is dropped from the queue" "$(val "$r" D142_OLD_LEFT)" "false"
 p407 "D142: the restore mark is used up" "$(val "$r" D142_MARK_LEFT)" "false"
+# P4-07 closeout (finding 7): every hand-over observed (the screen's too); a celebration earned after it plays once.
+p407 "D142 (DEF-20): the old celebration is never handed out (any caller)" "$(val "$r" D142_OLD_DELIVERIES)" "0"
+p407 "D142: a celebration earned after the restore is handed out exactly once" "$(val "$r" D142_NEW_DELIVERIES)" "1"
 p407 "D142: books balance after it" "$(val "$r" D142_BOOKS)" "true"
 p407 "no unexplained change" "$(val "$r" DRIFT)" "0"
 p407 "the ledger never goes to the cloud" "$(val "$r" CLOUD_HAS_NO_LEDGER)" "true"

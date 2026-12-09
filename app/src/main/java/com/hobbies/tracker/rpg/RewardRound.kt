@@ -8,14 +8,16 @@ import com.hobbies.tracker.data.Snapshot
  */
 object RewardRound {
     /** The hero for [now] (migrated once and with its stable inputs up to date) and the rewards not paid yet. */
-    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Pair<Hero, List<RpgEvent>> {
+    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), readAt: Long = now): Pair<Hero, List<RpgEvent>> {
         // P4-07 (D141): the ledger's checkpoint is the hero exactly as this round found it (once; nothing else changes).
         var st0 = Ledger.ensure(start, now, "update")
         // Surprises only count logs made from now on, so old history never pays out all at once.
         if (st0.surprisesFrom == 0L) st0 = st0.copy(surprisesFrom = now)
         // A surprise whose log was undone within a few minutes is taken back.
         // (A new log that stands in for an undone one keeps that roll alive: B03a corrections.)
-        st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now)
+        // P4-07 closeout (finding 1): [readAt] = when [snap] started being read; a surprise paid after it is never taken back
+        // because of this (older) history.
+        st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now, readAt)
         val h = Rpg.hero(snap, st0, unlocked, freezeOn, now, zone)
         // B21 closeout F03: completion records list their run's boss rewards in EVERY round, also one that pays nothing
         // (the store keeps this state even then), so a record made by the migration lists loot earned long before.
@@ -33,6 +35,8 @@ object RewardRound {
     fun pay(start: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {
         // P4-07 (D139): every paid event is one ledger entry with its exact change, in this same hero write.
         val base = Ledger.ensure(start, now, "update")
+        // P4-07 closeout (finding 5): a repeated event id (or one already claimed) is paid once at most.
+        val once = events.distinctBy { it.id }.filter { it.id !in base.claimed }
         var book = base
         val refunds = mutableMapOf<String, Int>()
         val tokens = base.stable.tokens.toMutableList()
@@ -40,6 +44,12 @@ object RewardRound {
         var gold = base.gold; var earned = base.goldEarned; var shards = base.shards; var freezes = base.freezesBought
         val gifts = base.recentSurprises.toMutableMap()
         val got = mutableListOf<Pair<RpgEvent, Sticker?>>()
+        // P4-07 closeout (finding 1): a redo of a surprise whose Undo fell short pays that much less (never below 0).
+        val shortBack = base.stable.undoShort.toMutableMap()
+        val events = once.map { e0 ->
+            val sb = shortBack.remove(e0.id) ?: return@map e0
+            e0.copy(gold = (e0.gold - sb.gold).coerceAtLeast(0), shards = (e0.shards - sb.shards).coerceAtLeast(0))
+        }
         for (e in events) {
             gold += e.gold; earned += e.gold; shards += e.shards; freezes += e.freezes
             // A freeze from a chest protects days from now on (B03a), like a bought one.
@@ -65,7 +75,7 @@ object RewardRound {
         val st = base.copy(
             gold = gold, goldEarned = earned, shards = shards, freezesBought = freezes, stickers = stickers,
             claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
-            stable = base.stable.copy(tokens = tokens), ledger = book.ledger,
+            stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filterValues { now - it.at < UndoShort.KEEP_MS }), ledger = book.ledger,
         )
         // B21 (D67): the rewards just paid are listed in their run's completion record.
         return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got, refunds)

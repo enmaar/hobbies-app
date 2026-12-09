@@ -92,6 +92,12 @@ data class RewardLedger(
     val entries: List<LedgerEntry> = emptyList(),
     /** How many drift entries were ever booked (also folded ones). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val drift: Int = 0,
+    /**
+     * P4-07 closeout (finding 5): what the D139 checks found on a write (`twice:<ref>` paid more than once net,
+     * `unclaimed:<ref>` paid but not claimed), kept visible. Nothing is paid or taken back to repair them; a missing claim
+     * is only claimed again, so the reward can't be paid a second time.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val issues: List<String> = emptyList(),
 )
 
 /**
@@ -142,7 +148,10 @@ object Ledger {
         home = st.home, perks = Bal.clean(st.perks), stickers = Bal.clean(st.stickers),
     )
 
-    private fun sha256(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    /** P4-07 closeout: the most issues kept (the oldest go first). */
+    const val ISSUES_KEEP = 50
+
+    internal fun sha256(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** D141 migration: a checkpoint of [st] exactly as it is, once. Nothing else changes; again it does nothing. */
     fun ensure(st: RpgState, now: Long, why: String): RpgState {
@@ -217,7 +226,17 @@ object Ledger {
         }
         val diff = balances(n) - expected(n.ledger)
         if (!diff.isZero) n = post(n, "drift:${n.ledger.seq + 1}", DRIFT, now, diff, note = "balances changed without an entry")
-        return if (n.ledger.entries.size > FOLD_AT) fold(n) else n
+        // P4-07 closeout (finding 5): invariants 2 and 3 on every write too. A reward paid but not claimed is claimed again
+        // (no currency: it only stops a second payment); one paid more than once net is noted. Both stay visible.
+        val a = audit(n)
+        if (a.overPaid.isNotEmpty() || a.unclaimed.isNotEmpty()) {
+            val found = a.overPaid.map { "twice:$it" } + a.unclaimed.map { "unclaimed:$it" }
+            val issues = (n.ledger.issues + found.filter { it !in n.ledger.issues }).takeLast(ISSUES_KEEP)
+            n = n.copy(claimed = n.claimed + a.unclaimed, ledger = n.ledger.copy(issues = issues))
+        }
+        // Folded until at most FOLD_AT entries are left, also after one write that added very many.
+        while (n.ledger.entries.size > FOLD_AT) n = fold(n)
+        return n
     }
 
     /** D141: the oldest [FOLD_N] entries go into the checkpoint (totals, count, seq range, SHA-256 chain). */
@@ -247,7 +266,8 @@ object Ledger {
      * checkpoint with that reason. A ledger in the file stays exactly as it is.
      */
     fun afterRestore(st: RpgState, at: Long, why: String): RpgState {
-        val kept = st.pending.filter { it.item != null }
+        // P4-07 closeout (finding 6): only celebrations from before the restore moment; one earned after it stays.
+        val kept = st.pending.filter { it.item != null || it.at > at }
         return ensure(if (kept.size == st.pending.size) st else st.copy(pending = kept), at, why)
     }
 
@@ -260,7 +280,8 @@ object Ledger {
         val a = audit(st)
         val books = if (a.ok && a.overPaid.isEmpty() && a.unclaimed.isEmpty()) "books balance" else "books don't balance"
         val drift = if (l.drift > 0) " · ${l.drift} fixed" else ""
-        return "Reward records: $n · $books$drift"
+        val issues = if (l.issues.isNotEmpty()) " · ${l.issues.size} to check" else ""
+        return "Reward records: $n · $books$drift$issues"
     }
 }
 
@@ -288,6 +309,13 @@ object Shop {
         return Ledger.record(st, n, "shop:pack:${st.packsOpened + 1}", Ledger.SPEND, now, refund = refund) to got
     }
 
+    /**
+     * P4-07 closeout (finding 4): one more rank of [p] only if [st] (the hero under the lock) still has a skill point for
+     * it ([skillPoints] of that hero) and [p] isn't at its top rank; else null.
+     */
+    fun perkIfAllowed(st: RpgState, p: Perk, now: Long, skillPoints: (RpgState) -> Int): RpgState? =
+        if (st.perk(p) >= p.max || skillPoints(st) <= 0) null else perk(st, p, now)
+
     /** One more rank of [p] (the caller checks the skill points). */
     fun perk(st: RpgState, p: Perk, now: Long): RpgState {
         val rank = st.perk(p) + 1
@@ -302,6 +330,16 @@ object Shop {
  */
 object HeroFile {
     @Volatile var open: (java.io.File) -> java.io.OutputStream = { java.io.FileOutputStream(it) }
+    /** Removing a file ([open]'s twin for tests). */
+    @Volatile var delete: (java.io.File) -> Boolean = { it.delete() }
+    /**
+     * P4-07 closeout (finding 3): after the rename the folder itself is flushed, so the new name survives a power cut too.
+     * Where the system refuses that (it is best effort), the rename is still atomic: after a crash the file is either the
+     * old hero or the new one, never a mix, and an old one only means the same rewards are paid again from the frozen rolls.
+     */
+    @Volatile var syncDir: (java.io.File) -> Unit = { d ->
+        java.nio.channels.FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+    }
 
     fun write(f: java.io.File, text: String) {
         val tmp = java.io.File(f.path + ".tmp")
@@ -317,5 +355,6 @@ object HeroFile {
             tmp.delete()
             throw if (e is java.io.IOException) e else java.io.IOException("The hero could not be saved.", e)
         }
+        runCatching { f.absoluteFile.parentFile?.let { syncDir(it) } }
     }
 }

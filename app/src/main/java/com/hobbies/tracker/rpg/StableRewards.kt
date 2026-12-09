@@ -81,7 +81,18 @@ data class StableRewards(
     val runsFrom: Long = 0,
     /** P4-07 (D143): replay runs of audiobooks that start from this moment count the book position (up to 2× the time). */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val speedFrom: Long = 0,
+    /**
+     * P4-07 closeout (finding 1, owner choice): surprise id -> what its Undo could not take back (already spent). A redo of
+     * that surprise pays that much less, so a surprise is never worth more than once. Kept for [UndoShort.KEEP_MS].
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val undoShort: Map<String, UndoShort> = emptyMap(),
 )
+
+/** P4-07 closeout: the part of a surprise its Undo could not take back ([at] = when). */
+@Serializable
+data class UndoShort(val at: Long, val gold: Int = 0, val shards: Int = 0) {
+    companion object { const val KEEP_MS = 2 * 24 * 3_600_000L }
+}
 
 /**
  * B20 (D64), closeout F02: one boss run. [maxHp] is fixed for the run.

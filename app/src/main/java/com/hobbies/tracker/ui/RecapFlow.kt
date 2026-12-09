@@ -30,8 +30,11 @@ class RecapFlow(private val ports: Ports) {
         suspend fun reconcile()
         /** True when a reward round can pay on this phone now (a hero, its writer, no restore running). */
         fun canEarn(): Boolean
-        /** Runs the reward round to its end (idempotent: claimed ids are never paid twice). */
-        suspend fun rewardRound()
+        /**
+         * Runs the reward round to its end (idempotent: claimed ids are never paid twice). P4-07 closeout (finding 4): true
+         * when its result is saved (or there was nothing to pay), false when it couldn't run or its save failed.
+         */
+        suspend fun rewardRound(): Boolean
         fun reward(itemId: Long): BigMoment?
         fun restoreGen(): Long
         suspend fun opened(r: Recap)
@@ -39,7 +42,8 @@ class RecapFlow(private val ports: Ports) {
         suspend fun rate(id: Long, rating: Int?, note: String?, quote: String?, finishedAt: Long, restoreGen: Long)
         /** Final closeout C02: does nothing unless the save is still [restoreGen]. */
         suspend fun promoteNext(moment: Moment, restoreGen: Long): Item?
-        suspend fun takeReward(itemId: Long, restoreGen: Long)
+        /** P4-07 closeout (finding 4): true only when the reward is off the hero's list on disk (or wasn't there). */
+        suspend fun takeReward(itemId: Long, restoreGen: Long): Boolean
         suspend fun acknowledge(r: Recap)
     }
 
@@ -56,7 +60,8 @@ class RecapFlow(private val ports: Ports) {
         val item = ports.item(r.itemId)
         if (item == null || item.status != Status.FINISHED || item.finishedAt != r.finishedAt) { ports.reconcile(); return null }
         val gen = ports.restoreGen()
-        if (!r.again && ports.canEarn()) ports.rewardRound()
+        // P4-07 closeout (finding 4): a round whose payout couldn't be saved leaves the recap unopened (tried again later).
+        if (!r.again && ports.canEarn() && !ports.rewardRound()) return null
         val reward = if (r.again) null else ports.reward(r.itemId)
         // Checked again right before it shows: the drive or the night may have started during the reward round.
         val style = ports.style()
@@ -76,7 +81,8 @@ class RecapFlow(private val ports: Ports) {
         if (memories != null) ports.rate(p.item.id, memories.rating, memories.note, memories.quote, p.recap.finishedAt, p.restoreGen)
         val promoted = if (p.recap.moment == Moment.BEDTIME && ProgressRules.PHONE_PROMOTES) ports.promoteNext(p.recap.moment, p.restoreGen) else null
         if (ports.restoreGen() != p.restoreGen) return null
-        ports.takeReward(p.recap.itemId, p.restoreGen)
+        // P4-07 closeout (finding 4): a reward that couldn't leave the hero's list keeps the recap unacknowledged.
+        if (!ports.takeReward(p.recap.itemId, p.restoreGen)) return null
         if (ports.restoreGen() != p.restoreGen) return null
         ports.acknowledge(p.recap)
         return promoted

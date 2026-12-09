@@ -46,6 +46,7 @@ class AndroidSaveStores(private val c: Context) : SaveStores {
     override suspend fun writeSettings(s: PortableSettings) { c.repo.prefs.applyPortable(s) }
     override suspend fun readHero(): RpgState = c.rpgStore.state.value
     override suspend fun writeHero(s: RpgState) = c.rpgStore.replaceExact(s)
+    override suspend fun writeHero(s: RpgState, imported: Boolean) = c.rpgStore.replaceExact(s, imported = imported)
     override suspend fun clearRestoreMark() = c.rpgStore.clearRestoreMark()
     override suspend fun readDayRuleAt() = c.repo.prefs.get().dayRuleAt
     override suspend fun writeDayRuleAt(at: Long) { c.repo.prefs.setDayRuleAt(at) }

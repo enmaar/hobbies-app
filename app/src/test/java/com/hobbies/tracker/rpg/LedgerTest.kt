@@ -58,10 +58,10 @@ class LedgerTest {
         /** RpgStore.update(process) without Android. */
         fun update(f: (RpgState) -> RpgState) { val b = st; st = Ledger.guard(b, f(b), now) }
 
-        fun process(firstTime: Boolean = false): List<RpgEvent> {
+        fun process(firstTime: Boolean = false, history: Snapshot? = null, readAt: Long = now): List<RpgEvent> {
             var paid = emptyList<RpgEvent>()
             update { start ->
-                val (h, ev) = RewardRound.prepare(start, snap(), emptySet(), freezeOn, now)
+                val (h, ev) = RewardRound.prepare(start, history ?: snap(), emptySet(), freezeOn, now, readAt = readAt)
                 var s = h.state
                 paid = ev
                 if (ev.isNotEmpty() || h.level != s.lastLevel) {
@@ -399,11 +399,13 @@ class LedgerTest {
     @Test fun l19_def19TitleAddedAlreadyFinishedGetsNoRecap() {
         val st = InboxState(from = t0 - day)
         val back = Item(7, "Backfilled", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0, finishedAt = t0 - 2 * day + hour)
-        val same = Item(8, "Added finished now", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0, finishedAt = t0 + 20_000)
+        val same = Item(8, "Added finished now", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0, finishedAt = t0)
         val real = Item(9, "Really finished", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0 - 10 * day, finishedAt = t0)
-        val out = CompletionRules.reconcile(st, listOf(back, same, real), t0 + min) { false }
-        assertEquals(listOf(9L), out.recaps.map { it.itemId })
-        assertTrue("recorded quietly", out.seen.size == 3)
+        // P4-07 closeout (finding 6): the approved D142 boundary exactly: finished 20 s after being added is a real finish.
+        val soon = Item(10, "Finished soon after", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0 - 20_000, finishedAt = t0)
+        val out = CompletionRules.reconcile(st, listOf(back, same, real, soon), t0 + min) { false }
+        assertEquals(listOf(9L, 10L), out.recaps.map { it.itemId }.sorted())
+        assertTrue("recorded quietly", out.seen.size == 4)
     }
 
     // ------------------------------------------------------------------ audiobook replay at speed (D143, DEF-26)
@@ -520,5 +522,189 @@ class LedgerTest {
         val same = st.copy(pending = st.pending.toList())
         assertTrue(Ledger.guard(st, same, t0).ledger.version == 0)
         assertEquals(Ledger.VERSION, Ledger.guard(st, st.copy(stash = listOf("x")), t0).ledger.version)
+    }
+
+    // ------------------------------------------------------------------ P4-07 closeout (external review of 277)
+
+    /** A Sim whose +1 at [Sim.now] + 5 min gives a surprise, with that log's id and the surprise id. */
+    private fun surpriseSim(gold: Int = 2000): Triple<Sim, Long, String>? {
+        for (seed in 1L..400L) {
+            val s = Sim(listOf(manga(total = 200)), st = hero(gold).copy(seed = seed)).also { it.process(firstTime = true) }
+            s.minutes(5)
+            val probe = Sim(s.items.toList(), s.logs.toList(), st = s.st, now = s.now)
+            val lid = probe.plus(1)
+            val sid = probe.st.claimed.firstOrNull { Surprises.isSurprise(it) && Surprises.logIdOf(it) == lid } ?: continue
+            return Triple(s, lid, sid)
+        }
+        return null
+    }
+
+    @Test fun c01_aStaleRoundCanNotTakeBackASurprisePaidAfterItReadTheHistory() {
+        val (s, _, _) = surpriseSim() ?: return fail("no seed gave a surprise")
+        // Round A starts reading the history…
+        val readA = s.now
+        val historyA = s.snap()
+        s.now += 2_000
+        // …round B (a +1 that lands meanwhile) pays a surprise…
+        val before = s.item(1)
+        val lid = s.plus(1)
+        val sid = s.st.claimed.first { Surprises.isSurprise(it) && Surprises.logIdOf(it) == lid }
+        val afterB = s.st
+        val day = s.st.recentSurprises.getValue(sid).day!!
+        val dayCount = s.st.stable.surpriseDays.getValue(day).count
+        // …then round A resumes with its older copy of the history (without B's log).
+        s.now += 1_000
+        s.process(history = historyA, readAt = readA)
+        assertTrue("the claim stays", sid in s.st.claimed)
+        assertEquals("the gift stays", afterB.recentSurprises[sid], s.st.recentSurprises[sid])
+        assertEquals("the gold stays", afterB.gold, s.st.gold)
+        assertEquals("the stickers stay", afterB.stickers, s.st.stickers)
+        assertEquals("the day's count stays", dayCount, s.st.stable.surpriseDays.getValue(day).count)
+        assertTrue("no correction booked", s.st.ledger.entries.none { it.cls == Ledger.CORRECTION })
+        assertEquals(1, Ledger.net(s.st)[sid])
+        s.assertBooks("after the stale round")
+        // And after a restart (the hero file read back) it is all still there.
+        val dir = kotlin.io.path.createTempDirectory("p407c01").toFile()
+        val book = HeroBook(dir, clock = { s.now })
+        kotlinx.coroutines.runBlocking { book.replaceExact(s.st, "restore", imported = false) }
+        val again = HeroBook(dir, clock = { s.now }).state.value
+        assertEquals(s.st, again)
+        dir.deleteRecursively()
+        // A real Undo (a round that reads the history after it) still takes it back, and the redo pays it once.
+        s.minutes(1)
+        s.undo(before, lid)
+        assertFalse(sid in s.st.claimed)
+        assertEquals(sid, s.st.ledger.entries.last().link)
+        s.assertBooks("after undo")
+        s.minutes(1)
+        s.plus(1)
+        assertTrue(Ledger.net(s.st).values.all { it in 0..1 })
+        s.assertBooks("after redo")
+    }
+
+    /**
+     * Finding 1, second part: a surprise's gold spent before its Undo. The take-back never goes below 0 (D140); the part it
+     * couldn't take back is kept off the redo (owner choice), so the surprise is worth exactly once. Prints the
+     * purchasing power at each step for the report.
+     */
+    @Test fun c02_spendThenUndoWithTooLittleGoldThenRedo_purchasingPower() {
+        for (seed in 1L..2000L) {
+            val s = Sim(listOf(manga(total = 400)), st = hero(0).copy(seed = seed)).also { it.process(firstTime = true) }
+            // Start from 0 gold (booked, so the books stay exact).
+            s.st = Ledger.post(s.st.copy(gold = 0), "fix:test:gold", Ledger.COMP, s.now, Bal(gold = -s.st.gold))
+            s.minutes(5)
+            val before = s.item(1)
+            val lid = s.plus(1)
+            val sid = s.st.claimed.firstOrNull { it.startsWith("chest:") && Surprises.logIdOf(it) == lid } ?: continue
+            val gift = s.st.recentSurprises.getValue(sid)
+            if (gift.gold < Gear.FREEZE_COST) continue
+            val gold0 = s.st.gold
+            // Spend it: one streak freeze.
+            s.update { RewardRound.buyFreeze(it, s.now)!! }
+            val afterSpend = s.st.gold
+            s.minutes(1)
+            s.undo(before, lid)
+            val afterUndo = s.st.gold
+            val corr = s.st.ledger.entries.last { it.link == sid }
+            s.minutes(1)
+            s.plus(1)
+            val afterRedo = s.st.gold
+            val power = afterRedo + Gear.FREEZE_COST
+            println("C02 purchasing power: gift ${gift.gold} gold; gold before ${gold0 - gift.gold}, after gift $gold0, after buying a freeze " +
+                "(${Gear.FREEZE_COST}) $afterSpend, after Undo $afterUndo (taken back ${-corr.d.gold} of ${gift.gold}), after redo $afterRedo; " +
+                "purchasing power now ${power} gold (gold + the freeze) for one surprise of ${gift.gold}")
+            s.assertBooks("after spend, undo and redo")
+            // The take-back never goes below 0 and is booked exactly (D140): the books balance.
+            assertEquals(afterSpend - afterUndo, -corr.d.gold)
+            assertTrue(afterUndo >= 0)
+            assertEquals("one surprise is worth one surprise", gift.gold, power)
+            assertTrue("the short-back is used up", sid !in s.st.stable.undoShort)
+            return
+        }
+        fail("no seed gave a gold chest worth a freeze")
+    }
+
+    @Test fun c03_aRepeatedEventIdIsPaidOnce() {
+        val st = Ledger.ensure(hero(100), t0, "update")
+        val e = RpgEvent("drop:5:10", "drop", 30, 0, null, "10% loot from X", 1)
+        val p = RewardRound.pay(st, listOf(e, e, e.copy(gold = 99)), t0, false) { _, _ -> null }
+        assertEquals(130, p.state.gold)
+        assertEquals(1, p.state.ledger.entries.count { it.ref == "drop:5:10" })
+        assertEquals(1, p.got.size)
+        // Already claimed: nothing.
+        val again = RewardRound.pay(p.state, listOf(e), t0 + 1, false) { _, _ -> null }
+        assertEquals(p.state.gold, again.state.gold)
+        assertTrue(Ledger.audit(again.state).overPaid.isEmpty())
+    }
+
+    @Test fun c04_balancedButPaidTwiceIsCheckedOnWriteAndStaysVisibleWithoutCurrency() {
+        var st = Ledger.ensure(hero(100), t0, "update")
+        // Two payments of one id, both in the balances (the books balance: invariant 1 holds, 2 doesn't).
+        st = Ledger.post(st.copy(gold = st.gold + 30, goldEarned = st.goldEarned + 30, claimed = st.claimed + "drop:5:10"), "drop:5:10", Ledger.LOOT, t0, Bal(gold = 30, earned = 30))
+        st = Ledger.post(st.copy(gold = st.gold + 30, goldEarned = st.goldEarned + 30), "drop:5:10", Ledger.LOOT, t0, Bal(gold = 30, earned = 30))
+        assertTrue(Ledger.audit(st).ok)
+        val w = Ledger.guard(st, st.copy(name = "Renamed"), t0 + 1)
+        assertEquals("no currency taken back", st.gold, w.gold)
+        assertEquals(listOf("twice:drop:5:10"), w.ledger.issues)
+        assertTrue(Ledger.summary(w)!!.contains("books don't balance"))
+        assertTrue(Ledger.summary(w)!!.contains("1 to check"))
+        // Seen again on the next write: noted once.
+        val w2 = Ledger.guard(w, w.copy(name = "Again"), t0 + 2)
+        assertEquals(listOf("twice:drop:5:10"), w2.ledger.issues)
+    }
+
+    @Test fun c05_aPaidRewardWithoutItsClaimIsClaimedAgainOnWriteSoItIsNeverPaidTwice() {
+        var st = Ledger.ensure(hero(100), t0, "update")
+        st = Ledger.post(st.copy(gold = st.gold + 30, goldEarned = st.goldEarned + 30), "drop:5:10", Ledger.LOOT, t0, Bal(gold = 30, earned = 30))
+        assertEquals(listOf("drop:5:10"), Ledger.audit(st).unclaimed)
+        val w = Ledger.guard(st, st.copy(name = "Renamed"), t0 + 1)
+        assertTrue("claimed again", "drop:5:10" in w.claimed)
+        assertEquals("no currency", st.gold, w.gold)
+        assertEquals(listOf("unclaimed:drop:5:10"), w.ledger.issues)
+        assertTrue(Ledger.audit(w).unclaimed.isEmpty())
+        // The reward round doesn't pay it again.
+        val p = RewardRound.pay(w, listOf(RpgEvent("drop:5:10", "drop", 30, 0, null, "10% loot from X", 1)), t0 + 2, false) { _, _ -> null }
+        assertEquals(w.gold, p.state.gold)
+        assertTrue(Ledger.summary(w)!!.contains("1 to check"))
+    }
+
+    @Test fun c06_oneWriteOfMoreThan5000EntriesFoldsUntilAtMost4000AreLeft() {
+        val st = Ledger.ensure(hero(0), t0, "update")
+        val events = (1..5_200).map { RpgEvent("drop:9:$it", "drop", 1, 0, null, "loot", 1) }
+        val big = RewardRound.pay(st, events, t0, false) { _, _ -> null }.state
+        assertEquals(5_200, big.ledger.entries.size)
+        val w = Ledger.guard(st, big, t0)
+        assertTrue("at most ${Ledger.FOLD_AT} left: ${w.ledger.entries.size}", w.ledger.entries.size <= Ledger.FOLD_AT)
+        assertEquals(2 * Ledger.FOLD_N, w.ledger.cp!!.folded)
+        assertEquals(1L, w.ledger.cp!!.foldedFirst)
+        assertEquals(2L * Ledger.FOLD_N, w.ledger.cp!!.foldedLast)
+        assertEquals(5_200L, w.ledger.seq)
+        assertEquals(64, w.ledger.cp!!.foldedHash.length)
+        val a = Ledger.audit(w)
+        assertTrue(a.ok); assertTrue(a.overPaid.isEmpty()); assertTrue(a.unclaimed.isEmpty())
+        assertEquals(5_200, w.gold)
+    }
+
+    @Test fun c07_def20OnlyCelebrationsFromBeforeTheRestoreAreDropped() {
+        val st = hero().copy(pending = listOf(
+            BigMoment("level", "Level 9!", "old", at = t0 - day),
+            BigMoment("level", "Level 9!", "at the restore", at = t0),
+            BigMoment("kill", "Boss defeated!", "new", at = t0 + 5_000),
+            BigMoment("kill", "Boss defeated!", "tagged", at = t0 - day, item = 5),
+        ))
+        val r = Ledger.afterRestore(st, t0, "restore")
+        assertEquals(listOf("new", "tagged"), r.pending.map { it.text })
+    }
+
+    @Test fun c08_def19ABackfilledTitleGetsNoRecapAndItsBossIsCelebratedOnItsOwn() {
+        val back = Item(7, "Backfilled", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0, finishedAt = t0)
+        val real = Item(9, "Really finished", MediaType.MANGA, Moment.QUICK, Status.FINISHED, addedAt = t0 - 10 * day, finishedAt = t0)
+        val inbox = CompletionRules.reconcile(InboxState(from = t0 - day), listOf(back, real), t0 + min) { false }
+        val held = inbox.recaps.map { it.itemId }.toSet()
+        assertEquals(setOf(9L), held)
+        val kills = listOf(RpgEvent("kill:7", "kill", 100, 2, null, "Defeated Backfilled", 2), RpgEvent("kill:9", "kill", 100, 2, null, "Defeated Really finished", 2))
+        val split = RecapRewards.split(kills.map { it to null }, kills, held, null, t0)
+        assertEquals("only the real finish's boss goes into its recap", listOf(9L), split.tagged.map { it.item })
+        assertFalse("the backfilled boss is celebrated on its own (B17)", "kill:7" in split.recapped)
     }
 }

@@ -24,7 +24,7 @@ object StickerMigration {
         val changed get() = moved > 0 || removed > 0 || refund > 0
     }
 
-    fun migrate(st: RpgState, known: Map<String, Sticker> = Stickers.byId, cleanSets: Set<StickerSet> = Stickers.fromJson): Result {
+    fun migrate(st: RpgState, known: Map<String, Sticker> = Stickers.byId, cleanSets: Set<StickerSet> = Stickers.fromJson, now: Long = System.currentTimeMillis()): Result {
         if (st.stickers.isEmpty()) return Result(st, 0, 0, 0)
         val setOf = { id: String -> StickerSet.entries.firstOrNull { id.startsWith(it.name + ":") } }
         val out = LinkedHashMap<String, Int>()
@@ -57,7 +57,11 @@ object StickerMigration {
             log = (listOf("🎴 New sticker album: $note") + st.log).take(60),
         )
         // P4-07: on a hero that keeps a ledger, the trade is one compensation entry in the same write.
-        val s3 = if (st.ledger.version >= Ledger.VERSION) Ledger.record(st, s2, "fix:stickers:v1:${st.ledger.seq + 1}", Ledger.COMP, System.currentTimeMillis(), note = "sticker album") else s2
+        // P4-07 closeout (finding 3): one entry `fix:stickers:v1` (a later trade on the same books, e.g. from an old backup's
+        // stickers, gets `:2`, `:3` …).
+        val n = st.ledger.entries.count { it.ref == "fix:stickers:v1" || it.ref.startsWith("fix:stickers:v1:") }
+        val ref = if (n == 0) "fix:stickers:v1" else "fix:stickers:v1:${n + 1}"
+        val s3 = if (st.ledger.version >= Ledger.VERSION) Ledger.record(st, s2, ref, Ledger.COMP, now, note = "sticker album") else s2
         return Result(s3, moved, removed, refund)
     }
 }

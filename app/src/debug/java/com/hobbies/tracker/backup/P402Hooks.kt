@@ -186,6 +186,18 @@ object P402Hooks {
         out.append("SETTLED_LEDGER=").append(when { exactHero.ledger.version >= com.hobbies.tracker.rpg.Ledger.VERSION -> "kept"; liveCp == null -> "none"; else -> "new:" + liveCp.why }).append('\n')
         out.append("SETTLED_MARK_BEFORE=").append(markBefore?.second ?: "none").append('\n')
         if (newCp) out.append("SETTLED_CP_AT_OK=").append(liveCp!!.at >= capturedAt - 60_000 && liveCp.at <= System.currentTimeMillis()).append('\n')
+        // P4-07 closeout (finding 7): the new checkpoint against one worked out independently from the restored hero's JSON
+        // (balances, claims + hash, level), and its origin: the restore mark it came from (reason and exact time).
+        val exactJson = exact.rpg as? kotlinx.serialization.json.JsonObject
+        if (newCp && exactJson != null) {
+            val ind = P402Expect.independentCheckpoint(exactJson, liveCp!!.at, liveCp.why)
+            out.append("SETTLED_CP_BAL_OK=").append(liveCp.bal == ind.bal).append('\n')
+            out.append("SETTLED_CP_CLAIMS_OK=").append(liveCp.claimed == ind.claimed && liveCp.claimedHash == ind.claimedHash).append('\n')
+            out.append("SETTLED_CP_LEVEL_OK=").append(liveCp.level == ind.level && liveCp.peakLevel == ind.peakLevel).append('\n')
+            out.append("SETTLED_CP_ORIGIN_OK=").append(liveCp.why in setOf("restore", "recovery") &&
+                (markBefore == null || (markBefore.first == liveCp.at && markBefore.second == liveCp.why))).append('\n')
+            out.append("SETTLED_CP_ENTRIES=").append(c.rpgStore.state.value.ledger.entries.size).append('\n')
+        }
         // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's
         // pick and Up next go to the Archived shelf). Run that documented settle here too, so the check never races the
         // app's own collector, and expect exactly MomentSwitch.reconcile of the captured titles (nothing else changes).
@@ -203,7 +215,7 @@ object P402Hooks {
         val now = readAll(c)
         // F08-R: the settled look is exactly the captured restored look (settling never changes the switch or the look).
         out.append("SETTLED_UI_OK=").append(now.ui != null && com.hobbies.tracker.data.UiPrefs.decode(now.ui) == com.hobbies.tracker.data.UiPrefs.decode(capturedUi)).append('\n')
-        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver, if (newCp) liveCp!!.at to liveCp.why else null)
+        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver, if (newCp) liveCp!!.at to liveCp.why else null, exactJson)
         val expected = BackupFormat.fingerprint(expectedItems, exact.logs, expectedHero, exactSettings)
         out.append("SETTLED_FRESH=true\n")
         out.append("SETTLED_OK=").append(expected == now.fp).append('\n')
@@ -361,14 +373,46 @@ object P402Expect {
      * reason), the ledger is exactly [com.hobbies.tracker.rpg.Ledger.ensure] of the restored hero: its balances, claims,
      * level and XP book, no entries. A hero that already had a ledger keeps it exactly (settling books nothing).
      */
-    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean, checkpoint: Pair<Long, String>? = null): RpgState {
+    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean, checkpoint: Pair<Long, String>? = null, exactJson: kotlinx.serialization.json.JsonObject? = null): RpgState {
         if (readOnly) return exact
+        // P4-07 closeout (finding 7): with the restored hero's own JSON, the expected checkpoint is worked out independently
+        // of the ledger code ([independentCheckpoint]).
         val ledger = if (checkpoint != null && exact.ledger.version < com.hobbies.tracker.rpg.Ledger.VERSION)
-            com.hobbies.tracker.rpg.Ledger.ensure(exact, checkpoint.first, checkpoint.second).ledger else exact.ledger
+            (if (exactJson != null) com.hobbies.tracker.rpg.RewardLedger(version = com.hobbies.tracker.rpg.Ledger.VERSION, seq = 0, cp = independentCheckpoint(exactJson, checkpoint.first, checkpoint.second))
+             else com.hobbies.tracker.rpg.Ledger.ensure(exact, checkpoint.first, checkpoint.second).ledger) else exact.ledger
         return exact.copy(
             pending = com.hobbies.tracker.rpg.RecapRewards.settle(exact.pending, held).keep,
             stash = if (stashHandedOver) emptyList() else exact.stash,
             ledger = ledger,
+        )
+    }
+
+    /**
+     * P4-07 closeout (finding 7): the D141 checkpoint of a hero worked out from its JSON fields alone (not through
+     * [com.hobbies.tracker.rpg.Ledger]): balances, the number of claims and a SHA-256 of them (sorted, one per line),
+     * level, highest level and the XP book. [at] and [why] are the checkpoint's time and origin.
+     */
+    fun independentCheckpoint(hero: kotlinx.serialization.json.JsonObject, at: Long, why: String): com.hobbies.tracker.rpg.LedgerCheckpoint {
+        fun p(o: kotlinx.serialization.json.JsonObject?, k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)
+        fun i(k: String) = p(hero, k)?.content?.toIntOrNull() ?: 0
+        fun m(k: String): Map<String, Int> = (hero[k] as? kotlinx.serialization.json.JsonObject)?.mapValues { it.value.jsonPrimitive.content.toInt() }
+            ?.filterValues { it != 0 }?.toSortedMap() ?: emptyMap()
+        val claims = (hero["claimed"] as? kotlinx.serialization.json.JsonArray)?.map { it.jsonPrimitive.content }.orEmpty().toSortedSet()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(claims.joinToString("\n").toByteArray())
+        val stable = hero["stable"] as? kotlinx.serialization.json.JsonObject
+        val xp = (stable?.get("xp") as? kotlinx.serialization.json.JsonObject)?.values?.sumOf { e ->
+            val o = e as kotlinx.serialization.json.JsonObject
+            val hiMin = p(o, "hiMin")?.content?.toDouble() ?: 0.0
+            val hiXp = p(o, "hiXp")?.content?.toDouble() ?: 0.0
+            val min = p(o, "min")?.content?.toDouble() ?: 0.0
+            if (hiMin <= 0.0) 0.0 else hiXp * (min.coerceIn(0.0, hiMin) / hiMin)
+        } ?: 0.0
+        return com.hobbies.tracker.rpg.LedgerCheckpoint(
+            at = at, why = why,
+            bal = com.hobbies.tracker.rpg.Bal(i("gold"), i("goldEarned"), i("shards"), i("freezesBought"), i("packsOpened"), i("home"), m("perks"), m("stickers")),
+            claimed = claims.size, claimedHash = digest.joinToString("") { "%02x".format(it) },
+            level = i("lastLevel"), peakLevel = p(stable, "peakLevel")?.content?.toIntOrNull() ?: 0,
+            xpBook = xp + (p(stable, "xpAdjust")?.content?.toDouble() ?: 0.0),
         )
     }
 

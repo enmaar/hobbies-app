@@ -183,14 +183,13 @@ object CompletionRules {
     fun declined(st: InboxState, itemId: Long): InboxState =
         st.copy(asks = st.asks.filterNot { it.itemId == itemId }, declined = (st.declined.filterNot { it == itemId } + itemId).takeLast(KEEP))
 
-    /** P4-07 (D142, DEF-19): a finish this close to the moment the title was added is a backfill (added already finished). */
-    const val BACKFILL_MS = 60_000L
-
     /**
-     * P4-07 (D142, DEF-19): a title that was added already finished (e.g. through Claude or the web, with a past date or
-     * "now") is recorded quietly, without a Boss defeated recap. Its rewards are unchanged (D140).
+     * P4-07 (D142, DEF-19): a title whose finish is not after the moment it was added (added already finished, e.g. through
+     * Claude or the web, with a past date or "now") is recorded quietly, without a Boss defeated recap. Its rewards are
+     * unchanged (D140). P4-07 closeout (finding 6): exactly the approved boundary, no grace period (the connector stamps a
+     * title added as finished with a finish time no later than its added time).
      */
-    fun backfilled(i: Item): Boolean = i.finishedAt != null && i.finishedAt <= i.addedAt + BACKFILL_MS
+    fun backfilled(i: Item): Boolean = i.finishedAt != null && i.finishedAt <= i.addedAt
 
     /** Quiet hours at the phone's clock time of [t]. */
     fun quietAt(t: Long, zone: ZoneId): Boolean =

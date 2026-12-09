@@ -162,8 +162,12 @@ object Surprises {
     /**
      * A surprise whose log was undone is taken back (its gold, gear, freeze and sticker),
      * so tapping +1 and Undo can't farm chests. Older surprises are forgotten and stay yours.
+     *
+     * P4-07 closeout (finding 1): [readAt] is when the round started reading the history [logIds] came from. A surprise
+     * paid at or after that moment (by another round) can't be in that history, so a missing log says nothing about it:
+     * it is kept, and the next round, which reads the history again, decides.
      */
-    fun revokeUndone(st: RpgState, logIds: Set<Long>, now: Long): RpgState {
+    fun revokeUndone(st: RpgState, logIds: Set<Long>, now: Long, readAt: Long = now): RpgState {
         if (st.recentSurprises.isEmpty()) return st
         var s = st
         val keep = mutableMapOf<String, SurpriseGift>()
@@ -173,6 +177,7 @@ object Surprises {
             val logId = Surprises.logIdOf(id)
             when {
                 now - gift.at >= UNDO_WINDOW_MS -> Unit // old enough: it is yours to keep
+                gift.at >= readAt -> keep[id] = gift // paid after this round's history was read
                 logId != null && logId !in logIds -> {
                     val before = s
                     val stickers = s.stickers.toMutableMap()
@@ -182,6 +187,10 @@ object Surprises {
                         shards = (s.shards - gift.shards).coerceAtLeast(0), freezesBought = (s.freezesBought - gift.freezes).coerceAtLeast(0),
                         stickers = stickers,
                     )
+                    // P4-07 closeout (finding 1): what was already spent and couldn't be taken back is kept off a redo.
+                    val shortGold = gift.gold - (before.gold - s.gold)
+                    val shortShards = gift.shards - (before.shards - s.shards)
+                    if (shortGold > 0 || shortShards > 0) stable = stable.copy(undoShort = stable.undoShort + (id to UndoShort(now, shortGold, shortShards)))
                     // P4-07 (D140): the take-back is a correction entry linked to the surprise it undoes (its exact change,
                     // never below 0). A later redo reuses the frozen roll and is a new payment of the same id.
                     val nth = before.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == id } + 1

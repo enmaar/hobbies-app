@@ -63,11 +63,16 @@ class BackupRestoreTest {
         override suspend fun readSettings() = settings
         override suspend fun writeSettings(s: PortableSettings) { step("settings"); writes++; settings = s.over(settings) }
         override suspend fun readHero(): RpgState { step("verify"); return hero }
-        /** P4-07: like the phone, an exact hero write leaves a D142 restore mark; rollback and recovery clear it. */
+        /**
+         * P4-07: like the phone, an exact hero write leaves a D142 restore mark; rollback and recovery clear it. Closeout
+         * (finding 6): only for a hero the backup really carries ([imported]); the phone's own hero written back gets none.
+         */
         var mark = false
-        override suspend fun writeHero(s: RpgState) {
+        val imports = mutableListOf<Boolean>()
+        override suspend fun writeHero(s: RpgState) = writeHero(s, imported = true)
+        override suspend fun writeHero(s: RpgState, imported: Boolean) {
             step("hero"); writes++
-            hero = s; mark = true
+            hero = s; mark = imported; imports += imported
             interfere?.invoke()
         }
         override suspend fun clearRestoreMark() { mark = false }
@@ -139,6 +144,9 @@ class BackupRestoreTest {
         assertEquals(3, s.items.size)
         assertEquals(before, s.hero)
         assertEquals(settingsA.normalized(), s.settings.normalized())
+        // P4-07 closeout (finding 6): the phone's own hero was written back, not imported: no restore mark for it.
+        assertEquals(listOf(false), s.imports)
+        assertFalse(s.mark)
     }
 
     @Test fun s01_v2BackupWithHeroRestoresThatHeroExactly() = runBlocking {
@@ -149,6 +157,9 @@ class BackupRestoreTest {
         assertTrue(r is RestoreResult.Restored)
         assertEquals(old, s.hero)
         assertEquals(settingsA.normalized(), s.settings.normalized()) // v2 has no settings: kept
+        // P4-07 closeout (finding 6): this hero came from the backup: imported, with its mark.
+        assertEquals(listOf(true), s.imports)
+        assertTrue(s.mark)
     }
 
     // ------------------------------------------------------------------ 2. v3 round trip
@@ -339,6 +350,8 @@ class BackupRestoreTest {
             assertTrue((r as RestoreResult.RolledBack).safetyCopy.startsWith("before-restore-"))
             // P4-07 (round 1 B-F6): the phone's own hero is back, so no restore mark is left for it.
             assertFalse("$step: no restore mark after a rollback", s.mark)
+            // P4-07 closeout (finding 6): the rollback writes the phone's own hero back as not imported.
+            if (s.imports.isNotEmpty()) assertFalse("$step: the rollback's hero is not imported", s.imports.last())
         }
     }
 
