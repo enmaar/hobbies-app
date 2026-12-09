@@ -34,6 +34,23 @@ Deleting writes a tombstone (`deleted = true`, data kept for recovery). A delete
 - **Set aside, never misread:** a row that fails the rule is not read as any title; the phone keeps its key in its
   unreadable list and fetches it again later, the web and Claude leave it out. It is never deleted or overwritten by a
   reader, and it never stops a sync or a "Use my online profile" (it stays online untouched).
+- **Exact texts (closeout, correction 4):** the web and Claude judge a row by the server's own texts of `data->>'id'` and
+  `data->>'itemId'` (selected next to `data`), never by the number JavaScript parsed (which may already be rounded); a
+  row from the live channel is read again with those texts before it is shown. The phone reads the raw JSON text. The
+  shared cases are `test-fixtures/p4-06/ids-golden.json` (`rawRow`, `spelling`); PostgreSQL keeps one printed form of
+  each number (`7e0` → `7`, `70e-1` → `7.0`), and only that form is ever read.
+- **What "set aside" covers (closeout, correction 3):** a live title or session with a safe number that fails the rule
+  above, **and the sessions of such a title**. Nobody changes them online: not a pull, an outbox operation, an edit, a
+  deletion (also of a session removed here or of the title deleted here), a demotion, a cascade, a recovery or a
+  profile replacement. The server answers `aside` for any write onto one (section 3) and refuses a replacement whose
+  save holds one of their keys (section 4). The phone keeps its own copy and any waiting change; a change of a set-aside
+  title is sent once the row reads again. Rows under an old key spelling (`007`) are no title of any number and stay
+  editable and deletable (D126).
+- **A number taken by a set-aside row:** a title or session made on a phone and never sent, whose number belongs online
+  to a set-aside row (or to a tombstone the phone never knew), pauses syncing for your choice (D44). A row whose key the
+  phone already knows online (fingerprint, base or change number) is its own and never pauses.
+- **Kind and key (server trigger):** an existing title or session row can't change its `kind` or `id`, nor its `data.id`
+  or `data.itemId` so that it disagrees; old rows stay as they are.
 - **Server:** a new title/session row must have a safe number; on a new row, and on an edit that changes `data.id` or
   `data.itemId`, those fields must agree as above. Rows that already exist in an old spelling keep working (edit,
   delete, restore) as long as an edit leaves those fields alone. A refusal raises an error, so the whole call writes
@@ -42,7 +59,7 @@ Deleting writes a tombstone (`deleted = true`, data kept for recovery). A delete
 
 | band | range | made by |
 |---|---|---|
-| phone | 1 … 10^14 − 1 | the phone: Room ids given out explicitly by `Repository` with `Ids.phoneNext` (floor kept per table as `sqlite_sequence` rows `p406_phone_items/logs`, raised before and after every pull to the highest phone-band number seen online, deleted ones included; the first number after updating a phone whose SQLite sequence already passed 10^14 starts a fresh 10^9 block); after a recovery or replacement new numbers continue in a block of 10^9 above every phone number online (D43), never reaching 10^14 (`Ids.phoneBlock`; otherwise "numbers used up", nothing changed) |
+| phone | 1 … 10^14 − 1 | the phone: Room ids given out explicitly by `Repository` with `Ids.phoneNext` (floor kept per table as `sqlite_sequence` rows `p406_phone_items/logs`; set up inside the same transaction as the first new number after updating, from the table, its sequence and every phone-band number the saved sync state knows online, deleted ones included, so a cold start is covered; a sync state file that is there but can't be read, or a SQLite sequence already past 10^14, starts a fresh 10^9 block; raised again when numbers are reserved after a recovery or replacement); after a recovery or replacement new numbers continue in a block of 10^9 above every phone number online (D43), never reaching 10^14 (`Ids.phoneBlock`; otherwise "numbers used up", nothing changed) |
 | legacy web | 10^14 … 2^52 − 1 | old web/Claude numbers (time-based); kept as they are, no new ones |
 | web | 2^52 … 2^53 − 1 | web and Claude: 52 random bits from a secure source (`newWebId`) |
 
@@ -62,7 +79,14 @@ was replaced is `duplicate` when its session is in the current history, else `st
 applied (atomic) stores nothing for the id.
 
 **Answer:** `{status, results: [{kind, id, status, rev, deleted, data}], head, heroGen}`. Statuses: `applied`,
-`partial`, `duplicate`, `mismatch`, `stale`, `conflict`, `deleted`, `epoch`, `not_writer`, `invalid`.
+`partial`, `duplicate`, `mismatch`, `stale`, `conflict`, `deleted`, `epoch`, `not_writer`, `invalid`, and (closeout)
+`aside`: the row, or the title of the session, is set aside (section 2); nothing was written. A `create` onto any
+existing row is never `aside` but `conflict` (a clash, below). In an atomic call the overall status is the first
+refusal in alphabetical order, so a client reads the per-row statuses to know which row was refused (the phone does).
+
+**Head before every write (closeout, correction 5):** the web asks `hobbies_head` right before each write and writes
+nothing until a head answer has arrived and its `wireMin` allows it (a failed head blocks, a rising `wireMin` blocks at
+once); an old server without the field counts as version 1. The phone checks it at the start of each sync.
 
 **Create clash (D127):** a `create` of a title or session answered `conflict` or `deleted` *with a `rev`* means the
 number is taken (by another record or a tombstone): nothing was written. The web and Claude try again with fresh
@@ -77,7 +101,8 @@ existing records; if one still does (a phone that never saw the tombstone), sync
 
 `records` by change number (`rev > cursor`, pages), `hobbies_head`, and single rows. Restore/replace: `hobbies_restore_stage`
 + `hobbies_restore_commit` (whole profile, atomic, checked against the expected change number and row count; one
-unsafe number refuses the whole commit). Hero ownership: `hobbies_claim_hero` (generation number).
+unsafe number refuses the whole commit; closeout: a save holding the key of a set-aside row is answered `aside`, and
+nothing is replaced or recorded). Hero ownership: `hobbies_claim_hero` (generation number).
 
 ## 5. Head and version (D129)
 
