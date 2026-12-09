@@ -1,6 +1,6 @@
 # P4-09a Financial architecture: design for owner approval
 
-**Status:** DRAFT, waiting for internal review (D110) and the owner's decision card. Not approved.
+**Status:** DRAFT round 2 (internal review round 1: A 8.4, B 8.6, all findings addressed below), waiting for re-review (D110) and the owner's decision card. Not approved.
 
 **Authorization record (C01).** Owner exact words: "ok start" (2026-12-09 09:47 UTC) to the offer "open G07, and I start the P4-09a money plan beside P4-06", then the card choice "Yes, plan now, accept after P4-06" (09:48 UTC). Gate G07, stage *design only* (AM-01). Scope: paper design of the financial authority. Not permitted: code, fixtures, builds, tests, provider or backend accounts, keys, spending. Evidence due now: this design + two internal reviews; evidence due later (P4-09b): executed C02 F01–F06. Dependencies: P4-08 accepted; P4-06 **design approved (D125–D130), not yet accepted**: P4-09a is accepted only after P4-06 is accepted, with a re-check against P4-06's final ID rules (owner card). Expiry: none; G07 stays OPEN after P4-09a and after P4-09b (AM-01).
 
@@ -12,79 +12,111 @@
 
 ---
 
+---
+
 ## 1. What the financial authority is (and is not)
 
-One **journal** outside every game save: the only place that says how much money is approved, reserved, spent or uncertain. Every paid request in this project (lab images now, AI Workshop, story, chat, recommendations later: AM-02) asks the journal first and is recorded before it leaves. The journal is not a game feature: it grants no reward, holds no game state, and the phone app never writes it in P4-09a/b/P4-10.
+One **journal** outside every game save: the only place that says how much money is approved, reserved, spent or uncertain. Every paid request in this project (lab images now; AI Workshop, story, chat, recommendations later: AM-02) asks the journal first and is recorded before it leaves. The journal grants no reward, holds no game state, and the phone app never writes it in P4-09a/b/P4-10.
 
-Not in scope: picking the image provider or model (G07 at P4-10), the product queue and job states (P4-13/G10), operational €10/month pop-ups in the app (P4-13), any real request.
+**Where the P4-09 prompt's other clauses go** (C11 A15/A16 disposition, AM-01 split):
+
+| P4-09 clause | Home |
+|---|---|
+| ledger / reservation / approvals, F01–F06 rules, backend choice | this design (P4-09a) |
+| provider abstraction (money side): the request spec the journal needs (§3 intent: category, logical key, provider account/model, quote version, every billable dimension's maximum, envelope, privacy class) and the mock provider | built in P4-09b |
+| provider abstraction (product side): identity references, canon/spoiler versions, quality profile, job states (AI_GEN §2–3) | P4-13 / G10, extending the same gateway |
+| provenance | money provenance (provider account, model, quote version, attempt, provider request id, output SHA-256) is in the journal from P4-09b; asset provenance and manifest: P4-11 / G08 |
+| independent artifact store | P4-10 lab outputs go to owner-private storage with their SHA-256 recorded on the attempt; the permanent store is P4-11 / G08 |
+| €40 lab sub-account within €140, mock financial authority outside game saves, durable intent, ambiguous delivery | §§2–7 here, built and proven in P4-09b |
+| approved providers, current quotes, request limits, terms | G07 at P4-10 (not decided here) |
+
+Not in scope: picking the provider or model, the product queue (P4-13/G10), the operational €10/month notices in the app (P4-13), any real request.
 
 ## 2. Accounts and envelopes (BUD-01, FQ06, FQ12)
 
-All amounts are **whole euro cents, gross** (VAT and currency margin included); never floating point.
+All amounts are **whole euro cents, gross** (VAT and currency margin included); arithmetic in exact `numeric`, never floating point.
 
-| Account | Ceiling | Kind | Rule |
-|---|---:|---|---|
-| `INITIAL` (parent) | €140.00 | one-time | sum of the two below can never pass €140 |
-| `INITIAL/LAB` | €40.00 | one-time | P4-10 lab only |
-| `INITIAL/CREATION` | €100.00 | one-time | first app assets (P4-13+) |
-| `OPERATIONAL/<yyyy-mm>` | €10.00, owner may raise that month to at most €20.00 total | monthly, Europe/Brussels calendar month | starts only at an explicit, owner-dated operational transition (P4-13); no carry-over, no automatic renewal |
+| Account | Fixed ceiling | Kind | Usable after safety margin |
+|---|---:|---|---:|
+| `INITIAL` (parent) | €140.00 | one-time | €133.00 |
+| `INITIAL/LAB` | €40.00 | one-time, P4-10 lab only | €38.00 |
+| `INITIAL/CREATION` | €100.00 | one-time, first app assets (P4-13+) | €95.00 |
+| `OPERATIONAL/<yyyy-mm>` | €10.00; the owner may raise that month to at most €20.00 total | monthly, Europe/Brussels calendar month, only after an explicit owner-dated operational transition (P4-13); no carry-over, no automatic renewal | €9.00 (raised: €19.00) |
 
-- Moving money between LAB and CREATION, raising any ceiling, or spending past €20 in a month needs a new owner approval entry. Planning never authorizes spending.
-- An **envelope** is the owner's spending approval, stored as an approval record: account, amount (a ceiling for that account, never added on top of it: approving €15 for a month makes the month €15, not €25), provider + model, allowed categories, maximum worst-case cost per request, maximum number of requests, maximum attempts per request, valid from/until, the owner's exact words and the message they came from. No envelope, an expired one, or a request outside its scope = refused.
-- Notices: LAB at 50 %, 80 % and 100 % of the envelope (shown in the lab report and the thread). OPERATIONAL keeps €8 and €10, plus 80 %/100 % of a raised ceiling (P4-13 builds them).
-- Unused money is never transferred automatically; the operational transition settles or carries every open liability to the window it was approved in (C02).
+- **Ceilings are fixed by BUD-01** and change only through an owner `TRANSFER` (LAB ↔ CREATION) or an owner raise; database checks keep LAB + CREATION ceilings ≤ €140.00 and any month ≤ €20.00. So the lab can never quietly use creation money.
+- **Envelope** = the owner's spending approval for one account: amount, provider account + model, allowed categories, maximum worst case per request, maximum number of requests, maximum attempts per request, valid from/until, the owner's exact words and their source. An envelope's amount can never exceed what is left in its account. Each request names exactly one envelope. Raising a month sets a new total (€15 means €15, not €10 + €15).
+- No envelope, an expired or revoked one, or a request outside its scope = refused. Planning never authorizes spending.
+- Notices: LAB at 50 %, 80 %, 100 % of the envelope (lab report + thread). OPERATIONAL keeps €8 and €10, plus 80 %/100 % of a raised ceiling (P4-13 builds them).
+- The operational transition keeps every open reservation and hold in the window it was approved in (C02).
 
 ## 3. Journal records
 
-| Record | Key | Contents | Rules |
-|---|---|---|---|
-| Financial account | `INITIAL`, `INITIAL/LAB`, … | ceiling (from approvals), frozen flag | one row each; the lock point for reservations |
-| Approval | `apr_<32 hex>` | §2 fields, `grant` / `revoke` | written only by the owner-admin role, after the owner's explicit words |
-| Intent | `fint_<32 hex>` | one logical paid request: account, approval id, category, logical request key (unique), provider/model, quote version, worst-case estimate, game/entitlement reference (empty in the lab) | a logical request key can have only one intent: a restart, retry, screen redraw or callback can't create a second |
-| Attempt | `fatt_<32 hex>` | intent, attempt number, idempotency key sent to the provider (if it supports one), status, provider request id, raw usage numbers | at most the envelope's attempts per intent |
-| Ledger entry | sequence number | `RESERVE`, `RELEASE`, `SETTLE`, `ADJUST` (late invoice/VAT/FX), `HOLD` (uncertain), `DISPOSE` (owner decision on a hold), `FREEZE`/`UNFREEZE`, `APPROVE`/`REVOKE`, `TRANSFER`; amounts in cents and in provider currency with the FX rate and its date; actor role; time (UTC) | **append-only**: no update or delete, refused by the database itself; each entry carries the hash of the previous one (hash chain) |
+| Record | Key | Contents |
+|---|---|---|
+| Journal head | single row | sequence counter, last hash, global frozen flag; **the one lock every write takes** (§4) |
+| Financial account | `INITIAL`, `INITIAL/LAB`, … | fixed ceiling, frozen flag |
+| Approval (envelope) | `apr_<32 hex>` | §2 fields; requests used and amount used are derived from the ledger |
+| Intent | `fint_<32 hex>` | one logical paid request: account, approval, category, **logical request key (unique)**, provider account, model, quote version + date, each billable dimension's maximum, worst-case estimate, privacy class, game/entitlement reference (empty in the lab), status (`ACTIVE`, `DEFERRED_BUDGET`, `DONE`, `ABANDONED`) |
+| Attempt | `fatt_<32 hex>` | intent, attempt number, idempotency key sent to the provider (if supported), state (§5), provider request id, raw usage numbers, output SHA-256 |
+| Reconciliation run | `frec_<32 hex>` | time, source (provider usage export / invoice id), totals compared, result, entries it caused |
+| Ledger entry | gapless sequence number | type (§4–§7), account, approval, intent, attempt, amount in cents and in provider currency, FX rate + its date, actor role, UTC time, previous hash, own hash |
 
-IDs follow P4-06 D128 *minted* ids (`<kind>_<32 hex>`, made once and stored before first use). The kinds `apr`, `fint`, `fatt` are registered in the shared ID registry in P4-09b, after P4-06 is accepted (shared ID contract changes one at a time, D99).
-
-Balances are **derived** from the ledger, never stored as a separate counter: `settled` = SETTLE + ADJUST; `outstanding` = open reservations + holds, both at worst case.
+- **Logical request key** = category + target reference + quality profile + **ordinal**. The same key can only ever have one intent, so a restart, retry, redraw, restore or callback can't make a second one. A deliberate re-generation (owner re-queue) gets the next ordinal, so it is a new intent, never a blocked duplicate. A `DEFERRED_BUDGET` intent is reused (same key) when money is available again.
+- IDs follow P4-06 D128 minted ids (`<kind>_<32 hex>`, made once, stored before first use). The kinds `apr`, `fint`, `fatt`, `frec` are added to the shared ID registry in P4-09b, after P4-06 is accepted (shared ID contract changes one at a time, D99).
+- **Balances are derived** from the ledger, never stored as a counter. Each attempt's money ends with exactly **one terminal entry** (§5): `RELEASE` (the whole reservation back, only when nothing was sent or the provider confirms no charge) or `SETTLE` (the real gross amount; the rest of the reservation is freed by it), or, for a hold, `SETTLE` / `DISPOSE`. `ADJUST` is only a signed correction after a `SETTLE` (late invoice, VAT, FX). So: open reservation = `RESERVE` with no terminal entry; held = `HOLD` with no `SETTLE`/`DISPOSE`; settled = `SETTLE` + `ADJUST`; parent totals = the sum of their children.
 
 ## 4. Reserving money (F02, F06)
 
-Inside **one database transaction that locks the account rows** (account, its parent and, when used, the month), every request is checked against every cap it touches:
+**Every write to the journal takes the journal-head row lock first** (`SELECT … FOR UPDATE`, READ COMMITTED, inside a `VOLATILE` database function), and only then, in separate statements, reads balances and appends. One lock for everything means: no two writes ever see the same balance, no deadlocks (there is no second lock to order), and the hash chain and the gapless sequence number are assigned under the same lock. Volume is tiny (tens of requests), so one lock costs nothing. P4-09b tests it under exactly this isolation level, including a deliberate attempt with the lock removed to show the test catches over-reservation.
 
-`available = ceiling − settled − outstanding − safety margin`, for the sub-account, `INITIAL` (€140) and the month.
+Under that lock a request is checked against **every cap it touches**: its envelope (amount and request count), its sub-account, `INITIAL` (€140) and, later, its month:
 
-Refused (nothing sent, intent marked "deferred: budget") when: any `available` is smaller than the worst-case estimate, the price is unknown, the envelope is missing/expired/out of scope, the attempt limit is reached, or the account or the whole journal is frozen. Because all reservations take the same lock, two workers, two devices or two runs can't both spend the last euro.
+`available = ceiling − settled − open reservations − holds − safety margin` (safety margin = max(€1.00, 5 % of the ceiling); envelopes use the amount left in their account, which already includes the margin).
 
-- **Worst-case estimate** = dated primary price (provider currency) × the request's maximum size/count × FX (latest ECB reference rate + 5 %) × 1.21 (Belgian VAT, standard rate) rounded **up** to the cent. Settlement replaces it with the real gross amount once known (invoice or usage record); the difference is an `ADJUST` that keeps the original approval window.
-- **Safety margin** = max(€1.00, 5 % of the ceiling): the lab can really reserve at most €38.00 of €40.
-- Illustrative (spec §3): €8.00 settled + €1.20 reserved under €10 with no margin leaves €0.80, so a €1.00 request is deferred.
+Refused, nothing sent, intent `DEFERRED_BUDGET` (or refused outright) when: any cap is short of the worst case, any billable dimension is unpriced or unbounded, the FX rate is too old, the envelope is missing/expired/revoked/out of scope or its request count is used up, the attempt limit is reached, or the account or journal is frozen.
+
+**Worst case (exact numeric, rounded up to the cent once, at the end):**
+`EUR = (Σ over every billable dimension: dated primary price × declared maximum + any per-request fee or provider minimum) ÷ ECB rate (provider currency per 1 EUR) × 1.05 × 1.21`
+
+Billable dimensions include input text tokens, reference/input images, output tokens, output images by size/quality, edit surcharges and per-request minimums. Dividing by the ECB rate converts to euro; × 1.05 is the currency margin, × 1.21 Belgian standard VAT; both are only safety margins and the real invoice settles it. The ECB rate may be at most 4 calendar days old (weekends and holidays); older → refused. P4-09b carries golden arithmetic cases (e.g. $0.10 at 1.0500 USD/EUR → €0.1210 → €0.13).
+
+Illustrative (spec §3): €8.00 settled + €1.20 reserved under €10 with no margin leaves €0.80, so a €1.00 request is deferred.
 
 ## 5. Sending, retries and uncertainty (F03)
 
-1. Reserve (§4) → 2. write the attempt as **SENDING and commit** → 3. only then call the provider → 4. record the answer (provider request id, usage) → 5. settle and release the unused part.
+Attempt states and the only legal moves (enforced by the database):
 
-- **Crash or timeout after step 2** (no clear answer): the attempt becomes **HELD** at its full worst case. It is **never re-sent automatically**. It is resolved only by matching the provider's own usage/billing records, or by an owner disposition. "It timed out" is never treated as "it cost nothing".
-- **Known failures:** a failure the provider documents as free (refused before work starts) releases the reservation; a charged failure settles like a success. Unknown = HELD.
-- **Retry** = a new attempt with a new reservation, only after the previous attempt has a known end, and only within the envelope's attempt limit. Bounded backoff, no endless regeneration; a person (owner) re-queues after the limit.
-- **Callbacks** (if a provider uses them): accepted only when authenticated and matching an existing attempt's provider request id; a repeat is a no-op (unique provider + request id); an unknown or fake callback is refused and logged, never creates an intent or money movement.
-- **Expired approval:** an attempt can't start after its envelope expires; an attempt already sent keeps its liability in the original window.
-- **Cancellation:** cancel at the provider if supported; money is released only when the provider confirms no charge; otherwise held/settled as charged.
+`RESERVED → SENDING → RECEIVED → SETTLED` · `RESERVED → RELEASED` · `SENDING → HELD` · `RECEIVED → HELD` (answer but no usage numbers) · `HELD → SETTLED` / `DISPOSED` · `SENDING → RELEASED` only on a provider-documented free refusal.
+
+1. **Reserve:** the `RESERVE` entry and the attempt row in `RESERVED` are written in one transaction.
+2. **Mark sending:** `SENDING` is committed (with the idempotency key) **before** any network call.
+3. Call the provider. 4. Record the answer (`RECEIVED`, provider request id, usage). 5. `SETTLE` the real gross amount (or `RELEASE` for a documented free refusal).
+
+- **Crash after 1, before 2:** nothing was sent, so the sweep releases the reservation (`RESERVED → RELEASED`).
+- **Crash or timeout after 2 without an answer:** the sweep (run by the gateway at every start and before every new reservation) moves `SENDING` older than 10 minutes to **HELD** at the full worst case. It is **never re-sent automatically**. "It timed out" is never "it cost nothing".
+- **A real answer arriving after HELD** is stored on the attempt; the hold ends only through the reconciler matching it to provider usage (`SETTLE`) or an owner `DISPOSE`.
+- **Known failures:** documented free refusal → `RELEASE`; charged failure → `SETTLE`; anything else → `HELD`.
+- **Retry** = a new attempt with a new reservation, only after the previous one ended in a known state, within the envelope's attempt limit, with bounded backoff. After the limit only the owner re-queues (new ordinal).
+- **Callbacks** (if a provider uses them): accepted only when authenticated and matching an existing attempt's provider request id; a repeat is a no-op (unique provider account + request id); an unknown or fake callback is refused and logged and never moves money.
+- **Expired envelope:** no new attempt starts; one already sent keeps its liability in its original window.
+- **Cancellation:** cancel at the provider if supported; money is released only when the provider confirms no charge, otherwise held or settled as charged.
 
 ## 6. Saves, restores and devices (F01, F04)
 
 - The journal is never part of a game save, backup, export or sync row. A game restore, reinstall, new phone, other save history, new key or app update can't rewind, reset or touch it.
-- A game backup may later (P4-13) keep **read-only receipts** (intent id, amount, journal sequence + hash) to show history; restoring them never writes the journal. A restored old pending job can't send anything: new generation always needs a new intent and reservation.
-- Results that arrive for something no longer valid are kept aside (quarantined) and still counted as spent.
-- **Provider switch:** caps belong to the account, not to the provider; a new provider needs a new envelope.
-- **Manual console use** of a provider is not allowed during the lab unless first recorded as a manual intent under an envelope. The reconciliation (§7) catches anything unrecorded and freezes.
+- A game backup may later (P4-13) keep **read-only receipts** (intent id, amount, journal sequence + hash) to show history. Restoring them never writes the journal. A restored pending job that tries to send again presents its old logical key and is refused as a duplicate; genuinely new generation always needs a new intent and reservation.
+- Results for something no longer valid are quarantined and still counted as spent.
+- **Provider switch:** caps belong to the accounts, not the provider; a new provider or provider account needs a new envelope.
+- **Manual console use** of a provider is not allowed during the lab unless first recorded as a manual intent under an envelope; reconciliation catches anything unrecorded and freezes.
 
 ## 7. Freeze, reconciliation and recovery (F05, F06)
 
-- **Fail closed:** if the gateway can't reach the journal, the hash chain doesn't verify, or the journal answers anything unexpected, nothing is sent. Nothing earned in the game depends on this (the lab has no game state; later, earned items stay pending with the generic art, spec §5).
-- **Freeze** (whole journal or one account) on: provider overcharge, an invoice or usage line that matches no attempt, a reconciliation difference above €0.10 or 2 % (whichever is larger), suspected key leak, hash-chain break. While frozen nothing new is reserved. Only an owner `UNFREEZE` entry lifts it.
-- **Reconciliation** after every lab run and monthly: journal vs the provider's usage/billing export, converted at the invoice's real rate; late invoices, VAT and FX corrections become `ADJUST` entries in the original window, even if that pushes it over its ceiling (shown honestly as an overrun; that account then stays frozen until the owner decides).
-- **Independent history:** besides the database, after each lab run the runner produces an export of the new entries with the chain head hash; it is stored privately (owner's project files or Drive), never in the public repository or public CI logs/artifacts. With the provider's own invoices this gives three independent records. If the journal is ever lost, dispatch stays frozen; it is rebuilt from the last export + provider records, every gap counts as liability at worst case, and the owner disposes.
+- **Fail closed:** if the gateway can't reach the journal, the hash chain doesn't verify, the database compute is suspended (e.g. a free-plan quota ran out) or the journal answers anything unexpected, nothing is sent. Nothing earned in the game depends on this (the lab has no game state; later, earned items stay pending with generic art, spec §5).
+- **Freeze** (journal or one account): written automatically by the gateway or the reconciler on an overcharge, an invoice/usage line matching no attempt, a reconciliation difference above max(€0.10, 2 %), a hash-chain break or a suspected key leak; also by the owner. While frozen nothing new is reserved. **Only the owner can `UNFREEZE`.**
+- **Reconciliation** (a `frec_` record) after every lab run and monthly: journal vs the provider's usage/billing export at the invoice's real rate. Matches settle holds; late invoices, VAT and FX differences become `ADJUST` entries in the original window, even when that pushes it over its ceiling (shown honestly as an overrun; that account then stays frozen until the owner decides).
+- **Tampering is detected, not prevented:** tables are owned by a no-login role; nobody else has `UPDATE`, `DELETE` or `TRUNCATE`; row and truncate triggers refuse changes; a canonical byte encoding (fixed number and time formats, computed in the database) is hashed into the chain. Someone with the database owner's console access could still disable that, so the chain plus the private exports are what reveal it.
+- **Independent history:** after each lab run a journal export with the chain head hash is pulled into owner-private storage (owner's project files or Drive) by a private session, or encrypted before it leaves CI; never as a public artifact or log. With the provider's invoices that makes three independent records. The Neon free plan only keeps a 6-hour restore window, so the export is what recovery relies on.
+- **Recovery:** if the journal is lost or its chain doesn't verify: dispatch stays frozen; rebuild from the last export + provider usage records; every gap counts as liability at worst case; only an owner `UNFREEZE` reopens.
 - **Credential leak:** freeze, revoke the provider key, reconcile, owner disposition before any new envelope. Provider-side spending limits, where they exist, are an extra fence only; the journal never claims a provider can't bill more than reserved.
 
 ## 8. Where the journal lives (isolated, non-production; cost shown first)
@@ -93,49 +125,59 @@ Checked 2026-12-09 on the providers' own pages ([Supabase pricing](https://supab
 
 | Option | Cost | Fit | Verdict |
 |---|---|---|---|
-| **A. New free Neon Postgres project** (owner signs up, no card) | €0 | plain Postgres 17 like the live stack and the CI throwaway database, so the journal SQL is tested on CI exactly as P4-06 does; free projects are not paused (they sleep after 5 idle minutes and wake on the next connection); 1 GB storage; separate vendor = fully isolated from the live Supabase project | **Recommended** |
-| B. Cloudflare Workers + D1 (free) | €0 | never paused, always-on HTTP endpoint (useful if P4-13 later needs a server gateway); but SQLite (a second SQL dialect), new tooling (wrangler), not testable on the existing CI Postgres | alternative; revisit at G10/P4-13 for the product gateway |
-| C. A third Supabase project | free plan allows only 2 active projects per person and both slots are in use; Pro ≈ $25–45/month | recurring infrastructure is not approved (BUD-01) | rejected |
+| **A. New free Neon Postgres project** (owner signs up, no card) | €0 | plain Postgres, the same engine as the live stack and the CI throwaway database (CI uses Postgres 16; P4-09b pins the same major version on Neon); free projects are not paused (they sleep after 5 idle minutes and wake on the next connection); 1 GB storage; 6-hour restore window; separate vendor = fully isolated from the live Supabase project | **Recommended** |
+| B. Cloudflare Workers + D1 (free) | €0 | never paused, always-on HTTP endpoint (useful if P4-13 needs a server gateway); but SQLite (a second SQL dialect), new tooling (wrangler), not testable on the existing CI Postgres | alternative; revisit at G10/P4-13 |
+| C. A third Supabase project | free plan allows only 2 active projects per person and both are in use; Pro ≈ $25–45/month | recurring infrastructure is not approved (BUD-01) | rejected |
 | D. A schema inside the live Supabase project | €0 | not isolated; live project changes need owner approval (rule 8) and D85 | rejected |
 
-Plus, in every option: the **CI throwaway Postgres** (already used by P4-02…P4-06) runs all F01–F06 tests on every change, at €0.
+In every option the **CI throwaway Postgres** (already used by P4-02…P4-06) runs all F01–F06 tests on every change, at €0.
 
-**Who sends the paid requests (P4-10 lab):** a small runner started by the owner as a manual GitHub Actions run (allowed because the owner asks for it, rule 12), using the provider key and the journal connection as GitHub secrets set by the owner (owner direction 2026-12-07: key only as a GitHub secret at P4-10/G07). The repository is public, so the runner **never prints prompts, outputs, keys or connection strings** and never uploads outputs as public artifacts; outputs go to private storage chosen at P4-10. The phone never holds a provider key (C02).
+**Roles and secrets** (the repository is public, so this is strict):
 
-**Database roles:** `fin_gateway` may only call the journal functions (reserve, mark sending, record result) and can't edit tables, create approvals or unfreeze; `fin_owner_admin` (approvals, dispositions, freeze/unfreeze) is used only after the owner's explicit words; nobody can update or delete ledger entries (database trigger, also for the table owner).
+| Role | May | Where its credential lives |
+|---|---|---|
+| table owner (no login) | owns tables | nowhere; the Neon project owner (the owner) creates it once |
+| `fin_gateway` | reserve, mark sending, record answer, sweep, `FREEZE` | GitHub **Environment** `lab-finance` with the owner as required reviewer, used only by the lab runner workflow |
+| `fin_reconciler` | read everything, write `frec_` records, `SETTLE`/`ADJUST` from provider records, `FREEZE` | the same protected environment, reconcile job only |
+| `fin_owner_admin` | approvals, `TRANSFER`, `DISPOSE`, `UNFREEZE`, raise | separate Environment `lab-finance-admin`, owner as required reviewer; every admin run needs the owner's own click in GitHub; never in the runner, an agent session or any build/test workflow |
+
+- The provider key (P4-10, owner direction: only as a GitHub secret) also lives only in `lab-finance`. No build, test or smoke workflow references these environments, and none runs on `pull_request_target`; a CI check fails if any other workflow does. Claude can't approve an environment run, so every paid run and every admin write needs the owner's click.
+- Migrations on the Neon project run through the admin environment (owner-reviewed run).
+- The runner never prints prompts, outputs, keys or connection strings; a log check fails the run if journal-protected fields appear. The phone never holds a provider key (C02).
 
 ## 9. What P4-09b builds and proves (mock providers only, zero paid requests)
 
-Builds: the journal schema and functions (one migration, applied to the CI database and, after owner sign-up, the Neon lab project), the runner with a **mock provider** (scripted prices, timeouts, charged/free failures, duplicate and fake callbacks, overcharges), the export and reconciliation tools, the ID kinds `apr`/`fint`/`fatt`. No provider key exists in P4-09b, and the runner refuses to start a real adapter without one, so zero paid calls is structural, plus a test that counts outbound provider calls = 0.
+Builds: the journal schema and functions (one migration: CI database, then the Neon project after the owner signs up), the money-side gateway interface, the runner with a **mock provider** (scripted prices per billable dimension, timeouts, charged and free failures, duplicate and fake callbacks, overcharges, late answers), sweep, export, reconciliation, the two protected environments and the workflow check, the ID kinds `apr`/`fint`/`fatt`/`frec`. No provider key exists in P4-09b and the runner refuses to start a real adapter without one, so zero paid calls is structural; a test also counts outbound provider calls = 0.
 
 Executed evidence required (C02 F01–F06 + P4-09 prompt):
 
 | Case | Test |
 |---|---|
-| F01 | settle €9, then restore a game snapshot taken at €4 (synthetic Hobbies Test backup round trip): journal still €9 + open liabilities, nothing reset |
-| F02 | parallel workers (≥ 20) and two "devices" racing for LAB, CREATION, `INITIAL` €140 and a month raised €10 → €20: total reserved never passes any cap; ceiling raise = new total, not added |
-| F03 | kill the runner between reserve / sending / answer; timeout after send; duplicate and fake callbacks; expired envelope: no automatic resend, holds at worst case, duplicates no-op, fakes refused |
-| F04 | reinstall / new phone / old save history / provider switch / manual console intent / leaked-key drill: nothing resets; switch needs a new envelope; leak freezes |
-| F05 | month change in Europe/Brussels, initial → operational transition with open holds, late invoice, VAT/FX correction, cancellation with unpaid or uncertain liability: each lands in its original window, overruns shown and frozen |
-| F06 | journal unreachable, broken hash chain, unknown price, overcharge: fail closed, nothing sent, nothing earned lost |
-| P4-09 extra | concurrent reserve, unknown price, failed/retried charge, fake callback, cross-role isolation (gateway can't approve/unfreeze/edit; lab never touches the real profile), cancellation, expired approval, journal and runner survive restarts (database restart in CI + a multi-day check on the Neon project), zero paid calls |
+| F01 | settle €9; then a synthetic Hobbies Test save from when €4 was spent is restored and its pending job + receipts try to send again with the old logical key: refused as duplicate, journal head hash and totals byte-identical (€9 + open liabilities) |
+| F02 | ≥ 20 parallel workers and two "devices" racing for one envelope, LAB, CREATION, `INITIAL` €140 and a month raised €10 → €20, under READ COMMITTED: no cap is ever passed; a raise is a new total; a control run with the lock removed shows the test catches over-reservation |
+| F03 | kill after reserve (released by sweep), after sending (held, never resent), after answer before settle; late real answer after hold; duplicate and fake callbacks; expired envelope; attempt limit; every illegal state move refused |
+| F04 | fresh client (reinstall/new phone) re-submitting existing logical keys: deduplicated, nothing reset; old save history; provider switch needs a new envelope; manual console intent; leaked-key drill freezes; gateway role can't write approvals, transfers, dispositions or unfreeze |
+| F05 | Brussels month change (database clock, `Europe/Brussels` time zone) at 23:59/00:00 and daylight-saving days; initial → operational transition with open holds; late invoice, VAT and FX `ADJUST` into the original window; overrun shown and frozen; cancellation with unpaid or uncertain liability |
+| F06 | journal unreachable, compute suspended, broken hash chain, unknown or unbounded price, stale FX rate, overcharge: fail closed, nothing sent, nothing earned lost |
+| Recovery (C02, C03) | drop the database, rebuild from the last export + mock provider records; gaps count as worst-case liability; dispatch stays frozen until the owner unfreezes |
+| P4-09 extra | concurrent reserve, failed/retried charge, cancellation, cross-role and cross-environment isolation (lab never touches the real profile; no other workflow can read the lab secrets), runner and journal survive restarts (database restart in CI + a multi-day check on Neon), golden FX/VAT arithmetic, zero paid calls |
 
-Risk RISKY (money + persistence); one external ChatGPT review (D110). C09: no background job; runs are manual only.
+Risk RISKY (money + persistence); one external ChatGPT review (D110). C09: no background job; runs are manual and owner-approved only.
 
 ## 10. Proposed decisions (provisional numbers D131–D138; renumbered at integration if P4-06 uses them)
 
-- **D131 Journal home:** a separate free Neon Postgres project (option A), never the live Supabase project or any game save; all tests also on the CI throwaway database. Cost €0; the owner creates the account at the start of P4-09b.
-- **D132 Money rules:** whole euro cents, gross; accounts LAB €40 + CREATION €100 under one €140 cap; later OPERATIONAL €10/month (owner may raise to at most €20 that month), Europe/Brussels month, no carry-over, no automatic transfer.
-- **D133 Envelope = owner approval record** (scope, per-request worst case, request and attempt limits, expiry, owner words). Only the owner-admin role writes it; a raise sets a new total.
-- **D134 Reservation:** one locked transaction checks every cap; worst case = dated price × max size × (ECB + 5 %) × 1.21, rounded up; unknown price refused; safety margin max(€1, 5 %).
-- **D135 Record before sending, never blind retry:** SENDING is committed before the network call; anything uncertain is HELD at worst case until matched with provider records or disposed by the owner; bounded attempts; duplicate callbacks no-op, unknown ones refused.
-- **D136 Append-only, hash-chained journal** with private exports after every run and reconciliation against provider invoices; mismatch, overcharge or key doubt freezes; only the owner unfreezes.
-- **D137 Saves never touch money:** no game restore, reinstall, new phone, key change or sync can rewind or reset the journal; game backups may only carry read-only receipts.
-- **D138 Lab sending:** owner-started manual runs only, provider key and journal access as owner-set GitHub secrets, nothing sensitive in public logs/artifacts, the phone never holds a key; P4-09b is mock-only with structural zero paid calls.
+- **D131 Journal home:** a separate free Neon Postgres project (option A), never the live Supabase project or any game save; all tests also on the CI throwaway database. €0; the owner creates the account at the start of P4-09b.
+- **D132 Money rules:** whole euro cents, gross; fixed ceilings LAB €40 + CREATION €100 under one €140 cap, changed only by owner transfer or raise; later OPERATIONAL €10/month (owner may raise to at most €20 that month), Europe/Brussels month, no carry-over; safety margin max(€1, 5 %), so usable LAB €38, CREATION €95.
+- **D133 Envelope = owner approval** for one account (amount within what is left, scope, per-request worst case, request and attempt limits, expiry, owner words), checked as its own cap; written only through the owner-reviewed admin environment.
+- **D134 Reservation:** every journal write takes one journal-wide lock first; every cap is checked under it; worst case = every billable dimension at its maximum + minimums, ÷ ECB rate × 1.05 × 1.21, rounded up once; unknown/unbounded price or FX older than 4 days refused.
+- **D135 Record before sending, never blind retry:** database-enforced attempt states; `SENDING` committed before the call; anything uncertain is HELD at worst case until matched with provider records or disposed by the owner; one terminal entry per attempt; bounded attempts; duplicate callbacks no-op, unknown ones refused.
+- **D136 Append-only, hash-chained journal** (tampering detected, not prevented) with private exports after every run and reconciliation against provider invoices; mismatch, overcharge, chain break or key doubt freezes automatically; only the owner unfreezes.
+- **D137 Saves never touch money:** no game restore, reinstall, new phone, key change or sync can rewind or reset the journal; game backups may only carry read-only receipts; a restored job can't send again.
+- **D138 Lab sending and secrets:** owner-approved manual runs only; provider key and gateway access in a protected GitHub environment, admin access in a separate one, both needing the owner's click; nothing sensitive in public logs or artifacts; the phone never holds a key; P4-09b is mock-only with structural zero paid calls.
 
 ## 11. Acceptance criteria for P4-09a
 
-1. Covers every AM-01 item: journal model, F01–F06 rules, isolated backend choice with cost shown first, envelope/BUD-01 enforcement, restore/retry/idempotency (§§2–9).
+1. Covers every AM-01 item: journal model, F01–F06 rules, isolated backend choice with cost shown first, envelope/BUD-01 enforcement, restore/retry/idempotency (§§2–9), and gives every P4-09 prompt clause a home (§1).
 2. Two fresh-context internal reviews (D110) both ≥ 9.0, with no open financial, privacy or security finding.
 3. Owner approval of the design and of D131–D138 on a decision card (G07 design stage; no spending).
 4. P4-06 accepted, and this design re-checked against P4-06's final ID rules (owner card 2026-12-09).
@@ -143,8 +185,8 @@ Risk RISKY (money + persistence); one external ChatGPT review (D110). C09: no ba
 
 ## 12. Risks and open items (for G07 at P4-10, not decided here)
 
-- Exact provider, model, dated price, terms, data retention, whether the provider honours an idempotency key and documents free failures: verified at G07; until then every timeout is a hold.
-- VAT treatment of a private Belgian buyer and the provider's billing currency: the 21 % + 5 % margin is conservative; first real invoice checks it.
-- Neon free-plan details can change; P4-09b re-checks the page before sign-up and the design works on any plain Postgres.
-- Public CI logs: a leak of prompts or outputs is a privacy risk; P4-09b adds a log check that fails the run if journal-protected fields appear.
+- Exact provider, model, dated prices per billable dimension, terms, data retention, whether the provider honours an idempotency key and which failures are documented as free: verified at G07; until then every timeout is a hold.
+- VAT treatment for a private buyer and the provider's billing currency: the 21 % + 5 % margins are conservative; the first real invoice checks them.
+- Neon free-plan details can change; P4-09b re-checks the page before sign-up; the design works on any plain Postgres.
+- Every paid run and admin write needs the owner's click in GitHub: deliberate, but it adds a small step to each lab session.
 - The product gateway for app-triggered generation (P4-13) may need an always-on server (option B or similar): decided at G10, extending this journal, never a second ledger (AM-01).
