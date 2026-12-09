@@ -192,11 +192,25 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 10
     r=$(hook --es test_p407 upgrade); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407 upgrade); }; echo "$r"
     led "P4-07 upgrade: the older hero was kept for the check" "$(lval "$r" PREV_FOUND)" "true"
-    led "P4-07 upgrade: the older build had no ledger" "$(lval "$r" PREV_LEDGER_VERSION)" "0"
+    # D145 follow-up: the update test starts from the newest earlier Hobbies Test. Before 284 it had no ledger (the first-
+    # ledger update makes the checkpoint: checked below); from 284 on it already has one, which must be kept exactly.
+    if [ "$(lval "$r" PREV_LEDGER_VERSION)" = 0 ]; then
+      led "P4-07 upgrade: the older build had no ledger" "$(lval "$r" PREV_LEDGER_VERSION)" "0"
+      led "P4-07 upgrade: the checkpoint says update" "$(lval "$r" CP_WHY)" "update"
+      led "P4-07 upgrade: checkpoint = the older hero's exact balances" "$(lval "$r" CP_EQUALS_PREV)" "true"
+      led "P4-07 upgrade: checkpoint holds every older claim" "$(lval "$r" CP_CLAIMED_EQUALS_PREV)" "true"
+      led "P4-07 upgrade: checkpoint balances = the older file's (independent)" "$(lval "$r" CP_BAL_INDEPENDENT)" "true"
+      led "P4-07 upgrade: checkpoint claims and their hash = the older file's (independent)" "$(lval "$r" CP_CLAIMS_HASH_INDEPENDENT)" "true"
+      led "P4-07 upgrade: checkpoint level and highest level = the older file's" "$(lval "$r" CP_LEVEL_INDEPENDENT)" "true"
+      led "P4-07 upgrade: checkpoint XP book = the older file's" "$(lval "$r" CP_XP_INDEPENDENT)" "true"
+      led "P4-07 upgrade: checkpoint made after the update" "$(lval "$r" CP_AT_AFTER_UPDATE)" "true"
+    else
+      echo "NOT APPLICABLE: P4-07 first-ledger checkpoint checks (the older build $prev_tag already had the ledger; that update is covered from Hobbies Test 272 and by the unit tests)"
+      led "P4-07 upgrade: the older build had the ledger (version 1)" "$(lval "$r" PREV_LEDGER_VERSION)" "1"
+      led "P4-07 upgrade: the older checkpoint is kept exactly" "$(lval "$r" CP_KEPT)" "true"
+      led "P4-07 upgrade: every older ledger entry is kept, in order" "$(lval "$r" PREV_ENTRIES_KEPT)" "true"
+    fi
     led "P4-07 upgrade: the ledger is on" "$(lval "$r" LEDGER_VERSION)" "1"
-    led "P4-07 upgrade: the checkpoint says update" "$(lval "$r" CP_WHY)" "update"
-    led "P4-07 upgrade: checkpoint = the older hero's exact balances" "$(lval "$r" CP_EQUALS_PREV)" "true"
-    led "P4-07 upgrade: checkpoint holds every older claim" "$(lval "$r" CP_CLAIMED_EQUALS_PREV)" "true"
     led "P4-07 upgrade: no claim lost" "$(lval "$r" CLAIMS_KEPT)" "true"
     led "P4-07 upgrade: level kept" "$(lval "$r" LEVEL_KEPT)" "true"
     led "P4-07 upgrade: every reward paid since has an entry" "$(lval "$r" NEW_CLAIMS_HAVE_ENTRIES)" "true"
@@ -205,11 +219,6 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     led "P4-07 upgrade: same hero (class, name, seed, perks)" "$(lval "$r" IDENTITY_KEPT)" "true"
     led "P4-07 upgrade: audiobook speed rule starts now (D143)" "$(lval "$r" SPEED_FROM_SET)" "true"
     # P4-07 closeout (finding 7): independent of the ledger code (the older file's JSON), origin/time, no unexpected payout.
-    led "P4-07 upgrade: checkpoint balances = the older file's (independent)" "$(lval "$r" CP_BAL_INDEPENDENT)" "true"
-    led "P4-07 upgrade: checkpoint claims and their hash = the older file's (independent)" "$(lval "$r" CP_CLAIMS_HASH_INDEPENDENT)" "true"
-    led "P4-07 upgrade: checkpoint level and highest level = the older file's" "$(lval "$r" CP_LEVEL_INDEPENDENT)" "true"
-    led "P4-07 upgrade: checkpoint XP book = the older file's" "$(lval "$r" CP_XP_INDEPENDENT)" "true"
-    led "P4-07 upgrade: checkpoint made after the update" "$(lval "$r" CP_AT_AFTER_UPDATE)" "true"
     led "P4-07 upgrade: no unexpected payout since the checkpoint" "$(lval "$r" UNEXPECTED_PAYOUTS)" "0"
     led "P4-07 upgrade: one entry per new claim" "$(lval "$r" NEW_REWARD_ENTRIES_EQUAL_NEW_CLAIMS)" "true"
     led "P4-07 upgrade: gold = older gold + the gold the new entries paid" "$(lval "$r" GOLD_EXPLAINED)" "true"

@@ -47,6 +47,14 @@ object P407Hooks {
                 line("CLAIMS_KEPT", cur.claimed.containsAll(prev.claimed))
                 line("LEVEL_KEPT", cur.lastLevel >= prev.lastLevel)
                 line("NEW_CLAIMS_HAVE_ENTRIES", (cur.claimed - prev.claimed).all { c -> cur.ledger.entries.any { it.ref == c } })
+                // D145 follow-up: an update from a build that already had the ledger (Hobbies Test 284+) must keep it as it was:
+                // the same checkpoint and every older entry unchanged and in order; only entries after them are new.
+                val prevEntries = prev.ledger.entries
+                val entriesKept = cur.ledger.entries.size >= prevEntries.size && cur.ledger.entries.subList(0, prevEntries.size) == prevEntries
+                val newEntries = if (entriesKept) cur.ledger.entries.drop(prevEntries.size) else cur.ledger.entries
+                line("PREV_ENTRIES", prevEntries.size)
+                line("PREV_ENTRIES_KEPT", entriesKept)
+                line("CP_KEPT", prev.ledger.version > 0 && prev.ledger.cp != null && cur.ledger.cp == prev.ledger.cp)
                 line("BOOKS", books(cur))
                 line("DRIFT", cur.ledger.drift)
                 // Apart from rewards paid since (each with an entry), the hero is the old one: same class, name, perks.
@@ -68,12 +76,13 @@ object P407Hooks {
                 val rewardCls = setOf(Ledger.LOOT, Ledger.VICTORY, Ledger.QUEST, Ledger.RAID, Ledger.SURPRISE, Ledger.LEVEL)
                 // Unexpected: an entry paying something the older hero had already claimed, one not claimed now, or any
                 // other kind of change (spend, correction, compensation, drift): nothing but new rewards ran since.
-                val unexpected = cur.ledger.entries.count { e -> if (e.cls in rewardCls) e.ref in prevClaims || e.ref !in cur.claimed else true }
+                // Only entries made since the update count (an older build's own ledger entries are checked by PREV_ENTRIES_KEPT).
+                val unexpected = newEntries.count { e -> if (e.cls in rewardCls) e.ref in prevClaims || e.ref !in cur.claimed else true }
                 line("UNEXPECTED_PAYOUTS", unexpected)
-                line("NEW_REWARD_ENTRIES_EQUAL_NEW_CLAIMS", cur.ledger.entries.count { it.cls in rewardCls } == (cur.claimed - prevClaims).size)
+                line("NEW_REWARD_ENTRIES_EQUAL_NEW_CLAIMS", newEntries.count { it.cls in rewardCls } == (cur.claimed - prevClaims).size)
                 // Gold now = the older hero's gold (read from its JSON) + exactly the gold the new entries paid.
                 val prevGold = (prevJson["gold"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
-                line("GOLD_EXPLAINED", cur.gold == prevGold + cur.ledger.entries.sumOf { it.d.gold })
+                line("GOLD_EXPLAINED", cur.gold == prevGold + newEntries.sumOf { it.d.gold })
                 // P4-07 final verification 5: the older hero was settled by its own build before the update, so the update
                 // must change nothing: exact claims, every balance, level, no new celebration, no entry; nothing delivered
                 // that the older hero wasn't already waiting to show. A negative control mints one reward on a copy (never
@@ -91,7 +100,7 @@ object P407Hooks {
                 line("SETTLED_UPGRADE_LOST_CLAIMS", (prev.claimed - cur.claimed).sorted().joinToString(","))
                 line("SETTLED_UPGRADE_LEVEL", "${prev.lastLevel}->${cur.lastLevel}")
                 line("SETTLED_UPGRADE_XP_BOOK", "${P402Expect.independentCheckpoint(prevJson, 0, "x").xpBook}->${P402Expect.independentCheckpoint(curJson, 0, "x").xpBook}")
-                line("SETTLED_UPGRADE_ENTRIES", cur.ledger.entries.joinToString(",") { "${it.cls}:${it.ref}:${it.d.gold}" })
+                line("SETTLED_UPGRADE_ENTRIES", newEntries.joinToString(",") { "${it.cls}:${it.ref}:${it.d.gold}" })
                 line("SETTLED_UPGRADE_NEW_PENDING", cur.pending.filter { p -> prev.pending.none { it == p } }.joinToString(",") { it.title })
             }
             "run" -> {
