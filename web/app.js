@@ -3,9 +3,10 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { gameDay, zoneAt } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
-import { runOperation, newOpId, mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
+import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
+import { makeProfile } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
-import { newWebId, wireRefusal, idNumber, rowNumber } from "./ids.js";
+import { newWebId } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
@@ -34,11 +35,6 @@ const PLUS_LABEL = { AUDIOBOOK: "+1 chapter", MANGA: "+1 chapter", EBOOK: "+5%",
 const STATUS_LABEL = { ACTIVE: "Current pick", UP_NEXT: "Up next", ON_HOLD: "On hold", FINISHED: "Finished" };
 
 const state = { session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "" };
-// B04b: each row as last read from the online profile ({ data, rev }): the base for safe writes. And the profile's save history.
-const seen = new Map();
-let epoch = null;
-let wireBlock = null; // P4-06 (D129): why this page may not write (a newer wire version), or null
-let saveClash = false; // P4-06 (D127): the last save() met a number that is already taken online
 
 // P4-06 (D126): new titles and sessions get random numbers from 2^52 up (never the same as any number made before).
 function newId() { return newWebId(); }
@@ -80,115 +76,20 @@ function progressFraction(i) {
 
 // ------------------------------------------------------------------ data
 
-// B04b: every write goes through the database function hobbies_write: edits send only the fields that changed (newer
-// changes to other fields stay), progress is an operation with an id (applied once, re-planned on the newest title if
-// someone else changed it), deleted titles stay deleted, and nothing is written into a profile that was replaced
-// meanwhile (save history "epoch").
-async function write(writes, { atomic = false, opId = null, opHash = null } = {}) {
-  // P4-06 (D129): a profile that needs a newer contract version gets nothing from this page (reads keep working).
-  if (wireBlock) { toast(wireBlock); throw new Error("wire"); }
-  const { data, error } = await sb.rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: epoch, p_device: SOURCE, p_source: SOURCE });
-  if (error) { toast("Couldn't save: " + error.message); throw error; }
-  if (data.status === "epoch") { toast("Your online profile was replaced from your phone. Showing it now."); await loadAll(); throw new Error("epoch"); }
-  remember(data.results ?? data.result?.results ?? []);
-  return data;
-}
-function remember(results) {
-  for (const r of results) {
-    if (!r || r.rev == null) continue;
-    const key = `${r.kind}:${r.id}`;
-    seen.set(key, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
-    if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });
-  }
-}
-// Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
-async function save(kind, list, { atomic = false, clashRetry = false } = {}) {
-  saveClash = false;
-  if (!list.length) return true;
-  let ok = true;
-  const writes = list.map((x) => {
-    const id = String(x.id); const prev = seen.get(`${kind}:${id}`);
-    if (x.deleted) return { kind, id, mode: "delete" };
-    if (!prev) return { kind, id, mode: "create", data: x.data ?? x };
-    return { ...mergeWrite(kind, prev.data, x.data ?? x), id };
-  });
-  for (let n = 0; n < writes.length; n += 200) {
-    let res;
-    const chunk = writes.slice(n, n + 200);
-    try { res = await write(chunk, { atomic }); } catch (e) { toast(wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
-    // P4-06 (D127): a new number that is taken online: the caller tries again with a fresh one (nothing overwritten).
-    if (createClash(res, chunk)) {
-      saveClash = true;
-      // Only createTitle tries again with fresh numbers; anywhere else the change is honestly reported as not saved.
-      if (!clashRetry) { toast("Couldn't save; nothing was changed. Showing what's online."); await loadAll().catch(() => {}); }
-      render(); return false;
-    }
-    const refused = (res.results ?? []).filter((r) => r.status !== "applied" && r.status !== "demoted");
-    if (refused.some((r) => r.status === "deleted")) toast("That title was deleted on another device.");
-    else if (refused.length) toast("Some changes couldn't be saved; showing what's online.");
-    if (refused.length || (res.status && !["applied", "partial"].includes(res.status))) ok = false;
-  }
-  render();
-  return ok;
-}
-async function saveItems(list, opts) {
-  list.forEach((i) => state.items.set(String(i.id), i));
-  render();
-  return save("item", list.map((i) => ({ id: i.id, data: i })), opts);
-}
-
-// P4-06 (D127): saves a new title (with the changes it brings) in one step; if its number is taken online, nothing is
-// written and it is made again with a fresh number (at most 3 tries). make() builds the list, the new title first.
-async function createTitle(make) {
-  const res = await withFreshIds(async () => {
-    const list = make();
-    const ok = await saveItems(list, { atomic: true, clashRetry: true });
-    return saveClash ? { status: "clash" } : { status: ok ? "applied" : "failed", item: list[0] };
-  });
-  // Not saved (a clash three times, or any other refusal): the page shows only what is online again, so no unsaved new
-  // title stays on screen (review round 1).
-  if (res.status !== "applied") { if (res.why) toast("Couldn't save; nothing was changed."); await loadAll().catch(() => {}); render(); return null; }
-  return res.item;
-}
-
-function applyRow(r) {
-  // P4-06 (D126): a title or session row whose number isn't a safe plain number (an old "007", or one too big for this
-  // page to hold exactly) is left aside: never shown, edited or confused with another title.
-  // Also a live row whose own `id` field names another number, or a session pointing at an unsafe title (rowNumber).
-  if ((r.kind === "item" || r.kind === "log") && rowNumber(r.kind, r.id, r.data, r.deleted) == null) {
-    (r.kind === "item" ? state.items : state.logs).delete(r.id); return;
-  }
-  const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
-  if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
-  else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
-  else if (r.kind === "status" && r.id === "phone") state.status = r.deleted ? null : { ...r.data, reportedAt: r.updated_at };
-  else if (r.kind === "rpg" && r.id === "hero") state.zones = r.deleted ? null : (r.data?.stable?.zones ?? null); // read only
-}
-
-async function loadAll() {
-  state.items.clear(); state.logs.clear(); seen.clear();
-  const head = await sb.rpc("hobbies_head");
-  if (!head.error) { epoch = head.data?.epoch ?? null; wireBlock = wireRefusal(head.data); }
-  let since = 0;
-  while (true) {
-    const { data, error } = await sb.from("records").select("kind,id,data,deleted,rev,updated_at").gt("rev", since).order("rev").limit(1000);
-    if (error) { toast(error.message); break; }
-    data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted }); if (!r.deleted) applyRow(r); });
-    if (data.length < 1000) break;
-    since = data[data.length - 1].rev;
-  }
-  render();
-}
+// The online profile: reading, the base for safe writes, and writing (web/profile.js, tested in CI on a real database).
+const profile = makeProfile({
+  rpc: (name, args) => sb.rpc(name, args),
+  page: (since) => sb.from("records").select("kind,id,data,deleted,rev,updated_at").gt("rev", since).order("rev").limit(1000),
+  state, toast: (t) => toast(t), render: () => render(), source: SOURCE,
+});
+const { seen, write, save, saveItems, createTitle, applyRow, loadAll } = profile;
 
 let channel = null;
 function goLive() {
   if (channel) sb.removeChannel(channel);
   channel = sb.channel("hobbies-web")
     .on("postgres_changes", { event: "*", schema: "public", table: "records", filter: `user_id=eq.${state.session.user.id}` }, (p) => {
-      if (p.new && p.new.kind) {
-        const prev = seen.get(`${p.new.kind}:${p.new.id}`);
-        if (!prev || p.new.rev == null || p.new.rev > prev.rev) { seen.set(`${p.new.kind}:${p.new.id}`, { data: structuredClone(p.new.data), rev: p.new.rev, deleted: p.new.deleted }); applyRow(p.new); render(); }
-      }
+      profile.live(p.new);
     })
     .subscribe((status) => {
       const was = state.live;
@@ -236,7 +137,7 @@ async function plusOne(id) {
   } finally { plusBusy.delete(key); }
   if (res.status !== "applied" && res.status !== "duplicate") {
     state.items.set(key, seen.get(`item:${key}`)?.data ?? i); render();
-    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : (wireBlock ?? "Couldn't save; nothing was changed."));
+    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
     return;
   }
   render();
@@ -287,7 +188,7 @@ async function finish(id, rating, note, quote) {
     });
   });
   if (res.status === "refused") { toast(`${i.title} is already finished`); return; }
-  if (res.status !== "applied" && res.status !== "duplicate") { toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : (wireBlock ?? "Couldn't save; nothing was changed.")); return; }
+  if (res.status !== "applied" && res.status !== "duplicate") { toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't save; nothing was changed.")); return; }
   render();
   toast(next && promote ? `🎉 Finished ${i.title}. Up now: ${next.title}` : next ? `🎉 Finished ${i.title}. Up next: ${next.title}, start it when you're ready.` : `🎉 Finished ${i.title}`);
 }
