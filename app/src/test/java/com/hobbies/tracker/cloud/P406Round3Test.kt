@@ -221,4 +221,21 @@ class P406Round3Test {
         assertEquals(online, snapshot(user))
         assertEquals("Title 50", a.local.store.items[50]!!.title)
     }
+
+    // ------------------------------------------------------------------ emulator run (b29a2da): old spellings in a save
+
+    @Test fun r3_aReplacementThatKeepsAnOldSpellingRowStillWorks() = runBlocking {
+        // D126: rows under an old key spelling ("066") keep working, restore included; another phone's replacement that
+        // copies the whole profile (that row too) is not refused. Only rows with a safe number can be set aside.
+        val user = newUser()
+        oldRow(user, "item", "66", """{"id": 66, "title": "Title 66", "type": "MANGA", "moment": "QUICK", "status": "UP_NEXT", "queueOrder": 0}""")
+        oldRow(user, "item", "066", """{"id": 66, "title": "Alias row", "type": "MANGA", "moment": "QUICK", "status": "UP_NEXT", "queueOrder": 0}""")
+        oldRow(user, "log", "067", """{"id": 67, "itemId": 66, "moment": "QUICK", "type": "MANGA", "at": 1, "chapter": 6, "amount": 1.0, "source": "PLUS"}""")
+        val r = DbRemote(dbUrl, user)
+        val head = r.head()["rev"]!!.jsonPrimitive.content.toLong()
+        val rows = JsonArray(r.live("item").plus(r.live("log")).map { x -> buildJsonObject { put("kind", x.kind); put("id", x.id); put("data", x.data) } })
+        assertEquals("staged", r.stage("rid-$user", rows)["status"]!!.jsonPrimitive.content)
+        val res = r.commit("rid-$user", head, rows.size, "epoch-${UUID.randomUUID()}", "phoneZ")
+        assertEquals(res.toString(), "replaced", res["status"]!!.jsonPrimitive.content)
+    }
 }
