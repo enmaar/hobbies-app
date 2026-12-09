@@ -1,5 +1,5 @@
-# P4-06 owner phone check (Hobbies Test N, about 5 minutes)
-Install: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-N. Install it over your Hobbies Test, never over the real app.
+# P4-06 owner phone check (Hobbies Test 266, about 5 minutes)
+Install: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-266. Install it over your Hobbies Test, never over the real app.
 P4-06 changes how numbers are given to new titles and sessions, and how online rows are read. Hobbies Test doesn't sync with your real online profile, so these steps check that nothing visible changed and that your save survives the update.
 
 1. **Update:** install over Hobbies Test 262. Home, Library, Hero and your progress look exactly as before (same titles, same counts).
