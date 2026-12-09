@@ -56,6 +56,8 @@ object StickerMigration {
             goldEarned = st.goldEarned + refund,
             log = (listOf("🎴 New sticker album: $note") + st.log).take(60),
         )
-        return Result(s2, moved, removed, refund)
+        // P4-07: on a hero that keeps a ledger, the trade is one compensation entry in the same write.
+        val s3 = if (st.ledger.version >= Ledger.VERSION) Ledger.record(st, s2, "fix:stickers:v1:${st.ledger.seq + 1}", Ledger.COMP, System.currentTimeMillis(), note = "sticker album") else s2
+        return Result(s3, moved, removed, refund)
     }
 }

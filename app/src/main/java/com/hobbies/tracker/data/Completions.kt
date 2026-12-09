@@ -97,7 +97,7 @@ object CompletionRules {
             val k = key(i.id, i.finishedAt!!)
             if (k in known) continue
             known += k; seen += k
-            if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS) continue
+            if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS || backfilled(i)) continue
             recaps += Recap(i.id, i.finishedAt, i.moment, bedtime = i.moment == Moment.BEDTIME || quietAt(i.finishedAt), again = i.id in st.shownItems)
         }
         // B21 final closeout C02: each kind of question has its own rules ([keep]).
@@ -182,6 +182,15 @@ object CompletionRules {
     /** "Not yet": the question goes and is not asked again for this title until it is finished. */
     fun declined(st: InboxState, itemId: Long): InboxState =
         st.copy(asks = st.asks.filterNot { it.itemId == itemId }, declined = (st.declined.filterNot { it == itemId } + itemId).takeLast(KEEP))
+
+    /** P4-07 (D142, DEF-19): a finish this close to the moment the title was added is a backfill (added already finished). */
+    const val BACKFILL_MS = 60_000L
+
+    /**
+     * P4-07 (D142, DEF-19): a title that was added already finished (e.g. through Claude or the web, with a past date or
+     * "now") is recorded quietly, without a Boss defeated recap. Its rewards are unchanged (D140).
+     */
+    fun backfilled(i: Item): Boolean = i.finishedAt != null && i.finishedAt <= i.addedAt + BACKFILL_MS
 
     /** Quiet hours at the phone's clock time of [t]. */
     fun quietAt(t: Long, zone: ZoneId): Boolean =

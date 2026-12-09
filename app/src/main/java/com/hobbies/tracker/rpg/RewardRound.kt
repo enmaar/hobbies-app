@@ -9,22 +9,32 @@ import com.hobbies.tracker.data.Snapshot
 object RewardRound {
     /** The hero for [now] (migrated once and with its stable inputs up to date) and the rewards not paid yet. */
     fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Pair<Hero, List<RpgEvent>> {
+        // P4-07 (D141): the ledger's checkpoint is the hero exactly as this round found it (once; nothing else changes).
+        var st0 = Ledger.ensure(start, now, "update")
         // Surprises only count logs made from now on, so old history never pays out all at once.
-        var st0 = if (start.surprisesFrom == 0L) start.copy(surprisesFrom = now) else start
+        if (st0.surprisesFrom == 0L) st0 = st0.copy(surprisesFrom = now)
         // A surprise whose log was undone within a few minutes is taken back.
         // (A new log that stands in for an undone one keeps that roll alive: B03a corrections.)
         st0 = Surprises.revokeUndone(st0, Stable.liveRollIds(st0.stable, snap.logs.map { it.id }.toSet()), now)
         val h = Rpg.hero(snap, st0, unlocked, freezeOn, now, zone)
         // B21 closeout F03: completion records list their run's boss rewards in EVERY round, also one that pays nothing
         // (the store keeps this state even then), so a record made by the migration lists loot earned long before.
-        val hero = h.copy(state = h.state.copy(stable = Runs.noteRewards(h.state.stable, h.state.claimed)))
+        var stable = Runs.noteRewards(h.state.stable, h.state.claimed)
+        // P4-07 (D143): replay runs of audiobooks that start from now on count the book position (rule 5: from a moment on;
+        // set once, on the migrated stable data; this round's bosses still used the old rule).
+        if (stable.speedFrom == 0L) stable = stable.copy(speedFrom = now)
+        val hero = h.copy(state = h.state.copy(stable = stable))
         return hero to Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
     }
 
     class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>, val refunds: Map<String, Int> = emptyMap())
 
     /** Pays [events] once each onto [base]. [roll] draws the sticker of a pull (null in tests without stickers). */
-    fun pay(base: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {
+    fun pay(start: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {
+        // P4-07 (D139): every paid event is one ledger entry with its exact change, in this same hero write.
+        val base = Ledger.ensure(start, now, "update")
+        var book = base
+        val refunds = mutableMapOf<String, Int>()
         val tokens = base.stable.tokens.toMutableList()
         val stickers = base.stickers.toMutableMap()
         var gold = base.gold; var earned = base.goldEarned; var shards = base.shards; var freezes = base.freezesBought
@@ -46,16 +56,19 @@ object RewardRound {
             if (Surprises.isSurprise(e.id) && !firstTime) {
                 gifts[e.id] = SurpriseGift(now, gold = e.gold + refund, shards = e.shards, freezes = e.freezes, sticker = s?.id, day = e.day, pity = e.pity)
             }
+            if (refund > 0) refunds[e.id] = refund
+            val d = Bal(gold = e.gold + refund, earned = e.gold + refund, shards = e.shards, freezes = e.freezes, stickers = s?.let { mapOf(it.id to 1) } ?: emptyMap())
+            book = Ledger.post(book, e.id, Ledger.clsOf(e.kind), now, d, refund = refund, day = e.day)
             got += e to s
         }
         val log = (events.map { "${it.label} · +${it.gold} gold" } + base.log).take(60)
         val st = base.copy(
             gold = gold, goldEarned = earned, shards = shards, freezesBought = freezes, stickers = stickers,
             claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
-            stable = base.stable.copy(tokens = tokens),
+            stable = base.stable.copy(tokens = tokens), ledger = book.ledger,
         )
         // B21 (D67): the rewards just paid are listed in their run's completion record.
-        return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got)
+        return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got, refunds)
     }
 
     /**
@@ -78,6 +91,7 @@ object RewardRound {
         if (st.gold < Gear.FREEZE_COST) return null
         val s = st.stable
         val stable = if (s.version >= Stable.VERSION) s.copy(tokens = s.tokens + FreezeToken("buy:$now:${st.freezesBought + 1}", now)) else s
-        return st.copy(gold = st.gold - Gear.FREEZE_COST, freezesBought = st.freezesBought + 1, stable = stable)
+        // P4-07: one `spend` entry in the same write.
+        return Ledger.record(st, st.copy(gold = st.gold - Gear.FREEZE_COST, freezesBought = st.freezesBought + 1, stable = stable), "shop:freeze:${st.freezesBought + 1}", Ledger.SPEND, now)
     }
 }

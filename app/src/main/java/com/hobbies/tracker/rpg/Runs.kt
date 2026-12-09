@@ -202,8 +202,22 @@ object Runs {
     fun loggedInRun(logs: List<LogEntry>, itemId: Long, tr: TitleRuns): Double =
         progressLogs(logs, itemId, tr.runStart).sumOf { recorded(it, tr.goalUnit) }
 
-    /** P4-07 failing-first skeleton (D143). */
-    fun runProgress(logs: List<LogEntry>, i: Item, tr: TitleRuns, speedFrom: Long): Double = loggedInRun(logs, i.id, tr)
+    /** P4-07 (D143): the most player speed counted for an audiobook replay. */
+    const val SPEED_CAP = 2.0
+
+    /**
+     * P4-07 (D143, DEF-26): the progress of replay run [tr] of [i] in its goal unit. As [loggedInRun], except for an
+     * audiobook measured in minutes whose run began at or after [speedFrom] (rule 5: from the update on): there the book
+     * position moved in this run counts, but only up to [SPEED_CAP] times the real listening minutes logged in the run,
+     * and never less than those minutes. So listening at 1.25–2× (and correcting the position) reaches the kill, while
+     * typing "listened to the end" can't.
+     */
+    fun runProgress(logs: List<LogEntry>, i: Item, tr: TitleRuns, speedFrom: Long): Double {
+        val logged = loggedInRun(logs, i.id, tr)
+        if (tr.goalUnit != "min" || i.type != MediaType.AUDIOBOOK || speedFrom <= 0L || tr.runStart < speedFrom) return logged
+        val position = reachedIn(i, tr, "min")
+        return max(logged, minOf(position, SPEED_CAP * logged))
+    }
 
     /**
      * Progress in the title's own unit, for the sync gate: chapters, minutes listened (audiobooks with time left),

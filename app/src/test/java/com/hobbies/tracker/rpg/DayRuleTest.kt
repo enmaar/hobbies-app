@@ -566,7 +566,7 @@ class DayRuleTest {
         p.zone = ZoneId.of("Europe/London"); p.process(); p.zone = bxl; p.process()
         val saved = p.st
         val data = com.hobbies.tracker.backup.BackupFormat.make(p.items, p.logs, saved, com.hobbies.tracker.backup.PortableSettings(), true, "test", p.now)
-        assertEquals("B04b raised the format to 6 (operations), the B17 closeout to 7 (F06), B18 to 8 (shelf, favourite), B20 to 9 (length), B21 to 10 (runs), B22 to 11 (tags), P4-03 to 12 (kobo); the day-rule fields are unchanged", 12, data.version)
+        assertEquals("B04b raised the format to 6 (operations), the B17 closeout to 7 (F06), B18 to 8 (shelf, favourite), B20 to 9 (length), B21 to 10 (runs), B22 to 11 (tags), P4-03 to 12 (kobo), P4-07 to 13 (ledger); the day-rule fields are unchanged", 13, data.version)
         val text = com.hobbies.tracker.backup.BackupFormat.encode(data)
         val back = com.hobbies.tracker.backup.BackupFormat.decodeHero(com.hobbies.tracker.backup.BackupFormat.decode(text).rpg!!)
         assertEquals("exact: switch-over, zones, roll times", saved, back)

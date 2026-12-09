@@ -49,7 +49,7 @@ class ProgressBackupTest {
         val phone = Stores(BackupRestoreTest.FakeStores(library(), history(), PortableSettings(dailyGoal = 2), RpgState()), dayRuleAt = 1_796_100_000_000)
         val backup = engine(phone).snapshot()
         assertEquals(1_796_100_000_000, BackupFormat.dayRuleAtOf(backup))
-        assertEquals("no new format number in B04a; B04b raised it to 6 (operations), the B17 closeout to 7 (F06), B18 to 8 (shelf, favourite), B20 to 9 (length), B21 to 10 (runs), B22 to 11 (tags), P4-03 to 12 (kobo)", 12, backup.version)
+        assertEquals("no new format number in B04a; B04b raised it to 6 (operations), the B17 closeout to 7 (F06), B18 to 8 (shelf, favourite), B20 to 9 (length), B21 to 10 (runs), B22 to 11 (tags), P4-03 to 12 (kobo), P4-07 to 13 (ledger)", 13, backup.version)
         val text = BackupFormat.encode(backup)
         // A fresh install (B03b marks its own first start) gets the backup's moment back.
         val fresh = Stores(BackupRestoreTest.FakeStores(), dayRuleAt = 1_799_000_000_000)

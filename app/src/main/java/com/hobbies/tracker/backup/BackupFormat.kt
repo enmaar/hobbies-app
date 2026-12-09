@@ -62,9 +62,13 @@ import java.security.MessageDigest
  *   moment. A format-11 app (Hobbies Test 231–237) would drop `kobo` without a word (a restored "Kobo on" would come back
  *   as off and archive the Kobo titles), so the version goes up and those apps refuse the file. v1–v11 files still
  *   restore exactly; a v11 file without `kobo` means Kobo off, as since P4-03.
+ * - v13 (P4-07, D141, owner-approved 2026-12-09): the same layout; the hero may carry `ledger` (the audit ledger of its
+ *   rewards and spends, and `stable.speedFrom`). A format-12 app would drop both without a word, so the version goes up and
+ *   those apps refuse the file. v1–v12 files still restore exactly (their seal is unchanged: an empty ledger is not
+ *   written); their hero gets a `restore` checkpoint at the first change after the restore.
  */
 object BackupFormat {
-    const val CURRENT = 12
+    const val CURRENT = 13
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

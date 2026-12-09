@@ -147,7 +147,10 @@ class LedgerTest {
             val s = Sim(h.items, h.logs, st = h.hero, now = h.now, freezeOn = h.freezeOn, pause = pause)
             val ev = s.process()
             assertEquals("${h.name}: same rewards", pev.map { it.id }, ev.map { it.id })
-            assertEquals("${h.name}: same hero apart from the ledger", before.copy(ledger = RewardLedger()), s.st.copy(ledger = RewardLedger()))
+            // Apart from the ledger and the D143 switch-over moment (a new field), the hero is exactly as before P4-07.
+            val norm = { x: RpgState -> x.copy(ledger = RewardLedger(), stable = x.stable.copy(speedFrom = 0)) }
+            assertEquals("${h.name}: same hero apart from the ledger", norm(before), norm(s.st))
+            assertEquals(h.now, s.st.stable.speedFrom)
             val hp = Rpg.hero(plain.snap(), before, emptySet(), h.freezeOn, h.now)
             val hs = s.hero()
             assertEquals(hp.xp, hs.xp); assertEquals(hp.level, hs.level); assertEquals(hp.weaponTier, hs.weaponTier); assertEquals(hp.stats, hs.stats)

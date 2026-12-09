@@ -460,7 +460,7 @@ object Rpg {
             val k = keyOf(v)
             val b = boss(v, if (stable) sr.tiers[k] else null, if (stable) sr.bosses[k] else null)
             val tr = runs[v.id.toString()]
-            if (tr == null || tr.run <= 1) b else replayBoss(b, Runs.loggedInRun(logs, v.id, tr), tr.goal, tr.run)
+            if (tr == null || tr.run <= 1) b else replayBoss(b, Runs.runProgress(logs, v, tr, sr.speedFrom), tr.goal, tr.run)
         }.sortedWith(compareBy<Boss> { it.dead }.thenByDescending { it.item.lastActivityAt ?: 0L })
 
         // Quests and the golden day: fixed once chosen (B03a), so changing your hobbies never rewrites a past day.

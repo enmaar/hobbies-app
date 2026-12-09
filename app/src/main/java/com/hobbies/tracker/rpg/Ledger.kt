@@ -1,51 +1,306 @@
 package com.hobbies.tracker.rpg
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
 
-/** P4-07 failing-first skeleton: the API only (replaced by the implementation in the next commit). */
+/**
+ * P4-07 (D139): the hero's balances, or a change of them. Maps hold only non-zero values, in key order, so two equal
+ * balances are always equal objects (and encode the same way in a backup seal).
+ */
 @Serializable
 data class Bal(
-    val gold: Int = 0, val earned: Int = 0, val shards: Int = 0, val freezes: Int = 0, val packs: Int = 0, val home: Int = 0,
-    val perks: Map<String, Int> = emptyMap(), val stickers: Map<String, Int> = emptyMap(),
+    val gold: Int = 0,
+    val earned: Int = 0,
+    val shards: Int = 0,
+    val freezes: Int = 0,
+    val packs: Int = 0,
+    val home: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val perks: Map<String, Int> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val stickers: Map<String, Int> = emptyMap(),
+) {
+    operator fun plus(o: Bal) = Bal(gold + o.gold, earned + o.earned, shards + o.shards, freezes + o.freezes, packs + o.packs, home + o.home, add(perks, o.perks, 1), add(stickers, o.stickers, 1))
+    operator fun minus(o: Bal) = Bal(gold - o.gold, earned - o.earned, shards - o.shards, freezes - o.freezes, packs - o.packs, home - o.home, add(perks, o.perks, -1), add(stickers, o.stickers, -1))
+    val isZero: Boolean get() = this == Bal()
+
+    companion object {
+        fun clean(m: Map<String, Int>): Map<String, Int> = m.filterValues { it != 0 }.toSortedMap()
+        private fun add(a: Map<String, Int>, b: Map<String, Int>, sign: Int): Map<String, Int> {
+            if (b.isEmpty()) return clean(a)
+            val out = a.toMutableMap()
+            for ((k, v) in b) out[k] = (out[k] ?: 0) + sign * v
+            return clean(out)
+        }
+    }
+}
+
+/**
+ * P4-07 (D139): one change of the hero's balances, with where it came from. [ref] is the reward's existing stable id
+ * (`drop:…`, `kill:…`, `chest:…`, `level:…` …) or a derived text id for other actions (`shop:home:3`, `perk:SCHOLAR:2`,
+ * `undo:chest:<log>:1`, `fix:stickers:v1`, `drift:<seq>`) (D128). [cls] is the D140 class. [d] is the exact change.
+ */
+@Serializable
+data class LedgerEntry(
+    val seq: Long,
+    val ref: String,
+    val cls: String,
+    val at: Long,
+    val d: Bal = Bal(),
+    /** Gold given back for a duplicate sticker (already inside [d]). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val refund: Int = 0,
+    /** The game day a surprise counted for. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val day: String? = null,
+    /** For a correction: the entry ref it takes back. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val link: String? = null,
+    /** Short reason (drift, compensation). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val note: String? = null,
+    /** The reward rules in force (1 = the rules as they were at P4-07; rates unchanged). */
+    val rule: Int = Ledger.RULE,
 )
 
+/**
+ * P4-07 (D141): the hero exactly as the ledger found it ([why]: `update`, `restore` or `recovery`), and later the
+ * entries folded into it. Unknown history before it stays unknown (no invented dates or acquisitions).
+ */
 @Serializable
-data class LedgerEntry(val seq: Long, val ref: String, val cls: String, val at: Long, val d: Bal = Bal(), val refund: Int = 0, val link: String? = null)
+data class LedgerCheckpoint(
+    val at: Long = 0,
+    val why: String = "",
+    val bal: Bal = Bal(),
+    /** How many reward ids were claimed then, and a SHA-256 of them (sorted, one per line). */
+    val claimed: Int = 0,
+    val claimedHash: String = "",
+    val level: Int = 0,
+    val peakLevel: Int = 0,
+    /** The XP book's total then (D31): XP stays derived, this only records it. */
+    val xpBook: Double = 0.0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val folded: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val foldedFirst: Long = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val foldedLast: Long = 0,
+    /** SHA-256 chain over every folded batch: sha256(previous hash + the batch's entries as JSON). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val foldedHash: String = "",
+)
 
+/** P4-07 (D139, D141): the audit ledger in the hero file. [version] 0 = not started yet (any older file). */
 @Serializable
-data class LedgerCheckpoint(val at: Long = 0, val why: String = "", val bal: Bal = Bal(), val claimed: Int = 0, val folded: Int = 0, val foldedFirst: Long = 0, val foldedLast: Long = 0, val foldedHash: String = "")
+data class RewardLedger(
+    val version: Int = 0,
+    /** The last seq given out (never reused, also not after a fold). */
+    val seq: Long = 0,
+    val cp: LedgerCheckpoint? = null,
+    val entries: List<LedgerEntry> = emptyList(),
+    /** How many drift entries were ever booked (also folded ones). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val drift: Int = 0,
+)
 
-@Serializable
-data class RewardLedger(val version: Int = 0, val seq: Long = 0, val cp: LedgerCheckpoint? = null, val entries: List<LedgerEntry> = emptyList(), val drift: Int = 0)
-
+/**
+ * P4-07: the audit ledger (D139–D141). Pure: the phone ([RpgStore]) and the unit tests run exactly this code.
+ *
+ * Rewards are still derived from history and paid once per stable id (`claimed`, D20/D31, rule 5). The ledger only
+ * records each change of the balances in the same hero write, and checks that the books balance:
+ * 1. checkpoint + every entry = the balances now; 2. a reward id is paid at most once net; 3. every paid id is claimed.
+ */
 object Ledger {
     const val VERSION = 1
+    const val RULE = 1
+    /** Above this many entries the oldest [FOLD_N] are folded into the checkpoint. */
     const val FOLD_AT = 4000
     const val FOLD_N = 1000
-    const val LOOT = "encounter-loot"; const val VICTORY = "encounter-victory"; const val QUEST = "quest"; const val RAID = "raid"
-    const val SURPRISE = "surprise"; const val LEVEL = "level"; const val COMP = "compensation"; const val SPEND = "spend"
-    const val CORRECTION = "correction"; const val DRIFT = "drift"
+
+    // D140 classes.
+    const val LOOT = "encounter-loot"
+    const val VICTORY = "encounter-victory"
+    const val QUEST = "quest"
+    const val RAID = "raid"
+    const val SURPRISE = "surprise"
+    const val LEVEL = "level"
+    const val COMP = "compensation"
+    const val SPEND = "spend"
+    const val CORRECTION = "correction"
+    const val DRIFT = "drift"
+
+    /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
+    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP)
+
+    /** The D140 class of a reward event kind. */
+    fun clsOf(kind: String): String = when (kind) {
+        "drop" -> LOOT
+        "kill" -> VICTORY
+        "quest", "questall" -> QUEST
+        "raid" -> RAID
+        "crit", "lucky", "chest" -> SURPRISE
+        "level" -> LEVEL
+        "comp" -> COMP
+        else -> QUEST
+    }
+
+    private val canon = Json { encodeDefaults = true }
+
+    fun balances(st: RpgState) = Bal(
+        gold = st.gold, earned = st.goldEarned, shards = st.shards, freezes = st.freezesBought, packs = st.packsOpened,
+        home = st.home, perks = Bal.clean(st.perks), stickers = Bal.clean(st.stickers),
+    )
+
+    private fun sha256(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** D141 migration: a checkpoint of [st] exactly as it is, once. Nothing else changes; again it does nothing. */
+    fun ensure(st: RpgState, now: Long, why: String): RpgState {
+        if (st.ledger.version >= VERSION) return st
+        val cp = LedgerCheckpoint(
+            at = now, why = why, bal = balances(st), claimed = st.claimed.size, claimedHash = sha256(st.claimed.sorted().joinToString("\n")),
+            level = st.lastLevel, peakLevel = st.stable.peakLevel,
+            xpBook = st.stable.xp.values.sumOf { it.xp } + st.stable.xpAdjust,
+        )
+        return st.copy(ledger = RewardLedger(version = VERSION, seq = 0, cp = cp))
+    }
+
+    /** Appends one entry for the change [d] that [st] already contains. [st] must have a checkpoint (see [ensure]). */
+    fun post(st: RpgState, ref: String, cls: String, at: Long, d: Bal, refund: Int = 0, link: String? = null, day: String? = null, note: String? = null): RpgState {
+        val l = st.ledger
+        check(l.version >= VERSION) { "ledger not started" }
+        val e = LedgerEntry(seq = l.seq + 1, ref = ref, cls = cls, at = at, d = d, refund = refund, day = day, link = link, note = note)
+        return st.copy(ledger = l.copy(seq = e.seq, entries = l.entries + e, drift = l.drift + if (cls == DRIFT) 1 else 0))
+    }
+
+    /**
+     * One action as a whole: [after] is [before] changed by the action. The difference of the balances becomes one
+     * entry (none when nothing changed). [before] gets its checkpoint first if it has none.
+     */
+    fun record(before: RpgState, after: RpgState, ref: String, cls: String, at: Long, refund: Int = 0, link: String? = null, note: String? = null): RpgState {
+        val b = ensure(before, at, "update")
+        val withLedger = after.copy(ledger = b.ledger)
+        val d = balances(after) - balances(before)
+        // A correction is always written (also when it takes back a surprise that changed no balance), so the books show it.
+        return if (d.isZero && link == null) withLedger else post(withLedger, ref, cls, at, d, refund = refund, link = link, note = note)
+    }
+
+    /** What the books say the balances are. */
+    fun expected(l: RewardLedger): Bal = l.entries.fold(l.cp?.bal ?: Bal()) { acc, e -> acc + e.d }
+
+    /** Net payments per reward id among the entries kept (payments minus corrections). */
+    fun net(st: RpgState): Map<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        for (e in st.ledger.entries) {
+            if (e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")) out[e.ref] = (out[e.ref] ?: 0) + 1
+            if (e.cls == CORRECTION && e.link != null) out[e.link] = (out[e.link] ?: 0) - 1
+        }
+        return out
+    }
 
     class Audit(val ok: Boolean, val diff: Bal, val overPaid: List<String>, val unclaimed: List<String>)
 
-    fun balances(st: RpgState): Bal = Bal()
-    fun ensure(st: RpgState, now: Long, why: String): RpgState = st
-    fun post(st: RpgState, ref: String, cls: String, at: Long, d: Bal, refund: Int = 0, link: String? = null): RpgState = st
-    fun guard(before: RpgState, after: RpgState, now: Long): RpgState = after
-    fun audit(st: RpgState): Audit = Audit(false, Bal(), emptyList(), emptyList())
-    fun net(st: RpgState): Map<String, Int> = emptyMap()
-    fun fold(st: RpgState): RpgState = st
-    fun forCloud(st: RpgState): RpgState = st
-    fun afterRestore(st: RpgState, at: Long, why: String): RpgState = st
-    fun summary(st: RpgState): String? = null
+    /** The three D139 checks. A hero without a ledger yet has nothing to check (ok). */
+    fun audit(st: RpgState): Audit {
+        if (st.ledger.version < VERSION) return Audit(true, Bal(), emptyList(), emptyList())
+        val diff = balances(st) - expected(st.ledger)
+        val n = net(st)
+        val over = n.filterValues { it > 1 || it < 0 }.keys.sorted()
+        val unclaimed = n.filterValues { it == 1 }.keys.filter { it !in st.claimed }.sorted()
+        return Audit(diff.isZero, diff, over, unclaimed)
+    }
+
+    /**
+     * Every hero change on the phone passes here ([RpgStore] update): the checkpoint is made first if needed, a change
+     * of the balances that no entry explains is booked as a visible `drift` entry (nothing is paid or taken back
+     * because of it), and the oldest entries are folded when there are too many.
+     */
+    fun guard(before: RpgState, after: RpgState, now: Long): RpgState {
+        if (after === before) return after
+        var n = after
+        if (n.ledger.version < VERSION) {
+            val base = ensure(before, now, "update")
+            n = n.copy(ledger = base.ledger)
+        }
+        val diff = balances(n) - expected(n.ledger)
+        if (!diff.isZero) n = post(n, "drift:${n.ledger.seq + 1}", DRIFT, now, diff, note = "balances changed without an entry")
+        return if (n.ledger.entries.size > FOLD_AT) fold(n) else n
+    }
+
+    /** D141: the oldest [FOLD_N] entries go into the checkpoint (totals, count, seq range, SHA-256 chain). */
+    fun fold(st: RpgState): RpgState {
+        val l = st.ledger
+        if (l.entries.size <= FOLD_AT || l.cp == null) return st
+        val out = l.entries.take(FOLD_N)
+        val keep = l.entries.drop(FOLD_N)
+        val cp = l.cp
+        val batch = canon.encodeToString(kotlinx.serialization.builtins.ListSerializer(LedgerEntry.serializer()), out)
+        val folded = cp.copy(
+            bal = out.fold(cp.bal) { acc, e -> acc + e.d },
+            folded = cp.folded + out.size,
+            foldedFirst = if (cp.folded == 0) out.first().seq else cp.foldedFirst,
+            foldedLast = out.last().seq,
+            foldedHash = sha256(cp.foldedHash + batch),
+        )
+        return st.copy(ledger = l.copy(cp = folded, entries = keep))
+    }
+
+    /** D141: the hero as the online profile gets it (no ledger: phone only). */
+    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger())
+
+    /**
+     * After an exact restore or a profile recovery ([why]): D142 (DEF-20) the untagged celebrations that came with the
+     * file are not played again (tagged recap rewards keep their B17 rules), and a hero without a ledger gets its
+     * checkpoint with that reason. A ledger in the file stays exactly as it is.
+     */
+    fun afterRestore(st: RpgState, at: Long, why: String): RpgState {
+        val kept = st.pending.filter { it.item != null }
+        return ensure(if (kept.size == st.pending.size) st else st.copy(pending = kept), at, why)
+    }
+
+    /** The read-only line for Settings › Backup & recovery, or null without a hero. */
+    fun summary(st: RpgState): String? {
+        if (st.cls == null) return null
+        val l = st.ledger
+        if (l.version < VERSION) return "Reward records start with your next reward"
+        val n = (l.cp?.folded ?: 0) + l.entries.size
+        val a = audit(st)
+        val books = if (a.ok && a.overPaid.isEmpty() && a.unclaimed.isEmpty()) "books balance" else "books don't balance"
+        val drift = if (l.drift > 0) " · ${l.drift} fixed" else ""
+        return "Reward records: $n · $books$drift"
+    }
 }
 
+/**
+ * P4-07: the shop and skill actions as pure functions, so each spend is one ledger entry (class `spend`) in the same
+ * write. Prices and odds are unchanged.
+ */
 object Shop {
-    fun home(st: RpgState, now: Long): RpgState? = null
-    fun pack(st: RpgState, now: Long, roll: (Int) -> Sticker?): Pair<RpgState, List<Sticker>>? = null
-    fun perk(st: RpgState, p: Perk, now: Long): RpgState = st
+    /** The next home, or null without enough gold / at the biggest. */
+    fun home(st: RpgState, now: Long): RpgState? {
+        val cost = Gear.homeCost.getOrNull(st.home) ?: return null
+        if (st.gold < cost) return null
+        val n = st.copy(gold = st.gold - cost, home = st.home + 1)
+        return Ledger.record(st, n, "shop:home:${st.home + 1}", Ledger.SPEND, now)
+    }
+
+    /** A sticker pack (three stickers from [roll], called with 0, 1, 2), or null without enough gold. */
+    fun pack(st: RpgState, now: Long, roll: (Int) -> Sticker?): Pair<RpgState, List<Sticker>>? {
+        if (st.gold < Gear.PACK_COST) return null
+        val got = List(3) { roll(it) }.filterNotNull()
+        val stickers = st.stickers.toMutableMap()
+        var refund = 0
+        got.forEach { s -> if ((stickers[s.id] ?: 0) > 0) refund += s.rarity.refund; stickers[s.id] = (stickers[s.id] ?: 0) + 1 }
+        val n = st.copy(gold = st.gold - Gear.PACK_COST + refund, goldEarned = st.goldEarned + refund, packsOpened = st.packsOpened + 1, stickers = stickers)
+        return Ledger.record(st, n, "shop:pack:${st.packsOpened + 1}", Ledger.SPEND, now, refund = refund) to got
+    }
+
+    /** One more rank of [p] (the caller checks the skill points). */
+    fun perk(st: RpgState, p: Perk, now: Long): RpgState {
+        val rank = st.perk(p) + 1
+        return Ledger.record(st, st.copy(perks = st.perks + (p.name to rank)), "perk:${p.name}:$rank", Ledger.SPEND, now)
+    }
 }
 
+/** P4-07 (D141): the hero file write, failing closed: a temp file, then a rename that must succeed. */
 object HeroFile {
-    fun write(f: java.io.File, text: String) { val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f) }
+    fun write(f: java.io.File, text: String) {
+        val tmp = java.io.File(f.path + ".tmp")
+        tmp.writeText(text)
+        // The old file is never deleted first: if the rename fails, it stays as it was and the save fails.
+        if (!tmp.renameTo(f)) {
+            tmp.delete()
+            throw java.io.IOException("The hero could not be saved.")
+        }
+    }
 }

@@ -167,7 +167,6 @@ object Surprises {
         if (st.recentSurprises.isEmpty()) return st
         var s = st
         val keep = mutableMapOf<String, SurpriseGift>()
-        val stickers = s.stickers.toMutableMap()
         val dropped = mutableSetOf<String>()
         var stable = s.stable
         for ((id, gift) in s.recentSurprises) {
@@ -175,11 +174,18 @@ object Surprises {
             when {
                 now - gift.at >= UNDO_WINDOW_MS -> Unit // old enough: it is yours to keep
                 logId != null && logId !in logIds -> {
+                    val before = s
+                    val stickers = s.stickers.toMutableMap()
+                    gift.sticker?.let { sid -> val n = (stickers[sid] ?: 0) - 1; if (n > 0) stickers[sid] = n else stickers.remove(sid) }
                     s = s.copy(
                         gold = (s.gold - gift.gold).coerceAtLeast(0), goldEarned = (s.goldEarned - gift.gold).coerceAtLeast(0),
                         shards = (s.shards - gift.shards).coerceAtLeast(0), freezesBought = (s.freezesBought - gift.freezes).coerceAtLeast(0),
+                        stickers = stickers,
                     )
-                    gift.sticker?.let { sid -> val n = (stickers[sid] ?: 0) - 1; if (n > 0) stickers[sid] = n else stickers.remove(sid) }
+                    // P4-07 (D140): the take-back is a correction entry linked to the surprise it undoes (its exact change,
+                    // never below 0). A later redo reuses the frozen roll and is a new payment of the same id.
+                    val nth = before.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == id } + 1
+                    s = Ledger.record(before, s, "undo:$id:$nth", Ledger.CORRECTION, now, link = id)
                     dropped += id
                     // B03a: the freeze from the chest goes, the day's slot is free again, and a guaranteed chest is owed again
                     // (it was earned by the logs before, so Undo must not throw it away). The log stays "rolled".
@@ -190,7 +196,7 @@ object Surprises {
                 else -> keep[id] = gift
             }
         }
-        return s.copy(stickers = stickers, recentSurprises = keep, claimed = s.claimed - dropped, stable = stable)
+        return s.copy(recentSurprises = keep, claimed = s.claimed - dropped, stable = stable)
     }
 
 }

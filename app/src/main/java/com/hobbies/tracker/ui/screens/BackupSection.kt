@@ -1,5 +1,7 @@
 package com.hobbies.tracker.ui.screens
 
+import com.hobbies.tracker.rpg.Ledger
+import com.hobbies.tracker.rpgStore
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -191,6 +193,9 @@ fun BackupSection(state: AppState, s: Settings) {
             Included("Hero and equipment", "Level, gold, health, gear, houses and quests", checked)
             Included("Sticker collection", "Every sticker, duplicates and rewards already claimed", checked)
             Included("Achievements and settings", "Titles, milestones and your choices (no passwords or keys)", checked)
+            // P4-07: the hero's reward records (read-only).
+            val heroState by ctx.rpgStore.state.collectAsState()
+            Ledger.summary(heroState)?.let { Text(it, color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
 
             Spacer(Modifier.height(12.dp))
             Button(
@@ -212,6 +217,7 @@ fun BackupSection(state: AppState, s: Settings) {
                 TextButton(onClick = { saveCopy.launch(Backups.datedName()) }, enabled = busy == null) { Text("Save a copy to a file…") }
                 TextButton(onClick = { openFile.launch(arrayOf("application/json", "*/*")) }, enabled = busy == null) { Text("Restore from a file…") }
             }
+
 
             // History.
             Spacer(Modifier.height(8.dp))

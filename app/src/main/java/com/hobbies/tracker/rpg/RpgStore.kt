@@ -51,11 +51,18 @@ class RpgStore(private val context: Context) {
         return m.state
     }
 
-    private fun write(s: RpgState) {
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.encodeToString(RpgState.serializer(), s))
-        tmp.renameTo(file)
-    }
+    /** P4-07 (D141): fails closed. If the file can't be replaced, the old one stays and nothing is shown or claimed. */
+    private fun write(s: RpgState) = HeroFile.write(file, json.encodeToString(RpgState.serializer(), s))
+
+    /**
+     * P4-07 (D142, DEF-20): set by an exact restore or a profile recovery; the first hero change after it (when no restore
+     * runs any more) drops the old file's untagged celebrations and makes the ledger checkpoint with that reason.
+     */
+    private val mark = File(context.filesDir, "rpg_restore_mark.txt")
+    private fun writeMark(at: Long, why: String) = runCatching { mark.writeText("$at $why") }
+    private fun readMark(): Pair<Long, String>? = runCatching {
+        if (!mark.exists()) null else mark.readText().trim().split(' ', limit = 2).let { it[0].toLong() to it.getOrElse(1) { "restore" } }
+    }.getOrNull()
 
     private fun save(s: RpgState) {
         write(s)
@@ -67,8 +74,13 @@ class RpgStore(private val context: Context) {
         if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock _state.value
         // B04b: only the hero's writer device changes it.
         if (_readOnly.value) return@withLock _state.value
-        val n = f(_state.value)
+        val now = System.currentTimeMillis()
+        val m = readMark()
+        val start = m?.let { Ledger.afterRestore(_state.value, it.first, it.second) } ?: _state.value
+        // P4-07 (D139): every change passes the ledger guard (checkpoint first, unexplained changes booked as drift).
+        val n = Ledger.guard(start, f(start), now)
         if (n != _state.value) save(n)
+        if (m != null) runCatching { mark.delete() }
         n
     }
 
@@ -140,7 +152,7 @@ class RpgStore(private val context: Context) {
             // B17: a boss whose title has a Boss defeated recap waiting: its gold, stickers, gear (and a level-up in
             // the same round) are listed in that recap, which is the only celebration of that completion.
             val split = if (firstTime) RecapRewards.Split(emptyList(), emptySet(), false)
-                else RecapRewards.split(payout.got, kills, held, if (hero.level > st0.lastLevel && st0.lastLevel > 0) hero.level else null)
+                else RecapRewards.split(payout.got, kills, held, if (hero.level > st0.lastLevel && st0.lastLevel > 0) hero.level else null, refunds = payout.refunds)
             val tagged = split.tagged
             val recapped = split.recapped
             if (firstTime) {
@@ -244,12 +256,13 @@ class RpgStore(private val context: Context) {
         var r: Buy = Buy.No("")
         update { st ->
             val cost = Gear.homeCost.getOrNull(st.home)
+            val bought = Shop.home(st, System.currentTimeMillis())
             when {
                 cost == null -> { r = Buy.No("Your home is already the biggest castle."); st }
-                st.gold < cost -> { r = Buy.No("You need $cost gold."); st }
+                bought == null -> { r = Buy.No("You need $cost gold."); st }
                 else -> {
                     r = Buy.Ok("Upgraded to ${Gear.homes[st.home + 1]}!")
-                    st.copy(gold = st.gold - cost, home = st.home + 1, pending = st.pending + BigMoment("home", "New home!", "You moved into your ${Gear.homes[st.home + 1]}."))
+                    bought.copy(pending = bought.pending + BigMoment("home", "New home!", "You moved into your ${Gear.homes[st.home + 1]}."))
                 }
             }
         }
@@ -261,15 +274,14 @@ class RpgStore(private val context: Context) {
     suspend fun buyPack(): Buy {
         var r: Buy = Buy.No("")
         update { st ->
-            if (st.gold < Gear.PACK_COST) { r = Buy.No("You need ${Gear.PACK_COST} gold."); return@update st }
             val rnd = java.util.Random(st.seed * 17 + st.packsOpened * 7919L + 3)
-            val got = List(3) { Rpg.roll("pack", st.perk(Perk.LUCKY), rnd) }
-            val stickers = st.stickers.toMutableMap()
-            var refund = 0
-            got.forEach { s -> if ((stickers[s.id] ?: 0) > 0) refund += s.rarity.refund; stickers[s.id] = (stickers[s.id] ?: 0) + 1 }
+            // P4-07: the same rolls as before, as one `spend` entry ([Shop.pack]).
+            val (bought, got) = Shop.pack(st, System.currentTimeMillis()) { Rpg.roll("pack", st.perk(Perk.LUCKY), rnd) }
+                ?: run { r = Buy.No("You need ${Gear.PACK_COST} gold."); return@update st }
+            val refund = bought.ledger.entries.lastOrNull()?.takeIf { it.ref == "shop:pack:${st.packsOpened + 1}" }?.refund ?: 0
             val big = got.filter { it.rarity == Rarity.VERY_RARE }.map { BigMoment("sticker", "Very rare sticker!", "${it.name} · ${it.set.short}", it.rarity.name, sticker = it.id) }
             r = Buy.Ok(if (refund > 0) "Duplicates gave back $refund gold." else "New stickers!", got)
-            st.copy(gold = st.gold - Gear.PACK_COST + refund, goldEarned = st.goldEarned + refund, packsOpened = st.packsOpened + 1, stickers = stickers, pending = st.pending + big)
+            bought.copy(pending = bought.pending + big)
         }
         return r
     }
@@ -291,7 +303,7 @@ class RpgStore(private val context: Context) {
     suspend fun addPerk(p: Perk): Boolean {
         val h = hero()
         if (h.skillPoints <= 0 || h.state.perk(p) >= p.max) return false
-        update { it.copy(perks = it.perks + (p.name to it.perk(p) + 1)) }
+        update { Shop.perk(it, p, System.currentTimeMillis()) }
         process()
         return true
     }
@@ -356,7 +368,8 @@ class RpgStore(private val context: Context) {
     /** The saved state plus a short summary that the web version and Claude can read. */
     suspend fun cloudJson(): JsonElement {
         val st = _state.value
-        val base = json.encodeToJsonElement(RpgState.serializer(), st.copy(pending = emptyList())) as JsonObject
+        // P4-07 (D141): the ledger is phone only; the online hero row never carries it.
+        val base = json.encodeToJsonElement(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList())) as JsonObject
         if (st.cls == null) return base
         val h = hero(st)
         return JsonObject(base + ("summary" to buildJsonObject {
@@ -397,13 +410,15 @@ class RpgStore(private val context: Context) {
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
-        replaceExact(normalize(decoded))
+        replaceExact(normalize(decoded), why = "recovery")
         return true
     }
 
     /** B02b exact restore: the saved hero becomes exactly [s]. Nothing is merged (unlike [applyRemote]). */
-    suspend fun replaceExact(s: RpgState) {
-        lock.withLock { save(s) }
+    suspend fun replaceExact(s: RpgState, why: String = "restore") {
+        // P4-07 (D142): written exactly (the restore check compares it); the mark makes the first change afterwards drop
+        // the old celebrations and start the ledger with this reason.
+        lock.withLock { writeMark(System.currentTimeMillis(), why); save(s) }
         WidgetUpdater.update(context)
     }
 
@@ -413,5 +428,8 @@ class RpgStore(private val context: Context) {
     /** The full saved state for a backup file (pending celebrations included). */
     fun backupJson(): JsonElement = json.encodeToJsonElement(RpgState.serializer(), _state.value)
 
-    fun fingerprintSource(): String = json.encodeToString(RpgState.serializer(), _state.value.copy(pending = emptyList()))
+    fun fingerprintSource(): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(_state.value).copy(pending = emptyList()))
+
+    /** P4-07: the read-only line for Settings › Backup & recovery ("Reward records: N · books balance"), or null. */
+    fun ledgerSummary(): String? = Ledger.summary(_state.value)
 }

@@ -45,7 +45,8 @@ object RecapRewards {
             val itemId = itemOfKill(k) ?: continue
             if (itemId !in held) continue
             val mine = got.filter { (e, _) -> e.id == k.id || e.id.startsWith("drop:$itemId:") }
-            val gold = mine.sumOf { it.first.gold }
+            // P4-07 (D142, DEF-18): the gold given back for duplicate stickers among these rewards is part of what was earned.
+            val gold = mine.sumOf { it.first.gold + (refunds[it.first.id] ?: 0) }
             val shards = mine.sumOf { it.first.shards }
             val lines = mutableListOf("+$gold gold")
             if (shards > 0) lines += "+$shards gear pieces"
