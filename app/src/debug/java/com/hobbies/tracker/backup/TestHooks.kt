@@ -120,7 +120,8 @@ object TestHooks {
             val out = StringBuilder()
             // B04b closeout: the checks start only after the app's own start-up work (cover look-ups, rewards) has
             // finished, so a check compares what it did, not what start-up happened to do at the same moment.
-            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+            // P4-06 closeout: the cold-start number check runs at once (that is what it checks).
+            if (p406 != "cold_insert") kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
                 ?: out.append("STARTUP=still running\n")
             runCatching {
                 if (ui != null) {

@@ -100,15 +100,30 @@ export function wireMin(head) {
  * The number of a title or session row, or null when it must be set aside (never read as another title): the row id is
  * a safe number; a live row's own `id` field, when present and not null, names the same number; a live session's
  * `itemId`, when present and not null, is a safe number.
+ *
+ * P4-06 closeout (correction 4): `texts` = { id, itemId } are the EXACT texts of those two fields as the server reads
+ * them (PostgREST `data->>id`, `data->>itemId`), fetched with the row. JavaScript rounds a number such as
+ * 7.0000000000000001 to 7 while reading JSON, so whenever a row comes from the server its fields are judged by these
+ * texts (the phone reads the same raw text; the server's hobbies_row_ok agrees). Without `texts` (a row this client
+ * built itself) the values in `data` are used.
  */
-export function rowNumber(kind, id, data, deleted) {
+export function rowNumber(kind, id, data, deleted, texts) {
   const n = idNumber(id);
   if (n == null) return null;
   if (deleted || (kind !== "item" && kind !== "log") || !data || typeof data !== "object") return n;
-  const same = (v) => v === undefined || v === null || idNumber(v) === n;
-  if (!same(data.id)) return null;
-  if (kind === "log" && data.itemId !== undefined && data.itemId !== null && idNumber(data.itemId) == null) return null;
+  const t = texts ?? { id: plain(data.id), itemId: plain(data.itemId) };
+  // A field that is absent or JSON null has no text (null); anything else must spell a safe number exactly.
+  if (t.id != null && idNumber(t.id) !== n) return null;
+  if (kind === "log" && t.itemId != null && idNumber(t.itemId) == null) return null;
   return n;
+}
+
+/** The text a JSON value has as the server prints it with ->> (only used for rows this client built itself). */
+function plain(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NaN";
+  return JSON.stringify(v); // an object, list or true/false never spells a number
 }
 
 export function wireRefusal(head) {

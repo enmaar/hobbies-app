@@ -41,6 +41,35 @@ class IdsTest {
         for (c in cases) assertEquals(c.toString(), l(c, "next"), Ids.phoneNext(l(c, "floor"), l(c, "tableSeq"), l(c, "maxPhone")))
     }
 
+    /** P4-06 closeout (correction 2): the floor a phone without one starts from (a cold start right after the update). */
+    @Test fun p406_aPhoneWithoutAFloorStartsAboveEverythingItKnowsOnline() {
+        // Sequence still in the phone band: above the table, the sequence and every number the sync state knows online.
+        assertEquals(500L, Ids.phoneFloorStart(tableSeq = 20, maxPhone = 10, seenOnline = 500))
+        assertEquals(20L, Ids.phoneFloorStart(tableSeq = 20, maxPhone = 10, seenOnline = 3))
+        assertEquals(0L, Ids.phoneFloorStart(tableSeq = null, maxPhone = null, seenOnline = 0))
+        // Sequence already past the band (a web row was pulled): a fresh D43 block above all of them, never a reused number.
+        assertEquals(1_000_000_000L - 1, Ids.phoneFloorStart(tableSeq = Ids.PHONE_END + 5, maxPhone = 10, seenOnline = 500))
+        assertEquals(3_000_000_000L - 1, Ids.phoneFloorStart(tableSeq = Ids.PHONE_END + 5, maxPhone = 10, seenOnline = 2_000_000_001))
+        // No block left below the web band: no number (the phone stops instead of numbering into it).
+        assertEquals(null, Ids.phoneFloorStart(tableSeq = Ids.PHONE_END + 5, maxPhone = Ids.PHONE_END - 5, seenOnline = 0))
+        assertEquals(null, Ids.phoneFloorStart(tableSeq = Ids.PHONE_END - 1, maxPhone = 1, seenOnline = 0))
+        // A web-band number in the state never counts as a phone number.
+        assertEquals(20L, Ids.phoneFloorStart(tableSeq = 20, maxPhone = 10, seenOnline = Ids.WEB_NEW_START + 1))
+        // Next number after starting = floor + 1.
+        assertEquals(501L, Ids.phoneNext(500, 20, 10))
+    }
+
+    /** P4-06 closeout (correction 2): the phone numbers the saved sync state knows online, read from its file text. */
+    @Test fun p406_theSavedSyncStateGivesTheNumbersKnownOnline() {
+        val st = com.hobbies.tracker.cloud.SyncState(
+            revs = mapOf("item:40" to 1L, "log:900" to 2L, "item:${Ids.WEB_NEW_START + 3}" to 3L, "rpg:hero" to 4L),
+            hashes = mapOf("log:950" to 1), bases = mapOf("item:41" to "{}"), unreadable = listOf("item:7000", "item:007", "log:abc"))
+        val text = com.hobbies.tracker.cloud.CloudRows.json.encodeToString(com.hobbies.tracker.cloud.SyncState.serializer(), st)
+        assertEquals(7000L to 950L, com.hobbies.tracker.cloud.SyncEngine.seenFloors(text))
+        assertEquals(0L to 0L, com.hobbies.tracker.cloud.SyncEngine.seenFloors(null))
+        assertEquals(0L to 0L, com.hobbies.tracker.cloud.SyncEngine.seenFloors("not json"))
+    }
+
     /** P4-06 closeout (correction 4): rows exactly as the server prints them; the phone reads the raw text. */
     @Test fun p406_rawRowsFollowTheSharedCases() {
         val cases = fx["rawRow"]!!.jsonArray.map { it.jsonObject }

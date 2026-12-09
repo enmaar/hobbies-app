@@ -310,14 +310,15 @@ class CloudSync(
             // Hobbies Test with the isolated test server: no automatic syncing, no live channel, no background work;
             // the emulator check calls [syncNow] itself, so every step is predictable.
             rpg.setReadOnly(engine.state.heroElsewhere)
-            scope.launch { runCatching { engine.raiseFloorsFromState() }; runCatching { publish(false, null) } }
+            scope.launch { runCatching { publish(false, null) } }
             return
         }
         if (!CloudConfig.isSetUp) return
         // B04b: the hero stays read-only after a restart while another device is its writer.
         rpg.setReadOnly(engine.state.heroElsewhere)
-        // P4-06: before any new title or session, numbers go above every one this phone has seen online (no network).
-        scope.launch { runCatching { engine.raiseFloorsFromState() }; runCatching { publish(false, null) } }
+        // P4-06 closeout: the phone's number floors start from the saved sync state inside the first new number itself
+        // (Repository), so nothing has to run first at start-up.
+        scope.launch { runCatching { publish(false, null) } }
         // Local database changes.
         db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("items", "logs")) {
             override fun onInvalidated(tables: Set<String>) { if (!lock.isLocked) requestSync() }

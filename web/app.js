@@ -4,7 +4,7 @@ import { gameDay, zoneAt } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
 import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
-import { makeProfile } from "./profile.js";
+import { makeProfile, PAGE_SELECT } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
 import { newWebId } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
@@ -79,7 +79,8 @@ function progressFraction(i) {
 // The online profile: reading, the base for safe writes, and writing (web/profile.js, tested in CI on a real database).
 const profile = makeProfile({
   rpc: (name, args) => sb.rpc(name, args),
-  page: (since) => sb.from("records").select("kind,id,data,deleted,rev,updated_at").gt("rev", since).order("rev").limit(1000),
+  page: (since) => sb.from("records").select(PAGE_SELECT).gt("rev", since).order("rev").limit(1000),
+  one: (kind, id) => sb.from("records").select(PAGE_SELECT).eq("kind", kind).eq("id", id),
   state, toast: (t) => toast(t), render: () => render(), source: SOURCE,
 });
 const { seen, write, save, saveItems, createTitle, applyRow, loadAll } = profile;

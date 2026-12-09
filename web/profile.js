@@ -5,15 +5,37 @@ import { mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
 import { wireRefusal, rowNumber } from "./ids.js";
 
 /**
+ * P4-06 closeout (correction 4): the columns read with every row. `id_text` and `item_text` are the exact texts of the
+ * row's own `id` field and a session's `itemId` (PostgREST `data->>id`): JavaScript may round the numbers in `data`
+ * while reading JSON, so rows are judged by these texts (ids.js rowNumber), like the phone and the server do.
+ */
+export const PAGE_SELECT = "kind,id,data,deleted,rev,updated_at,id_text:data->>id,item_text:data->>itemId";
+
+/** The exact id texts read with a row, or undefined for a row without them. */
+const textsOf = (r) => (r && "id_text" in r ? { id: r.id_text ?? null, itemId: r.item_text ?? null } : undefined);
+
+/**
  * - rpc(name, args) -> Promise<{ data, error }>: a database function (hobbies_head, hobbies_write).
- * - page(since) -> Promise<{ data, error }>: up to 1000 rows with a change number above `since`, in order.
+ * - page(since) -> Promise<{ data, error }>: up to 1000 rows ([PAGE_SELECT]) with a change number above `since`, in order.
+ * - one(kind, id) -> Promise<{ data, error }>: that row ([PAGE_SELECT]), as a list of 0 or 1.
  * - state: { items: Map, logs: Map, prefs, status, zones } shown by the page (filled here).
  * - toast(text), render(): the page's message line and redraw.
  */
-export function makeProfile({ rpc, page, state, toast = () => {}, render = () => {}, source = "web" }) {
+const NOT_CHECKED = "Couldn't check your online profile just now, so nothing was saved. Check your connection and try again.";
+
+export function makeProfile({ rpc, page, one, state, toast = () => {}, render = () => {}, source = "web" }) {
   // B04b: each row as last read from the online profile ({ data, rev }): the base for safe writes. And the profile's save history.
   const seen = new Map();
-  const p = { seen, epoch: null, wireBlock: null, saveClash: false };
+  // P4-06 closeout (correction 5): wireBlock starts closed. Nothing is written until the head answered and this
+  // version may write; every write asks again first (so a minimum that rises while the page is open is seen).
+  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false };
+
+  /** D129: true when the profile's head answers now and allows this version to write; otherwise p.wireBlock says why. */
+  async function wireOk() {
+    const head = await rpc("hobbies_head", {}).catch((e) => ({ error: e }));
+    p.wireBlock = head.error || !head.data ? NOT_CHECKED : wireRefusal(head.data);
+    return p.wireBlock == null;
+  }
 
   // B04b: every write goes through the database function hobbies_write: edits send only the fields that changed (newer
   // changes to other fields stay), progress is an operation with an id (applied once, re-planned on the newest title if
@@ -21,30 +43,46 @@ export function makeProfile({ rpc, page, state, toast = () => {}, render = () =>
   // meanwhile (save history "epoch").
   async function write(writes, { atomic = false, opId = null, opHash = null } = {}) {
     // P4-06 (D129): a profile that needs a newer contract version gets nothing from this page (reads keep working).
-    if (p.wireBlock) { toast(p.wireBlock); throw new Error("wire"); }
+    // Closeout (correction 5): asked right before every write; no answer = nothing is written.
+    if (!(await wireOk())) { toast(p.wireBlock); throw new Error("wire"); }
     const { data, error } = await rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: p.epoch, p_device: source, p_source: source });
     if (error) { toast("Couldn't save: " + error.message); throw error; }
     if (data.status === "epoch") { toast("Your online profile was replaced from your phone. Showing it now."); await loadAll(); throw new Error("epoch"); }
-    remember(data.results ?? data.result?.results ?? []);
+    await remember(data.results ?? data.result?.results ?? []);
     return data;
   }
-  function remember(results) {
+  async function remember(results) {
     for (const r of results) {
       if (!r || r.rev == null) continue;
+      // Closeout (correction 4): a title or session the server answered with but this page didn't write as it is (a
+      // conflict or a deletion: someone else's row, maybe set aside) is read again with its exact id texts.
+      if ((r.kind === "item" || r.kind === "log") && (r.status === "conflict" || r.status === "deleted")) { await reread(r.kind, String(r.id)); continue; }
       const key = `${r.kind}:${r.id}`;
       seen.set(key, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
       if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });
     }
   }
+  /** Reads one row again (with its exact id texts) and takes it over. */
+  async function reread(kind, id) {
+    const { data, error } = one ? await one(kind, id) : { data: null, error: { message: "no reader" } };
+    if (error || !data) return;
+    if (!data.length) { seen.delete(`${kind}:${id}`); applyRow({ kind, id, data: null, deleted: true }); return; }
+    const r = data[0];
+    seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
+    applyRow(r);
+  }
   // Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
-  async function save(kind, list, { atomic = false, clashRetry = false } = {}) {
+  // creates: ids that are NEW records made here (P4-06 closeout, correction 1): always sent as a create, even when a row
+  // with that number was read before (a live title or a tombstone), so a fresh number that happens to be taken is a clash
+  // (nothing written) and never an edit of that other row.
+  async function save(kind, list, { atomic = false, clashRetry = false, creates = null } = {}) {
     p.saveClash = false;
     if (!list.length) return true;
     let ok = true;
     const writes = list.map((x) => {
       const id = String(x.id); const prev = seen.get(`${kind}:${id}`);
       if (x.deleted) return { kind, id, mode: "delete" };
-      if (!prev) return { kind, id, mode: "create", data: x.data ?? x };
+      if (!prev || creates?.has(id)) return { kind, id, mode: "create", data: x.data ?? x };
       return { ...mergeWrite(kind, prev.data, x.data ?? x), id };
     });
     for (let n = 0; n < writes.length; n += 200) {
@@ -77,7 +115,11 @@ export function makeProfile({ rpc, page, state, toast = () => {}, render = () =>
   async function createTitle(make) {
     const res = await withFreshIds(async () => {
       const list = make();
-      const ok = await saveItems(list, { atomic: true, clashRetry: true });
+      // Closeout (correction 1): the new title is a create whatever was read before, and it is shown only once saved
+      // (the page never puts it over a title it read with the same number). The other titles are edits as usual.
+      const fresh = String(list[0].id);
+      list.slice(1).forEach((i) => state.items.set(String(i.id), i));
+      const ok = await save("item", list.map((i) => ({ id: i.id, data: i })), { atomic: true, clashRetry: true, creates: new Set([fresh]) });
       return p.saveClash ? { status: "clash" } : { status: ok ? "applied" : "failed", item: list[0] };
     });
     // Not saved (a clash three times, or any other refusal): the page shows only what is online again, so no unsaved new
@@ -90,7 +132,7 @@ export function makeProfile({ rpc, page, state, toast = () => {}, render = () =>
     // P4-06 (D126): a title or session row whose number isn't a safe plain number (an old "007", or one too big for this
     // page to hold exactly) is left aside: never shown, edited or confused with another title.
     // Also a live row whose own `id` field names another number, or a session pointing at an unsafe title (rowNumber).
-    if ((r.kind === "item" || r.kind === "log") && rowNumber(r.kind, r.id, r.data, r.deleted) == null) {
+    if ((r.kind === "item" || r.kind === "log") && rowNumber(r.kind, r.id, r.data, r.deleted, textsOf(r)) == null) {
       (r.kind === "item" ? state.items : state.logs).delete(r.id); return;
     }
     const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
@@ -102,8 +144,9 @@ export function makeProfile({ rpc, page, state, toast = () => {}, render = () =>
 
   async function loadAll() {
     state.items.clear(); state.logs.clear(); seen.clear();
-    const head = await rpc("hobbies_head", {});
-    if (!head.error) { p.epoch = head.data?.epoch ?? null; p.wireBlock = wireRefusal(head.data); }
+    const head = await rpc("hobbies_head", {}).catch((e) => ({ error: e }));
+    // Closeout (correction 5): no answer = no writes (until a later head answers); the rows are still read.
+    if (!head.error && head.data) { p.epoch = head.data.epoch ?? null; p.wireBlock = wireRefusal(head.data); } else p.wireBlock = NOT_CHECKED;
     let since = 0;
     while (true) {
       const { data, error } = await page(since);
@@ -118,9 +161,16 @@ export function makeProfile({ rpc, page, state, toast = () => {}, render = () =>
   /** A row from the live channel (postgres_changes). */
   async function live(row) {
     if (!row || !row.kind) return;
+    // Closeout (correction 4): the live channel's JSON was read by JavaScript (numbers maybe rounded): a title or
+    // session is read again with its exact id texts before it is shown.
+    if ((row.kind === "item" || row.kind === "log") && !textsOf(row)) {
+      const prev = seen.get(`${row.kind}:${row.id}`);
+      if (!prev || row.rev == null || row.rev > prev.rev) { await reread(row.kind, String(row.id)); render(); }
+      return;
+    }
     const prev = seen.get(`${row.kind}:${row.id}`);
     if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, { data: structuredClone(row.data), rev: row.rev, deleted: row.deleted }); applyRow(row); render(); }
   }
 
-  return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live });
+  return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live, wireOk });
 }

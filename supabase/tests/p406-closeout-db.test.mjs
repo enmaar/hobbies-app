@@ -299,13 +299,15 @@ await check("C3 server: replacing the profile leaves set-aside rows as they are"
   await writeAs(u, { p_writes: [{ kind: "item", id: "5", mode: "create", data: item(5) }] });
   await oldRow(u, "item", "02", JSON.stringify(item(2)));
   await oldRow(u, "log", "8", '{"id": 9, "itemId": 5, "moment": "QUICK", "type": "MANGA", "at": 1, "minutes": 6, "units": 1, "kind": "PLUS"}');
-  const before = await snap(u, "id in ('02', '8')");
+  await oldRow(u, "item", "70", JSON.stringify(item(71)));
+  await oldRow(u, "log", "72", '{"id": 72, "itemId": 70, "moment": "QUICK", "type": "MANGA", "at": 1, "minutes": 6, "units": 1, "kind": "PLUS"}');
+  const before = await snap(u, "id in ('02', '8', '70', '72')");
   const head = await as(u, (c) => callFn(c, "hobbies_head", {}));
   const rid = "restore-" + randomUUID();
   await as(u, (c) => callFn(c, "hobbies_restore_stage", { p_restore_id: rid, p_rows: [{ kind: "item", id: "50", data: item(50) }] }));
   const r = await as(u, (c) => c.query("select public.hobbies_restore_commit(p_restore_id => $1, p_expected_rev => $2::bigint, p_expected_count => 1, p_new_epoch => $3, p_device => 'phoneB') as r", [rid, head.rev, "epoch-" + randomUUID()]).then((x) => x.rows[0].r));
   eq(r.status, "replaced", JSON.stringify(r));
-  eq(await snap(u, "id in ('02', '8')"), before, "set-aside rows unchanged");
+  eq(await snap(u, "id in ('02', '8', '70', '72')"), before, "set-aside rows (and a valid session of a set-aside title) unchanged");
   eq((await su("select deleted from public.records where user_id = $1 and kind = 'item' and id = '5'", [u])).rows[0].deleted, true, "a readable row the save doesn't have became a tombstone");
 });
 

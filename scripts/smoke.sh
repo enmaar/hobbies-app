@@ -1773,6 +1773,21 @@ else
   b04b "P4-06: and stays in the phone band" "$(val "$r" NEXT_BAND)" "PHONE"
   r=$(hook --es test_sync now); echo "$r"
   b04b "P4-06: up to date after the update case" "$(val "$r" STATUS)" "UP_TO_DATE"
+  # Closeout (correction 2): a genuine cold start right after the update: high title sequence, no floors yet, the saved
+  # sync state knows phone numbers online above the tables; the very first title and session set the floor up themselves.
+  r=$(hook --es test_p406 cold_prep); echo "$r"
+  b04b "P4-06 closeout: no number floors before the cold start" "$(val "$r" FLOORS_LEFT)" "none"
+  adb shell am force-stop $PKG
+  r=$(hook --es test_p406 cold_insert); echo "$r"
+  b04b "P4-06 closeout: the first title after the cold start had no floor yet" "$(val "$r" ITEM_FLOOR_BEFORE)" "none"
+  b04b "P4-06 closeout: the first session after the cold start had no floor yet" "$(val "$r" LOG_FLOOR_BEFORE)" "none"
+  b04b "P4-06 closeout: the new title is above every title number known online" "$(val "$r" NEW_ITEM_ABOVE_SEEN)" "true"
+  b04b "P4-06 closeout: the new title is in the phone band" "$(val "$r" NEW_ITEM_BAND)" "PHONE"
+  b04b "P4-06 closeout: the new session is above every session number known online" "$(val "$r" NEW_LOG_ABOVE_SEEN)" "true"
+  b04b "P4-06 closeout: the new session is in the phone band" "$(val "$r" NEW_LOG_BAND)" "PHONE"
+  b04b "P4-06 closeout: the title floor now starts from the new title" "$(val "$r" ITEM_FLOOR_AFTER_IS_NEW)" "true"
+  r=$(hook --es test_sync now); echo "$r"
+  b04b "P4-06 closeout: up to date after the cold start" "$(val "$r" STATUS)" "UP_TO_DATE"
 
   # h. Another phone replaces the online profile (a restore there): this phone stops and waits for your choice.
   srv elsewhere POST; echo

@@ -81,6 +81,13 @@ function newId(): number {
 
 // ---------------------------------------------------------------- database
 
+/** P4-06 closeout (correction 4): the row columns read, with the exact texts of a row's `id` and a session's `itemId`. */
+const ROW_SELECT = "id,data,rev,updated_at,id_text:data->>id,item_text:data->>itemId";
+/** Whether a title or session row read with [ROW_SELECT] is one of its own (ids.ts rowNumber on the exact texts). */
+function readable(kind: string, r: any): boolean {
+  return rowNumber(kind, r.id, r.data, false, { id: r.id_text ?? null, itemId: r.item_text ?? null }) != null;
+}
+
 async function db(path: string, init: RequestInit = {}): Promise<any> {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
@@ -129,10 +136,12 @@ class Store {
   }
   async rows(kind: string): Promise<{ id: string; data: any; updated_at: string; rev: number }[]> {
     // B05a: every value in a query is encoded, so no text can add filters (the user filter always applies).
-    const rows = this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=id,data,rev,updated_at`));
+    const got = await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=${ROW_SELECT}`);
     // P4-06 (D126): a title or session row without a safe number of its own (an old "007", one too big, an `id` field
     // naming another number, a session pointing at an unsafe title) is left aside, never read as another title.
-    return kind === "item" || kind === "log" ? (rows ?? []).filter((r: any) => rowNumber(kind, r.id, r.data, false) != null) : rows;
+    // Closeout (correction 4): judged by the exact texts of those fields (read with the row, before JavaScript can round
+    // a number), and only rows that pass become a base for writes (the same key everywhere).
+    return this.keep(kind, kind === "item" || kind === "log" ? (got ?? []).filter((r: any) => readable(kind, r)) : got);
   }
   async items(): Promise<Item[]> {
     // P4-06 (D126): a row whose number isn't a safe plain number (an old "007", or too big) is left aside.
@@ -140,8 +149,9 @@ class Store {
   }
   async item(id: number | string): Promise<Item> {
     if (idNumber(typeof id === "string" ? id : Number(id)) == null) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
-    const rows = this.keep("item", await db(`records?user_id=eq.${this.user}&kind=eq.item&id=eq.${encodeURIComponent(String(id))}&deleted=is.false&select=id,data,rev`));
-    if (!rows?.length || rowNumber("item", rows[0].id, rows[0].data, false) == null) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
+    const got = await db(`records?user_id=eq.${this.user}&kind=eq.item&id=eq.${encodeURIComponent(String(id))}&deleted=is.false&select=${ROW_SELECT}`);
+    const rows = this.keep("item", (got ?? []).filter((r: any) => readable("item", r)));
+    if (!rows?.length) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
     return rows[0].data;
   }
   async one(kind: string, id: string): Promise<any | null> {

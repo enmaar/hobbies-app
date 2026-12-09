@@ -124,6 +124,21 @@ object Ids {
         return if (next in 1 until PHONE_END) next else null
     }
 
+    /**
+     * P4-06 closeout (correction 2): where the phone's own floor starts when it has none yet (the first new number after
+     * updating to P4-06, on a cold start too). [seenOnline] is the highest phone-band number of that table this phone's
+     * saved sync state knows online (deleted ones included). A table sequence already past the phone band (it pulled a
+     * web row) hides which numbers were used and deleted here, so a fresh D43 block starts above everything known.
+     * Null when no number is left below [PHONE_END]. The floor is the highest number already given out: next = floor + 1.
+     */
+    fun phoneFloorStart(tableSeq: Long?, maxPhone: Long?, seenOnline: Long): Long? {
+        val phoneMax = maxPhone?.takeIf { it < PHONE_END } ?: 0L
+        val seen = seenOnline.takeIf { it in 0 until PHONE_END } ?: 0L
+        if (tableSeq != null && tableSeq >= PHONE_END) return phoneBlock(maxOf(phoneMax, seen))?.let { it - 1 }
+        val top = maxOf(tableSeq ?: 0L, phoneMax, seen)
+        return if (top + 1 < PHONE_END) top else null
+    }
+
     /** The highest phone-band number among sync keys of [kind] ("item" or "log", e.g. "log:7"; tombstones included), or 0. */
     fun maxPhoneKey(keys: Collection<String>, kind: String): Long =
         keys.asSequence().filter { it.startsWith("$kind:") }

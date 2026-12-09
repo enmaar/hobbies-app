@@ -75,21 +75,19 @@ class AndroidLocalSave(
     override suspend fun reserveIds(above: Long) {
         val next = SyncEngine.idBlock(above)
         val w = db.openHelper.writableDatabase
-        for (t in listOf("items", "logs", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs")) {
-            // (P4-06: the phone's own number floors too, which new titles and sessions are numbered from.)
+        for (t in listOf("items", "logs")) {
             // AUTOINCREMENT tables: the next id is one above the stored sequence (never lowered).
             w.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", arrayOf<Any>(next - 1, t))
             w.execSQL("INSERT INTO sqlite_sequence(name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", arrayOf<Any>(t, next - 1, t))
+            // P4-06: and the phone's own number floor, which new titles and sessions are numbered from (set up first if
+            // missing, never lowered).
+            repo.raisePhoneFloor(t, next - 1)
         }
     }
+    // P4-06 closeout: through the repository, which sets the floor up properly first when this phone has none yet.
     override suspend fun raisePhoneFloor(items: Long, logs: Long) {
-        val w = db.openHelper.writableDatabase
-        for ((t, n) in listOf("items" to items, "logs" to logs)) {
-            if (n <= 0 || n >= com.hobbies.tracker.data.Ids.PHONE_END) continue
-            val name = com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + t
-            w.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = ?", arrayOf<Any>(n, name))
-            w.execSQL("INSERT INTO sqlite_sequence(name, seq) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", arrayOf<Any>(name, n, name))
-        }
+        repo.raisePhoneFloor("items", items)
+        repo.raisePhoneFloor("logs", logs)
     }
     override suspend fun status(): JsonElement? = runCatching { statusJson() }.getOrNull()
 

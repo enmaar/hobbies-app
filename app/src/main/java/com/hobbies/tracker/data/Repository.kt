@@ -780,17 +780,45 @@ class Repository(
         if (l.id != 0L) logs.insert(l) else db.withTransaction { logs.insert(l.copy(id = newPhoneId("logs"))) }
 
     private fun newPhoneId(table: String): Long {
-        val w = db.openHelper.writableDatabase
-        fun one(sql: String, vararg args: Any): Long? = w.query(sql, args).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
-        val floorName = PHONE_FLOOR_PREFIX + table
-        val next = Ids.phoneNext(
-            floor = one("SELECT seq FROM sqlite_sequence WHERE name = ?", floorName),
-            tableSeq = one("SELECT seq FROM sqlite_sequence WHERE name = ?", table),
-            maxPhone = one("SELECT MAX(id) FROM $table WHERE id < ?", Ids.PHONE_END),
-        ) ?: throw IllegalStateException(com.hobbies.tracker.cloud.SyncEngine.NUMBERS_USED_UP)
-        w.execSQL("DELETE FROM sqlite_sequence WHERE name = ?", arrayOf<Any>(floorName))
-        w.execSQL("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)", arrayOf<Any>(floorName, next))
+        val floor = phoneFloor(table)
+        val next = Ids.phoneNext(floor, seqOf(table), maxPhoneIn(table)) ?: throw IllegalStateException(com.hobbies.tracker.cloud.SyncEngine.NUMBERS_USED_UP)
+        setFloor(table, next)
         return next
+    }
+
+    private fun one(sql: String, vararg args: Any): Long? =
+        db.openHelper.writableDatabase.query(sql, args).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+    private fun seqOf(table: String) = one("SELECT seq FROM sqlite_sequence WHERE name = ?", table)
+    private fun maxPhoneIn(table: String) = one("SELECT MAX(id) FROM $table WHERE id < ?", Ids.PHONE_END)
+    private fun setFloor(table: String, n: Long) {
+        val w = db.openHelper.writableDatabase
+        val name = PHONE_FLOOR_PREFIX + table
+        w.execSQL("DELETE FROM sqlite_sequence WHERE name = ?", arrayOf<Any>(name))
+        w.execSQL("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)", arrayOf<Any>(name, n))
+    }
+
+    /**
+     * P4-06 closeout (correction 2): the phone's own floor for [table], set up first if this phone has none yet (the first
+     * new number after updating, on a cold start too): from the table, its sequence and every phone number the saved sync
+     * state knows online ([com.hobbies.tracker.cloud.SyncEngine.seenFloors], read from the file, no network). So setting
+     * the floor up is part of giving out the number itself: nothing has to have run before. Call inside a transaction.
+     */
+    private fun phoneFloor(table: String): Long {
+        one("SELECT seq FROM sqlite_sequence WHERE name = ?", PHONE_FLOOR_PREFIX + table)?.let { return it }
+        val seen = com.hobbies.tracker.cloud.SyncEngine.seenFloors(runCatching { java.io.File(context.filesDir, "cloud_sync_state.json").readText() }.getOrNull())
+        val start = Ids.phoneFloorStart(seqOf(table), maxPhoneIn(table), if (table == "items") seen.first else seen.second)
+            ?: throw IllegalStateException(com.hobbies.tracker.cloud.SyncEngine.NUMBERS_USED_UP)
+        setFloor(table, start)
+        return start
+    }
+
+    /**
+     * P4-06: new numbers of [table] go above [n] (a phone number seen online). The floor is set up first if missing
+     * ([phoneFloor]) and never lowered. One transaction.
+     */
+    suspend fun raisePhoneFloor(table: String, n: Long) = db.withTransaction {
+        val f = phoneFloor(table)
+        if (n in (f + 1) until Ids.PHONE_END) setFloor(table, n)
     }
 
     /** Replaces items and history in one Room transaction: if anything fails, neither changes. */
