@@ -23,6 +23,13 @@ interface SaveStores {
     suspend fun readHero(): RpgState
     /** Replaces the hero exactly (no merging of claimed rewards). */
     suspend fun writeHero(s: RpgState)
+    /**
+     * P4-07 closeout (finding 6): [imported] is true only when [s] came from the backup being restored. The phone's own
+     * hero written back (a hero-less backup, a rollback, a recovery) is not imported: it gets no D142 restore mark.
+     */
+    suspend fun writeHero(s: RpgState, imported: Boolean) = writeHero(s)
+    /** P4-07 closeout: a rolled-back restore put the phone's own hero back, so no restore mark (D142) stays for it. */
+    suspend fun clearRestoreMark() {}
     /** B04a: the one-day-rule switch-over moment of a save without a hero (`Settings.dayRuleAt`, 0 = not set). */
     suspend fun readDayRuleAt(): Long = 0L
     suspend fun writeDayRuleAt(at: Long) {}
@@ -161,6 +168,7 @@ class RestoreEngine(
         } catch (e: Exception) {
             try {
                 applyExactly(safety, safety)
+                stores.clearRestoreMark()
                 stores.putBackOutbox(pending)
                 checkpoint("rolled-back")
                 journal.delete()
@@ -187,6 +195,8 @@ class RestoreEngine(
             ?: return RestoreResult.NeedsRecovery("The safety copy ${j.safetyCopy} is damaged.")
         return try {
             applyExactly(ok.data, ok.data)
+            // P4-07 round 2 (D-F3): the phone's own save is back, so no restore mark (D142) stays for it.
+            stores.clearRestoreMark()
             stores.putBackOutbox(j.outbox)
             journal.delete()
             RestoreResult.RolledBack("The app was closed during a restore", j.safetyCopy)
@@ -210,7 +220,9 @@ class RestoreEngine(
         stores.replaceItemsAndLogs(data.items, data.logs)
         BackupFormat.opsOf(data)?.let { stores.addOps(it) }
         if (settings != null) stores.writeSettings(settings)
-        if (hero != null) stores.writeHero(hero)
+        // P4-07 closeout (finding 6): only a hero that the backup really carries is imported (a rollback or a recovery
+        // passes the phone's own save as both, and a hero-less backup keeps the phone's hero).
+        if (hero != null) stores.writeHero(hero, imported = data !== fallback && data.rpg != null)
         if (dayRuleAt != null) stores.writeDayRuleAt(dayRuleAt)
         if (ui != null) stores.writeUi(ui)
         val expected = BackupFormat.fingerprint(data.items, data.logs, hero, settings)

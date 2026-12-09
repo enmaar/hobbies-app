@@ -171,11 +171,35 @@ object P402Hooks {
         val exact = runCatching { BackupFormat.decode(f.readText()) }.getOrNull()
         val exactHero = exact?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
         val exactSettings = exact?.settings
+        val capturedAt = f.lastModified()
         f.delete(); g.delete() // one capture is used once
         if (exact == null || exactHero == null || exactSettings == null) { out.append("SETTLED_OK=false:exact capture unreadable\n"); return }
         // Closeout F01: the expected settled save comes only from the exact capture and the rules' inputs read before the
         // clean-up (recaps still waiting, read-only, the screen's motion level), never from the state after it.
+        val markBefore = c.rpgStore.restoreMark()
         val cu = cleanUp(c)
+        // P4-07 (D141/D142): a restored hero without a ledger gets its checkpoint at the first change after the restore
+        // (balances, claims and level exactly the restored ones; only its time and reason come from the live hero, and
+        // those are checked here: reason "restore"/"recovery" from the mark, time not before the restore's capture).
+        val liveCp = c.rpgStore.state.value.ledger.cp
+        val newCp = exactHero.ledger.version < com.hobbies.tracker.rpg.Ledger.VERSION && liveCp != null
+        out.append("SETTLED_LEDGER=").append(when { exactHero.ledger.version >= com.hobbies.tracker.rpg.Ledger.VERSION -> "kept"; liveCp == null -> "none"; else -> "new:" + liveCp.why }).append('\n')
+        out.append("SETTLED_MARK_BEFORE=").append(markBefore?.second ?: "none").append('\n')
+        if (newCp) out.append("SETTLED_CP_AT_OK=").append(liveCp!!.at >= capturedAt - 60_000 && liveCp.at <= System.currentTimeMillis()).append('\n')
+        // P4-07 closeout (finding 7): the new checkpoint against one worked out independently from the restored hero's JSON
+        // (balances, claims + hash, level), and its origin: the restore mark it came from (reason and exact time).
+        val exactJson = exact.rpg as? kotlinx.serialization.json.JsonObject
+        if (newCp && exactJson != null) {
+            val ind = P402Expect.independentCheckpoint(exactJson, liveCp!!.at, liveCp.why)
+            out.append("SETTLED_CP_BAL_OK=").append(liveCp.bal == ind.bal).append('\n')
+            out.append("SETTLED_CP_CLAIMS_OK=").append(liveCp.claimed == ind.claimed && liveCp.claimedHash == ind.claimedHash).append('\n')
+            out.append("SETTLED_CP_LEVEL_OK=").append(liveCp.level == ind.level && liveCp.peakLevel == ind.peakLevel).append('\n')
+            out.append("SETTLED_CP_ORIGIN_OK=").append(liveCp.why in setOf("restore", "recovery") &&
+                (if (markBefore == null) liveCp.at >= capturedAt - 60_000 && liveCp.at <= System.currentTimeMillis()
+                 else markBefore.first == liveCp.at && markBefore.second == liveCp.why)).append('\n')
+            out.append("SETTLED_CP_MARK_SEEN=").append(markBefore != null).append('\n')
+            out.append("SETTLED_CP_ENTRIES=").append(c.rpgStore.state.value.ledger.entries.size).append('\n')
+        }
         // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's
         // pick and Up next go to the Archived shelf). Run that documented settle here too, so the check never races the
         // app's own collector, and expect exactly MomentSwitch.reconcile of the captured titles (nothing else changes).
@@ -193,7 +217,7 @@ object P402Hooks {
         val now = readAll(c)
         // F08-R: the settled look is exactly the captured restored look (settling never changes the switch or the look).
         out.append("SETTLED_UI_OK=").append(now.ui != null && com.hobbies.tracker.data.UiPrefs.decode(now.ui) == com.hobbies.tracker.data.UiPrefs.decode(capturedUi)).append('\n')
-        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver)
+        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver, if (newCp) liveCp!!.at to liveCp.why else null, exactJson)
         val expected = BackupFormat.fingerprint(expectedItems, exact.logs, expectedHero, exactSettings)
         out.append("SETTLED_FRESH=true\n")
         out.append("SETTLED_OK=").append(expected == now.fp).append('\n')
@@ -347,13 +371,75 @@ object P402Expect {
      * After the clean-up: read-only (another phone writes the hero) changes nothing; otherwise the moments queue keeps only
      * the boss rewards whose recap still waits ([com.hobbies.tracker.rpg.RecapRewards.settle]) and the stash is empty
      * exactly when the rules hand it over. Every other field stays as it was.
+     * P4-07 (D141/D142): when the restored hero had no ledger and the clean-up started it ([checkpoint] = its time and
+     * reason), the ledger is exactly [com.hobbies.tracker.rpg.Ledger.ensure] of the restored hero: its balances, claims,
+     * level and XP book, no entries. A hero that already had a ledger keeps it exactly (settling books nothing).
      */
-    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean): RpgState =
-        if (readOnly) exact
-        else exact.copy(
+    fun settledHero(exact: RpgState, held: Set<Long>, readOnly: Boolean, stashHandedOver: Boolean, checkpoint: Pair<Long, String>? = null, exactJson: kotlinx.serialization.json.JsonObject? = null): RpgState {
+        if (readOnly) return exact
+        // P4-07 closeout (finding 7): with the restored hero's own JSON, the expected checkpoint is worked out independently
+        // of the ledger code ([independentCheckpoint]).
+        val ledger = if (checkpoint != null && exact.ledger.version < com.hobbies.tracker.rpg.Ledger.VERSION)
+            (if (exactJson != null) com.hobbies.tracker.rpg.RewardLedger(version = com.hobbies.tracker.rpg.Ledger.VERSION, seq = 0, cp = independentCheckpoint(exactJson, checkpoint.first, checkpoint.second))
+             else com.hobbies.tracker.rpg.Ledger.ensure(exact, checkpoint.first, checkpoint.second).ledger) else exact.ledger
+        return exact.copy(
             pending = com.hobbies.tracker.rpg.RecapRewards.settle(exact.pending, held).keep,
             stash = if (stashHandedOver) emptyList() else exact.stash,
+            ledger = ledger,
         )
+    }
+
+    /**
+     * P4-07 closeout (finding 7): the D141 checkpoint of a hero worked out from its JSON fields alone (not through
+     * [com.hobbies.tracker.rpg.Ledger]): balances, the number of claims and a SHA-256 of them (sorted, one per line),
+     * level, highest level and the XP book. [at] and [why] are the checkpoint's time and origin.
+     */
+    fun independentCheckpoint(hero: kotlinx.serialization.json.JsonObject, at: Long, why: String): com.hobbies.tracker.rpg.LedgerCheckpoint {
+        fun p(o: kotlinx.serialization.json.JsonObject?, k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)
+        fun i(k: String) = p(hero, k)?.content?.toIntOrNull() ?: 0
+        fun m(k: String): Map<String, Int> = (hero[k] as? kotlinx.serialization.json.JsonObject)?.mapValues { it.value.jsonPrimitive.content.toInt() }
+            ?.filterValues { it != 0 }?.toSortedMap() ?: emptyMap()
+        val claims = (hero["claimed"] as? kotlinx.serialization.json.JsonArray)?.map { it.jsonPrimitive.content }.orEmpty().toSortedSet()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(claims.joinToString("\n").toByteArray())
+        val stable = hero["stable"] as? kotlinx.serialization.json.JsonObject
+        val xp = (stable?.get("xp") as? kotlinx.serialization.json.JsonObject)?.values?.sumOf { e ->
+            val o = e as kotlinx.serialization.json.JsonObject
+            val hiMin = p(o, "hiMin")?.content?.toDouble() ?: 0.0
+            val hiXp = p(o, "hiXp")?.content?.toDouble() ?: 0.0
+            val min = p(o, "min")?.content?.toDouble() ?: 0.0
+            if (hiMin <= 0.0) 0.0 else hiXp * (min.coerceIn(0.0, hiMin) / hiMin)
+        } ?: 0.0
+        return com.hobbies.tracker.rpg.LedgerCheckpoint(
+            at = at, why = why,
+            bal = com.hobbies.tracker.rpg.Bal(i("gold"), i("goldEarned"), i("shards"), i("freezesBought"), i("packsOpened"), i("home"), m("perks"), m("stickers")),
+            claimed = claims.size, claimedHash = digest.joinToString("") { "%02x".format(it) },
+            level = i("lastLevel"), peakLevel = p(stable, "peakLevel")?.content?.toIntOrNull() ?: 0,
+            xpBook = xp + (p(stable, "xpAdjust")?.content?.toDouble() ?: 0.0),
+        )
+    }
+
+    /**
+     * P4-07 final verification 5: what changed between a SETTLED older hero ([prev], its file's JSON) and the hero after the
+     * update ([cur]), worked out from the JSON fields alone (not the ledger code): "claims" (the exact set), "balances"
+     * (every balance: gold, gold earned, shards, freezes, packs, home, perks, stickers), "level", "celebrations" (a pending
+     * celebration the older hero didn't have) and "entries" (any ledger entry: nothing may be paid or booked). Empty = the
+     * update changed none of it.
+     */
+    fun upgradeChanges(prev: kotlinx.serialization.json.JsonObject, cur: RpgState): List<String> {
+        val j = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val now = j.encodeToJsonElement(RpgState.serializer(), cur) as kotlinx.serialization.json.JsonObject
+        fun claims(o: kotlinx.serialization.json.JsonObject) = (o["claimed"] as? kotlinx.serialization.json.JsonArray)?.map { it.jsonPrimitive.content }.orEmpty().toSet()
+        fun pending(o: kotlinx.serialization.json.JsonObject) = (o["pending"] as? kotlinx.serialization.json.JsonArray)?.map { it.toString() }.orEmpty()
+        val a = independentCheckpoint(prev, 0, "x"); val b = independentCheckpoint(now, 0, "x")
+        val out = mutableListOf<String>()
+        if (claims(prev) != claims(now)) out += "claims"
+        if (a.bal != b.bal) out += "balances"
+        if (a.level != b.level) out += "level"
+        if (!pending(prev).containsAll(pending(now))) out += "celebrations"
+        val entries = (now["ledger"] as? kotlinx.serialization.json.JsonObject)?.get("entries") as? kotlinx.serialization.json.JsonArray
+        if (!entries.isNullOrEmpty()) out += "entries"
+        return out
+    }
 
     fun sameHero(a: RpgState, b: RpgState): Boolean =
         BackupFormat.fingerprint(emptyList(), emptyList(), a, null) == BackupFormat.fingerprint(emptyList(), emptyList(), b, null)

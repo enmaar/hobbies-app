@@ -74,4 +74,74 @@ class P402ExpectTest {
         assertFalse(P402Expect.sameHero(e, right.copy(gold = 501)))
         assertFalse(P402Expect.sameHero(e, right.copy(name = "Other")))
     }
+
+    // P4-07 round 1 (internal reviews A-F1 / B-F1): the settled hero after a restore of a hero without a ledger.
+    @Test fun p407_restoredHeroWithoutALedgerGetsExactlyItsCheckpoint() {
+        val e = P402Expect.settledHero(exact, held, readOnly = false, stashHandedOver = false, checkpoint = 1_800_000_000_000 to "restore")
+        val cp = e.ledger.cp!!
+        assertEquals("restore", cp.why)
+        assertEquals(1_800_000_000_000, cp.at)
+        assertEquals(com.hobbies.tracker.rpg.Ledger.balances(exact), cp.bal)
+        assertEquals(exact.claimed.size, cp.claimed)
+        assertTrue(e.ledger.entries.isEmpty())
+        // A clean-up that changed the balances (or skipped the checkpoint) is refused.
+        assertFalse(P402Expect.sameHero(e, e.copy(gold = e.gold + 1)))
+        assertFalse(P402Expect.sameHero(e, e.copy(ledger = com.hobbies.tracker.rpg.RewardLedger())))
+        assertFalse(P402Expect.sameHero(e, e.copy(ledger = e.ledger.copy(cp = cp.copy(bal = cp.bal.copy(gold = 1))))))
+    }
+
+    @Test fun p407_aHeroThatHadALedgerKeepsItExactly() {
+        val withLedger = com.hobbies.tracker.rpg.Ledger.ensure(exact, 1_700_000_000_000, "update")
+        val e = P402Expect.settledHero(withLedger, held, readOnly = false, stashHandedOver = false, checkpoint = 1_800_000_000_000 to "restore")
+        assertEquals(withLedger.ledger, e.ledger)
+        // Without a checkpoint (read-only or nothing changed), the ledger stays as it was too.
+        assertEquals(exact.ledger, P402Expect.settledHero(exact, held, readOnly = false, stashHandedOver = false).ledger)
+        assertEquals(exact, P402Expect.settledHero(exact, held, readOnly = true, stashHandedOver = true, checkpoint = 1L to "restore"))
+    }
+    /**
+     * P4-07 closeout (finding 7): the independent checkpoint (from the hero's JSON alone) agrees with the ledger code's on
+     * a rich synthetic hero (perks, stickers, claims, XP book, highest level), and differs as soon as one input differs.
+     */
+    @Test fun p407_theIndependentCheckpointAgreesWithTheLedgerAndCatchesEachField() {
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val hero = exact.copy(
+            goldEarned = 900, shards = 7, home = 2, freezesBought = 3, packsOpened = 4, lastLevel = 11,
+            perks = mapOf("SCHOLAR" to 2, "LUCKY" to 0), stickers = mapOf("FF9:b" to 2, "FF9:a" to 1),
+            claimed = setOf("kill:3", "drop:3:10", "level:11", "chest:42"),
+            stable = com.hobbies.tracker.rpg.StableRewards(version = 1, peakLevel = 12, xpAdjust = 12.5,
+                xp = mapOf("3" to com.hobbies.tracker.rpg.ItemXp(hiMin = 600.0, hiXp = 700.0, min = 450.0), "4" to com.hobbies.tracker.rpg.ItemXp(hiMin = 0.0, hiXp = 5.0, min = 1.0))),
+        )
+        val obj = json.encodeToJsonElement(RpgState.serializer(), hero) as kotlinx.serialization.json.JsonObject
+        val ind = P402Expect.independentCheckpoint(obj, 1_800_000_000_000, "restore")
+        assertEquals(com.hobbies.tracker.rpg.Ledger.ensure(hero, 1_800_000_000_000, "restore").ledger.cp, ind)
+        for (changed in listOf(hero.copy(gold = 501), hero.copy(claimed = hero.claimed + "kill:9"), hero.copy(lastLevel = 10),
+                hero.copy(stickers = mapOf("FF9:a" to 1)), hero.copy(stable = hero.stable.copy(peakLevel = 13)))) {
+            val o = json.encodeToJsonElement(RpgState.serializer(), changed) as kotlinx.serialization.json.JsonObject
+            assertFalse(P402Expect.independentCheckpoint(o, 1_800_000_000_000, "restore") == ind)
+        }
+        // The settled expectation built from it equals the one from the ledger code.
+        assertEquals(P402Expect.settledHero(hero, held, false, false, 1_800_000_000_000 to "restore"),
+            P402Expect.settledHero(hero, held, false, false, 1_800_000_000_000 to "restore", obj))
+    }
+
+    /** P4-07 final verification 5: the settled-upgrade comparison passes an unchanged hero and catches a minted reward. */
+    @Test fun p407_aSettledUpgradeChangesNothingAndAMintedRewardIsCaught() {
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val prev = exact.copy(gold = 300, goldEarned = 900, lastLevel = 7, claimed = setOf("kill:3", "drop:3:10"),
+            stickers = mapOf("FF9:a" to 1), pending = listOf(com.hobbies.tracker.rpg.BigMoment("level", "Level 7!", "old one", at = 1_700_000_000_000)))
+        val prevJson = json.encodeToJsonElement(RpgState.serializer(), prev) as kotlinx.serialization.json.JsonObject
+        // The update only added the checkpoint (and may have shown the old celebration): nothing changed.
+        val cur = com.hobbies.tracker.rpg.Ledger.ensure(prev, 1_800_000_000_000, "update")
+        assertEquals(emptyList<String>(), P402Expect.upgradeChanges(prevJson, cur))
+        assertEquals(emptyList<String>(), P402Expect.upgradeChanges(prevJson, cur.copy(pending = emptyList())))
+        // Negative control: one minted reward (and its celebration) is caught on every count it touches.
+        val minted = com.hobbies.tracker.rpg.RewardRound.pay(cur, listOf(com.hobbies.tracker.rpg.RpgEvent("drop:p407neg:1", "drop", 25, 0, null, "negative control", 1)), 1_800_000_000_001, false) { _, _ -> null }.state
+            .let { it.copy(pending = it.pending + com.hobbies.tracker.rpg.BigMoment("kill", "Negative control!", "never saved")) }
+        assertEquals(listOf("claims", "balances", "celebrations", "entries"), P402Expect.upgradeChanges(prevJson, minted))
+        // Each on its own too.
+        assertEquals(listOf("claims"), P402Expect.upgradeChanges(prevJson, cur.copy(claimed = cur.claimed + "kill:9")))
+        assertEquals(listOf("balances"), P402Expect.upgradeChanges(prevJson, cur.copy(shards = 1)))
+        assertEquals(listOf("level"), P402Expect.upgradeChanges(prevJson, cur.copy(lastLevel = 8)))
+    }
+
 }

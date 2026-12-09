@@ -107,13 +107,15 @@ object TestHooks {
         val p405 = intent.getStringExtra("test_p405")
         // P4-06 (D126): new phone numbers stay in the phone band on the real database (see P406Hooks).
         val p406 = intent.getStringExtra("test_p406")
+        // P4-07 (D139-D143): the audit ledger through the real store, backup and restore (see P407Hooks).
+        val p407 = intent.getStringExtra("test_p407")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -195,6 +197,7 @@ object TestHooks {
                 if (p404 != null) P404Hooks.step(app, p404, out)
                 if (p405 != null) P405Hooks.step(app, p405, out)
                 if (p406 != null) P406Hooks.step(app, p406, out)
+                if (p407 != null) P407Hooks.step(app, p407, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
@@ -1249,6 +1252,10 @@ object TestHooks {
                 val stamp = System.currentTimeMillis()
                 val a = repo.add("B17 Boss $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK)
                 val b = repo.add("B17 Next $stamp", com.hobbies.tracker.data.MediaType.GAME, com.hobbies.tracker.data.Moment.DECK)
+                // P4-07 (D142, DEF-19): a title finished at a time before it was added is a backfill and gets no recap, so
+                // this scenario's titles were added days ago (as a real title being played is).
+                suspend fun addedEarlier(id: Long) { repo.get(id)?.let { repo.save(it.copy(addedAt = stamp - 3 * 86_400_000L)) } }
+                addedEarlier(a); addedEarlier(b)
                 repo.makeActive(a); repo.moveToTop(b)
                 val logs0 = repo.allLogsOnce().count { it.itemId == a }
                 val at = System.currentTimeMillis() - 90_000
@@ -1273,6 +1280,7 @@ object TestHooks {
                 out.append("SEPARATE_KILL_MOMENTS=").append(hero.pending.count { it.item == null && it.kind == "kill" && it.text.contains("B17 Boss") }).append('\n')
                 // Bedtime: nothing promoted, nothing started; the recap waits for the next game day.
                 val sh = repo.add("B17 Show $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
+                addedEarlier(sh)
                 val sq = repo.add("B17 Show Next $stamp", com.hobbies.tracker.data.MediaType.SERIES, com.hobbies.tracker.data.Moment.BEDTIME)
                 repo.makeActive(sh); repo.moveToTop(sq)
                 val fb = repo.finish(sh)
@@ -1333,8 +1341,15 @@ object TestHooks {
                 if (a == null || r == null) out.append("LIFE=shown\n") else {
                     out.append("LIFE=tested\n")
                     val hasHero = app.rpgStore.state.value.cls != null
+                    // P4-07 (run 48340431040): titles finished right after being added no longer get a recap (D142, DEF-19),
+                    // so this recap can be the first in line and the open screen may show it before this step. Then the
+                    // hook's prepare is its quiet second showing (the same rule the replay check below proves); a fresh one
+                    // must be the full celebration. Which case happened is reported.
+                    val screenFirst = r.opened != null
                     val p1 = com.hobbies.tracker.ui.RecapFlow(ports).prepare(r)
-                    out.append("LIFE_PREPARED=").append(p1 != null && !p1.replay && p1.style == com.hobbies.tracker.ui.fx.CelebrationStyle.FULL).append('\n')
+                    out.append("LIFE_SCREEN_FIRST=").append(screenFirst).append('\n')
+                    out.append("LIFE_PREPARED=").append(p1 != null && p1.replay == screenFirst &&
+                        p1.style == (if (screenFirst) com.hobbies.tracker.ui.fx.CelebrationStyle.QUIET else com.hobbies.tracker.ui.fx.CelebrationStyle.FULL)).append('\n')
                     out.append("LIFE_OPENED_SAVED=").append(inbox.state.value.recaps.firstOrNull { it.key == r.key }?.opened != null).append('\n')
                     out.append("LIFE_REWARD=").append(if (!hasHero) "no hero" else if (p1?.reward != null) "with loot" else "missing").append('\n')
                     // The app stops while the recap is on screen: it comes back once more, quietly, with the same rewards.

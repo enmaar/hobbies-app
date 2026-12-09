@@ -496,7 +496,9 @@ const tools: Record<string, Tool> = {
       const prefs = await s.one("prefs", "main");
       const queue = all.filter((i) => i.moment === moment && i.status === "UP_NEXT").map((i) => i.queueOrder);
       const queueOrder = a.position === "top" ? Math.min(0, ...queue) - 1 : Math.max(0, ...queue) + 1;
-      let item = newItem({ title: String(a.title).trim(), moment, type, status, queueOrder, startedAt: status === "ACTIVE" ? Date.now() : null, finishedAt: status === "FINISHED" ? Date.now() : null });
+      // P4-07 closeout (D142, DEF-19): one clock reading, so a title added as finished is finished at its added time.
+      const addedNow = Date.now();
+      let item = newItem({ title: String(a.title).trim(), moment, type, status, queueOrder, addedAt: addedNow, startedAt: status === "ACTIVE" ? addedNow : null, finishedAt: status === "FINISHED" ? addedNow : null });
       for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
       // P4-03 closeout F06: the FINAL record decides (after any optional fields, which may set status, shelf or moment).
       // Only the phone puts titles on the Archived shelves.

@@ -92,6 +92,12 @@ data class SurpriseGift(
     val at: Long, val gold: Int = 0, val shards: Int = 0, val freezes: Int = 0, val sticker: String? = null,
     /** B03a: the game day it counted for, and whether it was a guaranteed (pity) chest, so Undo can give both back. */
     val day: String? = null, val pity: Boolean = false,
+    /**
+     * P4-07 closeout (finding 1): gold and gear held back from this payment because an earlier Undo of the same surprise
+     * fell short. An Undo of this payment owes them again (they stay off the next redo).
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val held: Int = 0,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val heldShards: Int = 0,
 )
 
 /** Everything about the hero that is chosen or earned once (the rest is worked out from your hobby history). */
@@ -122,6 +128,8 @@ data class RpgState(
     val stash: List<String> = emptyList(),
     /** B03a: reward inputs that must not change after the fact (freezes, XP per title, quests, tiers, surprises). */
     val stable: StableRewards = StableRewards(),
+    /** P4-07 (D139, D141): the audit ledger (phone only; left out of the online hero row). Empty in every older file. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val ledger: RewardLedger = RewardLedger(),
 ) {
     val cls: HeroClass? get() = heroClass?.let { runCatching { HeroClass.valueOf(it) }.getOrNull() }
     fun perk(p: Perk): Int = perks[p.name] ?: 0

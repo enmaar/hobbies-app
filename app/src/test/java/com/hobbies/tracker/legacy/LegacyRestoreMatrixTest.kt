@@ -76,11 +76,12 @@ class LegacyRestoreMatrixTest {
             "v9 fixture written by build 192's own code" to fixture("b20/build192-backup.json").readText(),
             "v10 (relabelled current contents)" to relabel(current, 10),
             "v11 (relabelled current contents)" to relabel(current, 11),
+            "v12 (relabelled current contents)" to relabel(current, 12),
             CUR to BackupFormat.encode(current),
         )
     }
 
-    @Test fun everyFormatFrom1To12RestoresExactly() = runBlocking {
+    @Test fun everyFormatFrom1To13RestoresExactly() = runBlocking {
         val seen = mutableSetOf<Int>()
         for ((name, text) in files()) {
             val i = ok(text)
@@ -99,7 +100,7 @@ class LegacyRestoreMatrixTest {
             assertFalse("$name: no restore notes left", File(dir, RestoreEngine.JOURNAL).exists())
         }
         assertEquals((1..BackupFormat.CURRENT).toSet(), seen)
-        assertEquals(12, BackupFormat.CURRENT)
+        assertEquals(13, BackupFormat.CURRENT)
         // Committed fixtures were read as they are (never resealed or rewritten).
         assertEquals(FixtureManifest.expected(), FixtureManifest.actual())
     }
@@ -111,7 +112,7 @@ class LegacyRestoreMatrixTest {
             assertTrue("an app reading up to format $old refuses format ${BackupFormat.CURRENT}", i is Inspection.Problem)
             assertTrue((i as Inspection.Problem).reason.contains("newer version"))
         }
-        // A future format (13) is refused by this candidate.
+        // A future format (14) is refused by this candidate.
         val future = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(current).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
         assertTrue(BackupCheck.inspect(future, true) is Inspection.Problem)
         // The app only restores what passed the check: the phone, its folder and its notes stay exactly as they were.

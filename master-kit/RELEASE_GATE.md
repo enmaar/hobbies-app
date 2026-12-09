@@ -283,6 +283,12 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] Physical TalkBack: the Connected apps card headers read "button, Open/Folded".
 - [ ] P4-04 closeout: on the isolated copy of the real save, "Find cover & info" on a title with your own chapter/episode numbers keeps the title and those numbers (only empty values fill in).
 
+### P4-07 — Auditable reward ledger (reports/P4-07.md)
+- [ ] On the isolated copy of the real save: after the update, the first reward round adds only the ledger checkpoint (`why` update) whose balances, claim count + hash and level equal the old hero exactly; nothing is paid or taken back; Settings › Backup says "books balance".
+- [ ] The release candidate writes backup format 13 (ledger in the hero); format 1–12 backups, the owner's real ones included, restore exactly and start the ledger with a `restore` checkpoint; older apps refuse format 13.
+- [ ] The cloud hero row and its fingerprint never contain the ledger (web and Claude unchanged).
+- [ ] Owner note (D142/DEF-19): finishing a title within a minute of adding it gives no recap (the reward is still paid).
+
 ### v1.1 additions (2026-12-07; nothing above removed or weakened)
 - [ ] **FQ01:** one final production release only, after P7-12 (isolated real-save rehearsal) and with each live action approved in P7-13.
 - [ ] **Production facts to start from (verified read-only in P4-01):** real app = build 1.0.77 from the old private repository, Room schema **v2**, backup format **v2**, old certificate `791948e7…ba1bc3c4`. New production certificate (D71) `44df7f95…18cf8c9f4`; signing evidence only: run 47519762404 (build 206). Not yet verified on the phone.

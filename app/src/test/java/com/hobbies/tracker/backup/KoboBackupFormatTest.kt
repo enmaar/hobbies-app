@@ -55,7 +55,7 @@ class KoboBackupFormatTest {
         val phone = Stores(kobo + manga(), UiPrefs.encode(UiPrefs(kobo = true)))
         val text = BackupFormat.encode(engine(phone).snapshot())
         val d = BackupFormat.decode(text)
-        assertEquals(12, d.version)
+        assertEquals(BackupFormat.CURRENT, d.version) // 12 at P4-03; P4-07: 13
         assertTrue("the file carries the choice", BackupFormat.uiOf(d)!!.contains("\"kobo\""))
         // An app that reads up to format 11 (Hobbies Test 231–237): refused, "made by a newer version".
         val asOld = BackupCheck.inspect(text, true, current = 11)
@@ -80,7 +80,7 @@ class KoboBackupFormatTest {
     @Test fun f07_aFormat12KoboOffBackupWithArchivesRestoresExactly() = runBlocking {
         val phone = Stores(archived + manga(), "{}")
         val text = BackupFormat.encode(engine(phone).snapshot())
-        assertEquals(12, BackupFormat.decode(text).version)
+        assertEquals(BackupFormat.CURRENT, BackupFormat.decode(text).version) // 12 at P4-03; P4-07: 13
         val target = Stores(listOf(manga()), UiPrefs.encode(UiPrefs(kobo = true)))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         assertTrue(engine(target).restore(ok.data) is RestoreResult.Restored)

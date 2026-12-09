@@ -1,0 +1,19 @@
+..........E...........C02 purchasing power: gift 292 gold; gold before 0, after gift 292, after buying a freeze (250) 42, after Undo 0 (taken back 42 of 292), after redo 42; purchasing power now 292 gold (gold + the freeze) for one surprise of 292
+C02 gold earned: +42 for one surprise of 292
+1) c01_aStaleRoundCanNotTakeBackASurprisePaidAfterItReadTheHistory(com.hobbies.tracker.rpg.LedgerTest)
+java.lang.AssertionError: the claim stays
+2) c02_spendThenUndoWithTooLittleGoldThenRedo_purchasingPower(com.hobbies.tracker.rpg.LedgerTest)
+java.lang.AssertionError: lifetime gold earned: one surprise expected:<292> but was:<42>
+3) v3_aPaidRewardWhoseClaimIsLostIsReconciledBeforeTheFirstRewardRoundPays(com.hobbies.tracker.rpg.LedgerTest)
+java.lang.AssertionError: no extra gold expected:<20> but was:<40>
+4) h10_aMarkThatCanNotBeDeletedNeverActsOnALaterHero(com.hobbies.tracker.rpg.HeroBookTest)
+java.lang.AssertionError: the mark no longer acts expected null, but was:<com.hobbies.tracker.rpg.HeroBook$Mark@33d512c1>
+5) v4_aRollbackToAByteIdenticalHeroWhoseMarkCanNotBeDeletedKeepsThePhonesCelebrationsAndOrigin(com.hobbies.tracker.rpg.HeroBookTest)
+java.lang.AssertionError: the phone's own celebrations stay expected:<[BigMoment(kind=level, title=Level 9!, text=from the file, rarity=null, at=1796039940000, sticker=null, item=null, lines=[]), BigMoment(kind=kill, title=Boss defeated!, text=tagged, rarity=null, at=1796039940000, sticker=null, item=5, lines=[])]> but was:<[BigMoment(kind=kill, title=Boss defeated!, text=tagged, rarity=null, at=1796039940000, sticker=null, item=5, lines=[])]>
+6) v1_theOrderOfPaymentsDoesNotUseTheWallClock(com.hobbies.tracker.rpg.HeroBookTest)
+java.lang.AssertionError: paid after A read: A keeps it expected:<[chest:77]> but was:<[@readAt:1796039940000]>
+Tests run: 52,  Failures: 6
+--- P407RecoveryTest on the OLD SyncEngine (d3ac5ad + the message constant only):
+1) v2_aHeroThatCanNotBeReplacedFailsTheRecoveryChangesNothingAndARetryWorks(com.hobbies.tracker.cloud.P407RecoveryTest)
+java.lang.AssertionError: an explicit failure expected:<Failed(message=shim)> but was:<Done(message=Your online profile is on this phone now, hero included.)>
+Tests run: 1,  Failures: 1

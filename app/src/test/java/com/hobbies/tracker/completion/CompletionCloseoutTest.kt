@@ -91,12 +91,13 @@ class CompletionCloseoutTest {
         override suspend fun item(id: Long) = store.items[id]
         override suspend fun reconcile() = reconcileNow()
         override fun canEarn() = earn
-        override suspend fun rewardRound() {
+        override suspend fun rewardRound(): Boolean {
             rounds++
             if (roundDelayMs > 0) delay(roundDelayMs) // a slow round: the recap waits for it, however long it takes
             onRound()
             // Paid once per claimed id; the boss of every waiting recap gets one tagged reward.
             for (r in inbox.recaps) if (claimed.add("kill:${r.itemId}")) pending += BigMoment("kill", "Boss defeated!", "+100 gold", item = r.itemId, lines = listOf("+100 gold"))
+            return true
         }
         override fun reward(itemId: Long) = pending.lastOrNull { it.item == itemId }
         override fun restoreGen() = gen
@@ -114,7 +115,14 @@ class CompletionCloseoutTest {
             if (restoreGen != gen) return null
             return ProgressRules.promoteAfterRecap(store.items.values.toList(), moment, now)?.also { store.items[it.id] = it }
         }
-        override suspend fun takeReward(itemId: Long, restoreGen: Long) { calls += "take"; if (restoreGen == gen && earn) pending.removeAll { it.item == itemId } }
+        // P4-07 closeout (finding 4): like HeroBook.takeRecapReward: true only when the reward is off the list (or wasn't there).
+        override suspend fun takeReward(itemId: Long, restoreGen: Long): Boolean {
+            calls += "take"
+            if (pending.none { it.item == itemId }) return restoreGen == gen
+            if (restoreGen != gen || !earn) return false
+            pending.removeAll { it.item == itemId }
+            return true
+        }
         override suspend fun acknowledge(r: Recap) { calls += "ack"; inbox = CompletionRules.shown(inbox, r) }
         fun heldItems() = inbox.recaps.map { it.itemId }.toSet()
     }
@@ -442,9 +450,9 @@ class CompletionCloseoutTest {
     private val logs = listOf(LogEntry(1, 1, Moment.DECK, MediaType.GAME, at(14), 0, 0.0, "FINISH"))
 
     @Test fun f06_newBackupsAreFormat7_andAnOlderAppRefusesThemBeforeChangingAnything() = runBlocking {
-        assertEquals(12, BackupFormat.CURRENT) // B18 raised it to 8 (shelf, favourite), B20 to 9 (length, D63), B21 to 10 (runs, D70), B22 to 11 (tags, D77), P4-03 to 12 (kobo); an app from before B17 (6) still refuses
+        assertEquals(13, BackupFormat.CURRENT) // B18 raised it to 8 (shelf, favourite), B20 to 9 (length, D63), B21 to 10 (runs, D70), B22 to 11 (tags, D77), P4-03 to 12 (kobo), P4-07 to 13 (ledger, D141); an app from before B17 (6) still refuses
         val text = BackupFormat.encode(engine(BackupRestoreTest.FakeStores(library(), logs, PortableSettings(dailyGoal = 2), RpgState())).snapshot())
-        assertEquals(12, BackupFormat.decode(text).version) // P4-03: format 12
+        assertEquals(13, BackupFormat.decode(text).version) // P4-03: format 12; P4-07: 13
         val asOldApp = BackupCheck.inspect(text, true, current = 6)
         assertTrue(asOldApp is Inspection.Problem)
         assertTrue((asOldApp as Inspection.Problem).reason.contains("newer version"))

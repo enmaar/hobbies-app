@@ -162,24 +162,44 @@ object Surprises {
     /**
      * A surprise whose log was undone is taken back (its gold, gear, freeze and sticker),
      * so tapping +1 and Undo can't farm chests. Older surprises are forgotten and stay yours.
+     *
+     * P4-07 closeout (finding 1, final verification 1): [protect] are the surprises paid by another round after this
+     * round started reading the history [logIds] came from (an order kept by [HeroBook], never the wall clock, which can
+     * jump). Such a surprise can't be in that history, so a missing log says nothing about it: it is kept, and the next
+     * round, which reads the history again, decides.
      */
-    fun revokeUndone(st: RpgState, logIds: Set<Long>, now: Long): RpgState {
+    fun revokeUndone(st: RpgState, logIds: Set<Long>, now: Long, protect: Set<String> = emptySet()): RpgState {
         if (st.recentSurprises.isEmpty()) return st
         var s = st
         val keep = mutableMapOf<String, SurpriseGift>()
-        val stickers = s.stickers.toMutableMap()
         val dropped = mutableSetOf<String>()
         var stable = s.stable
         for ((id, gift) in s.recentSurprises) {
             val logId = Surprises.logIdOf(id)
             when {
                 now - gift.at >= UNDO_WINDOW_MS -> Unit // old enough: it is yours to keep
+                id in protect -> keep[id] = gift // paid after this round's history was read
                 logId != null && logId !in logIds -> {
-                    s = s.copy(
-                        gold = (s.gold - gift.gold).coerceAtLeast(0), goldEarned = (s.goldEarned - gift.gold).coerceAtLeast(0),
-                        shards = (s.shards - gift.shards).coerceAtLeast(0), freezesBought = (s.freezesBought - gift.freezes).coerceAtLeast(0),
-                    )
+                    val before = s
+                    val stickers = s.stickers.toMutableMap()
                     gift.sticker?.let { sid -> val n = (stickers[sid] ?: 0) - 1; if (n > 0) stickers[sid] = n else stickers.remove(sid) }
+                    // Final verification 1: lifetime gold earned goes down by the gold really taken back (the part already
+                    // spent stays earned; the redo then pays only the rest), so one surprise adds its value exactly once.
+                    val takenGold = minOf(gift.gold, s.gold)
+                    s = s.copy(
+                        gold = s.gold - takenGold, goldEarned = (s.goldEarned - takenGold).coerceAtLeast(0),
+                        shards = (s.shards - gift.shards).coerceAtLeast(0), freezesBought = (s.freezesBought - gift.freezes).coerceAtLeast(0),
+                        stickers = stickers,
+                    )
+                    // P4-07 closeout (finding 1): what was already spent and couldn't be taken back is kept off a redo.
+                    // (Plus what this payment itself held back for an earlier short Undo: still owed.)
+                    val shortGold = gift.gold - (before.gold - s.gold) + gift.held
+                    val shortShards = gift.shards - (before.shards - s.shards) + gift.heldShards
+                    if (shortGold > 0 || shortShards > 0) stable = stable.copy(undoShort = stable.undoShort + (id to UndoShort(now, shortGold, shortShards)))
+                    // P4-07 (D140): the take-back is a correction entry linked to the surprise it undoes (its exact change,
+                    // never below 0). A later redo reuses the frozen roll and is a new payment of the same id.
+                    val nth = before.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == id } + 1
+                    s = Ledger.record(before, s, "undo:$id:$nth", Ledger.CORRECTION, now, link = id)
                     dropped += id
                     // B03a: the freeze from the chest goes, the day's slot is free again, and a guaranteed chest is owed again
                     // (it was earned by the logs before, so Undo must not throw it away). The log stays "rolled".
@@ -190,7 +210,7 @@ object Surprises {
                 else -> keep[id] = gift
             }
         }
-        return s.copy(stickers = stickers, recentSurprises = keep, claimed = s.claimed - dropped, stable = stable)
+        return s.copy(recentSurprises = keep, claimed = s.claimed - dropped, stable = stable)
     }
 
 }

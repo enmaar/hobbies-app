@@ -11,7 +11,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 |---|---|---|---|
 | Revised Phase 1 (Q2) | B03: globally unique item / log IDs | rethink (before multi-device editing grows) | Open |
 | Revised Phase 1 (Q2) | B04: operation-level hero merge | before B45 | Open |
-| Revised Phase 1 (Q2) | B06: full reward ledger | before B32 / B34 / B36 | Open |
+| Revised Phase 1 (Q2) | B06: full reward ledger | before B32 / B34 / B36 | Done (P4-07, D139–D141: audit ledger in the hero file) |
 
 ## Web and Claude connector parity
 | Source | Item | Proposed home | Status |
@@ -51,9 +51,9 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B12–B14 | Widgets and notifications still use the older progress texts and wording | B46 | Open |
 | B15–B16 | Revisit the Collection tab (D58) | B33 | Open |
 | B15–B16 | True shared-element card → detail transition (rest of O05) | B33 | Open |
-| B17 | Sticker refund not included in the recap's gold | rethink | Open |
-| B17 | Backfilled Claude finishes may get a recap | rethink | Open |
-| B17 | Restored untagged pending moments can still show after a restore (pre-existing) | rethink | Open |
+| B17 | Sticker refund not included in the recap's gold | rethink | Done (P4-07, D142/DEF-18) |
+| B17 | Backfilled Claude finishes may get a recap | rethink | Done (P4-07, D142/DEF-19: no recap when finished within 60 s of being added) |
+| B17 | Restored untagged pending moments can still show after a restore (pre-existing) | rethink | Done (P4-07, D142/DEF-20: the first change after a restore drops them) |
 | B18 | Mood filter (with moods / tags) | B22 | Done (B22, 33a588f) |
 | B19 | Import / export | B47 | Open |
 | B19 | Share look-ups by name can pick the wrong first match (the person sees it and can change it); some links (IMDb movies, store links without a name) need a manual title | rethink | Open (accepted behaviour) |
@@ -61,7 +61,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B20 | IGDB lengths need the owner's free Twitch developer key; without it RAWG or your own length | owner choice | Open |
 | B21 | No background release check: "New chapters out" needs a look-up or your own total | B25 (release tracking) | Done (B25, 90f62bf) |
 | B21 | History lives in the hero: nothing is recorded before a hero exists; titles reopened with the pre-B21 "Start again" have no earlier record | B38 / rethink | Open (by design) |
-| B21 | Audiobook replay goal counts real listening minutes: listening faster than 1× logs fewer minutes than the book's length, so the 90 % replay kill may be out of reach at high speed | rethink | Open |
+| B21 | Audiobook replay goal counts real listening minutes: listening faster than 1× logs fewer minutes than the book's length, so the 90 % replay kill may be out of reach at high speed | rethink | Done (P4-07, D143/DEF-26: known book position counts, at most 2× the logged minutes, runs from the update on) |
 | B22 review F01 | Smart recommendation fallback can bypass the hidden-moment / car exclusions when no eligible candidate exists | rethink | Fixed in P4-03 (DEF-27, D103): no fallback pick anywhere, honest empty state; READY FOR REVIEW |
 | B22 review F02 | Time and almost-done ranking should better reuse B20 look-up-only metadata | rethink | Open |
 | B22 review F03 | With Smart What now? off, the sheet's filtering should match the Continue bar | rethink | Fixed in P4-03 (DEF-29, D103): plain What now uses the same eligible moments as the Continue bar; READY FOR REVIEW |
@@ -133,3 +133,31 @@ Human TalkBack, predictive Back on a real phone, low-end rendering, real Google 
 
 ## v1.1 tracking IDs (2026-12-07)
 The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with planned destinations, listed in [v1.1/CROSSWALK.csv](v1.1/CROSSWALK.csv) (kind `deferred`; source: the private kit's `registers/DEFERRED_RECONCILED.md`). This file stays the one authoritative deferred register; no row was deleted or renumbered.
+
+## P4-07 (auditable reward ledger) internal reviews, 2026-12-09
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| P4-07 review A-F3 / C / D | After a fold, a second payment of an id whose first payment was folded is not caught by the audit (invariant 2); `claimed` still blocks it in practice. Possible fix: keep a hash set of folded reward ids in the checkpoint | rethink (before the ledger reaches 4,000 entries) | Open |
+| P4-07 review C-3 | A correction whose linked payment is not among the kept entries (before the checkpoint or folded) is left out of invariant 2; its money still counts in invariant 1 | rethink | Open (accepted limit) |
+| P4-07 review A-F5 | Heroes from before B03a get checkpoint peakLevel / XP book 0 (the checkpoint is made before that round's migration); records only, no money | rethink | Open |
+| P4-07 review A-F6 | DEF-19 uses a 60-second grace ("finished within 60 s of being added" = added already finished), a refinement of the approved D142 wording | owner note at review | **Done (P4-07 closeout, `34cc41b`)**: strict D142 boundary `finishedAt <= addedAt` |
+| P4-07 review A-F7 | D143 uses the absolute book position (a replay starts from 0 after the B21 reset); a run that starts mid-book can count up to 2× real time; no engine-level replay-kill test yet | rethink | Open |
+| P4-07 review B-F9 | `stable.speedFrom` travels in the cloud hero row (web and server don't read `stable`) | B45 | Open (info) |
+| P4-07 review C-5 / D-F6 | No fsync of the folder after the hero-file rename; the restore mark is written after the save, so dying between the two gives an `update` checkpoint and keeps old celebrations (no money) | rethink | **Done (P4-07 closeout, `34cc41b`)**: folder fsync after rename; mark written before the hero, bound to its hash |
+
+## P4-07 closeout internal reviews, 2026-12-09
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| P4-07 closeout A-F4 | The restore mark acts only while the hero hash matches; a sticker clean-up of the restored hero before its first change makes the mark stop applying, so old untagged celebrations may show once more (no money) | rethink | Open |
+| P4-07 closeout B-F4 | `normalize` is clock-dependent in the debug hook's `differsFromFile` (can falsely report "hero differs" for legacy stickers); app unaffected | rethink | Open (debug only) |
+| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14 | Open (info) |
+| P4-07 closeout B-F7 | Restore marks written by Hobbies Test 277 (old format) are ignored (same harmless outcome as A-F4); the connector `add_item` single-timestamp change needs an owner deploy OK (D85) | first release deploy (D85) | Open |
+| P4-07 closeout r2 A-N2 / B-N1 | A recap closed in read-only mode leaves its tagged reward queued; when this phone becomes the writer again, the boss reward or a folded level-up can show once more as a standalone moment (no money) | rethink | Open |
+| P4-07 closeout r2 A-N4 / B-N2 | A damaged current-version ledger without a checkpoint is never folded; each write may add a drift entry (grows without limit; nothing paid; "nocheckpoint" issue visible) | rethink | Open |
+| P4-07 closeout r2 B-N3 | The stale-round guard uses the wall clock; a clock step backwards between rounds could let a stale round take back a surprise (the next round pays it again from the same frozen roll). A per-process sequence would remove it | rethink | Open |
+| P4-07 closeout r2 A-N3 / B-N4 | `SETTLED_CP_MARK_SEEN` is printed but not asserted by smoke.sh where a mark is expected | next emulator-touching batch | Open |
+| P4-07 final review B-F3 / A-F5 | If both the restore-mark delete and its void overwrite fail and the app restarts before the next save, the mark can act once on a byte-identical hero (old celebrations may go; logged; no money) | rethink | Open (accepted) |
+| P4-07 final review B-F4 | The Undo window (`now - gift.at`, 10 min) still uses the wall clock; after an Undo racing a paying round, the surprise is only taken back if another round runs inside the window (pre-existing) | rethink | Open |
+| P4-07 final review B-F2 / A-F3 | Profile recovery is not one atomic step (hero file and settings store are outside the database transaction); a failure after the hero swap now pauses syncing for a recovery with the backup kept | rethink | Open |
+| P4-07 final review B-F6 | The emulator's "no new celebration delivered" count goes by title (the full-JSON comparison covers the rest) | next emulator-touching batch | Open (info) |
+| P4-07 final runs 48393266207 / 48401588088 | The emulator script's 33-minute limit was hit twice on a slow emulator (the last ~24 checks didn't run; they passed in run 48385081613 on the same app code); raise `timeout 33m` / job `timeout-minutes` or trim waits | next emulator-touching batch | Open |
