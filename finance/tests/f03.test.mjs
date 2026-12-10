@@ -89,7 +89,7 @@ test("timeout -> held; the real answer arriving later is stored but only reconci
   eq(await gw.query("select fin.record_answer($1, 'mock-provider', $2, '{\"cost\":\"0.04\",\"currency\":\"USD\"}', 'abc') r", [a.id, late.requestId]).then((x) => x.rows[0].r), "LATE_ANSWER", "late answer stored");
   eq(await attemptState(gw, a.id), "HELD", "still held");
   eq(await gw.query("select fin.record_answer($1, 'mock-provider', $2, null, null) r", [a.id, late.requestId]).then((x) => x.rows[0].r), "DUPLICATE", "repeat is a no-op");
-  const out = await reconcile(rc, { providerAccount: "mock-provider", source: "mock usage", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "u1" }] });
+  const out = await reconcile(rc, { providerAccount: "mock-provider", source: "mock usage", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "u1", final: true }] });
   eq(out.results.SETTLED, 1, "matched");
   eq(await attemptState(gw, a.id), "SETTLED", "settled by reconciliation");
 });
@@ -117,7 +117,7 @@ test("callbacks: authentic duplicate is a no-op; fake signature and unknown atte
   // answer never settles from its own usage numbers: it holds at the worst case and reconciliation decides.
   await gw.query("select fin.settle_from_usage($1)", [r.attempt]);
   eq(await attemptState(gw, r.attempt), "HELD", "held until reconciliation");
-  await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 4, vatCents: 1, ref: "cb-line-1" }] });
+  await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 4, vatCents: 1, ref: "cb-line-1", final: true }] });
   eq(await attemptState(gw, r.attempt), "SETTLED", "settled once, by reconciliation");
   await timing(120, 600);
 });
@@ -176,7 +176,9 @@ test("every illegal state move is refused by the database", async () => {
   eq((await gw.query("select fin.mark_sending($1, 'w10#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [A])).rows[0].ok, false, "send twice");
   await rejects(gw.query("select fin.release($1, 'w10#test-lease-secret', false, 'x')", [A]), /cannot be released/, "SENDING -> RELEASED without documented free refusal");
   await gw.query("select fin.hold($1, 'x')", [A]);
-  await rejects(gw.query("select fin.release($1, 'w10#test-lease-secret', true, 'x')", [A]), /cannot be released/, "HELD -> RELEASED");
+  await rejects(gw.query("select fin.release($1, 'w10#test-lease-secret', false, 'x')", [A]), /cannot be released/, "HELD -> RELEASED");
+  eq((await gw.query("select fin.release($1, 'w10#test-lease-secret', true, 'x') r", [A])).rows[0].r, "CONTRADICTION", "HELD + documented free refusal = contradiction, never released");
+  eq((await gw.query("select state from fin.v_attempt where id = $1", [A])).rows[0].state, "HELD", "still HELD");
   await rejects(gw.query("select fin.hold($1, 'x')", [A]), /only SENDING or RECEIVED/, "HELD -> HELD");
   await j.admin.query("select fin.dispose($1, 3, 'owner: charged 0.03')", [A]);
   await rejects(j.admin.query("select fin.dispose($1, 0, 'x')", [A]), /only a HELD/, "DISPOSED -> DISPOSED");

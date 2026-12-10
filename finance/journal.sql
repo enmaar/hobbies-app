@@ -638,12 +638,6 @@ begin
   -- Any attempt number of this logical job already charged (booked by reconciliation after a recovery): never again.
   -- A provider charge nobody can attribute (no idempotency key) blocks every new send to that provider account until
   -- the owner resolves it (fin.resolve_charge): it may be this very job, already performed.
-  if exists (select 1 from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.payload->>'provider_account' = i.provider_account
-               and not coalesce((u.payload->>'identified')::boolean, true)
-               and not exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
-                                 and r.payload->>'line_ref' = u.payload->>'line_ref')) then
-    return '{"ok":false,"reason":"an unattributed provider charge needs the owner''s resolution first (fin.resolve_charge)"}';
-  end if;
   if exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
                and r.payload->>'logical_key' = i.logical_key) then
     perform fin._set_intent_status(p_intent, 'DONE', 'the owner resolved an unattributed charge as this job');
@@ -654,6 +648,12 @@ begin
                  and u.payload->>'provider_account' = i.provider_account) then
     perform fin._set_intent_status(p_intent, 'DONE', 'performed before a recovery; its charge was booked by reconciliation');
     return '{"ok":false,"reason":"already performed before the recovery (charge booked); never sent again","already_done":true}';
+  end if;
+  if exists (select 1 from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.payload->>'provider_account' = i.provider_account
+               and not coalesce((u.payload->>'identified')::boolean, true)
+               and not exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
+                                 and r.payload->>'line_ref' = u.payload->>'line_ref')) then
+    return '{"ok":false,"reason":"an unattributed provider charge needs the owner''s resolution first (fin.resolve_charge)"}';
   end if;
 
   if ap.account = 'OPERATIONAL' then
@@ -675,6 +675,11 @@ begin
   v_reqs := v_reqs + (select count(distinct u.intent) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
                         and (not ap.standing or u.win = v_win)
                         and not exists (select 1 from fin.v_money m where m.intent = u.intent and m.approval = ap.id));
+  -- An unattributed charge the owner resolved against this approval counts too (money and one request).
+  v_used := v_used + coalesce((select sum((r.payload->>'charge_cents')::bigint) from fin.ledger r where r.type = 'RESOLVE'
+                                 and r.approval = ap.id and (not ap.standing or r.win = v_win)), 0);
+  v_reqs := v_reqs + (select count(*) from fin.ledger r where r.type = 'RESOLVE' and r.approval = ap.id
+                        and (not ap.standing or r.win = v_win));
   if not exists (select 1 from fin.v_attempt where intent = p_intent and (not ap.standing or v_attempt.win = v_win)) and v_reqs >= ap.max_requests then
     perform fin._set_intent_status(p_intent, 'DEFERRED_BUDGET', 'approval request count used up');
     return '{"ok":false,"reason":"approval request count used up","deferred":true}';
@@ -819,8 +824,18 @@ begin
   perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win, jsonb_build_object('reason', p_reason));
 end $$;
 
--- Release: RESERVED (never sent), or SENDING/RECEIVED only on a provider-documented free refusal.
-create function fin.release(p_attempt text, p_worker text, p_documented_free_refusal boolean, p_reason text) returns void
+-- A pending (not yet final) invoice line with a charge above zero exists for this attempt.
+create function fin._pending_charge(p_attempt text) returns boolean language sql stable security definer set search_path = fin, pg_catalog as $$
+  select exists (select 1 from fin.ledger where attempt = p_attempt and type = 'ADJUST' and coalesce((payload->>'pending')::boolean, false)
+                   and (payload->>'line_gross_cents')::bigint > 0)
+$$;
+
+-- Release: RESERVED (never sent), or SENDING/RECEIVED only on a provider-documented free refusal. A documented free
+-- refusal for an attempt reconciliation already HELD, SETTLED or DISPOSED (invoice first, refusal second) contradicts
+-- the booked charge: decided here, under the journal lock (no separate read first, verification round 1), the charge
+-- stays booked, the contradiction is chained once and the journal freezes for the owner. Returns RELEASED or
+-- CONTRADICTION.
+create function fin.release(p_attempt text, p_worker text, p_documented_free_refusal boolean, p_reason text) returns text
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 declare a fin.v_attempt;
 begin
@@ -830,31 +845,28 @@ begin
   if a.lease_owner is distinct from fin._lease(p_worker) then
     raise exception 'fin: only the worker that reserved this attempt may release it';
   end if;
+  -- A pending invoice line that already charges this attempt contradicts a "free" refusal too: hold the worst case.
+  if a.state in ('SENDING', 'RECEIVED') and p_documented_free_refusal and fin._pending_charge(a.id) then
+    perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win,
+                        '{"reason":"free refusal while an invoice line already charges it"}');
+    a.state := 'HELD';
+  end if;
   if a.state = 'RESERVED' or (a.state in ('SENDING', 'RECEIVED') and p_documented_free_refusal) then
     perform fin._append('RELEASE', a.account, a.approval, a.intent, a.id, null, 0, a.win,
                         jsonb_build_object('reason', p_reason, 'documented_free_refusal', p_documented_free_refusal));
-  else
-    raise exception 'fin: % cannot be released (it timed out is never it cost nothing)', a.state;
+    return 'RELEASED';
   end if;
-end $$;
-
--- The provider said "documented free refusal" for an attempt reconciliation already closed with a charge (invoice
--- first, refusal second). The two contradict each other: keep the booked charge, record the contradiction in the
--- chain and freeze the journal for the owner. Only the worker holding the lease can report it.
-create function fin.refusal_contradiction(p_attempt text, p_worker text, p_provider_request_id text) returns text
-language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
-declare a fin.v_attempt;
-begin
-  perform fin._lock();
-  select * into a from fin.v_attempt where id = p_attempt;
-  if not found then raise exception 'fin: unknown attempt'; end if;
-  if a.lease_owner is distinct from fin._lease(p_worker) then raise exception 'fin: only the worker that reserved this attempt may report it'; end if;
-  if a.state not in ('SETTLED', 'DISPOSED', 'HELD') then raise exception 'fin: no contradiction in state %', a.state; end if;
-  perform fin._append('CONTRADICTION', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
-    'what', 'documented free refusal after the attempt was ' || a.state,
-    'provider_request_id', p_provider_request_id, 'spent_cents', (select spent_cents from fin.v_money where attempt = a.id)));
-  perform fin._freeze(null, 'provider refusal contradicts the booked charge on ' || a.id || '; the owner decides');
-  return a.state;
+  if p_documented_free_refusal and a.state in ('HELD', 'SETTLED', 'DISPOSED') then
+    if not exists (select 1 from fin.ledger where type = 'CONTRADICTION' and attempt = a.id) then
+      perform fin._append('CONTRADICTION', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
+        'what', 'documented free refusal after the attempt was ' || a.state, 'reason', p_reason,
+        'spent_cents', (select spent_cents from fin.v_money where attempt = a.id),
+        'held_cents', (select held_cents from fin.v_money where attempt = a.id)));
+    end if;
+    perform fin._freeze(null, 'provider refusal contradicts the booked or held charge on ' || a.id || '; the owner decides');
+    return 'CONTRADICTION';
+  end if;
+  raise exception 'fin: % cannot be released (a timeout never means it cost nothing)', a.state;
 end $$;
 
 -- Sweep (gateway, at every start and before every new reservation). Returns what it did.
@@ -906,7 +918,8 @@ begin
   perform fin._lock();
   for a in select * from fin.v_attempt where intent = p_intent and state in ('RESERVED','SENDING','RECEIVED') loop
     -- Only the attempt's own worker can vouch for a provider's no-charge answer; anything else sent is held.
-    if a.state = 'RESERVED' or (p_provider_confirmed_no_charge and a.lease_owner is not distinct from fin._lease(p_worker)) then
+    if a.state = 'RESERVED' or (p_provider_confirmed_no_charge and a.lease_owner is not distinct from fin._lease(p_worker)
+                                and not fin._pending_charge(a.id)) then
       perform fin._append('RELEASE', a.account, a.approval, a.intent, a.id, null, 0, a.win,
                           jsonb_build_object('reason', 'cancelled', 'documented_free_refusal', p_provider_confirmed_no_charge));
       out := out || jsonb_build_object(a.id, 'RELEASED');
@@ -1032,7 +1045,7 @@ begin
     if acc = 'OPERATIONAL' then acc := 'OPERATIONAL/' || fin.brussels_month(fin._now()); perform fin._month_open(substr(acc, 13)); end if;
     perform fin._append('UNMATCHED_CHARGE', acc, v_apr, v_int, null, p_recon, p_gross_cents,
                         case when acc like 'OPERATIONAL/%' then substr(acc, 13) else 'INITIAL' end,
-                        line || jsonb_build_object('identified', v_known or coalesce(p_idem_key ~ '^idem_[0-9a-f]{32}$', false),
+                        line || jsonb_build_object('identified', v_known,
                                                    'logical_job_known', v_known));
     -- reserve() refuses the job from now on (already_done), by its key.
     perform fin._freeze(acc, 'unmatched charge ' || p_ref);
@@ -1044,15 +1057,31 @@ begin
       perform fin._freeze(null, 'a credit for a request still in flight needs the owner: ' || p_ref);
       return 'NEEDS_OWNER';
     end if;
+    -- Not (yet) final: a zero or partial line never ends an attempt in flight or held. It is kept as a pending line
+    -- (amount 0); the attempt keeps its reservation, its hold or its own usage settlement (verification round 1).
+    if not coalesce(p_final, false) then
+      if a.state = 'RESERVED' then
+        perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, p_recon, a.worst_cents, a.win,
+                            jsonb_build_object('reason', 'invoiced while RESERVED'));
+        perform fin._freeze(null, 'invoiced but never marked as sent: ' || a.id);
+      end if;
+      perform fin._append('ADJUST', a.account, a.approval, a.intent, a.id, p_recon, 0, a.win,
+                          line || jsonb_build_object('after', a.state, 'pending', true));
+      return 'PENDING';
+    end if;
+    -- Final: the invoice is authoritative; the charge total is every pending line plus this one.
+    select coalesce(sum((payload->>'line_gross_cents')::bigint), 0) into charges
+      from fin.ledger where attempt = a.id and type = 'ADJUST' and payload ? 'line_ref';
+    invoiced := charges + p_gross_cents;
     if a.state <> 'HELD' then
       perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, p_recon, a.worst_cents, a.win,
                           jsonb_build_object('reason', 'invoiced while ' || a.state));
       if a.state = 'RESERVED' then perform fin._freeze(null, 'invoiced but never marked as sent: ' || a.id); end if;
     end if;
-    perform fin._append('SETTLE', a.account, a.approval, a.intent, a.id, p_recon, p_gross_cents, a.win,
-                        line || jsonb_build_object('source', 'reconciliation'));
+    perform fin._append('SETTLE', a.account, a.approval, a.intent, a.id, p_recon, invoiced, a.win,
+                        line || jsonb_build_object('source', 'reconciliation', 'invoiced_cents', invoiced));
     perform fin._set_intent_status(a.intent, 'DONE', 'settled by reconciliation');
-    if p_gross_cents > a.worst_cents then perform fin._freeze(null, 'overcharge on ' || a.id); end if;
+    if invoiced > a.worst_cents then perform fin._freeze(null, 'overcharge on ' || a.id); end if;
     return 'SETTLED';
   end if;
   -- Already closed (SETTLED, DISPOSED, RELEASED). What the provider invoiced for this attempt:
@@ -1136,25 +1165,44 @@ begin
   end if;
 end $$;
 
--- Owner: resolve an unattributed provider charge (a line without idempotency key). p_logical_key = the job it was
--- (that job is then never sent again), or null = not any job the journal knows (stays booked as is). Either way the
--- charge stays booked: resolving never removes spending.
-create function fin.resolve_charge(p_provider_account text, p_line_ref text, p_logical_key text, p_owner_words text) returns void
-language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+-- Owner: resolve an unattributed provider charge (its logical job or approval could not be identified). The owner
+-- names the approval it counts against (default: the approval of the named job) and, when known, the logical job it
+-- was (that job is then never sent again). A line with an idempotency key can only be resolved as the job that key
+-- belongs to. The charge stays booked: resolving never removes spending, it only attributes it (verification round 1).
+create function fin.resolve_charge(p_provider_account text, p_line_ref text, p_logical_key text, p_approval text, p_owner_words text)
+returns void language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare u fin.ledger; v_apr text; ap fin.v_approval; v_win text;
 begin
   perform fin._lock();
   if p_owner_words is null or length(trim(p_owner_words)) = 0 then raise exception 'fin: needs the owner''s words'; end if;
-  if not exists (select 1 from fin.ledger where type = 'UNMATCHED_CHARGE' and payload->>'provider_account' = p_provider_account
-                   and payload->>'line_ref' = p_line_ref and not coalesce((payload->>'identified')::boolean, true)) then
-    raise exception 'fin: no unattributed charge % for %', p_line_ref, p_provider_account;
-  end if;
+  select * into u from fin.ledger where type = 'UNMATCHED_CHARGE' and payload->>'provider_account' = p_provider_account
+    and payload->>'line_ref' = p_line_ref and not coalesce((payload->>'identified')::boolean, true);
+  if not found then raise exception 'fin: no unattributed charge % for %', p_line_ref, p_provider_account; end if;
   if exists (select 1 from fin.ledger where type = 'RESOLVE' and payload->>'provider_account' = p_provider_account
                and payload->>'line_ref' = p_line_ref) then raise exception 'fin: already resolved'; end if;
-  perform fin._append('RESOLVE', null, null, null, null, null, 0, null, jsonb_build_object(
-    'provider_account', p_provider_account, 'line_ref', p_line_ref, 'logical_key', p_logical_key, 'owner_words', p_owner_words));
+  if p_logical_key is not null then
+    if exists (select 1 from fin.v_intent where logical_key = p_logical_key and provider_account <> p_provider_account) then
+      raise exception 'fin: that job belongs to another provider account';
+    end if;
+    if u.payload->>'idem_key' ~ '^idem_[0-9a-f]{32}$' and not exists (
+         select 1 from generate_series(1, 10) k where fin._idem(p_logical_key, k) = u.payload->>'idem_key') then
+      raise exception 'fin: that job does not match the charge''s idempotency key';
+    end if;
+  end if;
+  v_apr := coalesce(p_approval, (select approval from fin.v_intent where logical_key = p_logical_key
+                                   and provider_account = p_provider_account limit 1));
+  if v_apr is null then raise exception 'fin: name the approval this charge counts against'; end if;
+  select * into ap from fin.v_approval where id = v_apr;
+  if not found then raise exception 'fin: unknown approval'; end if;
+  if ap.provider_account <> p_provider_account then raise exception 'fin: that approval is for another provider account'; end if;
+  v_win := case when ap.account = 'OPERATIONAL' then coalesce(nullif(u.win, 'INITIAL'), fin.brussels_month(u.at)) else 'INITIAL' end;
+  perform fin._append('RESOLVE', null, ap.id, null, null, null, 0, v_win, jsonb_build_object(
+    'provider_account', p_provider_account, 'line_ref', p_line_ref, 'logical_key', p_logical_key,
+    'charge_cents', u.amount, 'owner_words', p_owner_words));
   if p_logical_key is not null then
     perform fin._set_intent_status(i.id, 'DONE', 'resolved by the owner as an earlier charge')
-      from fin.v_intent i where i.logical_key = p_logical_key and i.status in ('ACTIVE', 'DEFERRED_BUDGET');
+      from fin.v_intent i where i.logical_key = p_logical_key and i.provider_account = p_provider_account
+                            and i.status in ('ACTIVE', 'DEFERRED_BUDGET');
   end if;
 end $$;
 

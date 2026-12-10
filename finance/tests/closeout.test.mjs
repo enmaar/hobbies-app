@@ -1,6 +1,6 @@
 // P4-09b closeout (external review 7.8): one failing-first case per correction. Mock provider only, EUR 0.
 // Every case asserts exact balances (cents), logical keys and provider-call counts where they apply.
-import { freshJournal, test, run, eq, ok, rejects, approve, intent, balance } from "./harness.mjs";
+import { freshJournal, test, run, eq, ok, rejects, approve, intent, balance, attemptState } from "./harness.mjs";
 import { Gateway } from "../gateway.mjs";
 import { mockProvider } from "../mock-provider.mjs";
 import { reconcile } from "../reconcile.mjs";
@@ -10,7 +10,7 @@ import { exportRows, compareWithLive } from "../verify.mjs";
 const FX = "1.21";
 const DIM10 = [{ name: "i", price: "0.10", max: "1" }];          // worst case = 0.10 x 1.05 x 1.21 / 1.21 -> 11 cents
 const cents = (cost) => Math.round(Number(cost) * 100);
-const lineOf = (u) => ({ idemKey: u.idemKey, grossCents: cents(u.cost), vatCents: 0, ref: u.ref });
+const lineOf = (u) => ({ idemKey: u.idemKey, grossCents: cents(u.cost), vatCents: 0, ref: u.ref, final: true });   // a complete invoice line
 const money = async (db, attempt) => {
   const r = (await db.query("select reserved_cents, held_cents, spent_cents from fin.v_money where attempt = $1", [attempt])).rows[0];
   return { reserved: Number(r.reserved_cents), held: Number(r.held_cents), spent: Number(r.spent_cents) };
@@ -240,6 +240,8 @@ test("a send between the export and the database loss: recovered as a liability,
     const r = await reconcile(rc, { providerAccount: "mock-provider", source: "usage since the export",
       lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
     eq(r.results.MATCHED, 1, "rec-0 matched"); eq(r.results.UNMATCHED, 2, "rec-1 and rec-2 booked as unmatched charges");
+    const ids = (await k.su.query("select payload->>'identified' i, approval from fin.ledger where type = 'UNMATCHED_CHARGE' order by seq")).rows;
+    eq(ids.map((x) => x.i + ":" + (x.approval ? "apr" : "none")).join(","), "true:apr,false:none", "rec-1 identified with its approval; rec-2 (job unknown) not");
     const lab = await balance(k.admin, "INITIAL/LAB");
     eq(lab.committed, 5 + 7 + 4, "every cent the provider billed is on LAB"); eq(lab.held, 0, "no hold"); eq(lab.reserved, 0, "no reservation");
     await k.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner: reviewed the unmatched charges')");
@@ -255,7 +257,13 @@ test("a send between the export and the database loss: recovered as a liability,
     const keys = (await k.admin.query("select logical_key, status from fin.v_intent order by logical_key")).rows;
     eq(JSON.stringify(keys.map((x) => x.logical_key + "=" + x.status)),
       JSON.stringify(["lab_image:rec-0:hd#1=DONE", "lab_image:rec-1:hd#1=DONE", "lab_image:rec-2:hd#1=DONE"]), "logical keys");
-    eq((await g.run(await intent(gw, apr, { key: "lab_image:rec-3:hd#1", dims: DIM10, fx: FX }))).status, "settled", "new work goes on");
+    // rec-2's job was not in the export when its charge was booked: unidentified, so new work waits for the owner.
+    const i3 = await intent(gw, apr, { key: "lab_image:rec-3:hd#1", dims: DIM10, fx: FX });
+    const blocked = await g.run(i3);
+    eq(blocked.status, "refused", "new work waits"); ok(/unattributed provider charge/.test(blocked.reason), blocked.reason);
+    eq(prov.calls, 3, "no call while it waits");
+    await k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:rec-2:hd#1', $2, 'owner: that was rec-2')", [prov.usageLog[2].ref, apr]);
+    eq((await g.run(i3)).status, "settled", "new work goes on after the owner's resolution");
     eq(prov.calls, 4, "one new call");
     eq((await balance(k.admin, "INITIAL/LAB")).committed, 20, "5 + 7 + 4 + 4");
     eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
@@ -612,7 +620,7 @@ test("invoice first, free refusal second (through the gateway): charge kept, con
     }
     ok(att, "in flight");
     const inv = await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice",
-      lines: [{ idemKey: att.idem_key, grossCents: 4, ref: "inv-first-1" }] });
+      lines: [{ idemKey: att.idem_key, grossCents: 4, ref: "inv-first-1", final: true }] });
     eq(inv.results.SETTLED, 1, "the invoice settles the in-flight attempt");
     const r = await runP;
     eq(r.status, "contradiction", "the refusal contradicts the booked charge");
@@ -721,12 +729,113 @@ test("a provider line without idempotency key after recovery blocks retries unti
     eq(blocked.status, "refused", "retry blocked"); ok(/unattributed provider charge/.test(blocked.reason), blocked.reason);
     eq((await g.run(await idOf("lab_image:other:hd#1"))).status, "refused", "every send to that provider waits for the owner");
     eq(prov.calls, 1, "no new call");
-    await k.admin.query("select fin.resolve_charge('mock-provider', 'nokey-1', 'lab_image:nokey:hd#1', 'owner: that was the nokey image')");
+    await k.admin.query("select fin.resolve_charge('mock-provider', 'nokey-1', 'lab_image:nokey:hd#1', null, 'owner: that was the nokey image')");
     eq((await g.run(await idOf("lab_image:nokey:hd#1"))).status, "refused", "the resolved job is DONE, never sent again");
     eq((await k.admin.query("select status from fin.v_intent where logical_key = 'lab_image:nokey:hd#1'")).rows[0].status, "DONE", "DONE");
     eq((await g.run(await idOf("lab_image:other:hd#1"))).status, "settled", "other work goes on");
     eq(prov.calls, 2, "one new call, for the other job only");
     eq((await balance(k.admin, "INITIAL/LAB")).committed, 9, "5 kept + 4 new");
+    eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
+  } finally { await k.close(); }
+});
+
+test("in flight: a zero or partial non-final line never ends a held or answered attempt; the final line settles the total", async () => {
+  const j = await freshJournal("fin_cv_partial_flight");
+  try {
+    const gw = await j.as("fin_gateway");
+    const rc = await j.as("fin_reconciler");
+    const apr = await approve(j.admin);
+    // (a) timed out -> HELD at the 11-cent worst case
+    const prov = mockProvider([{ kind: "timeout", cost: "0.05" }]);
+    const h = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:pf-held:hd#1", dims: DIM10, fx: FX }));
+    eq(h.status, "held", "held");
+    const idem = prov.usageLog[0].idemKey;
+    const st = async (id) => JSON.stringify({ state: await attemptState(j.admin, id), ...(await avail(j.admin, "INITIAL/LAB")) });
+    eq(await st(h.attempt), JSON.stringify({ state: "HELD", committed: 11, available: 3989 }), "held 11");
+    const zero = { idemKey: idem, grossCents: 0, ref: "pf-0" };
+    eq((await reconcile(rc, { providerAccount: "mock-provider", source: "zero", lines: [zero] })).results.PENDING, 1, "zero line pending");
+    eq(await st(h.attempt), JSON.stringify({ state: "HELD", committed: 11, available: 3989 }), "zero: still held 11");
+    eq((await reconcile(rc, { providerAccount: "mock-provider", source: "replay", lines: [zero] })).results.ALREADY_BOOKED, 1, "replay once");
+    eq(await st(h.attempt), JSON.stringify({ state: "HELD", committed: 11, available: 3989 }), "replay: still held 11");
+    await reconcile(rc, { providerAccount: "mock-provider", source: "partial", lines: [{ idemKey: idem, grossCents: 3, ref: "pf-1" }] });
+    eq(await st(h.attempt), JSON.stringify({ state: "HELD", committed: 11, available: 3989 }), "partial 3: still held 11");
+    eq((await reconcile(rc, { providerAccount: "mock-provider", source: "complete", lines: [{ idemKey: idem, grossCents: 2, ref: "pf-2", final: true }] })).results.SETTLED, 1, "final settles");
+    eq(await st(h.attempt), JSON.stringify({ state: "SETTLED", committed: 5, available: 3995 }), "complete 0 + 3 + 2 = 5");
+    // (b) answered (usage 5) but not settled yet (crash after the answer): a zero line keeps the usage settlement
+    const prov2 = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    await rejects(new Gateway({ db: gw, provider: prov2, worker: "w", crashAfter: "answer" }).run(await intent(gw, apr, { key: "lab_image:pf-recv:hd#1", dims: DIM10, fx: FX })), /killed/, "crash after answer");
+    const b = (await j.admin.query("select id, idem_key from fin.v_attempt where idem_key = $1", [prov2.usageLog[0].idemKey])).rows[0];
+    await reconcile(rc, { providerAccount: "mock-provider", source: "zero", lines: [{ idemKey: b.idem_key, grossCents: 0, ref: "pr-0" }] });
+    eq(await st(b.id), JSON.stringify({ state: "RECEIVED", committed: 16, available: 3984 }), "zero: still RECEIVED, 11 reserved");
+    eq((await gw.query("select fin.settle_from_usage($1) s", [b.id])).rows[0].s, "SETTLED", "settles from its usage");
+    eq(await st(b.id), JSON.stringify({ state: "SETTLED", committed: 10, available: 3990 }), "usage 5 kept");
+    await reconcile(rc, { providerAccount: "mock-provider", source: "complete", lines: [{ idemKey: b.idem_key, grossCents: 5, ref: "pr-1", final: true }] });
+    eq(await st(b.id), JSON.stringify({ state: "SETTLED", committed: 10, available: 3990 }), "complete 0 + 5 = 5");
+    eq(prov.calls + prov2.calls, 2, "one provider call each");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live");
+  } finally { await j.close(); }
+});
+
+test("a free refusal after a pending (non-final) charge line is a contradiction too: held, frozen, one call", async () => {
+  const j = await freshJournal("fin_cv_refusal_pending");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "free_refusal", ms: 400 }]);
+    const i = await intent(gw, apr, { key: "lab_image:inv-pend:hd#1", dims: DIM10, fx: FX });
+    const runP = new Gateway({ db: gw, provider: prov, worker: "w", timeoutMs: 5000 }).run(i);
+    let att;
+    for (let k = 0; k < 50 && !att; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      att = (await j.admin.query("select id, idem_key from fin.v_attempt where intent = $1 and state = 'SENDING'", [i])).rows[0];
+    }
+    ok(att, "in flight");
+    eq((await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "partial",
+      lines: [{ idemKey: att.idem_key, grossCents: 4, ref: "ip-1" }] })).results.PENDING, 1, "pending");
+    eq((await runP).status, "contradiction", "refusal contradicts the pending charge");
+    eq(await attemptState(j.admin, att.id), "HELD", "held at the worst case, not released");
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 11, available: 3989 }), "11 held");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "frozen");
+    eq((await j.su.query("select count(*)::int n from fin.ledger where type = 'CONTRADICTION' and attempt = $1", [att.id])).rows[0].n, 1, "chained once");
+    eq(prov.calls, 1, "one provider call");
+  } finally { await j.close(); }
+});
+
+test("an unidentified post-export charge is attributed only by the owner, to an approval, and then counts against it", async () => {
+  const j = await freshJournal("fin_cv_resolve");
+  let rows, prov, apr, other;
+  try {
+    const gw = await j.as("fin_gateway");
+    apr = await approve(j.admin, { amount: 15, maxRequest: 15 });
+    other = await approve(j.admin, { provider: "other-provider" });
+    rows = await exportRows(j.admin);
+    prov = mockProvider([{ kind: "ok", cost: "0.07" }]);
+    // created AND sent after the export: the recovered journal has never heard of this job
+    eq((await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:ghost:hd#1", dims: DIM10, fx: FX }))).status, "settled", "sent after export");
+  } finally { await j.close(); }
+  const k = await recover("fin_cv_resolve", rows);
+  try {
+    const r = await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage", lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
+    eq(r.results.UNMATCHED, 1, "booked");
+    const u = (await k.su.query("select approval, payload->>'identified' i from fin.ledger where type = 'UNMATCHED_CHARGE'")).rows[0];
+    eq(u.approval, null, "no approval known"); eq(u.i, "false", "not identified");
+    await k.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')");
+    await k.admin.query("select fin.unfreeze(null, 'owner')");
+    const gw = await k.as("fin_gateway");
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    const x = await intent(gw, apr, { key: "lab_image:next:hd#1", dims: DIM10, fx: FX });
+    eq((await g.run(x)).status, "refused", "blocked until resolved");
+    const ref = prov.usageLog[0].ref;
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:wrong:hd#1', $2, 'owner')", [ref, apr]), /does not match the charge's idempotency key/, "wrong job refused");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, null, 'owner')", [ref]), /name the approval/, "an approval is required");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, 'fapr_00000000000000000000000000000000', 'owner')", [ref]), /unknown approval/, "unknown approval refused");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, $2, 'owner')", [ref, other]), /another provider account/, "another provider's approval refused");
+    await k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, 'owner: that was ghost')", [ref, apr]);
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, 'owner')", [ref, apr]), /already resolved/, "once");
+    const b = await g.run(x);
+    eq(b.status, "deferred", "7 resolved + 11 worst case > 15: deferred by the approval"); ok(/approval amount/.test(b.reason ?? ""), String(b.reason));
+    eq((await g.run(await intent(gw, apr, { key: "lab_image:ghost:hd#1", dims: DIM10, fx: FX }))).status, "already_done", "the resolved job never again");
+    eq(prov.calls, 1, "no new call");
     eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
   } finally { await k.close(); }
 });

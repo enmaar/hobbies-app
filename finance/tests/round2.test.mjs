@@ -126,7 +126,7 @@ test("A-m4/B-F5: an answer arriving after reconciliation settled the attempt is 
     const r = (await t.gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
     await t.gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r.attempt]);
     const idem = (await t.gw.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
-    await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 7, vatCents: 1, ref: "l-1" }] });
+    await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 7, vatCents: 1, ref: "l-1", final: true }] });
     const res = (await t.gw.query("select fin.record_answer($1, 'mock-provider', 'req_late', '{\"cost\":\"0.05\",\"currency\":\"USD\"}', 'abc') r", [r.attempt])).rows[0].r;
     eq(res, "LATE_ANSWER", "kept");
     eq(await t.spent(r.attempt), 7, "money unchanged");
@@ -156,7 +156,7 @@ test("V3 F-5: the gateway handles an answer that arrives after the invoice settl
   try {
     const inner = mockProvider([{ kind: "ok", cost: "0.05" }]);
     const prov = { ...inner, providerAccount: inner.providerAccount, model: inner.model, async send(req) {
-      await reconcile(t.rc, { providerAccount: "mock-provider", source: "early invoice", lines: [{ idemKey: req.idemKey, grossCents: 7, vatCents: 1, ref: "early-1" }] });
+      await reconcile(t.rc, { providerAccount: "mock-provider", source: "early invoice", lines: [{ idemKey: req.idemKey, grossCents: 7, vatCents: 1, ref: "early-1", final: true }] });
       return inner.send(req);
     } };
     const r = await new Gateway({ db: t.gw, provider: prov, worker: "w" }).run(await intent(t.gw, t.apr));

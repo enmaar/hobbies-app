@@ -62,10 +62,10 @@ test("F04: manual console use is recorded first (owner), reconciled; an unrecord
       'q-2026-12', current_date, $2, 0, 1.16, current_date) r`, [apr, JSON.stringify(DIMS)])).rows[0].r;
     eq(m.ok, true, "manual request reserved and marked before the owner uses the console");
     const out = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage", lines: [
-      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" }] });
+      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1", final: true }] });
     eq(out.results.SETTLED, 1, "the recorded console use is settled at the invoiced amount");
     const out2 = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage 2", lines: [
-      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" },
+      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1", final: true },
       { requestId: "req_unrecorded", grossCents: 12, vatCents: 2, ref: "console-2" }] });
     eq(out2.results.ALREADY_BOOKED, 1, "the same line again is recognised, no double booking");
     eq(out2.results.UNMATCHED, 1, "unrecorded console use is booked");
@@ -142,7 +142,7 @@ test("F05: initial -> operational transition keeps open holds in their original 
     await j.admin.query("select fin.operational_start('test: go live')");
     const a = (await gw.query("select * from fin.v_attempt where intent = $1", [i])).rows[0];
     eq(a.win, "INITIAL", "the hold stays in the initial window");
-    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "inv-1" }] });
+    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "inv-1", final: true }] });
     const s = (await j.su.query("select win, account from fin.ledger where attempt = $1 and type = 'SETTLE'", [a.id])).rows[0];
     eq(s.win + "|" + s.account, "INITIAL|INITIAL/LAB", "settled into its original window after the transition");
     await rejects(j.admin.query("select fin.operational_start('again')"), /already operational/, "only once");
