@@ -2399,6 +2399,8 @@ hook --es test_ui set: > /dev/null
 r=$(hook --es test_create_hero MONK); echo "$r" | head -3
 adb shell am force-stop $PKG
 hero_route 6
+r=$(hook --es test_scene get)
+p410m "the Hobbies Test opens with the owner's pick (Cinematic, D146)" "$(val "$r" STYLE)" "CINEMATIC"
 r=$(hook --es test_scene set:style=GENTLE,sky=dusk); echo "$r"
 p410m "the Hobbies Test may show the living scene" "$(val "$r" ALLOWED)" "true"
 p410m "the Gentle look is picked" "$(val "$r" STYLE)" "GENTLE"
@@ -2445,13 +2447,13 @@ p410m "Motion Off: it was drawn at least once" "$([ "${f1##*:}" -ge 1 ] && echo 
 p410m "Motion Off: the same picture stays still (no new frames beyond a redraw or two)" "$([ "${f1%%:*}" = "${f2%%:*}" ] && [ "${f2##*:}" -le $(( ${f1##*:} + 3 )) ] && echo yes || echo "first=$f1 second=$f2")" "yes"
 hook --es test_ui set: > /dev/null
 # Still picture = the old Hero picture, unchanged.
-# +1 while the living scene is on screen.
-hook --es test_scene set:style=GENTLE,sky=now > /dev/null
+# +1 while the living scene (the chosen Cinematic look) is on screen.
+hook --es test_scene set:style=CINEMATIC,sky=now > /dev/null
 hero_route 4
 r=$(hook --es test_plus_one 1)
 p410m "core: +1 with the living scene on screen" "$(val "$r" PLUS)" "ok"
 r=$(hook --es test_scene get)
-p410m "after the +1 the living scene is still shown" "$(val "$r" SHOWN | cut -d: -f2)" "GENTLE"
+p410m "after the +1 the living scene is still shown" "$(val "$r" SHOWN | cut -d: -f2)" "CINEMATIC"
 r=$(hook --es test_scene set:style=STILL,sky=now)
 p410m "the Still look is picked" "$(val "$r" STYLE)" "STILL"
 hero_route 4

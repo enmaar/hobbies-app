@@ -51,7 +51,8 @@ import com.hobbies.tracker.ui.theme.C
 object HeroSceneChoice {
     /** Only the Hobbies Test may show the living scene for now. */
     val allowed: Boolean get() = BuildConfig.IS_TEST
-    var style by mutableStateOf(SceneStyle.GENTLE)
+    /** D146: the owner picked Cinematic (2026-12-10), so the Hobbies Test opens with it. */
+    var style by mutableStateOf(SceneStyle.CINEMATIC)
     /** A sky to preview (dawn, day, dusk, night); null = follow the clock as before. */
     var sky by mutableStateOf<String?>(null)
 
