@@ -277,6 +277,11 @@ create function fin.committed_of(p_account text) returns bigint language sql sta
        + coalesce((select sum(l.amount) from fin.ledger l
                    where l.type in ('ADJUST','UNMATCHED_CHARGE') and l.attempt is null
                      and (l.account = p_account or l.account like p_account || '/%')), 0)
+       -- A resolved unidentified charge MOVES from the account it was booked on to its approval's account: counted once.
+       + coalesce((select sum(l.amount) from fin.ledger l where l.type = 'RESOLVE'
+                     and (l.account = p_account or l.account like p_account || '/%')), 0)
+       - coalesce((select sum(l.amount) from fin.ledger l where l.type = 'RESOLVE'
+                     and (l.payload->>'from_account' = p_account or l.payload->>'from_account' like p_account || '/%')), 0)
 $$;
 
 -- Reconciliation runs opened (RECON_OPEN, committed on its own) and never closed or aborted (RECON).
@@ -658,10 +663,7 @@ begin
     perform fin._set_intent_status(p_intent, 'DONE', 'performed before a recovery; its charge was booked by reconciliation');
     return '{"ok":false,"reason":"already performed before the recovery (charge booked); never sent again","already_done":true}';
   end if;
-  if exists (select 1 from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.payload->>'provider_account' = i.provider_account
-               and not coalesce((u.payload->>'identified')::boolean, true)
-               and not exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
-                                 and r.payload->>'line_ref' = u.payload->>'line_ref')) then
+  if fin._provider_blocked(i.provider_account) then
     return '{"ok":false,"reason":"an unattributed provider charge needs the owner''s resolution first (fin.resolve_charge)"}';
   end if;
 
@@ -743,6 +745,11 @@ begin
     return false;   -- not sent; the sweep releases it after the lease
   end if;
   select * into i from fin.v_intent where id = a.intent;
+  -- A reservation made before an unidentified charge arrived sends nothing until the owner resolves it.
+  if fin._provider_blocked(i.provider_account) then
+    perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'an unidentified provider charge awaits the owner''s resolution'));
+    return false;
+  end if;
   if p_provider_account is null or p_model is null
      or p_provider_account is distinct from i.provider_account or p_model is distinct from i.model
      or p_provider_account is distinct from ap.provider_account or p_model is distinct from ap.model then
@@ -845,6 +852,15 @@ $$;
 create function fin._pending_charge(p_attempt text) returns boolean language sql stable security definer set search_path = fin, pg_catalog as $$
   select exists (select 1 from fin.ledger where attempt = p_attempt and type = 'ADJUST' and coalesce((payload->>'pending')::boolean, false)
                    and (payload->>'line_gross_cents')::bigint > 0)
+$$;
+
+-- An unidentified provider charge (no known job or approval) not yet resolved by the owner blocks every send to that
+-- provider account: checked when reserving AND again right before sending (second verification, correction 2).
+create function fin._provider_blocked(p_provider_account text) returns boolean language sql stable security definer set search_path = fin, pg_catalog as $$
+  select exists (select 1 from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.payload->>'provider_account' = p_provider_account
+                   and not coalesce((u.payload->>'identified')::boolean, true)
+                   and not exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = p_provider_account
+                                     and r.payload->>'line_ref' = u.payload->>'line_ref'))
 $$;
 
 -- Release: RESERVED (never sent), or SENDING/RECEIVED only on a provider-documented free refusal. A documented free
@@ -1185,13 +1201,17 @@ begin
   end if;
 end $$;
 
--- Owner: resolve an unattributed provider charge (its logical job or approval could not be identified). The owner
--- names the approval it counts against (default: the approval of the named job) and, when known, the logical job it
--- was (that job is then never sent again). A line with an idempotency key can only be resolved as the job that key
--- belongs to. The charge stays booked: resolving never removes spending, it only attributes it (verification round 1).
-create function fin.resolve_charge(p_provider_account text, p_line_ref text, p_logical_key text, p_approval text, p_owner_words text)
+-- Owner: resolve an unattributed provider charge (its logical job or approval could not be identified). Until then
+-- every send to that provider account waits (reserve and mark_sending). The owner either names the logical job it was
+-- (that job is then never sent again; a line with an idempotency key can only be the job that key belongs to) or
+-- states explicitly that it was unrelated to any app job (p_unrelated). Either way the owner names the live approval
+-- it counts against (default: the named job's approval). The charge then MOVES, exactly once, from the account it was
+-- booked on to that approval's account and window, and counts against the approval (money and one request). Resolving
+-- never removes spending (second verification, correction 3).
+create function fin.resolve_charge(p_provider_account text, p_line_ref text, p_logical_key text, p_approval text,
+                                   p_unrelated boolean, p_owner_words text)
 returns void language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
-declare u fin.ledger; v_apr text; ap fin.v_approval; v_win text;
+declare u fin.ledger; v_apr text; ap fin.v_approval; v_win text; v_acc text;
 begin
   perform fin._lock();
   if p_owner_words is null or length(trim(p_owner_words)) = 0 then raise exception 'fin: needs the owner''s words'; end if;
@@ -1200,6 +1220,12 @@ begin
   if not found then raise exception 'fin: no unattributed charge % for %', p_line_ref, p_provider_account; end if;
   if exists (select 1 from fin.ledger where type = 'RESOLVE' and payload->>'provider_account' = p_provider_account
                and payload->>'line_ref' = p_line_ref) then raise exception 'fin: already resolved'; end if;
+  if p_logical_key is null and not coalesce(p_unrelated, false) then
+    raise exception 'fin: name the job this charge was, or state explicitly that it was unrelated to any app job';
+  end if;
+  if p_logical_key is not null and coalesce(p_unrelated, false) then
+    raise exception 'fin: a charge is either a named job or unrelated, not both';
+  end if;
   if p_logical_key is not null then
     if exists (select 1 from fin.v_intent where logical_key = p_logical_key and provider_account <> p_provider_account) then
       raise exception 'fin: that job belongs to another provider account';
@@ -1216,10 +1242,21 @@ begin
   if not found then raise exception 'fin: unknown approval'; end if;
   if ap.provider_account <> p_provider_account then raise exception 'fin: that approval is for another provider account'; end if;
   if ap.revoked then raise exception 'fin: that approval is revoked; name a live one'; end if;
-  v_win := case when ap.account = 'OPERATIONAL' then coalesce(nullif(u.win, 'INITIAL'), fin.brussels_month(u.at)) else 'INITIAL' end;
-  perform fin._append('RESOLVE', null, ap.id, null, null, null, 0, v_win, jsonb_build_object(
+  if ap.account = 'OPERATIONAL' then
+    v_win := coalesce(nullif(u.win, 'INITIAL'), fin.brussels_month(u.at));
+    v_acc := 'OPERATIONAL/' || v_win;
+    perform fin._month_open(v_win);
+  else
+    v_win := 'INITIAL';
+    v_acc := ap.account;
+  end if;
+  perform fin._append('RESOLVE', v_acc, ap.id, null, null, null, u.amount, v_win, jsonb_build_object(
     'provider_account', p_provider_account, 'line_ref', p_line_ref, 'logical_key', p_logical_key,
-    'charge_cents', u.amount, 'owner_words', p_owner_words));
+    'unrelated', coalesce(p_unrelated, false), 'from_account', u.account, 'charge_cents', u.amount,
+    'owner_words', p_owner_words));
+  if fin.committed_of(v_acc) > fin.ceiling_of(v_acc) then
+    perform fin._freeze(v_acc, 'a resolved charge puts ' || v_acc || ' above its ceiling');
+  end if;
   if p_logical_key is not null then
     perform fin._set_intent_status(i.id, 'DONE', 'resolved by the owner as an earlier charge')
       from fin.v_intent i where i.logical_key = p_logical_key and i.provider_account = p_provider_account

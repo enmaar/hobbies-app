@@ -22,7 +22,7 @@ export const GRANTS = {
     "revoke(text,text)", "transfer(text,text,bigint,text)", "operational_start(text)", "raise_month(text,bigint,text)",
     "unfreeze(text,text)", "dispose(text,bigint,text)", "freeze(text,text)",
     "manual_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date)",
-    "begin_import()", "import_row(jsonb)", "finish_import(bigint,text,text)", "resolve_charge(text,text,text,text,text)", "export_rows()", "recon_abort(text,text)"],
+    "begin_import()", "import_row(jsonb)", "finish_import(bigint,text,text)", "resolve_charge(text,text,text,text,boolean,text)", "export_rows()", "recon_abort(text,text)"],
   fin_reader: ["export_rows()"],
 };
 // Read-only helpers every login role may call (they run inside the views or are pure arithmetic).

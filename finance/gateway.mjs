@@ -71,9 +71,13 @@ export class Gateway {
       }
       if (e.code === "TIMEOUT") {
         // The provider may still answer: keep the answer as a LATE_ANSWER (no money moves; only reconciliation ends the hold).
-        this.lateAnswers.push(sent.then((x) => x, () => null).then((late) => late?.requestId && this.db.query("select fin.record_answer($1, $2, $3, $4, $5, $6)",
-          [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null, this.lease]))
-          .catch((err) => { this.lateErrors.push({ attempt, error: String(err?.message ?? err) }); }));
+        // A late documented free refusal goes through the same locked release() as an on-time one: after a hold or an
+        // invoice it is a contradiction (charge kept, chained once, journal frozen), never a release of booked money.
+        this.lateAnswers.push(sent.then((x) => x, () => null).then((late) => {
+          if (late?.kind === "free_refusal") return this.db.query("select fin.release($1, $2, true, 'documented free refusal (after the timeout)')", [attempt, this.lease]);
+          return late?.requestId && this.db.query("select fin.record_answer($1, $2, $3, $4, $5, $6)",
+            [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null, this.lease]);
+        }).catch((err) => { this.lateErrors.push({ attempt, error: String(err?.message ?? err) }); }));
       }
       return { status: "held", attempt };
     } finally { clearTimeout(timer); }

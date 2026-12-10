@@ -64,6 +64,12 @@ export function rebuild(rows) {
         }
         else loose.set(r.account, (loose.get(r.account) ?? 0) + amt);
         break;
+      case "RESOLVE":   // a resolved unidentified charge moves from its booked account to its approval's account
+        if (amt) {
+          loose.set(r.account, (loose.get(r.account) ?? 0) + amt);
+          loose.set(p.from_account, (loose.get(p.from_account) ?? 0) - amt);
+        }
+        break;
       case "RECON_OPEN": openRuns.add(r.recon); break;
       case "RECON": openRuns.delete(r.recon); break;
       default: break; // LATE_ANSWER, OPERATIONAL_START: no money state
