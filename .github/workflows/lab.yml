@@ -52,11 +52,9 @@ jobs:
           node-version: 22
       - name: Database driver (exact versions and hashes from the committed lockfile)
         run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
-      - name: Install the journal (real mode), role passwords and genesis
+      - name: Install the journal (real mode), throwaway first logins and genesis
         env:
           FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
-          FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}
-          FIN_RECONCILER_PASSWORD: ${{ secrets.FIN_RECONCILER_PASSWORD }}
         run: |
           set -o pipefail
           node finance/run.mjs install 2>&1 | tee run.log

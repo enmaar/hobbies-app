@@ -253,3 +253,26 @@ restart 1+1, hooks 97/97, checker 58. **Internal (two fresh reviewers): 9.5 / 9.
 same-month attempt + charge = 1 request (not 2); non-standing lifetime unchanged; Brussels month boundary both sides.
 Deferred: a RESOLVE naming a job that also has an attempt in the same month counts 2 requests (conservative; already in
 DEFERRED "P4-09b verification 3").
+
+## 12. Lab install on Neon (D147, owner card 2026-12-10 20:35 UTC)
+
+The owner's first lab run (`install`, run 48640381895, lab commit `9caffce`) stopped at the planned probe: Neon refused the
+pre-computed SCRAM verifier, and nothing was installed. Neon's documentation confirms that it accepts only plain login
+secrets and keeps statement text in its Query performance history. Change (`finance/run.mjs`, `lab.yml`, runner test):
+
+- `install` no longer reads `FIN_GATEWAY_PASSWORD` / `FIN_RECONCILER_PASSWORD`, and `lab-admin` no longer passes them.
+- It probes with a throwaway role (`fin_login_probe`, dropped again) before installing anything; a refusal prints only the
+  5-character server error code and stops with nothing installed.
+- After the install, `fin_gateway` and `fin_reconciler` get throwaway first logins (240 random bits, made in the runner,
+  never stored or printed), and the run's last line tells the owner to press Reset for both roles on Neon's Roles page.
+  The owner puts the two generated values into `lab-send` / `lab-reconcile`; Neon stores them only as SCRAM verifiers.
+- The local SCRAM verifier code and its RFC 7677 test are removed (no longer used).
+
+**Executed:** runner 4/4 (install with no login secrets in the environment → both roles can log in and hold a verifier
+of two different throwaway secrets → emulated Console reset → selfcheck → export verifies; probe role gone; nothing
+sensitive printed; never installs twice), workflow checker OK, checker self-test 58.
+
+**Internal review (two fresh reviewers): 9.4 / 9.4 accept.** One reviewer also executed the refusal path for real
+(a database role without CREATEROLE): "refused a first login secret (error code 42501); nothing was installed", no
+`fin` schema and no probe role left. Follow-ups applied: recovery note for a half-finished install (DEFERRED), a
+"replaced by D147" marker in `P4-09b.md`, a meaningless test assertion replaced.
