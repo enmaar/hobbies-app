@@ -1,5 +1,9 @@
 # P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
 
+**ACCEPTED (code, mock stage) 2026-12-10 14:26 UTC:** the owner reports that ChatGPT accepted the corrected commit
+`5eba707` (§11). PR #13 into `integration` awaits the owner's merge. **Owner AC4 (the Neon lab runs) stays pending, so
+G07 stays OPEN.** €0 spent.
+
 **Status (2026-12-10, latest):** the fourth ChatGPT verification asked for one bounded fix (the recovered-request count
 for standing approvals). Done in `5eba707` (§11): failing first, internal **9.5 / 9.4 accept**. No app code, no emulator.
 **Owner AC4 pending. G07 OPEN.** €0.
