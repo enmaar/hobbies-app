@@ -2420,7 +2420,7 @@ check p410m-gentle
 # Recorded on a bigger, sharper screen than the small test screen (reset afterwards).
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 # The recordings are also printed into the log (base64, "=====MP4 <name>" … "=====END"), like the PNGs above.
-for combo in GENTLE:dusk LIVELY:dusk GENTLE:night LIVELY:night GENTLE:day LIVELY:day LIVELY:dawn; do
+for combo in GENTLE:dusk LIVELY:dusk CINEMATIC:dusk LIVELY:night CINEMATIC:night LIVELY:day CINEMATIC:day CINEMATIC:dawn LIVELY:dawn; do
   name="p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-')"
   hook --es test_scene "set:style=${combo%%:*},sky=${combo##*:}" > /dev/null
   hero_route 5

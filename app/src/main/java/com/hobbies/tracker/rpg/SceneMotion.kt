@@ -16,7 +16,13 @@ enum class SceneStyle(val label: String) {
     /** Soft: a little breathing, light depth of field, a few motes. */
     GENTLE("Gentle"),
     /** Full HD-2D: strong depth of field, blurred foreground, more light rays and fireflies. */
-    LIVELY("Lively");
+    LIVELY("Lively"),
+    /**
+     * D146 follow-up (owner 2026-12-10: the test looked "much less cool" than the HD-2D example): Lively's motion with a
+     * film-like finish: a strong lens blur behind the hero and home, haze, a soft sun glow, a thicker blurred
+     * foreground, out-of-focus light dots, a split-tone colour grade (violet shadows, warm highlights) and dark corners.
+     */
+    CINEMATIC("Cinematic");
 
     fun next(): SceneStyle = entries[(ordinal + 1) % entries.size]
 }
@@ -43,6 +49,14 @@ data class SceneTuning(
     val grade: Float,
     /** Dark corners, 0..1. */
     val vignette: Float,
+    /** Haze in the light's colour over the far layer, 0..1 (baked). */
+    val haze: Float = 0f,
+    /** Split-tone colour grade (violet shadows, warm highlights) baked into the layers, 0..1. */
+    val tone: Float = 0f,
+    /** Big out-of-focus light dots (bokeh), drifting slowly, away from the hero. */
+    val bokeh: Int = 0,
+    /** Where the blurred foreground strip starts, as a fraction of the height. */
+    val frontTop: Float = 0.86f,
 )
 
 object SceneMotion {
@@ -72,11 +86,13 @@ object SceneMotion {
             SceneStyle.STILL -> return null
             SceneStyle.GENTLE -> SceneTuning(1f, 0.010f, 0.006f, 10, 0.45f, 0.45f, 0.004f, false, 0.55f, 0.55f)
             SceneStyle.LIVELY -> SceneTuning(1f, 0.014f, 0.012f, 22, 0.85f, 0.8f, 0.009f, true, 0.85f, 0.75f)
+            SceneStyle.CINEMATIC -> SceneTuning(1f, 0.014f, 0.012f, 22, 1f, 0.55f, 0.016f, true, 0.6f, 0.95f,
+                haze = 0.12f, tone = 1f, bokeh = 7, frontTop = 0.80f)
         }
         return when (level) {
             MotionLevel.FULL -> base
             MotionLevel.CALM -> base.copy(speed = 0.5f, breath = base.breath * 0.6f, camera = base.camera * 0.4f,
-                particles = base.particles * 2 / 5, rays = base.rays * 0.5f)
+                particles = base.particles * 2 / 5, rays = base.rays * 0.5f, bokeh = base.bokeh * 2 / 5)
             MotionLevel.OFF -> base.copy(speed = 0f)
         }
     }
@@ -144,6 +160,39 @@ object SceneMotion {
             val tw = 0.5f + 0.5f * wave(t, 3.4f + sp, ph)
             Mote(x, y, if (front) 0.007f else 0.0035f, (0.18f + 0.42f * tw).coerceIn(0f, 1f), front)
         }
+    }
+
+    /**
+     * Bokeh dot [i] at time [t]: a big, soft, out-of-focus light in front of the lens. Never over the hero (x 0.08-0.42),
+     * so his face stays clear; drifts very slowly. Size is a fraction of the height.
+     */
+    fun bokeh(i: Int, t: Float, seed: Int = 11): Mote {
+        val r = java.util.Random((seed * 6151L) + i * 92821L)
+        val left = r.nextFloat() < 0.2f
+        val bx = if (left) r.nextFloat() * 0.07f else 0.44f + r.nextFloat() * 0.56f
+        val by = 0.1f + r.nextFloat() * 0.85f
+        val ph = r.nextFloat() * 6.283f
+        val x = (bx + 0.012f * wave(t, 23f, ph)).coerceIn(if (left) 0f else 0.43f, if (left) 0.075f else 1f)
+        val y = (by + 0.02f * wave(t, 19f, ph * 1.7f)).coerceIn(0.05f, 0.98f)
+        val a = 0.22f + 0.13f * (0.5f + 0.5f * wave(t, 8f + i, ph))
+        return Mote(x, y, 0.010f + r.nextFloat() * 0.014f, a.coerceIn(0f, 1f), true)
+    }
+
+    /**
+     * The split-tone grade as a 4x5 colour matrix (Android ColorMatrix layout, offsets 0..255): shadows lean violet,
+     * highlights warm. out = c + s * (1 - lum) + h * lum, lum = (r + g + b) / 3, which is linear, so it can be baked into
+     * a layer with a colour filter. [k] 0 = no change.
+     */
+    fun splitTone(k: Float): FloatArray {
+        val s = floatArrayOf(0.054f, -0.018f, 0.09f); val h = floatArrayOf(0.048f, 0.016f, -0.04f)
+        val m = FloatArray(20)
+        for (row in 0..2) {
+            val d = (h[row] - s[row]) * k / 3f
+            for (col in 0..2) m[row * 5 + col] = (if (row == col) 1f else 0f) + d
+            m[row * 5 + 4] = s[row] * k * 255f
+        }
+        m[18] = 1f
+        return m
     }
 
     private fun wrap(v: Float): Float { val m = v % 1f; return if (m < 0f) m + 1f else m }

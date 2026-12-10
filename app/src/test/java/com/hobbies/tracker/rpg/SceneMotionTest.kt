@@ -27,7 +27,7 @@ class SceneMotionTest {
     }
 
     @Test fun removeAnimationsGivesOneStillFrameWithTheSameLook() {
-        for (s in listOf(SceneStyle.GENTLE, SceneStyle.LIVELY)) {
+        for (s in listOf(SceneStyle.GENTLE, SceneStyle.LIVELY, SceneStyle.CINEMATIC)) {
             val full = SceneMotion.tuning(s, MotionLevel.FULL)!!
             val off = SceneMotion.tuning(s, MotionLevel.OFF)!!
             assertEquals(0f, off.speed)
@@ -36,7 +36,7 @@ class SceneMotionTest {
     }
 
     @Test fun nightAndDrivingAreCalmerNeverLivelier() {
-        for (s in listOf(SceneStyle.GENTLE, SceneStyle.LIVELY)) {
+        for (s in listOf(SceneStyle.GENTLE, SceneStyle.LIVELY, SceneStyle.CINEMATIC)) {
             val full = SceneMotion.tuning(s, MotionLevel.FULL)!!
             val calm = SceneMotion.tuning(s, MotionLevel.CALM)!!
             assertTrue(calm.speed < full.speed)
@@ -152,6 +152,50 @@ class SceneMotionTest {
     @Test fun stylesCycleForTheTestChips() {
         assertEquals(SceneStyle.GENTLE, SceneStyle.STILL.next())
         assertEquals(SceneStyle.LIVELY, SceneStyle.GENTLE.next())
-        assertEquals(SceneStyle.STILL, SceneStyle.LIVELY.next())
+        assertEquals(SceneStyle.CINEMATIC, SceneStyle.LIVELY.next())
+        assertEquals(SceneStyle.STILL, SceneStyle.CINEMATIC.next())
+    }
+
+    private val cine = SceneMotion.tuning(SceneStyle.CINEMATIC, MotionLevel.FULL)!!
+
+    @Test fun cinematicIsTheBoldFinishOnLivelysMotion() {
+        // Same movement as Lively (breathing, camera), a much stronger lens blur, haze, grade, bokeh and a thicker front.
+        assertEquals(lively.breath, cine.breath); assertEquals(lively.camera, cine.camera); assertEquals(lively.particles, cine.particles)
+        assertTrue(cine.farBlur > lively.farBlur * 1.5f)
+        assertTrue(cine.haze > 0f && cine.tone > 0f && cine.bokeh > 0 && cine.foreground)
+        assertTrue(cine.frontTop < lively.frontTop && cine.vignette > lively.vignette && cine.rays >= lively.rays)
+        // The older looks keep their finish exactly (no haze, tone or bokeh).
+        for (t in listOf(gentle, lively)) assertTrue(t.haze == 0f && t.tone == 0f && t.bokeh == 0 && t.frontTop == 0.86f)
+    }
+
+    @Test fun cinematicCalmsDownAtNightAndWhileDriving() {
+        val calm = SceneMotion.tuning(SceneStyle.CINEMATIC, MotionLevel.CALM)!!
+        assertTrue(calm.bokeh < cine.bokeh && calm.speed < cine.speed && calm.rays < cine.rays)
+        assertEquals(cine.copy(speed = 0f), SceneMotion.tuning(SceneStyle.CINEMATIC, MotionLevel.OFF))
+    }
+
+    @Test fun bokehNeverCoversTheHeroAndStaysInside() {
+        for (i in 0 until 20) for (t in times.filterIndexed { k, _ -> k % 40 == 0 }) {
+            val b = SceneMotion.bokeh(i, t)
+            assertTrue("bokeh $i at $t over the hero: ${b.x}", b.x < 0.08f || b.x > 0.42f)
+            assertTrue(b.x in 0f..1f && b.y in 0f..1f && b.alpha in 0f..0.5f && b.size in 0.009f..0.025f)
+            assertEquals(b, SceneMotion.bokeh(i, t))
+        }
+        assertNotEquals(SceneMotion.bokeh(2, 0f), SceneMotion.bokeh(2, 6f))
+    }
+
+    @Test fun splitToneIsANoOpAtZeroAndLeansVioletInShadowsWarmInHighlights() {
+        fun apply(m: FloatArray, r: Float, g: Float, b: Float): FloatArray =
+            FloatArray(3) { row -> m[row * 5] * r + m[row * 5 + 1] * g + m[row * 5 + 2] * b + m[row * 5 + 4] }
+        val id = SceneMotion.splitTone(0f)
+        assertEquals(listOf(100f, 150f, 200f), apply(id, 100f, 150f, 200f).toList())
+        assertEquals(1f, id[18])
+        val m = SceneMotion.splitTone(1f)
+        val dark = apply(m, 0f, 0f, 0f)
+        assertTrue("shadows lean violet", dark[2] > dark[1] && dark[0] > dark[1])
+        val light = apply(m, 255f, 255f, 255f)
+        assertTrue("highlights lean warm", light[0] > light[2])
+        // Small: never more than about 10 % of the range.
+        for (v in dark + light.map { it - 255f }) assertTrue(kotlin.math.abs(v) <= 26f)
     }
 }

@@ -42,8 +42,10 @@ object LivingScene {
         internal val feetX: Float, internal val feetY: Float, internal val heroH: Float,
         internal val light: SceneMotion.Light,
         internal val mote: Bitmap,
-        internal val raysPath: List<Path>,
-        internal val rayShader: Shader,
+        /** Soft light shafts, pre-blurred at half size: two groups that breathe in turn. */
+        internal val raysA: Bitmap,
+        internal val raysB: Bitmap,
+        internal val bokehDot: Bitmap,
         internal val bloomShader: Shader,
         internal val gradeShader: Shader,
         internal val vignetteShader: Shader,
@@ -58,38 +60,31 @@ object LivingScene {
     /** Builds the layers for [hero] at [w] x [h] pixels (the scene keeps the 720 x 400 shape). Slow: call off the main thread. */
     fun build(ctx: Context, hero: Hero, w: Int, h: Int, sky: String, style: SceneStyle, frameColor: Int?, withWeapon: Boolean): Layers {
         val tun = SceneMotion.tuning(style, com.hobbies.tracker.ui.fx.MotionLevel.FULL) ?: error("STILL has no layers")
-        val bg = HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.BACKGROUND)
-        val far = depthOfField(bg, (w * tun.farBlur).roundToInt())
-        val home = HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HOME)
-        val heroLayer = HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HERO, heroShadow = false)
+        val light = SceneMotion.light(sky)
+        val bg = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.BACKGROUND), tun.tone, far = true)
+        val far = depthOfField(bg, (w * tun.farBlur).roundToInt(), cinematic = tun.tone > 0f)
+        if (tun.haze > 0f) haze(far, light, tun.haze)
+        val home = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HOME), tun.tone)
+        val heroLayer = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HERO, heroShadow = false), tun.tone)
         val frame = frameColor?.let { HeroArt.render(ctx, hero, w, h, it, sky, withWeapon, parts = HeroArt.FRAME) }
         val feet = HeroArt.heroFeet(ctx, hero, w, h, sky)
-        val light = SceneMotion.light(sky)
         val rim = rimLight(heroLayer, light, w)
-        val front = if (tun.foreground) foreground(bg, w, h) else null
+        val front = if (tun.foreground) foreground(bg, w, h, tun.frontTop) else null
         bg.recycle()
 
-        // Light rays: long soft wedges from the light, fanning towards the ground.
+        // Light shafts: soft wedges from the light, fanning towards the ground, blurred once (no hard lines).
         val lx = light.x * w; val ly = light.y * h
-        val rays = (0 until 5).map { i ->
-            val a = Math.toRadians((if (light.x < 0.5f) 28.0 else 152.0) + (i - 2) * 9.0 + (if (light.x < 0.5f) 10.0 else -10.0)).toFloat()
-            val len = w * 1.3f; val half = Math.toRadians(3.5 + i % 3 * 1.6).toFloat() // wide and soft, not thin beams
-            Path().apply {
-                moveTo(lx, ly)
-                lineTo(lx + len * kotlin.math.cos(a - half), ly + len * kotlin.math.sin(a - half))
-                lineTo(lx + len * kotlin.math.cos(a + half), ly + len * kotlin.math.sin(a + half))
-                close()
-            }
-        }
         val c0 = light.color and 0x00FFFFFF
-        val rayShader = RadialGradient(lx, ly, w * 1.1f, intArrayOf(c0 or 0x48000000, c0 or 0x16000000, c0), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        val bloomShader = RadialGradient(lx, ly, h * 0.55f, intArrayOf(c0 or 0x88000000.toInt(), c0 or 0x22000000, c0), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+        val (raysA, raysB) = rays(w, h, lx, ly, light)
+        val bloomShader = RadialGradient(lx, ly, h * (if (tun.tone > 0f) 0.7f else 0.55f), intArrayOf(c0 or 0x88000000.toInt(), c0 or 0x22000000, c0), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
         val warm = if (light.warm) 0xFFB070 else 0x8FA8FF
         val gradeShader = LinearGradient(lx, ly, w - lx, h.toFloat(), intArrayOf(warm or 0x40000000, warm or 0x10000000, 0x00000000), null, Shader.TileMode.CLAMP)
-        val vignetteShader = RadialGradient(w / 2f, h * 0.55f, max(w, h) * 0.72f, intArrayOf(0x00000000, 0x00000000, 0xB0000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        val vignetteShader = if (tun.tone > 0f)
+            RadialGradient(w / 2f, h * 0.55f, max(w, h) * 0.70f, intArrayOf(0x00000000, 0x00000000, 0xD8000000.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        else RadialGradient(w / 2f, h * 0.55f, max(w, h) * 0.72f, intArrayOf(0x00000000, 0x00000000, 0xB0000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         val shadowShader = RadialGradient(0f, 0f, 1f, intArrayOf(0x88000000.toInt(), 0x44000000, 0x00000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         return Layers(w, h, sky, style, withWeapon, far, home, heroLayer, rim, front, frame, feet[0], feet[1], feet[2], light,
-            moteBitmap(SceneMotion.fireflies(sky)), rays, rayShader, bloomShader, gradeShader, vignetteShader, shadowShader)
+            moteBitmap(SceneMotion.fireflies(sky)), raysA, raysB, bokehBitmap(SceneMotion.fireflies(sky)), bloomShader, gradeShader, vignetteShader, shadowShader)
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -130,11 +125,11 @@ object LivingScene {
 
         // 2. Light rays and a bloom around the light.
         p.xfermode = add
-        p.shader = L.rayShader
-        L.raysPath.forEachIndexed { i, path ->
-            p.alpha = (255 * SceneMotion.rayAlpha(i, t, tun) * L.light.strength).roundToInt().coerceIn(0, 255)
-            c.drawPath(path, p)
-        }
+        r.set(0f, 0f, L.w.toFloat(), L.h.toFloat())
+        p.alpha = (255 * SceneMotion.rayAlpha(0, t, tun) * L.light.strength).roundToInt().coerceIn(0, 255)
+        c.drawBitmap(L.raysA, null, r, p)
+        p.alpha = (255 * SceneMotion.rayAlpha(1, t, tun) * L.light.strength).roundToInt().coerceIn(0, 255)
+        c.drawBitmap(L.raysB, null, r, p)
         p.shader = L.bloomShader; p.alpha = (255 * tun.rays * L.light.strength).roundToInt().coerceIn(0, 255)
         c.drawRect(0f, 0f, L.w.toFloat(), L.h.toFloat(), p)
         p.shader = null; p.xfermode = null; p.alpha = 255
@@ -177,6 +172,16 @@ object LivingScene {
             r.set(x - s, y - s, x + s, y + s)
             c.drawBitmap(L.mote, null, r, p)
         }
+        // Bokeh (Cinematic): big soft lights in front of the lens, never over the hero.
+        p.xfermode = screen
+        for (i in 0 until tun.bokeh) {
+            val mo = SceneMotion.bokeh(i, t)
+            val s = mo.size * L.h * 2.6f
+            val x = mo.x * L.w; val y = mo.y * L.h
+            p.alpha = (255 * mo.alpha).roundToInt().coerceIn(0, 255)
+            r.set(x - s, y - s, x + s, y + s)
+            c.drawBitmap(L.bokehDot, null, r, p)
+        }
         p.xfermode = null; p.alpha = 255
 
         // 7. Blurred foreground strip, fastest (Lively only).
@@ -194,7 +199,7 @@ object LivingScene {
     }
 
     /** Depth of field: the far background, blurred more towards the top (far away) and a little at the bottom. */
-    private fun depthOfField(bg: Bitmap, radius: Int): Bitmap {
+    private fun depthOfField(bg: Bitmap, radius: Int, cinematic: Boolean = false): Bitmap {
         val w = bg.width; val h = bg.height
         val out = bg.copy(Bitmap.Config.ARGB_8888, true)
         if (radius < 1) return out
@@ -202,7 +207,11 @@ object LivingScene {
         // Strong blur at the top fading to sharp just above the ground, a touch again at the very bottom.
         val mask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         Canvas(mask).drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0xFF000000.toInt(), 0xE0000000.toInt(), 0x00000000, 0x00000000, 0x60000000),
+            shader = if (cinematic)
+                // Cinematic: everything behind the hero and home soft, sharp only on the ground where they stand.
+                LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0xFF000000.toInt(), 0xE6000000.toInt(), 0x73000000, 0x00000000, 0x00000000, 0x99000000.toInt()),
+                    floatArrayOf(0f, 0.45f, 0.7f, 0.84f, 0.92f, 1f), Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0xFF000000.toInt(), 0xE0000000.toInt(), 0x00000000, 0x00000000, 0x60000000),
                 floatArrayOf(0f, 0.45f, 0.78f, 0.9f, 1f), Shader.TileMode.CLAMP)
         })
         val bc = Canvas(blurred)
@@ -249,12 +258,12 @@ object LivingScene {
     }
 
     /** The front strip: the bottom of the sky picture, darker and very blurred, as out-of-focus grass in front of the lens. */
-    private fun foreground(bg: Bitmap, w: Int, h: Int): Bitmap {
+    private fun foreground(bg: Bitmap, w: Int, h: Int, topAt: Float): Bitmap {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val strip = Bitmap.createBitmap(bg, 0, (h * 0.78f).toInt(), w, h - (h * 0.78f).toInt())
         val soft = blur(strip, (w * 0.03f).roundToInt())
         val c = Canvas(out)
-        val top = h * 0.86f
+        val top = h * topAt
         c.drawBitmap(soft, null, RectF(-w * 0.05f, top, w * 1.05f, h * 1.06f), Paint(Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = PorterDuffColorFilter(0x99000000.toInt(), PorterDuff.Mode.SRC_ATOP)
         })
@@ -265,6 +274,75 @@ object LivingScene {
         })
         strip.recycle(); soft.recycle()
         return out
+    }
+
+    /**
+     * The split-tone grade (and, for the far layer, a little more colour and contrast) baked into a layer.
+     * Returns [src] untouched when [tone] is 0; otherwise a new picture and [src] is recycled.
+     */
+    private fun toned(src: Bitmap, tone: Float, far: Boolean = false): Bitmap {
+        if (tone <= 0f) return src
+        val cm = android.graphics.ColorMatrix(SceneMotion.splitTone(tone))
+        if (far) {
+            cm.preConcat(android.graphics.ColorMatrix().apply { setSaturation(1.15f) })
+            val k = 1.08f; val o = 128f * (1f - k)
+            cm.preConcat(android.graphics.ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, o, 0f, k, 0f, 0f, o, 0f, 0f, k, 0f, o, 0f, 0f, 0f, 1f, 0f)))
+        }
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(src, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(cm) })
+        src.recycle()
+        return out
+    }
+
+    /** Atmospheric haze in the light's colour, strongest just above the horizon (baked into the far layer). */
+    private fun haze(far: Bitmap, light: SceneMotion.Light, k: Float) {
+        val h = far.height.toFloat(); val c0 = light.color and 0x00FFFFFF
+        fun a(v: Float) = ((v * k / 0.12f * 0.12f * light.strength * 255).roundToInt().coerceIn(0, 255) shl 24) or c0
+        Canvas(far).drawRect(0f, 0f, far.width.toFloat(), h, Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(a(0.15f), a(1f), a(0.25f), c0), floatArrayOf(0f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+        })
+    }
+
+    /** Two groups of soft light shafts (half size, blurred once), drawn scaled up and faded in turn. */
+    private fun rays(w: Int, h: Int, lx: Float, ly: Float, light: SceneMotion.Light): Pair<Bitmap, Bitmap> {
+        val hw = w / 2; val hh = h / 2
+        val c0 = light.color and 0x00FFFFFF
+        val fromLeft = light.x < 0.5f
+        fun group(odd: Boolean): Bitmap {
+            val b = Bitmap.createBitmap(hw, hh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b); c.scale(0.5f, 0.5f)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(lx, ly, w * 1.2f, intArrayOf(c0 or 0x9A000000.toInt(), c0 or 0x3A000000, c0), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            }
+            for (i in 0 until 5) {
+                if ((i % 2 == 1) != odd) continue
+                val a = Math.toRadians((if (fromLeft) 28.0 else 152.0) + (i - 2) * 11.0 + (if (fromLeft) 10.0 else -10.0)).toFloat()
+                val len = w * 1.4f; val half = Math.toRadians(3.0 + i % 3 * 2.0).toFloat()
+                c.drawPath(Path().apply {
+                    moveTo(lx, ly)
+                    lineTo(lx + len * kotlin.math.cos(a - half), ly + len * kotlin.math.sin(a - half))
+                    lineTo(lx + len * kotlin.math.cos(a + half), ly + len * kotlin.math.sin(a + half))
+                    close()
+                }, p)
+            }
+            val soft = blur(b, (hw * 0.05f).roundToInt())
+            b.recycle()
+            return soft
+        }
+        return group(false) to group(true)
+    }
+
+    /** A big, soft out-of-focus light (bokeh): a flat disc with a soft edge. */
+    private fun bokehBitmap(warm: Boolean): Bitmap {
+        val s = 96
+        val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val col = if (warm) 0xFFDC8C else 0xFFF5DC
+        Canvas(b).drawCircle(s / 2f, s / 2f, s / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(s / 2f, s / 2f, s / 2f, intArrayOf(col or 0x70000000, col or 0x60000000, col or 0x40000000, col),
+                floatArrayOf(0f, 0.6f, 0.8f, 1f), Shader.TileMode.CLAMP)
+        })
+        return b
     }
 
     /** One soft glowing dot (a firefly's glow, or a mote of dust), drawn scaled for every particle. */
