@@ -1,9 +1,11 @@
 # P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
 
-**Status (2026-12-10, latest):** second ChatGPT verification **8.8, BLOCK** (correction 1 closed; three remaining
-changes). Done (§9): internal 9.3 / 8.9 → one fix → **9.3 / 9.3 accept**. Ready for the third ChatGPT verification
-(`reports/P4-09b_verification3_chatgpt_prompt.md`). No app code, no emulator run. **Owner AC4 pending. G07 OPEN.** €0.
+**Status (2026-12-10, latest):** third ChatGPT verification **8.9, BLOCK** (late-refusal correction closed; three
+attribution corrections). Done (§10): internal **9.3 / 9.0 accept** with small follow-ups applied. Ready for the fourth
+ChatGPT verification (`reports/P4-09b_verification4_chatgpt_prompt.md`). No app code, no emulator. **Owner AC4 pending.
+G07 OPEN.** €0.
 
+Before that: the second ChatGPT verification scored **8.8, BLOCK** (three changes, §9, internal 9.3 / 9.3).
 Before that: the first ChatGPT verification of this closeout scored **8.6, BLOCK** with three bounded
 corrections, done in §8 (internal 8.4/8.3 → 8.5/8.4, then an owner-approved bounded fix verified 9.3 / 9.3).
 
@@ -121,7 +123,7 @@ but refused by GitHub itself.
 
 ## 7. Next
 
-ChatGPT verification of §9 (prompt `reports/P4-09b_verification3_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
+ChatGPT verification of §10 (prompt `reports/P4-09b_verification4_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
 Neon sign-up and GitHub lab setup (steps in the project files; the reconciler must use the **direct**, non-pooler
 connection) → AC4 runs. G07 stays OPEN.
 
@@ -200,3 +202,31 @@ runner 4, restart 1+1, hooks 97/97, checker 58. Failing first on `7468963`: the 
 fail, and with the tests adapted to the old 5-argument `resolve_charge` the explicit-unrelated checks fail too; the
 named-job reservation test fails on `9ec0239`. **Internal reviews:** `9ec0239` 9.3 / 8.9 (blocker: an early reservation
 of a job the owner named could still send) → `90b55df` **9.3 / 9.3 accept**. Deferred: DEFERRED.md "P4-09b verification 3".
+
+## 10. Third ChatGPT verification 8.9 (BLOCK): attribution corrections
+
+Commits: `f724f3c` (corrections) → `05bef46` (review follow-ups) → docs. **Corrected commit `05bef46`.**
+
+**1. Before an existing reservation is sent, its approval's current limits are enforced again.** `fin._approval_usage`
+(the same sum `reserve` uses: attempts' reserved + held + spent, post-export charges booked on the approval, resolved
+charges) is checked in `mark_sending` with the reservation already in it, so it is **counted once**: money over the
+approval amount, requests over the maximum, or an account over its ceiling minus margin → not sent, the reservation is
+released at once and the job waits (DEFERRED_BUDGET). A retry of a job already counted waits too when the request count
+is over (no attempts burnt). Tests: approval 15¢, job B reserved 11¢, a 7¢ recovered charge attributed to job A → B
+never sent (zero calls, also on gateway retries), the 7¢ kept (LAB 7 / 3993); within-limit case approval 18¢ → B sends
+(usage 18, two requests); request limit 1 + an attributed charge → B waits, three retries wait, one attempt, zero calls.
+
+**2. `resolve_charge` checks a named job like `create_intent`** (`^[a-z0-9_:/.-]+#[0-9]+$`). Test on an unkeyed charge:
+empty, whitespace-only and five malformed names are each refused; after each refusal the provider stays blocked and the
+call count is unchanged; no RESOLVE row. Both valid choices still work (a well-formed job name; an explicit unrelated).
+
+**3. Direct test of the destination-ceiling freeze.** LAB ceiling 120 (owner transfer), a 130¢ unkeyed charge booked on
+the parent (LAB and CREATION share the provider) and resolved onto LAB → LAB frozen (freeze row chained), INITIAL counts
+130 once, CREATION 0 and not frozen, the rebuild agrees.
+
+Also: a reservation of the job the owner names as the charge stays DONE (never reported as a budget wait).
+
+**Executed (final code):** arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9, round2 9, closeout **43**,
+runner 4, restart 1+1, hooks 97/97, checker 58. Failing first on `f86287f`: the attribution, within-limit and key-syntax
+tests fail (the ceiling test passes there by design: it asserts existing behaviour). **Internal reviews of `f724f3c`:
+9.3 / 9.0 accept**; their two follow-ups (retry burning attempts, DONE status overwritten) are fixed in `05bef46` with tests.
