@@ -126,9 +126,11 @@ test("F02: a month raised 10 -> 20 EUR: a raise is a new total, and 20 racing wo
 test("F02 control: with the journal lock removed the same race DOES over-reserve (the test can catch it)", async () => {
   const j = await freshJournal("fin_f02ctl");
   try {
-    // Sabotage (superuser, throwaway database only): the lock becomes a pause without a lock.
+    // Sabotage (superuser, throwaway database only): the lock becomes a pause without a lock. The pause must be longer
+    // than the spread of the 20 calls' start times, or they don't overlap and the control proves nothing: 0.2 s was
+    // too short on a slow CI runner (build of e4f6e76: no overlap, 7 reservations), so 2 s.
     await j.su.query(`create or replace function fin._lock() returns void language plpgsql volatile security definer
-      set search_path = fin, pg_catalog as $$ begin perform pg_sleep(0.2); end $$`);
+      set search_path = fin, pg_catalog as $$ begin perform pg_sleep(2); end $$`);
     const apr = await approve(j.admin, { amount: 3800, maxRequest: 600 });
     const res = await race(j, 20, (c, k) => intent(c, apr, { key: `lab_image:ctl${k}:hd#1`, dims: [{ name: "i", price: "5.00", max: "1" }], fx: "1.21" }));
     const b = await balance(j.admin, "INITIAL/LAB");
