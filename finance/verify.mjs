@@ -51,12 +51,17 @@ export function rebuild(rows) {
       case "INTENT_STATUS": intents.get(r.intent).status = p.status; break;
       case "RESERVE":
         attempts.set(r.attempt, { id: r.attempt, intent: r.intent, account: r.account, win: r.win, approval: r.approval,
-          worst: amt, state: "RESERVED", held: 0, spent: 0 }); break;
+          worst: amt, state: "RESERVED", held: 0, spent: 0, pending: 0 }); break;
       case "MARK_SENDING": case "RECEIVED": case "RELEASE": attempts.get(r.attempt).state = STATE[r.type]; break;
       case "HOLD": { const a = attempts.get(r.attempt); a.state = "HELD"; a.held = amt; break; }
       case "SETTLE": case "DISPOSE": { const a = attempts.get(r.attempt); a.state = STATE[r.type]; a.spent += amt; break; }
       case "ADJUST": case "UNMATCHED_CHARGE":
-        if (r.attempt) attempts.get(r.attempt).spent += amt;
+        if (r.attempt) {
+          const a = attempts.get(r.attempt);
+          a.spent += amt;
+          // A pending (not yet final) line counts at once while the attempt is in flight or held.
+          if (p.pending === true) a.pending += Math.max(Number(p.line_gross_cents), 0);
+        }
         else loose.set(r.account, (loose.get(r.account) ?? 0) + amt);
         break;
       case "RECON_OPEN": openRuns.add(r.recon); break;
@@ -64,8 +69,8 @@ export function rebuild(rows) {
       default: break; // LATE_ANSWER, OPERATIONAL_START: no money state
     }
   }
-  const reservedOf = (a) => (["RESERVED", "SENDING", "RECEIVED"].includes(a.state) ? a.worst : 0);
-  const heldOf = (a) => (a.state === "HELD" ? a.held : 0);
+  const reservedOf = (a) => (["RESERVED", "SENDING", "RECEIVED"].includes(a.state) ? Math.max(a.worst, a.pending) : 0);
+  const heldOf = (a) => (a.state === "HELD" ? Math.max(a.held, a.pending) : 0);
   const money = (a) => reservedOf(a) + heldOf(a) + a.spent;
   for (const a of attempts.values()) { a.reservedNow = reservedOf(a); a.heldNow = heldOf(a); }
   const under = (acc, root) => acc === root || acc.startsWith(root + "/");

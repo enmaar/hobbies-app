@@ -247,12 +247,17 @@ select id, account, amount_cents, provider_account, model, categories, max_reque
 from fin.v_approval;
 
 -- Per attempt: what it still holds as a reservation, as a hold, and what it has spent.
+-- A pending (not yet final) invoice line counts at once: an attempt in flight or held never counts less than the
+-- charges its pending lines already show (verification round 2: a pending overcharge is counted and freezes).
 create view fin.v_money as
 select a.id as attempt, a.intent, a.account, a.win, a.approval,
-       case when a.state in ('RESERVED','SENDING','RECEIVED') then a.worst_cents else 0 end as reserved_cents,
-       case when a.state = 'HELD' then a.held_cents else 0 end as held_cents,
+       case when a.state in ('RESERVED','SENDING','RECEIVED') then greatest(a.worst_cents, p.pending) else 0 end as reserved_cents,
+       case when a.state = 'HELD' then greatest(a.held_cents, p.pending) else 0 end as held_cents,
        coalesce((select sum(l.amount) from fin.ledger l where l.attempt = a.id and l.type in ('SETTLE','DISPOSE','ADJUST')), 0) as spent_cents
-from fin.v_attempt a;
+from fin.v_attempt a
+cross join lateral (select coalesce(sum(greatest((l.payload->>'line_gross_cents')::bigint, 0)), 0) as pending
+                    from fin.ledger l where l.attempt = a.id and l.type = 'ADJUST'
+                      and coalesce((l.payload->>'pending')::boolean, false)) p;
 
 create function fin.ceiling_of(p_account text) returns bigint language sql stable security definer set search_path = fin, pg_catalog as $$
   select case
@@ -542,6 +547,8 @@ begin
   if p_amount is null or p_amount < 0 or p_reason is null or length(trim(p_reason)) = 0 then
     raise exception 'fin: disposal needs an explicit amount (0 or more, never left out) and a reason';
   end if;
+  -- Never below what pending invoice lines already charge; a final line later makes the invoice authoritative.
+  p_amount := greatest(p_amount, fin._pending_cents(a.id));
   perform fin._append('DISPOSE', a.account, a.approval, a.intent, a.id, null, p_amount, a.win,
                       jsonb_build_object('reason', p_reason, 'held_cents', a.held_cents, 'disposed_cents', p_amount));
   if p_amount > a.worst_cents then perform fin._freeze(null, 'disposal above the worst case on ' || a.id); end if;
@@ -806,8 +813,10 @@ begin
     return 'HELD';
   end if;
   gross := fin.gross_from_cost((a.usage->>'cost')::numeric, i.fx_rate);
+  -- Never below what pending invoice lines already charge (the larger of usage and lines until a final line).
+  gross := greatest(gross, fin._pending_cents(a.id));
   perform fin._append('SETTLE', a.account, a.approval, a.intent, a.id, null, gross, a.win, jsonb_build_object(
-    'source', 'usage', 'provider_cost', a.usage->>'cost', 'currency', a.usage->>'currency', 'fx_rate', i.fx_rate,
+    'source', 'usage', 'pending_line_cents', fin._pending_cents(a.id), 'provider_cost', a.usage->>'cost', 'currency', a.usage->>'currency', 'fx_rate', i.fx_rate,
     'vat_cents', gross - round(gross / 1.21)));
   perform fin._set_intent_status(a.intent, 'DONE', 'settled');
   if gross > a.worst_cents then perform fin._freeze(null, 'overcharge on ' || a.id); end if;
@@ -823,6 +832,12 @@ begin
   if not found or a.state not in ('SENDING', 'RECEIVED') then raise exception 'fin: only SENDING or RECEIVED can be held'; end if;
   perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win, jsonb_build_object('reason', p_reason));
 end $$;
+
+-- The charges of an attempt's pending (not yet final) invoice lines.
+create function fin._pending_cents(p_attempt text) returns bigint language sql stable security definer set search_path = fin, pg_catalog as $$
+  select coalesce(sum(greatest((payload->>'line_gross_cents')::bigint, 0)), 0)::bigint from fin.ledger
+  where attempt = p_attempt and type = 'ADJUST' and coalesce((payload->>'pending')::boolean, false)
+$$;
 
 -- A pending (not yet final) invoice line with a charge above zero exists for this attempt.
 create function fin._pending_charge(p_attempt text) returns boolean language sql stable security definer set search_path = fin, pg_catalog as $$
@@ -1067,6 +1082,9 @@ begin
       end if;
       perform fin._append('ADJUST', a.account, a.approval, a.intent, a.id, p_recon, 0, a.win,
                           line || jsonb_build_object('after', a.state, 'pending', true));
+      if fin._pending_cents(a.id) > a.worst_cents then
+        perform fin._freeze(null, 'pending invoice lines above the worst case on ' || a.id);
+      end if;
       return 'PENDING';
     end if;
     -- Final: the invoice is authoritative; the charge total is every pending line plus this one.
@@ -1195,6 +1213,7 @@ begin
   select * into ap from fin.v_approval where id = v_apr;
   if not found then raise exception 'fin: unknown approval'; end if;
   if ap.provider_account <> p_provider_account then raise exception 'fin: that approval is for another provider account'; end if;
+  if ap.revoked then raise exception 'fin: that approval is revoked; name a live one'; end if;
   v_win := case when ap.account = 'OPERATIONAL' then coalesce(nullif(u.win, 'INITIAL'), fin.brussels_month(u.at)) else 'INITIAL' end;
   perform fin._append('RESOLVE', null, ap.id, null, null, null, 0, v_win, jsonb_build_object(
     'provider_account', p_provider_account, 'line_ref', p_line_ref, 'logical_key', p_logical_key,
