@@ -9,8 +9,14 @@
 //     a line (YAML would decode "lab\x2dsend" to lab-send); no `secrets: inherit`; toJSON( secrets ) with spaces too.
 //     lab.yml: no always()/failure()/cancelled()/`success() ||` conditions, no continue-on-error, and the branch
 //     guard really exits 1.
+//  6. (Closeout review round 2) The same rules on DECODED YAML (scripts/lab-workflow-decode.py, PyYAML): every
+//     `${{ }}` expression in any decoded string, job environments, job-level `uses`, `secrets: inherit`; and lab.yml's
+//     structure: only workflow_dispatch, an exact one-step branch guard, every other job needs it with a plain
+//     condition and a lab environment. A file that does not decode fails the check.
 // `--self-test` proves each rule catches a bad sample.
 import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/i;
@@ -52,6 +58,7 @@ export function checkOther(name, text) {
   const out = [];
   const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
   out.push(...structural(name, code));
+  out.push(...decodedOther(name, text));
   if (LAB_ENVS.test(code)) out.push(`${name}: names a lab environment`);
   if (FIN_SECRET.test(code)) out.push(`${name}: reads a FIN_ secret`);
   if (/pull_request_target/.test(code)) out.push(`${name}: uses pull_request_target`);
@@ -72,6 +79,7 @@ export function checkLab(text) {
   const out = [];
   const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
   out.push(...structural("lab.yml", code));
+  out.push(...decodedLab(text));
   const onBlock = (code.match(/^on:\n([\s\S]*?)^\S/m) ?? [])[1] ?? "";
   const triggers = [...onBlock.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]);
   if (triggers.length !== 1 || triggers[0] !== "workflow_dispatch") out.push(`lab.yml: triggers must be only workflow_dispatch (found ${triggers.join(", ") || "none"})`);
@@ -104,6 +112,80 @@ export function checkLab(text) {
   return out;
 }
 
+// ---- decoded rules ----
+const DECODER = fileURLToPath(new URL("./lab-workflow-decode.py", import.meta.url));
+export function decode(text) {
+  return JSON.parse(execFileSync("python3", [DECODER], { input: text, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }));
+}
+const STATUS_FN = /\b(always|success|failure|cancelled)\s*\(/i;
+function* strings(x) {
+  if (typeof x === "string") yield x;
+  else if (Array.isArray(x)) for (const v of x) yield* strings(v);
+  else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { yield k; yield* strings(v); }
+}
+// Inside expressions only `secrets.NAME` / `vars.NAME` with a NAME that is not FIN_* may appear.
+function exprProblems(name, doc, { allowFin = false } = {}) {
+  const out = new Set();
+  for (const s of strings(doc)) {
+    if (LAB_ENVS.test(s)) out.add(`${name}: names a lab environment (decoded)`);
+    for (const m of s.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+      const e = m[1].replace(/[()]/g, ",").replace(/\s/g, "");
+      for (const r of e.matchAll(/(?<![A-Za-z0-9_])(secrets|vars)(?![A-Za-z0-9_])(\.([A-Za-z_][A-Za-z0-9_]*))?/gi)) {
+        if (!r[3] || (!allowFin && /^FIN_/i.test(r[3]))) out.add(`${name}: reads secrets or variables other than by a plain non-FIN_ name (decoded)`);
+      }
+    }
+  }
+  return [...out];
+}
+const envName = (e) => (e && typeof e === "object" ? e.name : e);
+function decodedOther(name, text) {
+  let doc;
+  try { doc = decode(text); } catch { return [`${name}: does not decode as YAML (fails closed)`]; }
+  const out = exprProblems(name, doc);
+  for (const [jn, job] of Object.entries(doc?.jobs ?? {})) {
+    if (!job || typeof job !== "object") continue;
+    if ("environment" in job) {
+      const e = envName(job.environment);
+      if (typeof e !== "string" || e.includes("${{") || LAB_ENVS.test(e)) out.push(`${name}: job ${jn} environment must be a plain non-lab name (decoded)`);
+    }
+    if ("uses" in job && (typeof job.uses !== "string" || !job.uses.startsWith("./.github/workflows/") || /\/lab\.ya?ml$/i.test(job.uses))) {
+      out.push(`${name}: job ${jn} calls a workflow that is not a local non-lab file (decoded)`);
+    }
+    if (job.secrets === "inherit") out.push(`${name}: job ${jn} uses secrets: inherit (decoded)`);
+  }
+  return out;
+}
+let GUARD_RUN = null;
+function decodedLab(text) {
+  let doc;
+  try { doc = decode(text); } catch { return ["lab.yml: does not decode as YAML (fails closed)"]; }
+  const out = exprProblems("lab.yml", doc, { allowFin: true }).filter((p) => !/lab environment/.test(p));
+  const on = doc?.on;
+  const trig = typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {});
+  if (trig.length !== 1 || trig[0] !== "workflow_dispatch") out.push("lab.yml: decoded triggers must be only workflow_dispatch");
+  const jobs = doc?.jobs ?? {};
+  const g = jobs["branch-guard"];
+  const gKeys = g && typeof g === "object" ? Object.keys(g).sort().join(",") : "";
+  const step = g?.steps?.[0];
+  if (gKeys !== "runs-on,steps" || g.steps.length !== 1 || Object.keys(step ?? {}).sort().join(",") !== "name,run"
+      || (GUARD_RUN !== null && step.run !== GUARD_RUN)) {
+    out.push("lab.yml: the branch guard must be exactly one plain step with the fixed guard script (decoded)");
+  }
+  for (const [jn, job] of Object.entries(jobs)) {
+    if (jn === "branch-guard") continue;
+    const needs = Array.isArray(job?.needs) ? job.needs : [job?.needs];
+    if (!needs.includes("branch-guard")) out.push(`lab.yml: job ${jn} does not need branch-guard (decoded)`);
+    if (typeof job?.if !== "string" || STATUS_FN.test(job.if)) out.push(`lab.yml: job ${jn} needs a plain condition without status functions (decoded)`);
+    if (job && "continue-on-error" in job) out.push(`lab.yml: job ${jn} has continue-on-error (decoded)`);
+    if (job && "uses" in job) out.push(`lab.yml: job ${jn} calls another workflow (decoded)`);
+    if (job && "environment" in job) {
+      const e = envName(job.environment);
+      if (typeof e !== "string" || !/^(lab-admin|lab-send|lab-reconcile)$/.test(e)) out.push(`lab.yml: job ${jn} has an environment that is not a plain lab name (decoded)`);
+    }
+  }
+  return out;
+}
+
 export function checkAll(dir) {
   const out = [];
   for (const f of readdirSync(dir).filter((x) => /\.ya?ml$/.test(x))) {
@@ -111,6 +193,15 @@ export function checkAll(dir) {
     out.push(...(f === "lab.yml" ? checkLab(t) : checkOther(f, t)));
   }
   return out;
+}
+
+// The fixed guard script: the one in the committed lab.yml as reviewed (sha256 pinned below).
+import { createHash } from "node:crypto";
+const GUARD_SHA = "0c3bd81b958d64c4e2c7537fc8942d6ab7d83599cf354c25563846c2ee21998d";
+{
+  const t = readFileSync(new URL("../.github/workflows/lab.yml", import.meta.url), "utf8");
+  const run = decode(t)?.jobs?.["branch-guard"]?.steps?.[0]?.run ?? "";
+  GUARD_RUN = createHash("sha256").update(run).digest("hex") === GUARD_SHA ? run : "\u0000guard script changed: update GUARD_SHA after review";
 }
 
 function selfTest() {
@@ -149,6 +240,22 @@ function selfTest() {
     ["lab.yml job running even if the guard failed", checkLab(good.replace("if: inputs.action == 'install'", "if: always() && inputs.action == 'install'")).length > 0],
     ["lab.yml guard with continue-on-error", checkLab(good.replace("  branch-guard:\n    runs-on: ubuntu-latest\n", "  branch-guard:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n")).length > 0],
     ["lab.yml guard that does not exit", checkLab(good.replace(/(refs\/heads\/lab" \]; then\n[^\n]*\n\s*)exit 1/, "$1true")).length > 0],
+    ["comment ending in ': |' hiding an escaped environment", checkOther("x.yml", "jobs:\n  a:\n    environment: # see: |\n      name: \"lab\\x2dsend\"\n").length > 0],
+    ["comment ending in ': |' hiding an escaped FIN_ secret", checkOther("x.yml", "env: # x: |\n  A: \"${{ secrets.\\x46IN_DB_HOST }}\"\n").length > 0],
+    ["explicit-key environment expression", checkOther("x.yml", "jobs:\n  a:\n    ? environment\n    : ${{ inputs.e }}\n").length > 0],
+    ["tagged-key environment expression", checkOther("x.yml", "jobs:\n  a:\n    !!str environment: ${{ inputs.e }}\n").length > 0],
+    ["external reusable workflow", checkOther("x.yml", "jobs:\n  a:\n    uses: someone/repo/.github/workflows/w.yml@main\n    with:\n      e: lab-${{ 'send' }}\n").length > 0],
+    ["toJSON(secrets.*)", checkOther("x.yml", "env:\n  A: ${{ toJSON(secrets.*) }}\n").length > 0],
+    ["join(secrets.*, ',')", checkOther("x.yml", "env:\n  A: ${{ join(secrets.*, ',') }}\n").length > 0],
+    ["toJSON((secrets))", checkOther("x.yml", "env:\n  A: ${{ toJSON((secrets)) }}\n").length > 0],
+    ["a plain non-FIN_ secret is fine", checkOther("x.yml", "env:\n  A: ${{ secrets.HOBBIES_SIGNING_PASSWORD }}\n").length === 0],
+    ["lab.yml condition '... || success()'", checkLab(good.replace("if: inputs.action == 'install'", "if: inputs.action == 'install' || success()")).length > 0],
+    ["lab.yml block-scalar condition with always()", checkLab(good.replace("if: inputs.action == 'install'", "if: >-\n      always()")).length > 0],
+    ["lab.yml quoted if key with always()", checkLab(good.replace("if: inputs.action == 'install'", "\"if\": always()")).length > 0],
+    ["lab.yml guard step with if: false", checkLab(good.replace("      - name: Only from the owner-only lab branch\n", "      - name: Only from the owner-only lab branch\n        if: false\n")).length > 0],
+    ["lab.yml guard step with a shell override", checkLab(good.replace("      - name: Only from the owner-only lab branch\n", "      - name: Only from the owner-only lab branch\n        shell: sh\n")).length > 0],
+    ["lab.yml guard wrapped in ( ... ) || true", checkLab(good.replace('if [ "$GITHUB_REF" != "refs/heads/lab" ]; then', '( if [ "$GITHUB_REF" != "refs/heads/lab" ]; then').replace('echo "OK: running from lab', ') || true\n          echo "OK: running from lab')).length > 0],
+    ["a file that does not decode fails closed", checkOther("x.yml", "jobs:\n  a: [\n").length > 0],
     ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
   ];
   let bad = 0;

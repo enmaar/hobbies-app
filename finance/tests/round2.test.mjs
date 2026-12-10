@@ -82,7 +82,7 @@ test("F2: a reconciliation run is all-or-nothing: an error books nothing, and a 
       { idemKey: idem, grossCents: 5, vatCents: 0 }] }), /line reference/, "bad line");
     const after = (await t.j.su.query("select type from fin.ledger where seq > $1 order by seq", [before])).rows.map((r) => r.type);
     eq(after.join(), "RECON_OPEN,FREEZE", "nothing of the failed run booked; the open run + a freeze for the owner (V3 F-2, closeout)");
-    eq((await t.gw.query("select fin.reserve($1, 'w') r", [await intent(t.gw, t.apr)])).rows[0].r.ok, false, "spending stops after a failed run");
+    eq((await t.gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [await intent(t.gw, t.apr)])).rows[0].r.ok, false, "spending stops after a failed run");
     const open = (await t.j.su.query("select recon from fin.ledger where type = 'RECON_OPEN'")).rows[0].recon;
     await rejects(t.j.admin.query("select fin.unfreeze(null, 'too early')"), /still open/, "no unfreeze while the run is open");
     await t.j.admin.query("select fin.recon_abort($1, 'owner looked')", [open]);
@@ -123,8 +123,8 @@ test("A-m4/B-F5: an answer arriving after reconciliation settled the attempt is 
   const t = await setup("fin_r2_late");
   try {
     const i = await intent(t.gw, t.apr);
-    const r = (await t.gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
-    await t.gw.query("select fin.mark_sending($1, 'w', 'mock-provider', 'mock-image-1')", [r.attempt]);
+    const r = (await t.gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
+    await t.gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r.attempt]);
     const idem = (await t.gw.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
     await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 7, vatCents: 1, ref: "l-1" }] });
     const res = (await t.gw.query("select fin.record_answer($1, 'mock-provider', 'req_late', '{\"cost\":\"0.05\",\"currency\":\"USD\"}', 'abc') r", [r.attempt])).rows[0].r;

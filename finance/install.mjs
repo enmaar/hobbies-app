@@ -13,7 +13,7 @@ export const ROLES = ["fin_owner", "fin_gateway", "fin_reconciler", "fin_owner_a
 // Who may call what (D138 / design §8). Everything else: nobody (EXECUTE revoked from PUBLIC).
 export const GRANTS = {
   fin_gateway: ["create_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date,text,text)", "intent_by_key(text)",
-    "reserve(text,text)", "mark_sending(text,text,text,text)", "record_answer(text,text,text,jsonb,text)", "settle_from_usage(text)",
+    "reserve(text,text)", "mark_sending(text,text,text,text)", "record_answer(text,text,text,jsonb,text,text)", "settle_from_usage(text)",
     "hold(text,text)", "release(text,text,boolean,text)", "sweep()", "callback(text,boolean,text,text,jsonb,text)",
     "cancel(text,text,boolean)", "freeze(text,text)"],
   fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text)", "recon_close(text,text,jsonb,text)",

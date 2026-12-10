@@ -412,6 +412,7 @@ begin
     raise exception 'fin: approval amounts and limits must be positive';
   end if;
   if p_max_request_cents > p_amount then raise exception 'fin: per-request maximum above the approval amount'; end if;
+  if p_max_attempts > 10 then raise exception 'fin: at most 10 attempts per request'; end if;
   if p_categories is null or cardinality(p_categories) = 0 or array_position(p_categories, null) is not null then
     raise exception 'fin: an approval needs at least one category';
   end if;
@@ -609,6 +610,7 @@ declare i fin.v_intent; ap fin.v_approval; now_ts timestamptz; v_win text; v_acc
         v_used bigint; v_reqs int; v_scope text; v_idem text;
 begin
   perform fin._lock();
+  if p_worker is null or length(p_worker) < 16 then return '{"ok":false,"reason":"a lease secret of at least 16 characters is required"}'; end if;
   now_ts := fin._now();
   select * into i from fin.v_intent where id = p_intent;
   if not found then return '{"ok":false,"reason":"unknown intent"}'; end if;
@@ -634,7 +636,7 @@ begin
   -- Same logical job + same attempt number = same idempotency key, also after a recovery rebuilt the intent.
   v_idem := fin._idem(i.logical_key, n + 1);
   -- Any attempt number of this logical job already charged (booked by reconciliation after a recovery): never again.
-  if exists (select 1 from fin.ledger u, generate_series(1, greatest(ap.max_attempts, n + 1)) k
+  if exists (select 1 from fin.ledger u, generate_series(1, 10) k   -- every possible attempt number (approvals allow at most 10)
                where u.type = 'UNMATCHED_CHARGE' and u.payload->>'idem_key' = fin._idem(i.logical_key, k)
                  and u.payload->>'provider_account' = i.provider_account) then
     perform fin._set_intent_status(p_intent, 'DONE', 'performed before a recovery; its charge was booked by reconciliation');
@@ -720,7 +722,10 @@ begin
 end $$;
 
 -- An answer arrived. SENDING -> RECEIVED; after a HOLD it is only stored (LATE_ANSWER), never settles by itself.
-create function fin.record_answer(p_attempt text, p_provider_account text, p_provider_request_id text, p_usage jsonb, p_output_sha256 text)
+-- p_lease: the worker's lease secret. Only an answer recorded with it can settle from its usage numbers; any other
+-- (a callback, another session) is kept but holds the attempt at its worst case until reconciliation (closeout r2).
+create function fin.record_answer(p_attempt text, p_provider_account text, p_provider_request_id text, p_usage jsonb, p_output_sha256 text,
+                                  p_lease text default null)
 returns text language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 declare a fin.v_attempt;
 begin
@@ -732,6 +737,7 @@ begin
   end if;
   if a.state = 'SENDING' then
     perform fin._append('RECEIVED', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
+      'by_lease', coalesce(length(p_lease) >= 16 and fin._lease(p_lease) = a.lease_owner, false),
       'provider_account', p_provider_account, 'provider_request_id', p_provider_request_id, 'usage', p_usage,
       'output_sha256', p_output_sha256));
     return 'RECEIVED';
@@ -766,6 +772,11 @@ begin
   select * into a from fin.v_attempt where id = p_attempt;
   if not found or a.state <> 'RECEIVED' then raise exception 'fin: only a RECEIVED attempt settles from usage'; end if;
   select * into i from fin.v_intent where id = a.intent;
+  if not coalesce((select (l.payload->>'by_lease')::boolean from fin.ledger l where l.attempt = a.id and l.type = 'RECEIVED'), false) then
+    perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win,
+                        '{"reason":"answer not recorded by the worker holding the lease: reconciliation decides"}');
+    return 'HELD';
+  end if;
   if a.usage is null or a.usage->>'cost' is null or (a.usage->>'cost')::numeric < 0 then
     perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win, '{"reason":"answer without usage numbers"}');
     return 'HELD';
@@ -1039,12 +1050,16 @@ begin
   end if;
   -- covers_until (recovery): a real time, never in the future.
   if p_totals ? 'covers_until' then
+    if coalesce(p_totals->>'covers_until', '') !~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$' then
+      raise exception 'fin: covers_until is not a valid time (ISO 8601 with an explicit offset)';
+    end if;
     begin
       v_cov := (p_totals->>'covers_until')::timestamptz;
     exception when others then
       raise exception 'fin: covers_until is not a valid time';
     end;
     if v_cov is null or v_cov > fin._now() then raise exception 'fin: covers_until can''t be in the future'; end if;
+    p_totals := jsonb_set(p_totals, '{covers_until}', to_jsonb(to_char(v_cov at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
   end if;
   for r in select attempt, account, sum(amount) as net, sum(abs((payload->>'line_gross_cents')::bigint)) as g
            from fin.ledger where recon = p_recon and type = 'ADJUST' group by attempt, account loop

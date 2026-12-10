@@ -81,7 +81,7 @@ test("a REAL journal ignores the test clock and its timings can't change", async
     await gw.query("set fin.clock_offset = '400 days'");
     const apr = await approve(j.admin);
     const i = await intent(gw, apr);
-    const r = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+    const r = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
     eq(r.ok, true, "the 400-day offset was ignored (approval still valid)");
     await rejects(j.su.query("update fin.config set lease_seconds = 1"), /fixed on a real journal/, "timings fixed");
   } finally { await j.close(); }
@@ -146,8 +146,8 @@ test("recovery: drop the journal, import the last export: verified, frozen, in-f
     await g.run(await intent(gw, apr, { key: "lab_image:r1:hd#1" }));
     await g.run(await intent(gw, apr, { key: "lab_image:r2:hd#1" }));
     const i3 = await intent(gw, apr, { key: "lab_image:r3:hd#1" });
-    const r3 = (await gw.query("select fin.reserve($1, 'w') r", [i3])).rows[0].r;
-    await gw.query("select fin.mark_sending($1, 'w', 'mock-provider', 'mock-image-1')", [r3.attempt]); // in flight when the database is lost
+    const r3 = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i3])).rows[0].r;
+    await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r3.attempt]); // in flight when the database is lost
     rows = await exportRows(j.admin);
     before = await balance(j.admin, "INITIAL/LAB");
   } finally { await j.close(); }
@@ -176,13 +176,13 @@ test("recovery: drop the journal, import the last export: verified, frozen, in-f
     eq(after.frozen, true, "dispatch frozen");
     const gw = await k.as("fin_gateway");
     const i4 = await intent(gw, (await k.admin.query("select id from fin.v_approval limit 1")).rows[0].id, { key: "lab_image:r4:hd#1" });
-    eq((await gw.query("select fin.reserve($1, 'w') r", [i4])).rows[0].r.ok, false, "nothing new before the owner unfreezes");
+    eq((await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i4])).rows[0].r.ok, false, "nothing new before the owner unfreezes");
     await rejects(intent(gw, (await k.admin.query("select id from fin.v_approval limit 1")).rows[0].id, { key: "lab_image:r1:hd#1" }), /duplicate/, "old keys still protected after recovery");
     // Closeout: no unfreeze before a reconciliation run that covers the provider's usage up to the import.
     await rejects(k.admin.query("select fin.unfreeze(null, 'owner: too early')"), /after a recovery/, "unfreeze needs the recovery reconciliation");
     await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage since the export", lines: [], coversUntil: new Date().toISOString() });
     await k.admin.query("select fin.unfreeze(null, 'owner: reconciled after recovery')");
-    eq((await gw.query("select fin.reserve($1, 'w') r", [i4])).rows[0].r.ok, true, "owner unfroze");
+    eq((await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i4])).rows[0].r.ok, true, "owner unfroze");
     await rejects(k.admin.query("select fin.begin_import()"), /empty journal/, "never import over a live journal");
     eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live after recovery");
   } finally { await k.close(); }

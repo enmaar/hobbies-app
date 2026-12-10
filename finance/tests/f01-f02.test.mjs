@@ -26,7 +26,7 @@ test("F01: settle 9 EUR; restoring a synthetic Hobbies Test save from when 4 EUR
       receipts: [{ intent: A, amountCents: 400, journalHead: (await head(gw)).head, receipt: receiptRow ?? null }] };
     eq((await g.run(B)).status, "settled", "B");
     const C = await intent(gw, apr, { key: "lab_image:hero_c:hd#1", dims, fx: "1.21" });
-    eq((await gw.query("select fin.reserve($1, 'phone-a') r", [C])).rows[0].r.ok, true, "C reserved (open liability)");
+    eq((await gw.query("select fin.reserve($1, 'phone-a#test-lease-secret') r", [C])).rows[0].r.ok, true, "C reserved (open liability)");
     const before = { head: await head(gw), lab: await balance(gw, "INITIAL/LAB"), rows: JSON.stringify(await exportRows(j.admin)) };
     eq(before.lab.committed, 900 + 525, "9 EUR spent + 5.25 EUR open liability");
 
@@ -53,7 +53,7 @@ async function race(j, n, mkIntent, { worker = (k) => `w${k}`, devices = 2 } = {
   const ids = [];
   for (let k = 0; k < n; k++) ids.push(await mkIntent(conns[k], k));
   // All reserve at the same moment (two "devices" = two worker id families).
-  const res = await Promise.all(ids.map((id, k) => conns[k].query("select fin.reserve($1, $2) r", [id, `dev${k % devices}-${worker(k)}`]).then((x) => x.rows[0].r)));
+  const res = await Promise.all(ids.map((id, k) => conns[k].query("select fin.reserve($1, $2) r", [id, `dev${k % devices}-${worker(k)}#test-lease-secret`]).then((x) => x.rows[0].r)));
   return res;
 }
 

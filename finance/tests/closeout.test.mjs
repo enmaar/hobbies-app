@@ -95,7 +95,7 @@ test("standing envelope: a standing monthly approval of 5.00 passes 5.00 in a mo
     const res = [];
     for (let k = 0; k < 6; k++) {
       const i = await intent(gw, apr, { key: `lab_image:stand${k}:hd#1`, dims, fx: FX });
-      res.push((await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r);
+      res.push((await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r);
     }
     eq(res.filter((r) => r.ok).length, 4, "4 x 105 = 420 fits 500; a 5th (525) does not (the month has 9.00 free)");
     ok(res.filter((r) => !r.ok).every((r) => r.deferred && /approval amount/.test(r.reason)), "refused by the approval amount, deferred");
@@ -106,7 +106,7 @@ test("standing envelope: a standing monthly approval of 5.00 passes 5.00 in a mo
     try {
       const fxDate = new Date(Date.now() + 32 * 86400000).toISOString().slice(0, 10);
       const i = await intent(gw, apr, { key: "lab_image:stand-next:hd#1", dims, fx: FX, fxDate });
-      const nr = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+      const nr = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
       eq(nr.ok, true, "renews per month: " + JSON.stringify(nr));
     } finally { await gw.query("reset fin.clock_offset"); }
   } finally { await j.close(); }
@@ -119,7 +119,7 @@ test("after the operational transition: INITIAL takes no new reservation, approv
     const apr = await approve(j.admin);
     const i = await intent(gw, apr, { key: "lab_image:trans:hd#1", dims: DIM10, fx: FX });
     await j.admin.query("select fin.operational_start('test: go live')");
-    const r = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+    const r = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
     eq(r.ok, false, "INITIAL reservation refused");
     ok(/creation phase has ended/.test(r.reason), "reason: " + r.reason);
     await rejects(approve(j.admin), /creation phase has ended/, "INITIAL approval refused");
@@ -149,8 +149,8 @@ test("two workers, one uncertain send: B can't reserve, release or vouch for A's
     ok(att, "A's attempt is in flight");
     const b = await B.run(i);
     eq(b.status, "refused", "B's reserve is refused while A's attempt has not ended");
-    await rejects(gwB.query("select fin.release($1, 'worker-B', true, 'B says free')", [att]), /only the worker that reserved/, "B can't release A's attempt");
-    const c = (await gwB.query("select fin.cancel($1, 'worker-B', true) r", [i])).rows[0].r;
+    await rejects(gwB.query("select fin.release($1, 'worker-B#test-lease-secret', true, 'B says free')", [att]), /only the worker that reserved/, "B can't release A's attempt");
+    const c = (await gwB.query("select fin.cancel($1, 'worker-B#test-lease-secret', true) r", [i])).rows[0].r;
     eq(c[0][att], "HELD", "B's 'confirmed no charge' can't release A's sent attempt: held at worst case");
     eq((await money(j.admin, att)).held, 11, "held 11");
     const a = await runA;
@@ -284,13 +284,13 @@ test("a lost connection between the reconciliation rollback and the freeze: the 
     eq((await j.su.query("select count(*)::int n from fin.ledger where type in ('SETTLE','ADJUST','UNMATCHED_CHARGE') and recon is not null")).rows[0].n, 0, "nothing of the run booked");
     eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "still frozen (the run is open)");
     const i2 = await intent(gw, apr, { key: "lab_image:disc2:hd#1", dims: DIM10, fx: FX });
-    eq((await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r.reason, "frozen", "no spending");
+    eq((await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i2])).rows[0].r.reason, "frozen", "no spending");
     await rejects(j.admin.query("select fin.unfreeze(null, 'too early')"), /still open/, "unfreeze waits for the owner to abort the run");
     const recon = (await j.su.query("select recon from fin.ledger where type = 'RECON_OPEN'")).rows[0].recon;
     await j.admin.query("select fin.recon_abort($1, 'owner: the run died, nothing booked')", [recon]);
     eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "abort alone keeps it frozen");
     await j.admin.query("select fin.unfreeze(null, 'owner: reviewed')");
-    eq((await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r.ok, true, "spending again after the owner");
+    eq((await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i2])).rows[0].r.ok, true, "spending again after the owner");
     eq(prov.calls, 1, "provider calls");
   } finally { await j.close(); }
 });
@@ -374,7 +374,7 @@ test("recovery: the charged attempt was #2 (#1 a free refusal, or never sent and
         eq((await g.run(i)).status, "released", "attempt 1: documented free refusal");
       } else {
         await j.su.query("update fin.config set lease_seconds = 0");
-        eq((await gw.query("select fin.reserve($1, 'crashed-worker') r", [i])).rows[0].r.ok, true, "attempt 1 reserved, never sent");
+        eq((await gw.query("select fin.reserve($1, 'crashed-worker#test-lease-secret') r", [i])).rows[0].r.ok, true, "attempt 1 reserved, never sent");
         await gw.query("select fin.sweep()");
         await j.su.query("update fin.config set lease_seconds = 120");
       }
@@ -426,11 +426,11 @@ test("the lease is a secret: a second gateway session that reads lease_owner can
     const gwB = await j.as("fin_gateway");
     const apr = await approve(j.admin);
     const i = await intent(gwA, apr, { key: "lab_image:lease:hd#1", dims: DIM10, fx: FX });
-    const r = (await gwA.query("select fin.reserve($1, 'secret-of-A') r", [i])).rows[0].r;
+    const r = (await gwA.query("select fin.reserve($1, 'secret-of-A#test-lease-secret') r", [i])).rows[0].r;
     const seen = (await gwB.query("select lease_owner from fin.v_attempt where id = $1", [r.attempt])).rows[0].lease_owner;
     ok(seen !== "secret-of-A", "the view never shows the secret");
     eq((await gwB.query("select fin.mark_sending($1, $2, 'mock-provider', 'mock-image-1') ok", [r.attempt, seen])).rows[0].ok, false, "B can't send with what it read");
-    eq((await gwA.query("select fin.mark_sending($1, 'secret-of-A', 'mock-provider', 'mock-image-1') ok", [r.attempt])).rows[0].ok, true, "A sends");
+    eq((await gwA.query("select fin.mark_sending($1, 'secret-of-A#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [r.attempt])).rows[0].ok, true, "A sends");
     await rejects(gwB.query("select fin.release($1, $2, true, 'B says free')", [r.attempt, seen]), /only the worker that reserved/, "B can't release with what it read");
     eq((await gwB.query("select fin.cancel($1, $2, true) r", [i, seen])).rows[0].r[0][r.attempt], "HELD", "B's vouching with what it read holds it");
     const lab = await balance(j.admin, "INITIAL/LAB");
@@ -453,9 +453,9 @@ test("an INITIAL reservation made just before the operational transition is not 
     const gw = await j.as("fin_gateway");
     const apr = await approve(j.admin);
     const i = await intent(gw, apr, { key: "lab_image:trans2:hd#1", dims: DIM10, fx: FX });
-    const r = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+    const r = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
     await j.admin.query("select fin.operational_start('test: go live')");
-    eq((await gw.query("select fin.mark_sending($1, 'w', 'mock-provider', 'mock-image-1') ok", [r.attempt])).rows[0].ok, false, "not sent");
+    eq((await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [r.attempt])).rows[0].ok, false, "not sent");
   } finally { await j.close(); }
 });
 
@@ -483,6 +483,75 @@ test("a provider that throws at once (not even a promise) is held, never left in
     const r = await new Gateway({ db: gw, provider: p, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:sync:hd#1", dims: DIM10, fx: FX }));
     eq(r.status, "held", "held");
     eq((await money(j.admin, r.attempt)).held, 11, "at worst case");
+  } finally { await j.close(); }
+});
+
+// ---- Internal correction round 2 (verifiers 8.8 / 8.5): each case fails on bbe6a7a. ----
+
+test("recovery: a lower max_attempts on the re-approval can't hide a charged attempt #2 (approvals allow at most 10)", async () => {
+  const j = await freshJournal("fin_cl_rec3");
+  let rows, prov;
+  try {
+    rows = await exportRows(j.admin);                                        // export before approval and intent exist
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin, { maxAttempts: 3 });
+    const i = await intent(gw, apr, { key: "lab_image:rec3:hd#1", dims: DIM10, fx: FX });
+    prov = mockProvider([{ kind: "free_refusal" }, { kind: "ok", cost: "0.05" }]);
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    eq((await g.run(i)).status, "released", "#1 free refusal");
+    eq((await g.run(i)).status, "settled", "#2 charged");
+    await rejects(approve(j.admin, { maxAttempts: 11 }), /at most 10 attempts/, "attempt cap");
+  } finally { await j.close(); }
+  const k = await freshJournal("fin_cl_rec3", { genesis: false });
+  try {
+    await k.admin.query("select fin.begin_import()");
+    for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
+    await k.admin.query("select fin.finish_import('owner: recover')");
+    await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage", lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
+    await k.admin.query("select fin.unfreeze('INITIAL', 'owner: reviewed (no approval existed, booked on INITIAL)')");
+    await k.admin.query("select fin.unfreeze(null, 'owner')");
+    const gw = await k.as("fin_gateway");
+    const apr = await approve(k.admin, { maxAttempts: 1 });                  // re-approved with a lower attempt limit
+    const calls = prov.calls;
+    const r = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:rec3:hd#1", dims: DIM10, fx: FX }));
+    eq(r.status, "already_done", "not sent again");
+    eq(prov.calls, calls, "provider calls unchanged");
+    eq((await balance(k.admin, "INITIAL")).committed, 5, "paid once (booked on INITIAL: the approval was lost too)");
+  } finally { await k.close(); }
+});
+
+test("covers_until needs an explicit offset and is stored as UTC (a session time zone can't move it)", async () => {
+  const j = await freshJournal("fin_cl_covers2");
+  try {
+    const rc = await j.as("fin_reconciler");
+    for (const bad of ["2026-12-10 08:00:00", "now", "today", "-infinity", "epoch"]) {
+      await rejects(reconcile(rc, { providerAccount: "mock-provider", source: "x", lines: [], coversUntil: bad }), /not a valid time/, "refused: " + bad);
+      const open = (await j.su.query("select recon from fin.ledger o where type = 'RECON_OPEN' and not exists (select 1 from fin.ledger c where c.type = 'RECON' and c.recon = o.recon)")).rows;
+      for (const o of open) await j.admin.query("select fin.recon_abort($1, 'owner: test cleanup')", [o.recon]);
+    }
+    await rc.query("set timezone = 'Pacific/Kiritimati'");
+    const t = new Date(Date.now() - 60000);
+    const iso = t.toISOString().replace("Z", "+00:00");
+    await reconcile(rc, { providerAccount: "mock-provider", source: "x", lines: [], coversUntil: iso });
+    const stored = (await j.su.query("select payload->'totals'->>'covers_until' c from fin.ledger where type = 'RECON' and payload->>'result' = 'matched'")).rows[0].c;
+    eq(stored, t.toISOString().replace(/\.(\d{3})Z$/, ".$1000Z"), "stored normalized in UTC");
+  } finally { await j.close(); }
+});
+
+test("an answer recorded without the lease never settles from its own numbers (another session, or a callback): held", async () => {
+  const j = await freshJournal("fin_cl_answerlease");
+  try {
+    const gwA = await j.as("fin_gateway");
+    const gwB = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const i = await intent(gwA, apr, { key: "lab_image:ans:hd#1", dims: DIM10, fx: FX });
+    const r = (await gwA.query("select fin.reserve($1, 'secret-of-A-0123456') r", [i])).rows[0].r;
+    await gwA.query("select fin.mark_sending($1, 'secret-of-A-0123456', 'mock-provider', 'mock-image-1')", [r.attempt]);
+    await gwB.query(`select fin.record_answer($1, 'mock-provider', 'req_b', '{"cost":"0","currency":"USD"}', null)`, [r.attempt]);
+    eq((await gwB.query("select fin.settle_from_usage($1) s", [r.attempt])).rows[0].s, "HELD", "B's zero-cost answer can't settle it");
+    const m = await money(j.admin, r.attempt);
+    eq(m.held, 11, "held at worst case"); eq(m.spent, 0, "nothing settled");
+    eq((await gwA.query("select fin.reserve($1, 'short') r", [await intent(gwA, apr, { key: "lab_image:ans2:hd#1", dims: DIM10, fx: FX })])).rows[0].r.ok, false, "a short lease secret is refused");
   } finally { await j.close(); }
 });
 

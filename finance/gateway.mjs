@@ -71,8 +71,8 @@ export class Gateway {
       }
       if (e.code === "TIMEOUT") {
         // The provider may still answer: keep the answer as a LATE_ANSWER (no money moves; only reconciliation ends the hold).
-        this.lateAnswers.push(sent.then((x) => x, () => null).then((late) => late?.requestId && this.db.query("select fin.record_answer($1, $2, $3, $4, $5)",
-          [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null]))
+        this.lateAnswers.push(sent.then((x) => x, () => null).then((late) => late?.requestId && this.db.query("select fin.record_answer($1, $2, $3, $4, $5, $6)",
+          [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null, this.lease]))
           .catch((err) => { this.lateErrors.push({ attempt, error: String(err?.message ?? err) }); }));
       }
       return { status: "held", attempt };
@@ -81,8 +81,8 @@ export class Gateway {
       await this.q("select fin.release($1, $2, true, 'documented free refusal')", [attempt, this.lease]);
       return { status: "released", attempt };
     }
-    const rec = (await this.q("select fin.record_answer($1, $2, $3, $4, $5) as r",
-      [attempt, this.provider.providerAccount, res.requestId, res.usage ? JSON.stringify(res.usage) : null, res.outputSha256 ?? null])).rows[0].r;
+    const rec = (await this.q("select fin.record_answer($1, $2, $3, $4, $5, $6) as r",
+      [attempt, this.provider.providerAccount, res.requestId, res.usage ? JSON.stringify(res.usage) : null, res.outputSha256 ?? null, this.lease])).rows[0].r;
     this.crash("answer");
     // Reconciliation may already have settled or held it while the provider was answering: the answer is kept, no money moves.
     if (rec === "LATE_ANSWER") return { status: "late_answer", attempt };

@@ -13,7 +13,7 @@ const idemOf = async (att) => (await gw.query("select idem_key from fin.v_attemp
 
 test("A1/B4: recovery HOLDS an attempt that was only RESERVED at export time (it may have been sent later); no second send", async () => {
   const i = await intent(gw, apr, { key: "lab_image:r1-reserved:hd#1" });
-  const r = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+  const r = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
   const rows = await exportRows(j.admin);
   const k = await freshJournal("fin_r1_rec", { genesis: false });
   try {
@@ -32,7 +32,7 @@ test("A1/B4: recovery HOLDS an attempt that was only RESERVED at export time (it
     const out = await reconcile(krc, { providerAccount: "mock-provider", source: "after recovery", lines: [{ idemKey: r.idem_key, grossCents: 5, vatCents: 1, ref: "r1-1" }] });
     eq(out.results.SETTLED, 1, "settled from the provider record");
   } finally { await k.close(); }
-  await gw.query("select fin.release($1, 'w', false, 'cleanup')", [r.attempt]);
+  await gw.query("select fin.release($1, 'w#test-lease-secret', false, 'cleanup')", [r.attempt]);
 });
 
 test("A2: an invoice line for an attempt still SENDING or RECEIVED is booked (invoice is authoritative), never dropped as 'matched'", async () => {
@@ -46,8 +46,8 @@ test("A2: an invoice line for an attempt still SENDING or RECEIVED is booked (in
   eq(out.results.SETTLED, 1, "settled by the invoice");
   eq(Number((await gw.query("select spent_cents from fin.v_money where attempt = $1", [a.id])).rows[0].spent_cents), 200, "real 2.00 booked");
   const i2 = await intent(gw, apr);
-  const r2 = (await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r;
-  await gw.query("select fin.mark_sending($1, 'w', 'mock-provider', 'mock-image-1')", [r2.attempt]);
+  const r2 = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i2])).rows[0].r;
+  await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r2.attempt]);
   await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: await idemOf(r2.attempt), grossCents: 4, vatCents: 1, ref: "r1-3" }] });
   eq((await gw.query("select state from fin.v_attempt where id = $1", [r2.attempt])).rows[0].state, "SETTLED", "SENDING settled by the invoice");
   void late;
