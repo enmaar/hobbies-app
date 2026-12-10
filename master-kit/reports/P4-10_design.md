@@ -71,7 +71,7 @@ a separate owner decision.
    prices above. OpenAI gives no per-request invoice lines, so reconciliation is by total: after the run the owner
    reads one number on OpenAI's Usage page for the hobbies-lab project and Claude compares it with the journal;
    a difference above €0.10 freezes the account (proposed **D148**).
-5. Images come back as a run artifact (kept 7 days). Note: artifacts of a public repository can be downloaded by any
+5. Images come back as a run artifact (kept 14 days, as long as the envelope). A re-run after a stop needs the earlier images (boss chain): Claude then adds them back by hand; the run refuses to send without them. Note: artifacts of a public repository can be downloaded by any
    signed-in GitHub user; the lab art is an original monk and boss with no personal data, and the logs print no
    prompts, amounts or keys. Claude fetches the artifact through the owner's linked computer.
 

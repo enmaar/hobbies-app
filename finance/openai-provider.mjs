@@ -39,7 +39,7 @@ export function costFromUsage(u) {
   // no cost -> the attempt is HELD at its worst case for reconciliation (pre-spend review F3).
   if (u.input_tokens !== undefined && Number(u.input_tokens) !== t + i) return null;
   const od = u.output_tokens_details;
-  if (od && typeof od === "object" && Object.entries(od).some(([k, v]) => k !== "image_tokens" && Number(v) > 0)) return null;
+  if (od && typeof od === "object" && Object.entries(od).some(([k, v]) => k !== "image_tokens" && Number(v) !== 0)) return null;
   // integer nano-dollars per token: text 5,000, image in 8,000, image out 30,000 (exact, no floating point)
   const nano = BigInt(t) * 5000n + BigInt(i) * 8000n + BigInt(o) * 30000n;
   const s = nano.toString().padStart(10, "0");

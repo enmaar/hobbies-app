@@ -200,7 +200,7 @@ jobs:
         with:
           name: p4-10-images
           path: ${{ runner.temp }}/p4-10-images
-          retention-days: 7
+          retention-days: 14
       - name: Log check (nothing sensitive printed)
         if: always()
         run: if grep -Eiq 'postgres(ql)?://|neon\.tech|sk-[A-Za-z0-9_-]{8,}' run.log; then echo "::error::sensitive text in the log"; exit 1; fi

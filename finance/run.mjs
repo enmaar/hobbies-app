@@ -167,7 +167,9 @@ async function cmdGenerate() {
   } finally {
     // Late answers after a timeout are still recorded (as LATE_ANSWER) before the connection closes; bounded wait.
     const late = gateways.flatMap((g) => g.lateAnswers);
-    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => setTimeout(r, 120000))]);
+    let t;
+    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => { t = setTimeout(r, 120000); })]);
+    clearTimeout(t);
     const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
     await c.end();

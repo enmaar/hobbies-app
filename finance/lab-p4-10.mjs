@@ -172,7 +172,8 @@ export async function reconcileTotal(db, { ownerUsd }) {
     `select a.state, a.usage->>'cost' as cost, i.fx_rate from fin.v_attempt a join fin.v_intent i on i.id = a.intent
       where i.provider_account = $1`, [OPENAI_PROVIDER_ACCOUNT])).rows;
   if (!rows.length) throw new Error("no OpenAI attempts in the journal yet");
-  const fx = Number(rows[0].fx_rate);
+  // The lowest rate gives the largest euro difference: the conservative choice when re-runs used other days' rates.
+  const fx = Math.min(...rows.map((r) => Number(r.fx_rate)));
   // Exact sums in nano-dollars (costs have at most 9 decimals).
   const nano = (v) => { const [a, b = ""] = String(v).split("."); return BigInt(a) * 1000000000n + BigInt((b + "000000000").slice(0, 9)); };
   const journal = rows.filter((r) => r.state === "SETTLED" && r.cost != null).reduce((t, r) => t + nano(r.cost), 0n);
