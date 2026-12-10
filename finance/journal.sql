@@ -616,6 +616,29 @@ begin
   end if;
 end $$;
 
+-- What an approval has used in a money window (standing approvals: per month; others: everything): reserved + held +
+-- spent of its attempts, post-export charges booked on it, and unidentified charges the owner resolved onto it; and the
+-- number of requests (distinct jobs) behind that. Used by reserve AND again by mark_sending (third verification).
+create function fin._approval_usage(p_approval text, p_win text, out used_cents bigint, out requests int)
+language plpgsql stable security definer set search_path = fin, pg_catalog as $$
+declare ap fin.v_approval;
+begin
+  select * into ap from fin.v_approval where id = p_approval;
+  select count(distinct m.intent), coalesce(sum(m.reserved_cents + m.held_cents + m.spent_cents), 0) into requests, used_cents
+    from fin.v_money m where m.approval = ap.id and (not ap.standing or m.win = p_win);
+  -- Post-export spending booked by a recovery reconciliation counts against its original approval too.
+  used_cents := used_cents + coalesce((select sum(u.amount) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
+                                         and (not ap.standing or u.win = p_win)), 0);
+  requests := requests + (select count(distinct u.intent) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
+                            and (not ap.standing or u.win = p_win)
+                            and not exists (select 1 from fin.v_money m where m.intent = u.intent and m.approval = ap.id));
+  -- An unattributed charge the owner resolved against this approval counts too (money and one request).
+  used_cents := used_cents + coalesce((select sum((r.payload->>'charge_cents')::bigint) from fin.ledger r where r.type = 'RESOLVE'
+                                         and r.approval = ap.id and (not ap.standing or r.win = p_win)), 0);
+  requests := requests + (select count(*) from fin.ledger r where r.type = 'RESOLVE' and r.approval = ap.id
+                            and (not ap.standing or r.win = p_win))::int;
+end $$;
+
 -- Reserve one attempt's worst case against every cap it touches. Returns {"ok":true,"attempt":..} or
 -- {"ok":false,"reason":..}; a budget shortfall marks the intent DEFERRED_BUDGET (it is reused later, same key).
 create function fin.reserve(p_intent text, p_worker text) returns jsonb
@@ -678,19 +701,7 @@ begin
   if fin.frozen_of(v_acc) then return '{"ok":false,"reason":"frozen"}'; end if;
 
   -- Envelope: request count and money (standing approvals count per month window). No second margin.
-  select count(distinct m.intent), coalesce(sum(m.reserved_cents + m.held_cents + m.spent_cents), 0) into v_reqs, v_used
-    from fin.v_money m where m.approval = ap.id and (not ap.standing or m.win = v_win);
-  -- Post-export spending booked by a recovery reconciliation counts against its original approval too.
-  v_used := v_used + coalesce((select sum(u.amount) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
-                                 and (not ap.standing or u.win = v_win)), 0);
-  v_reqs := v_reqs + (select count(distinct u.intent) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
-                        and (not ap.standing or u.win = v_win)
-                        and not exists (select 1 from fin.v_money m where m.intent = u.intent and m.approval = ap.id));
-  -- An unattributed charge the owner resolved against this approval counts too (money and one request).
-  v_used := v_used + coalesce((select sum((r.payload->>'charge_cents')::bigint) from fin.ledger r where r.type = 'RESOLVE'
-                                 and r.approval = ap.id and (not ap.standing or r.win = v_win)), 0);
-  v_reqs := v_reqs + (select count(*) from fin.ledger r where r.type = 'RESOLVE' and r.approval = ap.id
-                        and (not ap.standing or r.win = v_win));
+  select u.used_cents, u.requests into v_used, v_reqs from fin._approval_usage(ap.id, v_win) u;
   if not exists (select 1 from fin.v_attempt where intent = p_intent and (not ap.standing or v_attempt.win = v_win)) and v_reqs >= ap.max_requests then
     perform fin._set_intent_status(p_intent, 'DEFERRED_BUDGET', 'approval request count used up');
     return '{"ok":false,"reason":"approval request count used up","deferred":true}';
@@ -750,6 +761,30 @@ begin
     perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'an unidentified provider charge awaits the owner''s resolution'));
     return false;
   end if;
+  -- The approval's limits again, now: an attribution after this reservation was made (fin.resolve_charge, a
+  -- recovered charge) may have used up its money or requests. This reservation is already in the usage (counted
+  -- once). Over a limit: never sent; the reservation is released at once and the job waits (DEFERRED_BUDGET).
+  declare v_u bigint; v_r int; v_scope text := a.account; v_why text;
+  begin
+    select u.used_cents, u.requests into v_u, v_r from fin._approval_usage(ap.id, a.win) u;
+    if v_u > ap.amount_cents then v_why := 'approval amount would be passed';
+    elsif v_r > ap.max_requests then v_why := 'approval request count used up';
+    end if;
+    while v_why is null loop
+      if fin.committed_of(v_scope) > fin.ceiling_of(v_scope) - fin.margin_of(fin.ceiling_of(v_scope)) then
+        v_why := 'cap ' || v_scope || ' would be passed';
+      end if;
+      exit when position('/' in v_scope) = 0 or v_scope like 'OPERATIONAL/%';
+      v_scope := regexp_replace(v_scope, '/[^/]+$', '');
+    end loop;
+    if v_why is not null then
+      perform fin._append('RELEASE', a.account, a.approval, a.intent, a.id, null, 0, a.win,
+                          jsonb_build_object('reason', 'not sent: ' || v_why || ' (checked again before sending)', 'documented_free_refusal', false));
+      perform fin._set_intent_status(a.intent, 'DEFERRED_BUDGET', v_why);
+      perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', v_why));
+      return false;
+    end if;
+  end;
   -- The owner identified an earlier charge as this very job (or it was ended otherwise): a reservation made before
   -- that never sends.
   if i.status = 'DONE' or exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
@@ -1235,6 +1270,9 @@ begin
   end if;
   if coalesce(p_unrelated, false) and u.payload->>'idem_key' ~ '^idem_[0-9a-f]{32}$' then
     raise exception 'fin: this charge carries an app idempotency key: it was an app job; name the job';
+  end if;
+  if p_logical_key is not null and p_logical_key !~ '^[a-z0-9_:/.-]+#[0-9]+$' then
+    raise exception 'fin: logical key must be <category:target:profile>#<ordinal> (as for a new job)';
   end if;
   if p_logical_key is not null then
     if exists (select 1 from fin.v_intent where logical_key = p_logical_key and provider_account <> p_provider_account) then

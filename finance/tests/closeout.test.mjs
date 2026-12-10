@@ -1003,4 +1003,98 @@ test("a reservation of the very job the owner identifies as an unattributed char
   } finally { await j.close(); }
 });
 
+async function attribution(name, amount) {
+  const j = await freshJournal(name);
+  const gw = await j.as("fin_gateway");
+  const apr = await approve(j.admin, { amount, maxRequest: 15 });
+  const ib = await intent(gw, apr, { key: "lab_image:job-b:hd#1", dims: DIM10, fx: FX });
+  const res = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [ib])).rows[0].r;
+  eq(res.ok, true, "B reserved first (11)");
+  eq((await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "recovered",
+    lines: [{ requestId: "rec-a", grossCents: 7, ref: "att-a" }] })).results.UNMATCHED, 1, "7 recovered, unidentified");
+  await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')").catch(() => {});
+  await j.admin.query("select fin.unfreeze(null, 'owner')");
+  await j.admin.query("select fin.resolve_charge('mock-provider', 'att-a', 'lab_image:job-a:hd#1', $1, false, 'owner: that was job A')", [apr]);
+  return { j, gw, apr, res, ib };
+}
+
+test("an attribution after a reservation is enforced again before sending: approval 15, B reserved 11, 7 attributed to A -> B never sent, 7 kept", async () => {
+  const { j, gw, apr, res, ib } = await attribution("fin_cv4_att_over", 15);
+  try {
+    const prov = mockProvider();
+    eq((await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [res.attempt])).rows[0].ok, false, "B is not sent: 7 + 11 > 15");
+    eq(await attemptState(j.admin, res.attempt), "RELEASED", "B's reservation released at once (nothing was sent)");
+    eq((await j.admin.query("select status from fin.v_intent where id = $1", [ib])).rows[0].status, "DEFERRED_BUDGET", "B waits");
+    eq((await new Gateway({ db: gw, provider: prov, worker: "w2" }).run(ib)).status, "deferred", "B retried: deferred");
+    eq(prov.calls, 0, "zero sends for B");
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 7, available: 3993 }), "the 7 charge is kept, B's 11 freed");
+    const u = (await j.su.query("select used_cents, requests from fin._approval_usage($1, 'INITIAL')", [apr])).rows[0];
+    eq(Number(u.used_cents) + "|" + u.requests, "7|2", "approval: 7; requests A + B (a released attempt keeps counting as a request, as before)");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live");
+  } finally { await j.close(); }
+});
+
+test("an attribution within the approval's limits still lets the earlier reservation send (counted once)", async () => {
+  const { j, gw, apr, res } = await attribution("fin_cv4_att_within", 18);
+  try {
+    eq((await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [res.attempt])).rows[0].ok, true, "7 + 11 = 18 <= 18: sent");
+    const u = (await j.su.query("select used_cents, requests from fin._approval_usage($1, 'INITIAL')", [apr])).rows[0];
+    eq(Number(u.used_cents) + "|" + u.requests, "18|2", "reservation counted once: 7 + 11, two requests");
+  } finally { await j.close(); }
+});
+
+test("resolve_charge checks a named job like create_intent: empty, blank or malformed names are refused and the provider stays blocked", async () => {
+  const j = await freshJournal("fin_cv4_keysyntax");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "console", lines: [{ requestId: "c-1", grossCents: 5, ref: "ks-1" }] });
+    await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')").catch(() => {});
+    await j.admin.query("select fin.unfreeze(null, 'owner')");
+    const prov = mockProvider();
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    const job = await intent(gw, apr, { key: "lab_image:after:hd#1", dims: DIM10, fx: FX });
+    for (const bad of ["", "   ", "not a key", "Lab_Image:X:hd#1", "lab_image:x:hd", "lab_image:x:hd#", "lab_image:x:hd#1 "]) {
+      await rejects(j.admin.query("select fin.resolve_charge('mock-provider', 'ks-1', $1, $2, false, 'owner')", [bad, apr]), /logical key must be/, "refused: " + JSON.stringify(bad));
+      const r = await g.run(job);
+      eq(r.status, "refused", "still blocked after " + JSON.stringify(bad)); ok(/unattributed provider charge/.test(r.reason), r.reason);
+      eq(prov.calls, 0, "no call after " + JSON.stringify(bad));
+    }
+    eq((await j.su.query("select count(*)::int n from fin.ledger where type = 'RESOLVE'")).rows[0].n, 0, "nothing resolved");
+    // Both valid choices still work: a well-formed job name, or an explicit "unrelated".
+    await j.admin.query("select fin.resolve_charge('mock-provider', 'ks-1', 'lab_image:earlier:hd#1', $1, false, 'owner: that was earlier')", [apr]);
+    eq((await g.run(job)).status, "settled", "sends again"); eq(prov.calls, 1, "one call");
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "console", lines: [{ requestId: "c-2", grossCents: 3, ref: "ks-2" }] });
+    await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')").catch(() => {});
+    await j.admin.query("select fin.unfreeze(null, 'owner')");
+    await j.admin.query("select fin.resolve_charge('mock-provider', 'ks-2', null, $1, true, 'owner: my console test')", [apr]);
+    eq((await g.run(await intent(gw, apr, { key: "lab_image:after2:hd#1", dims: DIM10, fx: FX }))).status, "settled", "unrelated: sends again");
+    eq(prov.calls, 2, "two calls");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live");
+  } finally { await j.close(); }
+});
+
+test("a charge moved onto a child account above its ceiling freezes the child; the parent counts it once; the rebuild agrees", async () => {
+  const j = await freshJournal("fin_cv4_ceiling");
+  try {
+    await j.admin.query("select fin.transfer('INITIAL/LAB', 'INITIAL/CREATION', 3880, 'owner: LAB keeps 120')");
+    const lab = await approve(j.admin, { account: "INITIAL/LAB", amount: 20, maxRequest: 15 });
+    await approve(j.admin, { account: "INITIAL/CREATION", amount: 500 });
+    eq((await balance(j.admin, "INITIAL/LAB")).ceiling, 120, "LAB ceiling 120");
+    eq((await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "recovered",
+      lines: [{ requestId: "c-big", grossCents: 130, ref: "ce-1" }] })).results.UNMATCHED, 1, "booked");
+    await j.admin.query("select fin.unfreeze('INITIAL', 'owner')").catch(() => {});
+    await j.admin.query("select fin.unfreeze(null, 'owner')");
+    const before = async () => ({ lab: await balance(j.admin, "INITIAL/LAB"), cre: await balance(j.admin, "INITIAL/CREATION"), ini: await balance(j.admin, "INITIAL") });
+    let b = await before();
+    eq([b.ini.committed, b.lab.committed, b.cre.committed, b.lab.frozen].join("|"), "130|0|0|false", "on the parent, LAB not frozen");
+    await j.admin.query("select fin.resolve_charge('mock-provider', 'ce-1', null, $1, true, 'owner: my console try, on LAB')", [lab]);
+    b = await before();
+    eq(b.lab.committed, 130, "LAB holds the 130"); eq(b.lab.frozen, true, "LAB frozen: 130 > ceiling 120");
+    eq(b.ini.committed, 130, "the parent counts it once"); eq(b.cre.committed, 0, "CREATION untouched"); eq(b.cre.frozen, false, "CREATION not frozen");
+    eq((await j.su.query("select count(*)::int n from fin.ledger where type = 'FREEZE' and account = 'INITIAL/LAB' and payload->>'reason' like '%above its ceiling%'")).rows[0].n, 1, "the ceiling freeze is chained");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live (child, parent, frozen)");
+  } finally { await j.close(); }
+});
+
 await run("closeout");
