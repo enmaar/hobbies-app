@@ -1,10 +1,10 @@
 # P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
 
-**Status (2026-12-10, latest):** third ChatGPT verification **8.9, BLOCK** (late-refusal correction closed; three
-attribution corrections). Done (§10): internal **9.3 / 9.0 accept** with small follow-ups applied. Ready for the fourth
-ChatGPT verification (`reports/P4-09b_verification4_chatgpt_prompt.md`). No app code, no emulator. **Owner AC4 pending.
-G07 OPEN.** €0.
+**Status (2026-12-10, latest):** the fourth ChatGPT verification asked for one bounded fix (the recovered-request count
+for standing approvals). Done in `5eba707` (§11): failing first, internal **9.5 / 9.4 accept**. No app code, no emulator.
+**Owner AC4 pending. G07 OPEN.** €0.
 
+Before that: the third ChatGPT verification scored **8.9, BLOCK** (attribution corrections, §10, internal 9.3 / 9.0).
 Before that: the second ChatGPT verification scored **8.8, BLOCK** (three changes, §9, internal 9.3 / 9.3).
 Before that: the first ChatGPT verification of this closeout scored **8.6, BLOCK** with three bounded
 corrections, done in §8 (internal 8.4/8.3 → 8.5/8.4, then an owner-approved bounded fix verified 9.3 / 9.3).
@@ -123,7 +123,7 @@ but refused by GitHub itself.
 
 ## 7. Next
 
-ChatGPT verification of §10 (prompt `reports/P4-09b_verification4_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
+ChatGPT check of §11 (prompt `reports/P4-09b_verification5_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
 Neon sign-up and GitHub lab setup (steps in the project files; the reconciler must use the **direct**, non-pooler
 connection) → AC4 runs. G07 stays OPEN.
 
@@ -230,3 +230,22 @@ Also: a reservation of the job the owner names as the charge stays DONE (never r
 runner 4, restart 1+1, hooks 97/97, checker 58. Failing first on `f86287f`: the attribution, within-limit and key-syntax
 tests fail (the ceiling test passes there by design: it asserts existing behaviour). **Internal reviews of `f724f3c`:
 9.3 / 9.0 accept**; their two follow-ups (retry burning attempts, DONE status overwritten) are fixed in `05bef46` with tests.
+
+## 11. Fourth ChatGPT verification: one bounded fix (recovered-request count)
+
+**Corrected commit `5eba707`.** In `fin._approval_usage`, a recovered job's request (a post-export charge booked on its
+approval) is left out only when that job has an attempt that already counts in the **same approval window**: for a
+standing approval the same month; for a non-standing approval its lifetime (unchanged). Before, any attempt of the job
+in any month suppressed it.
+
+Test (failing first on `05bef46`: `expected "7|1", got "7|0"`): one-request standing monthly approval; job A has a
+released attempt last month (clock 31 days back, window asserted different); after the export A's second attempt is
+billed 7¢ and recovered by its idempotency key this month → this month shows 7¢ and **one** request; B is deferred for
+the request count three times, gets no attempt and causes no provider call; A's charge is booked once (one
+UNMATCHED_CHARGE, the month holds 7); the rebuild equals live.
+
+**Executed:** arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9, round2 9, closeout **44**, runner 4,
+restart 1+1, hooks 97/97, checker 58. **Internal (two fresh reviewers): 9.5 / 9.4 accept.** Their extra executed cases:
+same-month attempt + charge = 1 request (not 2); non-standing lifetime unchanged; Brussels month boundary both sides.
+Deferred: a RESOLVE naming a job that also has an attempt in the same month counts 2 requests (conservative; already in
+DEFERRED "P4-09b verification 3").
