@@ -1133,4 +1133,52 @@ test("a reservation of the job the owner names as the charge stays DONE (never r
   } finally { await j.close(); }
 });
 
+test("a standing monthly approval counts a recovered job's request in the month of its charge, even if the job had an attempt in an earlier month", async () => {
+  const j = await freshJournal("fin_cv5_month_req");
+  let rows, apr, ia, idem2, win;
+  const fxDate = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  try {
+    await j.admin.query("select fin.operational_start('test: go live')");
+    const gw = await j.as("fin_gateway");
+    apr = await approve(j.admin, { account: "OPERATIONAL", amount: 500, maxRequest: 200, maxRequests: 1, standing: true, from: "-60 days", until: "+60 days" });
+    // A: one attempt in the previous month (clock 31 days back), released without sending.
+    await gw.query("set fin.clock_offset = '-31 days'");
+    try {
+      ia = await intent(gw, apr, { key: "lab_image:month-a:hd#1", dims: DIM10, fx: FX, fxDate: fxDate(-31) });
+      const r = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [ia])).rows[0].r;
+      eq(r.ok, true, "A reserved last month");
+      await gw.query("select fin.release($1, 'w#test-lease-secret', false, 'not sent')", [r.attempt]);
+    } finally { await gw.query("reset fin.clock_offset"); }
+    const a1 = (await j.admin.query("select win, state from fin.v_attempt where intent = $1", [ia])).rows[0];
+    win = (await j.su.query("select fin.brussels_month(now()) w")).rows[0].w;
+    ok(a1.win !== win && a1.state === "RELEASED", "A's attempt is RELEASED in " + a1.win + ", not in " + win);
+    idem2 = (await j.su.query("select fin._idem('lab_image:month-a:hd#1', 2) k")).rows[0].k;
+    rows = await exportRows(j.admin);
+  } finally { await j.close(); }
+  const k = await recover("fin_cv5_month_req", rows);
+  try {
+    // This month, after the export: A's second attempt was sent and billed 7; recovered by its idempotency key.
+    const r = await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage since the export",
+      lines: [{ idemKey: idem2, grossCents: 7, ref: "month-a-2", final: true }], coversUntil: new Date().toISOString() });
+    eq(r.results.UNMATCHED, 1, "recovered");
+    await k.admin.query("select fin.unfreeze($1, 'owner')", ["OPERATIONAL/" + win]);
+    await k.admin.query("select fin.unfreeze(null, 'owner: reconciled after recovery')");
+    const u = (await k.su.query("select used_cents, requests from fin._approval_usage($1, $2)", [apr, win])).rows[0];
+    eq(Number(u.used_cents) + "|" + u.requests, "7|1", "this month: A's charge and one request");
+    const gw = await k.as("fin_gateway");
+    const prov = mockProvider();
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    const ib = await intent(gw, apr, { key: "lab_image:month-b:hd#1", dims: DIM10, fx: FX });
+    for (let n = 0; n < 3; n++) {
+      const b = await g.run(ib);
+      eq(b.status, "deferred", "B deferred (" + n + "): " + b.reason); ok(/request count/.test(b.reason), b.reason);
+    }
+    eq((await k.admin.query("select count(*)::int n from fin.v_attempt where intent = $1", [ib])).rows[0].n, 0, "no attempt for B");
+    eq(prov.calls, 0, "no provider call");
+    eq((await k.su.query("select count(*)::int n, sum(amount)::int s from fin.ledger where type = 'UNMATCHED_CHARGE'")).rows[0].n, 1, "A's charge booked once");
+    eq((await balance(k.admin, "OPERATIONAL/" + win)).committed, 7, "the month holds A's 7 once");
+    eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
+  } finally { await k.close(); }
+});
+
 await run("closeout");

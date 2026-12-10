@@ -629,9 +629,12 @@ begin
   -- Post-export spending booked by a recovery reconciliation counts against its original approval too.
   used_cents := used_cents + coalesce((select sum(u.amount) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
                                          and (not ap.standing or u.win = p_win)), 0);
+  -- A recovered job's request is already counted only by an attempt that counts in the SAME window: for a standing
+  -- approval that is the same month (an older month's attempt does not cover it); otherwise its lifetime.
   requests := requests + (select count(distinct u.intent) from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.approval = ap.id
                             and (not ap.standing or u.win = p_win)
-                            and not exists (select 1 from fin.v_money m where m.intent = u.intent and m.approval = ap.id));
+                            and not exists (select 1 from fin.v_money m where m.intent = u.intent and m.approval = ap.id
+                                              and (not ap.standing or m.win = p_win)));
   -- An unattributed charge the owner resolved against this approval counts too (money and one request).
   used_cents := used_cents + coalesce((select sum((r.payload->>'charge_cents')::bigint) from fin.ledger r where r.type = 'RESOLVE'
                                          and r.approval = ap.id and (not ap.standing or r.win = p_win)), 0);
