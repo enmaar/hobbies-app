@@ -59,6 +59,10 @@ object HeroSceneChoice {
     @Volatile var shown: LivingScene.Layers? = null
     /** The hero's pose this frame, in 720 x 400 picture units, so the flying weapon lands on the breathing fist. */
     @Volatile var heroMatrix720: android.graphics.Matrix? = null
+    /** Why the last scene could not be built (the Hobbies Test hook shows it); the card then stays dark, never crashes. */
+    @Volatile var lastError: String? = null
+    /** Times the living picture was composed (Hobbies Test hook: tells "not on screen" apart from "not built"). */
+    @Volatile var composed: Int = 0
 
     fun effective(): SceneStyle = SceneMotion.effective(style, allowed)
 }
@@ -72,12 +76,15 @@ object HeroSceneChoice {
 internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Boolean, motion: MotionLevel, style: SceneStyle, fadeMs: Int) {
     val ctx = LocalContext.current
     val tun = SceneMotion.tuning(style, motion) ?: return
+    HeroSceneChoice.composed++
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(720f / 400f).semantics { contentDescription = "Your hero and home" }) {
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(360, 1080)
         val hPx = wPx * 400 / 720
         val layers by produceState<LivingScene.Layers?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, withWeapon, style, wPx) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                runCatching { LivingScene.build(ctx, h, wPx, hPx, sky, style, frame, withWeapon) }.getOrNull()
+                runCatching { LivingScene.build(ctx, h, wPx, hPx, sky, style, frame, withWeapon) }
+                    .onFailure { HeroSceneChoice.lastError = it.toString().take(300); android.util.Log.w("HeroScene", "living scene not built", it) }
+                    .getOrNull()
             }
         }
         var t by remember { mutableFloatStateOf(0f) }

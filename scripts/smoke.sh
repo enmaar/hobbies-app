@@ -2402,16 +2402,21 @@ echo "P4-10m info: frames $f1 -> $f2"
 p410m "the scene draws new frames while it is on screen (Gentle, dusk)" "$([ "${f2:-0}" -gt $(( ${f1:-0} + 10 )) ] && echo yes || echo "f1=$f1 f2=$f2")" "yes"
 r=$(hook --es test_scene get)
 p410m "the dusk scene is the one shown" "$(val "$r" SHOWN | cut -d: -f2-)" "GENTLE:dusk"
+echo "$r" | grep -E "^(COMPOSED|ERROR)="
 adb exec-out screencap -p > smoke/p410m-a.png; sleep 1; adb exec-out screencap -p > smoke/p410m-b.png
+show_png p410m-a
 p410m "two moments look different (it moves)" "$([ "$(md5sum < smoke/p410m-a.png)" != "$(md5sum < smoke/p410m-b.png)" ] && echo yes || echo no)" "yes"
 check p410m-gentle
 # Demo recordings: each look at a few skies (8 s each).
+# The recordings are also printed into the log (base64, "=====MP4 <name>" … "=====END"), like the PNGs above.
 for combo in GENTLE:dusk LIVELY:dusk GENTLE:night LIVELY:night GENTLE:day LIVELY:day LIVELY:dawn; do
+  name="p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-')"
   hook --es test_scene "set:style=${combo%%:*},sky=${combo##*:}" > /dev/null
   hero_route 5
-  adb shell screenrecord --time-limit 8 --bit-rate 6000000 /sdcard/p410m.mp4 > /dev/null 2>&1
-  adb pull /sdcard/p410m.mp4 "smoke/p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-').mp4" > /dev/null 2>&1 || echo "P4-10m info: no recording for $combo"
-  adb exec-out screencap -p > "smoke/p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-').png"
+  adb shell screenrecord --time-limit 7 --size 720x1600 --bit-rate 1500000 /sdcard/p410m.mp4 > /dev/null 2>&1
+  if adb pull /sdcard/p410m.mp4 "smoke/$name.mp4" > /dev/null 2>&1; then
+    echo "=====MP4 $name"; base64 -w 4000 "smoke/$name.mp4"; echo "=====END $name"
+  else echo "P4-10m info: no recording for $combo"; fi
 done
 r=$(hook --es test_scene get); echo "$r"
 p410m "the Lively look and every sky draw without trouble" "$(val "$r" SHOWN | cut -d: -f2-)" "LIVELY:dawn"
