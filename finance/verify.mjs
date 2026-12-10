@@ -33,6 +33,7 @@ export function rebuild(rows) {
   const attempts = new Map(), intents = new Map(), approvals = new Map(), ceilings = new Map(), freezes = new Map();
   const loose = new Map(); // ADJUST / UNMATCHED_CHARGE without attempt, per account
   const keys = new Set();
+  const openRuns = new Set();   // RECON_OPEN without RECON: the journal is frozen while a run is open
   for (const r of rows) {
     const p = JSON.parse(r.payload_text);
     const amt = Number(r.amount);
@@ -50,26 +51,44 @@ export function rebuild(rows) {
       case "INTENT_STATUS": intents.get(r.intent).status = p.status; break;
       case "RESERVE":
         attempts.set(r.attempt, { id: r.attempt, intent: r.intent, account: r.account, win: r.win, approval: r.approval,
-          worst: amt, state: "RESERVED", held: 0, spent: 0 }); break;
+          worst: amt, state: "RESERVED", held: 0, spent: 0, pending: 0 }); break;
       case "MARK_SENDING": case "RECEIVED": case "RELEASE": attempts.get(r.attempt).state = STATE[r.type]; break;
       case "HOLD": { const a = attempts.get(r.attempt); a.state = "HELD"; a.held = amt; break; }
       case "SETTLE": case "DISPOSE": { const a = attempts.get(r.attempt); a.state = STATE[r.type]; a.spent += amt; break; }
       case "ADJUST": case "UNMATCHED_CHARGE":
-        if (r.attempt) attempts.get(r.attempt).spent += amt;
+        if (r.attempt) {
+          const a = attempts.get(r.attempt);
+          a.spent += amt;
+          // A pending (not yet final) line counts at once while the attempt is in flight or held.
+          if (p.pending === true) a.pending += Math.max(Number(p.line_gross_cents), 0);
+        }
         else loose.set(r.account, (loose.get(r.account) ?? 0) + amt);
         break;
-      default: break; // LATE_ANSWER, OPERATIONAL_START, RECON: no money state
+      case "RESOLVE":   // a resolved unidentified charge moves from its booked account to its approval's account
+        if (amt) {
+          loose.set(r.account, (loose.get(r.account) ?? 0) + amt);
+          loose.set(p.from_account, (loose.get(p.from_account) ?? 0) - amt);
+        }
+        break;
+      case "RECON_OPEN": openRuns.add(r.recon); break;
+      case "RECON": openRuns.delete(r.recon); break;
+      default: break; // LATE_ANSWER, OPERATIONAL_START: no money state
     }
   }
-  const money = (a) => (["RESERVED", "SENDING", "RECEIVED"].includes(a.state) ? a.worst : 0) + (a.state === "HELD" ? a.held : 0) + a.spent;
+  const reservedOf = (a) => (["RESERVED", "SENDING", "RECEIVED"].includes(a.state) ? Math.max(a.worst, a.pending) : 0);
+  const heldOf = (a) => (a.state === "HELD" ? Math.max(a.held, a.pending) : 0);
+  const money = (a) => reservedOf(a) + heldOf(a) + a.spent;
+  for (const a of attempts.values()) { a.reservedNow = reservedOf(a); a.heldNow = heldOf(a); }
   const under = (acc, root) => acc === root || acc.startsWith(root + "/");
   const balances = {};
   for (const acc of ceilings.keys()) {
-    let committed = 0;
-    for (const a of attempts.values()) if (under(a.account, acc)) committed += money(a);
-    for (const [k, v] of loose) if (under(k, acc)) committed += v;
-    const frozen = [...freezes].some(([scope, f]) => f && (scope === "" || under(acc, scope)));
-    balances[acc] = { ceiling: ceilings.get(acc), committed, frozen };
+    let committed = 0, reserved = 0, held = 0, spent = 0;
+    for (const a of attempts.values()) if (under(a.account, acc)) {
+      committed += money(a); reserved += a.reservedNow; held += a.heldNow; spent += a.spent;
+    }
+    for (const [k, v] of loose) if (under(k, acc)) { committed += v; spent += v; }
+    const frozen = openRuns.size > 0 || [...freezes].some(([scope, f]) => f && (scope === "" || under(acc, scope)));
+    balances[acc] = { ceiling: ceilings.get(acc), committed, reserved, held, spent, frozen };
   }
   return { attempts, intents, approvals, balances };
 }
@@ -78,23 +97,33 @@ export function rebuild(rows) {
 export async function compareWithLive(db, rows) {
   const rb = rebuild(rows);
   const diffs = [];
-  for (const r of (await db.query("select id, state from fin.v_attempt")).rows) {
+  // Per attempt: state, and reserved / held / spent compared SEPARATELY (external review closeout).
+  for (const r of (await db.query("select a.id, a.state, m.reserved_cents, m.held_cents, m.spent_cents from fin.v_attempt a join fin.v_money m on m.attempt = a.id")).rows) {
     const a = rb.attempts.get(r.id);
     if (!a || a.state !== r.state) diffs.push(`attempt ${r.id}: live ${r.state}, chain ${a?.state}`);
+    else if (a.reservedNow !== Number(r.reserved_cents) || a.heldNow !== Number(r.held_cents) || a.spent !== Number(r.spent_cents)) {
+      diffs.push(`attempt ${r.id} money: live ${r.reserved_cents}/${r.held_cents}/${r.spent_cents}, chain ${a.reservedNow}/${a.heldNow}/${a.spent}`);
+    }
   }
   if ((await db.query("select count(*)::int n from fin.v_attempt")).rows[0].n !== rb.attempts.size) diffs.push("attempt count");
   for (const r of (await db.query("select id, status, logical_key from fin.v_intent")).rows) {
     const i = rb.intents.get(r.id);
     if (!i || i.status !== r.status || i.logical_key !== r.logical_key) diffs.push(`intent ${r.id}`);
   }
+  // Both directions: a chain-only intent or approval (missing from the live views) is a difference too.
+  if ((await db.query("select count(*)::int n from fin.v_intent")).rows[0].n !== rb.intents.size) diffs.push("intent count");
+  if ((await db.query("select count(*)::int n from fin.v_approval")).rows[0].n !== rb.approvals.size) diffs.push("approval count");
   for (const r of (await db.query("select id, revoked from fin.v_approval")).rows) {
     const a = rb.approvals.get(r.id);
     if (!a || a.revoked !== r.revoked) diffs.push(`approval ${r.id}`);
   }
-  for (const r of (await db.query("select account, ceiling_cents, committed_cents, frozen from fin.v_balance")).rows) {
+  for (const r of (await db.query(`select b.account, b.ceiling_cents, b.committed_cents, b.reserved_cents, b.held_cents, b.frozen,
+      b.committed_cents - b.reserved_cents - b.held_cents as spent_cents from fin.v_balance b`)).rows) {
     const b = rb.balances[r.account];
-    if (!b || b.ceiling !== Number(r.ceiling_cents) || b.committed !== Number(r.committed_cents) || b.frozen !== r.frozen) {
-      diffs.push(`balance ${r.account}: live ${r.ceiling_cents}/${r.committed_cents}/${r.frozen}, chain ${b?.ceiling}/${b?.committed}/${b?.frozen}`);
+    const live = [r.ceiling_cents, r.committed_cents, r.reserved_cents, r.held_cents, r.spent_cents].map(Number);
+    const chain = b ? [b.ceiling, b.committed, b.reserved, b.held, b.spent] : [];
+    if (!b || live.join() !== chain.join() || b.frozen !== r.frozen) {
+      diffs.push(`balance ${r.account} (ceiling/committed/reserved/held/spent/frozen): live ${live.join("/")}/${r.frozen}, chain ${chain.join("/")}/${b?.frozen}`);
     }
   }
   return diffs;

@@ -13,22 +13,24 @@ export const ROLES = ["fin_owner", "fin_gateway", "fin_reconciler", "fin_owner_a
 // Who may call what (D138 / design §8). Everything else: nobody (EXECUTE revoked from PUBLIC).
 export const GRANTS = {
   fin_gateway: ["create_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date,text,text)", "intent_by_key(text)",
-    "reserve(text,text)", "mark_sending(text,text)", "record_answer(text,text,text,jsonb,text)", "settle_from_usage(text)",
-    "hold(text,text)", "release(text,boolean,text)", "sweep()", "callback(text,boolean,text,text,jsonb,text)",
-    "cancel(text,boolean)", "freeze(text,text)"],
-  fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text)", "recon_close(text,text,jsonb,text)",
+    "reserve(text,text)", "mark_sending(text,text,text,text)", "record_answer(text,text,text,jsonb,text,text)", "settle_from_usage(text)",
+    "hold(text,text)", "release(text,text,boolean,text)", "sweep()", "callback(text,boolean,text,text,jsonb,text)",
+    "cancel(text,text,boolean)", "freeze(text,text)"],
+  fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text,boolean)", "recon_close(text,text,jsonb,text)",
     "freeze(text,text)", "export_rows()"],
   fin_owner_admin: ["genesis()", "approve(text,bigint,text,text,text[],bigint,integer,integer,timestamptz,timestamptz,text,text,boolean)",
     "revoke(text,text)", "transfer(text,text,bigint,text)", "operational_start(text)", "raise_month(text,bigint,text)",
     "unfreeze(text,text)", "dispose(text,bigint,text)", "freeze(text,text)",
     "manual_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date)",
-    "begin_import()", "import_row(jsonb)", "finish_import(text)", "export_rows()"],
+    "begin_import()", "import_row(jsonb)", "finish_import(bigint,text,text)", "resolve_charge(text,text,text,text,boolean,text)", "export_rows()", "recon_abort(text,text)"],
   fin_reader: ["export_rows()"],
 };
 // Read-only helpers every login role may call (they run inside the views or are pure arithmetic).
 export const READ_HELPERS = ["ceiling_of(text)", "committed_of(text)", "frozen_of(text)", "margin_of(bigint)", "brussels_month(timestamptz)",
-  "receipt(text)", "is_test_mode()", "canon(fin.ledger)", "entry_hash(fin.ledger)", "worst_case(jsonb,numeric,numeric)", "gross_from_cost(numeric,numeric)", "verify_chain()"];
-export const VIEWS = ["v_attempt", "v_intent", "v_approval", "v_money", "v_balance"];
+  "receipt(text)", "is_test_mode()", "open_recon_runs()", "canon(fin.ledger)", "entry_hash(fin.ledger)", "worst_case(jsonb,numeric,numeric)", "gross_from_cost(numeric,numeric)", "verify_chain()"];
+export const VIEWS = ["v_attempt", "v_intent", "v_money", "v_balance", "v_approval_limits"];
+// The full approvals view carries the owner's own words: never for the gateway (external review closeout).
+export const OWNER_TEXT_VIEWS = { v_approval: ["fin_reconciler", "fin_owner_admin", "fin_reader"] };
 
 /** Installs into the database [client] is connected to. testMode is fixed forever at this point. */
 export async function install(client, { testMode }) {
@@ -54,6 +56,7 @@ export async function install(client, { testMode }) {
     const logins = ROLES.filter((r) => r !== "fin_owner");
     await client.query(`grant usage on schema fin to ${logins.join(", ")}`);
     for (const v of VIEWS) await client.query(`grant select on fin.${v} to ${logins.join(", ")}`);
+    for (const [v, roles] of Object.entries(OWNER_TEXT_VIEWS)) await client.query(`grant select on fin.${v} to ${roles.join(", ")}`);
     for (const f of READ_HELPERS) await client.query(`grant execute on function fin.${f} to ${logins.join(", ")}`);
     for (const [role, fns] of Object.entries(GRANTS)) {
       for (const f of fns) await client.query(`grant execute on function fin.${f} to ${role}`);

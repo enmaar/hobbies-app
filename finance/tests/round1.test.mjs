@@ -13,25 +13,26 @@ const idemOf = async (att) => (await gw.query("select idem_key from fin.v_attemp
 
 test("A1/B4: recovery HOLDS an attempt that was only RESERVED at export time (it may have been sent later); no second send", async () => {
   const i = await intent(gw, apr, { key: "lab_image:r1-reserved:hd#1" });
-  const r = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+  const r = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
   const rows = await exportRows(j.admin);
   const k = await freshJournal("fin_r1_rec", { genesis: false });
   try {
     await k.admin.query("select fin.begin_import()");
     for (const x of rows) await k.admin.query("select fin.import_row($1)", [x]);
-    await k.admin.query("select fin.finish_import('owner: recover')");
+    await k.admin.query("select fin.finish_import($1, $2, 'owner: recover')", [rows.at(-1).seq, rows.at(-1).hash]);
     eq((await k.admin.query("select state from fin.v_attempt where id = $1", [r.attempt])).rows[0].state, "HELD", "held, not released");
+    const krc = await k.as("fin_reconciler");
+    await reconcile(krc, { providerAccount: "mock-provider", source: "usage since the export (none yet)", lines: [], coversUntil: new Date().toISOString() });
     await k.admin.query("select fin.unfreeze(null, 'owner: ok')");
     const kgw = await k.as("fin_gateway");
     const prov = mockProvider();
     eq((await new Gateway({ db: kgw, provider: prov, worker: "w2" }).run(i)).status, "refused", "no second send");
     eq(prov.calls, 0, "no call");
     // The provider's record (made after the export) settles the hold through its idempotency key.
-    const krc = await k.as("fin_reconciler");
-    const out = await reconcile(krc, { providerAccount: "mock-provider", source: "after recovery", lines: [{ idemKey: "idem_" + r.attempt.slice(5), grossCents: 5, vatCents: 1, ref: "r1-1" }] });
+    const out = await reconcile(krc, { providerAccount: "mock-provider", source: "after recovery", lines: [{ idemKey: r.idem_key, grossCents: 5, vatCents: 1, ref: "r1-1", final: true }] });
     eq(out.results.SETTLED, 1, "settled from the provider record");
   } finally { await k.close(); }
-  await gw.query("select fin.release($1, false, 'cleanup')", [r.attempt]);
+  await gw.query("select fin.release($1, 'w#test-lease-secret', false, 'cleanup')", [r.attempt]);
 });
 
 test("A2: an invoice line for an attempt still SENDING or RECEIVED is booked (invoice is authoritative), never dropped as 'matched'", async () => {
@@ -41,13 +42,13 @@ test("A2: an invoice line for an attempt still SENDING or RECEIVED is booked (in
   await rejects(new Gateway({ db: gw, provider: prov, worker: "w", crashAfter: "answer" }).run(i), /killed/, "crash after answer");
   const a = (await gw.query("select * from fin.v_attempt where intent = $1", [i])).rows[0];
   eq(a.state, "RECEIVED", "received");
-  const out = await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 200, vatCents: 35, ref: "r1-2" }] });
+  const out = await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 200, vatCents: 35, ref: "r1-2", final: true }] });
   eq(out.results.SETTLED, 1, "settled by the invoice");
   eq(Number((await gw.query("select spent_cents from fin.v_money where attempt = $1", [a.id])).rows[0].spent_cents), 200, "real 2.00 booked");
   const i2 = await intent(gw, apr);
-  const r2 = (await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r;
-  await gw.query("select fin.mark_sending($1, 'w')", [r2.attempt]);
-  await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: await idemOf(r2.attempt), grossCents: 4, vatCents: 1, ref: "r1-3" }] });
+  const r2 = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i2])).rows[0].r;
+  await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r2.attempt]);
+  await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: await idemOf(r2.attempt), grossCents: 4, vatCents: 1, ref: "r1-3", final: true }] });
   eq((await gw.query("select state from fin.v_attempt where id = $1", [r2.attempt])).rows[0].state, "SETTLED", "SENDING settled by the invoice");
   void late;
 });
@@ -56,11 +57,16 @@ test("B1: negative invoice amounts can't settle or open headroom; a credit is on
   const prov = mockProvider([{ kind: "timeout" }, { kind: "ok", cost: "0.40" }]);
   const h = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr));
   const recon = (await rc.query("select fin.recon_open('x') id")).rows[0].id;
-  await rejects(rc.query("select fin.recon_line($1, 'mock-provider', $2, null, -3000, 0, 'credit')", [recon, await idemOf(h.attempt)]), /negative/, "negative settle");
-  await rejects(rc.query("select fin.recon_line($1, 'mock-provider', null, 'req_nope', -5000, 0, 'credit')", [recon]), /negative/, "negative unmatched");
+  // Closeout: a credit that can't be booked is returned to the owner (journal frozen), never raised (a raise would roll back the freeze).
+  eq((await rc.query("select fin.recon_line($1, 'mock-provider', $2, null, -3000, 0, 'credit') r", [recon, await idemOf(h.attempt)])).rows[0].r, "NEEDS_OWNER", "negative settle");
+  eq((await rc.query("select fin.recon_line($1, 'mock-provider', null, 'req_nope', -5000, 0, 'credit2') r", [recon])).rows[0].r, "NEEDS_OWNER", "negative unmatched");
+  await rc.query("select fin.recon_close($1, 'x', '{}', 'x')", [recon]);
+  await j.admin.query("select fin.unfreeze(null, 'test')");
   ok((await balance(gw, "INITIAL/LAB")).committed >= 0, "committed never negative");
   const s = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr));
-  await rc.query("select fin.recon_line($1, 'mock-provider', $2, null, 0, 0, 'credit note')", [recon, await idemOf(s.attempt)]);
+  const recon2 = (await rc.query("select fin.recon_open('x2') id")).rows[0].id;
+  await rc.query("select fin.recon_line($1, 'mock-provider', $2, null, 0, 0, 'credit note')", [recon2, await idemOf(s.attempt)]);
+  await rc.query("select fin.recon_close($1, 'x2', '{}', 'x')", [recon2]);
   eq((await gw.query("select fin.frozen_of('INITIAL/LAB') f")).rows[0].f, true, "a large credit freezes for the owner");
   await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'test'), fin.unfreeze(null, 'test')");
 });

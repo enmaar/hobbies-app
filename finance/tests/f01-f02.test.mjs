@@ -26,7 +26,7 @@ test("F01: settle 9 EUR; restoring a synthetic Hobbies Test save from when 4 EUR
       receipts: [{ intent: A, amountCents: 400, journalHead: (await head(gw)).head, receipt: receiptRow ?? null }] };
     eq((await g.run(B)).status, "settled", "B");
     const C = await intent(gw, apr, { key: "lab_image:hero_c:hd#1", dims, fx: "1.21" });
-    eq((await gw.query("select fin.reserve($1, 'phone-a') r", [C])).rows[0].r.ok, true, "C reserved (open liability)");
+    eq((await gw.query("select fin.reserve($1, 'phone-a#test-lease-secret') r", [C])).rows[0].r.ok, true, "C reserved (open liability)");
     const before = { head: await head(gw), lab: await balance(gw, "INITIAL/LAB"), rows: JSON.stringify(await exportRows(j.admin)) };
     eq(before.lab.committed, 900 + 525, "9 EUR spent + 5.25 EUR open liability");
 
@@ -53,7 +53,7 @@ async function race(j, n, mkIntent, { worker = (k) => `w${k}`, devices = 2 } = {
   const ids = [];
   for (let k = 0; k < n; k++) ids.push(await mkIntent(conns[k], k));
   // All reserve at the same moment (two "devices" = two worker id families).
-  const res = await Promise.all(ids.map((id, k) => conns[k].query("select fin.reserve($1, $2) r", [id, `dev${k % devices}-${worker(k)}`]).then((x) => x.rows[0].r)));
+  const res = await Promise.all(ids.map((id, k) => conns[k].query("select fin.reserve($1, $2) r", [id, `dev${k % devices}-${worker(k)}#test-lease-secret`]).then((x) => x.rows[0].r)));
   return res;
 }
 
@@ -88,8 +88,10 @@ test("F02: LAB and CREATION racing under the 140.00 INITIAL cap (with an unmatch
     // An unmatched 40.00 charge booked on INITIAL freezes it; the owner reviews and unfreezes.
     const recon = (await rc.query("select fin.recon_open('test') id")).rows[0].id;
     await rc.query("select fin.recon_line($1, 'other-provider', null, null, 4000, 694, 'inv-x')", [recon]);
+    await rc.query("select fin.recon_close($1, 'test', '{}', 'differences booked')", [recon]);
     eq((await balance(j.admin, "INITIAL")).frozen, true, "frozen after the unmatched charge");
     await j.admin.query("select fin.unfreeze('INITIAL', 'test: reviewed')");
+    await j.admin.query("select fin.unfreeze(null, 'test: run total reviewed')");
     const lab = await approve(j.admin, { account: "INITIAL/LAB", amount: 3800, maxRequest: 600 });
     const cre = await approve(j.admin, { account: "INITIAL/CREATION", amount: 9500, maxRequest: 600, categories: ["lab_image"] });
     const dims = [{ name: "i", price: "5.00", max: "1" }];
@@ -107,7 +109,8 @@ test("F02: a month raised 10 -> 20 EUR: a raise is a new total, and 20 racing wo
   const j = await freshJournal("fin_f02d");
   try {
     await j.admin.query("select fin.operational_start('test: go live')");
-    const st = await approve(j.admin, { account: "OPERATIONAL", amount: 1000, maxRequest: 300, standing: true });
+    // The standing approval's own monthly amount is a cap too (closeout): 20.00 here, so the month total governs.
+    const st = await approve(j.admin, { account: "OPERATIONAL", amount: 2000, maxRequest: 300, standing: true });
     const win = (await j.admin.query("select fin.brussels_month(now()) m")).rows[0].m;
     await j.admin.query("select fin.raise_month($1, 1500, 'test: allow 15')", [win]);
     eq((await balance(j.admin, "OPERATIONAL/" + win)).ceiling, 1500, "15.00 means 15.00, not 10 + 15");
@@ -123,9 +126,11 @@ test("F02: a month raised 10 -> 20 EUR: a raise is a new total, and 20 racing wo
 test("F02 control: with the journal lock removed the same race DOES over-reserve (the test can catch it)", async () => {
   const j = await freshJournal("fin_f02ctl");
   try {
-    // Sabotage (superuser, throwaway database only): the lock becomes a pause without a lock.
+    // Sabotage (superuser, throwaway database only): the lock becomes a pause without a lock. The pause must be longer
+    // than the spread of the 20 calls' start times, or they don't overlap and the control proves nothing: 0.2 s was
+    // too short on a slow CI runner (build of e4f6e76: no overlap, 7 reservations), so 2 s.
     await j.su.query(`create or replace function fin._lock() returns void language plpgsql volatile security definer
-      set search_path = fin, pg_catalog as $$ begin perform pg_sleep(0.2); end $$`);
+      set search_path = fin, pg_catalog as $$ begin perform pg_sleep(2); end $$`);
     const apr = await approve(j.admin, { amount: 3800, maxRequest: 600 });
     const res = await race(j, 20, (c, k) => intent(c, apr, { key: `lab_image:ctl${k}:hd#1`, dims: [{ name: "i", price: "5.00", max: "1" }], fx: "1.21" }));
     const b = await balance(j.admin, "INITIAL/LAB");

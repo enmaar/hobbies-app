@@ -62,10 +62,10 @@ test("F04: manual console use is recorded first (owner), reconciled; an unrecord
       'q-2026-12', current_date, $2, 0, 1.16, current_date) r`, [apr, JSON.stringify(DIMS)])).rows[0].r;
     eq(m.ok, true, "manual request reserved and marked before the owner uses the console");
     const out = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage", lines: [
-      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" }] });
+      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1", final: true }] });
     eq(out.results.SETTLED, 1, "the recorded console use is settled at the invoiced amount");
     const out2 = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage 2", lines: [
-      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" },
+      { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1", final: true },
       { requestId: "req_unrecorded", grossCents: 12, vatCents: 2, ref: "console-2" }] });
     eq(out2.results.ALREADY_BOOKED, 1, "the same line again is recognised, no double booking");
     eq(out2.results.UNMATCHED, 1, "unrecorded console use is booked");
@@ -92,7 +92,7 @@ test("F04: credential compromise drill: freeze, nothing new; the gateway cannot 
     await rejects(gw.query("select fin.raise_month('2027-01', 2000, 'x')"), denied, "gateway raise");
     await rejects(gw.query("select fin.revoke($1, 'x')", [apr]), denied, "gateway revoke");
     await rejects(gw.query("select fin.recon_line('frec_x', 'p', null, null, 1, 0, 'x')"), denied, "gateway reconcile");
-    await rejects(rc.query("select fin.reserve($1, 'w')", [i]), denied, "reconciler reserve");
+    await rejects(rc.query("select fin.reserve($1, 'w#test-lease-secret')", [i]), denied, "reconciler reserve");
     await rejects(rc.query("select fin.unfreeze(null, 'x')"), denied, "reconciler unfreeze");
     await j.admin.query("select fin.revoke($1, 'key leak: old approval revoked')", [apr]);
     await j.admin.query("select fin.unfreeze(null, 'owner: key rotated, reconciled')");
@@ -118,7 +118,7 @@ test("F05: a lock wait across Brussels midnight books the reservation in the NEW
     await holder.query("begin");
     await holder.query("select fin.freeze('OPERATIONAL/2099-01', 'lock holder')"); // takes the journal lock
     await gw.query(`set fin.clock_offset = '${offsetMs} milliseconds'`);
-    const p = gw.query("select fin.reserve($1, 'midnight') r", [i]);
+    const p = gw.query("select fin.reserve($1, 'midnight#test-lease-secret') r", [i]);
     await sleep(1500);
     await holder.query("rollback");
     const r = (await p).rows[0].r;
@@ -142,7 +142,7 @@ test("F05: initial -> operational transition keeps open holds in their original 
     await j.admin.query("select fin.operational_start('test: go live')");
     const a = (await gw.query("select * from fin.v_attempt where intent = $1", [i])).rows[0];
     eq(a.win, "INITIAL", "the hold stays in the initial window");
-    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "inv-1" }] });
+    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "inv-1", final: true }] });
     const s = (await j.su.query("select win, account from fin.ledger where attempt = $1 and type = 'SETTLE'", [a.id])).rows[0];
     eq(s.win + "|" + s.account, "INITIAL|INITIAL/LAB", "settled into its original window after the transition");
     await rejects(j.admin.query("select fin.operational_start('again')"), /already operational/, "only once");
@@ -208,18 +208,18 @@ test("F05: cancellation: never sent -> released; sent and unconfirmed -> held; c
     const gw = await j.as("fin_gateway");
     const apr = await approve(j.admin);
     const i1 = await intent(gw, apr), i2 = await intent(gw, apr), i3 = await intent(gw, apr);
-    const r1 = (await gw.query("select fin.reserve($1, 'w') r", [i1])).rows[0].r;
-    const r2 = (await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r;
-    const r3 = (await gw.query("select fin.reserve($1, 'w') r", [i3])).rows[0].r;
-    await gw.query("select fin.mark_sending($1, 'w'), fin.mark_sending($2, 'w')", [r2.attempt, r3.attempt]);
-    await gw.query("select fin.cancel($1, false)", [i1]);
-    await gw.query("select fin.cancel($1, false)", [i2]);
-    await gw.query("select fin.cancel($1, true)", [i3]);
+    const r1 = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i1])).rows[0].r;
+    const r2 = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i2])).rows[0].r;
+    const r3 = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i3])).rows[0].r;
+    await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1'), fin.mark_sending($2, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r2.attempt, r3.attempt]);
+    await gw.query("select fin.cancel($1, 'w#test-lease-secret', false)", [i1]);
+    await gw.query("select fin.cancel($1, 'w#test-lease-secret', false)", [i2]);
+    await gw.query("select fin.cancel($1, 'w#test-lease-secret', true)", [i3]);
     eq(await attemptState(gw, r1.attempt), "RELEASED", "never sent");
     eq(await attemptState(gw, r2.attempt), "HELD", "uncertain liability kept");
     eq(await attemptState(gw, r3.attempt), "RELEASED", "provider confirmed no charge");
     eq((await gw.query("select status from fin.v_intent where id = $1", [i2])).rows[0].status, "ABANDONED", "intent abandoned");
-    eq((await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r.ok, false, "a cancelled intent never sends again");
+    eq((await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i2])).rows[0].r.ok, false, "a cancelled intent never sends again");
   } finally { await j.close(); }
 });
 
@@ -278,7 +278,7 @@ test("F06: a broken hash chain (tampered old row or tip) stops everything; the g
     await j.su.query("alter table fin.ledger disable trigger ledger_no_update");
     await j.su.query("update fin.ledger set amount = amount + 1 where seq = (select max(seq) from fin.ledger)");
     await j.su.query("alter table fin.ledger enable trigger ledger_no_update");
-    await rejects(gw.query("select fin.reserve($1, 'w')", [i]), /hash chain broken/, "write refused");
+    await rejects(gw.query("select fin.reserve($1, 'w#test-lease-secret')", [i]), /hash chain broken/, "write refused");
   } finally { await j.close(); }
 });
 

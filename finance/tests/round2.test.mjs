@@ -79,10 +79,13 @@ test("F2: a reconciliation run is all-or-nothing: an error books nothing, and a 
     const before = (await t.j.su.query("select max(seq) s from fin.ledger")).rows[0].s;
     await rejects(reconcile(t.rc, { providerAccount: "mock-provider", source: "bad", lines: [
       { requestId: "req_x", grossCents: 300, vatCents: 0, ref: "u-300" },
-      { idemKey: idem, grossCents: -5, vatCents: 0, ref: "neg" }] }), /negative/, "bad line");
+      { idemKey: idem, grossCents: 5, vatCents: 0 }] }), /line reference/, "bad line");
     const after = (await t.j.su.query("select type from fin.ledger where seq > $1 order by seq", [before])).rows.map((r) => r.type);
-    eq(after.join(), "FREEZE", "nothing of the failed run booked; only a freeze for the owner (V3 F-2)");
-    eq((await t.gw.query("select fin.reserve($1, 'w') r", [await intent(t.gw, t.apr)])).rows[0].r.ok, false, "spending stops after a failed run");
+    eq(after.join(), "RECON_OPEN,FREEZE", "nothing of the failed run booked; the open run + a freeze for the owner (V3 F-2, closeout)");
+    eq((await t.gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [await intent(t.gw, t.apr)])).rows[0].r.ok, false, "spending stops after a failed run");
+    const open = (await t.j.su.query("select recon from fin.ledger where type = 'RECON_OPEN'")).rows[0].recon;
+    await rejects(t.j.admin.query("select fin.unfreeze(null, 'too early')"), /still open/, "no unfreeze while the run is open");
+    await t.j.admin.query("select fin.recon_abort($1, 'owner looked')", [open]);
     await t.j.admin.query("select fin.unfreeze(null, 'owner looked')");
     await reconcile(t.rc, { providerAccount: "mock-provider", source: "fixed", lines: [{ requestId: "req_x", grossCents: 300, vatCents: 0, ref: "u-300" }] });
     eq(Number((await t.j.su.query("select coalesce(sum(amount), 0) s from fin.ledger where type = 'UNMATCHED_CHARGE'")).rows[0].s), 300, "booked once");
@@ -90,16 +93,15 @@ test("F2: a reconciliation run is all-or-nothing: an error books nothing, and a 
   } finally { await t.j.close(); }
 });
 
-test("A-m2/B-F3: a credit that drives an account below zero freezes it at reconciliation, not only at the next reserve", async () => {
+test("A-m2/B-F3 (closeout semantics): credits above what was charged go to the owner (frozen), never below zero", async () => {
   const t = await setup("fin_r2_credit");
   try {
     const s = await t.settled("0.04");
     ok(s.spent < 8, "small settled amount (setup)");
-    await t.rc.query("begin");
-    const recon = (await t.rc.query("select fin.recon_open('credit') id")).rows[0].id;
-    await t.rc.query("select fin.recon_line($1, 'mock-provider', $2, null, $3, 0, 'credit-1')", [recon, s.idem, -2]);
-    await t.rc.query("commit");
-    ok((await balance(t.gw, "INITIAL/LAB")).committed < 0, "committed went below zero (setup)");
+    const out = await reconcile(t.rc, { providerAccount: "mock-provider", source: "credit", lines: [{ idemKey: s.idem, grossCents: -(s.spent + 3), vatCents: 0, ref: "credit-1" }] });
+    eq(out.results.NEEDS_OWNER, 1, "needs the owner");
+    ok((await balance(t.gw, "INITIAL/LAB")).committed >= 0, "never below zero");
+    eq(await t.spent(s.attempt), s.spent, "nothing booked");
     eq(await t.frozen(), true, "frozen at once");
   } finally { await t.j.close(); }
 });
@@ -111,7 +113,7 @@ test("A-m3: the run's tolerance uses the gross the journal booked, never a total
     for (let k = 0; k < 5; k++) xs.push(await t.settled());
     const recon = (await t.rc.query("select fin.recon_open('x') id")).rows[0].id;
     for (const [k, s] of xs.entries()) await t.rc.query("select fin.recon_line($1, 'mock-provider', $2, null, $3, 0, $4)", [recon, s.idem, s.spent + 9, "c-" + k]);
-    eq(await t.frozen(), false, "each line under the per-line threshold");
+    eq(Number((await t.j.su.query("select count(*) n from fin.ledger where type = 'FREEZE'")).rows[0].n), 0, "each line under the per-request threshold (no freeze written)");
     await t.rc.query("select fin.recon_close($1, 'x', '{\"gross_cents\": 100000}', 'x')", [recon]);
     eq(await t.frozen(), true, "45 cents in total freezes despite the claimed gross");
   } finally { await t.j.close(); }
@@ -121,10 +123,10 @@ test("A-m4/B-F5: an answer arriving after reconciliation settled the attempt is 
   const t = await setup("fin_r2_late");
   try {
     const i = await intent(t.gw, t.apr);
-    const r = (await t.gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
-    await t.gw.query("select fin.mark_sending($1, 'w')", [r.attempt]);
+    const r = (await t.gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [i])).rows[0].r;
+    await t.gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1')", [r.attempt]);
     const idem = (await t.gw.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
-    await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 7, vatCents: 1, ref: "l-1" }] });
+    await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 7, vatCents: 1, ref: "l-1", final: true }] });
     const res = (await t.gw.query("select fin.record_answer($1, 'mock-provider', 'req_late', '{\"cost\":\"0.05\",\"currency\":\"USD\"}', 'abc') r", [r.attempt])).rows[0].r;
     eq(res, "LATE_ANSWER", "kept");
     eq(await t.spent(r.attempt), 7, "money unchanged");
@@ -154,7 +156,7 @@ test("V3 F-5: the gateway handles an answer that arrives after the invoice settl
   try {
     const inner = mockProvider([{ kind: "ok", cost: "0.05" }]);
     const prov = { ...inner, providerAccount: inner.providerAccount, model: inner.model, async send(req) {
-      await reconcile(t.rc, { providerAccount: "mock-provider", source: "early invoice", lines: [{ idemKey: req.idemKey, grossCents: 7, vatCents: 1, ref: "early-1" }] });
+      await reconcile(t.rc, { providerAccount: "mock-provider", source: "early invoice", lines: [{ idemKey: req.idemKey, grossCents: 7, vatCents: 1, ref: "early-1", final: true }] });
       return inner.send(req);
     } };
     const r = await new Gateway({ db: t.gw, provider: prov, worker: "w" }).run(await intent(t.gw, t.apr));
