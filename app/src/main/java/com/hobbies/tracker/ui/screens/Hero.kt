@@ -405,6 +405,8 @@ private fun HeroCard(h: Hero) {
         kotlinx.coroutines.delay(250)
         fly.animateTo(1f, androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.WEAPON_FLY_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         // Landed: keep it drawn in place until the full picture (with the weapon) has faded in underneath.
+        // D146: the living scene first rebuilds its layers with the weapon (heavier than one picture); wait for that.
+        if (living) kotlinx.coroutines.withTimeoutOrNull(4_000) { while (HeroSceneChoice.shown?.withWeapon != true) kotlinx.coroutines.delay(50) }
         kotlinx.coroutines.delay(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion) + 150L)
         pose = null
         flyDone = true

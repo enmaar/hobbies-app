@@ -130,6 +130,25 @@ class SceneMotionTest {
         assertTrue(SceneMotion.frameDue(5L, 0L)) // the first frame is always drawn
     }
 
+    @Test fun theLoopSleepsBetweenFramesOnFastScreens() {
+        // The frame loop: wait for a screen refresh, draw if due, then sleep FRAME_SLEEP_MS. On 60, 90 and 120 Hz
+        // screens it must still draw about 30 frames a second and must not wake on (nearly) every refresh.
+        for (hz in listOf(60, 90, 120)) {
+            val step = 1_000_000_000L / hz
+            var now = 0L; var last = 0L; var drawn = 0; var wakes = 0
+            val end = 10_000_000_000L
+            while (now < end) {
+                now = (now / step + 1) * step // the next refresh
+                wakes++
+                if (SceneMotion.frameDue(now, last)) { last = now; drawn++ }
+                now += SceneMotion.FRAME_SLEEP_MS * 1_000_000L
+            }
+            assertTrue("$hz Hz drew $drawn", drawn in 270..310)
+            assertTrue("$hz Hz woke $wakes times for $drawn frames", wakes <= drawn * 13 / 10)
+        }
+        assertTrue(SceneMotion.FRAME_SLEEP_MS in 1L until 1000L / SceneMotion.FPS)
+    }
+
     @Test fun stylesCycleForTheTestChips() {
         assertEquals(SceneStyle.GENTLE, SceneStyle.STILL.next())
         assertEquals(SceneStyle.LIVELY, SceneStyle.GENTLE.next())

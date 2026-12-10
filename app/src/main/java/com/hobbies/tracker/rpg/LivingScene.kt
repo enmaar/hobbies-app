@@ -28,10 +28,11 @@ import kotlin.math.roundToInt
  * warm grade and vignette. [SceneMotion] holds all the numbers.
  */
 object LivingScene {
+    private val builds = java.util.concurrent.atomic.AtomicInteger()
 
     /** The pictures and fixed shapes of one scene; rebuilt only when the hero, home, sky or size changes. */
     class Layers internal constructor(
-        val w: Int, val h: Int, val sky: String, val style: SceneStyle,
+        val w: Int, val h: Int, val sky: String, val style: SceneStyle, val withWeapon: Boolean,
         internal val far: Bitmap,
         internal val home: Bitmap,
         internal val hero: Bitmap,
@@ -48,7 +49,9 @@ object LivingScene {
         internal val vignetteShader: Shader,
         internal val shadowShader: Shader,
     ) {
-        /** Frames drawn so far (the Hobbies Test hook reads it to prove the scene moves, or stays still). */
+        /** Which build this is (1, 2, 3, … since the app started), so a test can tell a rebuilt picture apart. */
+        val id: Int = builds.incrementAndGet()
+        /** Frames drawn of this picture (the Hobbies Test hook reads it to prove the scene moves, or stays still). */
         @Volatile var frames: Long = 0; internal set
     }
 
@@ -85,7 +88,7 @@ object LivingScene {
         val gradeShader = LinearGradient(lx, ly, w - lx, h.toFloat(), intArrayOf(warm or 0x40000000, warm or 0x10000000, 0x00000000), null, Shader.TileMode.CLAMP)
         val vignetteShader = RadialGradient(w / 2f, h * 0.55f, max(w, h) * 0.72f, intArrayOf(0x00000000, 0x00000000, 0xB0000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         val shadowShader = RadialGradient(0f, 0f, 1f, intArrayOf(0x88000000.toInt(), 0x44000000, 0x00000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        return Layers(w, h, sky, style, far, home, heroLayer, rim, front, frame, feet[0], feet[1], feet[2], light,
+        return Layers(w, h, sky, style, withWeapon, far, home, heroLayer, rim, front, frame, feet[0], feet[1], feet[2], light,
             moteBitmap(SceneMotion.fireflies(sky)), rays, rayShader, bloomShader, gradeShader, vignetteShader, shadowShader)
     }
 

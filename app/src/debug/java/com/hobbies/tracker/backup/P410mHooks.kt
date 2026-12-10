@@ -25,6 +25,7 @@ object P410mHooks {
         line("STYLE", HeroSceneChoice.effective())
         line("SKY", HeroSceneChoice.sky ?: "now")
         line("SHOWN", shown?.let { "${it.w}x${it.h}:${it.style}:${it.sky}" } ?: "none")
+        line("BUILD", shown?.id ?: 0)
         line("FRAMES", shown?.frames ?: 0)
         line("COMPOSED", HeroSceneChoice.composed)
         line("ERROR", HeroSceneChoice.lastError ?: "none")

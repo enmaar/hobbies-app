@@ -51,6 +51,8 @@ object SceneMotion {
     const val CAMERA_PERIOD_S = 16f
     /** Frames per second for the living scene: smooth enough for slow motion, kinder to the battery than 60. */
     const val FPS = 30
+    /** How long the frame loop sleeps between frames: a little under one frame, then it waits for the next refresh. */
+    const val FRAME_SLEEP_MS = 1000L / FPS - 6L
     /** Parallax: far background, middle (home and hero) and front layers move this much of the camera drift. */
     const val FAR = 0.45f
     const val MID = 1f

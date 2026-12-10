@@ -76,7 +76,7 @@ object HeroSceneChoice {
 internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Boolean, motion: MotionLevel, style: SceneStyle, fadeMs: Int) {
     val ctx = LocalContext.current
     val tun = SceneMotion.tuning(style, motion) ?: return
-    HeroSceneChoice.composed++
+    androidx.compose.runtime.SideEffect { HeroSceneChoice.composed++ }
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(720f / 400f).semantics { contentDescription = "Your hero and home" }) {
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(360, 1080)
         val hPx = wPx * 400 / 720
@@ -100,8 +100,11 @@ internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Bo
                         t = clock
                     }
                 }
+                // Sleep until the next frame is nearly due, so the app is not woken on every screen refresh (60-120 Hz).
+                kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
             }
         }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HeroSceneChoice.shown = null; HeroSceneChoice.heroMatrix720 = null } }
         Crossfade(layers, animationSpec = tween(fadeMs), label = "living hero") { L ->
             if (L == null) return@Crossfade
             Canvas(Modifier.fillMaxSize()) {
