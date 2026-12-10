@@ -1,6 +1,6 @@
 # P4-10 stage 1: design and spending plan (real AI art test)
 
-Status: **PROPOSED, waiting for the owner's card.** No paid call, provider account, key or lab run exists yet.
+Status: **APPROVED** by the owner (card 2026-12-10 22:42 UTC, "Approve plan + €11 limit") = **D148**. No paid call yet.
 Branch `claude/project-thread-ej70w8` from `integration` `5dc37c7`. Kit files read (read-only, hashes match
 `v1.1/MANIFEST.tsv`): `prompts/P4-10.md`, `specs/AI_GENERATION_AND_BUDGET.md`, `specs/ART_DIRECTION_BIBLE.md`.
 
