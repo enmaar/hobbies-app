@@ -3,6 +3,8 @@
 //  2. No workflow uses pull_request_target (it would hand secrets to pull-request code).
 //  3. lab.yml starts only by workflow_dispatch, has the branch guard for refs/heads/lab, every job with an
 //     environment needs that guard, and it never references a provider key.
+//  4. (External review closeout) No workflow uses YAML anchors, aliases or merge keys, and no environment key hides
+//     in a flow map ({ environment: ... }): both could smuggle a lab environment or an expression past rules 1 and 3.
 // `--self-test` proves each rule catches a bad sample.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -10,9 +12,24 @@ import { join } from "node:path";
 const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/i;
 const FIN_SECRET = /(secrets|vars)\.FIN_|(secrets|vars)\[|toJSON\((secrets|vars)\)|workflows\/lab\.ya?ml/i;
 
+// YAML anchors (&a), aliases (*a) and merge keys (<<:) in a value or sequence position.
+const ANCHOR = /(?:^|:|^\s*-)[ \t]+[&*][A-Za-z0-9_.-]+(?:[ \t]|$)|^[ \t]*<<[ \t]*:/m;
+// A flow map that holds a key (not a shell ${VAR:-x} and not a GitHub ${{ }} expression).
+const stripExpr = (s) => s.replace(/\$\{\{[\s\S]*?\}\}/g, "EXPR");
+const FLOW_KEY = /(?:^|[^$])\{\s*["']?[A-Za-z_][\w-]*["']?\s*:(?:\s|$)/m;
+const ENV_ANY = /(?:^|[\s{,])["']?environment["']?\s*:/gm;
+
+function structural(name, code) {
+  const out = [];
+  if (ANCHOR.test(code)) out.push(`${name}: uses a YAML anchor, alias or merge key (not allowed in workflows)`);
+  if (FLOW_KEY.test(stripExpr(code))) out.push(`${name}: uses a flow map ({ key: value }); write the block form`);
+  return out;
+}
+
 export function checkOther(name, text) {
   const out = [];
   const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  out.push(...structural(name, code));
   if (LAB_ENVS.test(code)) out.push(`${name}: names a lab environment`);
   if (FIN_SECRET.test(code)) out.push(`${name}: reads a FIN_ secret`);
   if (/pull_request_target/.test(code)) out.push(`${name}: uses pull_request_target`);
@@ -32,6 +49,7 @@ export function checkOther(name, text) {
 export function checkLab(text) {
   const out = [];
   const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  out.push(...structural("lab.yml", code));
   const onBlock = (code.match(/^on:\n([\s\S]*?)^\S/m) ?? [])[1] ?? "";
   const triggers = [...onBlock.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]);
   if (triggers.length !== 1 || triggers[0] !== "workflow_dispatch") out.push(`lab.yml: triggers must be only workflow_dispatch (found ${triggers.join(", ") || "none"})`);
@@ -44,6 +62,10 @@ export function checkLab(text) {
     const envs = (j.match(/^\s{4}environment:\s*(\S+)/m) ?? [])[1];
     if (envs && !LAB_ENVS.test(envs)) out.push(`lab.yml: job ${name} uses unknown environment ${envs}`);
   }
+  // Every environment key in lab.yml must sit where the job parser above saw it (4 spaces under a 2-space job).
+  const seen = jobs.filter((j) => /^\s{4}environment:/m.test(j)).length;
+  const all = [...code.matchAll(ENV_ANY)].length;
+  if (all !== seen) out.push(`lab.yml: ${all - seen} environment key(s) outside a recognised job`);
   if (/OPENAI|PROVIDER_KEY|API_KEY/i.test(code)) out.push("lab.yml: references a provider key (none exists in P4-09b)");
   if (!/permissions:\n\s+contents: read/.test(code)) out.push("lab.yml: permissions must be contents: read");
   if (!/persist-credentials: false/.test(code)) out.push("lab.yml: checkout must not keep credentials");
@@ -82,6 +104,14 @@ function selfTest() {
     ["lab.yml with an action pinned by tag", checkLab(good.replace(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@v4")).length > 0],
     ["lab.yml installing without the lockfile", checkLab(good.replace(/npm ci/g, "npm install")).length > 0],
     ["other workflow reading a FIN_ variable", checkOther("x.yml", "env:\n  A: ${{ vars.FIN_EXPORT_AGE_RECIPIENT }}\n").length > 0],
+    ["other workflow with an anchor + alias environment", checkOther("x.yml", "env:\n  E: &e ${{ inputs.e }}\njobs:\n  a:\n    environment: *e\n").length > 0],
+    ["other workflow with a merge key", checkOther("x.yml", "jobs:\n  a:\n    <<: *base\n").length > 0],
+    ["other workflow with an inline environment map", checkOther("x.yml", "jobs:\n  a: { runs-on: ubuntu-latest, environment: ${{ inputs.e }} }\n").length > 0],
+    ["other workflow with an inline environment name map", checkOther("x.yml", "jobs:\n  a:\n    environment: { name: ${{ inputs.e }} }\n").length > 0],
+    ["shell ${VAR:-x} and && are not flagged", checkOther("x.yml", "jobs:\n  a:\n    steps:\n      - run: a && echo ${X:-y} 2>&1\n").length === 0],
+    ["lab.yml with an alias", checkLab(good + "\n  extra: *x\n").length > 0],
+    ["lab.yml with a job in flow style", checkLab(good.replace("\njobs:\n", "\njobs:\n  sneaky: { runs-on: ubuntu-latest, environment: lab-send, steps: [ { run: echo } ] }\n")).length > 0],
+    ["lab.yml with an environment deeper than a job key", checkLab(good.replace("\njobs:\n", "\njobs:\n  sneaky:\n    runs-on: ubuntu-latest\n    strategy:\n      environment: lab-send\n")).length > 0],
     ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
   ];
   let bad = 0;

@@ -211,10 +211,10 @@ test("F05: cancellation: never sent -> released; sent and unconfirmed -> held; c
     const r1 = (await gw.query("select fin.reserve($1, 'w') r", [i1])).rows[0].r;
     const r2 = (await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r;
     const r3 = (await gw.query("select fin.reserve($1, 'w') r", [i3])).rows[0].r;
-    await gw.query("select fin.mark_sending($1, 'w'), fin.mark_sending($2, 'w')", [r2.attempt, r3.attempt]);
-    await gw.query("select fin.cancel($1, false)", [i1]);
-    await gw.query("select fin.cancel($1, false)", [i2]);
-    await gw.query("select fin.cancel($1, true)", [i3]);
+    await gw.query("select fin.mark_sending($1, 'w', 'mock-provider', 'mock-image-1'), fin.mark_sending($2, 'w', 'mock-provider', 'mock-image-1')", [r2.attempt, r3.attempt]);
+    await gw.query("select fin.cancel($1, 'w', false)", [i1]);
+    await gw.query("select fin.cancel($1, 'w', false)", [i2]);
+    await gw.query("select fin.cancel($1, 'w', true)", [i3]);
     eq(await attemptState(gw, r1.attempt), "RELEASED", "never sent");
     eq(await attemptState(gw, r2.attempt), "HELD", "uncertain liability kept");
     eq(await attemptState(gw, r3.attempt), "RELEASED", "provider confirmed no charge");

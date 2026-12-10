@@ -88,8 +88,10 @@ test("F02: LAB and CREATION racing under the 140.00 INITIAL cap (with an unmatch
     // An unmatched 40.00 charge booked on INITIAL freezes it; the owner reviews and unfreezes.
     const recon = (await rc.query("select fin.recon_open('test') id")).rows[0].id;
     await rc.query("select fin.recon_line($1, 'other-provider', null, null, 4000, 694, 'inv-x')", [recon]);
+    await rc.query("select fin.recon_close($1, 'test', '{}', 'differences booked')", [recon]);
     eq((await balance(j.admin, "INITIAL")).frozen, true, "frozen after the unmatched charge");
     await j.admin.query("select fin.unfreeze('INITIAL', 'test: reviewed')");
+    await j.admin.query("select fin.unfreeze(null, 'test: run total reviewed')");
     const lab = await approve(j.admin, { account: "INITIAL/LAB", amount: 3800, maxRequest: 600 });
     const cre = await approve(j.admin, { account: "INITIAL/CREATION", amount: 9500, maxRequest: 600, categories: ["lab_image"] });
     const dims = [{ name: "i", price: "5.00", max: "1" }];
@@ -107,7 +109,8 @@ test("F02: a month raised 10 -> 20 EUR: a raise is a new total, and 20 racing wo
   const j = await freshJournal("fin_f02d");
   try {
     await j.admin.query("select fin.operational_start('test: go live')");
-    const st = await approve(j.admin, { account: "OPERATIONAL", amount: 1000, maxRequest: 300, standing: true });
+    // The standing approval's own monthly amount is a cap too (closeout): 20.00 here, so the month total governs.
+    const st = await approve(j.admin, { account: "OPERATIONAL", amount: 2000, maxRequest: 300, standing: true });
     const win = (await j.admin.query("select fin.brussels_month(now()) m")).rows[0].m;
     await j.admin.query("select fin.raise_month($1, 1500, 'test: allow 15')", [win]);
     eq((await balance(j.admin, "OPERATIONAL/" + win)).ceiling, 1500, "15.00 means 15.00, not 10 + 15");

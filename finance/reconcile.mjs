@@ -5,27 +5,32 @@
 
 /** lines: [{ idemKey?, requestId?, grossCents, vatCents, ref }] (real gross in euro cents at the invoice's real rate;
  *  ref = the provider's own reference of that line, required: a replayed line is never booked twice).
- *  A run is all-or-nothing: one transaction for every line and the close, rolled back on any error, after which the
- *  journal is frozen until the owner looks. */
-export async function reconcile(db, { providerAccount, source, lines }) {
+ *  coversUntil: the moment up to which this usage export is complete (needed after a recovery).
+ *
+ *  Durable freezing (external review closeout): the run is OPENED in its own committed step (RECON_OPEN), which
+ *  freezes the journal until the run is closed. The lines and the close are one transaction. If anything fails, even a
+ *  lost connection between the rollback and anything after it, the run stays open and spending stays frozen until the
+ *  owner aborts the run (fin.recon_abort) and unfreezes. */
+export async function reconcile(db, { providerAccount, source, lines, coversUntil = null }) {
+  const recon = (await db.query("select fin.recon_open($1) as id", [source])).rows[0].id;   // committed on its own
+  const out = { recon, results: {}, totalGross: 0 };
   await db.query("begin");
   try {
-    const recon = (await db.query("select fin.recon_open($1) as id", [source])).rows[0].id;
-    const out = { recon, results: {}, totalGross: 0 };
     for (const l of lines) {
       const r = (await db.query("select fin.recon_line($1, $2, $3, $4, $5, $6, $7) as r",
         [recon, providerAccount, l.idemKey ?? null, l.requestId ?? null, l.grossCents, l.vatCents ?? 0, l.ref ?? null])).rows[0].r;
       out.results[r] = (out.results[r] ?? 0) + 1;
       out.totalGross += l.grossCents;
     }
-    const result = out.results.REF_CONFLICT ? "line reference conflict (frozen)" : out.results.UNMATCHED || out.results.ADJUSTED ? "differences booked" : "matched";
-    await db.query("select fin.recon_close($1, $2, $3, $4)", [recon, source, JSON.stringify({ lines: lines.length, ...out.results }), result]);
+    const result = out.results.REF_CONFLICT || out.results.NEEDS_OWNER ? "needs the owner (frozen)"
+      : out.results.UNMATCHED || out.results.ADJUSTED ? "differences booked" : "matched";
+    await db.query("select fin.recon_close($1, $2, $3, $4)",
+      [recon, source, JSON.stringify({ lines: lines.length, ...out.results, ...(coversUntil ? { covers_until: coversUntil } : {}) }), result]);
     await db.query("commit");
     return out;
   } catch (e) {
     await db.query("rollback").catch(() => {});
-    // Nothing of the run was booked, but an invoice that can't be booked must stop spending until the owner looks
-    // (fail closed; review round 2 verification, V3 F-2).
+    // The open run already keeps the journal frozen; the explicit freeze below only adds the reason to the record.
     await db.query("select fin.freeze(null, $1)", ["reconciliation run failed; the owner must look: " + String(e.message).slice(0, 120)]).catch(() => {});
     throw e;
   }

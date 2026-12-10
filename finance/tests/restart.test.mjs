@@ -25,7 +25,7 @@ if (phase === "before") {
       await g.run(await intent(gw, apr, { key: "lab_image:restart2:hd#1" }));
       const i3 = await intent(gw, apr, { key: "lab_image:restart3:hd#1" });
       const r = (await gw.query("select fin.reserve($1, 'w') r", [i3])).rows[0].r;
-      await gw.query("select fin.mark_sending($1, 'w')", [r.attempt]);
+      await gw.query("select fin.mark_sending($1, 'w', 'mock-provider', 'mock-image-1')", [r.attempt]);
       await j.su.query("update fin.config set sending_hold_seconds = 0");
       writeFileSync(STATE, JSON.stringify({ head: (await head(gw)).head, apr, inflight: r.attempt }));
     } finally { await j.close(); }

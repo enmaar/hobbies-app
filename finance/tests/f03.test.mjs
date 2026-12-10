@@ -36,16 +36,16 @@ test("sweep racing a live worker: the worker's late 'mark sending' is refused, s
   const r = (await gw.query("select fin.reserve($1, 'w-slow') r", [i])).rows[0].r;
   await sleep(1200);
   await sweep(); // lease over: released
-  eq((await gw.query("select fin.mark_sending($1, 'w-slow') ok", [r.attempt])).rows[0].ok, false, "worker may not send");
+  eq((await gw.query("select fin.mark_sending($1, 'w-slow', 'mock-provider', 'mock-image-1') ok", [r.attempt])).rows[0].ok, false, "worker may not send");
   eq(await attemptState(gw, r.attempt), "RELEASED", "released once");
   // Another worker can't steal a live lease either.
   await timing(120, 600);
   const i2 = await intent(gw, apr);
   const r2 = (await gw.query("select fin.reserve($1, 'w-owner') r", [i2])).rows[0].r;
-  eq((await gw.query("select fin.mark_sending($1, 'w-thief') ok", [r2.attempt])).rows[0].ok, false, "other worker refused");
+  eq((await gw.query("select fin.mark_sending($1, 'w-thief', 'mock-provider', 'mock-image-1') ok", [r2.attempt])).rows[0].ok, false, "other worker refused");
   await sweep();
   eq(await attemptState(gw, r2.attempt), "RESERVED", "a live lease is never swept");
-  eq((await gw.query("select fin.mark_sending($1, 'w-owner') ok", [r2.attempt])).rows[0].ok, true, "owner of the lease sends");
+  eq((await gw.query("select fin.mark_sending($1, 'w-owner', 'mock-provider', 'mock-image-1') ok", [r2.attempt])).rows[0].ok, true, "owner of the lease sends");
   await gw.query("select fin.hold($1, 'test cleanup')", [r2.attempt]);
 });
 
@@ -100,7 +100,7 @@ test("callbacks: authentic duplicate is a no-op; fake signature and unknown atte
   const i = await intent(gw, apr);
   await j.su.query("update fin.config set sending_hold_seconds = 3600");
   const r = (await gw.query("select fin.reserve($1, 'w6') r", [i])).rows[0].r;
-  await gw.query("select fin.mark_sending($1, 'w6')", [r.attempt]);
+  await gw.query("select fin.mark_sending($1, 'w6', 'mock-provider', 'mock-image-1')", [r.attempt]);
   const idem = (await gw.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
   const g = new Gateway({ db: gw, provider: prov, worker: "w6" });
   const body = { idemKey: idem, requestId: "req_cb1", usage: { cost: "0.04", currency: "USD" }, outputSha256: "f".repeat(64) };
@@ -124,11 +124,11 @@ test("expired approval: no new attempt starts; a reserved one is not sent after 
   const r = (await gw.query("select fin.reserve($1, 'w7') r", [i])).rows[0].r;
   await gw.query("set fin.clock_offset = '2 hours'");
   try {
-    eq((await gw.query("select fin.mark_sending($1, 'w7') ok", [r.attempt])).rows[0].ok, false, "not sent after expiry");
+    eq((await gw.query("select fin.mark_sending($1, 'w7', 'mock-provider', 'mock-image-1') ok", [r.attempt])).rows[0].ok, false, "not sent after expiry");
     const i2 = (await gw.query("select fin.reserve($1, 'w7') r", [await intent(gw, apr)])).rows[0].r;
     eq(i2.ok, true, "other, valid approvals still work (sanity)");
-    await gw.query("select fin.release($1, false, 'test cleanup')", [i2.attempt]);
-    await gw.query("select fin.release($1, false, 'expired before sending')", [r.attempt]);
+    await gw.query("select fin.release($1, 'w7', false, 'test cleanup')", [i2.attempt]);
+    await gw.query("select fin.release($1, 'w7', false, 'expired before sending')", [r.attempt]);
     const again = (await gw.query("select fin.reserve($1, 'w7') r", [i])).rows[0].r;
     eq(again.ok, false, "expired: refused");
     ok(/expired/.test(again.reason), again.reason);
@@ -168,11 +168,11 @@ test("every illegal state move is refused by the database", async () => {
   await rejects(gw.query("select fin.record_answer($1, 'mock-provider', 'r', null, null)", [A]), /not expected in state RESERVED/, "answer before send");
   await rejects(gw.query("select fin.settle_from_usage($1)", [A]), /only a RECEIVED/, "settle before answer");
   await rejects(j.admin.query("select fin.dispose($1, 0, 'x')", [A]), /only a HELD/, "dispose RESERVED");
-  eq((await gw.query("select fin.mark_sending($1, 'w10') ok", [A])).rows[0].ok, true, "send");
-  eq((await gw.query("select fin.mark_sending($1, 'w10') ok", [A])).rows[0].ok, false, "send twice");
-  await rejects(gw.query("select fin.release($1, false, 'x')", [A]), /cannot be released/, "SENDING -> RELEASED without documented free refusal");
+  eq((await gw.query("select fin.mark_sending($1, 'w10', 'mock-provider', 'mock-image-1') ok", [A])).rows[0].ok, true, "send");
+  eq((await gw.query("select fin.mark_sending($1, 'w10', 'mock-provider', 'mock-image-1') ok", [A])).rows[0].ok, false, "send twice");
+  await rejects(gw.query("select fin.release($1, 'w10', false, 'x')", [A]), /cannot be released/, "SENDING -> RELEASED without documented free refusal");
   await gw.query("select fin.hold($1, 'x')", [A]);
-  await rejects(gw.query("select fin.release($1, true, 'x')", [A]), /cannot be released/, "HELD -> RELEASED");
+  await rejects(gw.query("select fin.release($1, 'w10', true, 'x')", [A]), /cannot be released/, "HELD -> RELEASED");
   await rejects(gw.query("select fin.hold($1, 'x')", [A]), /only SENDING or RECEIVED/, "HELD -> HELD");
   await j.admin.query("select fin.dispose($1, 3, 'owner: charged 0.03')", [A]);
   await rejects(j.admin.query("select fin.dispose($1, 0, 'x')", [A]), /only a HELD/, "DISPOSED -> DISPOSED");

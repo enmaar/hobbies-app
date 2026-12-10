@@ -1,0 +1,358 @@
+// P4-09b closeout (external review 7.8): one failing-first case per correction. Mock provider only, EUR 0.
+// Every case asserts exact balances (cents), logical keys and provider-call counts where they apply.
+import { freshJournal, test, run, eq, ok, rejects, approve, intent, balance } from "./harness.mjs";
+import { Gateway } from "../gateway.mjs";
+import { mockProvider } from "../mock-provider.mjs";
+import { reconcile } from "../reconcile.mjs";
+import { exportRows, compareWithLive } from "../verify.mjs";
+
+// fx 1.21 makes the journal's gross equal to the provider cost in cents (gross = ceil(cost x 1.21 x 100 / 1.21)).
+const FX = "1.21";
+const DIM10 = [{ name: "i", price: "0.10", max: "1" }];          // worst case = 0.10 x 1.05 x 1.21 / 1.21 -> 11 cents
+const cents = (cost) => Math.round(Number(cost) * 100);
+const lineOf = (u) => ({ idemKey: u.idemKey, grossCents: cents(u.cost), vatCents: 0, ref: u.ref });
+const money = async (db, attempt) => {
+  const r = (await db.query("select reserved_cents, held_cents, spent_cents from fin.v_money where attempt = $1", [attempt])).rows[0];
+  return { reserved: Number(r.reserved_cents), held: Number(r.held_cents), spent: Number(r.spent_cents) };
+};
+const ledgerTypes = async (j, where = "true", params = []) =>
+  (await j.su.query(`select type from fin.ledger where ${where} order by seq`, params)).rows.map((r) => r.type);
+const freezeReasons = async (j) => (await j.su.query("select payload->>'reason' r from fin.ledger where type = 'FREEZE' order by seq")).rows.map((r) => r.r);
+
+test("credits: 5 cents settled from usage, then a lone 2-cent credit, with other spending in the account -> spent 3, account -2 exactly", async () => {
+  const j = await freshJournal("fin_cl_credit");
+  try {
+    const gw = await j.as("fin_gateway");
+    const rc = await j.as("fin_reconciler");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "ok", cost: "0.05" }, { kind: "ok", cost: "0.08" }]);
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    const a = await g.run(await intent(gw, apr, { key: "lab_image:credit-a:hd#1", dims: DIM10, fx: FX }));
+    const b = await g.run(await intent(gw, apr, { key: "lab_image:credit-b:hd#1", dims: DIM10, fx: FX }));   // other spending
+    eq(a.status, "settled", "a settled"); eq(b.status, "settled", "b settled");
+    eq((await money(j.admin, a.attempt)).spent, 5, "a spent from usage");
+    const before = await balance(j.admin, "INITIAL/LAB");
+    eq(before.committed, 13, "LAB = 5 + 8");
+    // The provider issues a lone credit of 2 cents for request a (no charge line seen yet).
+    const credit = await reconcile(rc, { providerAccount: "mock-provider", source: "credit note",
+      lines: [{ idemKey: prov.usageLog[0].idemKey, grossCents: -2, vatCents: 0, ref: "credit-1" }] });
+    eq(credit.results.ADJUSTED, 1, "the credit is an adjustment");
+    eq((await money(j.admin, a.attempt)).spent, 3, "5 settled + a 2 credit = 3 (the credit never replaces the charge)");
+    eq((await money(j.admin, b.attempt)).spent, 8, "other spending untouched");
+    const after = await balance(j.admin, "INITIAL/LAB");
+    eq(after.committed, 11, "account reduced by exactly 2");
+    eq(after.held, 0, "nothing held"); eq(after.reserved, 0, "nothing reserved");
+    eq(after.frozen, false, "a 2-cent difference is under the tolerance: no freeze");
+    // The charge line for a arrives later: invoiced = 5 - 2 = 3, nothing changes.
+    const charge = await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [lineOf(prov.usageLog[0])] });
+    eq(charge.results.MATCHED, 1, "charge after the credit matches");
+    eq((await money(j.admin, a.attempt)).spent, 3, "still 3");
+    eq((await balance(j.admin, "INITIAL/LAB")).committed, 11, "still 11");
+    eq(prov.calls, 2, "provider calls");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live");
+  } finally { await j.close(); }
+});
+
+test("credits: a credit above what was charged goes to the owner (frozen), nothing is booked below zero", async () => {
+  const j = await freshJournal("fin_cl_credit2");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    const a = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:credit-c:hd#1", dims: DIM10, fx: FX }));
+    const r = await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "credit",
+      lines: [{ idemKey: prov.usageLog[0].idemKey, grossCents: -7, vatCents: 0, ref: "credit-big" }] });
+    eq(r.results.NEEDS_OWNER, 1, "owner decides");
+    eq((await money(j.admin, a.attempt)).spent, 5, "nothing booked");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "frozen");
+  } finally { await j.close(); }
+});
+
+test("cumulative overcharge: two charge lines, each under the worst case, together above it -> journal frozen", async () => {
+  const j = await freshJournal("fin_cl_overcharge");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    const a = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:over:hd#1", dims: DIM10, fx: FX }));
+    const idem = prov.usageLog[0].idemKey;
+    const r = await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice",
+      lines: [{ idemKey: idem, grossCents: 6, ref: "over-1" }, { idemKey: idem, grossCents: 6, ref: "over-2" }] });
+    eq(r.results.ADJUSTED, 2, "both booked");
+    eq((await money(j.admin, a.attempt)).spent, 12, "12 invoiced against a worst case of 11");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "frozen");
+    ok((await freezeReasons(j)).some((x) => /overcharge \(cumulative\)/.test(x)), "frozen for the cumulative overcharge");
+  } finally { await j.close(); }
+});
+
+test("standing envelope: a standing monthly approval of 5.00 passes 5.00 in a month, never more; it renews next month", async () => {
+  const j = await freshJournal("fin_cl_standing");
+  try {
+    await j.admin.query("select fin.operational_start('test: go live')");
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin, { account: "OPERATIONAL", amount: 500, maxRequest: 200, standing: true, until: "+90 days" });
+    const dims = [{ name: "i", price: "1.00", max: "1" }];   // worst 105 cents
+    const res = [];
+    for (let k = 0; k < 6; k++) {
+      const i = await intent(gw, apr, { key: `lab_image:stand${k}:hd#1`, dims, fx: FX });
+      res.push((await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r);
+    }
+    eq(res.filter((r) => r.ok).length, 4, "4 x 105 = 420 fits 500; a 5th (525) does not (the month has 9.00 free)");
+    ok(res.filter((r) => !r.ok).every((r) => r.deferred && /approval amount/.test(r.reason)), "refused by the approval amount, deferred");
+    const used = (await j.admin.query("select sum(reserved_cents)::int s from fin.v_money where approval = $1", [apr])).rows[0].s;
+    eq(used, 420, "exactly 4 reservations on the approval");
+    // Next Brussels month: the standing approval has its 5.00 again (same approval).
+    await gw.query("set fin.clock_offset = '32 days'");
+    try {
+      const fxDate = new Date(Date.now() + 32 * 86400000).toISOString().slice(0, 10);
+      const i = await intent(gw, apr, { key: "lab_image:stand-next:hd#1", dims, fx: FX, fxDate });
+      const nr = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+      eq(nr.ok, true, "renews per month: " + JSON.stringify(nr));
+    } finally { await gw.query("reset fin.clock_offset"); }
+  } finally { await j.close(); }
+});
+
+test("after the operational transition: INITIAL takes no new reservation, approval or transfer", async () => {
+  const j = await freshJournal("fin_cl_transition");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const i = await intent(gw, apr, { key: "lab_image:trans:hd#1", dims: DIM10, fx: FX });
+    await j.admin.query("select fin.operational_start('test: go live')");
+    const r = (await gw.query("select fin.reserve($1, 'w') r", [i])).rows[0].r;
+    eq(r.ok, false, "INITIAL reservation refused");
+    ok(/creation phase has ended/.test(r.reason), "reason: " + r.reason);
+    await rejects(approve(j.admin), /creation phase has ended/, "INITIAL approval refused");
+    await rejects(j.admin.query("select fin.transfer('INITIAL/LAB', 'INITIAL/CREATION', 100, 'test')"), /creation phase has ended/, "transfer refused");
+    const lab = await balance(j.admin, "INITIAL/LAB");
+    eq(lab.committed, 0, "nothing reserved on LAB"); eq(lab.ceiling, 4000, "LAB ceiling unchanged");
+  } finally { await j.close(); }
+});
+
+test("two workers, one uncertain send: B can't reserve, release or vouch for A's attempt; one provider call; late answer kept", async () => {
+  const j = await freshJournal("fin_cl_workers");
+  try {
+    const gwA = await j.as("fin_gateway");
+    const gwB = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const provA = mockProvider([{ kind: "delayed", cost: "0.05", ms: 400 }]);
+    const provB = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    const A = new Gateway({ db: gwA, provider: provA, worker: "worker-A", timeoutMs: 5000 });
+    const B = new Gateway({ db: gwB, provider: provB, worker: "worker-B" });
+    const i = await intent(gwA, apr, { key: "lab_image:two:hd#1", dims: DIM10, fx: FX });
+    const runA = A.run(i);                                       // A sends; the answer is 400 ms away (uncertain)
+    let att;
+    for (let k = 0; k < 50 && !att; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      att = (await j.admin.query("select id from fin.v_attempt where intent = $1 and state = 'SENDING'", [i])).rows[0]?.id;
+    }
+    ok(att, "A's attempt is in flight");
+    const b = await B.run(i);
+    eq(b.status, "refused", "B's reserve is refused while A's attempt has not ended");
+    await rejects(gwB.query("select fin.release($1, 'worker-B', true, 'B says free')", [att]), /only the worker that reserved/, "B can't release A's attempt");
+    const c = (await gwB.query("select fin.cancel($1, 'worker-B', true) r", [i])).rows[0].r;
+    eq(c[0][att], "HELD", "B's 'confirmed no charge' can't release A's sent attempt: held at worst case");
+    eq((await money(j.admin, att)).held, 11, "held 11");
+    const a = await runA;
+    eq(a.status, "late_answer", "A's answer arrives after the hold: kept, no money moved");
+    eq(provA.calls + provB.calls, 1, "exactly one provider call");
+    eq((await j.admin.query("select count(*)::int n from fin.v_attempt where intent = $1", [i])).rows[0].n, 1, "one attempt");
+    eq((await j.admin.query("select count(*)::int n from fin.v_intent where logical_key = 'lab_image:two:hd#1'")).rows[0].n, 1, "one logical key");
+    const lab = await balance(j.admin, "INITIAL/LAB");
+    eq(lab.held, 11, "LAB held"); eq(lab.committed, 11, "LAB committed");
+    // Reconciliation ends the hold at the real 5 cents.
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice", lines: [lineOf(provA.usageLog[0])] });
+    const end = await balance(j.admin, "INITIAL/LAB");
+    eq(end.held, 0, "no hold left"); eq(end.committed, 5, "settled at 5");
+  } finally { await j.close(); }
+});
+
+test("disposal: an explicit amount and reason are required; above the worst case freezes; both amounts are recorded", async () => {
+  const j = await freshJournal("fin_cl_dispose");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const g = new Gateway({ db: gw, provider: mockProvider([{ kind: "timeout" }, { kind: "timeout" }]), worker: "w", timeoutMs: 50 });
+    const h1 = await g.run(await intent(gw, apr, { key: "lab_image:disp1:hd#1", dims: DIM10, fx: FX }));
+    const h2 = await g.run(await intent(gw, apr, { key: "lab_image:disp2:hd#1", dims: DIM10, fx: FX }));
+    eq(h1.status, "held", "held"); eq(h2.status, "held", "held");
+    await rejects(j.admin.query("select fin.dispose($1, null, 'reviewed')", [h1.attempt]), /explicit amount/, "no amount = refused");
+    await rejects(j.admin.query("select fin.dispose($1, 4, '  ')", [h1.attempt]), /explicit amount/, "no reason = refused");
+    await j.admin.query("select fin.dispose($1, 4, 'provider dashboard shows 4 cents')", [h1.attempt]);
+    eq((await money(j.admin, h1.attempt)).spent, 4, "disposed at 4");
+    const p = (await j.su.query("select payload from fin.ledger where type = 'DISPOSE' and attempt = $1", [h1.attempt])).rows[0].payload;
+    eq(p.held_cents, 11, "held amount recorded"); eq(p.disposed_cents, 4, "disposed amount recorded");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, false, "not frozen");
+    await j.admin.query("select fin.dispose($1, 12, 'owner typed 12')", [h2.attempt]);
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "above the worst case freezes");
+    eq((await balance(j.admin, "INITIAL/LAB")).committed, 16, "4 + 12");
+  } finally { await j.close(); }
+});
+
+test("provider identity: a send to another provider account or model is refused before any call", async () => {
+  const j = await freshJournal("fin_cl_identity");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const wrongAcc = { ...mockProvider(), providerAccount: "other-provider" };
+    const wrongModel = mockProvider();
+    Object.defineProperty(wrongModel, "model", { value: "mock-image-2" });
+    const base = mockProvider();
+    let calls = 0;
+    for (const p of [wrongAcc, wrongModel]) {
+      const send = p.send; p.send = async (r) => { calls++; return send(r); };
+      const r = await new Gateway({ db: gw, provider: p, worker: "w" }).run(await intent(gw, apr, { key: `lab_image:ident-${calls}-${p.model}:hd#1`, dims: DIM10, fx: FX }));
+      eq(r.status, "not_sent", "refused before sending");
+    }
+    eq(calls, 0, "zero provider calls");
+    eq(base.calls, 0, "zero");
+    eq((await j.su.query("select count(*)::int n from fin.event_log where kind = 'SEND_REFUSED'")).rows[0].n, 2, "both refusals logged");
+    eq((await j.su.query("select count(*)::int n from fin.ledger where type = 'MARK_SENDING'")).rows[0].n, 0, "nothing marked as sent");
+  } finally { await j.close(); }
+});
+
+test("a send between the export and the database loss: recovered as a liability, the logical job is never sent again", async () => {
+  const j = await freshJournal("fin_cl_recovery");
+  let rows, prov;
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    prov = mockProvider([{ kind: "ok", cost: "0.05" }, { kind: "ok", cost: "0.07" }, { kind: "ok", cost: "0.04" }]);
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    await g.run(await intent(gw, apr, { key: "lab_image:rec-0:hd#1", dims: DIM10, fx: FX }));     // before the export
+    await intent(gw, apr, { key: "lab_image:rec-1:hd#1", dims: DIM10, fx: FX });                    // intent in the export
+    rows = await exportRows(j.admin);                                                                // the last export
+    const i1 = (await gw.query("select (fin.intent_by_key('lab_image:rec-1:hd#1'))->>'id' id")).rows[0].id;
+    eq((await g.run(i1)).status, "settled", "rec-1 sent after the export");
+    eq((await g.run(await intent(gw, apr, { key: "lab_image:rec-2:hd#1", dims: DIM10, fx: FX }))).status, "settled", "rec-2 created and sent after the export");
+    eq(prov.calls, 3, "three provider calls before the loss");
+  } finally { await j.close(); }
+
+  const k = await freshJournal("fin_cl_recovery", { genesis: false });   // the database is lost; rebuild from the export
+  try {
+    await k.admin.query("select fin.begin_import()");
+    for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
+    await k.admin.query("select fin.finish_import('owner: recover from export')");
+    eq((await balance(k.admin, "INITIAL/LAB")).committed, 5, "only rec-0 is in the export");
+    await rejects(k.admin.query("select fin.unfreeze(null, 'too early')"), /after a recovery/, "no unfreeze before the covering reconciliation");
+    // Reconciliation of the provider's usage since the export books the two post-export sends as liabilities.
+    const rc = await k.as("fin_reconciler");
+    const r = await reconcile(rc, { providerAccount: "mock-provider", source: "usage since the export",
+      lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
+    eq(r.results.MATCHED, 1, "rec-0 matched"); eq(r.results.UNMATCHED, 2, "rec-1 and rec-2 booked as unmatched charges");
+    const lab = await balance(k.admin, "INITIAL/LAB");
+    eq(lab.committed, 5 + 7 + 4, "every cent the provider billed is on LAB"); eq(lab.held, 0, "no hold"); eq(lab.reserved, 0, "no reservation");
+    await k.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner: reviewed the unmatched charges')");
+    await k.admin.query("select fin.unfreeze(null, 'owner: reconciled after recovery')");
+    // The job runner retries the same logical jobs: never sent again.
+    const gw = await k.as("fin_gateway");
+    const apr = (await k.admin.query("select id from fin.v_approval_limits limit 1")).rows[0].id;
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    const i1 = (await gw.query("select (fin.intent_by_key('lab_image:rec-1:hd#1'))->>'id' id")).rows[0].id;
+    eq((await g.run(i1)).status, "already_done", "rec-1 (intent from the export) is not sent again");
+    eq((await g.run(await intent(gw, apr, { key: "lab_image:rec-2:hd#1", dims: DIM10, fx: FX }))).status, "already_done", "rec-2 (intent rebuilt by the runner) is not sent again");
+    eq(prov.calls, 3, "still three provider calls");
+    const keys = (await k.admin.query("select logical_key, status from fin.v_intent order by logical_key")).rows;
+    eq(JSON.stringify(keys.map((x) => x.logical_key + "=" + x.status)),
+      JSON.stringify(["lab_image:rec-0:hd#1=DONE", "lab_image:rec-1:hd#1=DONE", "lab_image:rec-2:hd#1=DONE"]), "logical keys");
+    eq((await g.run(await intent(gw, apr, { key: "lab_image:rec-3:hd#1", dims: DIM10, fx: FX }))).status, "settled", "new work goes on");
+    eq(prov.calls, 4, "one new call");
+    eq((await balance(k.admin, "INITIAL/LAB")).committed, 20, "5 + 7 + 4 + 4");
+    eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
+  } finally { await k.close(); }
+});
+
+test("a lost connection between the reconciliation rollback and the freeze: the journal stays frozen until the owner acts", async () => {
+  const j = await freshJournal("fin_cl_disconnect");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:disc:hd#1", dims: DIM10, fx: FX }));
+    const raw = await j.as("fin_reconciler");
+    let freezeTried = 0;
+    // The connection dies right after the rollback: the explicit freeze never reaches the database.
+    const dying = { async query(sql, p) {
+      if (/^select fin\.freeze/.test(sql)) freezeTried++;
+      const r = await raw.query(sql, p);
+      if (sql === "rollback") await raw.end();
+      return r;
+    } };
+    await rejects(reconcile(dying, { providerAccount: "mock-provider", source: "broken run",
+      lines: [lineOf(prov.usageLog[0]), { idemKey: null, grossCents: 3 }] }), /line reference/, "the run fails");
+    eq(freezeTried, 1, "the freeze was attempted on the dead connection");
+    eq((await j.su.query("select count(*)::int n from fin.ledger where type in ('SETTLE','ADJUST','UNMATCHED_CHARGE') and recon is not null")).rows[0].n, 0, "nothing of the run booked");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "still frozen (the run is open)");
+    const i2 = await intent(gw, apr, { key: "lab_image:disc2:hd#1", dims: DIM10, fx: FX });
+    eq((await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r.reason, "frozen", "no spending");
+    await rejects(j.admin.query("select fin.unfreeze(null, 'too early')"), /still open/, "unfreeze waits for the owner to abort the run");
+    const recon = (await j.su.query("select recon from fin.ledger where type = 'RECON_OPEN'")).rows[0].recon;
+    await j.admin.query("select fin.recon_abort($1, 'owner: the run died, nothing booked')", [recon]);
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "abort alone keeps it frozen");
+    await j.admin.query("select fin.unfreeze(null, 'owner: reviewed')");
+    eq((await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r.ok, true, "spending again after the owner");
+    eq(prov.calls, 1, "provider calls");
+  } finally { await j.close(); }
+});
+
+test("a genuinely delayed answer: held at the timeout, the real answer is still recorded later (LATE_ANSWER), one call", async () => {
+  const j = await freshJournal("fin_cl_delayed");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "delayed", cost: "0.05", ms: 400 }]);
+    const g = new Gateway({ db: gw, provider: prov, worker: "w", timeoutMs: 100 });
+    const t0 = Date.now();
+    const r = await g.run(await intent(gw, apr, { key: "lab_image:late:hd#1", dims: DIM10, fx: FX }));
+    eq(r.status, "held", "held at the timeout");
+    ok(Date.now() - t0 < 400, "the gateway did not wait for the answer");
+    eq((await money(j.admin, r.attempt)).held, 11, "held at worst case");
+    await Promise.all(g.lateAnswers);
+    ok(Date.now() - t0 >= 400, "the answer really came later");
+    eq(JSON.stringify(await ledgerTypes(j, "attempt = $1", [r.attempt])), JSON.stringify(["RESERVE", "MARK_SENDING", "HOLD", "LATE_ANSWER"]), "late answer kept");
+    eq((await money(j.admin, r.attempt)).held, 11, "no money moved by the late answer");
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice", lines: [lineOf(prov.usageLog[0])] });
+    eq((await money(j.admin, r.attempt)).spent, 5, "reconciliation settles the real 5");
+    eq(prov.calls, 1, "one provider call");
+  } finally { await j.close(); }
+});
+
+test("the gateway can't read the owner's free text; it reads only the approval limits", async () => {
+  const j = await freshJournal("fin_cl_privacy");
+  try {
+    await approve(j.admin);
+    const gw = await j.as("fin_gateway");
+    await rejects(gw.query("select owner_words from fin.v_approval"), /permission denied/, "gateway reads no owner words");
+    const cols = (await gw.query("select * from fin.v_approval_limits")).fields.map((f) => f.name);
+    ok(!cols.includes("owner_words") && !cols.includes("source"), "limits view has no free text: " + cols.join(","));
+    eq((await gw.query("select count(*)::int n from fin.v_approval_limits")).rows[0].n, 1, "limits readable");
+    // Owner words are also kept out of every other view the gateway can read.
+    const leaks = (await j.su.query(`select c.relname from pg_attribute a join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'fin' and a.attname in ('owner_words','source') and not a.attisdropped
+        and has_table_privilege('fin_gateway', c.oid, 'SELECT')`)).rows;
+    eq(leaks.length, 0, "no gateway-readable view exposes owner words: " + JSON.stringify(leaks));
+  } finally { await j.close(); }
+});
+
+test("rebuild compares spent, reserved and held separately: 5 cents moved from held to spent with the same total is caught", async () => {
+  const j = await freshJournal("fin_cl_rebuild");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const g = new Gateway({ db: gw, provider: mockProvider([{ kind: "timeout" }]), worker: "w", timeoutMs: 50 });
+    const h = await g.run(await intent(gw, apr, { key: "lab_image:split:hd#1", dims: DIM10, fx: FX }));
+    const rows = await exportRows(j.admin);
+    eq((await compareWithLive(j.admin, rows)).length, 0, "honest chain equals live");
+    // Same committed total on LAB, different split: held 11 -> 6 and a loose 5-cent charge on LAB.
+    const bad = rows.map((r) => ({ ...r }));
+    const hold = bad.find((r) => r.type === "HOLD" && r.attempt === h.attempt);
+    hold.amount = "6";
+    bad.push({ ...hold, seq: String(bad.length + 1), type: "UNMATCHED_CHARGE", attempt: null, intent: null, approval: null, amount: "5", payload_text: "{}" });
+    const d = await compareWithLive(j.admin, bad);
+    ok(d.some((x) => x.startsWith(`attempt ${h.attempt} money`)), "per-attempt split caught: " + d.join("; "));
+    ok(d.some((x) => /balance INITIAL\/LAB .*live 4000\/11\/0\/11\/0\/.*chain 4000\/11\/0\/6\/5/.test(x)), "per-account split caught: " + d.join("; "));
+  } finally { await j.close(); }
+});
+
+await run("closeout");
