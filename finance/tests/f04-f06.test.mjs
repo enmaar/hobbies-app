@@ -225,6 +225,25 @@ test("F05: cancellation: never sent -> released; sent and unconfirmed -> held; c
   } finally { await j.close(); }
 });
 
+test("F05: many small differences, each under the per-line threshold, still freeze when the run's total passes it", async () => {
+  const j = await freshJournal("fin_f05f");
+  try {
+    const gw = await j.as("fin_gateway");
+    const rc = await j.as("fin_reconciler");
+    const apr = await approve(j.admin);
+    const prov = mockProvider(Array(6).fill({ kind: "ok", cost: "0.40" }));
+    const lines = [];
+    for (let k = 0; k < 6; k++) {
+      const r = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { dims: [{ name: "i", price: "0.50", max: "1" }] }));
+      const spent = Number((await gw.query("select spent_cents from fin.v_money where attempt = $1", [r.attempt])).rows[0].spent_cents);
+      const idem = (await gw.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
+      lines.push({ idemKey: idem, grossCents: spent + 4, vatCents: 0 }); // +4 cents each: under 10 per line, 24 in total
+    }
+    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines });
+    eq((await gw.query("select fin.frozen_of('INITIAL/LAB') f")).rows[0].f, true, "the run's total froze the journal");
+  } finally { await j.close(); }
+});
+
 // ------------------------------------------------------------------------------------------------ F06
 test("F06: journal unreachable or compute suspended: fail closed, zero provider calls", async () => {
   const prov = mockProvider();

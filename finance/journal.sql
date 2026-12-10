@@ -814,12 +814,20 @@ begin
   return 'OPEN_ATTEMPT_' || a.state;   -- still in flight: left for the gateway/sweep
 end $$;
 
+-- Closes a run. Besides the per-line threshold, the whole run's net difference above max(0.10 EUR, 2 % of its gross)
+-- freezes the journal (P4-09a §13: threshold per run and per line).
 create function fin.recon_close(p_recon text, p_source text, p_totals jsonb, p_result text) returns void
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare net bigint; gross bigint;
 begin
   perform fin._lock();
+  select coalesce(sum(amount), 0) into net from fin.ledger where recon = p_recon and type in ('ADJUST', 'UNMATCHED_CHARGE');
+  gross := coalesce((p_totals->>'gross_cents')::bigint, 0);
   perform fin._append('RECON', null, null, null, null, p_recon, 0, null,
-                      jsonb_build_object('source', p_source, 'totals', p_totals, 'result', p_result));
+                      jsonb_build_object('source', p_source, 'totals', p_totals, 'result', p_result, 'net_difference_cents', net));
+  if abs(net) > greatest(10, ceil(abs(gross) * 0.02)::bigint) then
+    perform fin._freeze(null, 'reconciliation run ' || p_recon || ' differs by ' || net || ' cents in total');
+  end if;
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
