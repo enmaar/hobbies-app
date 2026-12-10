@@ -1,7 +1,7 @@
 // P4-09b: the lab runner, used ONLY by .github/workflows/lab.yml from the owner-only `lab` branch, each run started
 // and approved by the owner (D138). It never prints connection details, passwords, prompts, outputs or owner words.
 //
-//   node finance/run.mjs install   [lab-admin]      installs the journal (real mode) + login passwords + genesis
+//   node finance/run.mjs install   [lab-admin]      installs the journal (real mode) + throwaway first logins + genesis
 //   node finance/run.mjs selfcheck [lab-send]       chain verifies, real mode, enforcement probes, sweep; moves no money
 //   node finance/run.mjs export    [lab-reconcile]  writes the export (JSON lines) to $FIN_EXPORT_FILE after verifying it
 //
@@ -9,7 +9,7 @@
 // else, so zero paid calls is structural. No provider key exists anywhere in P4-09b.
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
-import { randomBytes, pbkdf2Sync, createHmac, createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 
@@ -51,40 +51,35 @@ function ownerConfig() {
 }
 const roleConfig = (user, pwVar) => ({ host: need("FIN_DB_HOST"), port: 5432, user, password: need(pwVar), database: process.env.FIN_DB_NAME ?? "neondb" });
 
-/** SCRAM-SHA-256 verifier made on this machine (RFC 5802/7677, Postgres format), so the plain password never reaches
- *  the server or its statement logs. Postgres stores a string in this format as-is. */
-export function scramVerifier(password, salt = randomBytes(16), iterations = 4096) {
-  const salted = pbkdf2Sync(Buffer.from(password, "utf8"), salt, iterations, 32, "sha256");
-  const clientKey = createHmac("sha256", salted).update("Client Key").digest();
-  const storedKey = createHash("sha256").update(clientKey).digest();
-  const serverKey = createHmac("sha256", salted).update("Server Key").digest();
-  return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
+/** A throwaway first login secret, made on this machine and never stored, printed or shown to anyone.
+ *  Neon accepts only plain login secrets and keeps the statement text in its query history (pg_stat_statements),
+ *  so the REAL logins are never sent by SQL: after install the owner presses Reset on Neon's Roles page for
+ *  fin_gateway and fin_reconciler (Neon then stores only a SCRAM verifier) and puts the new values into GitHub.
+ *  This is Neon's documented way ("Set a first password on a role created with SQL"); owner decision 2026-12-10. */
+export function throwawaySecret() {
+  const s = "Tq7" + randomBytes(30).toString("base64url"); // 240 random bits, well above Neon's 60-bit minimum
+  if (!/^[A-Za-z0-9_-]{43}$/.test(s)) throw new Error("bad throwaway secret");
+  return s;
 }
-const VERIFIER = /^SCRAM-SHA-256\$[0-9]+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
-
-const isStrong = (p) => typeof p === "string" && p.length >= 24 && /^[A-Za-z0-9_-]+$/.test(p);
 
 async function cmdInstall() {
-  const gwPw = need("FIN_GATEWAY_PASSWORD"), rcPw = need("FIN_RECONCILER_PASSWORD");
-  if (!isStrong(gwPw) || !isStrong(rcPw) || gwPw === rcPw) throw new Error("FIN_GATEWAY_PASSWORD and FIN_RECONCILER_PASSWORD must be two different strings of 24+ letters/digits");
-  const verifiers = [["fin_gateway", scramVerifier(gwPw)], ["fin_reconciler", scramVerifier(rcPw)]];
-  if (!verifiers.every(([, v]) => VERIFIER.test(v))) throw new Error("bad SCRAM verifier");
   const c = await client(ownerConfig());
   try {
-    // Before anything is installed: does this server accept a pre-computed SCRAM verifier? (Neon checks login secrets.)
+    // Before anything is installed: does this server accept a first login secret set by SQL?
     // If not, stop here with nothing installed, so the run can simply be repeated after a fix.
     try {
-      await c.query(`create role fin_scram_probe nologin password '${verifiers[0][1]}'`);
-      await c.query("drop role fin_scram_probe");
-    } catch {
-      await c.query("drop role if exists fin_scram_probe").catch(() => {});
-      throw new Error("the server refused a pre-computed SCRAM verifier; nothing was installed. Stop and tell Claude (never send a plain secret instead).");
+      await c.query(`create role fin_login_probe nologin password '${throwawaySecret()}'`);
+      await c.query("drop role fin_login_probe");
+    } catch (e) {
+      await c.query("drop role if exists fin_login_probe").catch(() => {});
+      const code = /^[0-9A-Z]{5}$/.test(e?.code ?? "") ? e.code : "unknown";
+      throw new Error(`the server refused a first login secret (error code ${code}); nothing was installed. Stop and tell Claude.`);
     }
     await install(c, { testMode: false });
-    // Only the verifier is sent, never the secret itself. Its characters are [A-Za-z0-9+/=$:-], so no quoting issue.
-    for (const [role, ver] of verifiers) {
-      try { await c.query(`alter role ${role} login password '${ver}'`); }
-      catch { throw new Error(`the server refused the SCRAM verifier for ${role}. Stop and tell Claude.`); }
+    // Throwaway first logins (Neon can only reset a role that already has one). Nobody ever learns them.
+    for (const role of ["fin_gateway", "fin_reconciler"]) {
+      try { await c.query(`alter role ${role} login password '${throwawaySecret()}'`); }
+      catch (e) { throw new Error(`the server refused the first login of ${role} (error code ${/^[0-9A-Z]{5}$/.test(e?.code ?? "") ? e.code : "unknown"}). Stop and tell Claude.`); }
     }
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
@@ -92,6 +87,7 @@ async function cmdInstall() {
     await c.query("reset role");
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
     say(`installed: real journal, genesis written, chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+    say("next: on Neon's Roles page press Reset for fin_gateway and for fin_reconciler, and put the two new values into GitHub (owner steps, part 5)");
   } finally { await c.end(); }
 }
 
