@@ -81,7 +81,8 @@ test("runner: install as a non-superuser database owner, like Neon's neondb_owne
     await root.query(`do $$ begin if exists (select 1 from pg_roles where rolname = '${WHO}') then drop owned by ${WHO}; drop role ${WHO}; end if; end $$`);
     // Neon's owner: LOGIN + CREATEROLE, not a superuser. On a fresh Neon database it creates the fin_* roles itself and so
     // holds ADMIN on them; here they may already exist from other tests, so give it exactly that.
-    await root.query(`create role ${WHO} login createrole password '${throwawaySecret()}'`);
+    const pw = throwawaySecret(); // CI's postgres checks passwords over TCP (scram); this local one may trust
+    await root.query(`create role ${WHO} login createrole password '${pw}'`);
     await root.query(`create database ${NS} owner ${WHO}`);
     for (const r of ["fin_owner", "fin_owner_admin", "fin_gateway", "fin_reconciler", "fin_reader"]) {
       await root.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = '${r}') then create role ${r} nologin; end if; end $$`);
@@ -89,7 +90,7 @@ test("runner: install as a non-superuser database owner, like Neon's neondb_owne
     }
     eq((await root.query(`select rolsuper from pg_roles where rolname = '${WHO}'`)).rows[0].rolsuper, false, "installer is not a superuser");
     const saved = process.env.FIN_NEON_OWNER_URL;
-    process.env.FIN_NEON_OWNER_URL = `postgres://${WHO}:x@localhost:5432/${NS}`;
+    process.env.FIN_NEON_OWNER_URL = `postgres://${WHO}:${encodeURIComponent(pw)}@localhost:5432/${NS}`;
     const out = []; const log = console.log; console.log = (...a) => { out.push(a.join(" ")); log(...a); };
     try { await main(["install"]); } finally { console.log = log; process.env.FIN_NEON_OWNER_URL = saved; }
     ok(/installed: real journal, genesis written, chain ok=true seq=3/.test(out.join("\n")), "install completes, chain checked, as a non-superuser");
