@@ -70,7 +70,7 @@ object LivingScene {
         val lx = light.x * w; val ly = light.y * h
         val rays = (0 until 5).map { i ->
             val a = Math.toRadians((if (light.x < 0.5f) 28.0 else 152.0) + (i - 2) * 9.0 + (if (light.x < 0.5f) 10.0 else -10.0)).toFloat()
-            val len = w * 1.3f; val half = Math.toRadians(2.2 + i % 3 * 1.1).toFloat()
+            val len = w * 1.3f; val half = Math.toRadians(3.5 + i % 3 * 1.6).toFloat() // wide and soft, not thin beams
             Path().apply {
                 moveTo(lx, ly)
                 lineTo(lx + len * kotlin.math.cos(a - half), ly + len * kotlin.math.sin(a - half))
@@ -79,7 +79,7 @@ object LivingScene {
             }
         }
         val c0 = light.color and 0x00FFFFFF
-        val rayShader = RadialGradient(lx, ly, w * 1.1f, intArrayOf(c0 or 0x70000000, c0 or 0x26000000, c0), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        val rayShader = RadialGradient(lx, ly, w * 1.1f, intArrayOf(c0 or 0x48000000, c0 or 0x16000000, c0), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         val bloomShader = RadialGradient(lx, ly, h * 0.55f, intArrayOf(c0 or 0x88000000.toInt(), c0 or 0x22000000, c0), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
         val warm = if (light.warm) 0xFFB070 else 0x8FA8FF
         val gradeShader = LinearGradient(lx, ly, w - lx, h.toFloat(), intArrayOf(warm or 0x40000000, warm or 0x10000000, 0x00000000), null, Shader.TileMode.CLAMP)

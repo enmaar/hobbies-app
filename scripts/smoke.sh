@@ -2400,7 +2400,8 @@ r=$(hook --es test_scene set:style=GENTLE,sky=dusk); echo "$r"
 p410m "the Hobbies Test may show the living scene" "$(val "$r" ALLOWED)" "true"
 p410m "the Gentle look is picked" "$(val "$r" STYLE)" "GENTLE"
 hero_route 6
-f1=$(frames_now); hero_route 4; f2=$(frames_now)
+# (Frames are counted per picture; staying on the screen keeps the same picture, so no new route in between.)
+f1=$(frames_now); sleep 4; f2=$(frames_now)
 echo "P4-10m info: frames $f1 -> $f2"
 p410m "the scene draws new frames while it is on screen (Gentle, dusk)" "$([ "${f2:-0}" -gt $(( ${f1:-0} + 10 )) ] && echo yes || echo "f1=$f1 f2=$f2")" "yes"
 r=$(hook --es test_scene get)
@@ -2430,7 +2431,7 @@ check p410m-looks
 # Motion Off (Settings) = one still frame with the same light: no new frames while it stays on screen.
 hook --es test_ui set:motion=OFF > /dev/null
 hero_route 6
-f1=$(frames_now); hero_route 4; f2=$(frames_now)
+f1=$(frames_now); sleep 4; f2=$(frames_now)
 echo "P4-10m info: Motion Off frames $f1 -> $f2"
 p410m "Motion Off: the scene stays still (no new frames beyond a redraw or two)" "$([ "${f2:-0}" -le $(( ${f1:-0} + 3 )) ] && echo yes || echo "f1=$f1 f2=$f2")" "yes"
 hook --es test_ui set: > /dev/null
