@@ -1,7 +1,7 @@
 // P4-09b: the money-side gateway (design §5). Every paid request goes: journal check -> sweep -> reserve ->
 // mark sending (COMMITTED before any network call) -> provider -> record answer -> settle / hold / release.
 // Anything uncertain is held at its worst case; nothing is ever re-sent automatically.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 
 export class FailClosed extends Error {}
 export class Crash extends Error {}   // test-only: simulates the process being killed at a step
@@ -15,6 +15,9 @@ export class Gateway {
     if (!provider || provider.name !== "mock") throw new FailClosed("only the mock provider exists in P4-09b");
     this.db = db; this.provider = provider; this.worker = worker; this.crashAfter = crashAfter; this.timeoutMs = timeoutMs;
     this.lateAnswers = [];   // answers that arrive after the timeout are still recorded (LATE_ANSWER), never settle by themselves
+    this.lateErrors = [];    // a late answer that could not be recorded (kept for the operator, never silently dropped)
+    // The lease secret: the journal stores only its hash, so another gateway session can't act for this worker.
+    this.lease = `${worker}#${randomBytes(16).toString("hex")}`;
   }
 
   async q(sql, params) {
@@ -37,20 +40,20 @@ export class Gateway {
   /** Runs one attempt of an existing intent. Returns { status, attempt?, reason? }. */
   async run(intentId) {
     await this.start();
-    const r = (await this.q("select fin.reserve($1, $2) as r", [intentId, this.worker])).rows[0].r;
+    const r = (await this.q("select fin.reserve($1, $2) as r", [intentId, this.lease])).rows[0].r;
     if (!r.ok) return { status: r.already_done ? "already_done" : r.deferred ? "deferred" : "refused", reason: r.reason };
     const attempt = r.attempt;
     this.crash("reserve");
     // The journal checks that the provider account and model about to be called are the intent's and the approval's.
     const ok = (await this.q("select fin.mark_sending($1, $2, $3, $4) as ok",
-      [attempt, this.worker, this.provider.providerAccount, this.provider.model])).rows[0].ok;
+      [attempt, this.lease, this.provider.providerAccount, this.provider.model])).rows[0].ok;
     if (!ok) return { status: "not_sent", attempt };
     this.crash("mark_sending");
     const intent = (await this.q("select * from fin.v_intent where id = $1", [intentId])).rows[0];
     // The request carries exactly the maxima declared on the intent, never more, and the reserve's idempotency key.
     const req = { idemKey: r.idem_key, model: intent.model, maxima: Object.fromEntries(intent.dims.map((d) => [d.name, d.max])) };
     let res;
-    const sent = this.provider.send(req);
+    const sent = Promise.resolve().then(() => this.provider.send(req));   // a synchronous throw is a failure too
     let timer;
     try {
       res = await Promise.race([
@@ -59,17 +62,23 @@ export class Gateway {
       ]);
     } catch (e) {
       // Timeout or unknown error: "it timed out" is never "it cost nothing".
-      await this.q("select fin.hold($1, $2)", [attempt, e.code === "TIMEOUT" ? "timeout without an answer" : "unknown provider failure"]);
+      try {
+        await this.q("select fin.hold($1, $2)", [attempt, e.code === "TIMEOUT" ? "timeout without an answer" : "unknown provider failure"]);
+      } catch (h) {
+        // Already held by someone else (a cancel, the sweep, reconciliation): fine; anything else fails closed.
+        const st = (await this.q("select state from fin.v_attempt where id = $1", [attempt])).rows[0]?.state;
+        if (!["HELD", "SETTLED", "DISPOSED"].includes(st)) throw h;
+      }
       if (e.code === "TIMEOUT") {
         // The provider may still answer: keep the answer as a LATE_ANSWER (no money moves; only reconciliation ends the hold).
-        this.lateAnswers.push(sent.then((late) => late?.requestId && this.db.query("select fin.record_answer($1, $2, $3, $4, $5)",
+        this.lateAnswers.push(sent.then((x) => x, () => null).then((late) => late?.requestId && this.db.query("select fin.record_answer($1, $2, $3, $4, $5)",
           [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null]))
-          .catch(() => null));
+          .catch((err) => { this.lateErrors.push({ attempt, error: String(err?.message ?? err) }); }));
       }
       return { status: "held", attempt };
     } finally { clearTimeout(timer); }
     if (res.kind === "free_refusal") {
-      await this.q("select fin.release($1, $2, true, 'documented free refusal')", [attempt, this.worker]);
+      await this.q("select fin.release($1, $2, true, 'documented free refusal')", [attempt, this.lease]);
       return { status: "released", attempt };
     }
     const rec = (await this.q("select fin.record_answer($1, $2, $3, $4, $5) as r",

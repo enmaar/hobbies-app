@@ -99,6 +99,9 @@ export async function compareWithLive(db, rows) {
     const i = rb.intents.get(r.id);
     if (!i || i.status !== r.status || i.logical_key !== r.logical_key) diffs.push(`intent ${r.id}`);
   }
+  // Both directions: a chain-only intent or approval (missing from the live views) is a difference too.
+  if ((await db.query("select count(*)::int n from fin.v_intent")).rows[0].n !== rb.intents.size) diffs.push("intent count");
+  if ((await db.query("select count(*)::int n from fin.v_approval")).rows[0].n !== rb.approvals.size) diffs.push("approval count");
   for (const r of (await db.query("select id, revoked from fin.v_approval")).rows) {
     const a = rb.approvals.get(r.id);
     if (!a || a.revoked !== r.revoked) diffs.push(`approval ${r.id}`);

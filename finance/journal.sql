@@ -280,6 +280,25 @@ create function fin.open_recon_runs() returns int language sql stable security d
   where o.type = 'RECON_OPEN' and not exists (select 1 from fin.ledger c where c.type = 'RECON' and c.recon = o.recon)
 $$;
 
+-- A worker's lease secret is never stored or shown: only its hash (review round 1 of the closeout: a second gateway
+-- session that reads lease_owner from v_attempt can't act for the worker that reserved the attempt).
+create function fin._lease(p_secret text) returns text language sql immutable as $$
+  select encode(sha256(convert_to('fin-lease#' || coalesce(p_secret, ''), 'UTF8')), 'hex')
+$$;
+
+-- Idempotency key of one attempt number of a logical job (deterministic: also after a recovery rebuilt the intent).
+create function fin._idem(p_logical_key text, p_n int) returns text language sql immutable as $$
+  select 'idem_' || substr(encode(sha256(convert_to(p_logical_key || '#attempt' || p_n, 'UTF8')), 'hex'), 1, 32)
+$$;
+
+-- A run is bound to the database session that opened it: recon_open keeps a random token in that session only
+-- (a session setting) and chains only its hash. Once that session is gone, no other session can continue or close the
+-- run: only the owner ends it (fin.recon_abort).
+create function fin._run_token_hash() returns text language sql stable as $$
+  select case when coalesce(current_setting('fin.recon_token', true), '') = '' then null
+              else fin._lease(current_setting('fin.recon_token', true)) end
+$$;
+
 create function fin.margin_of(p_ceiling bigint) returns bigint language sql immutable as $$
   select greatest(100::bigint, ceil(p_ceiling * 0.05)::bigint)
 $$;
@@ -613,9 +632,11 @@ begin
   select count(*) into n from fin.v_attempt where intent = p_intent;
   if n >= ap.max_attempts then return '{"ok":false,"reason":"attempt limit reached (only the owner re-queues, next ordinal)"}'; end if;
   -- Same logical job + same attempt number = same idempotency key, also after a recovery rebuilt the intent.
-  v_idem := 'idem_' || substr(encode(sha256(convert_to(i.logical_key || '#attempt' || (n + 1), 'UTF8')), 'hex'), 1, 32);
-  if exists (select 1 from fin.ledger u where u.type = 'UNMATCHED_CHARGE' and u.payload->>'idem_key' = v_idem
-               and u.payload->>'provider_account' = i.provider_account) then
+  v_idem := fin._idem(i.logical_key, n + 1);
+  -- Any attempt number of this logical job already charged (booked by reconciliation after a recovery): never again.
+  if exists (select 1 from fin.ledger u, generate_series(1, greatest(ap.max_attempts, n + 1)) k
+               where u.type = 'UNMATCHED_CHARGE' and u.payload->>'idem_key' = fin._idem(i.logical_key, k)
+                 and u.payload->>'provider_account' = i.provider_account) then
     perform fin._set_intent_status(p_intent, 'DONE', 'performed before a recovery; its charge was booked by reconciliation');
     return '{"ok":false,"reason":"already performed before the recovery (charge booked); never sent again","already_done":true}';
   end if;
@@ -661,7 +682,7 @@ begin
 
   v_att := fin._mint('fatt');
   perform fin._append('RESERVE', v_acc, ap.id, p_intent, v_att, null, i.worst_cents, v_win, jsonb_build_object(
-    'n', n + 1, 'lease_owner', p_worker, 'idem_key', v_idem,
+    'n', n + 1, 'lease_owner', fin._lease(p_worker), 'idem_key', v_idem,
     'lease_until', now_ts + make_interval(secs => (select lease_seconds from fin.config where id = 1))));
   perform fin._set_intent_status(p_intent, 'ACTIVE', 'reserved');
   return jsonb_build_object('ok', true, 'attempt', v_att, 'worst_cents', i.worst_cents, 'n', n + 1, 'idem_key', v_idem);
@@ -675,8 +696,12 @@ begin
   perform fin._lock();
   now_ts := fin._now();
   select * into a from fin.v_attempt where id = p_attempt;
-  if not found or a.state <> 'RESERVED' or a.lease_owner is distinct from p_worker or a.lease_until <= now_ts then
+  if not found or a.state <> 'RESERVED' or a.lease_owner is distinct from fin._lease(p_worker) or a.lease_until <= now_ts then
     return false;
+  end if;
+  if a.account <> 'OPERATIONAL' and a.account not like 'OPERATIONAL/%'
+     and exists (select 1 from fin.ledger where type = 'OPERATIONAL_START') then
+    return false;   -- reserved just before the operational transition: INITIAL money sends nothing after it
   end if;
   select * into ap from fin.v_approval where id = a.approval;
   if ap.revoked or now_ts >= ap.valid_until or fin.frozen_of(a.account) then
@@ -690,7 +715,7 @@ begin
     return false;   -- never sent to a provider the owner did not approve
   end if;
   perform fin._append('MARK_SENDING', a.account, a.approval, a.intent, a.id, null, 0, a.win,
-                      jsonb_build_object('idem_key', a.idem_key, 'worker', p_worker, 'provider_account', p_provider_account, 'model', p_model));
+                      jsonb_build_object('idem_key', a.idem_key, 'provider_account', p_provider_account, 'model', p_model));
   return true;
 end $$;
 
@@ -772,7 +797,7 @@ begin
   perform fin._lock();
   select * into a from fin.v_attempt where id = p_attempt;
   if not found then raise exception 'fin: unknown attempt'; end if;
-  if a.lease_owner is distinct from p_worker then
+  if a.lease_owner is distinct from fin._lease(p_worker) then
     raise exception 'fin: only the worker that reserved this attempt may release it';
   end if;
   if a.state = 'RESERVED' or (a.state in ('SENDING', 'RECEIVED') and p_documented_free_refusal) then
@@ -832,7 +857,7 @@ begin
   perform fin._lock();
   for a in select * from fin.v_attempt where intent = p_intent and state in ('RESERVED','SENDING','RECEIVED') loop
     -- Only the attempt's own worker can vouch for a provider's no-charge answer; anything else sent is held.
-    if a.state = 'RESERVED' or (p_provider_confirmed_no_charge and a.lease_owner is not distinct from p_worker) then
+    if a.state = 'RESERVED' or (p_provider_confirmed_no_charge and a.lease_owner is not distinct from fin._lease(p_worker)) then
       perform fin._append('RELEASE', a.account, a.approval, a.intent, a.id, null, 0, a.win,
                           jsonb_build_object('reason', 'cancelled', 'documented_free_refusal', p_provider_confirmed_no_charge));
       out := out || jsonb_build_object(a.id, 'RELEASED');
@@ -859,10 +884,11 @@ end $$;
 -- Opens a run: RECON_OPEN is committed ON ITS OWN before any line, and freezes the journal until the run is closed
 -- (or aborted by the owner). A run that dies half-way, even with the connection lost, leaves the journal frozen.
 create function fin.recon_open(p_source text) returns text language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
-declare id text := fin._mint('frec');
+declare id text := fin._mint('frec'); v_tok text := fin._mint('frec');
 begin
   perform fin._lock();
-  perform fin._append('RECON_OPEN', null, null, null, null, id, 0, null, jsonb_build_object('source', p_source));
+  perform set_config('fin.recon_token', v_tok, false);   -- this session only
+  perform fin._append('RECON_OPEN', null, null, null, null, id, 0, null, jsonb_build_object('source', p_source, 'session', fin._lease(v_tok)));
   return id;
 end $$;
 
@@ -895,6 +921,9 @@ begin
   if p_recon !~ '^frec_[0-9a-f]{32}$' then raise exception 'fin: bad reconciliation id'; end if;
   if not exists (select 1 from fin.ledger where type = 'RECON_OPEN' and recon = p_recon) then raise exception 'fin: run was never opened'; end if;
   if exists (select 1 from fin.ledger where type = 'RECON' and recon = p_recon) then raise exception 'fin: reconciliation run already closed'; end if;
+  if (select payload->>'session' from fin.ledger where type = 'RECON_OPEN' and recon = p_recon) is distinct from fin._run_token_hash() then
+    raise exception 'fin: this run belongs to the session that opened it; a dead run is ended only by the owner (fin.recon_abort)';
+  end if;
   if p_gross_cents is null then raise exception 'fin: an invoice line needs its gross amount'; end if;
   if p_provider_account is null or p_provider_account = '' then raise exception 'fin: an invoice line needs its provider account'; end if;
   -- Each line carries the provider's own line reference: a replayed line is never booked twice, and two different
@@ -999,12 +1028,24 @@ end $$;
 -- (P4-09a §13: threshold per line/request and per run). p_totals may carry covers_until (recovery).
 create function fin.recon_close(p_recon text, p_source text, p_totals jsonb, p_result text) returns void
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
-declare net bigint; gross bigint; r record;
+declare net bigint; gross bigint; r record; v_cov timestamptz;
 begin
   perform fin._lock();
   if exists (select 1 from fin.ledger where type = 'RECON' and recon = p_recon) then raise exception 'fin: reconciliation run already closed'; end if;
   if p_recon !~ '^frec_[0-9a-f]{32}$' then raise exception 'fin: bad reconciliation id'; end if;
   if not exists (select 1 from fin.ledger where type = 'RECON_OPEN' and recon = p_recon) then raise exception 'fin: run was never opened'; end if;
+  if (select payload->>'session' from fin.ledger where type = 'RECON_OPEN' and recon = p_recon) is distinct from fin._run_token_hash() then
+    raise exception 'fin: this run belongs to the session that opened it; a dead run is ended only by the owner (fin.recon_abort)';
+  end if;
+  -- covers_until (recovery): a real time, never in the future.
+  if p_totals ? 'covers_until' then
+    begin
+      v_cov := (p_totals->>'covers_until')::timestamptz;
+    exception when others then
+      raise exception 'fin: covers_until is not a valid time';
+    end;
+    if v_cov is null or v_cov > fin._now() then raise exception 'fin: covers_until can''t be in the future'; end if;
+  end if;
   for r in select attempt, account, sum(amount) as net, sum(abs((payload->>'line_gross_cents')::bigint)) as g
            from fin.ledger where recon = p_recon and type = 'ADJUST' group by attempt, account loop
     if abs(r.net) > greatest(10, ceil(r.g * 0.02)::bigint) then
@@ -1028,13 +1069,13 @@ create function fin.manual_intent(p_logical_key text, p_approval text, p_categor
                                   p_quote_version text, p_quote_date date, p_dims jsonb, p_fee numeric,
                                   p_fx_rate numeric, p_fx_date date) returns jsonb
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
-declare i text; r jsonb;
+declare i text; r jsonb; v_secret text := fin._mint('fatt');
 begin
   i := fin.create_intent(p_logical_key, p_approval, p_category, p_provider_account, p_model, p_quote_version, p_quote_date,
                          p_dims, p_fee, p_fx_rate, p_fx_date, 'manual', null);
-  r := fin.reserve(i, 'owner-console');
+  r := fin.reserve(i, v_secret);
   if not (r->>'ok')::boolean then return r || jsonb_build_object('intent', i); end if;
-  if not fin.mark_sending(r->>'attempt', 'owner-console', p_provider_account, p_model) then
+  if not fin.mark_sending(r->>'attempt', v_secret, p_provider_account, p_model) then
     raise exception 'fin: could not mark the manual request';
   end if;
   return r || jsonb_build_object('intent', i);

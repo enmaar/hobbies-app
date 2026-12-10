@@ -5,12 +5,16 @@
 //     environment needs that guard, and it never references a provider key.
 //  4. (External review closeout) No workflow uses YAML anchors, aliases or merge keys, and no environment key hides
 //     in a flow map ({ environment: ... }): both could smuggle a lab environment or an expression past rules 1 and 3.
+//  5. (Closeout review round 1) Outside run/block text, no double-quoted value holds a backslash escape or runs over
+//     a line (YAML would decode "lab\x2dsend" to lab-send); no `secrets: inherit`; toJSON( secrets ) with spaces too.
+//     lab.yml: no always()/failure()/cancelled()/`success() ||` conditions, no continue-on-error, and the branch
+//     guard really exits 1.
 // `--self-test` proves each rule catches a bad sample.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/i;
-const FIN_SECRET = /(secrets|vars)\.FIN_|(secrets|vars)\[|toJSON\((secrets|vars)\)|workflows\/lab\.ya?ml/i;
+const FIN_SECRET = /(secrets|vars)\s*\.\s*FIN_|(secrets|vars)\s*\[|toJSON\s*\(\s*(secrets|vars)\s*\)|workflows\/lab\.ya?ml|secrets\s*:\s*inherit/i;
 
 // YAML anchors (&a), aliases (*a) and merge keys (<<:) in a value or sequence position.
 const ANCHOR = /(?:^|:|^\s*-)[ \t]+[&*][A-Za-z0-9_.-]+(?:[ \t]|$)|^[ \t]*<<[ \t]*:/m;
@@ -19,8 +23,26 @@ const stripExpr = (s) => s.replace(/\$\{\{[\s\S]*?\}\}/g, "EXPR");
 const FLOW_KEY = /(?:^|[^$])\{\s*["']?[A-Za-z_][\w-]*["']?\s*:(?:\s|$)/m;
 const ENV_ANY = /(?:^|[\s{,])["']?environment["']?\s*:/gm;
 
+// The YAML lines that are not the content of a block scalar (run: | ... text is shell, never decoded by YAML).
+function structuralLines(code) {
+  const out = [];
+  let blockIndent = -1;
+  for (const l of code.split("\n")) {
+    const ind = l.search(/\S/);
+    if (blockIndent >= 0) { if (ind === -1 || ind > blockIndent) continue; blockIndent = -1; }
+    out.push(l);
+    if (/:\s*[|>][-+0-9]*\s*$/.test(l)) blockIndent = ind;
+  }
+  return out;
+}
+
 function structural(name, code) {
   const out = [];
+  for (const l of structuralLines(code)) {
+    const dq = l.replace(/'[^']*'/g, "''");                       // single-quoted text: no escapes in YAML
+    if (/"[^"]*\\/.test(dq)) { out.push(`${name}: a double-quoted value with a backslash escape (write it plainly)`); break; }
+    if ((dq.match(/"/g) ?? []).length % 2 === 1) { out.push(`${name}: a double-quoted value runs over a line`); break; }
+  }
   if (ANCHOR.test(code)) out.push(`${name}: uses a YAML anchor, alias or merge key (not allowed in workflows)`);
   if (FLOW_KEY.test(stripExpr(code))) out.push(`${name}: uses a flow map ({ key: value }); write the block form`);
   return out;
@@ -66,6 +88,12 @@ export function checkLab(text) {
   const seen = jobs.filter((j) => /^\s{4}environment:/m.test(j)).length;
   const all = [...code.matchAll(ENV_ANY)].length;
   if (all !== seen) out.push(`lab.yml: ${all - seen} environment key(s) outside a recognised job`);
+  // Job-level conditions only (a step's `if: always()` log check runs inside a job that already passed the guard).
+  for (const m of code.matchAll(/^ {4}if:(.*)$/gm)) {
+    if (/\b(always|failure|cancelled)\s*\(|success\s*\(\s*\)\s*\|\|/.test(m[1])) { out.push("lab.yml: a job condition that runs even when the branch guard failed"); break; }
+  }
+  if (/continue-on-error/.test(code)) out.push("lab.yml: continue-on-error is not allowed");
+  if (!/if \[ "\$GITHUB_REF" != "refs\/heads\/lab" \]; then\n[^\n]*\n\s*exit 1\n\s*fi/.test(code)) out.push("lab.yml: the branch guard must exit 1");
   if (/OPENAI|PROVIDER_KEY|API_KEY/i.test(code)) out.push("lab.yml: references a provider key (none exists in P4-09b)");
   if (!/permissions:\n\s+contents: read/.test(code)) out.push("lab.yml: permissions must be contents: read");
   if (!/persist-credentials: false/.test(code)) out.push("lab.yml: checkout must not keep credentials");
@@ -112,6 +140,15 @@ function selfTest() {
     ["lab.yml with an alias", checkLab(good + "\n  extra: *x\n").length > 0],
     ["lab.yml with a job in flow style", checkLab(good.replace("\njobs:\n", "\njobs:\n  sneaky: { runs-on: ubuntu-latest, environment: lab-send, steps: [ { run: echo } ] }\n")).length > 0],
     ["lab.yml with an environment deeper than a job key", checkLab(good.replace("\njobs:\n", "\njobs:\n  sneaky:\n    runs-on: ubuntu-latest\n    strategy:\n      environment: lab-send\n")).length > 0],
+    ["other workflow with an escaped lab environment", checkOther("x.yml", "jobs:\n  a:\n    environment: \"lab\\x2dsend\"\n").length > 0],
+    ["other workflow with a quoted line continuation", checkOther("x.yml", "jobs:\n  a:\n    environment: \"lab-\\\n      send\"\n").length > 0],
+    ["other workflow with an escaped FIN_ secret", checkOther("x.yml", "env:\n  A: \"${{ secrets.\\x46IN_DB_HOST }}\"\n").length > 0],
+    ["other workflow with toJson( secrets )", checkOther("x.yml", "env:\n  A: ${{ toJson( secrets ) }}\n").length > 0],
+    ["other workflow with secrets: inherit", checkOther("x.yml", "jobs:\n  a:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n").length > 0],
+    ["backslashes inside run text are fine", checkOther("x.yml", "jobs:\n  a:\n    steps:\n      - run: |\n          echo \"a\\nb\" | sed 's/\\x/y/'\n").length === 0],
+    ["lab.yml job running even if the guard failed", checkLab(good.replace("if: inputs.action == 'install'", "if: always() && inputs.action == 'install'")).length > 0],
+    ["lab.yml guard with continue-on-error", checkLab(good.replace("  branch-guard:\n    runs-on: ubuntu-latest\n", "  branch-guard:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n")).length > 0],
+    ["lab.yml guard that does not exit", checkLab(good.replace(/(refs\/heads\/lab" \]; then\n[^\n]*\n\s*)exit 1/, "$1true")).length > 0],
     ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
   ];
   let bad = 0;
