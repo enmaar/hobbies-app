@@ -5,7 +5,7 @@ invoice-first free refusal, import binding + post-export spending). Verify only 
 against the executed evidence. Do not re-review the rest. Under D73 9.0+ accepts, never with an open critical financial,
 privacy or security failure.
 
-- Repository enmaar/hobbies-app, branch `claude/project-thread-ttzlme`, corrected commit = the branch head (`7e0f0b1` or
+- Repository enmaar/hobbies-app, branch `claude/project-thread-ttzlme`, corrected commit = the branch head (`4070e1c` or
   a later docs-only commit). Report: `master-kit/reports/P4-09b_closeout.md` §8.
 - Read: `finance/journal.sql` (`recon_line`, `v_money`, `settle_from_usage`, `dispose`, `release`, `reserve`,
   `resolve_charge`, `finish_import`), `finance/gateway.mjs`, `finance/reconcile.mjs`, `finance/verify.mjs`,

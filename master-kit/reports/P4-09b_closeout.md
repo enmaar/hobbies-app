@@ -126,8 +126,8 @@ connection) → AC4 runs. G07 stays OPEN.
 
 ## 8. ChatGPT closeout verification 8.6 (BLOCK): three corrections
 
-Commits: `77d52c3` (corrections) → `d6d5b0f` (internal round 1) → `1e23590` (owner-approved bounded fix) → `7e0f0b1`
-(disposal audit fields; **corrected commit** is the head named in the prompt). CI build green on `77d52c3`, `d6d5b0f`,
+Commits: `77d52c3` (corrections) → `d6d5b0f` (internal round 1) → `1e23590` (owner-approved bounded fix) → `4070e1c`
+(disposal audit fields + docs; **corrected commit**). CI build green on `77d52c3`, `d6d5b0f`,
 `1e23590`.
 
 **1. A zero or partial line never removes a liability until the invoice says it is final.** `recon_line` takes a
