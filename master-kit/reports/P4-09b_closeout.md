@@ -55,8 +55,8 @@ fail 7/7 on `2df27e2`; the 3 round-2 cases fail 3/3 on `bbe6a7a` (one reviewer a
 fails on `bbe6a7a`). Each failure is behavioural (wrong amount, no freeze, a second provider call), except where an old
 signature had no such guard at all.
 
-**CI:** `2df27e2` and `bbe6a7a`: build (unit tests + the finance suite on CI's throwaway Postgres + checker) and the
-targeted emulator run green. `4f7b07e`: see the PR (running when this was written). Static counts in this report are
+**CI:** `f8d6e26` (final code: `e4f6e76` + a test-timing fix for the no-lock control race, which needed its 20 calls to overlap on a slow runner): build and targeted emulator run **green** ([build](https://github.com/enmaar/hobbies-app/actions/runs/48519426489), [smoke](https://github.com/enmaar/hobbies-app/actions/runs/48519426512)). Earlier: `2df27e2` and `bbe6a7a`: build (unit tests + the finance suite on CI's throwaway Postgres + checker) and the
+targeted emulator run green. `4f7b07e`: green. Static counts in this report are
 test-case counts; every number above is an executed run.
 
 ## 3. Internal reviews (D110, fresh context, adversarial)

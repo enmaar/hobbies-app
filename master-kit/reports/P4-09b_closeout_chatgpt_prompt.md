@@ -4,8 +4,8 @@ You reviewed P4-09b (financial journal, mock only) at 7.8/10, CLOSEOUT REQUIRED.
 Verify only your corrections, on the corrected commit, against the executed evidence below. Do not re-review the
 rest of P4-09b. Under D73 a score of 9.0+ accepts, never with an open critical financial, privacy or security failure.
 
-- Repository: enmaar/hobbies-app, branch `claude/project-thread-ttzlme`, corrected commit `e4f6e76` (plus a docs
-  commit), base `integration` `9a1eab7`. Report: `master-kit/reports/P4-09b_closeout.md` (sections 1-7).
+- Repository: enmaar/hobbies-app, branch `claude/project-thread-ttzlme`, corrected commit `e4f6e76` (then `f8d6e26`, a test-timing fix only, and docs
+  commits), base `integration` `9a1eab7`. Report: `master-kit/reports/P4-09b_closeout.md` (sections 1-7).
 - Read: `finance/journal.sql`, `finance/gateway.mjs`, `finance/reconcile.mjs`, `finance/verify.mjs`,
   `finance/install.mjs`, `finance/tests/closeout.test.mjs` (23 cases), `scripts/lab-workflow-check.mjs`,
   `scripts/lab-workflow-decode.py`.
