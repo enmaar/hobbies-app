@@ -377,6 +377,7 @@ private fun HeroCard(h: Hero) {
     val sceneStyle = HeroSceneChoice.effective()
     val living = sceneStyle != com.hobbies.tracker.rpg.SceneStyle.STILL
     val sky = (if (HeroSceneChoice.allowed) HeroSceneChoice.sky else null) ?: clockSky
+    val livingNow = androidx.compose.runtime.rememberUpdatedState(living)
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     // B16: a new weapon flies into the fist and a level-up glows, once, when it happens while the app is open.
     val weaponBefore = remember(h.weaponTier) { com.hobbies.tracker.ui.fx.Seen.get("hero-weapon") }
@@ -406,7 +407,11 @@ private fun HeroCard(h: Hero) {
         fly.animateTo(1f, androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.WEAPON_FLY_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         // Landed: keep it drawn in place until the full picture (with the weapon) has faded in underneath.
         // D146: the living scene first rebuilds its layers with the weapon (heavier than one picture); wait for that.
-        if (living) kotlinx.coroutines.withTimeoutOrNull(4_000) { while (HeroSceneChoice.shown?.withWeapon != true) kotlinx.coroutines.delay(50) }
+        // (A newer build than the one on screen at landing: the old picture also holds a weapon, the old one.)
+        val before = HeroSceneChoice.shown?.id ?: 0
+        if (livingNow.value) kotlinx.coroutines.withTimeoutOrNull(4_000) {
+            while (HeroSceneChoice.shown?.let { it.withWeapon && it.id > before } != true && livingNow.value) kotlinx.coroutines.delay(50)
+        }
         kotlinx.coroutines.delay(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion) + 150L)
         pose = null
         flyDone = true

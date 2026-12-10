@@ -2445,11 +2445,18 @@ p410m "Motion Off: it was drawn at least once" "$([ "${f1##*:}" -ge 1 ] && echo 
 p410m "Motion Off: the same picture stays still (no new frames beyond a redraw or two)" "$([ "${f1%%:*}" = "${f2%%:*}" ] && [ "${f2##*:}" -le $(( ${f1##*:} + 3 )) ] && echo yes || echo "first=$f1 second=$f2")" "yes"
 hook --es test_ui set: > /dev/null
 # Still picture = the old Hero picture, unchanged.
-r=$(hook --es test_scene set:style=STILL,sky=now)
-p410m "the Still look is the old picture" "$(val "$r" STYLE)" "STILL"
+# +1 while the living scene is on screen.
+hook --es test_scene set:style=GENTLE,sky=now > /dev/null
 hero_route 4
 r=$(hook --es test_plus_one 1)
-p410m "core: +1 with the motion test" "$(val "$r" PLUS)" "ok"
+p410m "core: +1 with the living scene on screen" "$(val "$r" PLUS)" "ok"
+r=$(hook --es test_scene get)
+p410m "after the +1 the living scene is still shown" "$(val "$r" SHOWN | cut -d: -f2)" "GENTLE"
+r=$(hook --es test_scene set:style=STILL,sky=now)
+p410m "the Still look is picked" "$(val "$r" STYLE)" "STILL"
+hero_route 4
+r=$(hook --es test_scene get)
+p410m "Still: the living scene is gone (the old picture is shown instead)" "$(val "$r" SHOWN)" "none"
 hook --es test_scene set:style=GENTLE,sky=now > /dev/null
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 check p410m
