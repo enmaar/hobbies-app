@@ -13,6 +13,10 @@
 //     `${{ }}` expression in any decoded string, job environments, job-level `uses`, `secrets: inherit`; and lab.yml's
 //     structure: only workflow_dispatch, an exact one-step branch guard, every other job needs it with a plain
 //     condition and a lab environment. A file that does not decode fails the check.
+//  7. (Owner-approved bounded fix after the two internal rounds) lab.yml has only name/on/permissions/concurrency/jobs
+//     at the top (no workflow-level env or defaults that could neutralize the guard, e.g. BASH_ENV or a default
+//     shell); `${{ }}` expressions are read quote-aware (a `}}` inside '...' does not end them); duplicate keys and
+//     workflow files with any-case .yml/.yaml extensions are checked.
 // `--self-test` proves each rule catches a bad sample.
 import { readFileSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -123,13 +127,30 @@ function* strings(x) {
   else if (Array.isArray(x)) for (const v of x) yield* strings(v);
   else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { yield k; yield* strings(v); }
 }
+// The bodies of `${{ ... }}` expressions, as GitHub's template reader sees them: a `}}` inside a '...' literal ('' is
+// an escaped quote) does not end the expression. An unterminated expression is returned whole (and judged).
+function expressions(s) {
+  const out = [];
+  let i = s.indexOf("${{");
+  while (i !== -1) {
+    let k = i + 3, inStr = false, end = -1;
+    for (; k < s.length; k++) {
+      if (inStr) { if (s[k] === "'") { if (s[k + 1] === "'") k++; else inStr = false; } continue; }
+      if (s[k] === "'") inStr = true;
+      else if (s[k] === "}" && s[k + 1] === "}") { end = k; break; }
+    }
+    out.push(s.slice(i + 3, end === -1 ? s.length : end));
+    i = end === -1 ? -1 : s.indexOf("${{", end + 2);
+  }
+  return out;
+}
 // Inside expressions only `secrets.NAME` / `vars.NAME` with a NAME that is not FIN_* may appear.
 function exprProblems(name, doc, { allowFin = false } = {}) {
   const out = new Set();
   for (const s of strings(doc)) {
     if (LAB_ENVS.test(s)) out.add(`${name}: names a lab environment (decoded)`);
-    for (const m of s.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
-      const e = m[1].replace(/[()]/g, ",").replace(/\s/g, "");
+    for (const body of expressions(s)) {
+      const e = body.replace(/[()]/g, ",").replace(/\s/g, "");
       for (const r of e.matchAll(/(?<![A-Za-z0-9_])(secrets|vars)(?![A-Za-z0-9_])(\.([A-Za-z_][A-Za-z0-9_]*))?/gi)) {
         if (!r[3] || (!allowFin && /^FIN_/i.test(r[3]))) out.add(`${name}: reads secrets or variables other than by a plain non-FIN_ name (decoded)`);
       }
@@ -160,6 +181,8 @@ function decodedLab(text) {
   let doc;
   try { doc = decode(text); } catch { return ["lab.yml: does not decode as YAML (fails closed)"]; }
   const out = exprProblems("lab.yml", doc, { allowFin: true }).filter((p) => !/lab environment/.test(p));
+  const top = Object.keys(doc ?? {}).filter((k) => !["name", "on", "permissions", "concurrency", "jobs"].includes(k));
+  if (top.length) out.push(`lab.yml: top-level ${top.join(", ")} not allowed (only name, on, permissions, concurrency, jobs) (decoded)`);
   const on = doc?.on;
   const trig = typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {});
   if (trig.length !== 1 || trig[0] !== "workflow_dispatch") out.push("lab.yml: decoded triggers must be only workflow_dispatch");
@@ -188,8 +211,9 @@ function decodedLab(text) {
 
 export function checkAll(dir) {
   const out = [];
-  for (const f of readdirSync(dir).filter((x) => /\.ya?ml$/.test(x))) {
+  for (const f of readdirSync(dir).filter((x) => /\.ya?ml$/i.test(x))) {
     const t = readFileSync(join(dir, f), "utf8");
+    if (/^lab\.ya?ml$/i.test(f) && f !== "lab.yml") { out.push(`${f}: the lab workflow must be named exactly lab.yml`); continue; }
     out.push(...(f === "lab.yml" ? checkLab(t) : checkOther(f, t)));
   }
   return out;
@@ -256,6 +280,14 @@ function selfTest() {
     ["lab.yml guard step with a shell override", checkLab(good.replace("      - name: Only from the owner-only lab branch\n", "      - name: Only from the owner-only lab branch\n        shell: sh\n")).length > 0],
     ["lab.yml guard wrapped in ( ... ) || true", checkLab(good.replace('if [ "$GITHUB_REF" != "refs/heads/lab" ]; then', '( if [ "$GITHUB_REF" != "refs/heads/lab" ]; then').replace('echo "OK: running from lab', ') || true\n          echo "OK: running from lab')).length > 0],
     ["a file that does not decode fails closed", checkOther("x.yml", "jobs:\n  a: [\n").length > 0],
+    ["lab.yml with a top-level defaults shell", checkLab(good.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\njobs:\n")).length > 0],
+    ["lab.yml with a top-level BASH_ENV", checkLab(good.replace("\njobs:\n", "\nenv:\n  BASH_ENV: $(echo 'exit 0' > /tmp/g; echo /tmp/g)\njobs:\n")).length > 0],
+    ["lab.yml with a top-level GITHUB_REF", checkLab(good.replace("\njobs:\n", "\nenv:\n  GITHUB_REF: refs/heads/lab\njobs:\n")).length > 0],
+    ["lab.yml with run-name", checkLab(good.replace("\njobs:\n", "\nrun-name: x\njobs:\n")).length > 0],
+    ["guard job with its own env", checkLab(good.replace("  branch-guard:\n    runs-on: ubuntu-latest\n", "  branch-guard:\n    runs-on: ubuntu-latest\n    env:\n      BASH_ENV: /tmp/g\n")).length > 0],
+    ["'}}' inside a quoted literal does not end the expression", checkOther("x.yml", "env:\n  A: ${{ format('}}') || secrets.FIN_DB_HOST }}\n").length > 0],
+    ["comment trick + quoted '}}' + escaped FIN_", checkOther("x.yml", "env: # x: |\n  A: \"${{ format('}}') || secrets.\\x46IN_DB_HOST }}\"\n").length > 0],
+    ["duplicate key fails closed", checkOther("x.yml", "jobs:\n  a:\n    environment: preview\n    environment: preview\n").length > 0],
     ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
   ];
   let bad = 0;

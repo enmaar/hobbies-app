@@ -19,8 +19,25 @@ def keys_to_str(x):
         return [keys_to_str(v) for v in x]
     return x
 
+class StrictLoader(yaml.SafeLoader):
+    """GitHub refuses duplicate keys; PyYAML would silently keep the last one. Refuse them here (fails closed)."""
+
+def _no_dupes(loader, node, deep=False):
+    keys = set()
+    for k, _ in node.value:
+        key = loader.construct_object(k, deep=deep)
+        try:
+            if key in keys:
+                raise yaml.constructor.ConstructorError(None, None, "duplicate key %r" % (key,), k.start_mark)
+            keys.add(key)
+        except TypeError:
+            pass
+    return loader.construct_mapping(node, deep=deep)
+
+StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dupes)
+
 try:
-    doc = fix_on(yaml.safe_load(sys.stdin.read()))
+    doc = fix_on(yaml.load(sys.stdin.read(), Loader=StrictLoader))
     print(json.dumps(keys_to_str(doc), default=str))
 except Exception as e:  # noqa: BLE001
     print("decode error: " + str(e)[:200], file=sys.stderr)
