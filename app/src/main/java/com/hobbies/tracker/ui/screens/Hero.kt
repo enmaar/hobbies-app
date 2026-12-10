@@ -371,8 +371,13 @@ private fun HeroCard(h: Hero) {
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
     val ctx = LocalContext.current
     // The background follows the time of day; check it again every few minutes.
-    var sky by remember { mutableStateOf(HeroArt.currentSky()) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5 * 60_000L); sky = HeroArt.currentSky() } }
+    var clockSky by remember { mutableStateOf(HeroArt.currentSky()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5 * 60_000L); clockSky = HeroArt.currentSky() } }
+    // D146 free motion test: the Hobbies Test can preview another sky and the living scene (nothing saved).
+    val sceneStyle = HeroSceneChoice.effective()
+    val living = sceneStyle != com.hobbies.tracker.rpg.SceneStyle.STILL
+    val sky = (if (HeroSceneChoice.allowed) HeroSceneChoice.sky else null) ?: clockSky
+    val livingNow = androidx.compose.runtime.rememberUpdatedState(living)
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     // B16: a new weapon flies into the fist and a level-up glows, once, when it happens while the app is open.
     val weaponBefore = remember(h.weaponTier) { com.hobbies.tracker.ui.fx.Seen.get("hero-weapon") }
@@ -389,7 +394,8 @@ private fun HeroCard(h: Hero) {
     var pose by remember(h.weaponTier) { mutableStateOf<HeroArt.WeaponPose?>(null) }
     // While the weapon is flying, the picture is drawn without it; once it has landed, the full picture takes over.
     val flying = flyNow && fly.value < 1f
-    val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, flying) {
+    val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, flying, living) {
+        if (living) return@produceState // the living scene builds its own layers
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HeroArt.render(ctx, h, frame = frame, sky = sky, withWeapon = !flying).asImageBitmap() }
     }
     LaunchedEffect(h.weaponTier, flyNow) {
@@ -400,6 +406,12 @@ private fun HeroCard(h: Hero) {
         kotlinx.coroutines.delay(250)
         fly.animateTo(1f, androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.WEAPON_FLY_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         // Landed: keep it drawn in place until the full picture (with the weapon) has faded in underneath.
+        // D146: the living scene first rebuilds its layers with the weapon (heavier than one picture); wait for that.
+        // (A newer build than the one on screen at landing: the old picture also holds a weapon, the old one.)
+        val before = HeroSceneChoice.shown?.id ?: 0
+        if (livingNow.value) kotlinx.coroutines.withTimeoutOrNull(4_000) {
+            while (HeroSceneChoice.shown?.let { it.withWeapon && it.id > before } != true && livingNow.value) kotlinx.coroutines.delay(50)
+        }
         kotlinx.coroutines.delay(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion) + 150L)
         pose = null
         flyDone = true
@@ -417,18 +429,24 @@ private fun HeroCard(h: Hero) {
             // New gear or a new home fades in over the old picture.
             Box {
                 // B16: follows the Motion choice (instant with Motion Off or Remove animations).
-                androidx.compose.animation.Crossfade(art, animationSpec = androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion)), label = "hero art") { a ->
+                if (living) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430))) {
+                        LivingHeroPicture(h, frame, sky, withWeapon = !flying, motion = motion, style = sceneStyle,
+                            fadeMs = com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion))
+                    }
+                } else androidx.compose.animation.Crossfade(art, animationSpec = androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion)), label = "hero art") { a ->
                     if (a != null) Image(a, contentDescription = "Your hero and home", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(720f / 400f))
                     else Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430)))
                 }
                 val p = pose
-                if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize())
+                if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize(), if (living) HeroSceneChoice.heroMatrix720 else null)
                 if (glow.value > 0f) Box(
                     Modifier.matchParentSize().background(
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
                     )
                 )
             }
+            HeroSceneTestPicker()
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -474,7 +492,7 @@ private fun HeroCard(h: Hero) {
  * exactly where the painted picture puts it ([t] goes from 0 to 1). Drawn over the 720 x 400 picture, scaled to fit.
  */
 @Composable
-private fun WeaponFlight(pose: HeroArt.WeaponPose, t: Float, modifier: Modifier) {
+private fun WeaponFlight(pose: HeroArt.WeaponPose, t: Float, modifier: Modifier, scene: android.graphics.Matrix? = null) {
     val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG) }
     androidx.compose.foundation.Canvas(modifier) {
         val k = size.width / 720f
@@ -487,6 +505,8 @@ private fun WeaponFlight(pose: HeroArt.WeaponPose, t: Float, modifier: Modifier)
             val n = c.nativeCanvas
             n.save()
             n.scale(k, k)
+            // D146: on the living scene the fist breathes and the camera drifts; land on where it is this frame.
+            scene?.let { n.concat(it) }
             paint.alpha = (255 * (0.35f + 0.65f * t)).toInt().coerceIn(0, 255)
             n.drawBitmap(pose.bitmap, m, paint)
             n.restore()

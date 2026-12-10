@@ -40,7 +40,10 @@ object HeroArt {
      * one house picture per home level, and for classes that have art a body per armour look with the
      * weapon laid over the raised fist). Anything without art falls back to the simple drawn version.
      */
-    fun render(ctx: Context?, h: Hero, w: Int = 720, ht: Int = 400, frame: Int? = null, sky: String = currentSky(), withWeapon: Boolean = true): Bitmap {
+    fun render(
+        ctx: Context?, h: Hero, w: Int = 720, ht: Int = 400, frame: Int? = null, sky: String = currentSky(), withWeapon: Boolean = true,
+        parts: Int = ALL, heroShadow: Boolean = true,
+    ): Bitmap {
         val bmp = Bitmap.createBitmap(w, ht, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -50,21 +53,40 @@ object HeroArt {
         val heroArt = h.cls?.let { art?.hero(it) }
 
         val ground = if (bg != null) ht * 0.90f else ht * 0.80f
-        if (bg != null) drawCover(c, p, bg, w, ht) else drawSky(c, p, h, w, ht, ground)
+        if (parts and BACKGROUND != 0) { if (bg != null) drawCover(c, p, bg, w, ht) else drawSky(c, p, h, w, ht, ground) }
 
-        if (houseImg != null) drawHomeImage(c, p, houseImg, h.state.home, h.homeDamaged, w, ht, ground)
-        else drawHome(c, p, h.state.home, h.homeDamaged, w * 0.70f, ground, ht * 0.62f)
+        if (parts and HOME != 0) {
+            if (houseImg != null) drawHomeImage(c, p, houseImg, h.state.home, h.homeDamaged, w, ht, ground)
+            else drawHome(c, p, h.state.home, h.homeDamaged, w * 0.70f, ground, ht * 0.62f)
+        }
 
-        if (heroArt != null) drawHeroImage(c, p, h, heroArt, w, ht, ground, withWeapon)
-        else drawHero(c, p, h, w * 0.30f, ground, ht * 0.56f)
+        if (parts and HERO != 0) {
+            if (heroArt != null) drawHeroImage(c, p, h, heroArt, w, ht, ground, withWeapon, heroShadow)
+            else drawHero(c, p, h, w * 0.30f, ground, ht * 0.56f)
+        }
 
         // A frame for each completed sticker set.
-        frame?.let {
+        if (parts and FRAME != 0) frame?.let {
             p.style = Paint.Style.STROKE; p.strokeWidth = 10f * w / 720f; p.color = it
             c.drawRoundRect(RectF(5f, 5f, w - 5f, ht - 5f), 36f * w / 720f, 36f * w / 720f, p)
             p.style = Paint.Style.FILL
         }
         return bmp
+    }
+
+    /** D146: [render] can paint one layer at a time (on a see-through picture) for the living scene. */
+    const val BACKGROUND = 1
+    const val HOME = 2
+    const val HERO = 4
+    const val FRAME = 8
+    const val ALL = BACKGROUND or HOME or HERO or FRAME
+
+    /** D146: where the hero stands in a [render] of [w] x [ht]: feet x, ground y, and the hero's height. */
+    fun heroFeet(ctx: Context?, h: Hero, w: Int, ht: Int, sky: String): FloatArray {
+        val art = ctx?.let { HeroArtAssets.get(it) }
+        val painted = h.cls?.let { art?.hero(it) } != null
+        val ground = if (art?.background(sky) != null) ht * 0.90f else ht * 0.80f
+        return if (painted) floatArrayOf(w * 0.24f, ground + ht * 0.01f, ht * 0.74f) else floatArrayOf(w * 0.30f, ground, ht * 0.56f)
     }
 
     private fun drawCover(c: Canvas, p: Paint, b: Bitmap, w: Int, ht: Int) {
@@ -123,7 +145,7 @@ object HeroArt {
         return WeaponPose(weapon, m, fx, fy)
     }
 
-    private fun drawHeroImage(c: Canvas, p: Paint, h: Hero, art: HeroArtAssets.ClassArt, w: Int, ht: Int, ground: Float, withWeapon: Boolean = true) {
+    private fun drawHeroImage(c: Canvas, p: Paint, h: Hero, art: HeroArtAssets.ClassArt, w: Int, ht: Int, ground: Float, withWeapon: Boolean = true, shadow: Boolean = true) {
         val look = when { h.armorTier >= 9 -> 'd'; h.armorTier >= 6 -> 'c'; h.armorTier >= 3 -> 'b'; else -> 'a' }
         val body = art.body(look) ?: return
         val anchors = art.bodyAnchors(look)
@@ -136,9 +158,9 @@ object HeroArt {
             p.shader = RadialGradient(cx, top + bh * 0.5f, bh * 0.55f, (glow and 0x00FFFFFF) or 0x55000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
             c.drawCircle(cx, top + bh * 0.5f, bh * 0.55f, p); p.shader = null
         }
-        // Soft shadow at the feet.
-        p.shader = RadialGradient(cx, ground + ht * 0.005f, bw * 0.42f, 0x77000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        c.save(); c.scale(1f, 0.16f, cx, ground + ht * 0.005f); c.drawCircle(cx, ground + ht * 0.005f, bw * 0.42f, p); c.restore(); p.shader = null
+        // Soft shadow at the feet (the living scene draws its own, moving one).
+        if (shadow) p.shader = RadialGradient(cx, ground + ht * 0.005f, bw * 0.42f, 0x77000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        if (shadow) { c.save(); c.scale(1f, 0.16f, cx, ground + ht * 0.005f); c.drawCircle(cx, ground + ht * 0.005f, bw * 0.42f, p); c.restore(); p.shader = null }
         c.drawBitmap(body, null, RectF(left, top, left + bw, top + bh), p)
 
         // Weapon over the raised fist: its fist goes on the hero's fist and its cuff runs down the forearm.
