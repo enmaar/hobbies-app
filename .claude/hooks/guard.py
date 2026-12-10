@@ -63,7 +63,7 @@ def check_git_push(part):
             block("pushing an empty source (':branch' deletes a remote branch) is not allowed.")
         if dst in ("refs/tags/lab", "tags/lab") or ("refs/tags/" in dst and "*" in dst):
             block("a tag named 'lab' could be mistaken for the owner-only lab branch (D138).")
-        dst = dst.replace("refs/heads/", "")
+        dst = re.sub(r"^(refs/)?heads/", "", dst.replace("refs/heads/", ""))
         if dst in PROTECTED_BRANCHES:
             block("pushing to '%s' is not allowed. main is the production release (rule 1); integration only "
                   "changes through an owner-merged pull request (rule 12)." % dst)
@@ -88,6 +88,10 @@ def normalise_git(part):
 
 
 def check_bash(cmd):
+    # Quotes and brackets can't hide a ref name ('HEAD:ma""in', (git push ...)) (fix verification V4).
+    cmd = re.sub(r"[()]", " ", re.sub(r"[\"']", "", cmd))
+    if re.search(r"remote\.\S*\.push|\bconfig\s+(--\S+\s+)*alias\.", cmd):
+        block("changing push defaults or git aliases is not allowed from a session (they can hide a push target).")
     for part in split_commands(cmd):
         part = normalise_git(part)
         tokens = part.split()
@@ -105,7 +109,7 @@ def check_bash(cmd):
                 block("merging (or enabling auto-merge) from a session is not allowed; integration merges are owner stops (rule 19).")
             if re.search(r"/dispatches\b", part):
                 block("workflow_dispatch / repository_dispatch runs are not allowed unless the owner asks (rule 12).")
-            if re.search(r"/git/refs/heads/(main|integration)\b", part) and re.search(r"-X\s*(PATCH|DELETE|POST)|--method\s+(PATCH|DELETE|POST)", part):
+            if re.search(r"/git/refs/heads/(main|integration)\b", part) and re.search(r"(-X|--method)\s*=?\s*(PATCH|DELETE|POST)", part):
                 block("changing the main or integration branch through the API is not allowed.")
             check_lab_api(part)
             if re.search(r"\bgh\s+release\s+create\s+(\S+\s+)*['\"]?lab['\"]?(\s|$)", part):

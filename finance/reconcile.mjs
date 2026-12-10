@@ -18,7 +18,7 @@ export async function reconcile(db, { providerAccount, source, lines }) {
       out.results[r] = (out.results[r] ?? 0) + 1;
       out.totalGross += l.grossCents;
     }
-    const result = out.results.UNMATCHED || out.results.ADJUSTED ? "differences booked" : "matched";
+    const result = out.results.REF_CONFLICT ? "line reference conflict (frozen)" : out.results.UNMATCHED || out.results.ADJUSTED ? "differences booked" : "matched";
     await db.query("select fin.recon_close($1, $2, $3, $4)", [recon, source, JSON.stringify({ lines: lines.length, ...out.results }), result]);
     await db.query("commit");
     return out;

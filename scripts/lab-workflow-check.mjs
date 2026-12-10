@@ -7,8 +7,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/;
-const FIN_SECRET = /(secrets|vars)\.FIN_/;
+const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/i;
+const FIN_SECRET = /(secrets|vars)\.FIN_|(secrets|vars)\[|toJSON\((secrets|vars)\)|workflows\/lab\.ya?ml/i;
 
 export function checkOther(name, text) {
   const out = [];

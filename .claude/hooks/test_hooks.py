@@ -79,6 +79,13 @@ BLOCK = [
     ("Bash", {"command": "git push origin 'refs/tags/*:refs/tags/*'"}),
     ("Bash", {"command": "gh api -X POST repos/enmaar/hobbies-app/git/refs -f ref=refs/tags/lab -f sha=abc"}),
     ("Bash", {"command": "gh release create lab --notes x"}),
+    # fix verification V4 (finding 1)
+    ("Bash", {"command": "git push origin HEAD:heads/main"}),
+    ("Bash", {"command": "git -c remote.origin.push=HEAD:refs/heads/main push origin"}),
+    ("Bash", {"command": "git push origin 'HEAD:ma\"\"in'"}),
+    ("Bash", {"command": "(git push origin HEAD:main)"}),
+    ("Bash", {"command": "git config alias.p push"}),
+    ("Bash", {"command": "gh api --method=PATCH repos/enmaar/hobbies-app/git/refs/heads/main -f sha=abc"}),
     ("Edit", {"file_path": os.path.join(REPO, "master-kit/prompts/B30.md")}),
     ("Write", {"file_path": "master-kit/v1.1/MANIFEST.tsv"}),
     ("Write", {"file_path": "master-kit/Hobbies_Ultimate_Master_Development_Kit.pdf"}),
