@@ -7,6 +7,7 @@
 //   node finance/run.mjs approve   [lab-admin]      P4-10: writes the owner's stage-1 envelope (two approvals) with the
 //                                                   owner's exact card words ($FIN_OWNER_WORDS, $FIN_OWNER_SOURCE)
 //   node finance/run.mjs generate  [lab-send]       P4-10: the 18-image run through the journal ($OPENAI_API_KEY only here)
+//   node finance/run.mjs reconcile_total [lab-reconcile] P4-10 (D148): OpenAI usage total ($FIN_OWNER_USAGE_USD) vs journal
 //
 // install/selfcheck/export never use a provider (--provider other than "mock" is refused). Only `generate` reaches the
 // OpenAI adapter, and the gateway accepts it only inside an owner-started lab-send run on the lab branch.
@@ -15,7 +16,7 @@ import { writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
-import { loadJobs, approveEnvelope, generate, ecbUsdRate } from "./lab-p4-10.mjs";
+import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
 import { paidLabAllowed } from "./openai-provider.mjs";
 
 const require = createRequire(import.meta.url);
@@ -158,11 +159,33 @@ async function cmdGenerate() {
   const jobs = loadJobs(".");
   const fx = await ecbUsdRate();
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
+  const outDir = need("LAB_OUT_DIR");
+  const gateways = [];
+  let results = [];
   try {
-    const results = await generate(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir: need("LAB_OUT_DIR"), log: say });
-    const settled = results.filter((r) => r.status === "settled").length;
-    say(`images settled this run: ${settled}; already done before: ${results.filter((r) => r.status === "already_done").length}; ` +
-      `jobs planned: ${jobs.length}; stopped early: ${results.length < jobs.length || results.some((r) => !["settled", "already_done"].includes(r.status)) ? "YES" : "no"}`);
+    results = await generate(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways });
+  } finally {
+    // Late answers after a timeout are still recorded (as LATE_ANSWER) before the connection closes; bounded wait.
+    const late = gateways.flatMap((g) => g.lateAnswers);
+    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => setTimeout(r, 120000))]);
+    const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
+    if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
+    await c.end();
+  }
+  const settled = results.filter((r) => r.status === "settled").length;
+  const early = results.length < jobs.length || results.some((r) => !["settled", "already_done"].includes(r.status));
+  say(`images settled this run: ${settled}; already done before: ${results.filter((r) => r.status === "already_done").length}; ` +
+    `jobs planned: ${jobs.length}; stopped early: ${early ? "YES" : "no"}`);
+  if (early) throw new Error("the run stopped early (see the line above); nothing after that point was sent. Tell Claude.");
+}
+
+async function cmdReconcileTotal() {
+  const c = await client(roleConfig("fin_reconciler", "FIN_RECONCILER_PASSWORD"));
+  try {
+    const r = await reconcileTotal(c, { ownerUsd: need("FIN_OWNER_USAGE_USD") });
+    // Public log: match or not, never amounts.
+    say(`total reconciliation: ${r.match ? "MATCH (within 0.10 EUR)" : "MISMATCH: the lab account is now FROZEN; tell Claude"}; attempts: ${r.attempts}; still held: ${r.held}`);
+    if (!r.match) process.exitCode = 1;
   } finally { await c.end(); }
 }
 
@@ -175,7 +198,8 @@ export async function main(argv) {
   if (cmd === "export") return cmdExport();
   if (cmd === "approve") return cmdApprove();
   if (cmd === "generate") return cmdGenerate();
-  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate");
+  if (cmd === "reconcile_total") return cmdReconcileTotal();
+  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate|reconcile_total");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

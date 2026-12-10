@@ -84,7 +84,8 @@ export class Gateway {
             [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null, this.lease]);
         }).catch((err) => { this.lateErrors.push({ attempt, error: String(err?.message ?? err) }); }));
       }
-      return { status: "held", attempt };
+      // Provider status and error code are not secret; they tell the owner why (bad key, quota, moderation).
+      return { status: "held", attempt, why: e.code === "TIMEOUT" ? "timeout" : (e.status ? `status ${e.status}${e.errorCode ? " " + e.errorCode : ""}` : "no answer") };
     } finally { clearTimeout(timer); }
     if (res.kind === "free_refusal") {
       // One locked step decides (no separate state read first): still in flight -> released; already HELD, SETTLED or

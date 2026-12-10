@@ -297,7 +297,7 @@ function selfTest() {
     ["comment trick + quoted '}}' + escaped FIN_", checkOther("x.yml", "env: # x: |\n  A: \"${{ format('}}') || secrets.\\x46IN_DB_HOST }}\"\n").length > 0],
     ["duplicate key fails closed", checkOther("x.yml", "jobs:\n  a:\n    environment: preview\n    environment: preview\n").length > 0],
     ["lab.yml with a provider key in the self-check job", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}\n        run: |\n          set -o pipefail\n          node finance/run.mjs selfcheck", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}\n          FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}\n        run: |\n          set -o pipefail\n          node finance/run.mjs selfcheck")).length > 0],
-    ["lab.yml with the provider key in the admin environment", checkLab(good.replace("    environment: lab-send\n    timeout-minutes: 90", "    environment: lab-admin\n    timeout-minutes: 90")).length > 0],
+    ["lab.yml with the provider key in the admin environment", checkLab(good.replace("    environment: lab-send\n    timeout-minutes: 120", "    environment: lab-admin\n    timeout-minutes: 120")).length > 0],
     ["lab.yml with the provider key from another secret name", checkLab(good.replace("OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}", "OPENAI_API_KEY: ${{ secrets.OTHER }}")).length > 0],
     ["lab.yml with the key printed in a step", checkLab(good.replace("          node finance/run.mjs generate", "          echo $OPENAI_API_KEY\n          node finance/run.mjs generate")).length > 0],
     ["the real lab.yml passes", checkLab(good).length === 0],

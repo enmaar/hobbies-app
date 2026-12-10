@@ -2,6 +2,7 @@
 // approveEnvelope runs in lab-admin (owner role); generate runs in lab-send (gateway role) and sends every image
 // through the journal one by one, stopping at the first answer that is not a clean settlement.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Gateway } from "./gateway.mjs";
 import { openaiProvider, dims, MODELS, OPENAI_PROVIDER_ACCOUNT, QUOTE_VERSION, QUOTE_DATE, safeName, promptFits } from "./openai-provider.mjs";
@@ -96,10 +97,43 @@ async function approvalFor(gw, model) {
  * amounts (the public log and artifact never show money; the encrypted export does).
  */
 export async function generate(gwDb, { jobs, apiKey, fetchImpl = globalThis.fetch, fx, outDir, repoRoot = ".", env = process.env,
-  timeoutMs = 300000, log = () => {} }) {
+  timeoutMs = 300000, log = () => {}, gateways = [] }) {
   const results = [];
-  const approvals = {};
-  for (const m of MODELS) approvals[m] = await approvalFor(gwDb, m);
+  try {
+    const approvals = {};
+    for (const m of MODELS) approvals[m] = await approvalFor(gwDb, m);
+    await preflight(gwDb, jobs, outDir);
+    await runJobs(gwDb, { jobs, apiKey, fetchImpl, fx, outDir, repoRoot, env, timeoutMs, log, gateways, approvals, results });
+  } finally {
+    // Always written, also when the run stops on an error (review B5). Status words only: no amounts, no tokens.
+    if (outDir) { mkdirSync(outDir, { recursive: true }); writeFileSync(join(outDir, "results.json"), JSON.stringify({ quote: QUOTE_VERSION, fxDate: fx?.date, results }, null, 2)); }
+  }
+  return results;
+}
+
+/** A job that needs an earlier image (boss stages, midground plate) needs that exact file, checked against the
+ *  journal's checksum, before anything is sent: a re-run on a new runner can't silently draw from scratch (review B1). */
+async function preflight(gwDb, jobs, outDir) {
+  for (const job of jobs) {
+    const mine = (await gwDb.query("select fin.intent_by_key($1) as i", [logicalKey(job)])).rows[0].i;
+    if (mine && mine.status === "DONE") continue;
+    for (const r of job.refs ?? []) {
+      if (!r.startsWith("@output:")) continue;
+      const src = jobs.find((x) => x.key === r.slice(8));
+      if (!src) throw new Error(`${job.key} needs the image of ${r.slice(8)}, which is not in this run's job list; nothing was sent.`);
+      const si = (await gwDb.query("select fin.intent_by_key($1) as i", [logicalKey(src)])).rows[0].i;
+      if (!si || si.status !== "DONE") continue;   // made later in this run
+      const sha = (await gwDb.query("select output_sha256 from fin.v_attempt where intent = $1 and state = 'SETTLED'", [si.id])).rows[0]?.output_sha256;
+      let have = null;
+      try { have = createHash("sha256").update(readFileSync(join(outDir ?? "", safeName(src.key) + ".png"))).digest("hex"); } catch { have = null; }
+      if (!sha || have !== sha) {
+        throw new Error(`${job.key} needs the image of ${src.key} from an earlier run (missing or different here); nothing was sent. Tell Claude.`);
+      }
+    }
+  }
+}
+
+async function runJobs(gwDb, { jobs, apiKey, fetchImpl, fx, outDir, repoRoot, env, timeoutMs, log, gateways, approvals, results }) {
   for (const job of jobs) {
     const key = logicalKey(job);
     let intent = (await gwDb.query("select fin.intent_by_key($1) as i", [key])).rows[0].i;
@@ -112,15 +146,41 @@ export async function generate(gwDb, { jobs, apiKey, fetchImpl = globalThis.fetc
       [key, approvals[job.model], CATEGORY, OPENAI_PROVIDER_ACCOUNT, job.model, QUOTE_VERSION, QUOTE_DATE,
        JSON.stringify(dims()), fx.rate, fx.date])).rows[0].id;
     const gw = new Gateway({ db: gwDb, provider, worker: "p4-10-lab", timeoutMs, env });
+    gateways.push(gw);   // the caller waits for late answers before closing the connection (review B4)
     const t0 = Date.now();
     const r = await gw.run(id);
     const ms = Date.now() - t0;
     const att = r.attempt ? (await gwDb.query("select usage, output_sha256 from fin.v_attempt where id = $1", [r.attempt])).rows[0] : null;
-    results.push({ key: job.key, model: job.model, status: r.status, ms, tokens: att?.usage?.tokens ?? null,
-      sha256: att?.output_sha256 ?? null, file: r.status === "settled" && att?.output_sha256 ? safeName(job.key) + ".png" : null });
-    log(`${job.key}: ${r.status} in ${(ms / 1000).toFixed(1)} s`);
-    if (r.status !== "settled") break;   // fail closed: nothing after an uncertain or refused request is sent
+    const status = r.status === "settled" && !att?.output_sha256 ? "settled_without_image" : r.status;
+    results.push({ key: job.key, model: job.model, status, ms, why: r.why ?? r.reason ?? null,
+      sha256: att?.output_sha256 ?? null, file: status === "settled" ? safeName(job.key) + ".png" : null });
+    log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
+    // fail closed: nothing after an uncertain, refused or image-less answer is sent (review B3)
+    if (status !== "settled") break;
   }
-  if (outDir) { mkdirSync(outDir, { recursive: true }); writeFileSync(join(outDir, "results.json"), JSON.stringify({ quote: QUOTE_VERSION, fxDate: fx.date, results }, null, 2)); }
-  return results;
+}
+
+/**
+ * lab-reconcile (D148): OpenAI gives no per-request invoice lines, so the stage is reconciled by TOTAL. The owner reads
+ * the hobbies-lab project's cost (USD) on OpenAI's usage page; this compares it with the sum of the settled usage
+ * costs in the journal. A difference above EUR 0.10 (gross, at the intents' rate) freezes INITIAL/LAB; only the owner
+ * unfreezes. Held attempts are reported, never guessed: the owner disposes them separately.
+ */
+export async function reconcileTotal(db, { ownerUsd }) {
+  if (!/^\d{1,4}(\.\d{1,4})?$/.test(String(ownerUsd ?? ""))) throw new Error("the usage total must be a plain dollar amount like 3.42");
+  const rows = (await db.query(
+    `select a.state, a.usage->>'cost' as cost, i.fx_rate from fin.v_attempt a join fin.v_intent i on i.id = a.intent
+      where i.provider_account = $1`, [OPENAI_PROVIDER_ACCOUNT])).rows;
+  if (!rows.length) throw new Error("no OpenAI attempts in the journal yet");
+  const fx = Number(rows[0].fx_rate);
+  // Exact sums in nano-dollars (costs have at most 9 decimals).
+  const nano = (v) => { const [a, b = ""] = String(v).split("."); return BigInt(a) * 1000000000n + BigInt((b + "000000000").slice(0, 9)); };
+  const journal = rows.filter((r) => r.state === "SETTLED" && r.cost != null).reduce((t, r) => t + nano(r.cost), 0n);
+  const held = rows.filter((r) => r.state === "HELD").length;
+  const diffNano = nano(ownerUsd) - journal;
+  const absNano = diffNano < 0n ? -diffNano : diffNano;
+  const diffCents = Math.ceil(Number(absNano) * 1.21 / fx / 1e7);
+  const match = diffCents <= 10;
+  if (!match) await db.query("select fin.freeze('INITIAL/LAB', $1)", [`P4-10 total reconciliation: OpenAI usage differs from the journal by ${diffCents} cents`]);
+  return { match, diffCents, held, attempts: rows.length };
 }

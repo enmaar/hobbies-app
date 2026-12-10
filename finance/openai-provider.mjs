@@ -16,7 +16,9 @@ export const QUOTE_DATE = "2026-12-10";
 export const PRICES_USD = Object.freeze({ text_in: "0.000005", image_in: "0.000008", image_out: "0.00003" });
 export const MODELS = Object.freeze(["gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst"]);
 /** Per-request maxima (design §4): the journal reserves exactly these, the request asks for no more. */
-export const MAXIMA = Object.freeze({ text_in: 3000, image_in: 25000, image_out: 6000 });
+// image_out has no request parameter that caps it: 8,000 is above every documented size/quality count we use
+// (pre-spend review F1); a bigger bill settles, freezes the account and stops the run (D134, D136).
+export const MAXIMA = Object.freeze({ text_in: 3000, image_in: 25000, image_out: 8000 });
 
 /** The billable dimensions declared on every P4-10 intent (worst case = sum of price x max). */
 export function dims() {
@@ -33,6 +35,11 @@ export function costFromUsage(u) {
   const d = u.input_tokens_details ?? {};
   const t = Number(d.text_tokens), i = Number(d.image_tokens), o = Number(u.output_tokens);
   if (![t, i, o].every((n) => Number.isInteger(n) && n >= 0)) return null;
+  // Billed input we can't attribute (input_tokens larger than text + image) or output split into kinds we don't price:
+  // no cost -> the attempt is HELD at its worst case for reconciliation (pre-spend review F3).
+  if (u.input_tokens !== undefined && Number(u.input_tokens) !== t + i) return null;
+  const od = u.output_tokens_details;
+  if (od && typeof od === "object" && Object.entries(od).some(([k, v]) => k !== "image_tokens" && Number(v) > 0)) return null;
   // integer nano-dollars per token: text 5,000, image in 8,000, image out 30,000 (exact, no floating point)
   const nano = BigInt(t) * 5000n + BigInt(i) * 8000n + BigInt(o) * 30000n;
   const s = nano.toString().padStart(10, "0");
@@ -40,7 +47,10 @@ export function costFromUsage(u) {
 }
 
 /** Text tokens are counted by OpenAI, not here; this conservative bound refuses prompts that could exceed the max. */
-export function promptFits(prompt) { return typeof prompt === "string" && prompt.length > 0 && prompt.length <= MAXIMA.text_in * 2; }
+export function promptFits(prompt) {
+  // At most one character per declared token, plain ASCII only (review F4): a real upper bound, not a heuristic.
+  return typeof prompt === "string" && prompt.length > 0 && prompt.length <= MAXIMA.text_in && /^[\x20-\x7e]+$/.test(prompt);
+}
 
 /**
  * job: { key, model, prompt, size, quality, background, refs: [repo-relative image paths] } (from lab/p4-10/jobs.json)

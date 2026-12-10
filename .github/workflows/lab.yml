@@ -19,13 +19,17 @@ on:
         description: "What to run (install only once, on an empty Neon database)"
         required: true
         type: choice
-        options: [selfcheck, export, install, approve, generate]
+        options: [selfcheck, export, install, approve, generate, reconcile_total]
       owner_words:
         description: "approve only: your exact words from the decision card"
         required: false
         type: string
       owner_source:
         description: "approve only: where you said them (card and time)"
+        required: false
+        type: string
+      owner_usage_usd:
+        description: "reconcile_total only: the hobbies-lab cost in dollars from the provider usage page, like 3.42"
         required: false
         type: string
 
@@ -171,7 +175,7 @@ jobs:
     if: inputs.action == 'generate'
     runs-on: ubuntu-latest
     environment: lab-send
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
         with:
@@ -200,3 +204,29 @@ jobs:
       - name: Log check (nothing sensitive printed)
         if: always()
         run: if grep -Eiq 'postgres(ql)?://|neon\.tech|sk-[A-Za-z0-9_-]{8,}' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  reconcile-total:
+    needs: branch-guard
+    if: inputs.action == 'reconcile_total'
+    runs-on: ubuntu-latest
+    environment: lab-reconcile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: P4-10 total reconciliation (provider usage page vs journal; a difference above 0.10 EUR freezes)
+        env:
+          FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
+          FIN_RECONCILER_PASSWORD: ${{ secrets.FIN_RECONCILER_PASSWORD }}
+          FIN_OWNER_USAGE_USD: ${{ inputs.owner_usage_usd }}
+        run: |
+          set -o pipefail
+          node finance/run.mjs reconcile_total 2>&1 | tee run.log
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi

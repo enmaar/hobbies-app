@@ -3,11 +3,11 @@
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects, balance } from "./harness.mjs";
 import { Gateway, FailClosed } from "../gateway.mjs";
 import { openaiProvider, costFromUsage, paidLabAllowed, dims, MAXIMA, OPENAI_PROVIDER_ACCOUNT } from "../openai-provider.mjs";
-import { loadJobs, checkJobs, approveEnvelope, generate, ecbUsdRate, ENVELOPE, logicalKey } from "../lab-p4-10.mjs";
+import { loadJobs, checkJobs, approveEnvelope, generate, ecbUsdRate, ENVELOPE, logicalKey, reconcileTotal } from "../lab-p4-10.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -24,10 +24,12 @@ function fakeOpenAI(script = []) {
     calls.push({ url, auth: init.headers.Authorization, form: init.body instanceof FormData ? init.body : null, json: typeof init.body === "string" ? JSON.parse(init.body) : null });
     const step = script.shift() ?? { status: 200 };
     if (step.throw) throw new Error("socket hang up");
-    const headers = new Map([["x-request-id", step.noId ? null : "req_" + calls.length]]);
+    if (step.hang) await new Promise((r) => setTimeout(r, step.hang));
+    const headers = new Map([["x-request-id", step.noId ? null : "req_" + randomBytes(6).toString("hex")]]);
     return { ok: step.status < 300, status: step.status, headers: { get: (k) => headers.get(k) ?? null },
-      json: async () => step.status < 300 ? { data: [{ b64_json: PNG.toString("base64") }], usage: step.usage === undefined ? USAGE : step.usage }
-        : { error: { code: step.code ?? "moderation_blocked", message: "no" } } };
+      json: async () => { if (step.html) throw new SyntaxError("Unexpected token <");
+        return step.status < 300 ? { data: step.noImage ? [] : [{ b64_json: PNG.toString("base64") }], usage: step.usage === undefined ? USAGE : step.usage }
+        : { error: { code: step.code ?? "moderation_blocked", message: "no" } }; } };
   };
   f.calls = calls;
   return f;
@@ -67,6 +69,9 @@ test("cost from usage is exact (tokens x dated prices) and missing numbers give 
   eq(costFromUsage({ output_tokens: 5 }), null, "no input details");
   eq(costFromUsage({ input_tokens_details: { text_tokens: -1, image_tokens: 0 }, output_tokens: 1 }), null, "negative");
   eq(costFromUsage({ input_tokens_details: { text_tokens: 1.5, image_tokens: 0 }, output_tokens: 1 }), null, "fraction");
+  eq(costFromUsage({ ...USAGE, input_tokens: 9999 }), null, "unattributed input tokens are not priced as free");
+  eq(costFromUsage({ ...USAGE, output_tokens_details: { image_tokens: 1700, text_tokens: 50 } }), null, "unpriced output kind");
+  eq(costFromUsage({ ...USAGE, output_tokens_details: { image_tokens: 1750 } }), "0.072400000", "image-only output details are fine");
 });
 
 test("the committed job list matches the envelope exactly and bad lists are refused", () => {
@@ -84,7 +89,8 @@ test("the committed job list matches the envelope exactly and bad lists are refu
   ok(bad((c) => { c[1].key = c[0].key; }), "duplicate key");
   ok(bad((c) => { c[0].quality = "max"; }), "quality outside the plan");
   ok(bad((c) => { c[0].size = "1536x512"; }), "sprite size on 2.6");
-  ok(bad((c) => { c[0].prompt = "x".repeat(7000); }), "prompt over the declared maximum");
+  ok(bad((c) => { c[0].prompt = "x".repeat(3001); }), "prompt over the declared maximum (one char per token)");
+  ok(bad((c) => { c[0].prompt = "monk \u00e9\u00e9"; }), "non-ASCII prompt (no character-per-token bound)");
   ok(bad((c) => { c[0].model = "gpt-image-2"; }), "model outside the plan");
 });
 
@@ -93,7 +99,9 @@ test("the worst case per request stays under the approved per-request limit at t
   try {
     const w = Number((await gw.query("select fin.worst_case($1, 0, $2) w", [JSON.stringify(dims()), FX.rate])).rows[0].w);
     ok(w <= 60, "worst case " + w + " cents > 60");
-    eq(MAXIMA.image_out, 6000, "output maximum");
+    eq(MAXIMA.image_out, 8000, "output maximum (review F1)");
+    const low = Number((await gw.query("select fin.worst_case($1, 0, $2) w", [JSON.stringify(dims()), "1.0500"])).rows[0].w);
+    ok(low <= 60, "worst case at a weak dollar (1.05) " + low + " cents > 60");
   } finally { await j.close(); }
 });
 
@@ -131,7 +139,7 @@ test("the full run settles 18 images through the journal; a re-run pays nothing 
       eq(createHash("sha256").update(readFileSync(join(out, r.file))).digest("hex"), r.sha256, "checksum " + r.key);
     }
     const resultsFile = readFileSync(join(out, "results.json"), "utf8");
-    ok(!/cents|eur|amount|cost/i.test(resultsFile), "results file carries no money");
+    ok(!/cents|eur|amount|cost|tokens/i.test(resultsFile), "results file carries no money and no token counts (review F5)");
     const b = await balance(gw, "INITIAL/LAB");
     eq(b.reserved + b.held, 0, "nothing left reserved or held");
     // 0.0724 USD x 1.21 / 1.16 = 7.55 -> 8 cents each
@@ -186,14 +194,14 @@ test("a missing reference stops the job before anything is reserved or sent", as
     const stage2 = jobs.find((x) => x.key === "boss-2-damaged");
     const fetchImpl = fakeOpenAI();
     await rejects(generate(gw, { jobs: [stage2], apiKey: KEY, fetchImpl, fx: FX, outDir: mkdtempSync(join(tmpdir(), "p410-")), env: LAB_ENV }),
-      /ENOENT|no such file/, "missing output reference");
+      /ENOENT|no such file|needs the image/, "missing output reference");
     eq(fetchImpl.calls.length, 0, "nothing sent");
     eq((await gw.query("select count(*)::int n from fin.v_attempt")).rows[0].n, 0, "no attempt reserved");
     eq((await gw.query("select count(*)::int n from fin.v_intent")).rows[0].n, 0, "no intent written");
   } finally { await j.close(); }
 });
 
-test("without an envelope nothing is sent; an expired or other-model approval does not count", async () => {
+test("without an envelope nothing is sent", async () => {
   const { j, gw } = await labJournal();
   try {
     const fetchImpl = fakeOpenAI();
@@ -223,6 +231,103 @@ test("the adapter refuses a model or maxima the intent did not declare, before a
   ok(threw, "no key refused");
   eq(OPENAI_PROVIDER_ACCOUNT, "openai:hobbies-lab", "account");
   eq(logicalKey(job), `lab_image:p4-10/${job.key}:s1#1`, "logical key format");
+});
+
+test("total reconciliation (D148): within EUR 0.10 matches; above freezes the lab account; bad input refused", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: "Approve", source: "test" });
+    await generate(gw, { jobs: loadJobs(".").slice(0, 3), apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: mkdtempSync(join(tmpdir(), "p410-")), env: LAB_ENV });
+    const rec = await j.as("fin_reconciler");
+    // journal = 3 x 0.0724 = 0.2172 USD
+    await rejects(reconcileTotal(rec, { ownerUsd: "abc" }), /plain dollar amount/, "bad input");
+    let r = await reconcileTotal(rec, { ownerUsd: "0.30" });   // 0.0828 USD x 1.21 / 1.16 = 8.6 -> 9 cents
+    eq(r.match, true, "within 10 cents"); eq(r.diffCents, 9, "diff"); eq((await balance(rec, "INITIAL/LAB")).frozen, false, "not frozen");
+    r = await reconcileTotal(rec, { ownerUsd: "0.33" });
+    eq(r.match, false, "above 10 cents"); eq((await balance(rec, "INITIAL/LAB")).frozen, true, "frozen");
+  } finally { await j.close(); }
+});
+
+const lab = async () => { const { j, gw } = await labJournal(); await approveEnvelope(j.admin, { ownerWords: "Approve", source: "test" }); return { j, gw, out: mkdtempSync(join(tmpdir(), "p410-")) }; };
+
+test("an overcharge settles, freezes the lab account and stops the run (D134, D136)", async () => {
+  const { j, gw, out } = await lab();
+  try {
+    const big = { ...USAGE, input_tokens: undefined, output_tokens: 30000 };
+    const fetchImpl = fakeOpenAI([{ status: 200, usage: big }]);
+    const res = await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl, fx: FX, outDir: out, env: LAB_ENV });
+    eq(fetchImpl.calls.length, 1, "nothing is sent after the overcharge");
+    eq(res[1].status, "refused", "the next job is refused by the frozen account");
+    eq(res.length, 2, "and the run stops there");
+    eq((await balance(gw, "INITIAL/LAB")).frozen, true, "frozen");
+  } finally { await j.close(); }
+});
+
+test("a timeout is held at worst case and stops the run; the late answer is recorded, not settled", async () => {
+  const { j, gw, out } = await lab();
+  try {
+    const gateways = [];
+    const res = await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl: fakeOpenAI([{ status: 200, hang: 400 }]), fx: FX, outDir: out,
+      env: LAB_ENV, timeoutMs: 100, gateways });
+    eq(res.length, 1, "stops"); eq(res[0].status, "held", "held"); eq(res[0].why, "timeout", "reason");
+    await Promise.allSettled(gateways.flatMap((g) => g.lateAnswers));
+    const late = (await gw.query("select late_answer is not null l, state from fin.v_attempt")).rows[0];
+    ok(late.l, "late answer recorded"); eq(late.state, "HELD", "still held");
+  } finally { await j.close(); }
+});
+
+test("provider errors keep their status for the owner; an HTML error page is held too", async () => {
+  for (const [step, want] of [[{ status: 429, code: "insufficient_quota" }, "status 429 insufficient_quota"], [{ status: 401, code: "invalid_api_key" }, "status 401 invalid_api_key"],
+    [{ status: 500, html: true }, "status 500"]]) {
+    const { j, gw, out } = await lab();
+    try {
+      const res = await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl: fakeOpenAI([step]), fx: FX, outDir: out, env: LAB_ENV });
+      eq(res[0].status, "held", want); eq(res[0].why, want, "reason kept");
+      ok(readFileSync(join(out, "results.json"), "utf8").includes(want), "reason in results.json");
+    } finally { await j.close(); }
+  }
+});
+
+test("an answer with usage but no image settles (it was billed) and stops the run", async () => {
+  const { j, gw, out } = await lab();
+  try {
+    const fetchImpl = fakeOpenAI([{ status: 200, noImage: true }]);
+    const res = await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl, fx: FX, outDir: out, env: LAB_ENV });
+    eq(res.length, 1, "stops"); eq(res[0].status, "settled_without_image", "flagged"); eq(fetchImpl.calls.length, 1, "nothing more sent");
+  } finally { await j.close(); }
+});
+
+test("a re-run that lacks an earlier run's image stops before sending, and results.json is still written", async () => {
+  const { j, gw, out } = await lab();
+  try {
+    const jobs = loadJobs(".");
+    const upto = jobs.findIndex((x) => x.key === "boss-1-pristine");
+    await generate(gw, { jobs: jobs.slice(0, upto + 1), apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out, env: LAB_ENV });
+    const fresh = mkdtempSync(join(tmpdir(), "p410-"));   // a new runner: earlier images are not there
+    const fetchImpl = fakeOpenAI();
+    await rejects(generate(gw, { jobs, apiKey: KEY, fetchImpl, fx: FX, outDir: fresh, env: LAB_ENV }), /needs the image of boss-1-pristine/, "preflight");
+    eq(fetchImpl.calls.length, 0, "nothing sent");
+    ok(existsSync(join(fresh, "results.json")), "results.json written on a stop");
+    // With the earlier image present (same checksum) the re-run goes on and skips what is done.
+    writeFileSync(join(fresh, "boss-1-pristine.png"), PNG);
+    for (const x of jobs.slice(0, upto + 1)) writeFileSync(join(fresh, x.key + ".png"), PNG);
+    const res = await generate(gw, { jobs, apiKey: KEY, fetchImpl, fx: FX, outDir: fresh, env: LAB_ENV });
+    eq(res.filter((r) => r.status === "already_done").length, upto + 1, "earlier ones skipped");
+    eq(res.filter((r) => r.status === "settled").length, 18 - upto - 1, "rest settled");
+  } finally { await j.close(); }
+});
+
+test("the runner's generate command refuses outside the lab and withholds a key-shaped line", async () => {
+  const { main, say } = await import("../run.mjs");
+  const saved = { ...process.env };
+  try {
+    for (const k of ["HOBBIES_PAID_LAB", "GITHUB_REF", "OPENAI_API_KEY"]) delete process.env[k];
+    await rejects(main(["generate"]), /paid run refused/, "outside the lab");
+    process.env.OPENAI_API_KEY = "sk-proj-abcdefghijklmnop";
+    const lines = []; const orig = console.log; console.log = (x) => lines.push(String(x));
+    try { say("oops sk-proj-abcdefghijklmnop"); say("an sk-otherkey12345678 slipped"); } finally { console.log = orig; }
+    ok(lines.every((l) => !l.includes("sk-")), "key-shaped text withheld");
+  } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); }
 });
 
 await run("p4-10");
