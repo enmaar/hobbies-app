@@ -62,9 +62,15 @@ export class Gateway {
       await this.q("select fin.release($1, true, 'documented free refusal')", [attempt]);
       return { status: "released", attempt };
     }
-    await this.q("select fin.record_answer($1, $2, $3, $4, $5)",
-      [attempt, this.provider.providerAccount, res.requestId, res.usage ? JSON.stringify(res.usage) : null, res.outputSha256 ?? null]);
+    const rec = (await this.q("select fin.record_answer($1, $2, $3, $4, $5) as r",
+      [attempt, this.provider.providerAccount, res.requestId, res.usage ? JSON.stringify(res.usage) : null, res.outputSha256 ?? null])).rows[0].r;
     this.crash("answer");
+    // Reconciliation may already have settled or held it while the provider was answering: the answer is kept, no money moves.
+    if (rec === "LATE_ANSWER") return { status: "late_answer", attempt };
+    if (rec === "DUPLICATE") {
+      const st = (await this.q("select state from fin.v_attempt where id = $1", [attempt])).rows[0].state;
+      if (st !== "RECEIVED") return { status: st === "SETTLED" ? "settled" : "held", attempt };
+    }
     const s = (await this.q("select fin.settle_from_usage($1) as s", [attempt])).rows[0].s;
     return { status: s === "SETTLED" ? (res.kind === "charged_failure" ? "charged_failure" : "settled") : "held", attempt };
   }

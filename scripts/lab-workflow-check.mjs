@@ -17,7 +17,15 @@ export function checkOther(name, text) {
   if (FIN_SECRET.test(code)) out.push(`${name}: reads a FIN_ secret`);
   if (/pull_request_target/.test(code)) out.push(`${name}: uses pull_request_target`);
   // Review round 2 (A-m6): an environment name built by an expression could spell a lab environment.
-  if (/environment:[^\n]*\$\{\{|environment:\s*\n\s+name:[^\n]*\$\{\{/.test(code)) out.push(`${name}: builds an environment name from an expression`);
+  // (Verification V3 F-6: any key order and quoted keys; every line indented under the environment key is checked.)
+  const lines = code.split("\n");
+  for (let k = 0; k < lines.length; k++) {
+    const m = /^(\s*)(?:-\s*)?["']?environment["']?\s*:(.*)$/.exec(lines[k]);
+    if (!m) continue;
+    let dyn = m[2].includes("${{");
+    for (let n = k + 1; n < lines.length && (lines[n].trim() === "" || lines[n].search(/\S/) > m[1].length); n++) dyn ||= lines[n].includes("${{");
+    if (dyn) { out.push(`${name}: builds an environment name from an expression`); break; }
+  }
   return out;
 }
 
@@ -61,6 +69,9 @@ function selfTest() {
     ["other workflow naming lab-send", checkOther("x.yml", "jobs:\n  a:\n    environment: lab-send\n").length > 0],
     ["other workflow with an expression environment", checkOther("x.yml", "jobs:\n  a:\n    environment: ${{ format('lab-{0}', 'send') }}\n").length > 0],
     ["other workflow with an expression environment name", checkOther("x.yml", "jobs:\n  a:\n    environment:\n      name: ${{ inputs.e }}\n").length > 0],
+    ["other workflow with an expression name after another key", checkOther("x.yml", "jobs:\n  a:\n    environment:\n      url: https://x\n      name: ${{ inputs.e }}\n").length > 0],
+    ["other workflow with a quoted environment key", checkOther("x.yml", "jobs:\n  a:\n    \"environment\": ${{ inputs.e }}\n").length > 0],
+    ["a plain environment in another workflow is fine", checkOther("x.yml", "jobs:\n  a:\n    environment: preview\n    steps:\n      - run: echo ${{ github.sha }}\n").length === 0],
     ["other workflow reading a FIN_ secret", checkOther("x.yml", "env:\n  A: ${{ secrets.FIN_DB_HOST }}\n").length > 0],
     ["pull_request_target", checkOther("x.yml", "on:\n  pull_request_target:\n").length > 0],
     ["comment mentioning lab-send is fine", checkOther("x.yml", "# never use lab-send here\non:\n  push:\n").length === 0],

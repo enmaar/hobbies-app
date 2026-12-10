@@ -80,7 +80,10 @@ test("F2: a reconciliation run is all-or-nothing: an error books nothing, and a 
     await rejects(reconcile(t.rc, { providerAccount: "mock-provider", source: "bad", lines: [
       { requestId: "req_x", grossCents: 300, vatCents: 0, ref: "u-300" },
       { idemKey: idem, grossCents: -5, vatCents: 0, ref: "neg" }] }), /negative/, "bad line");
-    eq((await t.j.su.query("select max(seq) s from fin.ledger")).rows[0].s, before, "nothing booked by the failed run");
+    const after = (await t.j.su.query("select type from fin.ledger where seq > $1 order by seq", [before])).rows.map((r) => r.type);
+    eq(after.join(), "FREEZE", "nothing of the failed run booked; only a freeze for the owner (V3 F-2)");
+    eq((await t.gw.query("select fin.reserve($1, 'w') r", [await intent(t.gw, t.apr)])).rows[0].r.ok, false, "spending stops after a failed run");
+    await t.j.admin.query("select fin.unfreeze(null, 'owner looked')");
     await reconcile(t.rc, { providerAccount: "mock-provider", source: "fixed", lines: [{ requestId: "req_x", grossCents: 300, vatCents: 0, ref: "u-300" }] });
     eq(Number((await t.j.su.query("select coalesce(sum(amount), 0) s from fin.ledger where type = 'UNMATCHED_CHARGE'")).rows[0].s), 300, "booked once");
     await t.sound();
@@ -125,6 +128,38 @@ test("A-m4/B-F5: an answer arriving after reconciliation settled the attempt is 
     const res = (await t.gw.query("select fin.record_answer($1, 'mock-provider', 'req_late', '{\"cost\":\"0.05\",\"currency\":\"USD\"}', 'abc') r", [r.attempt])).rows[0].r;
     eq(res, "LATE_ANSWER", "kept");
     eq(await t.spent(r.attempt), 7, "money unchanged");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("V3 F-1: a line reference reused with different content is never dropped: REF_CONFLICT and the journal freezes", async () => {
+  const t = await setup("fin_r2_refconf");
+  try {
+    const A = await t.settled(), B = await t.settled();
+    await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice 1", lines: [{ idemKey: A.idem, grossCents: A.spent, vatCents: 0, ref: "1" }] });
+    eq(await t.frozen(), false, "first invoice matches");
+    const out = await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice 2 (numbering restarts)",
+      lines: [{ idemKey: B.idem, grossCents: B.spent + 500, vatCents: 0, ref: "1" }] });
+    eq(out.results.REF_CONFLICT, 1, "conflict reported");
+    eq(await t.frozen(), true, "frozen for the owner");
+    const same = await reconcile(t.rc, { providerAccount: "mock-provider", source: "invoice 1 replayed",
+      lines: [{ idemKey: A.idem, grossCents: A.spent, vatCents: 0, ref: "1" }] });
+    eq(same.results.ALREADY_BOOKED, 1, "an identical replay is still just recognised");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("V3 F-5: the gateway handles an answer that arrives after the invoice settled the attempt", async () => {
+  const t = await setup("fin_r2_gwlate");
+  try {
+    const inner = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    const prov = { ...inner, providerAccount: inner.providerAccount, model: inner.model, async send(req) {
+      await reconcile(t.rc, { providerAccount: "mock-provider", source: "early invoice", lines: [{ idemKey: req.idemKey, grossCents: 7, vatCents: 1, ref: "early-1" }] });
+      return inner.send(req);
+    } };
+    const r = await new Gateway({ db: t.gw, provider: prov, worker: "w" }).run(await intent(t.gw, t.apr));
+    eq(r.status, "late_answer", "no exception, answer kept");
+    eq(await t.spent(r.attempt), 7, "invoice amount stands");
     await t.sound();
   } finally { await t.j.close(); }
 });

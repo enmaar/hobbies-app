@@ -72,6 +72,13 @@ BLOCK = [
     ("Bash", {"command": "gh api graphql -F query=@/tmp/q.graphql"}),
     ("Bash", {"command": "gh api graphql --input /tmp/q.json"}),
     ("Bash", {"command": "curl -X POST https://api.github.com/graphql --data @/tmp/q.json"}),
+    # verification of the round-2 fix (V3 F-3, F-4)
+    ("Bash", {"command": "gh api -X PUT repos/enmaar/hobbies-app/contents/x.txt -f message=m -f content=eA=="}),
+    ("Bash", {"command": "gh api -X PUT repos/enmaar/hobbies-app/contents/x.txt --input /tmp/body.json"}),
+    ("Bash", {"command": "curl -X PUT https://api.github.com/repos/enmaar/hobbies-app/contents/x -d '{\"message\":\"m\"}'"}),
+    ("Bash", {"command": "git push origin 'refs/tags/*:refs/tags/*'"}),
+    ("Bash", {"command": "gh api -X POST repos/enmaar/hobbies-app/git/refs -f ref=refs/tags/lab -f sha=abc"}),
+    ("Bash", {"command": "gh release create lab --notes x"}),
     ("Edit", {"file_path": os.path.join(REPO, "master-kit/prompts/B30.md")}),
     ("Write", {"file_path": "master-kit/v1.1/MANIFEST.tsv"}),
     ("Write", {"file_path": "master-kit/Hobbies_Ultimate_Master_Development_Kit.pdf"}),
@@ -79,6 +86,8 @@ BLOCK = [
     ("Write", {"file_path": os.path.join(REPO, "supabase/.env")}),
 ]
 ALLOW = [
+    ("Bash", {"command": "gh api -X PUT repos/enmaar/hobbies-app/contents/x.txt -f message=m -f content=eA== -f branch=claude/project-thread-x"}),
+    ("Bash", {"command": "gh release create hobbies-test-999 --notes x"}),
     ("Bash", {"command": "git push -u origin claude/project-thread-8kv1vc"}),
     ("Bash", {"command": "git fetch origin integration && git merge --no-edit FETCH_HEAD"}),
     ("Bash", {"command": "git checkout -B claude/x origin/integration"}),

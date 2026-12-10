@@ -61,7 +61,7 @@ def check_git_push(part):
         src, dst = ref.split(":", 1) if ":" in ref else (ref, ref)
         if ":" in ref and src == "":
             block("pushing an empty source (':branch' deletes a remote branch) is not allowed.")
-        if dst in ("refs/tags/lab", "tags/lab"):
+        if dst in ("refs/tags/lab", "tags/lab") or ("refs/tags/" in dst and "*" in dst):
             block("a tag named 'lab' could be mistaken for the owner-only lab branch (D138).")
         dst = dst.replace("refs/heads/", "")
         if dst in PROTECTED_BRANCHES:
@@ -108,6 +108,8 @@ def check_bash(cmd):
             if re.search(r"/git/refs/heads/(main|integration)\b", part) and re.search(r"-X\s*(PATCH|DELETE|POST)|--method\s+(PATCH|DELETE|POST)", part):
                 block("changing the main or integration branch through the API is not allowed.")
             check_lab_api(part)
+            if re.search(r"\bgh\s+release\s+create\s+(\S+\s+)*['\"]?lab['\"]?(\s|$)", part):
+                block("a release/tag named 'lab' could be mistaken for the owner-only lab branch (D138).")
             if re.search(r"\bgh\s+(secret|variable)\s+(set|delete|remove)\b", part):
                 block("Actions secrets and variables (lab environments included) are owner-only (D138).")
             if re.search(r"\bgh\s+ruleset\s+(create|edit|delete)\b", part):
@@ -125,7 +127,8 @@ def check_bash(cmd):
                 block("a GraphQL request read from a file can't be checked; not from a session (D138 safety lock).")
             if (re.search(LAB_API_PATHS, part) or "refs/heads/lab" in part or ("/graphql" in part and re.search(GRAPHQL_WRITES, part))
                     or re.search(r"/branches/\S+/rename\b", part)
-                    or (re.search(r"/contents/", part) and re.search(r"\b(main|integration|lab)\b", part) and WRITE_FLAGS.search(part))):
+                    or (re.search(r"/contents/", part) and re.search(r"-X\s*(PUT|POST|DELETE)|--request\s+(PUT|POST|DELETE)|(\s)(-d|--data)", part))
+                    or (re.search(r"/git/refs\b", part) and "refs/tags/lab" in part)):
                 block("lab branch, deployment approvals, environments, rulesets, branch protection, secrets and variables "
                       "are owner-only (D138); not through curl/wget either.")
         # git commit -> privacy scan of the staged changes
@@ -161,8 +164,14 @@ def check_lab_api(part):
         block("writing environments, rulesets, branch protection, Actions secrets, variables or permissions is owner-only (D138).")
     if re.search(r"/branches/\S+/rename\b", part):
         block("renaming branches is owner-only (a branch renamed to 'lab' would open the lab, D138).")
-    if re.search(r"/contents/", part) and WRITE_FLAGS.search(part) and re.search(r"branch[=:]\s*['\"]?(main|integration|lab)\b", part):
-        block("writing files straight onto main, integration or lab through the API is not allowed (rules 1, 12, D138).")
+    if re.search(r"/contents/", part) and WRITE_FLAGS.search(part):
+        # Without branch= the default branch (main = production release) is written: only an explicit, unprotected branch.
+        b = re.search(r"branch[=:]\s*['\"]?([A-Za-z0-9._/-]+)", part)
+        if not b or b.group(1) in PROTECTED_BRANCHES or re.search(r"--input\b|(=|\s)@\S", part):
+            block("writing files through the contents API is only allowed with an explicit branch=<claude/...> inline "
+                  "(the default branch is main, rules 1, 12, D138).")
+    if re.search(r"/git/refs\b", part) and re.search(r"refs/tags/lab\b", part):
+        block("a tag named 'lab' could be mistaken for the owner-only lab branch (D138).")
 
 
 # ---------- Edit / Write ----------

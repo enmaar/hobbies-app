@@ -5,7 +5,8 @@
 
 /** lines: [{ idemKey?, requestId?, grossCents, vatCents, ref }] (real gross in euro cents at the invoice's real rate;
  *  ref = the provider's own reference of that line, required: a replayed line is never booked twice).
- *  A run is all-or-nothing: one transaction for every line and the close, rolled back on any error. */
+ *  A run is all-or-nothing: one transaction for every line and the close, rolled back on any error, after which the
+ *  journal is frozen until the owner looks. */
 export async function reconcile(db, { providerAccount, source, lines }) {
   await db.query("begin");
   try {
@@ -23,6 +24,9 @@ export async function reconcile(db, { providerAccount, source, lines }) {
     return out;
   } catch (e) {
     await db.query("rollback").catch(() => {});
+    // Nothing of the run was booked, but an invoice that can't be booked must stop spending until the owner looks
+    // (fail closed; review round 2 verification, V3 F-2).
+    await db.query("select fin.freeze(null, $1)", ["reconciliation run failed; the owner must look: " + String(e.message).slice(0, 120)]).catch(() => {});
     throw e;
   }
 }

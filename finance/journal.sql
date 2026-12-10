@@ -808,7 +808,7 @@ end $$;
 create function fin.recon_line(p_recon text, p_provider_account text, p_idem_key text, p_provider_request_id text,
                                p_gross_cents bigint, p_vat_cents bigint, p_ref text) returns text
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
-declare att text; a fin.v_attempt; diff bigint; acc text; accs text[]; tol bigint; invoiced bigint;
+declare att text; a fin.v_attempt; diff bigint; acc text; accs text[]; tol bigint; invoiced bigint; prev fin.ledger; line jsonb;
 begin
   perform fin._lock();
   if p_recon !~ '^frec_[0-9a-f]{32}$' then raise exception 'fin: bad reconciliation id'; end if;
@@ -818,10 +818,6 @@ begin
   -- Each line carries the provider's own line reference: a replayed line is never booked twice, and two different
   -- lines for one request ADD UP (a double charge is seen, not overwritten).
   if p_ref is null or length(p_ref) not between 1 and 200 then raise exception 'fin: an invoice line needs its own line reference'; end if;
-  if exists (select 1 from fin.ledger where type in ('SETTLE', 'ADJUST', 'UNMATCHED_CHARGE')
-               and payload->>'provider_account' = p_provider_account and payload->>'line_ref' = p_ref) then
-    return 'ALREADY_BOOKED';
-  end if;
   if p_idem_key ~ '^idem_[0-9a-f]{32}$' then
     select r.attempt into att from fin.ledger r
       where r.type = 'RESERVE' and r.attempt = 'fatt_' || substr(p_idem_key, 6)
@@ -831,6 +827,24 @@ begin
     select attempt into att from fin.ledger where type in ('RECEIVED','LATE_ANSWER')
       and payload->>'provider_account' = p_provider_account and payload->>'provider_request_id' = p_provider_request_id limit 1;
   end if;
+  -- A line reference seen before: the same line replayed (identical content) changes nothing; the same reference with
+  -- different content (e.g. a provider that restarts its numbering) is never dropped silently: it freezes for the owner
+  -- and the run still commits that freeze (review round 2 verification, V3 F-1).
+  select * into prev from fin.ledger where type in ('SETTLE', 'ADJUST', 'UNMATCHED_CHARGE')
+    and payload->>'provider_account' = p_provider_account and payload->>'line_ref' = p_ref;
+  if found then
+    if prev.attempt is not distinct from att
+       and (prev.payload->>'line_gross_cents')::bigint = p_gross_cents
+       and (prev.payload->>'vat_cents')::bigint is not distinct from p_vat_cents
+       and prev.payload->>'idem_key' is not distinct from p_idem_key
+       and prev.payload->>'provider_request_id' is not distinct from p_provider_request_id then
+      return 'ALREADY_BOOKED';
+    end if;
+    perform fin._freeze(null, 'invoice line reference reused with different content: ' || p_ref);
+    return 'REF_CONFLICT';
+  end if;
+  line := jsonb_build_object('provider_account', p_provider_account, 'line_ref', p_ref, 'line_gross_cents', p_gross_cents,
+                             'vat_cents', p_vat_cents, 'idem_key', p_idem_key, 'provider_request_id', p_provider_request_id);
   if att is null then
     -- A charge with no attempt at all (e.g. manual console use): booked and frozen. Never negative.
     if p_gross_cents < 0 then raise exception 'fin: a negative unmatched line (credit) needs the owner, not the reconciler'; end if;
@@ -839,8 +853,7 @@ begin
     if acc = 'OPERATIONAL' then acc := 'OPERATIONAL/' || fin.brussels_month(fin._now()); perform fin._month_open(substr(acc, 13)); end if;
     perform fin._append('UNMATCHED_CHARGE', acc, null, null, null, p_recon, p_gross_cents,
                         case when acc like 'OPERATIONAL/%' then substr(acc, 13) else 'INITIAL' end,
-                        jsonb_build_object('provider_account', p_provider_account, 'line_ref', p_ref, 'line_gross_cents', p_gross_cents,
-                                           'vat_cents', p_vat_cents));
+                        line);
     perform fin._freeze(acc, 'unmatched charge ' || p_ref);
     return 'UNMATCHED';
   end if;
@@ -854,8 +867,7 @@ begin
       if a.state = 'RESERVED' then perform fin._freeze(null, 'invoiced but never marked as sent: ' || a.id); end if;
     end if;
     perform fin._append('SETTLE', a.account, a.approval, a.intent, a.id, p_recon, p_gross_cents, a.win,
-                        jsonb_build_object('source', 'reconciliation', 'provider_account', p_provider_account, 'line_ref', p_ref,
-                                           'line_gross_cents', p_gross_cents, 'vat_cents', p_vat_cents));
+                        line || jsonb_build_object('source', 'reconciliation'));
     perform fin._set_intent_status(a.intent, 'DONE', 'settled by reconciliation');
     if p_gross_cents > a.worst_cents then perform fin._freeze(null, 'overcharge on ' || a.id); end if;
     return 'SETTLED';
@@ -867,8 +879,7 @@ begin
     from fin.ledger where attempt = a.id and type in ('SETTLE', 'ADJUST') and payload ? 'line_ref';
   diff := invoiced - (select spent_cents from fin.v_money where attempt = a.id);
   perform fin._append('ADJUST', a.account, a.approval, a.intent, a.id, p_recon, diff, a.win,
-                      jsonb_build_object('provider_account', p_provider_account, 'line_ref', p_ref, 'line_gross_cents', p_gross_cents,
-                                         'vat_cents', p_vat_cents, 'after', a.state));
+                      line || jsonb_build_object('after', a.state));
   tol := greatest(10, ceil(abs(invoiced) * 0.02)::bigint);
   if a.state = 'RELEASED' and p_gross_cents > 0 then
     perform fin._freeze(null, 'a released ("free") attempt was billed: ' || a.id);
