@@ -1,11 +1,13 @@
 # P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
 
-**Status:** corrections done; internal verification **8.8 / 8.6**, both blocking only on one remaining
-workflow-checker gap (§6), after the **two internal correction rounds** D110 allows. **Owner AC4 (the Neon lab runs)
+**Status:** corrections done. Internal verification 8.8 / 8.6 after the two internal correction rounds D110 allows,
+both blocking only on one workflow-checker gap; the owner then approved one bounded fix (card 2026-12-10 09:48 UTC),
+verified internally at **9.4 (accept)** (§6). Ready for the ChatGPT verification. **Owner AC4 (the Neon lab runs)
 stays pending. G07 stays OPEN.** €0 spent, mock provider only, no provider key, account or paid request.
 
 - Branch `claude/project-thread-ttzlme`, from `integration` `9a1eab7` (PR #11 merge).
-- Commits: `2df27e2` (closeout) → `bbe6a7a` (internal round 1) → `4f7b07e` (internal round 2, **corrected commit**).
+- Commits: `2df27e2` (closeout) → `bbe6a7a` (internal round 1) → `4f7b07e` (internal round 2) → `e4f6e76`
+  (owner-approved bounded checker fix, **corrected commit**).
 - Wire v1 and the four ID kinds (`apr`, `fint`, `fatt`, `frec`) unchanged; no ids file touched.
 - Label unchanged: LOW-RISK (D144), no app code, no phone test; targeted emulator run = core set (D145).
 
@@ -63,7 +65,8 @@ test-case counts; every number above is an executed run.
 |---|---|---|
 | Review of `2df27e2` | 8.4 / 8.3 | block: re-send after recovery when the charged attempt wasn't n+1; another reconciler session could close a dead run; worker binding by a readable name; checker bypasses |
 | Verification of `bbe6a7a` (round 1) | 8.8 / 8.5 | block: lower attempt limit on re-approval; covers_until stored raw; zero-cost answer from another session; checker bypasses via comments, explicit keys, `|| success()` |
-| Verification of `4f7b07e` (round 2) | **8.8 / 8.6** | every money, recovery, lease and privacy fix confirmed by executed attacks; **block only on §6** |
+| Verification of `4f7b07e` (round 2) | 8.8 / 8.6 | every money, recovery, lease and privacy fix confirmed by executed attacks; block only on §6 |
+| Verification of `e4f6e76` (owner-approved bounded fix) | **9.4** | accept; ~55 bypass probes refused; only deferrable notes |
 
 ## 4. What is deliberately deferred
 
@@ -99,18 +102,19 @@ Honest account, checked in this session:
    can't read the ledger, owner words, or another worker's lease secret; caps, freezes and the hash chain hold
    whatever GitHub does.
 
-## 6. The one open item (why this needs the owner)
+## 6. The last checker gap (owner-approved bounded fix)
 
-Both final verifiers showed that **top-level `env:` or `defaults:` in `lab.yml`** (for example `BASH_ENV`, or a default
-shell `true {0}`) could make the branch guard pass on another branch, and the checker does not refuse them yet. GitHub's
-environment branch rule (`lab`) and the owner's per-run approval still stand in front of the lab, so it is defence in
-depth, not a path to spending. The fix is small (allow only `name`, `on`, `permissions`, `concurrency`, `jobs` at the top
-of `lab.yml`; no `env`/`defaults` on the guard job; 2–3 self-test cases). D110 allows two internal correction rounds and
-both are used, so this waits for the owner: a third bounded fix verified internally, or straight to the ChatGPT check.
+Both final verifiers of `4f7b07e` showed that **top-level `env:` or `defaults:` in `lab.yml`** (for example `BASH_ENV`,
+or a default shell `true {0}`) could make the branch guard pass on another branch. The owner chose "Yes, one bounded
+fix" (2026-12-10 09:48 UTC). `e4f6e76`: lab.yml may have only `name`, `on`, `permissions`, `concurrency`, `jobs` at the
+top; `${{ }}` expressions are read quote-aware like GitHub's template reader; duplicate keys fail closed; `.YML`/`.YAML`
+files are checked. Self-test **58** (6 new cases fail on the `4f7b07e` checker). One fresh verifier: **9.4, accept**;
+deferrable notes (DEFERRED): pin the guard's `runs-on`; `permissions: write-all` is checked only as text; list-form
+`needs: [branch-guard]` is refused (fails closed); capitalized keys and a doubled `on` key are accepted by the checker
+but refused by GitHub itself.
 
 ## 7. Next
 
-Owner decision on §6 → (if chosen) the bounded fix + one internal verification → ChatGPT verification of the
-closeout (prompt `reports/P4-09b_closeout_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
+ChatGPT verification of the closeout (prompt `reports/P4-09b_closeout_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
 Neon sign-up and GitHub lab setup (steps in the project files; the reconciler must use the **direct**, non-pooler
 connection) → AC4 runs. G07 stays OPEN.
