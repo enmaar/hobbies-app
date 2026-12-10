@@ -1,0 +1,116 @@
+# P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
+
+**Status:** corrections done; internal verification **8.8 / 8.6**, both blocking only on one remaining
+workflow-checker gap (§6), after the **two internal correction rounds** D110 allows. **Owner AC4 (the Neon lab runs)
+stays pending. G07 stays OPEN.** €0 spent, mock provider only, no provider key, account or paid request.
+
+- Branch `claude/project-thread-ttzlme`, from `integration` `9a1eab7` (PR #11 merge).
+- Commits: `2df27e2` (closeout) → `bbe6a7a` (internal round 1) → `4f7b07e` (internal round 2, **corrected commit**).
+- Wire v1 and the four ID kinds (`apr`, `fint`, `fatt`, `frec`) unchanged; no ids file touched.
+- Label unchanged: LOW-RISK (D144), no app code, no phone test; targeted emulator run = core set (D145).
+
+## 1. What the external review asked for, and what changed
+
+| Review item | Fix (`finance/journal.sql` unless noted) | Failing-first case (`finance/tests/closeout.test.mjs`) |
+|---|---|---|
+| Invoice credits | A closed attempt's invoiced amount = its charge lines (or, while there is none, the journal's own settled/disposed amount) + its credit lines. A credit above what was charged goes to the owner (NEEDS_OWNER, frozen), nothing booked below zero | 5¢ settled then a lone 2¢ credit with other spending: spent 3, other attempt 8, LAB 13 → 11, no freeze; later charge line MATCHED, still 11. Credit above charge: frozen, nothing booked |
+| Cumulative overcharges | Everything invoiced for one request above its worst case freezes the journal; tolerance judged once per attempt at run close (a correct split invoice no longer freezes) | 6¢ + 6¢ against a worst case of 11¢: frozen "overcharge (cumulative)" |
+| Standing envelope | A standing approval's amount is a cap per Brussels month | standing 5.00: 4 × 1.05 fit, the 5th is deferred; renews next month |
+| Post-transition limits | After the operational transition INITIAL takes no reservation, approval, transfer, and sends nothing reserved before it | refused with reason; LAB untouched; a reservation made just before is not sent |
+| Attempt-bound release | Workers hold a **secret lease** (the journal keeps only its hash, min. 16 characters). Sending, releasing, vouching "no charge" in a cancel, and settling from usage need it. An answer recorded without it (another session, a callback) holds at worst case until reconciliation | two workers, one uncertain send: B can't reserve, release, or vouch; A's attempt held at 11¢; A's late answer kept; **1 provider call**; one logical key. A second session using the lease value it can read is refused. A zero-cost answer from another session can't settle |
+| Explicit disposition amounts | `dispose` needs an amount (0 or more) and a reason; records `held_cents` and `disposed_cents`; above the worst case freezes | null amount / blank reason refused; 4 recorded; 12 > 11 freezes |
+| Provider identity before send | `mark_sending` checks provider account and model against the intent and the approval; a mismatch is logged, nothing sent | wrong account, wrong model: **0 provider calls**, 2 `SEND_REFUSED` |
+| Recovery of post-export liabilities and logical jobs | Deterministic idempotency key per logical job and attempt number. The recovery reconciliation books post-export sends as unmatched charges; `reserve` refuses a job whose attempts 1..10 already carry a recovered charge (approvals allow at most 10 attempts). No unfreeze after a recovery until a run with `covers_until` (ISO 8601 with offset, stored in UTC, never in the future) has closed | send between export and loss: LAB 5 + 7 + 4 booked, rec-1 and rec-2 `already_done`, **provider calls stay 3**, logical keys `rec-0/1/2 = DONE`, new work goes on (calls 4, LAB 20). Also when attempt #2 was the charged one (#1 free refusal or swept), and after a re-approval with a lower attempt limit |
+| Durable freezing after interrupted reconciliation | `RECON_OPEN` is committed on its own and freezes the journal until the run closes. The run is bound to its session by a random token (only its hash is chained): no other session can add lines to or close a dead run; only the owner's `recon_abort` ends it | connection lost between rollback and freeze: nothing booked, still frozen, unfreeze refused while open, owner abort + unfreeze. Another reconciler session (even with a guessed token) can't close it |
+| Genuinely delayed gateway answer | `gateway.mjs` keeps the provider's promise after its timeout; the real answer is recorded as `LATE_ANSWER` (errors kept in `lateErrors`); a provider that throws at once is held | 100 ms timeout, 400 ms answer: HELD at once, `RESERVE, MARK_SENDING, HOLD, LATE_ANSWER`, reconciliation settles 5¢, 1 call |
+| Rebuild compares spent, reserved and held separately | `verify.mjs` compares per attempt and per account (ceiling, committed, reserved, held, spent, frozen) and intent/approval counts both ways | 5¢ moved from held to spent with the same total is caught; a chain-only intent is caught |
+| Gateway access to owner free text | The gateway reads `v_approval_limits` (no owner words, no source) instead of `v_approval` | gateway `select owner_words` denied; catalog check: no gateway-readable relation has `owner_words` or `source` |
+| Workflow-checker gaps | `scripts/lab-workflow-check.mjs` + new `scripts/lab-workflow-decode.py` (PyYAML, preinstalled on runners): text rules (no anchors/aliases/merge keys, no flow maps, no escapes or multi-line double-quoted values) **and** the same rules on decoded YAML (expressions read only `secrets.NAME`/`vars.NAME`, no FIN_ outside lab.yml; job environments plain non-lab names; only local non-lab reusable workflows; no `secrets: inherit`; lab.yml: only `workflow_dispatch`, a one-step branch guard pinned by sha256, every other job needs it with a plain condition, no `continue-on-error`) | self-test **50** cases (25 bypass samples from the reviewers); real workflows pass. One gap left: §6 |
+
+Every earlier test file was adapted only where the meaning changed on purpose (an open run now freezes; a credit
+returns NEEDS_OWNER instead of raising; a callback answer now holds until reconciliation; worker names are now
+16+ character lease secrets). Nothing was skipped or weakened.
+
+## 2. Executed results (`4f7b07e`, local Postgres 16, disposable databases)
+
+| File | Result |
+|---|---|
+| arith | 12 / 12 |
+| f01-f02 | 6 / 6 |
+| f03 | 10 / 10 |
+| f04-f06 | 15 / 15 |
+| enforcement | 7 / 7 |
+| round1 | 9 / 9 |
+| round2 | 9 / 9 |
+| **closeout (new)** | **23 / 23** |
+| runner | 4 / 4 |
+| restart before / after (real server restart) | 1 / 1, 1 / 1 |
+| safety-lock hooks | 97 / 97 |
+| workflow checker self-test | 50 / 50; real workflows OK |
+
+**Failing first:** the 13 closeout cases fail 13/13 on `9a1eab7` (`closeout-failing-first.log`); the 7 round-1 cases
+fail 7/7 on `2df27e2`; the 3 round-2 cases fail 3/3 on `bbe6a7a` (one reviewer also showed the recovery scan alone
+fails on `bbe6a7a`). Each failure is behavioural (wrong amount, no freeze, a second provider call), except where an old
+signature had no such guard at all.
+
+**CI:** `2df27e2` and `bbe6a7a`: build (unit tests + the finance suite on CI's throwaway Postgres + checker) and the
+targeted emulator run green. `4f7b07e`: see the PR (running when this was written). Static counts in this report are
+test-case counts; every number above is an executed run.
+
+## 3. Internal reviews (D110, fresh context, adversarial)
+
+| Round | Reviewer scores | Outcome |
+|---|---|---|
+| Review of `2df27e2` | 8.4 / 8.3 | block: re-send after recovery when the charged attempt wasn't n+1; another reconciler session could close a dead run; worker binding by a readable name; checker bypasses |
+| Verification of `bbe6a7a` (round 1) | 8.8 / 8.5 | block: lower attempt limit on re-approval; covers_until stored raw; zero-cost answer from another session; checker bypasses via comments, explicit keys, `|| success()` |
+| Verification of `4f7b07e` (round 2) | **8.8 / 8.6** | every money, recovery, lease and privacy fix confirmed by executed attacks; **block only on §6** |
+
+## 4. What is deliberately deferred
+
+New rows in `DEFERRED.md` ("P4-09b closeout", "closeout r1/r2"): a 0-cent line under tolerance replaces a usage
+amount; recovered charges carry no approval (account caps only); the recovery gate trusts the reconciler's
+`covers_until`; callback answers no longer settle on their own; manual console attempts can't be released; recovery
+dedupe needs the provider's lines to carry the idempotency key; the reconciler needs a direct (non-pooler) connection;
+PyYAML vs GitHub parser differences. Found in the final verification, deferrable: an imported pre-closeout approval with
+more than 10 attempts (none exists); a worker's own answer after another session's answer is not kept as LATE_ANSWER
+(held, fails closed); upper-case `.YML` files; duplicate keys; an expression `}}` inside a quoted literal.
+
+## 5. How owner approval is enforced with the credentials Claude actually has
+
+Honest account, checked in this session:
+
+1. **Claude's GitHub token is the owner's own account.** `gh api user` answers `enmaar` (type User) with admin rights on
+   the repository. GitHub therefore **cannot tell Claude from the owner**: if Claude could reach the API, an
+   environment's "required reviewer = owner" would accept Claude's approval, and the deployment-branch rule `lab` would
+   accept a branch Claude pushed.
+2. **What stops it today** (not GitHub-side guarantees):
+   - the session's GitHub proxy refuses the environment and deployment API paths (`GET .../environments` → 403
+     "not permitted through this proxy");
+   - the safety lock (`.claude/hooks/guard.py`, 97 checks) blocks pushes to `lab`, `main`, `integration`, merges,
+     workflow dispatch, deployment approvals, and environment, ruleset, secret and variable writes;
+   - git pushes from this session are limited to its own `claude/**` branch;
+   - Claude never holds a journal password or a Neon credential: they exist only as environment secrets that GitHub
+     never returns through any API, and the owner types them in.
+3. **What this does not cover:** a session without these locks, or a mistake in them. So before G07's paid stage
+   (P4-10, a real provider key) the owner should add a guard Claude cannot reach: **a hard monthly budget set in the
+   provider's own dashboard** (for example an OpenAI project budget at the approved envelope), and either a GitHub token
+   for Claude without admin rights or a second reviewer identity. This is a DEFERRED row with home "G07 paid stage".
+4. In the journal itself every write is a SECURITY DEFINER function owned by a role nobody logs in as; the gateway
+   can't read the ledger, owner words, or another worker's lease secret; caps, freezes and the hash chain hold
+   whatever GitHub does.
+
+## 6. The one open item (why this needs the owner)
+
+Both final verifiers showed that **top-level `env:` or `defaults:` in `lab.yml`** (for example `BASH_ENV`, or a default
+shell `true {0}`) could make the branch guard pass on another branch, and the checker does not refuse them yet. GitHub's
+environment branch rule (`lab`) and the owner's per-run approval still stand in front of the lab, so it is defence in
+depth, not a path to spending. The fix is small (allow only `name`, `on`, `permissions`, `concurrency`, `jobs` at the top
+of `lab.yml`; no `env`/`defaults` on the guard job; 2–3 self-test cases). D110 allows two internal correction rounds and
+both are used, so this waits for the owner: a third bounded fix verified internally, or straight to the ChatGPT check.
+
+## 7. Next
+
+Owner decision on §6 → (if chosen) the bounded fix + one internal verification → ChatGPT verification of the
+closeout (prompt `reports/P4-09b_closeout_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
+Neon sign-up and GitHub lab setup (steps in the project files; the reconciler must use the **direct**, non-pooler
+connection) → AC4 runs. G07 stays OPEN.
