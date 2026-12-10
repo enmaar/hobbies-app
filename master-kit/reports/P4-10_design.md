@@ -19,8 +19,8 @@ OpenAI is the main image source (owner direction 2026-12-07). Two models, one Op
 
 | Use | Model | Why |
 |---|---|---|
-| Painted, opaque art (identity, equipment, boss, region, manga, rarity) | `gpt-image-2.6-sunburst` | newest line, "detailed, intricate visual work", best editing precision |
-| Transparent sprite sheets | `gpt-image-2.5-sunburst` | the API reference documents transparent backgrounds for the 2.5 line; it says nothing for 2.6 |
+| Painted, opaque art (identity, equipment, boss, background plate, manga, rarity) | `gpt-image-2.6-sunburst` | newest line, "detailed, intricate visual work", best editing precision |
+| Transparent layers (sprite sheets, midground plate) | `gpt-image-2.5-sunburst` | the API reference documents transparent backgrounds (and custom sizes such as 1536×512) for the 2.5 line; it says nothing for 2.6 |
 
 Standard prices (pricing page, 2026-12-10): image input $8, text input $5, image output $30 per million tokens, the
 same for both models. A high-quality 1024×1024 image is about 1,750 output tokens (≈ $0.05); reference images add
@@ -28,6 +28,8 @@ input tokens. Organization verification may be required before GPT Image models 
 
 ## 3. The 18 images (D108 stage 1, unchanged)
 References are the committed painted monk pieces and skies in `app/src/main/assets/hero/` (the owner's own art).
+Boss stages 2–4 and the midground plate also get the earlier output of the same run as a reference, so the damage
+stages and layers are tested for consistency, not drawn from scratch. Job list: `lab/p4-10/jobs.json` (prompt version 1).
 Prompts are written for the original monk and an original boss; no copied characters, logos or readable text.
 
 | # | Subject | Model | Count |
@@ -36,7 +38,7 @@ Prompts are written for the original monk and an original boss; no copied charac
 | 2 | HD-2D sprite sheets, transparent: idle ×2 seeds, walk ×2 seeds | 2.5 | 4 |
 | 3 | Equipment: same monk at two weapon/armour tiers | 2.6 | 2 |
 | 4 | One original boss: pristine, damaged, critical, defeated | 2.6 | 4 |
-| 5 | Region: background and midground plates, matching light | 2.6 | 2 |
+| 5 | Region: background plate (2.6) and transparent midground plate (2.5), matching light | 2.6 + 2.5 | 1 + 1 |
 | 6 | Coloured manga panel, one style | 2.6 | 1 |
 | 7 | Rarity: same subject at Common and Legendary | 2.6 | 2 |
 
@@ -46,8 +48,8 @@ a separate owner decision.
 ## 4. Spending envelope (what the card approves)
 - Account **INITIAL/LAB** (ceiling €40, usable €38 after the safety margin, D132). Nothing from CREATION.
 - **Two approvals in the journal**, one per model (the journal binds an approval to one model):
-  2.6: 14 requests, at most €0.60 each → €8.40; 2.5: 4 requests, at most €0.60 each → €2.40.
-  **Total envelope €11.00**; at most 2 attempts per request (a second attempt only after a documented free refusal
+  2.6: 13 requests, at most €0.60 each → €7.80; 2.5: 5 requests, at most €0.60 each → €3.00.
+  **Total envelope €10.80** (the card rounds it to "€11"); at most 2 attempts per request (a second attempt only after a documented free refusal
   or a released timeout, never after an uncertain charge, D135). Valid 14 days from the approval run.
 - Per-request worst case the journal reserves (D134): text in ≤ 3,000 tokens, image in ≤ 25,000 tokens, image out
   ≤ 6,000 tokens → $0.395, ÷ ECB rate × 1.05 × 1.21, rounded up. About €0.45 at today's rate, under the €0.60 limit.
@@ -96,7 +98,7 @@ Stage 2 (three manga styles, all six rarities, evolution clips, companion motion
 switching the art on in the real app, the permanent asset manifest (P4-11), local-PC generation.
 
 ## 10. Proposed decision
-**D148** (on approval): OpenAI as the stage-1 provider with the two models above; G07 stage-1 envelope €11.00 from
+**D148** (on approval): OpenAI as the stage-1 provider with the two models above; G07 stage-1 envelope €10.80 from
 INITIAL/LAB as in §4; settlement from the provider's per-request token counts with a total-level reconciliation
 against OpenAI's usage page (freeze above €0.10); provider-side hard stop by prepaid credit without auto-recharge.
 G06 and G07 stay OPEN after stage 1.

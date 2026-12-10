@@ -64,6 +64,7 @@ export function checkOther(name, text) {
   out.push(...structural(name, code));
   out.push(...decodedOther(name, text));
   if (LAB_ENVS.test(code)) out.push(`${name}: names a lab environment`);
+  if (/OPENAI|PROVIDER_KEY/i.test(code)) out.push(`${name}: references a provider key (only lab.yml's generate job may)`);
   if (FIN_SECRET.test(code)) out.push(`${name}: reads a FIN_ secret`);
   if (/pull_request_target/.test(code)) out.push(`${name}: uses pull_request_target`);
   // Review round 2 (A-m6): an environment name built by an expression could spell a lab environment.
@@ -106,7 +107,14 @@ export function checkLab(text) {
   }
   if (/continue-on-error/.test(code)) out.push("lab.yml: continue-on-error is not allowed");
   if (!/if \[ "\$GITHUB_REF" != "refs\/heads\/lab" \]; then\n[^\n]*\n\s*exit 1\n\s*fi/.test(code)) out.push("lab.yml: the branch guard must exit 1");
-  if (/OPENAI|PROVIDER_KEY|API_KEY/i.test(code)) out.push("lab.yml: references a provider key (none exists in P4-09b)");
+  // P4-10: the provider key appears exactly once, as the plain environment secret of the `generate` job (lab-send).
+  const keyRefs = [...code.matchAll(/OPENAI|PROVIDER_KEY|API_KEY/gi)].length;
+  const genJob = jobs.find((j) => j.split(":")[0] === "generate") ?? "";
+  const keyLine = /^ {10}OPENAI_API_KEY: \$\{\{ secrets\.OPENAI_API_KEY \}\}$/m;
+  const rest = code.replace(keyLine, "");
+  if (keyRefs && (!keyLine.test(genJob) || /OPENAI|PROVIDER_KEY|API_KEY/i.test(rest) || !/^\s{4}environment: lab-send$/m.test(genJob))) {
+    out.push("lab.yml: a provider key may appear only once, as OPENAI_API_KEY of the generate job in lab-send");
+  }
   if (!/permissions:\n\s+contents: read/.test(code)) out.push("lab.yml: permissions must be contents: read");
   if (!/persist-credentials: false/.test(code)) out.push("lab.yml: checkout must not keep credentials");
   // Review round 1: actions pinned by commit SHA and the driver installed only from the committed lockfile.
@@ -288,7 +296,12 @@ function selfTest() {
     ["'}}' inside a quoted literal does not end the expression", checkOther("x.yml", "env:\n  A: ${{ format('}}') || secrets.FIN_DB_HOST }}\n").length > 0],
     ["comment trick + quoted '}}' + escaped FIN_", checkOther("x.yml", "env: # x: |\n  A: \"${{ format('}}') || secrets.\\x46IN_DB_HOST }}\"\n").length > 0],
     ["duplicate key fails closed", checkOther("x.yml", "jobs:\n  a:\n    environment: preview\n    environment: preview\n").length > 0],
-    ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
+    ["lab.yml with a provider key in the self-check job", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}\n        run: |\n          set -o pipefail\n          node finance/run.mjs selfcheck", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}\n          FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}\n        run: |\n          set -o pipefail\n          node finance/run.mjs selfcheck")).length > 0],
+    ["lab.yml with the provider key in the admin environment", checkLab(good.replace("    environment: lab-send\n    timeout-minutes: 90", "    environment: lab-admin\n    timeout-minutes: 90")).length > 0],
+    ["lab.yml with the provider key from another secret name", checkLab(good.replace("OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}", "OPENAI_API_KEY: ${{ secrets.OTHER }}")).length > 0],
+    ["lab.yml with the key printed in a step", checkLab(good.replace("          node finance/run.mjs generate", "          echo $OPENAI_API_KEY\n          node finance/run.mjs generate")).length > 0],
+    ["the real lab.yml passes", checkLab(good).length === 0],
+    ["another workflow naming the provider key", checkOther("x.yml", "env:\n  K: ${{ secrets.OPENAI_API_KEY }}\n").length > 0],
   ];
   let bad = 0;
   for (const [n, pass] of cases) { console.log((pass ? "PASS " : "FAIL ") + n); if (!pass) bad++; }

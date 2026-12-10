@@ -6,7 +6,9 @@ name: Lab journal (owner only)
 #  - after the owner approves the deployment for the commit Claude named in the thread (required reviewer = owner).
 # Each job uses exactly one environment, so each role only ever sees its own secrets:
 #   lab-admin (install), lab-send (gateway self-check), lab-reconcile (export).
-# P4-09b has NO provider key and NO real provider adapter: nothing here can make a paid request.
+# P4-10: the ONLY job that holds a provider key is `generate` (lab-send, OPENAI_API_KEY as an environment secret); it
+# sends the committed 18-image job list through the journal. `approve` (lab-admin) writes the owner's envelope with
+# the owner's exact card words typed into the run form. Every other job has no key and can't make a paid request.
 # Never print connection strings, hosts, passwords or journal payloads (finance/run.mjs withholds them; a log check
 # below fails the run if one slips through).
 
@@ -17,7 +19,15 @@ on:
         description: "What to run (install only once, on an empty Neon database)"
         required: true
         type: choice
-        options: [selfcheck, export, install]
+        options: [selfcheck, export, install, approve, generate]
+      owner_words:
+        description: "approve only: your exact words from the decision card"
+        required: false
+        type: string
+      owner_source:
+        description: "approve only: where you said them (card and time)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -129,3 +139,64 @@ jobs:
       - name: Log check (nothing sensitive printed)
         if: always()
         run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  approve:
+    needs: branch-guard
+    if: inputs.action == 'approve'
+    runs-on: ubuntu-latest
+    environment: lab-admin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: Write the owner's P4-10 stage-1 envelope (two approvals)
+        env:
+          FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
+          FIN_OWNER_WORDS: ${{ inputs.owner_words }}
+          FIN_OWNER_SOURCE: ${{ inputs.owner_source }}
+        run: |
+          set -o pipefail
+          node finance/run.mjs approve 2>&1 | tee run.log
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  generate:
+    needs: branch-guard
+    if: inputs.action == 'generate'
+    runs-on: ubuntu-latest
+    environment: lab-send
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: P4-10 stage 1, every image through the journal (stops at the first unclear answer)
+        env:
+          FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
+          FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          HOBBIES_PAID_LAB: "1"
+          LAB_OUT_DIR: ${{ runner.temp }}/p4-10-images
+        run: |
+          set -o pipefail
+          node finance/run.mjs generate 2>&1 | tee run.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: p4-10-images
+          path: ${{ runner.temp }}/p4-10-images
+          retention-days: 7
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech|sk-[A-Za-z0-9_-]{8,}' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
