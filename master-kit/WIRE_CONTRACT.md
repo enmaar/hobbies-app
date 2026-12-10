@@ -120,7 +120,9 @@ from the one-row table `hobbies_wire` (not writable by users).
 
 ## 6. New kinds of records (D128, from P4-07 on)
 
-Text ids, never numbers. Kinds: `run`, `enc`, `rwd`, `ent`, `ast`, `job`, `imp`.
+Text ids, never numbers. Kinds: `run`, `enc`, `rwd`, `ent`, `ast`, `job`, `imp`, and (P4-09b, D136) the financial
+journal's `apr`, `fint`, `fatt`, `frec`: minted only, and only inside the separate journal database (never in a sync row,
+save or backup), so adding them changes nothing on the wire (`WIRE` stays 1).
 - Derived: `<kind>:<part>[:<part>…]`, parts are whole numbers ≥ 0 or `[a-z0-9-]{1,64}`; a part made only of digits has
   no leading zero (`run:7`, never `run:007`). Same sources give the same id (a retry or replay pays once).
 - Minted: `<kind>_<32 lowercase hex>` (128 random bits), stored before first use.

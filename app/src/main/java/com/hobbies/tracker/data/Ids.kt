@@ -65,7 +65,9 @@ object Ids {
     // ------------------------------------------------------------------ D128: text ids for new kinds of records
 
     /** The kinds of new records that get text ids (registered before use; a new kind is a recorded decision). */
-    val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp")
+    // P4-09b (D136): apr / fint / fatt / frec are the financial journal's minted ids (separate journal database only,
+    // never in sync rows or saves); registered so no other record reuses the names.
+    val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec")
 
     private val partRegex = Regex("[a-z0-9-]{1,64}")
     private val mintedRegex = Regex("([a-z]{2,4})_([0-9a-f]{32})")

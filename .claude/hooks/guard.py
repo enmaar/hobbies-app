@@ -7,12 +7,15 @@ Exit 0 lets it through. Any crash also lets the call through (a hook error never
 so these locks catch accidents; they are not a security boundary.
 
 What is blocked, and the repository rule behind it:
-  * pushing to main or integration, force pushes, deleting remote branches   (rules 1, 12)
+  * pushing to main, integration or lab, force pushes, deleting remote branches (rules 1, 12; lab: D138, P4-09b)
   * merging a pull request from a session (API merge, auto-merge)             (rules 1, 12, 19: integration merges are owner stops)
   * starting a workflow by hand (workflow_dispatch)                          (rule 12)
   * git commit when the staged changes contain a key/token or a private term (rules 0, 9, 16) via privacy_scan.py
   * editing frozen files: B26-B49 prompts, the v1.0 kit PDF, the v1.1 MANIFEST (D94/D95, kit read-only)
   * writing key/secret files (keystores other than the test key, .env, google-services.json) (rule 9)
+  * P4-09b (D138, P4-09a design §13 precondition 1): the owner-only `lab` branch (git and the refs API),
+    approving or rejecting deployments (pending_deployments, deployment protection rules), and writes to
+    environments, rulesets, branch protection, Actions secrets and variables through the API
 """
 import json
 import os
@@ -31,7 +34,7 @@ def block(reason):
 
 
 # ---------- Bash ----------
-PROTECTED_BRANCHES = ("main", "integration")
+PROTECTED_BRANCHES = ("main", "integration", "lab")
 
 
 def split_commands(cmd):
@@ -89,9 +92,14 @@ def check_bash(cmd):
                 block("workflow_dispatch / repository_dispatch runs are not allowed unless the owner asks (rule 12).")
             if re.search(r"/git/refs/heads/(main|integration)\b", part) and re.search(r"-X\s*(PATCH|DELETE|POST)|--method\s+(PATCH|DELETE|POST)", part):
                 block("changing the main or integration branch through the API is not allowed.")
-        # curl/wget straight at the GitHub API with merge/dispatch
-        if re.search(r"\b(curl|wget)\b", part) and "api.github.com" in part and re.search(r"/merge\b|/dispatches\b|/merges\b", part):
-            block("merge or dispatch calls to the GitHub API are not allowed from a session.")
+            check_lab_api(part)
+        # curl/wget straight at the GitHub API with merge/dispatch, or anything lab/deployment/environment related
+        if re.search(r"\b(curl|wget)\b", part) and "api.github.com" in part:
+            if re.search(r"/merge\b|/dispatches\b|/merges\b", part):
+                block("merge or dispatch calls to the GitHub API are not allowed from a session.")
+            if re.search(LAB_API_PATHS, part) or "refs/heads/lab" in part:
+                block("lab branch, deployment approvals, environments, rulesets, branch protection, secrets and variables "
+                      "are owner-only (D138); not through curl/wget either.")
         # git commit -> privacy scan of the staged changes
         if re.search(r"(^|\s|/)git(\s+-C\s+\S+)?\s+commit\b", part):
             scan = os.path.join(REPO, ".claude", "hooks", "privacy_scan.py")
@@ -104,6 +112,22 @@ def check_bash(cmd):
             if r.returncode == 2:
                 block("the staged changes look like they contain a secret or private detail:\n" + r.stdout.strip() +
                       "\nRemove it (or unstage the file) and commit again. Rule 0/9/16.")
+
+
+# P4-09b precondition 1 (D138): Claude can never approve a lab run, open the lab branch or loosen its protection.
+LAB_API_PATHS = (r"/pending_deployments\b|/deployment_protection_rules?\b|/environments\b|/rulesets\b|"
+                 r"/branches/[^/\s]+/protection\b|/actions/secrets\b|/actions/variables\b|/actions/permissions\b")
+WRITE_FLAGS = re.compile(r"(-X|--method)\s*=?\s*(PUT|POST|PATCH|DELETE)\b|(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)", re.I)
+
+
+def check_lab_api(part):
+    if "refs/heads/lab" in part or re.search(r"/git/refs/heads/lab\b|/branches/lab\b", part):
+        if "refs/heads/lab" in part or WRITE_FLAGS.search(part):
+            block("the owner-only 'lab' branch can't be created, moved or deleted from a session (D138).")
+    if re.search(r"/pending_deployments\b|/deployment_protection_rules?\b", part):
+        block("approving, rejecting or changing deployments is the owner's per-run decision (D138); never from a session.")
+    if re.search(LAB_API_PATHS, part) and WRITE_FLAGS.search(part):
+        block("writing environments, rulesets, branch protection, Actions secrets, variables or permissions is owner-only (D138).")
 
 
 # ---------- Edit / Write ----------

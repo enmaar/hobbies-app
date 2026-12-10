@@ -1,6 +1,6 @@
 # P4-09b Durable financial journal (mock providers only): build plan for owner approval
 
-**Status:** PLAN, waiting for the owner's card. Nothing built yet.
+**Status:** PLAN APPROVED by the owner 2026-12-09 23:55 UTC (card: "Approve, Neon setup at the end").
 
 **Authorization record (C01).** Owner card "GO P4-09b + free motion test" (thread "Plan the next batch group", 2026-12-09 23:41 UTC). Gate G07, stage *journal implementation and verification with mock providers* (AM-01). Permitted: the journal schema and functions, the money-side gateway with a mock provider, sweep, reconciliation, export, rebuild, the `lab` workflow and its checks, the safety-lock additions, the four ID kinds, tests. Not permitted: any provider key, any paid request, any provider account, any change to the live Supabase project, anything on `main`. Owner stops inside the batch: the free Neon sign-up (no card) and the GitHub lab setup (`lab` branch rule + three environments). Evidence due: executed C02 F01–F06 + the P4-09 prompt cases + the two mandatory preconditions of `P4-09a_design.md` §13. Budget €0. G07 stays OPEN after this batch (AM-01).
 
