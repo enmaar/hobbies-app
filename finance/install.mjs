@@ -13,16 +13,16 @@ export const ROLES = ["fin_owner", "fin_gateway", "fin_reconciler", "fin_owner_a
 // Who may call what (D138 / design §8). Everything else: nobody (EXECUTE revoked from PUBLIC).
 export const GRANTS = {
   fin_gateway: ["create_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date,text,text)", "intent_by_key(text)",
-    "reserve(text,text)", "mark_sending(text,text,text,text)", "record_answer(text,text,text,jsonb,text,text)", "settle_from_usage(text)",
+    "reserve(text,text)", "mark_sending(text,text,text,text)", "record_answer(text,text,text,jsonb,text,text)", "settle_from_usage(text)", "refusal_contradiction(text,text,text)",
     "hold(text,text)", "release(text,text,boolean,text)", "sweep()", "callback(text,boolean,text,text,jsonb,text)",
     "cancel(text,text,boolean)", "freeze(text,text)"],
-  fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text)", "recon_close(text,text,jsonb,text)",
+  fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text,boolean)", "recon_close(text,text,jsonb,text)",
     "freeze(text,text)", "export_rows()"],
   fin_owner_admin: ["genesis()", "approve(text,bigint,text,text,text[],bigint,integer,integer,timestamptz,timestamptz,text,text,boolean)",
     "revoke(text,text)", "transfer(text,text,bigint,text)", "operational_start(text)", "raise_month(text,bigint,text)",
     "unfreeze(text,text)", "dispose(text,bigint,text)", "freeze(text,text)",
     "manual_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date)",
-    "begin_import()", "import_row(jsonb)", "finish_import(text)", "export_rows()", "recon_abort(text,text)"],
+    "begin_import()", "import_row(jsonb)", "finish_import(bigint,text,text)", "resolve_charge(text,text,text,text)", "export_rows()", "recon_abort(text,text)"],
   fin_reader: ["export_rows()"],
 };
 // Read-only helpers every login role may call (they run inside the views or are pure arithmetic).

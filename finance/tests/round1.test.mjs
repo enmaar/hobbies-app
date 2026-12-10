@@ -19,7 +19,7 @@ test("A1/B4: recovery HOLDS an attempt that was only RESERVED at export time (it
   try {
     await k.admin.query("select fin.begin_import()");
     for (const x of rows) await k.admin.query("select fin.import_row($1)", [x]);
-    await k.admin.query("select fin.finish_import('owner: recover')");
+    await k.admin.query("select fin.finish_import($1, $2, 'owner: recover')", [rows.at(-1).seq, rows.at(-1).hash]);
     eq((await k.admin.query("select state from fin.v_attempt where id = $1", [r.attempt])).rows[0].state, "HELD", "held, not released");
     const krc = await k.as("fin_reconciler");
     await reconcile(krc, { providerAccount: "mock-provider", source: "usage since the export (none yet)", lines: [], coversUntil: new Date().toISOString() });

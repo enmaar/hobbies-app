@@ -168,7 +168,7 @@ test("recovery: drop the journal, import the last export: verified, frozen, in-f
   try {
     await k.admin.query("select fin.begin_import()");
     for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
-    const fin = (await k.admin.query("select fin.finish_import('owner: recover from export') r")).rows[0].r;
+    const fin = (await k.admin.query("select fin.finish_import($1, $2, 'owner: recover from export') r", [rows.at(-1).seq, rows.at(-1).hash])).rows[0].r;
     eq(fin.verify.ok, true, "chain verifies after import");
     eq(fin.held, 1, "the in-flight attempt is held at worst case");
     const after = await balance(k.admin, "INITIAL/LAB");

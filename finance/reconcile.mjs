@@ -3,7 +3,8 @@
 // UNMATCHED_CHARGE, and freezes on any mismatch above max(0.10 EUR, 2 %), overcharge or billed "free" refusal.
 // db: a client logged in as fin_reconciler.
 
-/** lines: [{ idemKey?, requestId?, grossCents, vatCents, ref }] (real gross in euro cents at the invoice's real rate;
+/** lines: [{ idemKey?, requestId?, grossCents, vatCents, ref, final? }] (final: the provider's invoice says this request's
+ *  charge total is complete; until then a zero or partial line never lowers a usage-settled amount) (real gross in euro cents at the invoice's real rate;
  *  ref = the provider's own reference of that line, required: a replayed line is never booked twice).
  *  coversUntil: the moment up to which this usage export is complete (needed after a recovery).
  *
@@ -17,8 +18,8 @@ export async function reconcile(db, { providerAccount, source, lines, coversUnti
   await db.query("begin");
   try {
     for (const l of lines) {
-      const r = (await db.query("select fin.recon_line($1, $2, $3, $4, $5, $6, $7) as r",
-        [recon, providerAccount, l.idemKey ?? null, l.requestId ?? null, l.grossCents, l.vatCents ?? 0, l.ref ?? null])).rows[0].r;
+      const r = (await db.query("select fin.recon_line($1, $2, $3, $4, $5, $6, $7, $8) as r",
+        [recon, providerAccount, l.idemKey ?? null, l.requestId ?? null, l.grossCents, l.vatCents ?? 0, l.ref ?? null, l.final === true])).rows[0].r;
       out.results[r] = (out.results[r] ?? 0) + 1;
       out.totalGross += l.grossCents;
     }

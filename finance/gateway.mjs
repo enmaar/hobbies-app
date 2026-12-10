@@ -78,8 +78,15 @@ export class Gateway {
       return { status: "held", attempt };
     } finally { clearTimeout(timer); }
     if (res.kind === "free_refusal") {
-      await this.q("select fin.release($1, $2, true, 'documented free refusal')", [attempt, this.lease]);
-      return { status: "released", attempt };
+      const st = (await this.q("select state from fin.v_attempt where id = $1", [attempt])).rows[0]?.state;
+      if (st === "SENDING" || st === "RECEIVED") {
+        await this.q("select fin.release($1, $2, true, 'documented free refusal')", [attempt, this.lease]);
+        return { status: "released", attempt };
+      }
+      // Invoice first, refusal second: reconciliation already booked a charge (or held it). The refusal contradicts it:
+      // the charge stays booked, the contradiction is chained and the journal freezes for the owner.
+      await this.q("select fin.refusal_contradiction($1, $2, $3)", [attempt, this.lease, res.requestId ?? null]);
+      return { status: "contradiction", attempt };
     }
     const rec = (await this.q("select fin.record_answer($1, $2, $3, $4, $5, $6) as r",
       [attempt, this.provider.providerAccount, res.requestId, res.usage ? JSON.stringify(res.usage) : null, res.outputSha256 ?? null, this.lease])).rows[0].r;

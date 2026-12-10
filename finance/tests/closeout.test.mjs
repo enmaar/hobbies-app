@@ -232,7 +232,7 @@ test("a send between the export and the database loss: recovered as a liability,
   try {
     await k.admin.query("select fin.begin_import()");
     for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
-    await k.admin.query("select fin.finish_import('owner: recover from export')");
+    await k.admin.query("select fin.finish_import($1, $2, 'owner: recover from export')", [rows.at(-1).seq, rows.at(-1).hash]);
     eq((await balance(k.admin, "INITIAL/LAB")).committed, 5, "only rec-0 is in the export");
     await rejects(k.admin.query("select fin.unfreeze(null, 'too early')"), /after a recovery/, "no unfreeze before the covering reconciliation");
     // Reconciliation of the provider's usage since the export books the two post-export sends as liabilities.
@@ -385,7 +385,7 @@ test("recovery: the charged attempt was #2 (#1 a free refusal, or never sent and
     try {
       await k.admin.query("select fin.begin_import()");
       for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
-      await k.admin.query("select fin.finish_import('owner: recover')");
+      await k.admin.query("select fin.finish_import($1, $2, 'owner: recover')", [rows.at(-1).seq, rows.at(-1).hash]);
       const r = await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage since export",
         lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
       eq(r.results.UNMATCHED, 1, variant + ": the post-export charge is booked");
@@ -506,7 +506,7 @@ test("recovery: a lower max_attempts on the re-approval can't hide a charged att
   try {
     await k.admin.query("select fin.begin_import()");
     for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
-    await k.admin.query("select fin.finish_import('owner: recover')");
+    await k.admin.query("select fin.finish_import($1, $2, 'owner: recover')", [rows.at(-1).seq, rows.at(-1).hash]);
     await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage", lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
     await k.admin.query("select fin.unfreeze('INITIAL', 'owner: reviewed (no approval existed, booked on INITIAL)')");
     await k.admin.query("select fin.unfreeze(null, 'owner')");
@@ -553,6 +553,182 @@ test("an answer recorded without the lease never settles from its own numbers (a
     eq(m.held, 11, "held at worst case"); eq(m.spent, 0, "nothing settled");
     eq((await gwA.query("select fin.reserve($1, 'short') r", [await intent(gwA, apr, { key: "lab_image:ans2:hd#1", dims: DIM10, fx: FX })])).rows[0].r.ok, false, "a short lease secret is refused");
   } finally { await j.close(); }
+});
+
+// ---- ChatGPT closeout verification (8.6, three corrections): each case fails on f8d6e26. ----
+
+async function recover(name, rows, expected = rows.at(-1)) {
+  const k = await freshJournal(name, { genesis: false });
+  await k.admin.query("select fin.begin_import()");
+  for (const r of rows) await k.admin.query("select fin.import_row($1)", [r]);
+  await k.admin.query("select fin.finish_import($1, $2, 'owner: recover')", [expected.seq, expected.hash]);
+  return k;
+}
+const avail = async (db, acc) => { const b = await balance(db, acc); return { committed: b.committed, available: b.ceiling - b.committed }; };
+
+test("a zero or partial invoice line never removes a usage-settled liability until the invoice is final", async () => {
+  const j = await freshJournal("fin_cv_partial");
+  try {
+    const gw = await j.as("fin_gateway");
+    const rc = await j.as("fin_reconciler");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    const a = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:partial:hd#1", dims: DIM10, fx: FX }));
+    const idem = prov.usageLog[0].idemKey;
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 5, available: 3995 }), "5 settled from usage");
+    const zero = { idemKey: idem, grossCents: 0, ref: "inv-0" };
+    await reconcile(rc, { providerAccount: "mock-provider", source: "zero line", lines: [zero] });
+    eq((await money(j.admin, a.attempt)).spent, 5, "zero line: still 5");
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 5, available: 3995 }), "zero line: available unchanged");
+    const replay = await reconcile(rc, { providerAccount: "mock-provider", source: "replay", lines: [zero] });
+    eq(replay.results.ALREADY_BOOKED, 1, "replay booked once");
+    eq((await money(j.admin, a.attempt)).spent, 5, "replay: still 5");
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 5, available: 3995 }), "replay: available unchanged");
+    await reconcile(rc, { providerAccount: "mock-provider", source: "partial", lines: [{ idemKey: idem, grossCents: 3, ref: "inv-1" }] });
+    eq((await money(j.admin, a.attempt)).spent, 5, "partial 3: still 5");
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 5, available: 3995 }), "partial: available unchanged");
+    const fin = await reconcile(rc, { providerAccount: "mock-provider", source: "complete invoice", lines: [{ idemKey: idem, grossCents: 1, ref: "inv-2", final: true }] });
+    eq(fin.results.ADJUSTED, 1, "final line adjusts");
+    eq((await money(j.admin, a.attempt)).spent, 4, "complete invoice 0 + 3 + 1 = 4 replaces the usage amount");
+    eq(JSON.stringify(await avail(j.admin, "INITIAL/LAB")), JSON.stringify({ committed: 4, available: 3996 }), "complete: available");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, false, "no freeze for a 1-cent difference");
+    eq(prov.calls, 1, "one provider call");
+  } finally { await j.close(); }
+});
+
+test("invoice first, free refusal second (through the gateway): charge kept, contradiction chained, frozen, one call", async () => {
+  const j = await freshJournal("fin_cv_refusal");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "free_refusal", ms: 400 }]);
+    const g = new Gateway({ db: gw, provider: prov, worker: "w", timeoutMs: 5000 });
+    const i = await intent(gw, apr, { key: "lab_image:inv-first:hd#1", dims: DIM10, fx: FX });
+    const runP = g.run(i);
+    let att;
+    for (let k = 0; k < 50 && !att; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      att = (await j.admin.query("select id, idem_key from fin.v_attempt where intent = $1 and state = 'SENDING'", [i])).rows[0];
+    }
+    ok(att, "in flight");
+    const inv = await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice",
+      lines: [{ idemKey: att.idem_key, grossCents: 4, ref: "inv-first-1" }] });
+    eq(inv.results.SETTLED, 1, "the invoice settles the in-flight attempt");
+    const r = await runP;
+    eq(r.status, "contradiction", "the refusal contradicts the booked charge");
+    eq((await money(j.admin, att.id)).spent, 4, "booked charge preserved");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "frozen for the owner");
+    const c = (await j.su.query("select payload from fin.ledger where type = 'CONTRADICTION' and attempt = $1", [att.id])).rows;
+    eq(c.length, 1, "contradiction chained once"); eq(c[0].payload.spent_cents, 4, "with the booked amount");
+    eq(prov.calls, 1, "one provider call");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live");
+  } finally { await j.close(); }
+});
+
+test("refusal first, invoice second still works: released, then the bill freezes", async () => {
+  const j = await freshJournal("fin_cv_refusal2");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const prov = mockProvider([{ kind: "free_refusal" }]);
+    const r = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { key: "lab_image:ref-first:hd#1", dims: DIM10, fx: FX }));
+    eq(r.status, "released", "released");
+    const idem = (await j.admin.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 4, ref: "rf-1" }] });
+    eq((await money(j.admin, r.attempt)).spent, 4, "billed amount booked");
+    eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "billed free refusal freezes");
+    eq(prov.calls, 1, "one call");
+  } finally { await j.close(); }
+});
+
+test("import is bound to the export's kept sequence and head: a valid but shorter export is refused", async () => {
+  const j = await freshJournal("fin_cv_import");
+  let rows;
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    await new Gateway({ db: gw, provider: mockProvider(), worker: "w" }).run(await intent(gw, apr, { key: "lab_image:imp:hd#1", dims: DIM10, fx: FX }));
+    rows = await exportRows(j.admin);
+  } finally { await j.close(); }
+  const kept = rows.at(-1);                                  // printed by the export run, kept by the owner
+  const short = rows.slice(0, rows.length - 3);              // an older, internally valid prefix
+  const k = await freshJournal("fin_cv_import", { genesis: false });
+  try {
+    await k.admin.query("select fin.begin_import()");
+    for (const r of short) await k.admin.query("select fin.import_row($1)", [r]);
+    await rejects(k.admin.query("select fin.finish_import($1, $2, 'owner')", [kept.seq, kept.hash]), /not at the export you kept/, "shorter export refused");
+    await rejects(k.admin.query("select fin.finish_import($1, $2, 'owner')", [short.at(-1).seq, "0".repeat(64)]), /not at the export you kept/, "wrong head refused");
+    const gw = await k.as("fin_gateway");
+    eq((await gw.query("select fin.frozen_of('INITIAL/LAB') f")).rows[0].f === true || (await k.su.query("select importing from fin.head")).rows[0].importing, true, "still importing: nothing unlocked");
+  } finally { await k.close(); }
+  const ok2 = await recover("fin_cv_import", rows, kept);
+  try { eq((await balance(ok2.admin, "INITIAL/LAB")).frozen, true, "full export with the kept head: imported (frozen as usual)"); } finally { await ok2.close(); }
+});
+
+test("after recovery, post-export spending counts against its original approval (allowance used up after the export)", async () => {
+  const j = await freshJournal("fin_cv_allow");
+  let rows, prov, apr;
+  try {
+    const gw = await j.as("fin_gateway");
+    apr = await approve(j.admin, { amount: 15, maxRequest: 15 });                      // room for one 11-cent worst case
+    await intent(gw, apr, { key: "lab_image:allow-a:hd#1", dims: DIM10, fx: FX });
+    rows = await exportRows(j.admin);
+    prov = mockProvider([{ kind: "ok", cost: "0.07" }]);
+    const ia = (await gw.query("select (fin.intent_by_key('lab_image:allow-a:hd#1'))->>'id' id")).rows[0].id;
+    eq((await new Gateway({ db: gw, provider: prov, worker: "w" }).run(ia)).status, "settled", "allow-a sent after the export: 7 cents");
+  } finally { await j.close(); }
+  const k = await recover("fin_cv_allow", rows);
+  try {
+    const r = await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage", lines: prov.usageLog.map(lineOf), coversUntil: new Date().toISOString() });
+    eq(r.results.UNMATCHED, 1, "booked");
+    const u = (await k.su.query("select approval, intent, account, amount from fin.ledger where type = 'UNMATCHED_CHARGE'")).rows[0];
+    eq(u.approval, apr, "attributed to the original approval"); eq(u.account, "INITIAL/LAB", "on its account"); eq(Number(u.amount), 7, "7 cents");
+    await k.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')");
+    await k.admin.query("select fin.unfreeze(null, 'owner')");
+    const gw = await k.as("fin_gateway");
+    const b = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [await intent(gw, apr, { key: "lab_image:allow-b:hd#1", dims: DIM10, fx: FX })])).rows[0].r;
+    eq(b.ok, false, "7 used + 11 worst case > 15: refused");
+    ok(/approval amount/.test(b.reason), "by the approval amount: " + b.reason);
+    eq(prov.calls, 1, "no new call");
+  } finally { await k.close(); }
+});
+
+test("a provider line without idempotency key after recovery blocks retries until the owner resolves it", async () => {
+  const j = await freshJournal("fin_cv_nokey");
+  let rows, prov;
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    await intent(gw, apr, { key: "lab_image:nokey:hd#1", dims: DIM10, fx: FX });
+    await intent(gw, apr, { key: "lab_image:other:hd#1", dims: DIM10, fx: FX });
+    rows = await exportRows(j.admin);
+    prov = mockProvider([{ kind: "ok", cost: "0.05" }]);
+    const i = (await gw.query("select (fin.intent_by_key('lab_image:nokey:hd#1'))->>'id' id")).rows[0].id;
+    await new Gateway({ db: gw, provider: prov, worker: "w" }).run(i);
+  } finally { await j.close(); }
+  const k = await recover("fin_cv_nokey", rows);
+  try {
+    const line = { requestId: prov.usageLog[0].requestId, grossCents: 5, ref: "nokey-1" };      // no idempotency key
+    const r = await reconcile(await k.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage", lines: [line], coversUntil: new Date().toISOString() });
+    eq(r.results.UNMATCHED, 1, "booked (spending kept)");
+    eq((await balance(k.admin, "INITIAL/LAB")).committed, 5, "5 cents kept");
+    await k.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')");
+    await k.admin.query("select fin.unfreeze(null, 'owner')");
+    const gw = await k.as("fin_gateway");
+    const g = new Gateway({ db: gw, provider: prov, worker: "w" });
+    const idOf = async (key) => (await gw.query("select (fin.intent_by_key($1))->>'id' id", [key])).rows[0].id;
+    const blocked = await g.run(await idOf("lab_image:nokey:hd#1"));
+    eq(blocked.status, "refused", "retry blocked"); ok(/unattributed provider charge/.test(blocked.reason), blocked.reason);
+    eq((await g.run(await idOf("lab_image:other:hd#1"))).status, "refused", "every send to that provider waits for the owner");
+    eq(prov.calls, 1, "no new call");
+    await k.admin.query("select fin.resolve_charge('mock-provider', 'nokey-1', 'lab_image:nokey:hd#1', 'owner: that was the nokey image')");
+    eq((await g.run(await idOf("lab_image:nokey:hd#1"))).status, "refused", "the resolved job is DONE, never sent again");
+    eq((await k.admin.query("select status from fin.v_intent where logical_key = 'lab_image:nokey:hd#1'")).rows[0].status, "DONE", "DONE");
+    eq((await g.run(await idOf("lab_image:other:hd#1"))).status, "settled", "other work goes on");
+    eq(prov.calls, 2, "one new call, for the other job only");
+    eq((await balance(k.admin, "INITIAL/LAB")).committed, 9, "5 kept + 4 new");
+    eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
+  } finally { await k.close(); }
 });
 
 await run("closeout");
