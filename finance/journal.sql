@@ -750,6 +750,13 @@ begin
     perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'an unidentified provider charge awaits the owner''s resolution'));
     return false;
   end if;
+  -- The owner identified an earlier charge as this very job (or it was ended otherwise): a reservation made before
+  -- that never sends.
+  if i.status = 'DONE' or exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
+                                    and r.payload->>'logical_key' = i.logical_key) then
+    perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'this job is already done (resolved by the owner)'));
+    return false;
+  end if;
   if p_provider_account is null or p_model is null
      or p_provider_account is distinct from i.provider_account or p_model is distinct from i.model
      or p_provider_account is distinct from ap.provider_account or p_model is distinct from ap.model then
@@ -1225,6 +1232,9 @@ begin
   end if;
   if p_logical_key is not null and coalesce(p_unrelated, false) then
     raise exception 'fin: a charge is either a named job or unrelated, not both';
+  end if;
+  if coalesce(p_unrelated, false) and u.payload->>'idem_key' ~ '^idem_[0-9a-f]{32}$' then
+    raise exception 'fin: this charge carries an app idempotency key: it was an app job; name the job';
   end if;
   if p_logical_key is not null then
     if exists (select 1 from fin.v_intent where logical_key = p_logical_key and provider_account <> p_provider_account) then

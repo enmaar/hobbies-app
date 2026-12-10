@@ -829,11 +829,11 @@ test("an unidentified post-export charge is attributed only by the owner, to an 
     await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:wrong:hd#1', $2, false, 'owner')", [ref, apr]), /does not match the charge's idempotency key/, "wrong job refused");
     await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, $2, false, 'owner')", [ref, apr]), /name the job this charge was, or state explicitly/, "neither a job nor 'unrelated': refused");
     await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, true, 'owner')", [ref, apr]), /either a named job or unrelated/, "both: refused");
-    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, null, true, 'owner')", [ref]), /name the approval/, "an approval is required");
-    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, 'fapr_00000000000000000000000000000000', true, 'owner')", [ref]), /unknown approval/, "unknown approval refused");
-    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, $2, true, 'owner')", [ref, other]), /another provider account/, "another provider's approval refused");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', null, false, 'owner')", [ref]), /name the approval/, "an approval is required");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', 'fapr_00000000000000000000000000000000', false, 'owner')", [ref]), /unknown approval/, "unknown approval refused");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, false, 'owner')", [ref, other]), /another provider account/, "another provider's approval refused");
     const dead = await approve(k.admin, { amount: 100, maxRequest: 15 }); await k.admin.query("select fin.revoke($1, 'owner: test')", [dead]);
-    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, null, $2, true, 'owner')", [ref, dead]), /revoked/, "a revoked approval refused");
+    await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, false, 'owner')", [ref, dead]), /revoked/, "a revoked approval refused");
     await k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, false, 'owner: that was ghost')", [ref, apr]);
     await rejects(k.admin.query("select fin.resolve_charge('mock-provider', $1, 'lab_image:ghost:hd#1', $2, false, 'owner')", [ref, apr]), /already resolved/, "once");
     const b = await g.run(x);
@@ -979,6 +979,28 @@ test("an unkeyed recovered charge on a provider shared by LAB and CREATION: bloc
     eq(await bal(), JSON.stringify({ "INITIAL": 16, "INITIAL/LAB": 7, "INITIAL/CREATION": 9 }), "child and parent balances");
     eq((await compareWithLive(k.admin, await exportRows(k.admin))).length, 0, "rebuild equals live");
   } finally { await k.close(); }
+});
+
+test("a reservation of the very job the owner identifies as an unattributed charge is never sent", async () => {
+  const j = await freshJournal("fin_cv3_named_res");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin);
+    const ix = await intent(gw, apr, { key: "lab_image:named-x:hd#1", dims: DIM10, fx: FX });
+    const res = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [ix])).rows[0].r;
+    eq(res.ok, true, "reserved first");
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "console", lines: [{ requestId: "c-x", grossCents: 6, ref: "nx-1" }] });
+    await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')").catch(() => {});
+    await j.admin.query("select fin.unfreeze(null, 'owner')");
+    await j.admin.query("select fin.resolve_charge('mock-provider', 'nx-1', 'lab_image:named-x:hd#1', $1, false, 'owner: that was named-x')", [apr]);
+    eq((await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [res.attempt])).rows[0].ok, false, "the earlier reservation of the resolved job never sends");
+    const other = (await gw.query("select fin.reserve($1, 'w2#test-lease-secret') r", [await intent(gw, apr, { key: "lab_image:named-y:hd#1", dims: DIM10, fx: FX })])).rows[0].r;
+    eq((await gw.query("select fin.mark_sending($1, 'w2#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [other.attempt])).rows[0].ok, true, "other jobs send again");
+    // "unrelated" is refused for a line carrying an app idempotency key
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "usage", lines: [{ idemKey: "idem_" + "ab".repeat(16), grossCents: 3, ref: "nx-2" }] });
+    await rejects(j.admin.query("select fin.resolve_charge('mock-provider', 'nx-2', null, $1, true, 'owner')", [apr]), /app idempotency key/, "an app key is never 'unrelated'");
+    eq((await compareWithLive(j.admin, await exportRows(j.admin))).length, 0, "rebuild equals live");
+  } finally { await j.close(); }
 });
 
 await run("closeout");
