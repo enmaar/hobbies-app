@@ -548,9 +548,11 @@ begin
     raise exception 'fin: disposal needs an explicit amount (0 or more, never left out) and a reason';
   end if;
   -- Never below what pending invoice lines already charge; a final line later makes the invoice authoritative.
+  perform fin._append('DISPOSE', a.account, a.approval, a.intent, a.id, null, greatest(p_amount, fin._pending_cents(a.id)), a.win,
+                      jsonb_build_object('reason', p_reason, 'held_cents', a.held_cents, 'requested_cents', p_amount,
+                                         'pending_line_cents', fin._pending_cents(a.id),
+                                         'disposed_cents', greatest(p_amount, fin._pending_cents(a.id))));
   p_amount := greatest(p_amount, fin._pending_cents(a.id));
-  perform fin._append('DISPOSE', a.account, a.approval, a.intent, a.id, null, p_amount, a.win,
-                      jsonb_build_object('reason', p_reason, 'held_cents', a.held_cents, 'disposed_cents', p_amount));
   if p_amount > a.worst_cents then perform fin._freeze(null, 'disposal above the worst case on ' || a.id); end if;
 end $$;
 

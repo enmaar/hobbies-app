@@ -1,9 +1,14 @@
 # P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
 
-**Status:** corrections done. Internal verification 8.8 / 8.6 after the two internal correction rounds D110 allows,
+**Status (2026-12-10, latest):** the ChatGPT verification of this closeout scored **8.6, BLOCK** with three bounded
+corrections. They are done (§8): internal 8.4/8.3 → 8.5/8.4 after the two D110 rounds, then one owner-approved bounded
+fix (card 2026-12-10 11:46 UTC) verified at **9.3 / 9.3 (accept)**. Ready for the second ChatGPT verification
+(`reports/P4-09b_verification2_chatgpt_prompt.md`). No app code changed, so no emulator run (owner, 10:22 UTC).
+**Owner AC4 (the Neon lab runs) stays pending. G07 stays OPEN.** €0 spent, mock provider only.
+
+Earlier status: corrections done. Internal verification 8.8 / 8.6 after the two internal correction rounds D110 allows,
 both blocking only on one workflow-checker gap; the owner then approved one bounded fix (card 2026-12-10 09:48 UTC),
-verified internally at **9.4 (accept)** (§6). Ready for the ChatGPT verification. **Owner AC4 (the Neon lab runs)
-stays pending. G07 stays OPEN.** €0 spent, mock provider only, no provider key, account or paid request.
+verified internally at **9.4 (accept)** (§6).
 
 - Branch `claude/project-thread-ttzlme`, from `integration` `9a1eab7` (PR #11 merge).
 - Commits: `2df27e2` (closeout) → `bbe6a7a` (internal round 1) → `4f7b07e` (internal round 2) → `e4f6e76`
@@ -115,6 +120,51 @@ but refused by GitHub itself.
 
 ## 7. Next
 
-ChatGPT verification of the closeout (prompt `reports/P4-09b_closeout_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
+ChatGPT verification of §8 (prompt `reports/P4-09b_verification2_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
 Neon sign-up and GitHub lab setup (steps in the project files; the reconciler must use the **direct**, non-pooler
 connection) → AC4 runs. G07 stays OPEN.
+
+## 8. ChatGPT closeout verification 8.6 (BLOCK): three corrections
+
+Commits: `77d52c3` (corrections) → `d6d5b0f` (internal round 1) → `1e23590` (owner-approved bounded fix) → `7e0f0b1`
+(disposal audit fields; **corrected commit** is the head named in the prompt). CI build green on `77d52c3`, `d6d5b0f`,
+`1e23590`.
+
+**1. A zero or partial line never removes a liability until the invoice says it is final.** `recon_line` takes a
+`final` flag (reconcile.mjs passes `final: true` only when the provider marks the line complete).
+- Closed attempt (settled from usage or disposed): the charge counts as the larger of the lines and the journal's own
+  amount until a final line; then the invoice is authoritative. Test: 5¢ settled → zero line 5/3995 → replay
+  ALREADY_BOOKED 5/3995 → partial 3 still 5/3995 → final 1 gives 0+3+1 = 4/3996 (spent / available after each step).
+- Attempt in flight, answered or held: a non-final line is kept as a **pending** line (amount 0, `pending: true`); the
+  attempt keeps its state. Pending charges count at once (`v_money`: never less than the pending lines), above the worst
+  case they freeze, and usage settlement and owner disposal never go below them. The final line settles the total of
+  all lines. Tests: held 11 + zero + replay + partial 3 + final 2 = 5; received usage 5 + zero line then usage + final 5
+  = 5; pending 900 over 11 counted and frozen; pending 8 then usage 5 = 8; pending 6 then dispose 0 = 6 (the payload keeps
+  the owner's requested amount).
+
+**2. Invoice first, free refusal second, through the gateway.** `fin.release` decides under the journal lock (no state
+read before it): an attempt already HELD, SETTLED or DISPOSED, or one with a pending charge line, gets one chained
+`CONTRADICTION` row and a journal freeze; the booked or held amount stays. Tests: invoice settles 4 while the gateway is
+sending, refusal arrives → status `contradiction`, spent 4, frozen, contradiction chained once, **one provider call**;
+pending 4 then refusal → HELD at 11, frozen, one call; refusal first then invoice still releases and the bill freezes.
+
+**3. Import bound to the kept export; post-export spending on its approval; unknown = blocked.**
+- `finish_import(expected_seq, expected_head, words)`: the imported head must equal the sequence and hash the owner kept
+  from the export run (run.mjs prints them), and the chain must verify. A valid but shorter export, or a wrong head, is
+  refused and the journal stays importing.
+- A post-export charge whose logical job is known (its idempotency key matches attempts 1–10 of a known intent) is booked
+  against that intent's original approval and counts in `reserve` (money and request count). Test: approval 15, 7 used
+  after the export → an 11¢ request is deferred by the approval amount.
+- A charge whose job or approval can't be identified (no idempotency key, or a key of a job the recovered journal never
+  saw) is booked and **blocks every send to that provider account** until the owner runs
+  `fin.resolve_charge(provider, line, logical_key, approval, words)`: the key must match the line's idempotency key; the
+  approval must be live and of the same provider; the charge then counts against that approval, and the named job is
+  never sent again. Tests: a line without key; a job created and sent after the export; wrong job, missing, unknown,
+  revoked or other-provider approval refused; once only.
+
+**Executed (final code, local Postgres 16):** arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9, round2 9,
+closeout **33**, runner 4, restart 1+1, hooks 97/97, checker self-test 58. Failing first: 5 new closeout cases fail on
+`77d52c3`, the 2 newest on `d6d5b0f`; behavioural failures on `f8d6e26` for the first correction set (cv logs).
+**Internal reviews (two fresh reviewers each):** `77d52c3` 8.4 / 8.3 BLOCK → `d6d5b0f` 8.5 / 8.4 BLOCK (pending
+overcharge not counted) → owner card "Yes, one more small fix" → `1e23590` **9.3 / 9.3 accept**. Deferred: DEFERRED.md
+"P4-09b verification 2" rows.
