@@ -52,7 +52,8 @@ a separate owner decision.
   **Total envelope €10.80** (the card rounds it to "€11"); at most 2 attempts per request (a second attempt only after a documented free refusal
   or a released timeout, never after an uncertain charge, D135). Valid 14 days from the approval run.
 - Per-request worst case the journal reserves (D134): text in ≤ 3,000 tokens, image in ≤ 25,000 tokens, image out
-  ≤ 6,000 tokens → $0.395, ÷ ECB rate × 1.05 × 1.21, rounded up. About €0.45 at today's rate, under the €0.60 limit.
+  ≤ 8,000 tokens → $0.455, ÷ ECB rate × 1.05 × 1.21, rounded up. About €0.50 at today's rate, under the €0.60 limit.
+  (Output tokens can't be capped in the request; a bigger bill settles, freezes the account and stops the run.)
 - **Expected real cost: about €2.50–€4** for all 18 (reference inputs included). The envelope is a ceiling, not a target.
 - **Provider-side hard stop (the guard Claude can't touch, P4-09b closeout §5.3):** the owner buys **$10 of prepaid
   OpenAI credit with auto-recharge OFF**. When the credit is gone OpenAI refuses further requests, whatever any code does.
@@ -102,3 +103,11 @@ switching the art on in the real app, the permanent asset manifest (P4-11), loca
 INITIAL/LAB as in §4; settlement from the provider's per-request token counts with a total-level reconciliation
 against OpenAI's usage page (freeze above €0.10); provider-side hard stop by prepaid credit without auto-recharge.
 G06 and G07 stay OPEN after stage 1.
+
+## 11. Pre-spend review (before the first paid call)
+Two fresh-context reviewers on `294720d`: 9.1 and 9.1, "accept with minor follow-up", no money, key or double-pay
+finding. Fixes in `66f165b`: output maximum 8,000; unattributed or unpriced tokens are held, not priced; prompts
+ASCII and at most 3,000 characters; no token counts in the public results file; provider status kept (bad key /
+quota / moderation); an answer without an image stops the run; a re-run checks earlier images by checksum before
+sending; late answers are awaited and recorded; an early stop fails the run; the D148 total reconciliation is a
+lab action (`reconcile_total`, lab-reconcile). Tests: `finance/tests/p4-10.test.mjs` 19 executed, 0 failed.
