@@ -2391,6 +2391,9 @@ frames_now() { val "$(hook --es test_scene get)" FRAMES; }
 # The emulator starts with Android's animations off (= a still frame); switch them on and start fresh so the app sees it.
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
 hook --es test_ui set: > /dev/null
+# A targeted run reaches this point without a hero (the restore checks before it leave none): make the Monk, who has
+# the painted art, the same way "Begin the adventure" does.
+r=$(hook --es test_create_hero MONK); echo "$r" | head -3
 adb shell am force-stop $PKG
 hero_route 6
 r=$(hook --es test_scene set:style=GENTLE,sky=dusk); echo "$r"
@@ -2408,16 +2411,19 @@ show_png p410m-a
 p410m "two moments look different (it moves)" "$([ "$(md5sum < smoke/p410m-a.png)" != "$(md5sum < smoke/p410m-b.png)" ] && echo yes || echo no)" "yes"
 check p410m-gentle
 # Demo recordings: each look at a few skies (8 s each).
+# Recorded on a bigger, sharper screen than the small test screen (reset afterwards).
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 # The recordings are also printed into the log (base64, "=====MP4 <name>" … "=====END"), like the PNGs above.
 for combo in GENTLE:dusk LIVELY:dusk GENTLE:night LIVELY:night GENTLE:day LIVELY:day LIVELY:dawn; do
   name="p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-')"
   hook --es test_scene "set:style=${combo%%:*},sky=${combo##*:}" > /dev/null
   hero_route 5
-  adb shell screenrecord --time-limit 7 --size 720x1600 --bit-rate 1500000 /sdcard/p410m.mp4 > /dev/null 2>&1
+  adb shell screenrecord --time-limit 7 --bit-rate 2000000 /sdcard/p410m.mp4 > /dev/null 2>&1
   if adb pull /sdcard/p410m.mp4 "smoke/$name.mp4" > /dev/null 2>&1; then
     echo "=====MP4 $name"; base64 -w 4000 "smoke/$name.mp4"; echo "=====END $name"
   else echo "P4-10m info: no recording for $combo"; fi
 done
+adb shell wm size reset; adb shell wm density reset; sleep 3
 r=$(hook --es test_scene get); echo "$r"
 p410m "the Lively look and every sky draw without trouble" "$(val "$r" SHOWN | cut -d: -f2-)" "LIVELY:dawn"
 check p410m-looks
