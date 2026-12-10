@@ -21,7 +21,8 @@ const SENSITIVE = () => [process.env.FIN_NEON_OWNER_URL, process.env.FIN_DB_HOST
 /** Prints only if the line holds nothing sensitive (connection strings, hosts, passwords). */
 export function say(line) {
   const s = String(line);
-  if (/postgres(ql)?:\/\/|neon\.tech|password/i.test(s) || SENSITIVE().some((v) => s.includes(v))) {
+  // Names of the GitHub secrets (FIN_..._PASSWORD) are not secret; everything else that says "password" is withheld.
+  if (/postgres(ql)?:\/\/|neon\.tech|password/i.test(s.replace(/\bFIN_[A-Z_]+\b/g, "")) || SENSITIVE().some((v) => s.includes(v))) {
     console.log("[a line was withheld because it looked sensitive]");
     return;
   }
@@ -65,16 +66,25 @@ const isStrong = (p) => typeof p === "string" && p.length >= 24 && /^[A-Za-z0-9_
 
 async function cmdInstall() {
   const gwPw = need("FIN_GATEWAY_PASSWORD"), rcPw = need("FIN_RECONCILER_PASSWORD");
-  if (!isStrong(gwPw) || !isStrong(rcPw) || gwPw === rcPw) throw new Error("role passwords must be two different strings of 24+ letters/digits");
+  if (!isStrong(gwPw) || !isStrong(rcPw) || gwPw === rcPw) throw new Error("FIN_GATEWAY_PASSWORD and FIN_RECONCILER_PASSWORD must be two different strings of 24+ letters/digits");
+  const verifiers = [["fin_gateway", scramVerifier(gwPw)], ["fin_reconciler", scramVerifier(rcPw)]];
+  if (!verifiers.every(([, v]) => VERIFIER.test(v))) throw new Error("bad SCRAM verifier");
   const c = await client(ownerConfig());
   try {
+    // Before anything is installed: does this server accept a pre-computed SCRAM verifier? (Neon checks login secrets.)
+    // If not, stop here with nothing installed, so the run can simply be repeated after a fix.
+    try {
+      await c.query(`create role fin_scram_probe nologin password '${verifiers[0][1]}'`);
+      await c.query("drop role fin_scram_probe");
+    } catch {
+      await c.query("drop role if exists fin_scram_probe").catch(() => {});
+      throw new Error("the server refused a pre-computed SCRAM verifier; nothing was installed. Stop and tell Claude (never send a plain secret instead).");
+    }
     await install(c, { testMode: false });
-    // Only the verifier is sent, never the password. Its characters are [A-Za-z0-9+/=$:-], so no quoting issue.
-    for (const [role, pw] of [["fin_gateway", gwPw], ["fin_reconciler", rcPw]]) {
-      const ver = scramVerifier(pw);
-      if (!VERIFIER.test(ver)) throw new Error("bad verifier");
+    // Only the verifier is sent, never the secret itself. Its characters are [A-Za-z0-9+/=$:-], so no quoting issue.
+    for (const [role, ver] of verifiers) {
       try { await c.query(`alter role ${role} login password '${ver}'`); }
-      catch { throw new Error(`the server refused the pre-computed password for ${role}. Stop and tell Claude (never retry with a plain password).`); }
+      catch { throw new Error(`the server refused the SCRAM verifier for ${role}. Stop and tell Claude.`); }
     }
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");

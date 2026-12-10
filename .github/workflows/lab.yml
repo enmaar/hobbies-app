@@ -119,6 +119,7 @@ jobs:
           RECIPIENT: ${{ vars.FIN_EXPORT_AGE_RECIPIENT }}
         run: |
           echo "$RECIPIENT" | grep -Eq '^age1[0-9a-z]{58}$' || { echo "::error::FIN_EXPORT_AGE_RECIPIENT is missing or not an age public key"; exit 1; }
+          sudo apt-get update -qq > /dev/null
           sudo apt-get install -y -qq age > /dev/null
           age -r "$RECIPIENT" -o "$RUNNER_TEMP/journal-export.jsonl.age" "$RUNNER_TEMP/journal-export.jsonl"
           shred -u "$RUNNER_TEMP/journal-export.jsonl"

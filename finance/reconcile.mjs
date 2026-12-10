@@ -3,17 +3,26 @@
 // UNMATCHED_CHARGE, and freezes on any mismatch above max(0.10 EUR, 2 %), overcharge or billed "free" refusal.
 // db: a client logged in as fin_reconciler.
 
-/** lines: [{ idemKey?, requestId?, grossCents, vatCents, ref }] (real gross in euro cents at the invoice's real rate). */
+/** lines: [{ idemKey?, requestId?, grossCents, vatCents, ref }] (real gross in euro cents at the invoice's real rate;
+ *  ref = the provider's own reference of that line, required: a replayed line is never booked twice).
+ *  A run is all-or-nothing: one transaction for every line and the close, rolled back on any error. */
 export async function reconcile(db, { providerAccount, source, lines }) {
-  const recon = (await db.query("select fin.recon_open($1) as id", [source])).rows[0].id;
-  const out = { recon, results: {}, totalGross: 0 };
-  for (const l of lines) {
-    const r = (await db.query("select fin.recon_line($1, $2, $3, $4, $5, $6, $7) as r",
-      [recon, providerAccount, l.idemKey ?? null, l.requestId ?? null, l.grossCents, l.vatCents ?? 0, l.ref ?? null])).rows[0].r;
-    out.results[r] = (out.results[r] ?? 0) + 1;
-    out.totalGross += l.grossCents;
+  await db.query("begin");
+  try {
+    const recon = (await db.query("select fin.recon_open($1) as id", [source])).rows[0].id;
+    const out = { recon, results: {}, totalGross: 0 };
+    for (const l of lines) {
+      const r = (await db.query("select fin.recon_line($1, $2, $3, $4, $5, $6, $7) as r",
+        [recon, providerAccount, l.idemKey ?? null, l.requestId ?? null, l.grossCents, l.vatCents ?? 0, l.ref ?? null])).rows[0].r;
+      out.results[r] = (out.results[r] ?? 0) + 1;
+      out.totalGross += l.grossCents;
+    }
+    const result = out.results.UNMATCHED || out.results.ADJUSTED ? "differences booked" : "matched";
+    await db.query("select fin.recon_close($1, $2, $3, $4)", [recon, source, JSON.stringify({ lines: lines.length, ...out.results }), result]);
+    await db.query("commit");
+    return out;
+  } catch (e) {
+    await db.query("rollback").catch(() => {});
+    throw e;
   }
-  const result = out.results.UNMATCHED || out.results.ADJUSTED ? "differences booked" : "matched";
-  await db.query("select fin.recon_close($1, $2, $3, $4)", [recon, source, JSON.stringify({ lines: lines.length, gross_cents: out.totalGross, ...out.results }), result]);
-  return out;
 }

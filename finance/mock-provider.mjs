@@ -32,7 +32,7 @@ export function mockProvider(script = [], { secret = "mock-callback-secret" } = 
       const step = steps.shift() ?? { kind: "ok", cost: "0.04" };
       const requestId = "req_" + randomBytes(8).toString("hex");
       const output = createHash("sha256").update(req.idemKey + requestId).digest("hex");
-      const bill = (cost) => usageLog.push({ idemKey: req.idemKey, requestId, cost, currency: "USD" });
+      const bill = (cost) => usageLog.push({ idemKey: req.idemKey, requestId, cost, currency: "USD", ref: "line_" + randomBytes(8).toString("hex") });
       switch (step.kind) {
         case "ok": bill(step.cost); return { kind: "answer", requestId, usage: { cost: step.cost, currency: "USD" }, outputSha256: output };
         case "overcharge": bill(step.cost); return { kind: "answer", requestId, usage: { cost: step.cost, currency: "USD" }, outputSha256: output };

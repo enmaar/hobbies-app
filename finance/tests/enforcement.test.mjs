@@ -111,7 +111,7 @@ test("property: after random interleavings the chain-only rebuild equals the liv
       if (rnd() < 0.3) {
         const usage = prov.usageLog.splice(0, prov.usageLog.length);
         await reconcile(rc, { providerAccount: "mock-provider", source: "round " + round,
-          lines: usage.map((u) => ({ idemKey: u.idemKey, grossCents: Math.ceil(Number(u.cost) * 121 / 1.10), vatCents: 0 })) });
+          lines: usage.map((u) => ({ idemKey: u.idemKey, grossCents: Math.ceil(Number(u.cost) * 121 / 1.10), vatCents: 0, ref: u.ref })) });
       }
       const held = (await j.admin.query("select id from fin.v_attempt where state = 'HELD' limit 1")).rows[0];
       if (held && rnd() < 0.3) await j.admin.query("select fin.dispose($1, 10, 'property test')", [held.id]);

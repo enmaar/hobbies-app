@@ -67,7 +67,7 @@ test("F04: manual console use is recorded first (owner), reconciled; an unrecord
     const out2 = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage 2", lines: [
       { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" },
       { requestId: "req_unrecorded", grossCents: 12, vatCents: 2, ref: "console-2" }] });
-    eq(out2.results.MATCHED, 1, "the same line again matches, no double booking");
+    eq(out2.results.ALREADY_BOOKED, 1, "the same line again is recognised, no double booking");
     eq(out2.results.UNMATCHED, 1, "unrecorded console use is booked");
     eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "and freezes the account it belongs to");
   } finally { await j.close(); }
@@ -142,7 +142,7 @@ test("F05: initial -> operational transition keeps open holds in their original 
     await j.admin.query("select fin.operational_start('test: go live')");
     const a = (await gw.query("select * from fin.v_attempt where intent = $1", [i])).rows[0];
     eq(a.win, "INITIAL", "the hold stays in the initial window");
-    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1 }] });
+    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 5, vatCents: 1, ref: "inv-1" }] });
     const s = (await j.su.query("select win, account from fin.ledger where attempt = $1 and type = 'SETTLE'", [a.id])).rows[0];
     eq(s.win + "|" + s.account, "INITIAL|INITIAL/LAB", "settled into its original window after the transition");
     await rejects(j.admin.query("select fin.operational_start('again')"), /already operational/, "only once");
@@ -166,9 +166,9 @@ test("F05: late invoice, VAT and FX differences become ADJUST in the original wi
     // Next month's invoice (clock moved): real gross differs a little (VAT/FX), B was billed, C was billed after all.
     await rc.query("set fin.clock_offset = '40 days'");
     const out = await reconcile(rc, { providerAccount: "mock-provider", source: "invoice 2", lines: [
-      { idemKey: await idem(A.attempt), grossCents: 6, vatCents: 1 },
-      { idemKey: await idem(B.attempt), grossCents: 2, vatCents: 0 },
-      { idemKey: await idem(C.attempt), grossCents: 5, vatCents: 1 }] });
+      { idemKey: await idem(A.attempt), grossCents: 6, vatCents: 1, ref: "inv2-a" },
+      { idemKey: await idem(B.attempt), grossCents: 2, vatCents: 0, ref: "inv2-b" },
+      { idemKey: await idem(C.attempt), grossCents: 5, vatCents: 1, ref: "inv2-c" }] });
     eq(out.results.ADJUSTED, 3, "three adjustments");
     const adj = (await j.su.query("select attempt, amount, win from fin.ledger where type = 'ADJUST' order by seq")).rows;
     ok(adj.every((r) => r.win === "INITIAL"), "all in the original window");
@@ -195,7 +195,7 @@ test("F05: a transfer below what is committed is refused; LAB + CREATION never e
     eq((await balance(gw, "INITIAL/CREATION")).ceiling, 10500, "CREATION 105.00");
     await rejects(j.admin.query("select fin.transfer('INITIAL/LAB', 'INITIAL/LAB', 1, 'x')"), /only between/, "same account");
     const idem = (await gw.query("select idem_key from fin.v_attempt where id = $1", [atts[0]])).rows[0].idem_key;
-    await reconcile(rc, { providerAccount: "mock-provider", source: "late invoice", lines: [{ idemKey: idem, grossCents: 560, vatCents: 97 }] });
+    await reconcile(rc, { providerAccount: "mock-provider", source: "late invoice", lines: [{ idemKey: idem, grossCents: 560, vatCents: 97, ref: "late-1" }] });
     const lab = await balance(gw, "INITIAL/LAB");
     ok(lab.committed > lab.ceiling, "overrun shown honestly: " + lab.committed + " > " + lab.ceiling);
     eq(lab.frozen, true, "and frozen until the owner decides");
@@ -235,7 +235,7 @@ test("F05: many small differences, each under the per-line threshold, still free
       const r = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr, { dims: [{ name: "i", price: "0.50", max: "1" }] }));
       const spent = Number((await gw.query("select spent_cents from fin.v_money where attempt = $1", [r.attempt])).rows[0].spent_cents);
       const idem = (await gw.query("select idem_key from fin.v_attempt where id = $1", [r.attempt])).rows[0].idem_key;
-      lines.push({ idemKey: idem, grossCents: spent + 4, vatCents: 0 }); // +4 cents each: under 10 per line, 24 in total
+      lines.push({ idemKey: idem, grossCents: spent + 4, vatCents: 0, ref: "small-" + lines.length }); // +4 cents each: under 10 per line, 24 in total
     }
     await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines });
     eq((await gw.query("select fin.frozen_of('INITIAL/LAB') f")).rows[0].f, true, "the run's total froze the journal");

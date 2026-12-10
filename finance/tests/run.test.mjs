@@ -49,6 +49,7 @@ test("runner: install (real mode) -> selfcheck -> export, nothing sensitive prin
       const salted = pbkdf2Sync(Buffer.from(pw), Buffer.from(m[2], "base64"), +m[1], 32, "sha256");
       eq(createHmac("sha256", salted).update("Server Key").digest("base64"), m[4], role + " verifier matches its password");
     }
+    eq((await su.query("select count(*)::int n from pg_roles where rolname = 'fin_scram_probe'")).rows[0].n, 0, "the SCRAM probe role is gone");
     // Where the server checks passwords (CI: scram over TCP), a wrong password is refused.
     const bad = new pg.Client({ host: "localhost", user: "fin_gateway", password: "wrong-" + GW, database: DB });
     let refused = false;
@@ -79,9 +80,13 @@ test("runner: SCRAM verifier matches the RFC 7677 test vector", async () => {
 
 test("runner: say() withholds lines with connection strings, hosts or passwords", async () => {
   const out = []; const log = console.log; console.log = (s) => out.push(s);
-  try { say("postgres://u:p@h/db"); say("x " + GW); say("ep-cool.neon.tech"); say("all good"); } finally { console.log = log; }
-  eq(out.filter((l) => /withheld/.test(l)).length, 3, "three withheld");
+  try {
+    say("postgres://u:p@h/db"); say("x " + GW); say("ep-cool.neon.tech"); say("all good"); say("the password is hunter2");
+    say("missing FIN_GATEWAY_PASSWORD (set it in the GitHub environment)");
+  } finally { console.log = log; }
+  eq(out.filter((l) => /withheld/.test(l)).length, 4, "four withheld");
   eq(out[3], "all good", "normal line printed");
+  eq(out[5], "missing FIN_GATEWAY_PASSWORD (set it in the GitHub environment)", "a secret's NAME is shown (review round 2, B-F4)");
 });
 
 await run("runner");

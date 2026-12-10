@@ -50,6 +50,8 @@ def check_git_push(part):
     args = tokens[i + 1:]
     if any(a in ("--force", "-f", "--force-with-lease", "--mirror", "--delete", "-d", "--all") or a.startswith("--force") for a in args):
         block("force pushes, mirror pushes and remote branch deletes are not allowed from a session.")
+    if any(a in ("--tags", "--follow-tags") for a in args):
+        block("pushing all tags is not allowed from a session (a tag named 'lab' could slip through, D138); push one named ref.")
     for a in args:
         if a.startswith("-"):
             continue
@@ -110,13 +112,20 @@ def check_bash(cmd):
                 block("Actions secrets and variables (lab environments included) are owner-only (D138).")
             if re.search(r"\bgh\s+ruleset\s+(create|edit|delete)\b", part):
                 block("rulesets are owner-only (D138).")
-            if re.search(r"\bgh\s+api\s+(\S+\s+)*graphql\b|\bgh\s+api\s+graphql\b", part) and re.search(GRAPHQL_WRITES, part):
-                block("this GraphQL mutation (deployments, refs, environments, rulesets, branch protection) is owner-only (D138).")
+            if re.search(r"\bgh\s+api\s+(\S+\s+)*graphql\b|\bgh\s+api\s+graphql\b", part):
+                if re.search(GRAPHQL_WRITES, part):
+                    block("this GraphQL mutation (deployments, refs, environments, rulesets, branch protection) is owner-only (D138).")
+                if re.search(r"(=|\s)@\S|--input\b", part):
+                    block("a GraphQL query read from a file can't be checked; write the query inline (D138 safety lock).")
         # curl/wget straight at the GitHub API with merge/dispatch, or anything lab/deployment/environment related
         if re.search(r"\b(curl|wget)\b", part) and "api.github.com" in part:
             if re.search(r"/merge\b|/dispatches\b|/merges\b", part):
                 block("merge or dispatch calls to the GitHub API are not allowed from a session.")
-            if re.search(LAB_API_PATHS, part) or "refs/heads/lab" in part or ("/graphql" in part and re.search(GRAPHQL_WRITES, part)):
+            if "/graphql" in part and re.search(r"(-d|--data(-binary|-raw)?|--json)(\s+|=)@|-T\s", part):
+                block("a GraphQL request read from a file can't be checked; not from a session (D138 safety lock).")
+            if (re.search(LAB_API_PATHS, part) or "refs/heads/lab" in part or ("/graphql" in part and re.search(GRAPHQL_WRITES, part))
+                    or re.search(r"/branches/\S+/rename\b", part)
+                    or (re.search(r"/contents/", part) and re.search(r"\b(main|integration|lab)\b", part) and WRITE_FLAGS.search(part))):
                 block("lab branch, deployment approvals, environments, rulesets, branch protection, secrets and variables "
                       "are owner-only (D138); not through curl/wget either.")
         # git commit -> privacy scan of the staged changes
@@ -138,7 +147,7 @@ LAB_API_PATHS = (r"/pending_deployments\b|/deployment_protection_rules?\b|/envir
                  r"/branches/[^/\s]+/protection\b|/actions/secrets\b|/actions/variables\b|/actions/permissions\b")
 GRAPHQL_WRITES = (r"approveDeployments|rejectDeployments|[a-zA-Z]*Environment\b|[a-zA-Z]*BranchProtectionRule|"
                   r"[a-zA-Z]*RepositoryRuleset|createRef|updateRefs?\b|deleteRef|[a-zA-Z]*DeploymentProtection|"
-                  r"updateRepository|mergeBranch|mergePullRequest|enablePullRequestAutoMerge")
+                  r"updateRepository|mergeBranch|mergePullRequest|enablePullRequestAutoMerge|createCommitOnBranch|renameBranch")
 WRITE_FLAGS = re.compile(r"(-X|--method)\s*=?\s*(PUT|POST|PATCH|DELETE)\b|(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)", re.I)
 
 
@@ -150,6 +159,10 @@ def check_lab_api(part):
         block("approving, rejecting or changing deployments is the owner's per-run decision (D138); never from a session.")
     if re.search(LAB_API_PATHS, part) and WRITE_FLAGS.search(part):
         block("writing environments, rulesets, branch protection, Actions secrets, variables or permissions is owner-only (D138).")
+    if re.search(r"/branches/\S+/rename\b", part):
+        block("renaming branches is owner-only (a branch renamed to 'lab' would open the lab, D138).")
+    if re.search(r"/contents/", part) and WRITE_FLAGS.search(part) and re.search(r"branch[=:]\s*['\"]?(main|integration|lab)\b", part):
+        block("writing files straight onto main, integration or lab through the API is not allowed (rules 1, 12, D138).")
 
 
 # ---------- Edit / Write ----------

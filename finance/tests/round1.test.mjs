@@ -28,7 +28,7 @@ test("A1/B4: recovery HOLDS an attempt that was only RESERVED at export time (it
     eq(prov.calls, 0, "no call");
     // The provider's record (made after the export) settles the hold through its idempotency key.
     const krc = await k.as("fin_reconciler");
-    const out = await reconcile(krc, { providerAccount: "mock-provider", source: "after recovery", lines: [{ idemKey: "idem_" + r.attempt.slice(5), grossCents: 5, vatCents: 1 }] });
+    const out = await reconcile(krc, { providerAccount: "mock-provider", source: "after recovery", lines: [{ idemKey: "idem_" + r.attempt.slice(5), grossCents: 5, vatCents: 1, ref: "r1-1" }] });
     eq(out.results.SETTLED, 1, "settled from the provider record");
   } finally { await k.close(); }
   await gw.query("select fin.release($1, false, 'cleanup')", [r.attempt]);
@@ -41,13 +41,13 @@ test("A2: an invoice line for an attempt still SENDING or RECEIVED is booked (in
   await rejects(new Gateway({ db: gw, provider: prov, worker: "w", crashAfter: "answer" }).run(i), /killed/, "crash after answer");
   const a = (await gw.query("select * from fin.v_attempt where intent = $1", [i])).rows[0];
   eq(a.state, "RECEIVED", "received");
-  const out = await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 200, vatCents: 35 }] });
+  const out = await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: a.idem_key, grossCents: 200, vatCents: 35, ref: "r1-2" }] });
   eq(out.results.SETTLED, 1, "settled by the invoice");
   eq(Number((await gw.query("select spent_cents from fin.v_money where attempt = $1", [a.id])).rows[0].spent_cents), 200, "real 2.00 booked");
   const i2 = await intent(gw, apr);
   const r2 = (await gw.query("select fin.reserve($1, 'w') r", [i2])).rows[0].r;
   await gw.query("select fin.mark_sending($1, 'w')", [r2.attempt]);
-  await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: await idemOf(r2.attempt), grossCents: 4, vatCents: 1 }] });
+  await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: await idemOf(r2.attempt), grossCents: 4, vatCents: 1, ref: "r1-3" }] });
   eq((await gw.query("select state from fin.v_attempt where id = $1", [r2.attempt])).rows[0].state, "SETTLED", "SENDING settled by the invoice");
   void late;
 });
@@ -112,7 +112,7 @@ test("B7: freeze/unfreeze accept only a known account (a typo can't silently fre
 test("A12/B9: a reconciliation run closes once; an idempotency key from another provider account does not match", async () => {
   const prov = mockProvider([{ kind: "timeout" }]);
   const h = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(await intent(gw, apr));
-  const out = await reconcile(rc, { providerAccount: "other-provider", source: "x", lines: [{ idemKey: await idemOf(h.attempt), grossCents: 5, vatCents: 1 }] });
+  const out = await reconcile(rc, { providerAccount: "other-provider", source: "x", lines: [{ idemKey: await idemOf(h.attempt), grossCents: 5, vatCents: 1, ref: "r1-4" }] });
   eq(out.results.UNMATCHED, 1, "another provider's line never settles our attempt");
   eq((await gw.query("select state from fin.v_attempt where id = $1", [h.attempt])).rows[0].state, "HELD", "still held");
   await rejects(rc.query("select fin.recon_close($1, 'x', '{}', 'x')", [out.recon]), /already closed/, "closed twice");

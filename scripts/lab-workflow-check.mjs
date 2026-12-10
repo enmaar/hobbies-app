@@ -16,6 +16,8 @@ export function checkOther(name, text) {
   if (LAB_ENVS.test(code)) out.push(`${name}: names a lab environment`);
   if (FIN_SECRET.test(code)) out.push(`${name}: reads a FIN_ secret`);
   if (/pull_request_target/.test(code)) out.push(`${name}: uses pull_request_target`);
+  // Review round 2 (A-m6): an environment name built by an expression could spell a lab environment.
+  if (/environment:[^\n]*\$\{\{|environment:\s*\n\s+name:[^\n]*\$\{\{/.test(code)) out.push(`${name}: builds an environment name from an expression`);
   return out;
 }
 
@@ -57,6 +59,8 @@ function selfTest() {
   const good = readFileSync(new URL("../.github/workflows/lab.yml", import.meta.url), "utf8");
   const cases = [
     ["other workflow naming lab-send", checkOther("x.yml", "jobs:\n  a:\n    environment: lab-send\n").length > 0],
+    ["other workflow with an expression environment", checkOther("x.yml", "jobs:\n  a:\n    environment: ${{ format('lab-{0}', 'send') }}\n").length > 0],
+    ["other workflow with an expression environment name", checkOther("x.yml", "jobs:\n  a:\n    environment:\n      name: ${{ inputs.e }}\n").length > 0],
     ["other workflow reading a FIN_ secret", checkOther("x.yml", "env:\n  A: ${{ secrets.FIN_DB_HOST }}\n").length > 0],
     ["pull_request_target", checkOther("x.yml", "on:\n  pull_request_target:\n").length > 0],
     ["comment mentioning lab-send is fine", checkOther("x.yml", "# never use lab-send here\non:\n  push:\n").length === 0],
