@@ -63,13 +63,11 @@ test("F04: manual console use is recorded first (owner), reconciled; an unrecord
     eq(m.ok, true, "manual request reserved and marked before the owner uses the console");
     const out = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage", lines: [
       { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" }] });
-    eq(out.results.OPEN_ATTEMPT_SENDING, 1, "in flight until held or answered");
-    const gw = await j.as("fin_gateway");
-    await gw.query("select fin.hold($1, 'manual: owner reports done, no numbers')", [m.attempt]);
-    const out2 = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage", lines: [
+    eq(out.results.SETTLED, 1, "the recorded console use is settled at the invoiced amount");
+    const out2 = await reconcile(rc, { providerAccount: "mock-provider", source: "console usage 2", lines: [
       { idemKey: m.idem_key, grossCents: 4, vatCents: 1, ref: "console-1" },
       { requestId: "req_unrecorded", grossCents: 12, vatCents: 2, ref: "console-2" }] });
-    eq(out2.results.SETTLED, 1, "recorded console use settles");
+    eq(out2.results.MATCHED, 1, "the same line again matches, no double booking");
     eq(out2.results.UNMATCHED, 1, "unrecorded console use is booked");
     eq((await balance(j.admin, "INITIAL/LAB")).frozen, true, "and freezes the account it belongs to");
   } finally { await j.close(); }

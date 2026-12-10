@@ -9,13 +9,14 @@
 // else, so zero paid calls is structural. No provider key exists anywhere in P4-09b.
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
+import { randomBytes, pbkdf2Sync, createHmac, createHash } from "node:crypto";
 import { install } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 
 const require = createRequire(import.meta.url);
 
 const SENSITIVE = () => [process.env.FIN_NEON_OWNER_URL, process.env.FIN_DB_HOST, process.env.FIN_GATEWAY_PASSWORD,
-  process.env.FIN_RECONCILER_PASSWORD, process.env.FIN_EXPORT_PASSPHRASE].filter((v) => v && v.length >= 4);
+  process.env.FIN_RECONCILER_PASSWORD].filter((v) => v && v.length >= 4);
 
 /** Prints only if the line holds nothing sensitive (connection strings, hosts, passwords). */
 export function say(line) {
@@ -49,6 +50,17 @@ function ownerConfig() {
 }
 const roleConfig = (user, pwVar) => ({ host: need("FIN_DB_HOST"), port: 5432, user, password: need(pwVar), database: process.env.FIN_DB_NAME ?? "neondb" });
 
+/** SCRAM-SHA-256 verifier made on this machine (RFC 5802/7677, Postgres format), so the plain password never reaches
+ *  the server or its statement logs. Postgres stores a string in this format as-is. */
+export function scramVerifier(password, salt = randomBytes(16), iterations = 4096) {
+  const salted = pbkdf2Sync(Buffer.from(password, "utf8"), salt, iterations, 32, "sha256");
+  const clientKey = createHmac("sha256", salted).update("Client Key").digest();
+  const storedKey = createHash("sha256").update(clientKey).digest();
+  const serverKey = createHmac("sha256", salted).update("Server Key").digest();
+  return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
+}
+const VERIFIER = /^SCRAM-SHA-256\$[0-9]+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
+
 const isStrong = (p) => typeof p === "string" && p.length >= 24 && /^[A-Za-z0-9_-]+$/.test(p);
 
 async function cmdInstall() {
@@ -57,14 +69,19 @@ async function cmdInstall() {
   const c = await client(ownerConfig());
   try {
     await install(c, { testMode: false });
-    await c.query(`alter role fin_gateway login password '${gwPw}'`);
-    await c.query(`alter role fin_reconciler login password '${rcPw}'`);
+    // Only the verifier is sent, never the password. Its characters are [A-Za-z0-9+/=$:-], so no quoting issue.
+    for (const [role, pw] of [["fin_gateway", gwPw], ["fin_reconciler", rcPw]]) {
+      const ver = scramVerifier(pw);
+      if (!VERIFIER.test(ver)) throw new Error("bad verifier");
+      try { await c.query(`alter role ${role} login password '${ver}'`); }
+      catch { throw new Error(`the server refused the pre-computed password for ${role}. Stop and tell Claude (never retry with a plain password).`); }
+    }
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
     await c.query("select fin.genesis()");
     await c.query("reset role");
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
-    say(`installed: real journal, genesis written (LAB 40.00, CREATION 100.00, INITIAL 140.00), chain ok=${v.ok} seq=${v.seq} head=${v.head.slice(0, 12)}…`);
+    say(`installed: real journal, genesis written, chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
   } finally { await c.end(); }
 }
 
@@ -85,10 +102,15 @@ async function cmdSelfcheck() {
       if (!refused) throw new Error("enforcement probe was NOT refused: " + name);
       say(`refused as expected: ${name}`);
     }
-    const sweep = (await c.query("select fin.sweep() s")).rows[0].s;
-    const bal = (await c.query("select account, ceiling_cents, committed_cents, frozen from fin.v_balance order by account")).rows;
-    say(`chain ok: seq=${v.seq} head=${v.head.slice(0, 12)}…  sweep=${JSON.stringify(sweep)}`);
-    for (const b of bal) say(`  ${b.account}: ceiling ${(b.ceiling_cents / 100).toFixed(2)} EUR, committed ${(b.committed_cents / 100).toFixed(2)} EUR, frozen ${b.frozen}`);
+    const testMode = (await c.query("select fin.is_test_mode() t")).rows[0].t;
+    if (testMode !== false) throw new Error("this journal is in TEST mode; the lab must run on a real-mode journal");
+    await c.query("select fin.sweep()");
+    // Public log: flags only, never amounts or balances (the repository and its run logs are public).
+    const f = (await c.query(`select count(*)::int n, coalesce(bool_or(frozen), false) any_frozen,
+      coalesce(bool_and(committed_cents >= 0 and (frozen or committed_cents <= ceiling_cents)), true) in_limits from fin.v_balance`)).rows[0];
+    if (!f.in_limits) throw new Error("an account is outside its limits; the journal must freeze it");
+    say(`chain ok: seq=${v.seq} head=${v.head}`);
+    say(`mode: real; accounts: ${f.n}; all within limits: yes; any account frozen: ${f.any_frozen ? "YES (owner must look)" : "no"}`);
     say("provider: mock only in P4-09b; no provider key exists; paid calls made: 0");
   } finally { await c.end(); }
 }
@@ -102,7 +124,7 @@ async function cmdExport() {
     const diffs = await compareWithLive(c, rows);
     if (diffs.length) throw new Error("live state differs from the chain: " + diffs.length + " differences");
     writeFileSync(need("FIN_EXPORT_FILE"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    say(`export verified independently: ${v.seq} rows, head ${v.head.slice(0, 12)}…, live state equals the chain`);
+    say(`export verified independently: seq=${v.seq} head=${v.head}; live state equals the chain`);
   } finally { await c.end(); }
 }
 

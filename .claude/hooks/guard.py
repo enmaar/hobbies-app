@@ -59,6 +59,8 @@ def check_git_push(part):
         src, dst = ref.split(":", 1) if ":" in ref else (ref, ref)
         if ":" in ref and src == "":
             block("pushing an empty source (':branch' deletes a remote branch) is not allowed.")
+        if dst in ("refs/tags/lab", "tags/lab"):
+            block("a tag named 'lab' could be mistaken for the owner-only lab branch (D138).")
         dst = dst.replace("refs/heads/", "")
         if dst in PROTECTED_BRANCHES:
             block("pushing to '%s' is not allowed. main is the production release (rule 1); integration only "
@@ -73,11 +75,22 @@ def current_branch():
         return ""
 
 
+GIT_GLOBAL_OPTS = re.compile(r"(^|\s|/)git((?:\s+(?:-c\s+\S+|-C\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|"
+                             r"--namespace(?:=|\s+)\S+|--no-pager|--bare|-p|--paginate|--literal-pathspecs|--no-replace-objects|"
+                             r"--exec-path(?:=\S+)?|--config-env(?:=|\s+)\S+))*)\s+")
+
+
+def normalise_git(part):
+    # "git -c x=y --git-dir=z push ..." -> "git push ..." so the checks below can't be stepped around (review round 1).
+    return GIT_GLOBAL_OPTS.sub(lambda m: m.group(1) + "git ", part)
+
+
 def check_bash(cmd):
     for part in split_commands(cmd):
+        part = normalise_git(part)
         tokens = part.split()
         # git push (also bare "git push" while on a protected branch)
-        if re.search(r"(^|\s|/)git(\s+-C\s+\S+)?\s+push\b", part):
+        if re.search(r"(^|\s|/)git\s+push\b", part):
             check_git_push(part)
             rest = [t for t in tokens[tokens.index("push") + 1:] if not t.startswith("-")]
             if len(rest) <= 1 and current_branch() in PROTECTED_BRANCHES:
@@ -93,15 +106,21 @@ def check_bash(cmd):
             if re.search(r"/git/refs/heads/(main|integration)\b", part) and re.search(r"-X\s*(PATCH|DELETE|POST)|--method\s+(PATCH|DELETE|POST)", part):
                 block("changing the main or integration branch through the API is not allowed.")
             check_lab_api(part)
+            if re.search(r"\bgh\s+(secret|variable)\s+(set|delete|remove)\b", part):
+                block("Actions secrets and variables (lab environments included) are owner-only (D138).")
+            if re.search(r"\bgh\s+ruleset\s+(create|edit|delete)\b", part):
+                block("rulesets are owner-only (D138).")
+            if re.search(r"\bgh\s+api\s+(\S+\s+)*graphql\b|\bgh\s+api\s+graphql\b", part) and re.search(GRAPHQL_WRITES, part):
+                block("this GraphQL mutation (deployments, refs, environments, rulesets, branch protection) is owner-only (D138).")
         # curl/wget straight at the GitHub API with merge/dispatch, or anything lab/deployment/environment related
         if re.search(r"\b(curl|wget)\b", part) and "api.github.com" in part:
             if re.search(r"/merge\b|/dispatches\b|/merges\b", part):
                 block("merge or dispatch calls to the GitHub API are not allowed from a session.")
-            if re.search(LAB_API_PATHS, part) or "refs/heads/lab" in part:
+            if re.search(LAB_API_PATHS, part) or "refs/heads/lab" in part or ("/graphql" in part and re.search(GRAPHQL_WRITES, part)):
                 block("lab branch, deployment approvals, environments, rulesets, branch protection, secrets and variables "
                       "are owner-only (D138); not through curl/wget either.")
         # git commit -> privacy scan of the staged changes
-        if re.search(r"(^|\s|/)git(\s+-C\s+\S+)?\s+commit\b", part):
+        if re.search(r"(^|\s|/)git\s+commit\b", part):
             scan = os.path.join(REPO, ".claude", "hooks", "privacy_scan.py")
             try:
                 r = subprocess.run([sys.executable, scan, "--staged"], capture_output=True, text=True, timeout=60,
@@ -117,6 +136,9 @@ def check_bash(cmd):
 # P4-09b precondition 1 (D138): Claude can never approve a lab run, open the lab branch or loosen its protection.
 LAB_API_PATHS = (r"/pending_deployments\b|/deployment_protection_rules?\b|/environments\b|/rulesets\b|"
                  r"/branches/[^/\s]+/protection\b|/actions/secrets\b|/actions/variables\b|/actions/permissions\b")
+GRAPHQL_WRITES = (r"approveDeployments|rejectDeployments|[a-zA-Z]*Environment\b|[a-zA-Z]*BranchProtectionRule|"
+                  r"[a-zA-Z]*RepositoryRuleset|createRef|updateRefs?\b|deleteRef|[a-zA-Z]*DeploymentProtection|"
+                  r"updateRepository|mergeBranch|mergePullRequest|enablePullRequestAutoMerge")
 WRITE_FLAGS = re.compile(r"(-X|--method)\s*=?\s*(PUT|POST|PATCH|DELETE)\b|(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)", re.I)
 
 

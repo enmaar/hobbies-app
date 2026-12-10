@@ -44,14 +44,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: lab-admin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Database driver (pinned)
-        run: cd finance && npm install --no-save --no-audit --no-fund pg@8.13.1 > /dev/null
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
       - name: Install the journal (real mode), role passwords and genesis
         env:
           FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
@@ -70,14 +70,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: lab-send
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Database driver (pinned)
-        run: cd finance && npm install --no-save --no-audit --no-fund pg@8.13.1 > /dev/null
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
       - name: Gateway self-check (chain verifies, role is fenced, sweep; moves no money)
         env:
           FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
@@ -95,14 +95,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: lab-reconcile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Database driver (pinned)
-        run: cd finance && npm install --no-save --no-audit --no-fund pg@8.13.1 > /dev/null
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
       - name: Export, verify independently, compare with the live state
         env:
           FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
@@ -111,18 +111,21 @@ jobs:
         run: |
           set -o pipefail
           node finance/run.mjs export 2>&1 | tee run.log
-      - name: Encrypt the export (only the encrypted file leaves the runner)
+      - name: Encrypt the export to the owner's public key (only the encrypted file leaves the runner)
+        # Design §7: encrypted to the owner's public key; the private key never leaves the owner. age gives
+        # authenticated encryption. FIN_EXPORT_AGE_RECIPIENT is the owner's public age key (an environment variable of
+        # lab-reconcile, "age1..."): public by nature, but kept with the environment so only the owner changes it.
         env:
-          FIN_EXPORT_PASSPHRASE: ${{ secrets.FIN_EXPORT_PASSPHRASE }}
+          RECIPIENT: ${{ vars.FIN_EXPORT_AGE_RECIPIENT }}
         run: |
-          [ ${#FIN_EXPORT_PASSPHRASE} -ge 24 ] || { echo "::error::FIN_EXPORT_PASSPHRASE missing or too short"; exit 1; }
-          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$RUNNER_TEMP/journal-export.jsonl" \
-            -out "$RUNNER_TEMP/journal-export.jsonl.enc" -pass env:FIN_EXPORT_PASSPHRASE
+          echo "$RECIPIENT" | grep -Eq '^age1[0-9a-z]{58}$' || { echo "::error::FIN_EXPORT_AGE_RECIPIENT is missing or not an age public key"; exit 1; }
+          sudo apt-get install -y -qq age > /dev/null
+          age -r "$RECIPIENT" -o "$RUNNER_TEMP/journal-export.jsonl.age" "$RUNNER_TEMP/journal-export.jsonl"
           shred -u "$RUNNER_TEMP/journal-export.jsonl"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: journal-export-encrypted
-          path: ${{ runner.temp }}/journal-export.jsonl.enc
+          path: ${{ runner.temp }}/journal-export.jsonl.age
           retention-days: 30
       - name: Log check (nothing sensitive printed)
         if: always()

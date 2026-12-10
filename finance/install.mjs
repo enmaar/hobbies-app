@@ -27,12 +27,14 @@ export const GRANTS = {
 };
 // Read-only helpers every login role may call (they run inside the views or are pure arithmetic).
 export const READ_HELPERS = ["ceiling_of(text)", "committed_of(text)", "frozen_of(text)", "margin_of(bigint)", "brussels_month(timestamptz)",
-  "receipt(text)", "canon(fin.ledger)", "entry_hash(fin.ledger)", "worst_case(jsonb,numeric,numeric)", "gross_from_cost(numeric,numeric)", "verify_chain()"];
+  "receipt(text)", "is_test_mode()", "canon(fin.ledger)", "entry_hash(fin.ledger)", "worst_case(jsonb,numeric,numeric)", "gross_from_cost(numeric,numeric)", "verify_chain()"];
 export const VIEWS = ["v_attempt", "v_intent", "v_approval", "v_money", "v_balance"];
 
 /** Installs into the database [client] is connected to. testMode is fixed forever at this point. */
 export async function install(client, { testMode }) {
   if (typeof testMode !== "boolean") throw new Error("install: testMode must be true or false");
+  const ver = Number((await client.query("show server_version_num")).rows[0].server_version_num);
+  if (Math.floor(ver / 10000) !== 16) throw new Error(`install: Postgres 16 is required (D131; CI uses 16), found ${ver}`);
   const exists = await client.query("select 1 from pg_namespace where nspname = 'fin'");
   if (exists.rowCount) throw new Error("install: schema fin already exists (one install per database)");
   for (const r of ROLES) {

@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/;
-const FIN_SECRET = /secrets\.FIN_/;
+const FIN_SECRET = /(secrets|vars)\.FIN_/;
 
 export function checkOther(name, text) {
   const out = [];
@@ -37,6 +37,10 @@ export function checkLab(text) {
   if (/OPENAI|PROVIDER_KEY|API_KEY/i.test(code)) out.push("lab.yml: references a provider key (none exists in P4-09b)");
   if (!/permissions:\n\s+contents: read/.test(code)) out.push("lab.yml: permissions must be contents: read");
   if (!/persist-credentials: false/.test(code)) out.push("lab.yml: checkout must not keep credentials");
+  // Review round 1: actions pinned by commit SHA and the driver installed only from the committed lockfile.
+  for (const m of code.matchAll(/uses:\s*(\S+)/g)) if (!/@[0-9a-f]{40}$/.test(m[1])) out.push(`lab.yml: ${m[1]} is not pinned by commit SHA`);
+  if (/npm (install|i)\b/.test(code) || !/npm ci\b/.test(code)) out.push("lab.yml: install the driver only with npm ci from the lockfile");
+  if (/secrets\.FIN_EXPORT_PASSPHRASE|openssl enc/.test(code)) out.push("lab.yml: the export is encrypted to the owner's public key, not a passphrase");
   return out;
 }
 
@@ -60,6 +64,9 @@ function selfTest() {
     ["lab.yml with a push trigger", checkLab(good.replace("on:\n  workflow_dispatch:", "on:\n  push:\n  workflow_dispatch:")).length > 0],
     ["lab.yml without the branch guard", checkLab(good.replace('"$GITHUB_REF" != "refs/heads/lab"', '"$GITHUB_REF" != "refs/heads/x"')).length > 0],
     ["lab.yml job skipping the guard", checkLab(good.replace("needs: branch-guard\n    if: inputs.action == 'selfcheck'", "if: inputs.action == 'selfcheck'")).length > 0],
+    ["lab.yml with an action pinned by tag", checkLab(good.replace(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@v4")).length > 0],
+    ["lab.yml installing without the lockfile", checkLab(good.replace(/npm ci/g, "npm install")).length > 0],
+    ["other workflow reading a FIN_ variable", checkOther("x.yml", "env:\n  A: ${{ vars.FIN_EXPORT_AGE_RECIPIENT }}\n").length > 0],
     ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
   ];
   let bad = 0;

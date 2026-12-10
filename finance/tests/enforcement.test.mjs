@@ -121,6 +121,9 @@ test("property: after random interleavings the chain-only rebuild equals the liv
         const b = await balance(j.admin, acc);
         const open = Number((await j.admin.query("select coalesce(sum(reserved_cents + held_cents), 0) s from fin.v_money where account = $1 or account like $1 || '/%'", [acc])).rows[0].s);
         ok(open <= b.ceiling, `${acc}: open liabilities ${open} above ceiling ${b.ceiling}`);
+        // Review round 1 (A11): everything committed stays under the ceiling unless the account is frozen (an honest overrun).
+        if (!b.frozen) ok(b.committed <= b.ceiling, `${acc}: committed ${b.committed} above ceiling ${b.ceiling} while not frozen`);
+        ok(b.committed >= 0, `${acc}: negative committed`);
       }
     }
     const rows = await exportRows(j.admin);

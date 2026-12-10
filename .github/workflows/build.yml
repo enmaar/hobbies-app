@@ -116,12 +116,12 @@ jobs:
           PGPASSWORD: throwaway-test-only
           HOBBIES_DISPOSABLE_DB: "1"
         run: |
-          cd finance && npm install --no-save --no-audit --no-fund pg@8.13.1 > /dev/null && cd ..
+          cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null && cd ..
           # D138 defence in depth: no other workflow can reach the lab environments or FIN_ secrets (with a self-test).
           node scripts/lab-workflow-check.mjs --self-test && node scripts/lab-workflow-check.mjs
           # Precondition 1: Claude's safety lock blocks the lab branch, deployment approvals and environment/ruleset writes.
           python3 .claude/hooks/test_hooks.py
-          for t in arith f01-f02 f03 f04-f06 enforcement; do node finance/tests/$t.test.mjs; done
+          for t in arith f01-f02 f03 f04-f06 enforcement round1; do node finance/tests/$t.test.mjs; done
           # The journal survives a database restart (same chain, same state, in-flight held, spending continues).
           node finance/tests/restart.test.mjs before
           docker restart ${{ job.services.postgres.id }} > /dev/null

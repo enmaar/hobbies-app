@@ -83,18 +83,20 @@ create function fin.brussels_month(ts timestamptz) returns text language sql imm
   select to_char(ts at time zone 'Europe/Brussels', 'YYYY-MM')
 $$;
 
+-- Unambiguous canonical form (review round 1): a JSON array where every field keeps its place and NULL stays null
+-- (never ''), so no value can be moved across a field border or turned from NULL into '' without changing the hash.
 create function fin.canon(l fin.ledger) returns text language sql immutable as $$
-  select concat_ws('|', l.seq::text, l.type, coalesce(l.account, ''), coalesce(l.approval, ''), coalesce(l.intent, ''),
-    coalesce(l.attempt, ''), coalesce(l.recon, ''), l.amount::text, coalesce(l.win, ''), l.actor,
-    to_char(l.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), l.payload::text, l.prev_hash)
+  select jsonb_build_array(l.seq::text, l.type, l.account, l.approval, l.intent, l.attempt, l.recon, l.amount::text, l.win,
+    l.actor, to_char(l.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), l.payload, l.prev_hash)::text
 $$;
 
 create function fin.entry_hash(l fin.ledger) returns text language sql immutable as $$
   select encode(sha256(convert_to(fin.canon(l), 'UTF8')), 'hex')
 $$;
 
+-- 32 hex digits from two random UUIDs (244 random bits) through SHA-256: no fixed version digits.
 create function fin._mint(kind text) returns text language sql volatile as $$
-  select kind || '_' || replace(gen_random_uuid()::text, '-', '')
+  select kind || '_' || substr(encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex'), 1, 32)
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -305,6 +307,10 @@ begin
     if price < 0 or mx < 0 then raise exception 'fin: negative price or maximum in %', coalesce(d->>'name', '?'); end if;
     total := total + price * mx;
   end loop;
+  if coalesce(p_fee, 0) < 0 then raise exception 'fin: negative per-request fee'; end if;
+  -- Sanity band for the ECB rate (provider currency per 1 EUR): USD/GBP/CHF-class currencies. Anything else needs an
+  -- owner-approved change here, never a silent tiny worst case.
+  if p_fx < 0.2 or p_fx > 5 then raise exception 'fin: exchange rate % is outside the sane band 0.2-5', p_fx; end if;
   total := total + coalesce(p_fee, 0);
   -- Multiply first, divide last: one exact division, then one rounding up.
   return ceil(total * 1.05 * 1.21 * 100 / p_fx)::bigint;
@@ -326,6 +332,14 @@ create function fin._freeze(p_account text, p_reason text) returns void language
 begin
   perform fin._append('FREEZE', p_account, null, null, null, null, 0, null, jsonb_build_object('reason', p_reason));
 end $$;
+
+create function fin._known_account(p_account text) returns boolean language sql immutable as $$
+  select p_account in ('INITIAL', 'INITIAL/LAB', 'INITIAL/CREATION', 'OPERATIONAL') or p_account ~ '^OPERATIONAL/[0-9]{4}-(0[1-9]|1[0-2])$'
+$$;
+
+create function fin.is_test_mode() returns boolean language sql stable security definer set search_path = fin, pg_catalog as $$
+  select test_mode from fin.config where id = 1
+$$;
 
 create function fin._fx_ok(p_fx_date date) returns boolean language sql volatile security definer set search_path = fin, pg_catalog as $$
   select p_fx_date is not null
@@ -356,9 +370,18 @@ begin
   if p_owner_words is null or length(trim(p_owner_words)) = 0 or p_source is null then
     raise exception 'fin: an approval needs the owner''s exact words and their source';
   end if;
-  if p_amount is null or p_amount <= 0 or p_max_request_cents <= 0 or p_max_requests <= 0 or p_max_attempts <= 0 then
+  if p_amount is null or p_max_request_cents is null or p_max_requests is null or p_max_attempts is null
+     or p_valid_from is null or p_valid_until is null then
+    raise exception 'fin: every approval limit and both validity times must be given';
+  end if;
+  if p_amount <= 0 or p_max_request_cents <= 0 or p_max_requests <= 0 or p_max_attempts <= 0 then
     raise exception 'fin: approval amounts and limits must be positive';
   end if;
+  if p_max_request_cents > p_amount then raise exception 'fin: per-request maximum above the approval amount'; end if;
+  if p_categories is null or cardinality(p_categories) = 0 or array_position(p_categories, null) is not null then
+    raise exception 'fin: an approval needs at least one category';
+  end if;
+  if p_provider_account is null or p_model is null then raise exception 'fin: an approval names one provider account and model'; end if;
   if p_valid_until <= p_valid_from then raise exception 'fin: approval expires before it starts'; end if;
   if p_account in ('INITIAL/LAB', 'INITIAL/CREATION') then
     if p_standing then raise exception 'fin: a standing monthly approval belongs to OPERATIONAL'; end if;
@@ -444,6 +467,7 @@ end $$;
 create function fin.unfreeze(p_account text, p_owner_words text) returns void language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 begin
   perform fin._lock();
+  if p_account is not null and not fin._known_account(p_account) then raise exception 'fin: unknown account %', p_account; end if;
   if p_owner_words is null or length(trim(p_owner_words)) = 0 then raise exception 'fin: only the owner unfreezes, with their words'; end if;
   perform fin._append('UNFREEZE', p_account, null, null, null, null, 0, null, jsonb_build_object('owner_words', p_owner_words));
 end $$;
@@ -474,7 +498,6 @@ begin
     raise exception 'fin: logical key must be <category:target:profile>#<ordinal>';
   end if;
   if exists (select 1 from fin.ledger where type = 'INTENT' and payload->>'logical_key' = p_logical_key) then
-    perform fin._log('DUPLICATE_KEY', jsonb_build_object('logical_key', p_logical_key));
     raise exception 'fin: duplicate logical key % (refused; a deliberate redo needs the next ordinal)', p_logical_key
       using errcode = '23505';
   end if;
@@ -570,6 +593,10 @@ begin
   v_scope := v_acc;
   loop
     c := fin.ceiling_of(v_scope);
+    if fin.committed_of(v_scope) < 0 then
+      perform fin._freeze(null, 'negative committed amount on ' || v_scope);
+      return jsonb_build_object('ok', false, 'reason', 'negative committed amount on ' || v_scope || ' (frozen)');
+    end if;
     v_avail := c - fin.committed_of(v_scope) - fin.margin_of(c);
     if i.worst_cents > v_avail then
       perform fin._set_intent_status(p_intent, 'DEFERRED_BUDGET', 'cap ' || v_scope);
@@ -749,6 +776,7 @@ end $$;
 create function fin.freeze(p_account text, p_reason text) returns void language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 begin
   perform fin._lock();
+  if p_account is not null and not fin._known_account(p_account) then raise exception 'fin: unknown account %', p_account; end if;
   perform fin._append('FREEZE', p_account, null, null, null, null, 0, null, jsonb_build_object('reason', p_reason));
 end $$;
 
@@ -762,7 +790,9 @@ begin
 end $$;
 
 -- One provider usage/invoice line (real gross in cents, already at the invoice's real rate).
--- Matches by idempotency key or provider request id; returns what it did.
+-- Matches by idempotency key (derived from the attempt id, so it also works for an attempt whose MARK_SENDING was
+-- lost in a recovery) or provider request id, always within the same provider account. The invoice is
+-- authoritative: an attempt still in flight is held and settled at the invoiced amount (review round 1).
 create function fin.recon_line(p_recon text, p_provider_account text, p_idem_key text, p_provider_request_id text,
                                p_gross_cents bigint, p_vat_cents bigint, p_ref text) returns text
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
@@ -770,15 +800,20 @@ declare att text; a fin.v_attempt; diff bigint; acc text; accs text[]; tol bigin
 begin
   perform fin._lock();
   if p_recon !~ '^frec_[0-9a-f]{32}$' then raise exception 'fin: bad reconciliation id'; end if;
-  if p_idem_key is not null then
-    select attempt into att from fin.ledger where type = 'MARK_SENDING' and payload->>'idem_key' = p_idem_key;
+  if exists (select 1 from fin.ledger where type = 'RECON' and recon = p_recon) then raise exception 'fin: reconciliation run already closed'; end if;
+  if p_gross_cents is null then raise exception 'fin: an invoice line needs its gross amount'; end if;
+  if p_idem_key ~ '^idem_[0-9a-f]{32}$' then
+    select r.attempt into att from fin.ledger r
+      where r.type = 'RESERVE' and r.attempt = 'fatt_' || substr(p_idem_key, 6)
+        and (select i.payload->>'provider_account' from fin.ledger i where i.type = 'INTENT' and i.intent = r.intent) = p_provider_account;
   end if;
   if att is null and p_provider_request_id is not null then
     select attempt into att from fin.ledger where type in ('RECEIVED','LATE_ANSWER')
       and payload->>'provider_account' = p_provider_account and payload->>'provider_request_id' = p_provider_request_id limit 1;
   end if;
   if att is null then
-    -- A charge with no attempt at all (e.g. manual console use): booked and frozen.
+    -- A charge with no attempt at all (e.g. manual console use): booked and frozen. Never negative.
+    if p_gross_cents < 0 then raise exception 'fin: a negative unmatched line (credit) needs the owner, not the reconciler'; end if;
     select array_agg(distinct account) into accs from fin.v_approval where provider_account = p_provider_account and not revoked;
     acc := case when accs is not null and array_length(accs, 1) = 1 then accs[1] else 'INITIAL' end;
     if acc = 'OPERATIONAL' then acc := 'OPERATIONAL/' || fin.brussels_month(fin._now()); perform fin._month_open(substr(acc, 13)); end if;
@@ -790,28 +825,33 @@ begin
   end if;
   select * into a from fin.v_attempt where id = att;
   tol := greatest(10, ceil(abs(p_gross_cents) * 0.02)::bigint);
-  if a.state = 'HELD' then
+  if a.state in ('RESERVED', 'SENDING', 'RECEIVED', 'HELD') then
+    if p_gross_cents < 0 then raise exception 'fin: a negative amount can''t settle an attempt'; end if;
+    if a.state <> 'HELD' then
+      perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, p_recon, a.worst_cents, a.win,
+                          jsonb_build_object('reason', 'invoiced while ' || a.state));
+      if a.state = 'RESERVED' then perform fin._freeze(null, 'invoiced but never marked as sent: ' || a.id); end if;
+    end if;
     perform fin._append('SETTLE', a.account, a.approval, a.intent, a.id, p_recon, p_gross_cents, a.win,
                         jsonb_build_object('source', 'reconciliation', 'ref', p_ref, 'vat_cents', p_vat_cents));
     perform fin._set_intent_status(a.intent, 'DONE', 'settled by reconciliation');
     if p_gross_cents > a.worst_cents then perform fin._freeze(null, 'overcharge on ' || a.id); end if;
     return 'SETTLED';
-  elsif a.state in ('SETTLED', 'DISPOSED', 'RELEASED') then
-    diff := p_gross_cents - (select spent_cents from fin.v_money where attempt = a.id);
-    if diff <> 0 then
-      perform fin._append('ADJUST', a.account, a.approval, a.intent, a.id, p_recon, diff, a.win,
-                          jsonb_build_object('ref', p_ref, 'vat_cents', p_vat_cents, 'after', a.state));
-    end if;
-    if a.state = 'RELEASED' and p_gross_cents > 0 then
-      perform fin._freeze(null, 'a released ("free") attempt was billed: ' || a.id);
-    elsif abs(diff) > tol then
-      perform fin._freeze(a.account, 'reconciliation difference ' || diff || ' cents on ' || a.id);
-    end if;
-    -- Overrun of the original window is shown honestly and freezes that account.
-    if fin.committed_of(a.account) > fin.ceiling_of(a.account) then perform fin._freeze(a.account, 'overrun'); end if;
-    return case when diff = 0 then 'MATCHED' else 'ADJUSTED' end;
   end if;
-  return 'OPEN_ATTEMPT_' || a.state;   -- still in flight: left for the gateway/sweep
+  -- Already closed (SETTLED, DISPOSED, RELEASED): any difference, a credit included, is an ADJUST in the original window.
+  diff := p_gross_cents - (select spent_cents from fin.v_money where attempt = a.id);
+  if diff <> 0 then
+    perform fin._append('ADJUST', a.account, a.approval, a.intent, a.id, p_recon, diff, a.win,
+                        jsonb_build_object('ref', p_ref, 'vat_cents', p_vat_cents, 'after', a.state));
+  end if;
+  if a.state = 'RELEASED' and p_gross_cents > 0 then
+    perform fin._freeze(null, 'a released ("free") attempt was billed: ' || a.id);
+  elsif abs(diff) > tol then
+    perform fin._freeze(a.account, 'reconciliation difference ' || diff || ' cents on ' || a.id);
+  end if;
+  -- Overrun of the original window is shown honestly and freezes that account.
+  if fin.committed_of(a.account) > fin.ceiling_of(a.account) then perform fin._freeze(a.account, 'overrun'); end if;
+  return case when diff = 0 then 'MATCHED' else 'ADJUSTED' end;
 end $$;
 
 -- Closes a run. Besides the per-line threshold, the whole run's net difference above max(0.10 EUR, 2 % of its gross)
@@ -821,6 +861,7 @@ language plpgsql volatile security definer set search_path = fin, pg_catalog as 
 declare net bigint; gross bigint;
 begin
   perform fin._lock();
+  if exists (select 1 from fin.ledger where type = 'RECON' and recon = p_recon) then raise exception 'fin: reconciliation run already closed'; end if;
   select coalesce(sum(amount), 0) into net from fin.ledger where recon = p_recon and type in ('ADJUST', 'UNMATCHED_CHARGE');
   gross := coalesce((p_totals->>'gross_cents')::bigint, 0);
   perform fin._append('RECON', null, null, null, null, p_recon, 0, null,
@@ -899,13 +940,12 @@ begin
   update fin.head set importing = false where id = 1;
   perform fin._append('FREEZE', null, null, null, null, null, 0, null,
                       jsonb_build_object('reason', 'recovered from export; owner must reconcile and unfreeze', 'owner_words', p_owner_words));
+  -- Every attempt still open in the export is held at worst case, RESERVED included: the export is older than the lost
+  -- database, so it may have been sent (and charged) afterwards. Only reconciliation or an owner DISPOSE ends it.
   for a in select * from fin.v_attempt where state in ('RESERVED','SENDING','RECEIVED') loop
-    if a.state = 'RESERVED' then
-      perform fin._append('RELEASE', a.account, a.approval, a.intent, a.id, null, 0, a.win, '{"reason":"recovery: never marked as sent"}');
-    else
-      perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win, '{"reason":"recovery: outcome unknown"}');
-      held := held + 1;
-    end if;
+    perform fin._append('HOLD', a.account, a.approval, a.intent, a.id, null, a.worst_cents, a.win,
+                        jsonb_build_object('reason', 'recovery: outcome unknown (was ' || a.state || ' in the export)'));
+    held := held + 1;
   end loop;
   return jsonb_build_object('held', held, 'verify', fin.verify_chain());
 end $$;

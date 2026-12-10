@@ -6,9 +6,12 @@ import { createHash } from "node:crypto";
 
 const ZERO = "0".repeat(64);
 
+// Same canonical form as fin.canon: a JSON array, NULL kept as null, the payload as Postgres printed it. Postgres prints
+// a jsonb array as "[a, b, ...]" and escapes strings like JSON.stringify for the characters these fields can hold.
+const str = (v) => (v === null || v === undefined ? "null" : JSON.stringify(String(v)));
 export function canon(r) {
-  return [String(r.seq), r.type, r.account ?? "", r.approval ?? "", r.intent ?? "", r.attempt ?? "", r.recon ?? "",
-    String(r.amount), r.win ?? "", r.actor, r.at, r.payload_text, r.prev_hash].join("|");
+  return "[" + [str(r.seq), str(r.type), str(r.account), str(r.approval), str(r.intent), str(r.attempt), str(r.recon),
+    str(r.amount), str(r.win), str(r.actor), str(r.at), r.payload_text, str(r.prev_hash)].join(", ") + "]";
 }
 
 export function verifyExport(rows) {
