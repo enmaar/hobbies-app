@@ -81,7 +81,7 @@ test("runner: throwaway first logins are random, strong and safe to quote", asyn
   ok(a !== b, "different every time");
   for (const x of [a, b]) {
     ok(/^[A-Za-z0-9_-]{43}$/.test(x), "only letters, digits, _ and - (no quote can break the SQL)");
-    ok(/[a-z]/.test(x) && /[A-Z]/.test(x) && /[0-9]/.test(x), "mixed character kinds");
+    ok(x.startsWith("Tq7"), "fixed prefix gives upper, lower and digit for Neon's strength check");
   }
 });
 

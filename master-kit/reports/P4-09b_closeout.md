@@ -271,3 +271,8 @@ secrets and keeps statement text in its Query performance history. Change (`fina
 **Executed:** runner 4/4 (install with no login secrets in the environment → both roles can log in and hold a verifier
 of two different throwaway secrets → emulated Console reset → selfcheck → export verifies; probe role gone; nothing
 sensitive printed; never installs twice), workflow checker OK, checker self-test 58.
+
+**Internal review (two fresh reviewers): 9.4 / 9.4 accept.** One reviewer also executed the refusal path for real
+(a database role without CREATEROLE): "refused a first login secret (error code 42501); nothing was installed", no
+`fin` schema and no probe role left. Follow-ups applied: recovery note for a half-finished install (DEFERRED), a
+"replaced by D147" marker in `P4-09b.md`, a meaningless test assertion replaced.
