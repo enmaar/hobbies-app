@@ -165,3 +165,20 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-10m review round 1 (B-F5) | Several quick taps on the test picker can start overlapping scene builds (cancelled builds keep using CPU until done); only the Hobbies Test picker can do this | the batch that switches the living scene on | Open |
 | P4-10m review round 1 (B-F6) | Living-scene layers are capped at 1080 px wide, so slightly soft on 1440p screens | P4-10 / P7-09 | Open (info) |
 | P4-10m | Night/driving (CALM) and the weapon fly-in on the living scene are covered by unit tests and source only, not on a device | the batch that switches the living scene on | Open |
+
+## P4-09b (financial journal) internal reviews, 2026-12-10
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| P4-09b r1 / V3 / V4 | `fin.release` doesn't check the lease owner: any gateway session can release another worker's in-flight attempt by claiming a documented free refusal | P4-13 (before any real adapter) | Open |
+| P4-09b r1 / A2 / B2 | A standing approval's per-month amount is not its own cap (only the OPERATIONAL month cap applies) | P4-13 (before any standing approval) | Open |
+| P4-09b B2-F3 / V4-5 | No owner correction entry for an account a credit drove below zero (it freezes and stays frozen); a lone credit line on a usage-settled attempt makes spent negative instead of 0 (only that account freezes) | P4-13 (before real reconciliation) | Open |
+| P4-09b V4-4 | Split lines of one correct invoice are judged per running partial sum, so a correct split can freeze for nothing (fails closed); judge each attempt's run total once at close | P4-13 | Open |
+| P4-09b V4-7 | `export_rows` emits amounts as JSON numbers: above 2^53 cents the independent JS check fails (fails closed, export refused); emit text + BigInt | P4-13 | Open |
+| P4-09b V4-8 | A documented free refusal arriving after an invoice already settled the attempt makes the gateway throw (no money moves) but is not explicitly frozen | P4-13 | Open |
+| P4-09b r1 | The gateway role can read `owner_words` of approvals (private Neon only, never logged) | rethink | Open (info) |
+| P4-09b r1 | The total of approvals may exceed what is left on the account (reserve still enforces every cap) | rethink | Open (info) |
+| P4-09b r1 | Views scan the whole ledger (tiny journal; performance only) | when the journal grows | Open (info) |
+| P4-09b B2-F5 | `recon_line` accepts a run id that `recon_open` never recorded (recon_open writes nothing) | P4-13 | Open (info) |
+| P4-09b V4-1/2/3 | Safety-lock and static workflow-check forms that need deliberate evasion (`bash -c`, `eval`, duplicate `branch=`, `?branch=` in a URL, YAML anchors/inline maps, `gh api -f default_branch`); the real gate is the owner's per-run environment approval + branch policy | next tooling step | Open |
+| P4-09b r1 | `gh run rerun` is not blocked (a re-run of an environment job needs the owner's approval again) | — | Open (info) |
+| P4-09b plan | Neon may refuse a pre-computed SCRAM verifier: the runner probes first and stops before installing anything; confirm in the owner's first lab run | owner lab run 1 | Open |

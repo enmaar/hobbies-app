@@ -1,0 +1,99 @@
+// P4-09b (D138, design §8 "defence in depth"): plain-text checks of the GitHub workflows, run in build.yml.
+//  1. No workflow other than lab.yml names a lab environment or a FIN_ secret.
+//  2. No workflow uses pull_request_target (it would hand secrets to pull-request code).
+//  3. lab.yml starts only by workflow_dispatch, has the branch guard for refs/heads/lab, every job with an
+//     environment needs that guard, and it never references a provider key.
+// `--self-test` proves each rule catches a bad sample.
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const LAB_ENVS = /\b(lab-admin|lab-send|lab-reconcile)\b/i;
+const FIN_SECRET = /(secrets|vars)\.FIN_|(secrets|vars)\[|toJSON\((secrets|vars)\)|workflows\/lab\.ya?ml/i;
+
+export function checkOther(name, text) {
+  const out = [];
+  const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  if (LAB_ENVS.test(code)) out.push(`${name}: names a lab environment`);
+  if (FIN_SECRET.test(code)) out.push(`${name}: reads a FIN_ secret`);
+  if (/pull_request_target/.test(code)) out.push(`${name}: uses pull_request_target`);
+  // Review round 2 (A-m6): an environment name built by an expression could spell a lab environment.
+  // (Verification V3 F-6: any key order and quoted keys; every line indented under the environment key is checked.)
+  const lines = code.split("\n");
+  for (let k = 0; k < lines.length; k++) {
+    const m = /^(\s*)(?:-\s*)?["']?environment["']?\s*:(.*)$/.exec(lines[k]);
+    if (!m) continue;
+    let dyn = m[2].includes("${{");
+    for (let n = k + 1; n < lines.length && (lines[n].trim() === "" || lines[n].search(/\S/) > m[1].length); n++) dyn ||= lines[n].includes("${{");
+    if (dyn) { out.push(`${name}: builds an environment name from an expression`); break; }
+  }
+  return out;
+}
+
+export function checkLab(text) {
+  const out = [];
+  const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  const onBlock = (code.match(/^on:\n([\s\S]*?)^\S/m) ?? [])[1] ?? "";
+  const triggers = [...onBlock.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]);
+  if (triggers.length !== 1 || triggers[0] !== "workflow_dispatch") out.push(`lab.yml: triggers must be only workflow_dispatch (found ${triggers.join(", ") || "none"})`);
+  if (/pull_request_target|workflow_run|schedule:|repository_dispatch/.test(code)) out.push("lab.yml: forbidden trigger");
+  if (!/\$GITHUB_REF" != "refs\/heads\/lab"/.test(code)) out.push("lab.yml: branch guard for refs/heads/lab missing");
+  const jobs = code.split(/^ {2}(?=[a-z][a-z-]*:\n)/m).slice(1);
+  for (const j of jobs) {
+    const name = j.split(":")[0];
+    if (/^\s{4}environment:/m.test(j) && !/^\s{4}needs: branch-guard$/m.test(j)) out.push(`lab.yml: job ${name} has an environment but does not need branch-guard`);
+    const envs = (j.match(/^\s{4}environment:\s*(\S+)/m) ?? [])[1];
+    if (envs && !LAB_ENVS.test(envs)) out.push(`lab.yml: job ${name} uses unknown environment ${envs}`);
+  }
+  if (/OPENAI|PROVIDER_KEY|API_KEY/i.test(code)) out.push("lab.yml: references a provider key (none exists in P4-09b)");
+  if (!/permissions:\n\s+contents: read/.test(code)) out.push("lab.yml: permissions must be contents: read");
+  if (!/persist-credentials: false/.test(code)) out.push("lab.yml: checkout must not keep credentials");
+  // Review round 1: actions pinned by commit SHA and the driver installed only from the committed lockfile.
+  for (const m of code.matchAll(/uses:\s*(\S+)/g)) if (!/@[0-9a-f]{40}$/.test(m[1])) out.push(`lab.yml: ${m[1]} is not pinned by commit SHA`);
+  if (/npm (install|i)\b/.test(code) || !/npm ci\b/.test(code)) out.push("lab.yml: install the driver only with npm ci from the lockfile");
+  if (/secrets\.FIN_EXPORT_PASSPHRASE|openssl enc/.test(code)) out.push("lab.yml: the export is encrypted to the owner's public key, not a passphrase");
+  return out;
+}
+
+export function checkAll(dir) {
+  const out = [];
+  for (const f of readdirSync(dir).filter((x) => /\.ya?ml$/.test(x))) {
+    const t = readFileSync(join(dir, f), "utf8");
+    out.push(...(f === "lab.yml" ? checkLab(t) : checkOther(f, t)));
+  }
+  return out;
+}
+
+function selfTest() {
+  const good = readFileSync(new URL("../.github/workflows/lab.yml", import.meta.url), "utf8");
+  const cases = [
+    ["other workflow naming lab-send", checkOther("x.yml", "jobs:\n  a:\n    environment: lab-send\n").length > 0],
+    ["other workflow with an expression environment", checkOther("x.yml", "jobs:\n  a:\n    environment: ${{ format('lab-{0}', 'send') }}\n").length > 0],
+    ["other workflow with an expression environment name", checkOther("x.yml", "jobs:\n  a:\n    environment:\n      name: ${{ inputs.e }}\n").length > 0],
+    ["other workflow with an expression name after another key", checkOther("x.yml", "jobs:\n  a:\n    environment:\n      url: https://x\n      name: ${{ inputs.e }}\n").length > 0],
+    ["other workflow with a quoted environment key", checkOther("x.yml", "jobs:\n  a:\n    \"environment\": ${{ inputs.e }}\n").length > 0],
+    ["a plain environment in another workflow is fine", checkOther("x.yml", "jobs:\n  a:\n    environment: preview\n    steps:\n      - run: echo ${{ github.sha }}\n").length === 0],
+    ["other workflow reading a FIN_ secret", checkOther("x.yml", "env:\n  A: ${{ secrets.FIN_DB_HOST }}\n").length > 0],
+    ["pull_request_target", checkOther("x.yml", "on:\n  pull_request_target:\n").length > 0],
+    ["comment mentioning lab-send is fine", checkOther("x.yml", "# never use lab-send here\non:\n  push:\n").length === 0],
+    ["the real lab.yml passes", checkLab(good).length === 0],
+    ["lab.yml with a push trigger", checkLab(good.replace("on:\n  workflow_dispatch:", "on:\n  push:\n  workflow_dispatch:")).length > 0],
+    ["lab.yml without the branch guard", checkLab(good.replace('"$GITHUB_REF" != "refs/heads/lab"', '"$GITHUB_REF" != "refs/heads/x"')).length > 0],
+    ["lab.yml job skipping the guard", checkLab(good.replace("needs: branch-guard\n    if: inputs.action == 'selfcheck'", "if: inputs.action == 'selfcheck'")).length > 0],
+    ["lab.yml with an action pinned by tag", checkLab(good.replace(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@v4")).length > 0],
+    ["lab.yml installing without the lockfile", checkLab(good.replace(/npm ci/g, "npm install")).length > 0],
+    ["other workflow reading a FIN_ variable", checkOther("x.yml", "env:\n  A: ${{ vars.FIN_EXPORT_AGE_RECIPIENT }}\n").length > 0],
+    ["lab.yml with a provider key", checkLab(good.replace("FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}", "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}")).length > 0],
+  ];
+  let bad = 0;
+  for (const [n, pass] of cases) { console.log((pass ? "PASS " : "FAIL ") + n); if (!pass) bad++; }
+  if (bad) { console.log(`self-test: ${bad} failed`); process.exit(1); }
+  console.log(`self-test: ${cases.length} passed`);
+}
+
+if (process.argv.includes("--self-test")) selfTest();
+else {
+  const problems = checkAll(new URL("../.github/workflows/", import.meta.url).pathname);
+  for (const p of problems) console.log("::error::" + p);
+  if (problems.length) process.exit(1);
+  console.log("lab workflow checks: OK (no other workflow can reach the lab environments or FIN_ secrets)");
+}

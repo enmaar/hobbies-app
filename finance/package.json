@@ -1,0 +1,9 @@
+{
+  "name": "hobbies-finance-journal",
+  "private": true,
+  "description": "P4-09b financial journal tooling (lab runner + tests). Installed only with `npm ci` from the committed lockfile.",
+  "type": "module",
+  "dependencies": {
+    "pg": "8.13.1"
+  }
+}
