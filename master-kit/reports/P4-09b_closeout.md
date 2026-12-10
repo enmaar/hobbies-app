@@ -1,10 +1,11 @@
 # P4-09b closeout: external review 7.8 (CLOSEOUT REQUIRED), mock only
 
-**Status (2026-12-10, latest):** the ChatGPT verification of this closeout scored **8.6, BLOCK** with three bounded
-corrections. They are done (§8): internal 8.4/8.3 → 8.5/8.4 after the two D110 rounds, then one owner-approved bounded
-fix (card 2026-12-10 11:46 UTC) verified at **9.3 / 9.3 (accept)**. Ready for the second ChatGPT verification
-(`reports/P4-09b_verification2_chatgpt_prompt.md`). No app code changed, so no emulator run (owner, 10:22 UTC).
-**Owner AC4 (the Neon lab runs) stays pending. G07 stays OPEN.** €0 spent, mock provider only.
+**Status (2026-12-10, latest):** second ChatGPT verification **8.8, BLOCK** (correction 1 closed; three remaining
+changes). Done (§9): internal 9.3 / 8.9 → one fix → **9.3 / 9.3 accept**. Ready for the third ChatGPT verification
+(`reports/P4-09b_verification3_chatgpt_prompt.md`). No app code, no emulator run. **Owner AC4 pending. G07 OPEN.** €0.
+
+Before that: the first ChatGPT verification of this closeout scored **8.6, BLOCK** with three bounded
+corrections, done in §8 (internal 8.4/8.3 → 8.5/8.4, then an owner-approved bounded fix verified 9.3 / 9.3).
 
 Earlier status: corrections done. Internal verification 8.8 / 8.6 after the two internal correction rounds D110 allows,
 both blocking only on one workflow-checker gap; the owner then approved one bounded fix (card 2026-12-10 09:48 UTC),
@@ -120,7 +121,7 @@ but refused by GitHub itself.
 
 ## 7. Next
 
-ChatGPT verification of §8 (prompt `reports/P4-09b_verification2_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
+ChatGPT verification of §9 (prompt `reports/P4-09b_verification3_chatgpt_prompt.md`) → owner merges the PR into `integration` → owner's free
 Neon sign-up and GitHub lab setup (steps in the project files; the reconciler must use the **direct**, non-pooler
 connection) → AC4 runs. G07 stays OPEN.
 
@@ -168,3 +169,34 @@ closeout **33**, runner 4, restart 1+1, hooks 97/97, checker self-test 58. Faili
 **Internal reviews (two fresh reviewers each):** `77d52c3` 8.4 / 8.3 BLOCK → `d6d5b0f` 8.5 / 8.4 BLOCK (pending
 overcharge not counted) → owner card "Yes, one more small fix" → `1e23590` **9.3 / 9.3 accept**. Deferred: DEFERRED.md
 "P4-09b verification 2" rows.
+
+## 9. Second ChatGPT verification 8.8 (BLOCK): three remaining changes
+
+Commits: `9ec0239` (changes) → `90b55df` (internal round 1) → docs. **Corrected commit `90b55df`.**
+
+**1. A late free refusal (after the gateway's timeout) uses the same locked contradiction handling.** The gateway's
+late-answer path sends a late `free_refusal` to `fin.release(..., documented free refusal)`, which decides under the
+journal lock. Test: timeout → held → final invoice settles 4¢ → the refusal arrives: 4¢ still booked, one
+CONTRADICTION, journal frozen, **exactly one provider call**, no late errors. (A late refusal after a timeout hold with
+no invoice is also a contradiction: fails closed, the owner disposes.)
+
+**2. The unresolved-charge block is checked again in `mark_sending`** (`fin._provider_blocked`, also used by `reserve`),
+and `mark_sending` also refuses a job that is DONE or that the owner named in a resolution. Tests: a reservation made
+before an unidentified charge arrives sends nothing after an ordinary unfreeze (zero sends) and sends only after the
+owner's attribution; a reservation of the very job the owner names never sends, other jobs send again.
+
+**3. Unkeyed recovered charges: explicit owner resolution, counted once on the right approval and account.**
+`fin.resolve_charge(provider, line, job, approval, unrelated, words)`: the owner names the job, or states explicitly
+`unrelated` (refused for a line carrying an app idempotency key); until then every send to that provider waits. The
+charge then **moves**, exactly once, from the account it was booked on (the parent `INITIAL` when LAB and CREATION share
+the provider) to the approval's account and window, and counts against that approval (money and one request);
+`committed_of` and the independent rebuild (`verify.mjs`) apply the same move; a move that passes a ceiling freezes.
+Test (shared provider): two unkeyed charges 7 and 5 → INITIAL 12 / LAB 0 / CREATION 0, retries refused, one provider
+call → job named (LAB) → 12 / 7 / 0 → null job, unrelated (CREATION) → 12 / 7 / 5 → LAB approval 15 defers an 11¢
+request, CREATION work settles 4 → 16 / 7 / 9, **two provider calls in total**, rebuild equals live.
+
+**Executed (final code):** arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9, round2 9, closeout **37**,
+runner 4, restart 1+1, hooks 97/97, checker 58. Failing first on `7468963`: the late refusal and early-reservation tests
+fail, and with the tests adapted to the old 5-argument `resolve_charge` the explicit-unrelated checks fail too; the
+named-job reservation test fails on `9ec0239`. **Internal reviews:** `9ec0239` 9.3 / 8.9 (blocker: an early reservation
+of a job the owner named could still send) → `90b55df` **9.3 / 9.3 accept**. Deferred: DEFERRED.md "P4-09b verification 3".
