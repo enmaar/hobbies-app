@@ -61,7 +61,7 @@ import java.io.File
  *        test_restore_settled 1 (the screen's clean-up, then the strict settled check) · test_legacy_room <fixture.json>
  *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row) ·
  *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
- *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
+ *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)

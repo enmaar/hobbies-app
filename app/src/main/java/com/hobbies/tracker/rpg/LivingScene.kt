@@ -176,7 +176,7 @@ object LivingScene {
         p.xfermode = screen
         for (i in 0 until tun.bokeh) {
             val mo = SceneMotion.bokeh(i, t)
-            val s = mo.size * L.h * 2.6f
+            val s = mo.size * L.h * SceneMotion.BOKEH_RADIUS
             val x = mo.x * L.w; val y = mo.y * L.h
             p.alpha = (255 * mo.alpha).roundToInt().coerceIn(0, 255)
             r.set(x - s, y - s, x + s, y + s)
@@ -184,7 +184,7 @@ object LivingScene {
         }
         p.xfermode = null; p.alpha = 255
 
-        // 7. Blurred foreground strip, fastest (Lively only).
+        // 7. Blurred foreground strip, fastest (Lively and Cinematic).
         L.front?.let { f -> m.reset(); camera(L, t, tun, SceneMotion.NEAR, m); c.drawBitmap(f, m, p) }
 
         // 8. Warm grade and vignette, then the sticker-set frame on top (it never moves).
@@ -297,7 +297,7 @@ object LivingScene {
     /** Atmospheric haze in the light's colour, strongest just above the horizon (baked into the far layer). */
     private fun haze(far: Bitmap, light: SceneMotion.Light, k: Float) {
         val h = far.height.toFloat(); val c0 = light.color and 0x00FFFFFF
-        fun a(v: Float) = ((v * k / 0.12f * 0.12f * light.strength * 255).roundToInt().coerceIn(0, 255) shl 24) or c0
+        fun a(v: Float) = ((v * k * light.strength * 255).roundToInt().coerceIn(0, 255) shl 24) or c0
         Canvas(far).drawRect(0f, 0f, far.width.toFloat(), h, Paint().apply {
             shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(a(0.15f), a(1f), a(0.25f), c0), floatArrayOf(0f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
             xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)

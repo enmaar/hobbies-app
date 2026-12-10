@@ -2401,6 +2401,11 @@ adb shell am force-stop $PKG
 hero_route 6
 r=$(hook --es test_scene get)
 p410m "the Hobbies Test opens with the owner's pick (Cinematic, D146)" "$(val "$r" STYLE)" "CINEMATIC"
+sleep 3
+p410m "at start the Cinematic scene is the one drawn" "$(val "$(hook --es test_scene get)" SHOWN | cut -d: -f2)" "CINEMATIC"
+f1=$(frames_now); sleep 4; f2=$(frames_now)
+echo "P4-10m info: Cinematic frames $f1 -> $f2"
+p410m "the Cinematic picture draws new frames while it is on screen" "$(frames_moved "$f1" "$f2" 10)" "yes"
 r=$(hook --es test_scene set:style=GENTLE,sky=dusk); echo "$r"
 p410m "the Hobbies Test may show the living scene" "$(val "$r" ALLOWED)" "true"
 p410m "the Gentle look is picked" "$(val "$r" STYLE)" "GENTLE"
@@ -2422,7 +2427,7 @@ check p410m-gentle
 # Recorded on a bigger, sharper screen than the small test screen (reset afterwards).
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 # The recordings are also printed into the log (base64, "=====MP4 <name>" … "=====END"), like the PNGs above.
-for combo in GENTLE:dusk LIVELY:dusk CINEMATIC:dusk LIVELY:night CINEMATIC:night LIVELY:day CINEMATIC:day CINEMATIC:dawn LIVELY:dawn; do
+for combo in GENTLE:dusk LIVELY:dusk CINEMATIC:dusk LIVELY:night CINEMATIC:night LIVELY:day CINEMATIC:day LIVELY:dawn CINEMATIC:dawn; do
   name="p410m-$(echo "$combo" | tr 'A-Z:' 'a-z-')"
   hook --es test_scene "set:style=${combo%%:*},sky=${combo##*:}" > /dev/null
   hero_route 5
@@ -2442,7 +2447,7 @@ hero_route 6
 f1=$(frames_now); sleep 4; f2=$(frames_now)
 echo "P4-10m info: Motion Off frames $f1 -> $f2"
 r=$(hook --es test_scene get)
-p410m "Motion Off: the picture is still shown" "$(val "$r" SHOWN | cut -d: -f2-)" "LIVELY:dawn"
+p410m "Motion Off: the picture is still shown" "$(val "$r" SHOWN | cut -d: -f2-)" "CINEMATIC:dawn"
 p410m "Motion Off: it was drawn at least once" "$([ "${f1##*:}" -ge 1 ] && echo yes || echo "$f1")" "yes"
 p410m "Motion Off: the same picture stays still (no new frames beyond a redraw or two)" "$([ "${f1%%:*}" = "${f2%%:*}" ] && [ "${f2##*:}" -le $(( ${f1##*:} + 3 )) ] && echo yes || echo "first=$f1 second=$f2")" "yes"
 hook --es test_ui set: > /dev/null
@@ -2459,7 +2464,7 @@ p410m "the Still look is picked" "$(val "$r" STYLE)" "STILL"
 hero_route 4
 r=$(hook --es test_scene get)
 p410m "Still: the living scene is gone (the old picture is shown instead)" "$(val "$r" SHOWN)" "none"
-hook --es test_scene set:style=GENTLE,sky=now > /dev/null
+hook --es test_scene set:style=CINEMATIC,sky=now > /dev/null
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 check p410m
 echo "P4-10m device checks failed: $p410m_fail"

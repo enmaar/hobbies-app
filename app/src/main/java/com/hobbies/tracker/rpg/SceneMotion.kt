@@ -163,16 +163,19 @@ object SceneMotion {
     }
 
     /**
-     * Bokeh dot [i] at time [t]: a big, soft, out-of-focus light in front of the lens. Never over the hero (x 0.08-0.42),
-     * so his face stays clear; drifts very slowly. Size is a fraction of the height.
+     * Bokeh dot [i] at time [t]: a big, soft, out-of-focus light in front of the lens. Only on the right half (centre
+     * x >= [BOKEH_MIN_X]), so even the edge of the biggest disc stays clear of the hero (left ~40%); drifts very slowly.
+     * Size is a fraction of the height; the drawn disc radius is size * [BOKEH_RADIUS] of the height.
      */
+    const val BOKEH_MIN_X = 0.50f
+    const val BOKEH_RADIUS = 2.6f
+
     fun bokeh(i: Int, t: Float, seed: Int = 11): Mote {
         val r = java.util.Random((seed * 6151L) + i * 92821L)
-        val left = r.nextFloat() < 0.2f
-        val bx = if (left) r.nextFloat() * 0.07f else 0.44f + r.nextFloat() * 0.56f
+        val bx = 0.52f + r.nextFloat() * 0.48f
         val by = 0.1f + r.nextFloat() * 0.85f
         val ph = r.nextFloat() * 6.283f
-        val x = (bx + 0.012f * wave(t, 23f, ph)).coerceIn(if (left) 0f else 0.43f, if (left) 0.075f else 1f)
+        val x = (bx + 0.012f * wave(t, 23f, ph)).coerceIn(BOKEH_MIN_X, 1f)
         val y = (by + 0.02f * wave(t, 19f, ph * 1.7f)).coerceIn(0.05f, 0.98f)
         val a = 0.22f + 0.13f * (0.5f + 0.5f * wave(t, 8f + i, ph))
         return Mote(x, y, 0.010f + r.nextFloat() * 0.014f, a.coerceIn(0f, 1f), true)

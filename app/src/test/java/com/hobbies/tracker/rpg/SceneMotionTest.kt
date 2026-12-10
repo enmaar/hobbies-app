@@ -23,6 +23,8 @@ class SceneMotionTest {
     @Test fun onlyAnAllowedBuildShowsTheLivingScene() {
         assertEquals(SceneStyle.STILL, SceneMotion.effective(SceneStyle.LIVELY, allowed = false))
         assertEquals(SceneStyle.STILL, SceneMotion.effective(SceneStyle.GENTLE, allowed = false))
+        assertEquals(SceneStyle.STILL, SceneMotion.effective(SceneStyle.CINEMATIC, allowed = false))
+        assertEquals(SceneStyle.CINEMATIC, SceneMotion.effective(SceneStyle.CINEMATIC, allowed = true))
         assertEquals(SceneStyle.LIVELY, SceneMotion.effective(SceneStyle.LIVELY, allowed = true))
     }
 
@@ -177,7 +179,10 @@ class SceneMotionTest {
     @Test fun bokehNeverCoversTheHeroAndStaysInside() {
         for (i in 0 until 20) for (t in times.filterIndexed { k, _ -> k % 40 == 0 }) {
             val b = SceneMotion.bokeh(i, t)
-            assertTrue("bokeh $i at $t over the hero: ${b.x}", b.x < 0.08f || b.x > 0.42f)
+            // The whole disc (centre minus radius, radius in widths for the 720x400 scene, the widest drift and the
+            // camera zoom) stays right of the hero, who never reaches past ~0.42 of the width.
+            val radiusW = b.size * SceneMotion.BOKEH_RADIUS * 400f / 720f
+            assertTrue("bokeh $i at $t touches the hero: ${b.x} r=$radiusW", b.x - radiusW > 0.42f * SceneMotion.BASE_ZOOM)
             assertTrue(b.x in 0f..1f && b.y in 0f..1f && b.alpha in 0f..0.5f && b.size in 0.009f..0.025f)
             assertEquals(b, SceneMotion.bokeh(i, t))
         }
