@@ -702,7 +702,10 @@ begin
 
   -- Envelope: request count and money (standing approvals count per month window). No second margin.
   select u.used_cents, u.requests into v_used, v_reqs from fin._approval_usage(ap.id, v_win) u;
-  if not exists (select 1 from fin.v_attempt where intent = p_intent and (not ap.standing or v_attempt.win = v_win)) and v_reqs >= ap.max_requests then
+  -- A new job needs a free request; a retry of a job already counted must not be over the limit either (an attribution
+  -- may have used the request up since): it waits instead of burning attempts (third verification, review follow-up).
+  if (not exists (select 1 from fin.v_attempt where intent = p_intent and (not ap.standing or v_attempt.win = v_win)) and v_reqs >= ap.max_requests)
+     or v_reqs > ap.max_requests then
     perform fin._set_intent_status(p_intent, 'DEFERRED_BUDGET', 'approval request count used up');
     return '{"ok":false,"reason":"approval request count used up","deferred":true}';
   end if;
@@ -761,6 +764,13 @@ begin
     perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'an unidentified provider charge awaits the owner''s resolution'));
     return false;
   end if;
+  -- The owner identified an earlier charge as this very job (or it was ended otherwise): a reservation made before
+  -- that never sends.
+  if i.status = 'DONE' or exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
+                                    and r.payload->>'logical_key' = i.logical_key) then
+    perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'this job is already done (resolved by the owner)'));
+    return false;
+  end if;
   -- The approval's limits again, now: an attribution after this reservation was made (fin.resolve_charge, a
   -- recovered charge) may have used up its money or requests. This reservation is already in the usage (counted
   -- once). Over a limit: never sent; the reservation is released at once and the job waits (DEFERRED_BUDGET).
@@ -785,13 +795,6 @@ begin
       return false;
     end if;
   end;
-  -- The owner identified an earlier charge as this very job (or it was ended otherwise): a reservation made before
-  -- that never sends.
-  if i.status = 'DONE' or exists (select 1 from fin.ledger r where r.type = 'RESOLVE' and r.payload->>'provider_account' = i.provider_account
-                                    and r.payload->>'logical_key' = i.logical_key) then
-    perform fin._log('SEND_REFUSED', jsonb_build_object('attempt', a.id, 'why', 'this job is already done (resolved by the owner)'));
-    return false;
-  end if;
   if p_provider_account is null or p_model is null
      or p_provider_account is distinct from i.provider_account or p_model is distinct from i.model
      or p_provider_account is distinct from ap.provider_account or p_model is distinct from ap.model then

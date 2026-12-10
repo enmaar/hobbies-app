@@ -1097,4 +1097,40 @@ test("a charge moved onto a child account above its ceiling freezes the child; t
   } finally { await j.close(); }
 });
 
+test("the request limit is re-checked before sending too, and a retry waits instead of using up attempts", async () => {
+  const j = await freshJournal("fin_cv4_reqs");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin, { maxRequests: 1, maxAttempts: 3 });
+    const ib = await intent(gw, apr, { key: "lab_image:req-b:hd#1", dims: DIM10, fx: FX });
+    const res = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [ib])).rows[0].r;
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "console", lines: [{ requestId: "c-r", grossCents: 3, ref: "rq-1" }] });
+    await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')").catch(() => {});
+    await j.admin.query("select fin.unfreeze(null, 'owner')");
+    await j.admin.query("select fin.resolve_charge('mock-provider', 'rq-1', null, $1, true, 'owner: console test')", [apr]);
+    eq((await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [res.attempt])).rows[0].ok, false, "2 requests > 1: not sent");
+    const prov = mockProvider();
+    const g = new Gateway({ db: gw, provider: prov, worker: "w2" });
+    for (let k = 0; k < 3; k++) eq((await g.run(ib)).status, "deferred", "retry " + k + " waits");
+    eq((await j.admin.query("select count(*)::int n from fin.v_attempt where intent = $1", [ib])).rows[0].n, 1, "no attempt burnt by retries");
+    eq(prov.calls, 0, "zero sends");
+  } finally { await j.close(); }
+});
+
+test("a reservation of the job the owner names as the charge stays DONE (never reported as a budget wait)", async () => {
+  const j = await freshJournal("fin_cv4_selfattr");
+  try {
+    const gw = await j.as("fin_gateway");
+    const apr = await approve(j.admin, { amount: 15, maxRequest: 15 });
+    const ib = await intent(gw, apr, { key: "lab_image:self-b:hd#1", dims: DIM10, fx: FX });
+    const res = (await gw.query("select fin.reserve($1, 'w#test-lease-secret') r", [ib])).rows[0].r;
+    await reconcile(await j.as("fin_reconciler"), { providerAccount: "mock-provider", source: "console", lines: [{ requestId: "c-s", grossCents: 7, ref: "sa-1" }] });
+    await j.admin.query("select fin.unfreeze('INITIAL/LAB', 'owner')").catch(() => {});
+    await j.admin.query("select fin.unfreeze(null, 'owner')");
+    await j.admin.query("select fin.resolve_charge('mock-provider', 'sa-1', 'lab_image:self-b:hd#1', $1, false, 'owner: that was B')", [apr]);
+    eq((await gw.query("select fin.mark_sending($1, 'w#test-lease-secret', 'mock-provider', 'mock-image-1') ok", [res.attempt])).rows[0].ok, false, "not sent");
+    eq((await j.admin.query("select status from fin.v_intent where id = $1", [ib])).rows[0].status, "DONE", "still DONE");
+  } finally { await j.close(); }
+});
+
 await run("closeout");
