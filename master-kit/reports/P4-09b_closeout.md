@@ -276,3 +276,25 @@ sensitive printed; never installs twice), workflow checker OK, checker self-test
 (a database role without CREATEROLE): "refused a first login secret (error code 42501); nothing was installed", no
 `fin` schema and no probe role left. Follow-ups applied: recovery note for a half-finished install (DEFERRED), a
 "replaced by D147" marker in `P4-09b.md`, a meaningless test assertion replaced.
+
+## 13. Lab install run 2: final check under the wrong role
+
+Lab run 48643978682 (lab `c49d353`) installed everything (schema, throwaway first logins, genesis; each step saved)
+and then stopped at the last line, `select fin.verify_chain()`, with "permission denied": the runner had already
+reset to Neon's owner role, which has no rights inside `fin` (local tests ran as a superuser, so they never saw it).
+Fix: the chain check now runs while still acting as `fin_owner_admin`. New runner test installs as a **non-superuser
+CREATEROLE database owner** (like `neondb_owner`); failing first on the old code ("permission denied for schema fin"),
+passing on the fix (runner 5/5). The lab database needed no reinstall: the owner's `selfcheck` runs the same full chain
+check as `fin_gateway`.
+
+## 14. Lab evidence (AC4, first part), 2026-12-10, lab `c49d353`
+
+| Run | Result (public log, flags only) |
+|---|---|
+| install 48643978682 | schema, throwaway first logins and genesis saved; stopped at the final check (§13); no reinstall |
+| (owner) | Reset of `fin_gateway` and `fin_reconciler` on Neon's Roles page; values into `lab-send` / `lab-reconcile` |
+| selfcheck 48646450395 | green: 4 refusals as expected (direct ledger read/insert, owner-only unfreeze/approval as gateway); chain ok seq=3 head=`cdfeaffc…2d94`; mode real; 3 accounts; within limits; nothing frozen; mock only, paid calls 0 |
+| export 48647070021 | green: export verified independently, seq=3, same head, live state equals the chain; encrypted with `age` to the owner's key (artifact 1567 bytes); plain file shredded; log check clean |
+
+Still to do for AC4: a later `selfcheck` (persistence, same head or longer chain) and one run from `integration` that
+must fail at the branch guard. G07 stays OPEN until the owner approves.
