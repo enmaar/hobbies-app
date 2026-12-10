@@ -84,8 +84,9 @@ async function cmdInstall() {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
     await c.query("select fin.genesis()");
-    await c.query("reset role");
+    // Check the chain as fin_owner_admin: the installing role itself has no rights inside fin (lab run 2, Neon).
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
+    await c.query("reset role");
     say(`installed: real journal, genesis written, chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
     say("next: on Neon's Roles page press Reset for fin_gateway and for fin_reconciler, and put the two new values into GitHub (owner steps, part 5)");
   } finally { await c.end(); }

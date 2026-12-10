@@ -276,3 +276,13 @@ sensitive printed; never installs twice), workflow checker OK, checker self-test
 (a database role without CREATEROLE): "refused a first login secret (error code 42501); nothing was installed", no
 `fin` schema and no probe role left. Follow-ups applied: recovery note for a half-finished install (DEFERRED), a
 "replaced by D147" marker in `P4-09b.md`, a meaningless test assertion replaced.
+
+## 13. Lab install run 2: final check under the wrong role
+
+Lab run 48643978682 (lab `c49d353`) installed everything (schema, throwaway first logins, genesis; each step saved)
+and then stopped at the last line, `select fin.verify_chain()`, with "permission denied": the runner had already
+reset to Neon's owner role, which has no rights inside `fin` (local tests ran as a superuser, so they never saw it).
+Fix: the chain check now runs while still acting as `fin_owner_admin`. New runner test installs as a **non-superuser
+CREATEROLE database owner** (like `neondb_owner`); failing first on the old code ("permission denied for schema fin"),
+passing on the fix (runner 5/5). The lab database needed no reinstall: the owner's `selfcheck` runs the same full chain
+check as `fin_gateway`.
