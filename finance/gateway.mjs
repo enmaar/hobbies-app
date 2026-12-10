@@ -2,17 +2,22 @@
 // mark sending (COMMITTED before any network call) -> provider -> record answer -> settle / hold / release.
 // Anything uncertain is held at its worst case; nothing is ever re-sent automatically.
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
+import { paidLabAllowed, OPENAI_PROVIDER_ACCOUNT } from "./openai-provider.mjs";
 
 export class FailClosed extends Error {}
 export class Crash extends Error {}   // test-only: simulates the process being killed at a step
 
 /**
  * db: a connected pg client logged in as fin_gateway (auto-commit: each call is its own transaction).
- * provider: { name, providerAccount, send(req) } (only the mock exists in P4-09b).
+ * provider: { name, providerAccount, send(req) }: the mock, or (P4-10) the OpenAI adapter, which is accepted ONLY
+ * inside an owner-started lab-send run on the owner-only lab branch (paidLabAllowed); everywhere else it fails closed.
  */
 export class Gateway {
-  constructor({ db, provider, worker, crashAfter = null, timeoutMs = 5000 }) {
-    if (!provider || provider.name !== "mock") throw new FailClosed("only the mock provider exists in P4-09b");
+  constructor({ db, provider, worker, crashAfter = null, timeoutMs = 5000, env = process.env }) {
+    const paid = provider?.name === "openai" && provider.providerAccount === OPENAI_PROVIDER_ACCOUNT && paidLabAllowed(env);
+    if (!provider || (provider.name !== "mock" && !paid)) {
+      throw new FailClosed("a paid provider is accepted only inside an owner-started lab-send run (D138, P4-10)");
+    }
     this.db = db; this.provider = provider; this.worker = worker; this.crashAfter = crashAfter; this.timeoutMs = timeoutMs;
     this.lateAnswers = [];   // answers that arrive after the timeout are still recorded (LATE_ANSWER), never settle by themselves
     this.lateErrors = [];    // a late answer that could not be recorded (kept for the operator, never silently dropped)
@@ -79,7 +84,8 @@ export class Gateway {
             [attempt, this.provider.providerAccount, late.requestId, late.usage ? JSON.stringify(late.usage) : null, late.outputSha256 ?? null, this.lease]);
         }).catch((err) => { this.lateErrors.push({ attempt, error: String(err?.message ?? err) }); }));
       }
-      return { status: "held", attempt };
+      // Provider status and error code are not secret; they tell the owner why (bad key, quota, moderation).
+      return { status: "held", attempt, why: e.code === "TIMEOUT" ? "timeout" : (e.status ? `status ${e.status}${e.errorCode ? " " + e.errorCode : ""}` : "no answer") };
     } finally { clearTimeout(timer); }
     if (res.kind === "free_refusal") {
       // One locked step decides (no separate state read first): still in flight -> released; already HELD, SETTLED or

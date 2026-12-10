@@ -4,25 +4,31 @@
 //   node finance/run.mjs install   [lab-admin]      installs the journal (real mode) + throwaway first logins + genesis
 //   node finance/run.mjs selfcheck [lab-send]       chain verifies, real mode, enforcement probes, sweep; moves no money
 //   node finance/run.mjs export    [lab-reconcile]  writes the export (JSON lines) to $FIN_EXPORT_FILE after verifying it
+//   node finance/run.mjs approve   [lab-admin]      P4-10: writes the owner's stage-1 envelope (two approvals) with the
+//                                                   owner's exact card words ($FIN_OWNER_WORDS, $FIN_OWNER_SOURCE)
+//   node finance/run.mjs generate  [lab-send]       P4-10: the 18-image run through the journal ($OPENAI_API_KEY only here)
+//   node finance/run.mjs reconcile_total [lab-reconcile] P4-10 (D148): OpenAI usage total ($FIN_OWNER_USAGE_USD) vs journal
 //
-// There is no real provider adapter in P4-09b: --provider must be "mock" (default) and the runner refuses anything
-// else, so zero paid calls is structural. No provider key exists anywhere in P4-09b.
+// install/selfcheck/export never use a provider (--provider other than "mock" is refused). Only `generate` reaches the
+// OpenAI adapter, and the gateway accepts it only inside an owner-started lab-send run on the lab branch.
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
+import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
+import { paidLabAllowed } from "./openai-provider.mjs";
 
 const require = createRequire(import.meta.url);
 
 const SENSITIVE = () => [process.env.FIN_NEON_OWNER_URL, process.env.FIN_DB_HOST, process.env.FIN_GATEWAY_PASSWORD,
-  process.env.FIN_RECONCILER_PASSWORD].filter((v) => v && v.length >= 4);
+  process.env.FIN_RECONCILER_PASSWORD, process.env.OPENAI_API_KEY].filter((v) => v && v.length >= 4);
 
 /** Prints only if the line holds nothing sensitive (connection strings, hosts, passwords). */
 export function say(line) {
   const s = String(line);
   // Names of the GitHub secrets (FIN_..._PASSWORD) are not secret; everything else that says "password" is withheld.
-  if (/postgres(ql)?:\/\/|neon\.tech|password/i.test(s.replace(/\bFIN_[A-Z_]+\b/g, "")) || SENSITIVE().some((v) => s.includes(v))) {
+  if (/postgres(ql)?:\/\/|neon\.tech|password|sk-[A-Za-z0-9_-]{8,}/i.test(s.replace(/\bFIN_[A-Z_]+\b/g, "")) || SENSITIVE().some((v) => s.includes(v))) {
     console.log("[a line was withheld because it looked sensitive]");
     return;
   }
@@ -84,8 +90,9 @@ async function cmdInstall() {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
     await c.query("select fin.genesis()");
-    await c.query("reset role");
+    // Check the chain as fin_owner_admin: the installing role itself has no rights inside fin (lab run 2, Neon).
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
+    await c.query("reset role");
     say(`installed: real journal, genesis written, chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
     say("next: on Neon's Roles page press Reset for fin_gateway and for fin_reconciler, and put the two new values into GitHub (owner steps, part 5)");
   } finally { await c.end(); }
@@ -117,7 +124,7 @@ async function cmdSelfcheck() {
     if (!f.in_limits) throw new Error("an account is outside its limits; the journal must freeze it");
     say(`chain ok: seq=${v.seq} head=${v.head}`);
     say(`mode: real; accounts: ${f.n}; all within limits: yes; any account frozen: ${f.any_frozen ? "YES (owner must look)" : "no"}`);
-    say("provider: mock only in P4-09b; no provider key exists; paid calls made: 0");
+    say("self-check never calls a provider; paid calls made: 0");
   } finally { await c.end(); }
 }
 
@@ -134,14 +141,67 @@ async function cmdExport() {
   } finally { await c.end(); }
 }
 
+async function cmdApprove() {
+  const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
+  const c = await client(ownerConfig());
+  try {
+    await c.query("grant fin_owner_admin to current_user with set true, inherit false");
+    await c.query("set role fin_owner_admin");
+    const ids = await approveEnvelope(c, { ownerWords: words, source });
+    const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
+    await c.query("reset role");
+    say(`envelope written: ${ids.length} approvals (P4-10 stage 1); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+  } finally { await c.end(); }
+}
+
+async function cmdGenerate() {
+  if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
+  const jobs = loadJobs(".");
+  const fx = await ecbUsdRate();
+  const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
+  const outDir = need("LAB_OUT_DIR");
+  const gateways = [];
+  let results = [];
+  try {
+    results = await generate(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways });
+  } finally {
+    // Late answers after a timeout are still recorded (as LATE_ANSWER) before the connection closes; bounded wait.
+    const late = gateways.flatMap((g) => g.lateAnswers);
+    let t;
+    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => { t = setTimeout(r, 120000); })]);
+    clearTimeout(t);
+    const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
+    if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
+    await c.end();
+  }
+  const settled = results.filter((r) => r.status === "settled").length;
+  const early = results.length < jobs.length || results.some((r) => !["settled", "already_done"].includes(r.status));
+  say(`images settled this run: ${settled}; already done before: ${results.filter((r) => r.status === "already_done").length}; ` +
+    `jobs planned: ${jobs.length}; stopped early: ${early ? "YES" : "no"}`);
+  if (early) throw new Error("the run stopped early (see the line above); nothing after that point was sent. Tell Claude.");
+}
+
+async function cmdReconcileTotal() {
+  const c = await client(roleConfig("fin_reconciler", "FIN_RECONCILER_PASSWORD"));
+  try {
+    const r = await reconcileTotal(c, { ownerUsd: need("FIN_OWNER_USAGE_USD") });
+    // Public log: match or not, never amounts.
+    say(`total reconciliation: ${r.match ? "MATCH (within 0.10 EUR)" : "MISMATCH: the lab account is now FROZEN; tell Claude"}; attempts: ${r.attempts}; still held: ${r.held}`);
+    if (!r.match) process.exitCode = 1;
+  } finally { await c.end(); }
+}
+
 export async function main(argv) {
   const [cmd, ...rest] = argv;
   const provider = (rest.find((a) => a.startsWith("--provider=")) ?? "--provider=mock").split("=")[1];
-  if (provider !== "mock") throw new Error("no real provider adapter exists in P4-09b (zero paid calls); only --provider=mock");
+  if (provider !== "mock") throw new Error("no real provider adapter is reachable from install/selfcheck/export; only --provider=mock");
   if (cmd === "install") return cmdInstall();
   if (cmd === "selfcheck") return cmdSelfcheck();
   if (cmd === "export") return cmdExport();
-  throw new Error("usage: node finance/run.mjs install|selfcheck|export");
+  if (cmd === "approve") return cmdApprove();
+  if (cmd === "generate") return cmdGenerate();
+  if (cmd === "reconcile_total") return cmdReconcileTotal();
+  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate|reconcile_total");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

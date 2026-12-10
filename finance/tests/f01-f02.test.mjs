@@ -47,11 +47,12 @@ test("F01: settle 9 EUR; restoring a synthetic Hobbies Test save from when 4 EUR
 });
 
 // ------------------------------------------------------------------------------------------------ F02
-async function race(j, n, mkIntent, { worker = (k) => `w${k}`, devices = 2 } = {}) {
+async function race(j, n, mkIntent, { worker = (k) => `w${k}`, devices = 2, beforeReserve = async () => {} } = {}) {
   const conns = [];
   for (let k = 0; k < n; k++) conns.push(await j.as("fin_gateway"));
   const ids = [];
   for (let k = 0; k < n; k++) ids.push(await mkIntent(conns[k], k));
+  await beforeReserve();
   // All reserve at the same moment (two "devices" = two worker id families).
   const res = await Promise.all(ids.map((id, k) => conns[k].query("select fin.reserve($1, $2) r", [id, `dev${k % devices}-${worker(k)}#test-lease-secret`]).then((x) => x.rows[0].r)));
   return res;
@@ -126,13 +127,19 @@ test("F02: a month raised 10 -> 20 EUR: a raise is a new total, and 20 racing wo
 test("F02 control: with the journal lock removed the same race DOES over-reserve (the test can catch it)", async () => {
   const j = await freshJournal("fin_f02ctl");
   try {
-    // Sabotage (superuser, throwaway database only): the lock becomes a pause without a lock. The pause must be longer
-    // than the spread of the 20 calls' start times, or they don't overlap and the control proves nothing: 0.2 s was
-    // too short on a slow CI runner (build of e4f6e76: no overlap, 7 reservations), so 2 s.
-    await j.su.query(`create or replace function fin._lock() returns void language plpgsql volatile security definer
-      set search_path = fin, pg_catalog as $$ begin perform pg_sleep(2); end $$`);
+    // Sabotage (superuser, throwaway database only): the lock is removed. A fixed pause was not enough on a slow CI
+    // runner (0.2 s on e4f6e76, 2 s on ec6039b: calls arrived spread out, checked one after another, 7 reservations).
+    // So the sabotaged "lock" is a barrier: every reserve() sleeps until the SAME instant, then all check at once.
+    const noLock = (body) => j.su.query(`create or replace function fin._lock() returns void language plpgsql volatile security definer
+      set search_path = fin, pg_catalog as $$ begin ${body} end $$`);
+    await noLock("");
     const apr = await approve(j.admin, { amount: 3800, maxRequest: 600 });
-    const res = await race(j, 20, (c, k) => intent(c, apr, { key: `lab_image:ctl${k}:hd#1`, dims: [{ name: "i", price: "5.00", max: "1" }], fx: "1.21" }));
+    const res = await race(j, 20, (c, k) => intent(c, apr, { key: `lab_image:ctl${k}:hd#1`, dims: [{ name: "i", price: "5.00", max: "1" }], fx: "1.21" }), {
+      beforeReserve: async () => {
+        const at = (await j.su.query("select (clock_timestamp() + interval '3 seconds')::text t")).rows[0].t;
+        await noLock(`perform pg_sleep_until('${at}'::timestamptz);`);
+      },
+    });
     const b = await balance(j.admin, "INITIAL/LAB");
     ok(res.filter((r) => r.ok).length > 7 && b.committed > 3800, "expected an over-reservation without the lock, got " + b.committed);
   } finally { await j.close(); }
