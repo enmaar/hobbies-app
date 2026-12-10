@@ -1,0 +1,92 @@
+// P4-09b: the money-side gateway (design §5). Every paid request goes: journal check -> sweep -> reserve ->
+// mark sending (COMMITTED before any network call) -> provider -> record answer -> settle / hold / release.
+// Anything uncertain is held at its worst case; nothing is ever re-sent automatically.
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export class FailClosed extends Error {}
+export class Crash extends Error {}   // test-only: simulates the process being killed at a step
+
+/**
+ * db: a connected pg client logged in as fin_gateway (auto-commit: each call is its own transaction).
+ * provider: { name, providerAccount, send(req) } (only the mock exists in P4-09b).
+ */
+export class Gateway {
+  constructor({ db, provider, worker, crashAfter = null, timeoutMs = 5000 }) {
+    if (!provider || provider.name !== "mock") throw new FailClosed("only the mock provider exists in P4-09b");
+    this.db = db; this.provider = provider; this.worker = worker; this.crashAfter = crashAfter; this.timeoutMs = timeoutMs;
+  }
+
+  async q(sql, params) {
+    try { return await this.db.query(sql, params); }
+    catch (e) { throw Object.assign(new FailClosed("journal: " + e.message), { cause: e }); }
+  }
+
+  /** Fail closed unless the whole chain verifies; then sweep. */
+  async start() {
+    const v = (await this.q("select fin.verify_chain() as v")).rows[0].v;
+    if (!v.ok) {
+      try { await this.db.query("select fin.freeze(null, $1)", ["hash chain broken at " + v.at]); } catch { /* chain broken: writes refused too */ }
+      throw new FailClosed("hash chain does not verify (" + v.why + " at " + v.at + ")");
+    }
+    return (await this.q("select fin.sweep() as s")).rows[0].s;
+  }
+
+  crash(step) { if (this.crashAfter === step) throw new Crash("killed after " + step); }
+
+  /** Runs one attempt of an existing intent. Returns { status, attempt?, reason? }. */
+  async run(intentId) {
+    await this.start();
+    const r = (await this.q("select fin.reserve($1, $2) as r", [intentId, this.worker])).rows[0].r;
+    if (!r.ok) return { status: r.deferred ? "deferred" : "refused", reason: r.reason };
+    const attempt = r.attempt;
+    this.crash("reserve");
+    const ok = (await this.q("select fin.mark_sending($1, $2) as ok", [attempt, this.worker])).rows[0].ok;
+    if (!ok) return { status: "not_sent", attempt };
+    this.crash("mark_sending");
+    const a = (await this.q("select idem_key from fin.v_attempt where id = $1", [attempt])).rows[0];
+    const intent = (await this.q("select * from fin.v_intent where id = $1", [intentId])).rows[0];
+    // The request carries exactly the maxima declared on the intent, never more.
+    const req = { idemKey: a.idem_key, model: intent.model, maxima: Object.fromEntries(intent.dims.map((d) => [d.name, d.max])) };
+    let res;
+    try {
+      res = await Promise.race([
+        this.provider.send(req),
+        new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { code: "TIMEOUT" })), this.timeoutMs)),
+      ]);
+    } catch (e) {
+      // Timeout or unknown error: "it timed out" is never "it cost nothing".
+      await this.q("select fin.hold($1, $2)", [attempt, e.code === "TIMEOUT" ? "timeout without an answer" : "unknown provider failure"]);
+      return { status: "held", attempt };
+    }
+    if (res.kind === "free_refusal") {
+      await this.q("select fin.release($1, true, 'documented free refusal')", [attempt]);
+      return { status: "released", attempt };
+    }
+    const rec = (await this.q("select fin.record_answer($1, $2, $3, $4, $5) as r",
+      [attempt, this.provider.providerAccount, res.requestId, res.usage ? JSON.stringify(res.usage) : null, res.outputSha256 ?? null])).rows[0].r;
+    this.crash("answer");
+    // Reconciliation may already have settled or held it while the provider was answering: the answer is kept, no money moves.
+    if (rec === "LATE_ANSWER") return { status: "late_answer", attempt };
+    if (rec === "DUPLICATE") {
+      const st = (await this.q("select state from fin.v_attempt where id = $1", [attempt])).rows[0].state;
+      if (st !== "RECEIVED") return { status: st === "SETTLED" ? "settled" : "held", attempt };
+    }
+    const s = (await this.q("select fin.settle_from_usage($1) as s", [attempt])).rows[0].s;
+    return { status: s === "SETTLED" ? (res.kind === "charged_failure" ? "charged_failure" : "settled") : "held", attempt };
+  }
+
+  /** A provider callback: authenticated by HMAC, matched by idempotency key, a repeat is a no-op. */
+  async callback({ raw, signature }, secret) {
+    let authenticated = false;
+    try {
+      const want = createHmac("sha256", secret).update(raw).digest();
+      const got = Buffer.from(String(signature ?? ""), "hex");
+      authenticated = got.length === want.length && timingSafeEqual(got, want);
+    } catch { authenticated = false; }
+    let body = {};
+    try { body = JSON.parse(raw); } catch { authenticated = false; }
+    return (await this.q("select fin.callback($1, $2, $3, $4, $5, $6) as r",
+      [body.idemKey ?? null, authenticated, this.provider.providerAccount, body.requestId ?? null,
+       body.usage ? JSON.stringify(body.usage) : null, body.outputSha256 ?? null])).rows[0].r;
+  }
+}

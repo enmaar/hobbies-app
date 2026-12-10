@@ -275,6 +275,34 @@
  ],
  "newKind": [
   {
+   "id": "apr_0123456789abcdef0123456789abcdef",
+   "ok": true
+  },
+  {
+   "id": "fint_0123456789abcdef0123456789abcdef",
+   "ok": true
+  },
+  {
+   "id": "fatt_0123456789abcdef0123456789abcdef",
+   "ok": true
+  },
+  {
+   "id": "frec_0123456789abcdef0123456789abcdef",
+   "ok": true
+  },
+  {
+   "id": "fin_0123456789abcdef0123456789abcdef",
+   "ok": false
+  },
+  {
+   "id": "fint_0123456789abcdef0123456789abcde",
+   "ok": false
+  },
+  {
+   "id": "apr:7",
+   "ok": true
+  },
+  {
    "id": "rwd:drop:12:3",
    "ok": true
   },

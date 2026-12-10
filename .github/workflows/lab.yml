@@ -1,0 +1,133 @@
+name: Lab journal (owner only)
+
+# P4-09b (D131, D136, D138): the financial journal on its separate Neon database. Runs ONLY:
+#  - when the owner presses "Run workflow" (never on push, pull request, schedule or another workflow),
+#  - from the owner-only branch `lab` (checked below AND by each environment's deployment-branch rule),
+#  - after the owner approves the deployment for the commit Claude named in the thread (required reviewer = owner).
+# Each job uses exactly one environment, so each role only ever sees its own secrets:
+#   lab-admin (install), lab-send (gateway self-check), lab-reconcile (export).
+# P4-09b has NO provider key and NO real provider adapter: nothing here can make a paid request.
+# Never print connection strings, hosts, passwords or journal payloads (finance/run.mjs withholds them; a log check
+# below fails the run if one slips through).
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to run (install only once, on an empty Neon database)"
+        required: true
+        type: choice
+        options: [selfcheck, export, install]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-journal
+  cancel-in-progress: false
+
+jobs:
+  branch-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only from the owner-only lab branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/lab" ]; then
+            echo "::error::The lab workflow runs only from the branch 'lab' (D138). This run is from $GITHUB_REF."
+            exit 1
+          fi
+          echo "OK: running from lab at $GITHUB_SHA"
+
+  install:
+    needs: branch-guard
+    if: inputs.action == 'install'
+    runs-on: ubuntu-latest
+    environment: lab-admin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: Install the journal (real mode), role passwords and genesis
+        env:
+          FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
+          FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}
+          FIN_RECONCILER_PASSWORD: ${{ secrets.FIN_RECONCILER_PASSWORD }}
+        run: |
+          set -o pipefail
+          node finance/run.mjs install 2>&1 | tee run.log
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  selfcheck:
+    needs: branch-guard
+    if: inputs.action == 'selfcheck'
+    runs-on: ubuntu-latest
+    environment: lab-send
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: Gateway self-check (chain verifies, role is fenced, sweep; moves no money)
+        env:
+          FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
+          FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}
+        run: |
+          set -o pipefail
+          node finance/run.mjs selfcheck 2>&1 | tee run.log
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  export:
+    needs: branch-guard
+    if: inputs.action == 'export'
+    runs-on: ubuntu-latest
+    environment: lab-reconcile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: Export, verify independently, compare with the live state
+        env:
+          FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
+          FIN_RECONCILER_PASSWORD: ${{ secrets.FIN_RECONCILER_PASSWORD }}
+          FIN_EXPORT_FILE: ${{ runner.temp }}/journal-export.jsonl
+        run: |
+          set -o pipefail
+          node finance/run.mjs export 2>&1 | tee run.log
+      - name: Encrypt the export to the owner's public key (only the encrypted file leaves the runner)
+        # Design §7: encrypted to the owner's public key; the private key never leaves the owner. age gives
+        # authenticated encryption. FIN_EXPORT_AGE_RECIPIENT is the owner's public age key (an environment variable of
+        # lab-reconcile, "age1..."): public by nature, but kept with the environment so only the owner changes it.
+        env:
+          RECIPIENT: ${{ vars.FIN_EXPORT_AGE_RECIPIENT }}
+        run: |
+          echo "$RECIPIENT" | grep -Eq '^age1[0-9a-z]{58}$' || { echo "::error::FIN_EXPORT_AGE_RECIPIENT is missing or not an age public key"; exit 1; }
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq age > /dev/null
+          age -r "$RECIPIENT" -o "$RUNNER_TEMP/journal-export.jsonl.age" "$RUNNER_TEMP/journal-export.jsonl"
+          shred -u "$RUNNER_TEMP/journal-export.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: journal-export-encrypted
+          path: ${{ runner.temp }}/journal-export.jsonl.age
+          retention-days: 30
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
