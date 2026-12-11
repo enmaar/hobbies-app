@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects, balance } from "./harness.mjs";
 import { Gateway, FailClosed } from "../gateway.mjs";
 import { openaiProvider, costFromUsage, paidLabAllowed, dims, MAXIMA, OPENAI_PROVIDER_ACCOUNT } from "../openai-provider.mjs";
-import { loadJobs, checkJobs, approveEnvelope, generate, ecbUsdRate, ENVELOPE, logicalKey, reconcileTotal, COMPARE } from "../lab-p4-10.mjs";
+import { loadJobs, checkJobs, approveEnvelope, generate, ecbUsdRate, ENVELOPE, logicalKey, reconcileTotal, COMPARE, compareJobs, checkCompareJobs } from "../lab-p4-10.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -358,6 +358,24 @@ test("the runner's generate command refuses outside the lab and withholds a key-
     try { say("oops sk-proj-abcdefghijklmnop"); say("an sk-otherkey12345678 slipped"); } finally { console.log = orig; }
     ok(lines.every((l) => !l.includes("sk-")), "key-shaped text withheld");
   } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); }
+});
+
+test("the comparison list has its own whitelist (review B6): model, quality, count, keys, sizes, references", () => {
+  const cmp = loadJobs(".", undefined, { variant: "compare" });
+  eq(cmp.length, 18, "18 comparison jobs");
+  ok(cmp.every((j) => j.model === COMPARE.model && j.quality === "medium" && j.key.startsWith("c-")), "D149 model/quality/keys");
+  const bad = (f) => { const c = cmp.map((j) => ({ ...j })); f(c); return () => checkCompareJobs(c); };
+  for (const [why, f] of [
+    ["other model", (c) => { c[0].model = "gpt-image-2.6-sunburst"; }],
+    ["high quality", (c) => { c[0].quality = "high"; }],
+    ["odd size", (c) => { c[0].size = "4096x4096"; }],
+    ["bad background", (c) => { c[0].background = "glass"; }],
+    ["main-run key", (c) => { c[0].key = "id-card"; }],
+    ["reference to the main run", (c) => { const b = c.find((j) => (j.refs ?? []).some((r) => r.startsWith("@output:"))); b.refs = ["@output:boss-1-pristine"]; }],
+    ["one job too many", (c) => { c.push({ ...c[0], key: "c-extra" }); }],
+  ]) { let threw = false; try { bad(f)(); } catch { threw = true; } ok(threw, "refused: " + why); }
+  let threw = false; try { compareJobs(cmp.slice(0, 17).map((j) => ({ ...j, key: j.key.slice(2) }))); } catch { threw = true; }
+  ok(threw, "a short main list cannot become a comparison run");
 });
 
 await run("p4-10");

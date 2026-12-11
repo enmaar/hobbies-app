@@ -101,11 +101,14 @@ object ArtLabState {
     val allowed: Boolean get() = BuildConfig.IS_TEST
     var set by mutableIntStateOf(0)
     var hp by mutableFloatStateOf(100f)
-    @Volatile var loaded = 0
-    @Volatile var failed = 0
+    var loaded by mutableIntStateOf(0)
+    var failed by mutableIntStateOf(0)
     @Volatile var lastError: String? = null
-    @Volatile var slowestDecodeMs = 0L
+    var slowestDecodeMs by mutableLongStateOf(0L)
     @Volatile var spriteFrames = 0L
+    /** Longest gap between two drawn sprite frames (ms) and the average gap, since the page opened: the frame time. */
+    @Volatile var maxFrameGapMs = 0L
+    @Volatile var frameGapSumMs = 0L
     @Volatile var shown = false
 }
 
@@ -149,16 +152,27 @@ private fun PictureRow(keys: List<String>, ratio: Float) {
 
 /** A 6-frame transparent strip played as an animation on the dark card. */
 @Composable
-private fun SpriteStrip(key: String, fps: Int) {
+private fun SpriteStrip(key: String, fps: Int, modifier: Modifier = Modifier) {
     val img = rememberLabImage(ArtLab.SETS[ArtLabState.set], key) ?: return
     var start by remember(key) { mutableLongStateOf(0L) }
     var now by remember(key) { mutableLongStateOf(0L) }
     LaunchedEffect(key, img) {
-        while (true) withFrameNanos { t -> if (start == 0L) start = t; now = t; ArtLabState.spriteFrames++ }
+        var last = 0L
+        while (true) withFrameNanos { t ->
+            if (start == 0L) start = t
+            now = t
+            if (last != 0L) {
+                val gap = (t - last) / 1_000_000
+                ArtLabState.frameGapSumMs += gap
+                if (gap > ArtLabState.maxFrameGapMs) ArtLabState.maxFrameGapMs = gap
+            }
+            last = t
+            ArtLabState.spriteFrames++
+        }
     }
     val frame = ArtLab.frameAt((now - start) / 1_000_000, fps, 6)
     val (x, w) = ArtLab.frameRect(img.width, 6, frame)
-    Canvas(Modifier.fillMaxWidth(0.4f).aspectRatio(w.toFloat() / img.height)) {
+    Canvas(modifier.aspectRatio(w.toFloat() / img.height)) {
         drawImage(img, srcOffset = IntOffset(x, 0), srcSize = IntSize(w, img.height), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
     }
 }
@@ -185,6 +199,15 @@ fun LazyListScope.artLabItems() {
             ChoiceRow("Model", "D151: the cheaper model is the default.", ArtLab.SET_LABELS, ArtLabState.set) { ArtLabState.set = it }
         }
     }
+    item {
+        HCard {
+            CardTitle("Sprite strips", "Weak spot: motion will be drawn by the app instead")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                SpriteStrip("sprite-idle-1", 4, Modifier.weight(1f)); SpriteStrip("sprite-walk-1", 8, Modifier.weight(1f))
+            }
+            Note("Decoded ${ArtLabState.loaded} pictures, slowest ${ArtLabState.slowestDecodeMs} ms.", color = C.Muted)
+        }
+    }
     item { HCard { CardTitle("Hero"); PictureRow(listOf("id-portrait", "id-fullbody", "id-card"), 0.67f) } }
     item { HCard { CardTitle("Equipment tiers"); PictureRow(listOf("equip-tier-mid", "equip-tier-max"), 0.67f) } }
     item {
@@ -199,13 +222,4 @@ fun LazyListScope.artLabItems() {
     item { HCard { CardTitle("World layers", "Back layer + see-through middle layer"); WorldLayers() } }
     item { HCard { CardTitle("Rarity"); PictureRow(listOf("rarity-common", "rarity-legendary"), 0.67f) } }
     item { HCard { CardTitle("Manga panel", "Weak spot: painted, not ink"); LabPicture("manga-panel", 1.5f, Modifier.fillMaxWidth()) } }
-    item {
-        HCard {
-            CardTitle("Sprite strips", "Weak spot: motion will be drawn by the app instead")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                SpriteStrip("sprite-idle-1", 4); SpriteStrip("sprite-walk-1", 8)
-            }
-            Note("Decoded ${ArtLabState.loaded} pictures, slowest ${ArtLabState.slowestDecodeMs} ms.", color = C.Muted)
-        }
-    }
 }

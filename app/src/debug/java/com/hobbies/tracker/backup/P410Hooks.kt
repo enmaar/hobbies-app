@@ -50,6 +50,8 @@ object P410Hooks {
         line("FAILED", ArtLabState.failed)
         line("SLOWEST_PAGE_MS", ArtLabState.slowestDecodeMs)
         line("SPRITE_FRAMES", ArtLabState.spriteFrames)
+        line("FRAME_GAP_MAX_MS", ArtLabState.maxFrameGapMs)
+        line("FRAME_GAP_AVG_MS", if (ArtLabState.spriteFrames > 1) ArtLabState.frameGapSumMs / (ArtLabState.spriteFrames - 1) else 0)
         line("ERROR", ArtLabState.lastError ?: "none")
     }
 }

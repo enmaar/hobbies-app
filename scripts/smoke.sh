@@ -2510,6 +2510,10 @@ p410 "the Art lab page is shown" "$(val "$r" SHOWN)" "true"
 p410 "the page loaded pictures" "$([ "$(val "$r" LOADED)" -ge 3 ] && echo yes || echo "$(val "$r" LOADED)")" "yes"
 p410 "no picture failed" "$(val "$r" FAILED)" "0"
 p410 "default model is the chosen cheap run (D151)" "$(val "$r" SET)" "cheap"
+f1=$(val "$r" SPRITE_FRAMES); sleep 3; r=$(hook --es test_artlab get); f2=$(val "$r" SPRITE_FRAMES)
+p410 "the sprite strips play (new frames while shown)" "$([ "${f2:-0}" -gt $(( ${f1:-0} + 10 )) ] && echo yes || echo "first=$f1 second=$f2")" "yes"
+echo "P4-10 info: frame gap avg $(val "$r" FRAME_GAP_AVG_MS) ms, max $(val "$r" FRAME_GAP_MAX_MS) ms; heap now $(hook --es test_artlab decode | grep ^HEAP_MB=)"
+loaded_before=$(val "$r" LOADED)
 adb exec-out screencap -p > smoke/p410-artlab.png; show_png p410-artlab
 r=$(hook --es test_artlab set:set=1,hp=20)
 p410 "the expensive run can be picked" "$(val "$r" SET)" "rich"
@@ -2517,6 +2521,7 @@ p410 "20% health shows the critical boss" "$(val "$r" BOSS_STAGE)" "3"
 artlab_route 5
 r=$(hook --es test_artlab get)
 p410 "still no failed picture after switching" "$(val "$r" FAILED)" "0"
+p410 "the expensive run's pictures were loaded" "$([ "$(val "$r" LOADED)" -gt "${loaded_before:-0}" ] && echo yes || echo "before=$loaded_before after=$(val "$r" LOADED)")" "yes"
 echo "P4-10 info: page decode slowest $(val "$r" SLOWEST_PAGE_MS) ms, loaded $(val "$r" LOADED)"
 hook --es test_artlab set:set=0,hp=100 > /dev/null
 r=$(hook --es test_plus_one 1)

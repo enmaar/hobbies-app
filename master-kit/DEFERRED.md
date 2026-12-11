@@ -206,3 +206,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-09b verification 3 | `reserve` counts each RESOLVE as one more request even when the named job already had an attempt; a job with its own HELD attempt and a resolved charge both count until the owner disposes the hold (conservative) | P4-13 | Open |
 | P4-09b verification 3 | Resolving to an approval on another root (e.g. INITIAL to an OPERATIONAL month) moves the money between roots: the owner's explicit choice; SEND_REFUSED goes to the event log, not the chain | owner docs | Open (info) |
 | P4-09b verification 4 | `mark_sending` also re-checks the account caps (ceiling minus margin), not only the approval (conservative; same arithmetic as reserve); a provider/model mismatch at send time now releases the reservation at once | info | Open (info) |
+
+## P4-10 (real AI art test) internal reviews, 2026-12-11
+| Source | Item | Proposed home | Status |
+|---|---|---|---|
+| P4-10 scores | Manga panel style: both models paint instead of ink (66 / 62, conditional); needs its own prompt work before use | manga / sticker art batch | Open |
+| P4-10 scores | AI sprite strips: idle barely moves, walk loop not clean (58 / 56, conditional); motion stays code-driven puppet pieces (D146) | not used | Open (info) |
+| P4-10 D148 | Settlement uses one price table ($5/$8/$30) for every model; reconciliation matched within €0.10 here, but a per-model price table is needed before regular use | P4-13 / operational generator | Open |
+| P4-10 review A8 | Art lab parallax ignores the app's motion setting (Hobbies Test-only viewer) | when the art is used in the real app | Open (info) |
+
