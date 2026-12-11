@@ -58,22 +58,22 @@ data class LibraryEventRow(
 )
 
 @Dao
-interface LibraryDao {
-    @Query("SELECT * FROM asset_versions WHERE assetId = :id AND version = :version") suspend fun row(id: String, version: Int): AssetVersionRow?
-    @Query("SELECT * FROM asset_versions ORDER BY createdAt, assetId, version") suspend fun rows(): List<AssetVersionRow>
-    @Query("SELECT ref FROM asset_refs WHERE assetId = :id AND version = :version ORDER BY ref") suspend fun refs(id: String, version: Int): List<String>
-    @Query("SELECT * FROM asset_refs") suspend fun allRefs(): List<AssetRefRow>
-    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertRow(r: AssetVersionRow)
-    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertRefs(r: List<AssetRefRow>): List<Long>
+abstract class LibraryDao {
+    @Query("SELECT * FROM asset_versions WHERE assetId = :id AND version = :version") abstract suspend fun row(id: String, version: Int): AssetVersionRow?
+    @Query("SELECT * FROM asset_versions ORDER BY createdAt, assetId, version") abstract suspend fun rows(): List<AssetVersionRow>
+    @Query("SELECT ref FROM asset_refs WHERE assetId = :id AND version = :version ORDER BY ref") abstract suspend fun refs(id: String, version: Int): List<String>
+    @Query("SELECT * FROM asset_refs") abstract suspend fun allRefs(): List<AssetRefRow>
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertRow(r: AssetVersionRow)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertRefs(r: List<AssetRefRow>): List<Long>
     @Query("UPDATE asset_versions SET state = :state, attempts = :attempts, lastError = :err, verifiedAt = :verifiedAt WHERE assetId = :id AND version = :version")
-    suspend fun setState(id: String, version: Int, state: String, attempts: Int, err: String?, verifiedAt: Long?)
+    abstract suspend fun setState(id: String, version: Int, state: String, attempts: Int, err: String?, verifiedAt: Long?)
     @Query("UPDATE asset_versions SET revealed = :revealed WHERE assetId = :id AND version = :version")
-    suspend fun setRevealed(id: String, version: Int, revealed: Boolean)
-    @Insert suspend fun event(e: LibraryEventRow)
-    @Query("SELECT * FROM library_events ORDER BY seq DESC LIMIT :n") suspend fun events(n: Int): List<LibraryEventRow>
+    abstract suspend fun setRevealed(id: String, version: Int, revealed: Boolean)
+    @Insert abstract suspend fun event(e: LibraryEventRow)
+    @Query("SELECT * FROM library_events ORDER BY seq DESC LIMIT :n") abstract suspend fun events(n: Int): List<LibraryEventRow>
 
     @Transaction
-    suspend fun insertWithRefs(r: AssetVersionRow, refs: List<AssetRefRow>) { insertRow(r); insertRefs(refs) }
+    open suspend fun insertWithRefs(r: AssetVersionRow, refs: List<AssetRefRow>) { insertRow(r); insertRefs(refs) }
 }
 
 @Database(entities = [AssetVersionRow::class, AssetRefRow::class, LibraryEventRow::class], version = 1, exportSchema = true)

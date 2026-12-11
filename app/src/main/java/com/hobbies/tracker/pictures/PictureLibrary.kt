@@ -33,7 +33,7 @@ fun interface AssetSource {
 /**
  * P4-11 (D152): the permanent picture library on the phone.
  *
- * Layout under [root]: `blobs/<sha256>` (content-addressed, immutable), `staging/*.part` (unfinished downloads, the
+ * Layout under [root]: `blobs/<sha256>` (content-addressed, immutable), `staging/` (unfinished `.part` downloads, the
  * only files this class ever deletes), `quarantine/` (bytes set aside, never attached, kept).
  *
  * A download: free-space reserve check → stream into a staging file while counting and hashing → fsync → check length,
