@@ -450,7 +450,7 @@ class PictureBackupTest {
     }
 
     @Test fun the_weekly_recheck_covers_every_picture_once_a_week() {
-        val shas = (0 until 50).map { PictureLibrary.sha256(byteArrayOf(it.toByte())) }
+        val shas = (0 until 50).map { sha(byteArrayOf(it.toByte())) }
         val day = 86_400_000L
         for (sha in shas) assertEquals(sha, 1, (0 until 7).count { PictureCopies.weekly(1_795_000_000_000 + it * day)(sha) })
     }
@@ -480,7 +480,7 @@ class PictureBackupTest {
         free = 0
         assertTrue(PictureRestore.availability(q.lib, entries, { f }, true)!!.endsWith("Not enough free space: the restore will be refused, nothing changes"))
         free = 10L shl 30
-        f.pics()!!.docs.remove(f.copyOf(v.sha256).first)
+        f.pics()!!.docs.remove(f.copyOf(v.sha256).key)
         assertTrue(PictureRestore.availability(q.lib, entries, { f }, true)!!.endsWith("1 can't be found: the restore will be refused, nothing changes"))
         assertTrue(PictureRestore.availability(q.lib, entries, { null }, true)!!.contains("2 can't be found (choose the backup folder with the pictures first)"))
     }
@@ -542,7 +542,7 @@ class PictureBackupTest {
         p.lib.paused { p.lib.replaceForRestore(listOf(b)) }
         val keepA = p.plan(p.engine().snapshot()).let { PictureCopies.Plan(it.needed, it.localFile, setOf(a.sha256), it.localOk) }
         assertEquals(0, PictureCopies.prune(MemFolder(), g.pics()!!, true, keepA))
-        val noLocal = p.plan(p.engine().snapshot()).let { PictureCopies.Plan(it.needed, it.localFile, emptySet()) { false } }
+        val noLocal = p.plan(p.engine().snapshot()).let { PictureCopies.Plan(it.needed, it.localFile, emptySet(), localOk = { false }) }
         assertEquals(0, PictureCopies.prune(MemFolder(), g.pics()!!, true, noLocal))
         // One of our backups can't be read: nothing is removed at all.
         val h = MemFolder(); p.backupTo(h)
