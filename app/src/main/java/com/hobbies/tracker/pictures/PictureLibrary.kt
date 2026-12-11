@@ -51,6 +51,8 @@ class PictureLibrary(
     private val generation: () -> Long? = { 0L },
     private val now: () -> Long = System::currentTimeMillis,
     private val reserve: () -> Long = { LibraryRules.RESERVE_BYTES },
+    /** How staging files are written (tests inject a disk that fails mid-write). */
+    private val openOut: (File) -> java.io.OutputStream = { FileOutputStream(it) },
 ) {
     val blobs = File(root, "blobs")
     val staging = File(root, "staging")
@@ -95,6 +97,28 @@ class PictureLibrary(
         val g0 = generation() ?: return Fetched.Paused
         val v = store.get(assetId, version) ?: return Fetched.Unknown("$assetId@$version")
         dirs()
+        val part = File(staging, "${v.sha256}-${now()}-${seq.incrementAndGet()}.part")
+        // Review M2: whatever goes wrong (not only IO), no staging file stays behind and the row never stays DOWNLOADING.
+        return try {
+            fetchChecked(v, g0, part)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cleanUp(v, part, "cancelled"); throw e
+        } catch (e: Throwable) {
+            cleanUp(v, part, "error: ${e.javaClass.simpleName}")
+            Fetched.Failed(store.get(v.assetId, v.version) ?: v, "error: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun cleanUp(v: AssetVersion, part: File, reason: String) {
+        deleteStaging(part)
+        val cur = store.get(v.assetId, v.version)
+        if (cur != null && cur.state == DownloadState.DOWNLOADING) {
+            store.setState(v.assetId, v.version, DownloadState.QUEUED, cur.attempts, reason, cur.verifiedAt)
+            store.event(now(), "requeued", v.key, reason)
+        }
+    }
+
+    private suspend fun fetchChecked(v: AssetVersion, g0: Long, part: File): Fetched {
         val blob = blobFile(v.sha256)
         if (v.state == DownloadState.READY && blob.isFile && blob.length() == v.bytes) return Fetched.AlreadyReady(v)
         val free = freeBytes()
@@ -104,14 +128,14 @@ class PictureLibrary(
         if (reuse) return attach(v, g0, staged = null)
 
         store.setState(v.assetId, v.version, DownloadState.DOWNLOADING, v.attempts, v.lastError, v.verifiedAt)
-        val part = File(staging, "${v.sha256}-${now()}-${System.nanoTime() % 100000}.part")
         val result = try {
             val src = source(v.source) ?: throw IOException("no source for this picture")
             src.open(v.source).use { input -> writeStaged(input, part, v.bytes) }
         } catch (e: IOException) {
             deleteStaging(part)
             val low = !LibraryRules.roomFor(freeBytes(), v.bytes, reserve()) || isNoSpace(e)
-            return if (low) waitSpace(v, freeBytes()) else fail(v, "download: ${e.message ?: e.javaClass.simpleName}")
+            // Review F5: a network or disk problem never makes a picture FAILED; only wrong bytes count.
+            return if (low) waitSpace(v, freeBytes()) else fail(v, "download: ${e.message ?: e.javaClass.simpleName}", badBytes = false)
         }
         val problem = when {
             result.count != v.bytes -> "length ${result.count} != ${v.bytes}"
@@ -125,7 +149,8 @@ class PictureLibrary(
                 }
             }
         }
-        if (problem != null) { deleteStaging(part); return fail(v, problem) }
+        // Review M1/F2: wrong bytes are set aside in quarantine (capped at the declared size), never attached, never deleted.
+        if (problem != null) { moveToQuarantine(part, "rejected-${v.sha256}"); return fail(v, problem, badBytes = true) }
         return attach(v, g0, staged = part)
     }
 
@@ -146,6 +171,7 @@ class PictureLibrary(
             } else {
                 if (blob.exists()) moveToQuarantine(blob, "damaged-${v.sha256}")
                 Files.move(staged.toPath(), blob.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                syncDir(blobs) // Review L1: the rename itself is durable before the row says READY
             }
         } else dedup = true
         if (generation() != g0) {
@@ -166,12 +192,13 @@ class PictureLibrary(
         return Fetched.WaitingSpace(store.get(v.assetId, v.version)!!, free, v.bytes + reserve())
     }
 
-    private suspend fun fail(v: AssetVersion, reason: String): Fetched {
+    private suspend fun fail(v: AssetVersion, reason: String, badBytes: Boolean): Fetched {
+        val clean = com.hobbies.tracker.system.Redact.text(reason).take(200)
         val n = v.attempts + 1
-        val st = if (n >= LibraryRules.MAX_ATTEMPTS) DownloadState.FAILED else DownloadState.QUEUED
-        store.setState(v.assetId, v.version, st, n, reason.take(200), v.verifiedAt)
-        store.event(now(), "failed", v.key, reason.take(200))
-        return Fetched.Failed(store.get(v.assetId, v.version)!!, reason)
+        val st = if (badBytes && n >= LibraryRules.MAX_ATTEMPTS) DownloadState.FAILED else DownloadState.QUEUED
+        store.setState(v.assetId, v.version, st, n, clean, v.verifiedAt)
+        store.event(now(), "failed", v.key, clean)
+        return Fetched.Failed(store.get(v.assetId, v.version)!!, clean)
     }
 
     /** A manual retry: FAILED, BROKEN or WAITING_SPACE go back to the queue with a fresh attempt count. */
@@ -249,12 +276,18 @@ class PictureLibrary(
 
     suspend fun reveal(assetId: String, version: Int) = store.setRevealed(assetId, version, true)
 
-    data class Stats(val rows: Int, val byState: Map<DownloadState, Int>, val blobCount: Int, val blobBytes: Long, val free: Long, val reserve: Long)
+    data class Stats(
+        val rows: Int, val byState: Map<DownloadState, Int>, val blobCount: Int, val blobBytes: Long, val free: Long, val reserve: Long,
+        /** Review L4: bytes set aside (never attached, kept until an owner decision under G08). */
+        val quarantineCount: Int = 0, val quarantineBytes: Long = 0,
+    )
 
     suspend fun stats(): Stats {
         val rows = store.all()
         val files = blobs.listFiles()?.filter { it.isFile } ?: emptyList()
-        return Stats(rows.size, rows.groupingBy { it.state }.eachCount(), files.size, files.sumOf { it.length() }, freeBytes(), reserve())
+        val q = quarantine.listFiles()?.filter { it.isFile } ?: emptyList()
+        return Stats(rows.size, rows.groupingBy { it.state }.eachCount(), files.size, files.sumOf { it.length() }, freeBytes(), reserve(),
+            q.size, q.sumOf { it.length() })
     }
 
     /** Blobs no row points to: listed only. Cleanup is an owner decision (G08), never automatic. */
@@ -269,7 +302,7 @@ class PictureLibrary(
         val md = MessageDigest.getInstance("SHA-256")
         val head = java.io.ByteArrayOutputStream()
         var count = 0L
-        FileOutputStream(part).use { out ->
+        openOut(part).use { out ->
             val buf = ByteArray(64 * 1024)
             while (true) {
                 val n = input.read(buf)
@@ -282,15 +315,23 @@ class PictureLibrary(
                 out.write(buf, 0, n)
             }
             out.flush()
-            out.fd.sync()
+            (out as? FileOutputStream)?.fd?.sync()
         }
         return Staged(count, md.digest().hex(), head.toByteArray())
     }
 
+    /** Review L2: every quarantined file gets its own name; an existing one is never replaced. */
     private fun moveToQuarantine(f: File, name: String) {
         quarantine.mkdirs()
-        val target = File(quarantine, "$name-${now()}")
+        var target: File
+        do { target = File(quarantine, "$name-${now()}-${seq.incrementAndGet()}") } while (target.exists())
         Files.move(f.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        syncDir(quarantine)
+    }
+
+    /** Best effort: makes a rename in [dir] durable (not every platform lets a directory be opened). */
+    private fun syncDir(dir: File) {
+        runCatching { java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) } }
     }
 
     /** The ONLY delete in the library: unfinished staging files. Anything outside `staging/` is refused. */
@@ -303,6 +344,8 @@ class PictureLibrary(
         val m = (e.message ?: "") + " " + (e.cause?.message ?: "")
         return m.contains("ENOSPC") || m.contains("No space left", ignoreCase = true)
     }
+
+    private val seq = java.util.concurrent.atomic.AtomicLong(0)
 
     companion object {
         private const val HEAD = 64 * 1024

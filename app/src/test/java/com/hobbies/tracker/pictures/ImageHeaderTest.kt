@@ -55,10 +55,15 @@ class ImageHeaderTest {
     /** The Hobbies Test proof set: every manifest entry is valid and matches its committed file exactly. */
     @Test fun lab_manifest_matches_the_committed_pictures() {
         val d = File("src/debug/assets/lab/p4-10")
-        val assets = Json.parseToJsonElement(File(d, "library-manifest.json").readText()).jsonObject["assets"]!!.jsonArray
+        val root = Json.parseToJsonElement(File(d, "library-manifest.json").readText()).jsonObject
+        assertEquals(LibraryRules.MANIFEST_FORMAT, root["formatVersion"]!!.jsonPrimitive.int)
+        val assets = root["assets"]!!.jsonArray
         assertEquals(36, assets.size)
         assets.forEach { e ->
             val o = e.jsonObject
+            // The pinned field set of manifest format 1 (golden contract, review F3).
+            assertEquals(LibraryRules.MANIFEST_FIELDS.toSet(), o.keys)
+            assertTrue(LibraryRules.validSource(o["source"]!!.jsonPrimitive.content))
             val file = File(d, o["source"]!!.jsonPrimitive.content.removePrefix("lab:"))
             val bytes = file.readBytes()
             assertEquals(file.name, o["sha256"]!!.jsonPrimitive.content, PictureLibraryTest.sha(bytes))

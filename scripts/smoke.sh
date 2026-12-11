@@ -2545,13 +2545,13 @@ p411 "36 lab pictures registered" "$(val "$r" ROWS)" "36"
 p411 "no manifest problems" "$(val "$r" REGISTER_PROBLEMS)" "0"
 r=$(hook --es test_p411 "fault:corrupt,fetch:$ID")
 p411 "a corrupt download is refused" "$(val "$r" FETCH)/$(val "$r" REASON)" "FAILED/checksum mismatch"
-p411 "nothing attached after the corrupt download" "$(val "$r" BLOBS)/$(val "$r" STAGING)" "0/0"
+p411 "nothing attached after the corrupt download; the wrong bytes are set aside" "$(val "$r" BLOBS)/$(val "$r" STAGING)/$(val "$r" QUARANTINE)" "0/0/1"
 r=$(hook --es test_p411 "fault:cut,fetch:$ID")
 p411 "an interrupted download fails cleanly" "$(val "$r" FETCH)" "FAILED"
 p411 "no file and no staging left after the interruption" "$(val "$r" BLOBS)/$(val "$r" STAGING)" "0/0"
 r=$(hook --es test_p411 "fault:stale,fetch:$ID")
 p411 "a result that arrives after a restore started is not attached" "$(val "$r" FETCH)" "STALE"
-p411 "the late bytes are set aside in quarantine" "$(val "$r" QUARANTINE)/$(val "$r" BLOBS)" "1/0"
+p411 "the late bytes (and the earlier corrupt bytes) are set aside in quarantine" "$(val "$r" QUARANTINE)/$(val "$r" BLOBS)" "2/0"
 r=$(hook --es test_p411 "die:$ID")
 p411 "a download is running (staging file written)" "$(val "$r" DIE_STAGING_SEEN)/$(val "$r" DIE_STATE)" "true/DOWNLOADING"
 adb shell am force-stop $PKG; sleep 2
@@ -2576,7 +2576,7 @@ p411 "network off: every owned picture opens" "$(val "$r" OPENED)/$(val "$r" OPE
 adb shell svc wifi enable; adb shell svc data enable; sleep 2
 r=$(hook --es test_p411 "damage:$ID,verify")
 p411 "the check finds the damaged file (shared by 2 pictures)" "$(val "$r" VERIFY_BROKEN)/$(val "$r" BROKEN)" "2/2"
-p411 "damaged file set aside, not deleted; ownership kept" "$(val "$r" QUARANTINE)/$(val "$r" ROWS)/$(val "$r" REFS_MISSING)" "2/37/0"
+p411 "damaged file set aside, not deleted; ownership kept" "$(val "$r" QUARANTINE)/$(val "$r" ROWS)/$(val "$r" REFS_MISSING)" "3/37/0"
 r=$(hook --es test_p411 "drain,verify")
 p411 "a new download heals both" "$(val "$r" READY)/$(val "$r" VERIFY_BROKEN)" "37/0"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/pictures > /dev/null; sleep 7

@@ -110,9 +110,32 @@ object LibraryRules {
         v.width !in 1..MAX_SIDE || v.height !in 1..MAX_SIDE -> "dimensions out of range"
         v.refs.isEmpty() -> "no owner"
         v.refs.any { !validRef(it) } -> "bad owner ref"
-        v.source.isBlank() || v.source.length > 500 -> "bad source"
+        !validSource(v.source) -> "bad source"
         else -> null
     }
+
+    /**
+     * Review F4: a source is a stable reference, never a signed or secret URL: either `https://host/path` without
+     * query, fragment or user info, or `<prefix>:<name>` for a registered local source. Error texts are redacted too.
+     */
+    private val prefixRx = Regex("^[a-z]{2,16}:[A-Za-z0-9._/-]{1,200}$")
+    fun validSource(s: String): Boolean {
+        if (s.length > 500 || s.contains("..")) return false
+        if (s.startsWith("https://")) {
+            val u = runCatching { java.net.URI(s) }.getOrNull() ?: return false
+            return u.scheme == "https" && !u.host.isNullOrBlank() && u.rawQuery == null && u.rawFragment == null && u.rawUserInfo == null
+        }
+        return prefixRx.matches(s) && !s.startsWith("http:") && !s.startsWith("file:") && !s.startsWith("content:")
+    }
+
+    /**
+     * Review F3 (C08 / I11): the manifest wire contract, version 1. A manifest with another `formatVersion` is refused
+     * (fail closed). Key = `<assetId>@<version>`; IDs, refs and sources follow [validId], [validRef], [validSource];
+     * numbers that could exceed JavaScript's safe range are never used as IDs (all IDs are strings).
+     */
+    const val MANIFEST_FORMAT = 1
+    val MANIFEST_FIELDS = listOf("assetId", "version", "kind", "sha256", "bytes", "mime", "width", "height", "source",
+        "provider", "model", "promptVersion", "jobRef", "refs")
 
     /** True when downloading [bytes] would keep at least [reserve] free. */
     fun roomFor(freeBytes: Long, bytes: Long, reserve: Long = RESERVE_BYTES): Boolean = freeBytes - bytes >= reserve

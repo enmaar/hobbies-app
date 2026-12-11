@@ -1,4 +1,5 @@
 {
+ "formatVersion": 1,
  "about": "P4-11 (D152): the 36 P4-10 lab pictures as library manifest entries (Hobbies Test only). sha256/bytes = the committed WebP files; checked against lab/p4-10/provenance.json.",
  "assets": [
   {

@@ -58,8 +58,9 @@ class PictureLibraryTest {
     }
     @After fun tearDown() { dir.deleteRecursively() }
 
+    private var openOut: (File) -> java.io.OutputStream = { java.io.FileOutputStream(it) }
     private fun newLib() = PictureLibrary(
-        root = File(dir, "library"), store = store,
+        root = File(dir, "library"), store = store, openOut = { openOut(it) },
         source = { ref -> AssetSource { r -> opens++; val b = files[r] ?: throw IOException("404"); behaviour[r]?.invoke(b) ?: ByteArrayInputStream(b) } },
         freeBytes = { free }, generation = { gen }, now = { 1_000L },
     )
@@ -82,6 +83,7 @@ class PictureLibraryTest {
 
     private fun stagingCount() = File(dir, "library/staging").listFiles()?.size ?: 0
     private fun blobCount() = File(dir, "library/blobs").listFiles()?.size ?: 0
+    private fun quarantineCount() = File(dir, "library/quarantine").listFiles()?.size ?: 0
 
     @Test fun register_new_same_conflict_invalid() = runBlocking {
         val b = png(64, 48, 1)
@@ -199,6 +201,7 @@ class PictureLibraryTest {
         val v = store.get("c.1", 1)!!
         assertEquals(DownloadState.FAILED, v.state); assertEquals("checksum mismatch", v.lastError); assertEquals(3, v.attempts)
         assertEquals(0, blobCount()); assertEquals(0, stagingCount())
+        assertEquals(3, quarantineCount()) // review M1: wrong bytes are set aside, never deleted
         assertTrue(lib.retry("c.1", 1)); behaviour.clear()
         assertTrue(lib.fetch("c.1", 1) is Fetched.Ready)
     }
@@ -313,6 +316,121 @@ class PictureLibraryTest {
         assertFalse(HttpsSource.allowed("file:///data/x"))
         assertFalse(HttpsSource.allowed("not a url"))
         try { HttpsSource.open("http://example.org/x"); error("must refuse") } catch (e: IOException) { assertEquals("only https sources are allowed", e.message) }
+    }
+
+
+    // ---- review round 1 (M1/F2, M2, F4, F5, E1, E2, L2) ----
+
+    @Test fun wrong_bytes_for_a_version_are_quarantined_and_the_accepted_version_is_untouched() = runBlocking {
+        val one = png(64, 48, 30); val two = png(64, 48, 31)
+        lib.register(entry("v.x", one)); lib.fetch("v.x", 1)
+        lib.register(entry("v.x", two).copy(version = 2, source = "test:v.x2")); files["test:v.x2"] = one // version 2 is served version 1's bytes
+        val r = lib.fetch("v.x", 2)
+        assertEquals("checksum mismatch", (r as Fetched.Failed).reason)
+        assertEquals(1, quarantineCount())
+        assertEquals(DownloadState.READY, store.get("v.x", 1)!!.state)
+        assertTrue(lib.openReady("v.x", 1)!!.readBytes().contentEquals(one))
+        assertNull(lib.openReady("v.x", 2)); assertEquals(sha(two), store.get("v.x", 2)!!.sha256)
+        // A READY version is never downloaded again, so it can never be replaced by other bytes.
+        files["test:v.x"] = two
+        assertTrue(lib.fetch("v.x", 1) is Fetched.AlreadyReady)
+        assertTrue(lib.openReady("v.x", 1)!!.readBytes().contentEquals(one))
+    }
+
+    @Test fun any_other_error_cleans_up_and_requeues_and_drain_retries() = runBlocking {
+        val b = png(64, 48, 32, size = 100_000)
+        lib.register(entry("e.1", b))
+        behaviour["test:e.1"] = { bytes -> object : InputStream() {
+            var i = 0
+            override fun read(): Int = if (i >= 30_000) throw IllegalStateException("boom") else bytes[i++].toInt() and 0xff
+        } }
+        val r = lib.fetch("e.1", 1)
+        assertTrue(r is Fetched.Failed)
+        assertEquals(DownloadState.QUEUED, store.get("e.1", 1)!!.state); assertEquals(0, stagingCount())
+        behaviour.clear()
+        assertTrue(lib.drain().single() is Fetched.Ready)
+    }
+
+    @Test fun a_failure_while_attaching_never_leaves_the_row_downloading() = runBlocking {
+        val failing = object : LibraryStore by store {
+            var armed = true
+            override suspend fun setState(assetId: String, version: Int, state: DownloadState, attempts: Int, lastError: String?, verifiedAt: Long?) {
+                if (armed && state == DownloadState.READY) { armed = false; throw IllegalStateException("disk I/O error") }
+                store.setState(assetId, version, state, attempts, lastError, verifiedAt)
+            }
+        }
+        val l = PictureLibrary(File(dir, "library"), failing, { AssetSource { r -> ByteArrayInputStream(files.getValue(r)) } }, { free }, { gen }, { 1_000L })
+        val b = png(64, 48, 33)
+        l.register(entry("e.2", b))
+        assertTrue(l.fetch("e.2", 1) is Fetched.Failed)
+        assertEquals(DownloadState.QUEUED, store.get("e.2", 1)!!.state); assertEquals(0, stagingCount())
+        val again = l.fetch("e.2", 1) // the verified file is already in place: reused
+        assertTrue(again is Fetched.Ready && again.deduplicated)
+    }
+
+    @Test fun network_problems_never_make_a_picture_failed_and_errors_are_redacted() = runBlocking {
+        val b = png(64, 48, 34)
+        lib.register(entry("n.1", b))
+        behaviour["test:n.1"] = { _ -> throw IOException("GET https://store.example/x?key=SECRET123 failed") }
+        repeat(5) { assertTrue(lib.fetch("n.1", 1) is Fetched.Failed) }
+        val v = store.get("n.1", 1)!!
+        assertEquals(DownloadState.QUEUED, v.state); assertEquals(5, v.attempts)
+        assertFalse(v.lastError!!, v.lastError!!.contains("SECRET123"))
+        assertTrue(store.events.none { it.third.contains("SECRET123") })
+    }
+
+    @Test fun a_real_write_failure_for_lack_of_space_waits() = runBlocking {
+        val b = png(64, 48, 35, size = 200_000)
+        lib.register(entry("w.1", b))
+        openOut = { f -> object : java.io.FileOutputStream(f) {
+            var n = 0
+            override fun write(buf: ByteArray, off: Int, len: Int) {
+                n += len; if (n > 70_000) throw IOException("write failed: ENOSPC (No space left on device)")
+                super.write(buf, off, len)
+            }
+        } }
+        val r = lib.fetch("w.1", 1)
+        assertTrue(r is Fetched.WaitingSpace)
+        assertEquals(0, stagingCount()); assertEquals(0, blobCount()); assertEquals(0, store.get("w.1", 1)!!.attempts)
+    }
+
+    @Test fun fetches_really_run_one_at_a_time_across_threads() = runBlocking {
+        val b = png(64, 48, 36)
+        val active = java.util.concurrent.atomic.AtomicInteger(0); var most = 0
+        val threaded = PictureLibrary(File(dir, "library"), store, {
+            AssetSource { r ->
+                val now = active.incrementAndGet(); synchronized(this@PictureLibraryTest) { most = maxOf(most, now) }
+                Thread.sleep(60); active.decrementAndGet(); ByteArrayInputStream(files.getValue(r))
+            }
+        }, { free }, { gen }, { 1_000L })
+        (1..4).forEach { threaded.register(entry("t.$it", png(64, 48, 40 + it), ref = "test:t$it")) }
+        threaded.register(entry("t.5", b))
+        (1..5).map { i -> async(kotlinx.coroutines.Dispatchers.Default) { threaded.fetch("t.$i", 1) } }.awaitAll()
+        assertEquals(1, most)
+        assertEquals(5, store.all().count { it.state == DownloadState.READY })
+    }
+
+    @Test fun quarantine_never_overwrites_with_the_same_name_and_clock() = runBlocking {
+        val b = png(64, 48, 37)
+        lib.register(entry("q.s", b))
+        repeat(2) {
+            behaviour["test:q.s"] = { bytes -> gen = (gen ?: 0L) + 1; ByteArrayInputStream(bytes) }
+            assertTrue(lib.fetch("q.s", 1) is Fetched.Stale)
+        }
+        assertEquals(2, quarantineCount()) // fixed clock, same sha: both kept
+        assertEquals(2, lib.stats().quarantineCount)
+    }
+
+    @Test fun sources_are_stable_references_never_secret_urls() {
+        assertTrue(LibraryRules.validSource("https://cdn.example.org/a/b.webp"))
+        assertTrue(LibraryRules.validSource("lab:cheap-id-card.webp"))
+        assertFalse(LibraryRules.validSource("https://cdn.example.org/a.webp?X-Amz-Signature=abc"))
+        assertFalse(LibraryRules.validSource("https://cdn.example.org/a.webp#t"))
+        assertFalse(LibraryRules.validSource("https://user:pw@cdn.example.org/a.webp"))
+        assertFalse(LibraryRules.validSource("http://cdn.example.org/a.webp"))
+        assertFalse(LibraryRules.validSource("file:/data/x"))
+        assertFalse(LibraryRules.validSource("lab:../x"))
+        assertFalse(LibraryRules.validSource(""))
     }
 
     /** D152 "no eviction": the library has exactly one delete (unfinished staging files) and its database none. */

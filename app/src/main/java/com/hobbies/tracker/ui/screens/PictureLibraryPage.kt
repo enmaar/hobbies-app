@@ -78,7 +78,10 @@ object PicturesLab {
     /** The manifest entries (Hobbies Test only; empty in the real app). */
     fun manifest(c: Context): List<AssetVersion> {
         val text = runCatching { c.assets.open(MANIFEST).bufferedReader().use { it.readText() } }.getOrNull() ?: return emptyList()
-        return Json.parseToJsonElement(text).jsonObject["assets"]!!.jsonArray.map { e ->
+        val root = Json.parseToJsonElement(text).jsonObject
+        // Review F3: an unknown manifest format is refused (fail closed), never half-read.
+        if (root["formatVersion"]?.jsonPrimitive?.int != com.hobbies.tracker.pictures.LibraryRules.MANIFEST_FORMAT) return emptyList()
+        return root["assets"]!!.jsonArray.map { e ->
             val o = e.jsonObject
             fun s(k: String) = o[k]!!.jsonPrimitive.content
             AssetVersion(
@@ -151,6 +154,7 @@ fun LazyListScope.pictureLibraryItems() {
             else {
                 Note("${st.rows} pictures · ${st.byState[DownloadState.READY] ?: 0} ready · ${mb(st.blobBytes)} in ${st.blobCount} files", color = C.Text)
                 Note("Free ${gb(st.free)} · always kept free ${gb(st.reserve)}")
+                if (st.quarantineCount > 0) Note("Set aside (never used, kept): ${st.quarantineCount} files, ${mb(st.quarantineBytes)}")
                 val waiting = st.byState[DownloadState.WAITING_SPACE] ?: 0
                 if (waiting > 0) Note("$waiting waiting: the phone needs more free space first. Nothing was deleted.", color = C.Amber)
                 val broken = (st.byState[DownloadState.BROKEN] ?: 0) + (st.byState[DownloadState.FAILED] ?: 0)
