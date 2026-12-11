@@ -487,7 +487,9 @@ class PictureBackupTest {
         val p = Phone("a")
         p.own("hero.a", png(64, 48, 1))
         val text = BackupFormat.encode(p.engine().snapshot()).lowercase()
-        listOf("apikey", "api_key", "token", "secret", "password", "journal", "reservation", "keystore").forEach {
+        // ("tokens" alone is a game word here: the hero's streak-freeze tokens. Credentials are spelled out below.)
+        listOf("apikey", "api_key", "access_token", "accesstoken", "refresh_token", "refreshtoken", "bearer", "secret",
+            "password", "journal", "reservation", "keystore").forEach {
             assertFalse(it, text.contains(it))
         }
     }

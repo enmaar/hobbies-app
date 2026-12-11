@@ -165,7 +165,7 @@ class StableRewardsBackupTest {
         assertTrue("a v4 file from the B03a builds still opens", BackupCheck.inspect(v4, true) is Inspection.Ok)
         // (The current format is 8 since B18, so the "later" format is now 9.)
         val later = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(text).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
-        assertEquals(14, BackupFormat.CURRENT + 1) // B22 raised the format to 11, P4-03 to 12, P4-07 to 13
+        assertEquals(15, BackupFormat.CURRENT + 1) // B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
         assertFalse(BackupCheck.inspect(later, true) is Inspection.Ok)
     }
 
