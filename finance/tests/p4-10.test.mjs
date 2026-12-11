@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects, balance } from "./harness.mjs";
 import { Gateway, FailClosed } from "../gateway.mjs";
 import { openaiProvider, costFromUsage, paidLabAllowed, dims, MAXIMA, OPENAI_PROVIDER_ACCOUNT } from "../openai-provider.mjs";
-import { loadJobs, checkJobs, approveEnvelope, generate, ecbUsdRate, ENVELOPE, logicalKey, reconcileTotal } from "../lab-p4-10.mjs";
+import { loadJobs, checkJobs, approveEnvelope, generate, ecbUsdRate, ENVELOPE, logicalKey, reconcileTotal, COMPARE } from "../lab-p4-10.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -245,6 +245,36 @@ test("total reconciliation (D148): within EUR 0.10 matches; above freezes the la
     eq(r.match, true, "within 10 cents"); eq(r.diffCents, 9, "diff"); eq((await balance(rec, "INITIAL/LAB")).frozen, false, "not frozen");
     r = await reconcileTotal(rec, { ownerUsd: "0.33" });
     eq(r.match, false, "above 10 cents"); eq((await balance(rec, "INITIAL/LAB")).frozen, true, "frozen");
+  } finally { await j.close(); }
+});
+
+test("comparison run (D149): same 18 prompts on the cheaper model at medium, own envelope and keys, never re-pays the main run", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: "Approve", source: "test" });
+    const out = mkdtempSync(join(tmpdir(), "p410-"));
+    await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out, env: LAB_ENV });
+    const cmp = loadJobs(".", undefined, { variant: "compare" });
+    eq(cmp.length, 18, "18 images");
+    ok(cmp.every((x) => x.model === COMPARE.model && x.quality === "medium" && x.key.startsWith("c-")), "model, quality, keys");
+    const main = loadJobs(".");
+    ok(cmp.every((x, i) => x.prompt === main[i].prompt && x.size === main[i].size && x.background === main[i].background), "same prompts, sizes, backgrounds");
+    eq(cmp.find((x) => x.key === "c-boss-2-damaged").refs[0], "@output:c-boss-1-pristine", "its own chain");
+    const f0 = fakeOpenAI();
+    await rejects(generate(gw, { jobs: cmp, apiKey: KEY, fetchImpl: f0, fx: FX, outDir: out, env: LAB_ENV }), /exactly one live approval/, "no compare envelope yet");
+    eq(f0.calls.length, 0, "nothing sent");
+    await approveEnvelope(j.admin, { ownerWords: "i already approve it from now, if it stays under the 10 dollar limit", source: "test", variant: "compare" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: "again", source: "x", variant: "compare" }), /already exists/, "second compare envelope");
+    const f = fakeOpenAI();
+    const res = await generate(gw, { jobs: cmp, apiKey: KEY, fetchImpl: f, fx: FX, outDir: out, env: LAB_ENV });
+    eq(res.filter((r) => r.status === "settled").length, 18, "all settled");
+    eq(f.calls.length, 18, "18 calls");
+    ok(f.calls.every((c) => (c.json?.model ?? c.form.get("model")) === COMPARE.model && (c.json?.quality ?? c.form.get("quality")) === "medium"), "sent as the cheaper model at medium");
+    const lim = (await gw.query("select amount_cents, max_requests from fin.v_approval_limits where model = $1", [COMPARE.model])).rows[0];
+    eq(`${lim.amount_cents}/${lim.max_requests}`, "400/18", "envelope EUR 4.00 for 18");
+    const again = fakeOpenAI();
+    await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl: again, fx: FX, outDir: out, env: LAB_ENV });
+    eq(again.calls.length, 0, "the main run is not paid again");
   } finally { await j.close(); }
 });
 

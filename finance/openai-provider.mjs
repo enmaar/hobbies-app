@@ -14,7 +14,10 @@ export const OPENAI_PROVIDER_ACCOUNT = "openai:hobbies-lab";
 export const QUOTE_VERSION = "openai-2026-12-10";
 export const QUOTE_DATE = "2026-12-10";
 export const PRICES_USD = Object.freeze({ text_in: "0.000005", image_in: "0.000008", image_out: "0.00003" });
-export const MODELS = Object.freeze(["gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst"]);
+export const MODELS = Object.freeze(["gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]);
+// Prices: OpenAI's page lists $5 / $8 / $30 per million (Standard) for the 2.6 line and shows the 2.5 line only in a
+// second table ($2.50 / $4 / $15). We settle every model at the higher Standard figures: a safe upper bound; the
+// total reconciliation (D148) shows the real figure and an overstatement freezes until the owner looks.
 /** Per-request maxima (design §4): the journal reserves exactly these, the request asks for no more. */
 // image_out has no request parameter that caps it: 8,000 is above every documented size/quality count we use
 // (pre-spend review F1); a bigger bill settles, freezes the account and stops the run (D134, D136).

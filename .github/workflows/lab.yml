@@ -20,6 +20,12 @@ on:
         required: true
         type: choice
         options: [selfcheck, export, install, approve, generate, reconcile_total]
+      variant:
+        description: "approve and generate only: main (the 18 test images) or compare (the cheaper comparison run)"
+        required: false
+        type: choice
+        default: main
+        options: [main, compare]
       owner_words:
         description: "approve only: your exact words from the decision card"
         required: false
@@ -163,6 +169,7 @@ jobs:
           FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
           FIN_OWNER_WORDS: ${{ inputs.owner_words }}
           FIN_OWNER_SOURCE: ${{ inputs.owner_source }}
+          FIN_RUN_VARIANT: ${{ inputs.variant }}
         run: |
           set -o pipefail
           node finance/run.mjs approve 2>&1 | tee run.log
@@ -191,6 +198,7 @@ jobs:
           FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           HOBBIES_PAID_LAB: "1"
+          FIN_RUN_VARIANT: ${{ inputs.variant }}
           LAB_OUT_DIR: ${{ runner.temp }}/p4-10-images
         run: |
           set -o pipefail
