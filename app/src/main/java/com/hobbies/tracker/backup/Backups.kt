@@ -11,6 +11,7 @@ import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -109,6 +110,15 @@ object Backups {
         checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) })
 
     /** The backup folder the owner chose (or, in Hobbies Test, the hooks' stand-in), or null. */
+    /** The restore preview's line about the backup's pictures (see [PictureRestore.availability]); null when it needs none. */
+    suspend fun pictureAvailability(c: Context, data: BackupData): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val entries = BackupFormat.libraryOf(data).orEmpty()
+            if (com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries).isEmpty()) null
+            else PictureRestore.availability(com.hobbies.tracker.pictures.Libraries.get(c), entries, { chosenFolder(c) }, isTest)
+        }.getOrElse { "couldn't be checked yet; they are checked again before anything changes" }
+    }
+
     suspend fun chosenFolder(c: Context): DocStore? {
         if (isTest) testFolder?.let { return it }
         val uri = c.repo.prefs.get().backupFolderUri ?: return null
@@ -135,6 +145,7 @@ object Backups {
             localFile = { sha -> lib.blobFile(sha).takeIf { it.isFile }?.inputStream() },
             localNeeded = localNeeded(c),
             localOk = ::good,
+            recheck = PictureCopies.weekly(System.currentTimeMillis()),
         )
     }
 
@@ -158,14 +169,22 @@ object Backups {
     // ------------------------------------------------------------------ making backups
 
     /** "Create backup now" and the daily job: a checked copy on the phone, plus one in the folder if one is chosen. */
-    suspend fun backupNow(c: Context): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun backupNow(c: Context): Result<Unit> = withContext(Dispatchers.IO) { backupLock.withLock { backupNowLocked(c) } }
+
+    /**
+     * P4-12a review round 1 (A-F4 / B-M2): one backup at a time (the daily job and the button), so one backup's picture
+     * clean-up can never remove a copy another backup has just made sure of but not yet written its file for.
+     */
+    private val backupLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun backupNowLocked(c: Context): Result<Unit> {
         val prefs = c.repo.prefs
         val data = build(c)
         val text = BackupFormat.encode(data)
         val local = runCatching { writeDailyLocal(c, text) }
         if (local.isFailure) {
             prefs.setBackupError("The backup on this phone failed: ${friendly(local.exceptionOrNull())}")
-            return@withContext Result.failure(local.exceptionOrNull()!!)
+            return Result.failure(local.exceptionOrNull()!!)
         }
         val folder = prefs.get().backupFolderUri
         if (folder != null) {
@@ -174,13 +193,13 @@ object Backups {
             val r = runCatching { writeToFolder(c, Uri.parse(folder), text, data) }
             if (r.isFailure) {
                 prefs.setFolderError("The copy in your backup folder failed: ${friendly(r.exceptionOrNull())}")
-                return@withContext Result.failure(r.exceptionOrNull()!!)
+                return Result.failure(r.exceptionOrNull()!!)
             }
             prefs.setLastFolderBackup(System.currentTimeMillis())
-            return@withContext Result.success(Unit)
+            return Result.success(Unit)
         }
         prefs.setLastBackup(System.currentTimeMillis())
-        Result.success(Unit)
+        return Result.success(Unit)
     }
 
     /** Today's checked copy on the phone. Old copies are only removed after the new one passed its check. */
@@ -239,10 +258,10 @@ object Backups {
     }
 
     /** Hobbies Test only (P4-12a device checks): the same folder backup, into [folder]. */
-    internal suspend fun writeToFolderForTest(c: Context, folder: DocStore): String = withContext(Dispatchers.IO) {
+    internal suspend fun writeToFolderForTest(c: Context, folder: DocStore): String = withContext(Dispatchers.IO) { backupLock.withLock {
         val data = build(c)
         FolderBackup.write(folder, BackupFormat.encode(data), prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data))
-    }
+    } }
 
     /** A picked folder through Android's document picker ([dirId]: a subfolder inside it, P4-12a pictures). */
     private class SafFolder(private val c: Context, private val tree: Uri, dirId: String? = null) : DocStore {

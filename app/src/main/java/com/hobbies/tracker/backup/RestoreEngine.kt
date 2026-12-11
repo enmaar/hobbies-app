@@ -274,7 +274,13 @@ class RestoreEngine(
         if (library != null) {
             if (com.hobbies.tracker.pictures.PictureManifest.fingerprint(stores.readLibrary()) != com.hobbies.tracker.pictures.PictureManifest.fingerprint(library))
                 throw IllegalStateException("The restored pictures didn't match the backup when checked.")
-            stores.pictureFilesProblem(library)?.let { throw IllegalStateException("The restored pictures didn't pass their check: $it") }
+            // The files are checked only for a real restore (they were prepared and checked in step 0). The way back (a
+            // rollback or a recovery passes the phone's own safety copy as both) puts the rows back exactly and never
+            // depends on files: restores never change or remove a picture file, so the files are as they were before, and
+            // a file that was already damaged then is found by the library's own check (BROKEN, P4-11), not here
+            // (review round 1, A-F1 / B-H1: otherwise one bad file could keep the app in "needs recovery" for good).
+            if (data !== fallback)
+                stores.pictureFilesProblem(library)?.let { throw IllegalStateException("The restored pictures didn't pass their check: $it") }
         }
     }
 

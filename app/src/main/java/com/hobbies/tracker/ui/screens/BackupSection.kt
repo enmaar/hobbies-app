@@ -285,6 +285,9 @@ fun BackupSection(state: AppState, s: Settings) {
     val unsent by ctx.repo.outboxCount.collectAsState(initial = 0)
     pending?.let { p ->
         val pv = p.ok.preview
+        // P4-12a review round 1: where the backup's picture files are (on this phone, in the backup folder, or missing).
+        var pictureWhere by remember(p) { mutableStateOf<String?>(null) }
+        LaunchedEffect(p) { pictureWhere = Backups.pictureAvailability(ctx, p.ok.data) }
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Restore this backup?") },
@@ -309,6 +312,7 @@ fun BackupSection(state: AppState, s: Settings) {
                         0 -> "none: restoring leaves no pictures in your save (their files stay on this phone)"
                         else -> "$n (${pv.pictureFiles ?: 0} files, checked before anything changes)"
                     })
+                    pictureWhere?.let { Fact("Picture files", it) }
                     if (p.ok.warnings.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         p.ok.warnings.forEach { Text("⚠ $it", color = C.Amber, fontSize = 12.sp) }

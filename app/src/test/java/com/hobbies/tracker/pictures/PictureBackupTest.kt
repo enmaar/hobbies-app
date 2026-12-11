@@ -30,6 +30,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -41,7 +42,7 @@ import java.io.IOException
 import java.nio.file.Files
 
 /** A backup folder in memory, with picture subfolders (the same contract as the SAF folder on the phone). */
-class MemFolder : DocStore {
+open class MemFolder : DocStore {
     val docs = linkedMapOf<String, Pair<String, ByteArray>>()
     val subs = linkedMapOf<String, MemFolder>()
     private var n = 0
@@ -387,6 +388,101 @@ class PictureBackupTest {
         assertTrue("$r", r is RestoreResult.RolledBack)
         assertTrue((r as RestoreResult.RolledBack).why.contains("pictures"))
         assertEquals(old, q.fp())
+    }
+
+    // Review round 1 (A-F1 / B-H1): a file of the phone's own save that was already damaged before the restore (same
+    // length, so P4-11's quick start-up check didn't see it) never blocks the way back.
+    @Test fun r01_an_already_damaged_file_of_the_old_save_never_blocks_the_rollback_or_the_recovery() = runBlocking {
+        for (step in listOf("journal-written", "stores-written", "readback")) {
+            val p = Phone("src-$step")
+            val v = p.own("hero.a", png(64, 48, 1))
+            val f = MemFolder(); p.backupTo(f)
+            val q = Phone("dst-$step", folder = f)
+            q.base.items = listOf(Item(id = 7, title = "Other", type = MediaType.ANIME, moment = Moment.BEDTIME, status = Status.ACTIVE))
+            val z = q.own("other.z", png(64, 48, 9))
+            q.own("other.y", png(64, 48, 8))
+            val old = q.fp()
+            java.io.RandomAccessFile(q.lib.blobFile(z.sha256), "rw").use { raf -> raf.seek(100); raf.write(0x5a) }
+            if (step == "readback") {
+                // The restore itself fails its readback: the result is RolledBack, never NeedsRecovery.
+                q.checkpoint = { if (it == "stores-written") java.io.RandomAccessFile(q.lib.blobFile(v.sha256), "rw").use { raf -> raf.seek(100); raf.write(0) } }
+                val r = q.engine().restore(newest(f))
+                assertTrue("$step: $r", r is RestoreResult.RolledBack)
+            } else {
+                q.checkpoint = { if (it == step) throw Killed() }
+                try { q.engine().restore(newest(f)); fail(step) } catch (_: Killed) {}
+                q.checkpoint = {}
+                val r = q.engine().recoverIfNeeded()
+                assertTrue("$step: $r", r is RestoreResult.RolledBack)
+            }
+            assertEquals("$step: the old save is back exactly (rows included)", old, q.fp())
+            assertFalse(step, q.journal())
+            // The library's own check still finds the damaged file (P4-11: BROKEN, set aside, never deleted).
+            assertNotNull(step, q.lib.bytesProblem(q.lib.manifest()))
+            // And a new restore can start (no stuck restore notes).
+            q.checkpoint = {}
+            assertTrue(step, q.engine().restore(newest(f)) is RestoreResult.Restored)
+        }
+    }
+
+    // ------------------------------------------------------------------ review round 1: folder copies re-checked, one backup at a time, preview
+
+    @Test fun a_copy_damaged_in_place_with_the_same_size_is_found_on_its_recheck_day_and_replaced() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder()
+        p.backupTo(f)
+        val (id, pair) = f.copyOf(v.sha256)
+        val bad = pair.second.copyOf().also { it[100] = (it[100] + 1).toByte() }
+        f.pics()!!.docs[id] = pair.first to bad
+        // Not its re-check day: the size matches, the copy is trusted (no read).
+        p.backupTo(f)
+        assertEquals(setOf(v.sha256), f.pics()!!.docs.values.map { it.first }.toSet())
+        // Its re-check day: read, hashed, found damaged, a new checked copy beside it (the damaged one isn't touched).
+        val d = p.engine().snapshot()
+        FolderBackup.write(f, BackupFormat.encode(d), "hobbies-TEST-backup", true, 7, now = 1_796_000_000_000, random = { 77 },
+            pictures = PictureCopies.Plan(p.plan(d).needed, p.plan(d).localFile, emptySet(), p.plan(d).localOk, recheck = { true }))
+        assertEquals(setOf(v.sha256, "${v.sha256}.1"), f.pics()!!.docs.values.map { it.first }.toSet())
+        // A new phone restores from the good copy.
+        val q = Phone("b", folder = f)
+        assertTrue(q.engine().restore(newest(f)) is RestoreResult.Restored)
+        assertNull(q.lib.bytesProblem(q.lib.manifest()))
+    }
+
+    @Test fun the_weekly_recheck_covers_every_picture_once_a_week() {
+        val shas = (0 until 50).map { PictureLibrary.sha256(byteArrayOf(it.toByte())) }
+        val day = 86_400_000L
+        for (sha in shas) assertEquals(sha, 1, (0 until 7).count { PictureCopies.weekly(1_795_000_000_000 + it * day)(sha) })
+    }
+
+    @Test fun a_backup_whose_picture_copy_vanishes_before_its_file_is_written_is_not_kept() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        // Another backup's clean-up removing a copy at the worst moment (the mutex prevents this; this is the second guard).
+        val f = object : MemFolder() {
+            override fun create(name: String): DocStore.Doc {
+                if (name.endsWith(".json")) pics()?.docs?.clear()
+                return super.create(name)
+            }
+        }
+        try { p.backupTo(f); fail() } catch (e: Exception) { assertTrue(e.message!!, e.message!!.contains("went missing")) }
+        assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
+    }
+
+    @Test fun the_preview_says_where_the_picture_files_are() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))
+        val f = MemFolder(); val d = p.backupTo(f)
+        val entries = BackupFormat.libraryOf(d)!!
+        assertEquals("all 2 picture files are on this phone and pass their check", PictureRestore.availability(p.lib, entries, { f }, true))
+        val q = Phone("b", folder = f)
+        assertEquals("0 of 2 picture files on this phone, 2 to copy from your backup folder (1 MB)", PictureRestore.availability(q.lib, entries, { f }, true))
+        free = 0
+        assertTrue(PictureRestore.availability(q.lib, entries, { f }, true)!!.endsWith("Not enough free space: the restore will be refused, nothing changes"))
+        free = 10L shl 30
+        f.pics()!!.docs.remove(f.copyOf(v.sha256).first)
+        assertTrue(PictureRestore.availability(q.lib, entries, { f }, true)!!.endsWith("1 can't be found: the restore will be refused, nothing changes"))
+        assertTrue(PictureRestore.availability(q.lib, entries, { null }, true)!!.contains("2 can't be found (choose the backup folder with the pictures first)"))
     }
 
     // ------------------------------------------------------------------ R03: late deliveries and the paused library (A-L3)
