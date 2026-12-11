@@ -154,12 +154,13 @@ jobs:
 
       - name: Room schema check (an exported schema must be committed for every database version)
         run: |
-          for f in app/schemas/com.hobbies.tracker.data.AppDatabase/*.json; do
+          # P4-11 (D152): the picture library's own database (com.hobbies.tracker.pictures.LibraryDatabase) is checked too.
+          for f in app/schemas/*/*.json; do
             if ! git ls-files --error-unmatch "$f" > /dev/null 2>&1; then
               echo "::warning::$f is not committed yet. Its content:"; cat "$f"; echo
             fi
           done
-          ls app/schemas/com.hobbies.tracker.data.AppDatabase/
+          ls app/schemas/*/
 
       - name: Build the real app and Hobbies Test
         id: build

@@ -1,0 +1,653 @@
+{
+ "about": "P4-11 (D152): the 36 P4-10 lab pictures as library manifest entries (Hobbies Test only). sha256/bytes = the committed WebP files; checked against lab/p4-10/provenance.json.",
+ "assets": [
+  {
+   "assetId": "lab.p4-10.cheap-boss-1-pristine",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "3f38655e12d7a69dcd41828bd5c39c554640b67f1c1d8c14cc60c36d93a1b551",
+   "bytes": 95980,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-boss-1-pristine.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-boss-1-pristine",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-boss-2-damaged",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "961f1f040c7ac221b7e9e61a65f3fe1931890ed6caaf56015bcc4f0782dabbbf",
+   "bytes": 97092,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-boss-2-damaged.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-boss-2-damaged",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-boss-3-critical",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "37b8af03b6c58476aeeca3357391310344b15f940dfcbf37a5e94ed0c85d40d6",
+   "bytes": 102722,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-boss-3-critical.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-boss-3-critical",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-boss-4-defeated",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "aebb7f6aa3fd2fc560d2e374aa256146673828752a58526af41fec7c453a9dd2",
+   "bytes": 97346,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-boss-4-defeated.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-boss-4-defeated",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-equip-tier-max",
+   "version": 1,
+   "kind": "equipment",
+   "sha256": "7f6e73f312597f29aac4cce743fd0d1fb97af8f493510dc8b148333112ff5d58",
+   "bytes": 70160,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-equip-tier-max.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-equip-tier-max",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-equip-tier-mid",
+   "version": 1,
+   "kind": "equipment",
+   "sha256": "1a5f0b822a077795aa901e16066da1f9a275a99903ee2400505fbfd439537b25",
+   "bytes": 42702,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-equip-tier-mid.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-equip-tier-mid",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-id-card",
+   "version": 1,
+   "kind": "hero identity",
+   "sha256": "55b163eb69ab886f9a0bf6a26e5129dbe576ef698bad6c2a174b160f73b890db",
+   "bytes": 80240,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-id-card.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-id-card",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-id-fullbody",
+   "version": 1,
+   "kind": "hero identity",
+   "sha256": "183fcd220f74d2073ab920260b633c318831e152fd6cd050a8373839f22d80bc",
+   "bytes": 36020,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-id-fullbody.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-id-fullbody",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-id-portrait",
+   "version": 1,
+   "kind": "hero identity",
+   "sha256": "1f4f996230113f0ab9c0c476691bd79d4741e6330591742ff2e3bfe2ad5e4cbe",
+   "bytes": 93986,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 900,
+   "source": "lab:cheap-id-portrait.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-id-portrait",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-manga-panel",
+   "version": 1,
+   "kind": "manga panel",
+   "sha256": "32958f7b95402ace0f41b3b614b21e3094bf905e38c5c54078043ecb14c8c4db",
+   "bytes": 90546,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 600,
+   "source": "lab:cheap-manga-panel.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-manga-panel",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-rarity-common",
+   "version": 1,
+   "kind": "rarity",
+   "sha256": "c176cbdacdfc47e5b7270ef38b0ee5640137fe2ccef78553983c4c7e7de8a31e",
+   "bytes": 72476,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-rarity-common.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-rarity-common",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-rarity-legendary",
+   "version": 1,
+   "kind": "rarity",
+   "sha256": "77f96cb54d85db9c94f709b282986fb71708658e5fc4be6500b22d02c2ae9eb6",
+   "bytes": 131346,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:cheap-rarity-legendary.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-rarity-legendary",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-region-back",
+   "version": 1,
+   "kind": "world layers",
+   "sha256": "f0af27b6b7ee421663c37e33f4a70b6ad8d52fc5512236afd8f6c90ba1d8b2b4",
+   "bytes": 106380,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 600,
+   "source": "lab:cheap-region-back.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-region-back",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-region-mid",
+   "version": 1,
+   "kind": "world layers",
+   "sha256": "eafcbf435b435f6a2ee0478c4501f51f5dec62a30824c50be90f11c9471189f0",
+   "bytes": 203428,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 600,
+   "source": "lab:cheap-region-mid.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-region-mid",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-sprite-idle-1",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "0ee5bdb220440b31a069681d07305801b7a59e174a28488e80f5309da47e1d01",
+   "bytes": 125242,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:cheap-sprite-idle-1.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-sprite-idle-1",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-sprite-idle-2",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "b706a5ee534aed40ee55342a70757103b503a3c117a6e027e9ae820ebbab2180",
+   "bytes": 117056,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:cheap-sprite-idle-2.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-sprite-idle-2",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-sprite-walk-1",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "1f5cec330596c3bcc8eae94422677962a73ade44df6e1cebf467e13d7bfbff41",
+   "bytes": 138066,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:cheap-sprite-walk-1.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-sprite-walk-1",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.cheap-sprite-walk-2",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "39daa5c0b91b138fc138f50299370fcdee3a23e6b46269fd0a9960557c9931ec",
+   "bytes": 128768,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:cheap-sprite-walk-2.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-flare",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48777767704:c-sprite-walk-2",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-boss-1-pristine",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "0cc80a6605d246496bd854c9766841094ce500d6bf8952bbca53f3f893a4609f",
+   "bytes": 127652,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-boss-1-pristine.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:boss-1-pristine",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-boss-2-damaged",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "d9d27ff5fce00cb6cac61ec0db378d9e6f5526d9ef66f82ff038340f5acacbae",
+   "bytes": 115626,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-boss-2-damaged.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:boss-2-damaged",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-boss-3-critical",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "2b0c5a3b9095a9e358dc7fc2591e25338b89df67e35a7c864520c0cad8f85ed1",
+   "bytes": 117974,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-boss-3-critical.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:boss-3-critical",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-boss-4-defeated",
+   "version": 1,
+   "kind": "boss stages",
+   "sha256": "0d99bc2dff47d0702ebe4e48c33a7bb2316dd799c4c1f5999f4dc56ec5af1291",
+   "bytes": 117890,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-boss-4-defeated.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:boss-4-defeated",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-equip-tier-max",
+   "version": 1,
+   "kind": "equipment",
+   "sha256": "de74b8ac256b6322bb1ea832a20c8490819351c72b1b12ea74e06176239a0339",
+   "bytes": 67672,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-equip-tier-max.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:equip-tier-max",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-equip-tier-mid",
+   "version": 1,
+   "kind": "equipment",
+   "sha256": "0f0b4e1247935fd58929213b746b4ddeb5f5b11b7fce9e57f616ce157f299bb1",
+   "bytes": 43726,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-equip-tier-mid.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:equip-tier-mid",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-id-card",
+   "version": 1,
+   "kind": "hero identity",
+   "sha256": "eb1f88caa1c7f8114da391d77061db07fc467b92ea0043c3fe90c9e547f7813e",
+   "bytes": 79648,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-id-card.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:id-card",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-id-fullbody",
+   "version": 1,
+   "kind": "hero identity",
+   "sha256": "bd313925e4b4f4b4e15dbc5e16b8f0ea93cf9c3de802e724e68378d53c6fc4ca",
+   "bytes": 41338,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-id-fullbody.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:id-fullbody",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-id-portrait",
+   "version": 1,
+   "kind": "hero identity",
+   "sha256": "2c5bcc2f122305b292471c2a58c19d0c16769b5597f1f1155573f7730d207689",
+   "bytes": 78794,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 900,
+   "source": "lab:rich-id-portrait.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:id-portrait",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-manga-panel",
+   "version": 1,
+   "kind": "manga panel",
+   "sha256": "51a077e65fb76890e0382b563bd4d93addfd77568f8aa5772530eb3ea485608e",
+   "bytes": 111872,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 600,
+   "source": "lab:rich-manga-panel.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:manga-panel",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-rarity-common",
+   "version": 1,
+   "kind": "rarity",
+   "sha256": "c78ffc19bba5958a2aadc1614132c109ea0f26d2d717b6260162a89565fe5c70",
+   "bytes": 66812,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-rarity-common.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:rarity-common",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-rarity-legendary",
+   "version": 1,
+   "kind": "rarity",
+   "sha256": "a8873b0d34cbd864de293897c1b52c82a6c8e810a0dfcb8b9985164670bb26d5",
+   "bytes": 145580,
+   "mime": "image/webp",
+   "width": 600,
+   "height": 900,
+   "source": "lab:rich-rarity-legendary.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:rarity-legendary",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-region-back",
+   "version": 1,
+   "kind": "world layers",
+   "sha256": "fe5f4dcd502280984eb69571e3fb4f8541c709d8c8a6166957849b831e9835f1",
+   "bytes": 97002,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 600,
+   "source": "lab:rich-region-back.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.6-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:region-back",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-region-mid",
+   "version": 1,
+   "kind": "world layers",
+   "sha256": "13c736581b577e6be1111776054e4ac34769f169ceab8f7f962e22f3adcf84a9",
+   "bytes": 209026,
+   "mime": "image/webp",
+   "width": 900,
+   "height": 600,
+   "source": "lab:rich-region-mid.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:region-mid",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-sprite-idle-1",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "d9fa4f3c58fedb210af6d446ca25390367197af11b8efbde1cf58ad91e0bd851",
+   "bytes": 129400,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:rich-sprite-idle-1.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:sprite-idle-1",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-sprite-idle-2",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "969d6901f84975a7ffd5d0d43b28bb9957f93bc72c811737dc7f8dd0be444b7f",
+   "bytes": 125996,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:rich-sprite-idle-2.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:sprite-idle-2",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-sprite-walk-1",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "ddff099ada3a45b1eff49852e063c81e4601faf27ea9d1209e61ad8d05e7115f",
+   "bytes": 137468,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:rich-sprite-walk-1.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:sprite-walk-1",
+   "refs": [
+    "lab:p4-10"
+   ]
+  },
+  {
+   "assetId": "lab.p4-10.rich-sprite-walk-2",
+   "version": 1,
+   "kind": "sprite strips",
+   "sha256": "20094b52a7b3f699231b617bd97a6996431822f240c4a3a30b915f8e499eba64",
+   "bytes": 125846,
+   "mime": "image/webp",
+   "width": 1152,
+   "height": 384,
+   "source": "lab:rich-sprite-walk-2.webp",
+   "provider": "openai",
+   "model": "gpt-image-2.5-sunburst",
+   "promptVersion": 1,
+   "jobRef": "lab-run:48760754872:sprite-walk-2",
+   "refs": [
+    "lab:p4-10"
+   ]
+  }
+ ]
+}

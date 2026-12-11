@@ -90,6 +90,12 @@ class HobbiesApp : Application() {
             runCatching { repo.enrichPrefillOnce() }
             runCatching { rpg.process() }
         } finally { startupDone.complete(Unit) } }
+        // P4-11 (D152): only if a picture library exists (the real app has none yet): clean unfinished downloads,
+        // re-queue interrupted ones and flag missing files. Never deletes a picture or a row.
+        scope.launch(Dispatchers.IO) {
+            runCatching { com.hobbies.tracker.pictures.Libraries.recoverOnStart(this@HobbiesApp) }
+                .onFailure { CrashLog.error(this@HobbiesApp, "picture library", it) }
+        }
         // P4-05 closeout (correction 5): whenever the library changes (here, the web, Claude, a sync, a restore that just
         // ended), release memory follows it at once: a title that stops being followed rebaselines then, not only at
         // the next check, so leaving and coming back between two checks never announces what came out meanwhile.
