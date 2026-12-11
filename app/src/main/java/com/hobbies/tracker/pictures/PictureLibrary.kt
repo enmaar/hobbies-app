@@ -237,7 +237,7 @@ class PictureLibrary(
         Recovery(cleaned, requeued, broken)
     }
 
-    data class Check(val checked: Int, val ok: Int, val broken: Int, val repaired: Int)
+    data class Check(val checked: Int, val ok: Int, val broken: Int, val repaired: Int, val mismatched: Int = 0)
 
     /** Full checksum of every READY and BROKEN row's file. A damaged file is set aside in quarantine (never deleted). */
     suspend fun verifyAll(): Check = lock.withLock {

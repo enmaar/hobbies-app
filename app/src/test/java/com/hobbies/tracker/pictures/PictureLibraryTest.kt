@@ -283,6 +283,82 @@ class PictureLibraryTest {
         assertEquals(1, store.rows.size)
     }
 
+    // ChatGPT review (P4-11 closeout, fix 1): a reused or re-checked blob must match the row's declared type and size,
+    // not only its length and SHA-256. A metadata mismatch never becomes or stays READY; the shared good blob and every
+    // owner are kept (nothing goes to quarantine because one row declares the wrong metadata).
+
+    private suspend fun sharedReady(b: ByteArray) {
+        lib.register(entry("good.1", b))
+        assertTrue(lib.fetch("good.1", 1) is Fetched.Ready)
+    }
+    private suspend fun assertSharedBlobKept(b: ByteArray) {
+        assertEquals(DownloadState.READY, store.get("good.1", 1)!!.state)
+        assertEquals(setOf("ledger:e-good.1"), store.get("good.1", 1)!!.refs)
+        assertTrue(File(dir, "library/blobs/${sha(b)}").readBytes().contentEquals(b))
+        assertEquals(0, quarantineCount())
+        assertNotNull(lib.openReady("good.1", 1))
+    }
+
+    @Test fun reused_blob_with_wrong_dimensions_is_never_ready() = runBlocking {
+        val b = png(64, 48, 30); sharedReady(b)
+        lib.register(entry("bad.dims", b, w = 128, h = 48))
+        val r = lib.fetch("bad.dims", 1)
+        assertTrue("$r", r is Fetched.Failed)
+        val v = store.get("bad.dims", 1)!!
+        assertEquals(DownloadState.FAILED, v.state); assertEquals(setOf("ledger:e-bad.dims"), v.refs)
+        assertNull(lib.openReady("bad.dims", 1))
+        assertSharedBlobKept(b)
+        assertEquals(1, opens) // only good.1 downloaded; the mismatch is found on the reused blob
+    }
+
+    @Test fun reused_blob_with_wrong_mime_is_never_ready() = runBlocking {
+        val b = png(64, 48, 31); sharedReady(b)
+        lib.register(entry("bad.mime", b).copy(mime = "image/webp"))
+        assertTrue(lib.fetch("bad.mime", 1) is Fetched.Failed)
+        assertEquals(DownloadState.FAILED, store.get("bad.mime", 1)!!.state)
+        assertNull(lib.openReady("bad.mime", 1))
+        assertSharedBlobKept(b)
+    }
+
+    @Test fun normal_dedup_still_reuses_a_matching_shared_blob() = runBlocking {
+        val b = png(64, 48, 32); sharedReady(b)
+        lib.register(entry("twin.1", b))
+        val r = lib.fetch("twin.1", 1)
+        assertTrue(r is Fetched.Ready && r.deduplicated)
+        assertEquals(1, opens); assertEquals(1, blobCount())
+        assertSharedBlobKept(b)
+    }
+
+    @Test fun check_all_takes_ready_away_from_a_row_with_wrong_metadata() = runBlocking {
+        val b = png(64, 48, 33); sharedReady(b)
+        lib.register(entry("old.dims", b, w = 64, h = 99)); lib.register(entry("old.mime", b).copy(mime = "image/jpeg"))
+        // As if certified by an older build: READY although the declared metadata does not match the bytes.
+        store.setState("old.dims", 1, DownloadState.READY, 1, null, 7L)
+        store.setState("old.mime", 1, DownloadState.READY, 1, null, 7L)
+        assertTrue(lib.fetch("old.dims", 1) !is Fetched.AlreadyReady) // the quick path checks the metadata too
+        store.setState("old.dims", 1, DownloadState.READY, 1, null, 7L)
+        val check = lib.verifyAll()
+        assertEquals(3, check.checked); assertEquals(1, check.ok); assertEquals(2, check.mismatched); assertEquals(0, check.broken)
+        for (id in listOf("old.dims", "old.mime")) {
+            assertEquals(id, DownloadState.FAILED, store.get(id, 1)!!.state)
+            assertNull(lib.openReady(id, 1)); assertEquals(setOf("ledger:e-$id"), store.get(id, 1)!!.refs)
+        }
+        assertSharedBlobKept(b)
+    }
+
+    @Test fun broken_row_with_wrong_metadata_is_not_repaired_to_ready() = runBlocking {
+        val b = png(64, 48, 34); sharedReady(b)
+        lib.register(entry("br.dims", b, w = 10, h = 10)); lib.register(entry("br.ok", b))
+        store.setState("br.dims", 1, DownloadState.BROKEN, 1, "file missing", 7L)
+        store.setState("br.ok", 1, DownloadState.BROKEN, 1, "file missing", 7L)
+        val check = lib.verifyAll()
+        assertEquals(1, check.repaired); assertEquals(1, check.mismatched)
+        assertEquals(DownloadState.READY, store.get("br.ok", 1)!!.state)
+        assertEquals(DownloadState.FAILED, store.get("br.dims", 1)!!.state)
+        assertNull(lib.openReady("br.dims", 1))
+        assertSharedBlobKept(b)
+    }
+
     @Test fun unreferenced_files_are_listed_never_deleted() = runBlocking {
         File(dir, "library/blobs").mkdirs()
         val stray = File(dir, "library/blobs/${"a".repeat(64)}").apply { writeBytes(byteArrayOf(1)) }
