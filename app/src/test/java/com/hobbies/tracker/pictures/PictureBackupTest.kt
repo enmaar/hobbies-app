@@ -469,6 +469,26 @@ class PictureBackupTest {
         assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
     }
 
+    // Verification N1: a new phone has no library folder yet; free space is measured on its nearest existing folder.
+    @Test fun a_new_phone_without_a_library_folder_measures_real_free_space_and_restores() = runBlocking {
+        val missingDir = File(dir, "new-phone/files/library")
+        assertFalse(missingDir.exists())
+        assertEquals(0L, missingDir.usableSpace) // what the old code read
+        assertTrue(LibraryRules.usableSpace(missingDir) > 0)
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder(); val d = p.backupTo(f)
+        val entries = BackupFormat.libraryOf(d)!!
+        // The library's own default free-space reading (no override), on a folder that doesn't exist yet.
+        val fresh = PictureLibrary(root = missingDir, store = MemoryLibraryStore(), source = { null })
+        val why = PictureRestore.availability(fresh, entries, { f }, true)!!
+        if (LibraryRules.usableSpace(dir) > LibraryRules.RESERVE_BYTES + (1L shl 20)) {
+            assertFalse(why, why.contains("free space"))
+            assertNull(PictureRestore.prepare(fresh, entries, { f }, true))
+            assertNull(fresh.bytesProblem(entries))
+        }
+    }
+
     @Test fun the_preview_says_where_the_picture_files_are() = runBlocking {
         val p = Phone("a")
         val v = p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))

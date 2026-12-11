@@ -242,13 +242,14 @@ object PictureRestore {
         val missing = lib.missingFiles(entries)
         if (missing.isEmpty()) return "all ${files.size} picture files are on this phone and pass their check"
         val sub = runCatching { folder()?.subfolder(PictureCopies.folderName(isTestApp), create = false) }.getOrNull()
-        val inFolder = sub?.let { s -> val names = s.list().mapNotNull { PictureCopies.shaOf(it.name) }.toSet(); missing.keys.count { it in names } } ?: 0
+        val found = sub?.let { s -> val names = s.list().mapNotNull { PictureCopies.shaOf(it.name) }.toSet(); missing.keys.filter { it in names }.toSet() }.orEmpty()
+        val inFolder = found.size
         val notFound = missing.size - inFolder
         val total = missing.values.sumOf { it.bytes }
         val space = com.hobbies.tracker.pictures.LibraryRules.roomFor(lib.freeSpace(), total, lib.reserveBytes())
         return buildString {
             append("${files.size - missing.size} of ${files.size} picture files on this phone")
-            if (inFolder > 0) append(", $inFolder to copy from your backup folder (${mb(total)} MB)")
+            if (inFolder > 0) append(", $inFolder to copy from your backup folder (${mb(missing.filterKeys { it in found }.values.sumOf { it.bytes })} MB)")
             if (notFound > 0) append(". $notFound can't be found${if (sub == null) " (choose the backup folder with the pictures first)" else ""}: the restore will be refused, nothing changes")
             else if (!space) append(". Not enough free space: the restore will be refused, nothing changes")
         }

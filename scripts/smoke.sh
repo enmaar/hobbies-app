@@ -2626,7 +2626,7 @@ p412 "one checked copy per picture file in the folder" "$(val "$r" FOLDER_PICTUR
 r=$(hook --es test_p412 folder_backup)
 p412 "a second backup reuses every copy" "$(val "$r" FOLDER_BACKUP)/$(val "$r" FOLDER_PICTURES)/$(val "$r" FOLDER_JSON)" "ok/$BLOBS0/2"
 r=$(hook --es test_p412 newphone)
-p412 "a new phone: no picture rows, no picture files" "$(val "$r" ROWS)/$(val "$r" BLOBS)" "0/0"
+p412 "a new phone: no picture rows, no picture files, no library folder" "$(val "$r" ROWS)/$(val "$r" BLOBS)/$(val "$r" LIBRARY_DIR)" "0/0/no"
 adb shell svc wifi disable; adb shell svc data disable; sleep 4
 for fault in missing damage cut; do
   r=$(hook --es test_p412 "fault:$fault,restore_folder")

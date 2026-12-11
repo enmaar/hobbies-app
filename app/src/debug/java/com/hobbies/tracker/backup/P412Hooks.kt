@@ -74,10 +74,12 @@ object P412Hooks {
                 cmd == "newphone" -> {
                     lib.paused {
                         val aside = File(app.filesDir, "library-aside-${System.currentTimeMillis()}").apply { mkdirs() }
-                        if (lib.blobs.exists()) Files.move(lib.blobs.toPath(), File(aside, "blobs").toPath(), StandardCopyOption.ATOMIC_MOVE)
+                        // The whole library folder moves aside (verification N1): a new phone has no files/library at all.
+                        if (lib.root.exists()) Files.move(lib.root.toPath(), File(aside, "library").toPath(), StandardCopyOption.ATOMIC_MOVE)
                         lib.replaceForRestore(emptyList())
                     }
                     line("NEWPHONE", "ok")
+                    line("LIBRARY_DIR", if (lib.root.exists()) "yes" else "no")
                 }
                 cmd == "restore_folder" || cmd == "restore_old13" -> {
                     val f = newestBackup(app)

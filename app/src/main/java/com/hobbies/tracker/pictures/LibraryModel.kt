@@ -142,6 +142,16 @@ object LibraryRules {
 
     /** True when downloading [bytes] would keep at least [reserve] free. */
     fun roomFor(freeBytes: Long, bytes: Long, reserve: Long = RESERVE_BYTES): Boolean = freeBytes - bytes >= reserve
+
+    /**
+     * Free bytes on the disk that holds [f], measured on its nearest folder that exists (P4-12a verification N1:
+     * `File.usableSpace` is 0 for a path that doesn't exist yet, as `files/library` on a new phone).
+     */
+    fun usableSpace(f: java.io.File): Long {
+        var d: java.io.File? = f.absoluteFile
+        while (d != null && !d.exists()) d = d.parentFile
+        return d?.usableSpace ?: 0L
+    }
 }
 
 /**

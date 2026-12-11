@@ -52,7 +52,7 @@ class PictureLibrary(
     private val store: LibraryStore,
     private val source: (String) -> AssetSource?,
     /** Free bytes on the library's disk (the phone: `File.usableSpace`). */
-    private val freeBytes: () -> Long = { root.usableSpace },
+    private val freeBytes: () -> Long = { LibraryRules.usableSpace(root) },
     /** The restore generation (RestoreGuard), or null while a restore or recovery runs. */
     private val generation: () -> Long? = { 0L },
     private val now: () -> Long = System::currentTimeMillis,

@@ -109,7 +109,6 @@ object Backups {
     fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) },
         checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) })
 
-    /** The backup folder the owner chose (or, in Hobbies Test, the hooks' stand-in), or null. */
     /** The restore preview's line about the backup's pictures (see [PictureRestore.availability]); null when it needs none. */
     suspend fun pictureAvailability(c: Context, data: BackupData): String? = withContext(Dispatchers.IO) {
         runCatching {
@@ -119,6 +118,7 @@ object Backups {
         }.getOrElse { "couldn't be checked yet; they are checked again before anything changes" }
     }
 
+    /** The backup folder the owner chose (or, in Hobbies Test, the hooks' stand-in), or null. */
     suspend fun chosenFolder(c: Context): DocStore? {
         if (isTest) testFolder?.let { return it }
         val uri = c.repo.prefs.get().backupFolderUri ?: return null
