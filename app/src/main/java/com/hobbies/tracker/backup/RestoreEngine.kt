@@ -4,6 +4,7 @@ import com.hobbies.tracker.data.BackupData
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.rpg.RpgState
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -58,6 +59,29 @@ interface SaveStores {
     suspend fun preparePictures(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? = null
     /** P4-12a: null when every file [entries] needs is here and checked (length, SHA-256, type, size); else the problem. */
     suspend fun pictureFilesProblem(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? = null
+    /**
+     * Closeout F01: before a backup (never the restore's own safety copy) every ready picture's file is checked in full;
+     * a damaged or mismatching file stops counting as ready (the library's own check: set aside, BROKEN / FAILED, owners
+     * kept), so no backup ever says it carries bytes that aren't there.
+     */
+    suspend fun checkPictureFiles() {}
+}
+
+/**
+ * Closeout F02: one save, one writer at a time between restores and backups. A restore or a start-up recovery holds it for
+ * its whole run; every backup (daily, button, folder, "Save a copy…", safety copies of other features) takes its snapshot
+ * inside it, so a backup can never catch a half-restored save. Reentrant within one coroutine (a restore's own safety
+ * copy, a hook reading the save inside a restore), so it never waits on itself. Order: taken after the cloud/sync/edit
+ * holds and before the picture library's pause, the same order for restores and backups.
+ */
+class SaveGate {
+    private val m = kotlinx.coroutines.sync.Mutex()
+    private class Held(val gate: SaveGate) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<Held>
+    }
+    suspend fun <T> locked(block: suspend () -> T): T =
+        if (kotlin.coroutines.coroutineContext[Held]?.gate === this) block()
+        else m.withLock { kotlinx.coroutines.withContext(Held(this)) { block() } }
 }
 
 sealed interface RestoreResult {
@@ -99,6 +123,8 @@ class RestoreEngine(
     private val clock: () -> Long = { System.currentTimeMillis() },
     /** Tests only: called at each step ("journal-written", "committed") so a kill can be simulated there. */
     private val checkpoint: (String) -> Unit = {},
+    /** Closeout F02: shared by every engine of one app (see [SaveGate]). */
+    private val gate: SaveGate = SaveGate(),
 ) {
     /**
      * The restore notes. [committed] is set only after the restored save was read back and matched the backup,
@@ -141,7 +167,17 @@ class RestoreEngine(
      * everything is read twice: only when both readings are identical is the save known to be one consistent moment
      * (nothing changed while it was being read). Otherwise it waits briefly and tries again.
      */
-    suspend fun snapshot(): BackupData {
+    /**
+     * A backup of the whole save (closeout F01/F02): taken inside the save gate, so never during a restore or recovery,
+     * after every ready picture's file was checked.
+     */
+    suspend fun snapshot(): BackupData = gate.locked {
+        stores.checkPictureFiles()
+        snapshotNow()
+    }
+
+    /** The restore's own safety copy: inside the restore, as the save is (no picture check, never depends on files). */
+    private suspend fun snapshotNow(): BackupData {
         repeat(SNAPSHOT_TRIES) { attempt ->
             val a = readAll()
             val b = readAll()
@@ -159,7 +195,9 @@ class RestoreEngine(
      * exact committed save there, before anything else (the screen's clean-up of not-yet-shown moments) may touch it.
      * It can't change the outcome: a failure in it is ignored.
      */
-    suspend fun restore(data: BackupData, afterCommit: (suspend () -> Unit)? = null): RestoreResult {
+    suspend fun restore(data: BackupData, afterCommit: (suspend () -> Unit)? = null): RestoreResult = gate.locked { restoreNow(data, afterCommit) }
+
+    private suspend fun restoreNow(data: BackupData, afterCommit: (suspend () -> Unit)?): RestoreResult {
         dir.mkdirs()
         if (journal.exists()) return RestoreResult.NotStarted("An earlier restore still needs to be finished. Restart the app first.")
         // 0. P4-12a (D153): every picture file the backup needs must be on this phone, checked, before anything changes.
@@ -175,7 +213,7 @@ class RestoreEngine(
         // 1. Safety copy, checked.
         val safetyName = "before-restore-${clock()}.json"
         val safety = try {
-            val snap = snapshot()
+            val snap = snapshotNow()
             LocalFiles.writeVerified(File(dir, safetyName), BackupFormat.encode(snap), isTestApp)
             snap
         } catch (e: Exception) {
@@ -215,7 +253,9 @@ class RestoreEngine(
     }
 
     /** After an interrupted restore: puts the safety copy back. Returns null when there was nothing to do. */
-    suspend fun recoverIfNeeded(): RestoreResult? {
+    suspend fun recoverIfNeeded(): RestoreResult? = gate.locked { recoverNow() }
+
+    private suspend fun recoverNow(): RestoreResult? {
         if (!journal.exists()) return null
         val j = runCatching { journalJson.decodeFromString(Journal.serializer(), journal.readText()) }.getOrNull()
             ?: return RestoreResult.NeedsRecovery("The restore notes are unreadable.")

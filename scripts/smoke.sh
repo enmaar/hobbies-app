@@ -2637,12 +2637,16 @@ for fault in missing damage cut; do
 done
 r=$(hook --es test_p412 "free:1000,restore_folder,free:off")
 p412 "restore with a full disk is refused, nothing changed" "$(val "$r" RESTORE)/$(val "$r" ROWS)/$(val "$r" FINGERPRINT)" "NotStarted/0/$FP0"
+# Closeout F07: the phone's save is made different from the backup's first (a +1), so "old" and "new" can't look alike.
+hook --es test_plus_one 1 > /dev/null
+r=$(hook --es test_p412 get); FPX=$(val "$r" FINGERPRINT)
+p412 "the phone's save now differs from the backup's" "$([ -n "$FPX" ] && [ "$FPX" != "$FP0" ] && echo yes || echo "$FPX")" "yes"
 p412_kill stores-written
 r=$(hook --es test_p412 get)
-p412 "killed before the commit: the old save is put back at start (no pictures, same save)" "$(val "$r" RESTORE_PENDING)/$(val "$r" ROWS)/$(val "$r" FINGERPRINT)/$(val "$r" GUARD)" "false/0/$FP0/false"
+p412 "killed before the commit: the phone's own (different) save is put back at start, no pictures" "$(val "$r" RESTORE_PENDING)/$(val "$r" ROWS)/$(val "$r" FINGERPRINT)/$(val "$r" GUARD)" "false/0/$FPX/false"
 p412_kill committed
 r=$(hook --es test_p412 get)
-p412 "killed after the commit: the restored save is kept at start (every picture back)" "$(val "$r" RESTORE_PENDING)/$(val "$r" ROWS)/$(val "$r" READY)/$(val "$r" MANIFEST)" "false/$ROWS0/$READY0/$M0"
+p412 "killed after the commit: the restored save is kept at start (every picture back, the backup's save)" "$(val "$r" RESTORE_PENDING)/$(val "$r" ROWS)/$(val "$r" READY)/$(val "$r" MANIFEST)/$([ "$(val "$r" FINGERPRINT)" != "$FPX" ] && echo not-old || echo old)" "false/$ROWS0/$READY0/$M0/not-old"
 r=$(hook --es test_p412 "newphone,restore_folder,compare")
 echo "$r" | grep -E "^(RESTORE|PREVIEW_|MANIFEST_|SAVE_|COMPARE_|ROWS|READY|BLOBS)"
 p412 "network off, new phone: the restore succeeds" "$(val "$r" RESTORE)" "Restored"

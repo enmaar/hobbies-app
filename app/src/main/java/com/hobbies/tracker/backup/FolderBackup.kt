@@ -23,6 +23,11 @@ interface DocStore {
     fun readBytes(id: String, limit: Long): ByteArray = throw UnsupportedOperationException("This folder can't hold pictures")
     /** P4-12a: a subfolder by name (made when [create] and missing), or null when it isn't there / not supported. */
     fun subfolder(name: String, create: Boolean): DocStore? = null
+    /**
+     * Closeout F03: every document, or null when the provider says the listing may be incomplete (still loading, an
+     * error) or listing fails. Pruning only trusts a complete listing.
+     */
+    fun listComplete(): List<Doc>? = runCatching { list() }.getOrNull()
 }
 
 /** Writing a backup into a picked folder, and keeping the newest few (pure, unit tested). */
@@ -52,10 +57,11 @@ object FolderBackup {
     ): String {
         // P4-12a (D153): every picture file this backup needs gets a checked copy first, so a backup file in the folder
         // never points to pictures that aren't there. Any failure stops the backup before its file is written.
+        var chosen: Map<String, DocStore.Doc> = emptyMap()
         val pictureFolder = pictures?.takeIf { it.needed.isNotEmpty() }?.let { plan ->
             val sub = store.subfolder(PictureCopies.folderName(isTestApp), create = true)
                 ?: error("Couldn't make the pictures folder inside your backup folder")
-            PictureCopies.ensure(sub, plan.needed, plan.localFile, plan.recheck)
+            chosen = PictureCopies.ensure(sub, plan.needed, plan.localFile)
             sub
         }
         val before = store.list()
@@ -64,12 +70,11 @@ object FolderBackup {
             store.write(doc.id, text.toByteArray(Charsets.UTF_8))
             val back = store.read(doc.id)
             if (back != text || BackupCheck.inspect(back, isTestApp) !is Inspection.Ok) error("The new backup in the folder didn't pass its check")
-            // P4-12a review round 1 (B-M2, defence in depth): every picture copy this backup needs is still there now
-            // that its file is written (nothing else may have removed one in between).
-            if (pictureFolder != null) {
-                val there = pictureFolder.list().mapNotNull { PictureCopies.shaOf(it.name) }.toSet()
-                if (!pictures.needed.keys.all { it in there }) error("A picture copy in your backup folder went missing during the backup")
-            }
+            // Publication guard (review round 1 B-M2; closeout F01): now that its file is written, every picture copy this
+            // backup relies on is still there and still passes its full check (length and SHA-256). Otherwise the new
+            // file is removed and the backup counts as failed.
+            if (pictureFolder != null) PictureCopies.stillGood(pictureFolder, pictures!!.needed, chosen)
+                ?.let { error("A picture copy in your backup folder $it during the backup") }
         } catch (e: Exception) {
             runCatching { store.delete(doc.id) }
             throw e
@@ -133,50 +138,52 @@ object PictureCopies {
         val localFile: (String) -> java.io.InputStream?,
         val localNeeded: Set<String>?,
         val localOk: (String) -> Boolean,
-        /** Copies of these pictures that look right (name and size) are read and hashed again this time (see [weekly]). */
-        val recheck: (String) -> Boolean = { false },
     )
-
-    /**
-     * Review round 1 (A-F2 / B-M1): a copy of the right size is not trusted forever. Each picture's copies are read
-     * and hashed again on one day of the week, spread by its SHA-256, so a daily backup re-checks about a seventh of
-     * the copies; a copy that fails gets a new, checked copy beside it.
-     */
-    fun weekly(now: Long): (String) -> Boolean = { sha -> (sha.take(8).toLong(16) + now / 86_400_000L) % 7 == 0L }
 
     private fun sha256(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
-    /** Makes sure every needed file has a copy; returns how many were written. Throws (plain words) on any failure. */
-    fun ensure(
-        folder: DocStore, needed: Map<String, com.hobbies.tracker.pictures.PictureEntry>, localFile: (String) -> java.io.InputStream?,
-        recheck: (String) -> Boolean = { false },
-    ): Int {
+    /**
+     * Makes sure every needed file has a good copy and returns the copy used for each (sha256 -> document). Closeout F01:
+     * an existing copy counts only after it was read and passed the full check (length and SHA-256), every time; a copy
+     * that fails is left as it is (never overwritten) and a new, checked copy is written beside it. Throws (plain words)
+     * on any failure, so the backup file is never written.
+     */
+    fun ensure(folder: DocStore, needed: Map<String, com.hobbies.tracker.pictures.PictureEntry>, localFile: (String) -> java.io.InputStream?): Map<String, DocStore.Doc> {
         val docs = folder.list().toMutableList()
-        var written = 0
+        val chosen = LinkedHashMap<String, DocStore.Doc>()
         for ((sha, e) in needed.toSortedMap()) {
-            val copies = docs.filter { shaOf(it.name) == sha }
-            fun good(d: DocStore.Doc) = runCatching { folder.readBytes(d.id, e.bytes).let { it.size.toLong() == e.bytes && sha256(it) == sha } }.getOrDefault(false)
-            // A copy of the right size counts (the provider's size is cheap to read), except on its re-check day, when it
-            // is read and hashed; a copy of unknown size is always read and hashed.
-            val sized = copies.filter { it.size == e.bytes }
-            if (sized.isNotEmpty() && (!recheck(sha) || sized.any(::good))) continue
-            if (copies.any { it.size < 0 && good(it) }) continue
+            val existing = docs.filter { shaOf(it.name) == sha && (it.size == e.bytes || it.size < 0) }.sortedBy { it.name.length }
+                .firstOrNull { good(folder, it, e) }
+            if (existing != null) { chosen[sha] = existing; continue }
             val bytes = localFile(sha)?.use { it.readBytes() } ?: error("A picture is missing on this phone (${e.key}), so the backup wasn't made")
             if (bytes.size.toLong() != e.bytes || sha256(bytes) != sha) error("A picture on this phone is damaged (${e.key}), so the backup wasn't made")
             val name = (sequenceOf(sha) + (1..999).asSequence().map { "$sha.$it" }).first { n -> docs.none { it.name == n } }
             val doc = folder.create(name)
             try {
                 folder.write(doc.id, bytes)
-                val back = folder.readBytes(doc.id, e.bytes)
-                if (back.size.toLong() != e.bytes || sha256(back) != sha) error("A picture copy in your backup folder didn't pass its check")
+                if (!good(folder, doc, e)) error("A picture copy in your backup folder didn't pass its check")
             } catch (x: Exception) {
                 runCatching { folder.delete(doc.id) }
                 throw x
             }
-            docs += DocStore.Doc(doc.id, name, e.bytes)
-            written++
+            val made = DocStore.Doc(doc.id, name, e.bytes)
+            docs += made; chosen[sha] = made
         }
-        return written
+        return chosen
+    }
+
+    private fun good(folder: DocStore, d: DocStore.Doc, e: com.hobbies.tracker.pictures.PictureEntry) =
+        runCatching { folder.readBytes(d.id, e.bytes).let { it.size.toLong() == e.bytes && sha256(it) == e.sha256 } }.getOrDefault(false)
+
+    /** Null when every [chosen] copy is still listed and passes its full check again; else what happened. */
+    fun stillGood(folder: DocStore, needed: Map<String, com.hobbies.tracker.pictures.PictureEntry>, chosen: Map<String, DocStore.Doc>): String? {
+        val ids = folder.list().map { it.id }.toSet()
+        for ((sha, e) in needed) {
+            val d = chosen[sha] ?: return "was never made"
+            if (d.id !in ids) return "went missing"
+            if (!good(folder, d, e)) return "stopped passing its check"
+        }
+        return null
     }
 
     /** The copies that may hold [sha], for a restore to try in turn (each is fully checked when it is used). */
@@ -184,28 +191,27 @@ object PictureCopies {
         folder.list().filter { shaOf(it.name) == sha }.sortedBy { it.name.length }
 
     /**
-     * Removes picture copies that no kept backup needs. A copy is removed only when (1) every Hobbies backup file in the
-     * backup folder was read and passed its check (one that doesn't, of ours: nothing is removed at all), (2) none of
-     * them and none of the phone's kept backups needs it ([Plan.localNeeded] null: nothing is removed), and (3) the
-     * picture is still on this phone, checked. Returns how many were removed.
+     * Removes picture copies that no kept backup needs. Closeout F03: only when the list of kept backups is certain:
+     * (1) both folders list completely ([DocStore.listComplete]); (2) every JSON file in the backup folder, whatever its
+     * name (a manual "My copy.json" too), was read and passed its check, and its picture list was read: one that can't
+     * be, of any kind, and nothing is removed at all; (3) none of them and none of the phone's kept backups needs the
+     * copy ([Plan.localNeeded] null: nothing is removed); (4) the picture is still on this phone, checked.
+     * Returns how many were removed.
      */
     fun prune(backupFolder: DocStore, pictures: DocStore, isTestApp: Boolean, plan: Plan): Int {
         val localNeeded = plan.localNeeded ?: return 0
+        val backups = backupFolder.listComplete() ?: return 0
+        val copies = pictures.listComplete() ?: return 0
         val keep = HashSet<String>(localNeeded)
         keep += plan.needed.keys
-        for (d in backupFolder.list().filter { it.name.endsWith(".json") }) {
-            val text = runCatching { backupFolder.read(d.id) }.getOrNull()
-            val ok = text?.let { BackupCheck.inspect(it, isTestApp) } as? Inspection.Ok
-            if (ok == null) {
-                // A file named like one of our backups that can't be read: don't guess, remove nothing.
-                if (FolderNames.isOurs(d.name, if (isTestApp) "hobbies-TEST-backup" else "hobbies-backup")) return 0
-                continue
-            }
-            val lib = runCatching { BackupFormat.libraryOf(ok.data) }.getOrNull() ?: continue
+        for (d in backups.filter { it.name.endsWith(".json", ignoreCase = true) }) {
+            val text = runCatching { backupFolder.read(d.id) }.getOrNull() ?: return 0
+            val ok = BackupCheck.inspect(text, isTestApp) as? Inspection.Ok ?: return 0
+            val lib = try { BackupFormat.libraryOf(ok.data) } catch (e: Exception) { return 0 } ?: continue
             keep += com.hobbies.tracker.pictures.PictureManifest.neededFiles(lib).keys
         }
         var removed = 0
-        for (d in pictures.list()) {
+        for (d in copies) {
             val sha = shaOf(d.name) ?: continue
             if (sha in keep || !plan.localOk(sha)) continue
             if (runCatching { pictures.delete(d.id) }.isSuccess) removed++
@@ -239,6 +245,7 @@ object PictureRestore {
     ): String? {
         val files = com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries)
         if (files.isEmpty()) return null
+        lib.descriptionProblem(entries)?.let { return "$it: the restore will be refused, nothing changes" }
         val missing = lib.missingFiles(entries)
         if (missing.isEmpty()) return "all ${files.size} picture files are on this phone and pass their check"
         val sub = runCatching { folder()?.subfolder(PictureCopies.folderName(isTestApp), create = false) }.getOrNull()
@@ -261,6 +268,7 @@ object PictureRestore {
         folder: suspend () -> DocStore?,
         isTestApp: Boolean,
     ): String? {
+        lib.descriptionProblem(entries)?.let { return "$it." }
         val missing = lib.missingFiles(entries)
         if (missing.isEmpty()) return null
         val total = missing.values.sumOf { it.bytes }

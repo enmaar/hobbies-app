@@ -75,8 +75,45 @@ object PictureManifest {
 
     fun encode(entries: List<PictureEntry>): JsonElement = canon.encodeToJsonElement(listSer, sorted(entries))
 
-    /** Strict: an unknown field or a wrong type refuses the whole section (a newer format would have a new number). */
-    fun decode(e: JsonElement): List<PictureEntry> = strict.decodeFromJsonElement(listSer, e)
+    /**
+     * Strict: an unknown field or a wrong type refuses the whole section (a newer format would have a new number).
+     * Closeout F06: the JSON types themselves are checked first: text fields must be JSON strings, numbers JSON integers
+     * (not "1"), flags JSON true/false (not "true"), owners a list of strings; the library's own reader would otherwise
+     * accept quoted numbers and booleans.
+     */
+    fun decode(e: JsonElement): List<PictureEntry> {
+        typeProblem(e)?.let { throw IllegalArgumentException("picture list: $it") }
+        return strict.decodeFromJsonElement(listSer, e)
+    }
+
+    private val STRINGS = setOf("assetId", "kind", "sha256", "mime", "source", "need")
+    private val NULLABLE_STRINGS = setOf("provider", "model", "jobRef", "spoiler")
+    private val INTS = setOf("version", "bytes", "width", "height", "createdAt")
+    private val NULLABLE_INTS = setOf("promptVersion")
+    private val BOOLS = setOf("revealed", "canonical")
+    private val INT = Regex("^-?(0|[1-9][0-9]*)$")
+
+    private fun typeProblem(e: JsonElement): String? {
+        val list = e as? kotlinx.serialization.json.JsonArray ?: return "not a list"
+        list.forEachIndexed { i, el ->
+            val o = el as? kotlinx.serialization.json.JsonObject ?: return "entry $i is not an object"
+            for ((k, v) in o) {
+                val p = v as? kotlinx.serialization.json.JsonPrimitive
+                val isNull = v is kotlinx.serialization.json.JsonNull
+                val ok = when (k) {
+                    in STRINGS -> p != null && !isNull && p.isString
+                    in NULLABLE_STRINGS -> isNull || (p != null && p.isString)
+                    in INTS -> p != null && !isNull && !p.isString && p.content.matches(INT)
+                    in NULLABLE_INTS -> isNull || (p != null && !p.isString && p.content.matches(INT))
+                    in BOOLS -> p != null && !isNull && !p.isString && (p.content == "true" || p.content == "false")
+                    "refs" -> (v as? kotlinx.serialization.json.JsonArray)?.all { r -> r is kotlinx.serialization.json.JsonPrimitive && r !is kotlinx.serialization.json.JsonNull && r.isString } == true
+                    else -> return "entry $i has an unknown field $k"
+                }
+                if (!ok) return "entry $i: $k has the wrong type"
+            }
+        }
+        return null
+    }
 
     /** Why this section can't be restored, or null when every entry is valid and unique. */
     fun problem(entries: List<PictureEntry>): String? {

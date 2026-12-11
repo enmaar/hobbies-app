@@ -60,6 +60,9 @@ open class MemFolder : DocStore {
         return b
     }
     override fun subfolder(name: String, create: Boolean): DocStore? = subs[name] ?: if (create) MemFolder().also { subs[name] = it } else null
+    /** Closeout F03: the provider says this listing may be incomplete. */
+    var incomplete = false
+    override fun listComplete(): List<DocStore.Doc>? = if (incomplete) null else list()
     fun pics() = subs[PictureCopies.TEST_FOLDER]
     fun copyOf(sha: String) = pics()!!.docs.entries.first { PictureCopies.shaOf(it.value.first) == sha }
 }
@@ -114,6 +117,7 @@ class PictureBackupTest {
         override suspend fun preparePictures(entries: List<PictureEntry>) =
             if (PictureManifest.neededFiles(entries).isEmpty()) null else PictureRestore.prepare(lib, entries, { folder }, true)
         override suspend fun pictureFilesProblem(entries: List<PictureEntry>) = lib.bytesProblem(entries)
+        override suspend fun checkPictureFiles() { lib.verifyAll() }
 
         /** Registers and downloads a picture (the P4-11 path). */
         suspend fun own(id: String, bytes: ByteArray, w: Int = 64, h: Int = 48, ready: Boolean = true): AssetVersion {
@@ -240,10 +244,14 @@ class PictureBackupTest {
         try { p.backupTo(f); fail() } catch (_: Exception) {}
         assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
         assertEquals(0, f.pics()!!.docs.size) // the half-written copy was removed
-        // A picture missing on the phone stops the backup too (never a file pointing to nothing).
+        // A picture missing on the phone never makes a file pointing to nothing (closeout F01: the backup's own check
+        // finds it first: no longer ready, recorded as pending, so the backup carries no bytes for it).
         f.pics()!!.failWrite = false
         File(p.root, "library/blobs").listFiles()!!.forEach { it.renameTo(File(p.root, it.name)) }
-        try { p.backupTo(f); fail() } catch (e: Exception) { assertTrue(e.message!!.contains("missing")) }
+        val d = p.backupTo(f)
+        assertEquals(listOf(PictureEntry.NEED_PENDING), BackupFormat.libraryOf(d)!!.map { it.need })
+        assertEquals(DownloadState.BROKEN, p.store.get("hero.a", 1)!!.state)
+        assertEquals(0, f.pics()!!.docs.size)
         assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
     }
 
@@ -435,34 +443,6 @@ class PictureBackupTest {
     }
 
     // ------------------------------------------------------------------ review round 1: folder copies re-checked, one backup at a time, preview
-
-    @Test fun a_copy_damaged_in_place_with_the_same_size_is_found_on_its_recheck_day_and_replaced() = runBlocking {
-        val p = Phone("a")
-        val v = p.own("hero.a", png(64, 48, 1))
-        val f = MemFolder()
-        p.backupTo(f)
-        val (id, pair) = f.copyOf(v.sha256)
-        val bad = pair.second.copyOf().also { it[100] = (it[100] + 1).toByte() }
-        f.pics()!!.docs[id] = pair.first to bad
-        // Not its re-check day: the size matches, the copy is trusted (no read).
-        p.backupTo(f)
-        assertEquals(setOf(v.sha256), f.pics()!!.docs.values.map { it.first }.toSet())
-        // Its re-check day: read, hashed, found damaged, a new checked copy beside it (the damaged one isn't touched).
-        val d = p.engine().snapshot()
-        FolderBackup.write(f, BackupFormat.encode(d), "hobbies-TEST-backup", true, 7, now = 1_796_000_000_000, random = { 77 },
-            pictures = PictureCopies.Plan(p.plan(d).needed, p.plan(d).localFile, emptySet(), p.plan(d).localOk, recheck = { true }))
-        assertEquals(setOf(v.sha256, "${v.sha256}.1"), f.pics()!!.docs.values.map { it.first }.toSet())
-        // A new phone restores from the good copy.
-        val q = Phone("b", folder = f)
-        assertTrue(q.engine().restore(newest(f)) is RestoreResult.Restored)
-        assertNull(q.lib.bytesProblem(q.lib.manifest()))
-    }
-
-    @Test fun the_weekly_recheck_covers_every_picture_once_a_week() {
-        val shas = (0 until 50).map { sha(byteArrayOf(it.toByte())) }
-        val day = 86_400_000L
-        for (sha in shas) assertEquals(sha, 1, (0 until 7).count { PictureCopies.weekly(1_795_000_000_000 + it * day)(sha) })
-    }
 
     @Test fun a_backup_whose_picture_copy_vanishes_before_its_file_is_written_is_not_kept() = runBlocking {
         val p = Phone("a")
@@ -777,6 +757,72 @@ class PictureBackupTest {
             val sealed = BackupFormat.encode(BackupFormat.seal(d.copy(extras = d.extras + (BackupFormat.EXTRA_LIBRARY to bad), checksum = null)))
             assertFalse(k, BackupCheck.inspect(sealed, true) is Inspection.Ok)
         }
+    }
+
+    /** F01: a damaged file on this phone (same length) is found by the backup's own check: never carried as ready. */
+    @Test fun f01_a_damaged_local_file_is_never_carried_as_ready_and_every_successful_backup_restores() = runBlocking {
+        val p = Phone("a")
+        val a = p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))
+        java.io.RandomAccessFile(p.lib.blobFile(a.sha256), "rw").use { raf -> raf.seek(100); raf.write(0x5a) }
+        val f = MemFolder()
+        val d = p.backupTo(f)
+        assertEquals(mapOf("hero.a" to PictureEntry.NEED_PENDING, "world.b" to PictureEntry.NEED_BYTES), BackupFormat.libraryOf(d)!!.associate { it.assetId to it.need })
+        assertEquals(DownloadState.BROKEN, p.store.get("hero.a", 1)!!.state)
+        val q = Phone("b", folder = f)
+        assertTrue(q.engine().restore(newest(f)) is RestoreResult.Restored)
+        assertEquals(DownloadState.QUEUED, q.store.get("hero.a", 1)!!.state) // owned, downloads again
+        assertEquals(DownloadState.READY, q.store.get("world.b", 1)!!.state)
+    }
+
+    /** F01: the publication guard re-checks every copy it relies on, not only its name. */
+    @Test fun f01_a_copy_damaged_while_the_backup_file_is_written_fails_the_backup() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = object : MemFolder() {
+            override fun create(name: String): DocStore.Doc {
+                if (name.endsWith(".json")) pics()?.let { pf -> val (id, pair) = pf.copyOf(v.sha256); pf.docs[id] = pair.first to pair.second.copyOf().also { it[100] = (it[100] + 1).toByte() } }
+                return super.create(name)
+            }
+        }
+        try { p.backupTo(f); fail() } catch (e: Exception) { assertTrue(e.message!!, e.message!!.contains("stopped passing its check")) }
+        assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
+    }
+
+    /** F03: an incomplete listing of either folder, or of the phone's own backups: nothing is removed. */
+    @Test fun f03_an_incomplete_listing_stops_all_pruning_and_a_certain_one_still_prunes() = runBlocking {
+        val p = Phone("a")
+        val a = p.own("hero.a", png(64, 48, 1))
+        val g = MemFolder(); p.backupTo(g)
+        val b = PictureEntry.of(p.own("world.b", png(64, 48, 2)))
+        p.lib.paused { p.lib.replaceForRestore(listOf(b)) }
+        val plan = p.plan(p.engine().snapshot()) // needs only world.b; hero.a is still checked on the phone
+        val empty = MemFolder()
+        empty.incomplete = true
+        assertEquals(0, PictureCopies.prune(empty, g.pics()!!, true, plan))
+        empty.incomplete = false
+        g.pics()!!.incomplete = true
+        assertEquals(0, PictureCopies.prune(empty, g.pics()!!, true, plan))
+        g.pics()!!.incomplete = false
+        assertEquals(0, PictureCopies.prune(empty, g.pics()!!, true, PictureCopies.Plan(plan.needed, plan.localFile, null, plan.localOk)))
+        assertTrue(g.pics()!!.docs.values.any { it.first == a.sha256 })
+        // Everything certain: the copy no kept backup needs goes (positive case kept).
+        assertEquals(1, PictureCopies.prune(empty, g.pics()!!, true, plan))
+        assertFalse(g.pics()!!.docs.values.any { it.first == a.sha256 })
+    }
+
+    /** F05: a registration (same ID, new version) also waits while the library is paused. */
+    @Test fun f05_a_registration_waits_while_the_library_is_paused() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val outer = this
+        var job: kotlinx.coroutines.Job? = null
+        p.lib.paused {
+            job = outer.launch { p.lib.register(v.copy(version = 2, state = DownloadState.QUEUED)) }
+            repeat(20) { yield() }
+            assertNull("a registration ran during the pause", p.store.get("hero.a", 2))
+        }
+        job!!.join()
+        assertNotNull(p.store.get("hero.a", 2))
     }
 
     // ------------------------------------------------------------------ P4-11 carry-overs

@@ -78,6 +78,9 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
     override suspend fun preparePictures(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? =
         if (com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries).isEmpty()) null
         else PictureRestore.prepare(lib, entries, folder, BuildConfig.IS_TEST)
+
+    // Closeout F01: a backup only calls a picture ready after its file passed the full check (a phone without a library: nothing to do).
+    override suspend fun checkPictureFiles() { if (hasLib) lib.verifyAll() }
 }
 
 /** One backup you can go back to, kept on the phone. */
@@ -107,7 +110,10 @@ object Backups {
     @Volatile var testFolder: DocStore? = null
 
     fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) },
-        checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) })
+        checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) }, gate = saveGate)
+
+    /** Closeout F02: restores, recoveries and every backup's snapshot meet here (see [SaveGate]). */
+    private val saveGate = SaveGate()
 
     /** The restore preview's line about the backup's pictures (see [PictureRestore.availability]); null when it needs none. */
     suspend fun pictureAvailability(c: Context, data: BackupData): String? = withContext(Dispatchers.IO) {
@@ -145,17 +151,18 @@ object Backups {
             localFile = { sha -> lib.blobFile(sha).takeIf { it.isFile }?.inputStream() },
             localNeeded = localNeeded(c),
             localOk = ::good,
-            recheck = PictureCopies.weekly(System.currentTimeMillis()),
         )
     }
 
     /** Every picture file a backup kept on this phone needs; null when one of them can't be read (then nothing is pruned). */
     private fun localNeeded(c: Context): Set<String>? {
         val out = HashSet<String>()
-        for (f in dir(c).listFiles().orEmpty().filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }) {
+        // Closeout F03: a failed listing or a picture list that can't be read means "uncertain": nothing is pruned.
+        val files = dir(c).listFiles() ?: return null
+        for (f in files.filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }) {
             val text = runCatching { readLimited(f.inputStream()) }.getOrNull() ?: return null
             val ok = BackupCheck.inspect(text, isTest) as? Inspection.Ok ?: return null
-            val lib = runCatching { BackupFormat.libraryOf(ok.data) }.getOrNull() ?: continue
+            val lib = try { BackupFormat.libraryOf(ok.data) } catch (e: Exception) { return null } ?: continue
             out += com.hobbies.tracker.pictures.PictureManifest.neededFiles(lib).keys
         }
         return out
@@ -269,12 +276,16 @@ object Backups {
         private val dir = dirId ?: DocumentsContract.getTreeDocumentId(tree)
         private fun uri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         /** Each child with its MIME type (folders are MIME_TYPE_DIR). */
+        /** Closeout F03: set when the provider's last listing said it may be incomplete (still loading, or an error). */
+        private var partial = false
         private fun children(): List<Pair<DocStore.Doc, String?>> {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dir)
             val out = mutableListOf<Pair<DocStore.Doc, String?>>()
             val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_MIME_TYPE)
             cr.query(children, cols, null, null, null)?.use { cur ->
+                val x = cur.extras
+                partial = x != null && (x.getBoolean(DocumentsContract.EXTRA_LOADING, false) || x.getString(DocumentsContract.EXTRA_ERROR) != null)
                 while (cur.moveToNext()) {
                     val size = if (cur.isNull(2)) -1L else cur.getLong(2)
                     out += DocStore.Doc(cur.getString(0), cur.getString(1) ?: "", size) to cur.getString(3)
@@ -283,6 +294,7 @@ object Backups {
             return out
         }
         override fun list(): List<DocStore.Doc> = children().filter { it.second != DocumentsContract.Document.MIME_TYPE_DIR }.map { it.first }
+        override fun listComplete(): List<DocStore.Doc>? = runCatching { list() }.getOrNull()?.takeIf { !partial }
         override fun create(name: String): DocStore.Doc {
             val parent = uri(dir)
             // P4-12a: picture copies are plain bytes; backups stay JSON.
@@ -416,7 +428,8 @@ object Backups {
                     else c.repo.withProgressPaused {
                         // P4-12a (A-L3): the picture library is paused for the whole restore.
                         val needed = runCatching { BackupFormat.libraryOf(data) }.getOrNull()?.isNotEmpty() == true
-                        withPicturesPaused(c, needed) { engine(c).restore(data, beforeRelease) }
+                        // Closeout F02: the save gate before the library pause, the same order a backup takes them in.
+                        saveGate.locked { withPicturesPaused(c, needed) { engine(c).restore(data, beforeRelease) } }
                     }
                 }
             }
@@ -445,7 +458,7 @@ object Backups {
             c.cloud.drained {
                 com.hobbies.tracker.sync.Sync.drained {
                     c.repo.awaitEditsDone(30_000) // at start there are hardly any; recovery goes ahead regardless
-                    c.repo.withProgressPaused { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } }
+                    c.repo.withProgressPaused { saveGate.locked { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } } }
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }

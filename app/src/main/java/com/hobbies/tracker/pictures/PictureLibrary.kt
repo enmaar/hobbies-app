@@ -376,6 +376,21 @@ class PictureLibrary(
         null
     }
 
+    /**
+     * Closeout F04: a picture whose file IS on this phone with the right bytes, but whose entry declares another type or
+     * pixel size: the restore must refuse before anything changes (the readback would only catch it after the save was
+     * written). Every BYTES entry is checked, not one per file. Null when there is none.
+     */
+    suspend fun descriptionProblem(entries: List<PictureEntry>): String? = locked {
+        for (e in entries.filter { it.needsBytes }) {
+            val f = blobFile(e.sha256)
+            val v = e.toAsset(0)
+            if (!bytesGood(f, v)) continue
+            fileMetaProblem(f, v)?.let { return@locked "a picture (${e.key}) doesn't match its description ($it)" }
+        }
+        null
+    }
+
     /** The files [entries] need that this phone doesn't have yet, checked (sha256 -> entry). */
     suspend fun missingFiles(entries: List<PictureEntry>): Map<String, PictureEntry> = locked {
         PictureManifest.neededFiles(entries).filterValues { e -> !bytesGood(blobFile(e.sha256), e.toAsset(0)) }
@@ -420,7 +435,8 @@ class PictureLibrary(
         Adopted.Added(e.bytes)
     }
 
-    suspend fun reveal(assetId: String, version: Int) = store.setRevealed(assetId, version, true)
+    /** Closeout F05 (A-L3): like every other change, waits while the library is paused (a restore). */
+    suspend fun reveal(assetId: String, version: Int) = locked { store.setRevealed(assetId, version, true) }
 
     data class Stats(
         val rows: Int, val byState: Map<DownloadState, Int>, val blobCount: Int, val blobBytes: Long, val free: Long, val reserve: Long,
