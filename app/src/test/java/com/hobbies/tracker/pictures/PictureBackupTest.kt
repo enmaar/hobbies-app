@@ -1,0 +1,532 @@
+package com.hobbies.tracker.pictures
+
+import com.hobbies.tracker.backup.BackupCheck
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.BackupRestoreTest.FakeStores
+import com.hobbies.tracker.backup.BackupRestoreTest.Killed
+import com.hobbies.tracker.backup.DocStore
+import com.hobbies.tracker.backup.FolderBackup
+import com.hobbies.tracker.backup.Inspection
+import com.hobbies.tracker.backup.PictureCopies
+import com.hobbies.tracker.backup.PictureRestore
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.backup.RestoreEngine
+import com.hobbies.tracker.backup.RestoreResult
+import com.hobbies.tracker.backup.SaveStores
+import com.hobbies.tracker.data.BackupData
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.pictures.PictureLibraryTest.Companion.png
+import com.hobbies.tracker.pictures.PictureLibraryTest.Companion.sha
+import com.hobbies.tracker.rpg.RpgState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+
+/** A backup folder in memory, with picture subfolders (the same contract as the SAF folder on the phone). */
+class MemFolder : DocStore {
+    val docs = linkedMapOf<String, Pair<String, ByteArray>>()
+    val subs = linkedMapOf<String, MemFolder>()
+    private var n = 0
+    var failWrite = false
+    override fun list() = docs.map { DocStore.Doc(it.key, it.value.first, it.value.second.size.toLong()) }
+    override fun create(name: String): DocStore.Doc { val id = "d${n++}"; docs[id] = name to ByteArray(0); return DocStore.Doc(id, name) }
+    override fun write(id: String, bytes: ByteArray) { if (failWrite) throw IOException("disk full"); docs[id] = docs.getValue(id).first to bytes }
+    override fun read(id: String) = String(docs.getValue(id).second, Charsets.UTF_8)
+    override fun delete(id: String) { docs.remove(id) }
+    override fun readBytes(id: String, limit: Long): ByteArray {
+        val b = docs[id]?.second ?: throw IOException("gone")
+        if (b.size > limit) throw IOException("too big")
+        return b
+    }
+    override fun subfolder(name: String, create: Boolean): DocStore? = subs[name] ?: if (create) MemFolder().also { subs[name] = it } else null
+    fun pics() = subs[PictureCopies.TEST_FOLDER]
+    fun copyOf(sha: String) = pics()!!.docs.entries.first { PictureCopies.shaOf(it.value.first) == sha }
+}
+
+/**
+ * P4-12a (D153): pictures in backups and exact restore. C03 R01–R06 with the real [RestoreEngine], the real
+ * [PictureLibrary] (files in a temp folder) and the real [FolderBackup] / [PictureCopies] / [PictureRestore] code.
+ */
+class PictureBackupTest {
+    private lateinit var dir: File
+    private var free = 10L shl 30
+    private var tick = 0L
+
+    @Before fun setUp() { dir = Files.createTempDirectory("p412").toFile() }
+    @After fun tearDown() { dir.deleteRecursively() }
+
+    /** One phone: a save (FakeStores) plus its picture library and the backup folder it can read pictures from. */
+    inner class Phone(name: String, var folder: DocStore? = null) : SaveStores {
+        val base = FakeStores(
+            items = listOf(Item(id = 1, title = "Test Manga", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE)),
+            settings = PortableSettings(dailyGoal = 3), hero = RpgState(heroClass = "MONK", name = "Pic Monk", gold = 5),
+        )
+        val root = File(dir, name)
+        val store = MemoryLibraryStore()
+        val files = mutableMapOf<String, ByteArray>()
+        val lib = PictureLibrary(root = File(root, "library"), store = store,
+            source = { ref -> AssetSource { r -> ByteArrayInputStream(files[r] ?: throw IOException("404")) } },
+            freeBytes = { free }, generation = { gen }, now = { 1_000L })
+        var gen: Long? = 0L
+        val backups = File(root, "backups").apply { mkdirs() }
+        var checkpoint: (String) -> Unit = {}
+        fun engine() = RestoreEngine(this, backups, true, "test", clock = { 1_800_000_000_000L + tick++ }, checkpoint = { checkpoint(it) })
+
+        override suspend fun readItems() = base.readItems()
+        override suspend fun readLogs() = base.readLogs()
+        override suspend fun replaceItemsAndLogs(items: List<Item>, logs: List<com.hobbies.tracker.data.LogEntry>) = base.replaceItemsAndLogs(items, logs)
+        override suspend fun readSettings() = base.readSettings()
+        override suspend fun writeSettings(s: PortableSettings) = base.writeSettings(s)
+        override suspend fun readHero() = base.readHero()
+        override suspend fun writeHero(s: RpgState) = base.writeHero(s)
+        override suspend fun writeHero(s: RpgState, imported: Boolean) = base.writeHero(s, imported)
+        override suspend fun clearRestoreMark() = base.clearRestoreMark()
+        override suspend fun readLibrary() = lib.manifest()
+        override suspend fun replaceLibrary(entries: List<PictureEntry>) = lib.replaceForRestore(entries)
+        override suspend fun preparePictures(entries: List<PictureEntry>) =
+            if (PictureManifest.neededFiles(entries).isEmpty()) null else PictureRestore.prepare(lib, entries, { folder }, true)
+        override suspend fun pictureFilesProblem(entries: List<PictureEntry>) = lib.bytesProblem(entries)
+
+        /** Registers and downloads a picture (the P4-11 path). */
+        suspend fun own(id: String, bytes: ByteArray, w: Int = 64, h: Int = 48, ready: Boolean = true): AssetVersion {
+            val v = AssetVersion(assetId = id, version = 1, kind = "test", sha256 = sha(bytes), bytes = bytes.size.toLong(), mime = "image/png",
+                width = w, height = h, source = "test:$id", createdAt = 7L, refs = setOf("ledger:e-$id"))
+            files["test:$id"] = bytes
+            assertTrue(lib.register(v) is Registered.New)
+            if (ready) assertTrue(lib.fetch(id, 1) is Fetched.Ready)
+            return store.get(id, 1)!!
+        }
+
+        suspend fun fp() = base.fp() + "|" + PictureManifest.fingerprint(readLibrary())
+        fun journal() = File(backups, RestoreEngine.JOURNAL).exists()
+        fun blobs() = File(root, "library/blobs").listFiles()?.filter { it.isFile }?.size ?: 0
+        /** "A new phone": the files move aside, the rows go (test only). */
+        suspend fun wipe() {
+            lib.paused {
+                File(root, "library/blobs").renameTo(File(root, "aside-${tick++}"))
+                lib.replaceForRestore(emptyList())
+            }
+        }
+        fun plan(data: BackupData) = PictureCopies.Plan(
+            needed = PictureManifest.neededFiles(BackupFormat.libraryOf(data).orEmpty()),
+            localFile = { s -> lib.blobFile(s).takeIf { it.isFile }?.inputStream() },
+            localNeeded = emptySet(),
+            localOk = { s -> lib.blobFile(s).let { it.isFile && PictureLibrary.sha256(it) == s } },
+        )
+        suspend fun backupTo(f: MemFolder, now: Long = 1_795_000_000_000 + tick++ * 60_000): BackupData {
+            val d = engine().snapshot()
+            FolderBackup.write(f, BackupFormat.encode(d), "hobbies-TEST-backup", true, 7, now = now, random = { tick.toInt() }, pictures = plan(d))
+            return d
+        }
+    }
+
+    private fun ok(text: String) = BackupCheck.inspect(text, true) as? Inspection.Ok ?: throw AssertionError("${BackupCheck.inspect(text, true)}")
+    private fun newest(f: MemFolder) = ok(f.docs.values.filter { it.first.endsWith(".json") }.maxByOrNull { it.first }!!.second.toString(Charsets.UTF_8)).data
+
+    // ------------------------------------------------------------------ format and manifest
+
+    @Test fun format14_carries_the_manifest_and_a_format13_app_refuses_it() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(32, 32, 2), w = 32, h = 32); p.own("card.c", png(64, 48, 3), ready = false)
+        val d = p.engine().snapshot()
+        assertEquals(14, d.version)
+        val lib = BackupFormat.libraryOf(d)!!
+        assertEquals(listOf("card.c", "hero.a", "world.b"), lib.map { it.assetId })
+        assertEquals(listOf("PENDING", "BYTES", "BYTES"), lib.map { it.need })
+        val text = BackupFormat.encode(d)
+        val i = ok(text)
+        assertEquals(3, i.preview.pictures); assertEquals(2, i.preview.pictureFiles)
+        val old = BackupCheck.inspect(text, true, current = 13)
+        assertTrue(old is Inspection.Problem && old.reason.contains("newer version"))
+        // The bytes are never inside the backup file.
+        assertFalse(text.contains("\"blob\"")); assertTrue(text.length < 20_000)
+    }
+
+    @Test fun manifest_fields_are_exactly_the_owned_record_no_device_bookkeeping_no_secrets() {
+        val e = PictureEntry("a.b", 1, "k", "0".repeat(64), 1, "image/png", 1, 1, "test:a", createdAt = 1, refs = listOf("r"), need = "BYTES")
+        val keys = (PictureManifest.encode(listOf(e)) as kotlinx.serialization.json.JsonArray)[0].let { (it as kotlinx.serialization.json.JsonObject).keys }
+        assertEquals(setOf("assetId", "version", "kind", "sha256", "bytes", "mime", "width", "height", "source", "provider", "model",
+            "promptVersion", "jobRef", "createdAt", "spoiler", "revealed", "canonical", "refs", "need"), keys)
+    }
+
+    @Test fun a_save_without_pictures_writes_no_section_and_old_seals_are_unchanged() = runBlocking {
+        val p = Phone("a")
+        val d = p.engine().snapshot()
+        assertNull(d.extras[BackupFormat.EXTRA_LIBRARY])
+        assertEquals(emptyList<PictureEntry>(), BackupFormat.libraryOf(d))
+        // A format-13 file says nothing about pictures.
+        val v13 = BackupFormat.seal(d.copy(version = 13, checksum = null))
+        assertNull(BackupFormat.libraryOf(v13))
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(v13), true) is Inspection.Ok)
+    }
+
+    @Test fun a_damaged_or_odd_pictures_section_is_refused_before_anything_changes() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val d = p.engine().snapshot()
+        fun with(e: kotlinx.serialization.json.JsonElement) = BackupFormat.encode(BackupFormat.seal(d.copy(extras = d.extras + (BackupFormat.EXTRA_LIBRARY to e), checksum = null)))
+        val good = BackupFormat.libraryOf(d)!!
+        val cases = mapOf(
+            "not a list" to kotlinx.serialization.json.JsonPrimitive("x"),
+            "duplicate" to PictureManifest.encode(good + good),
+            "unknown need" to PictureManifest.encode(good.map { it.copy(need = "MAYBE") }),
+            "bad sha" to PictureManifest.encode(good.map { it.copy(sha256 = "zz") }),
+            "no owner" to PictureManifest.encode(good.map { it.copy(refs = emptyList()) }),
+            "one file two ways" to PictureManifest.encode(good + good.map { it.copy(assetId = "hero.b", width = 65) }),
+        )
+        for ((why, e) in cases) assertTrue(why, BackupCheck.inspect(with(e), true) is Inspection.Problem)
+        // An unknown field (a newer manifest) is refused, never half-read.
+        val extra = kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonObject(
+            (PictureManifest.encode(good) as kotlinx.serialization.json.JsonArray)[0].let { it as kotlinx.serialization.json.JsonObject } +
+                ("future" to kotlinx.serialization.json.JsonPrimitive(1)))))
+        assertTrue(BackupCheck.inspect(with(extra), true) is Inspection.Problem)
+    }
+
+    @Test fun format15_is_refused() = runBlocking {
+        val p = Phone("a")
+        val d = p.engine().snapshot()
+        val r = BackupCheck.inspect(BackupFormat.encode(BackupFormat.seal(d.copy(version = 15, checksum = null))), true)
+        assertTrue(r is Inspection.Problem && r.reason.contains("newer version"))
+    }
+
+    // ------------------------------------------------------------------ folder copies
+
+    @Test fun picture_copies_are_written_once_checked_and_reused() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2)); p.own("dup.c", png(64, 48, 1)) // same bytes as hero.a
+        val f = MemFolder()
+        p.backupTo(f)
+        assertEquals(2, f.pics()!!.docs.size) // one file per picture, shared bytes once
+        p.backupTo(f)
+        assertEquals(2, f.pics()!!.docs.size) // reused, not copied again
+        assertEquals(2, f.docs.values.count { it.first.endsWith(".json") })
+        f.pics()!!.docs.values.forEach { (name, b) -> assertEquals(name, sha(b)) }
+    }
+
+    @Test fun a_failed_picture_copy_writes_no_backup_file() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder()
+        f.subfolder(PictureCopies.TEST_FOLDER, true)
+        f.pics()!!.failWrite = true
+        try { p.backupTo(f); fail() } catch (_: Exception) {}
+        assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
+        assertEquals(0, f.pics()!!.docs.size) // the half-written copy was removed
+        // A picture missing on the phone stops the backup too (never a file pointing to nothing).
+        f.pics()!!.failWrite = false
+        File(p.root, "library/blobs").listFiles()!!.forEach { it.renameTo(File(p.root, it.name)) }
+        try { p.backupTo(f); fail() } catch (e: Exception) { assertTrue(e.message!!.contains("missing")) }
+        assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
+    }
+
+    @Test fun a_damaged_copy_of_another_size_gets_a_new_copy_beside_it() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder()
+        p.backupTo(f)
+        val (id, pair) = f.copyOf(v.sha256)
+        f.pics()!!.docs[id] = pair.first to pair.second.copyOf(100)
+        p.backupTo(f)
+        assertEquals(setOf(v.sha256, "${v.sha256}.1"), f.pics()!!.docs.values.map { it.first }.toSet())
+    }
+
+    // ------------------------------------------------------------------ R05: a new phone restores everything
+
+    @Test fun r05_new_phone_offline_restore_brings_every_picture_back_checksum_exact() = runBlocking {
+        val p = Phone("a")
+        val owned = listOf(p.own("hero.a", png(64, 48, 1)), p.own("world.b", png(64, 48, 2)), p.own("dup.c", png(64, 48, 1)))
+        p.own("card.d", png(64, 48, 4), ready = false)
+        val f = MemFolder()
+        val d = p.backupTo(f)
+        val before = p.fp()
+        // Another phone: nothing, no source reachable (provider gone), only the backup folder.
+        val q = Phone("b", folder = f)
+        q.files.clear()
+        val r = q.engine().restore(newest(f))
+        assertTrue("$r", r is RestoreResult.Restored)
+        assertEquals(before.substringAfter("|"), q.fp().substringAfter("|"))
+        assertEquals(PictureManifest.fingerprint(BackupFormat.libraryOf(d)!!), PictureManifest.fingerprint(q.lib.manifest()))
+        owned.forEach { v ->
+            val file = q.lib.openReady(v.assetId, 1)!!
+            assertEquals(v.sha256, PictureLibrary.sha256(file)); assertEquals(v.bytes, file.length())
+        }
+        assertEquals(DownloadState.QUEUED, q.store.get("card.d", 1)!!.state) // pending stays pending, owned
+        assertEquals(setOf("ledger:e-card.d"), q.store.get("card.d", 1)!!.refs)
+        assertEquals(2, q.blobs())
+        assertFalse(q.journal())
+        // The same phone after "a new phone" wipe: the same.
+        p.wipe(); p.folder = f
+        assertTrue(p.engine().restore(newest(f)) is RestoreResult.Restored)
+        assertEquals(before, p.fp())
+    }
+
+    // ------------------------------------------------------------------ R02: nothing changes when a picture can't be had
+
+    @Test fun r02_missing_damaged_cut_no_space_no_folder_refuse_with_the_save_untouched() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))
+        val f = MemFolder()
+        p.backupTo(f)
+        val data = newest(f)
+        val q = Phone("b", folder = f)
+        q.own("other.z", png(64, 48, 9))
+        val before = q.fp()
+        fun expectRefused(why: String, contains: String) = runBlocking {
+            val r = q.engine().restore(data)
+            assertTrue("$why: $r", r is RestoreResult.NotStarted)
+            assertTrue("$why: ${(r as RestoreResult.NotStarted).why}", r.why.contains(contains))
+            assertEquals(why, before, q.fp()); assertFalse(why, q.journal())
+            assertEquals(why, 0, File(q.root, "library/staging").listFiles()?.size ?: 0)
+        }
+        val (id, pair) = f.copyOf(v.sha256)
+        f.pics()!!.docs.remove(id)
+        expectRefused("missing", "not in your backup folder")
+        f.pics()!!.docs[id] = pair.first to pair.second.copyOf().also { it[3000] = (it[3000] + 1).toByte() }
+        expectRefused("damaged", "damaged")
+        f.pics()!!.docs[id] = pair.first to pair.second.copyOf(pair.second.size / 2)
+        expectRefused("cut", "cut off")
+        f.pics()!!.docs[id] = pair.first to pair.second + byteArrayOf(1, 2, 3)
+        expectRefused("longer", "longer than declared")
+        f.pics()!!.docs[id] = pair
+        free = 1000
+        expectRefused("no space", "free space")
+        free = 10L shl 30
+        q.folder = null
+        expectRefused("no folder", "Choose your backup folder")
+        q.folder = MemFolder()
+        expectRefused("folder without pictures", "no hobbies-TEST-pictures folder")
+        // Wrong bytes were set aside in quarantine, never attached; then a good copy restores.
+        assertTrue((File(q.root, "library/quarantine").listFiles()?.size ?: 0) >= 3)
+        q.folder = f
+        assertTrue(q.engine().restore(data) is RestoreResult.Restored)
+    }
+
+    @Test fun r02_a_picture_file_damaged_on_the_phone_is_replaced_from_the_folder() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder(); p.folder = f
+        p.backupTo(f)
+        java.io.RandomAccessFile(p.lib.blobFile(v.sha256), "rw").use { it.seek(3000); it.write(0) }
+        assertTrue(p.engine().restore(newest(f)) is RestoreResult.Restored)
+        assertEquals(v.sha256, PictureLibrary.sha256(p.lib.blobFile(v.sha256)))
+        assertEquals(1, File(p.root, "library/quarantine").listFiles()!!.size) // the damaged file was set aside, not deleted
+    }
+
+    // ------------------------------------------------------------------ R01: crash at every step
+
+    @Test fun r01_a_kill_at_every_step_gives_one_whole_save_old_or_new_never_mixed() = runBlocking {
+        val steps = listOf("pictures-prepared", "journal-written", "stores-written", "committed")
+        for (step in steps) {
+            val p = Phone("src-$step")
+            p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))
+            val f = MemFolder()
+            p.backupTo(f)
+            val want = p.fp()
+            val q = Phone("dst-$step", folder = f)
+            q.base.items = listOf(Item(id = 7, title = "Other", type = MediaType.ANIME, moment = Moment.BEDTIME, status = Status.ACTIVE))
+            q.own("other.z", png(64, 48, 9))
+            val old = q.fp()
+            q.checkpoint = { if (it == step) throw Killed() }
+            try { q.engine().restore(newest(f)); fail(step) } catch (_: Killed) {}
+            q.checkpoint = {}
+            q.engine().recoverIfNeeded()
+            val now = q.fp()
+            assertTrue("$step: whole old or whole new", now == old || now == want)
+            assertEquals("$step: committed rolls forward, earlier rolls back", if (step == "committed") want else old, now)
+            assertFalse(step, q.journal())
+            // Every ready picture of whichever save is there opens, checked.
+            assertNull(step, q.lib.bytesProblem(q.lib.manifest()))
+        }
+    }
+
+    @Test fun r01_a_failing_picture_row_write_puts_everything_back() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder(); p.backupTo(f)
+        val q = Phone("b", folder = f)
+        q.own("other.z", png(64, 48, 9))
+        val old = q.fp()
+        q.store.failReplace = IllegalStateException("disk error")
+        val r = q.engine().restore(newest(f))
+        assertTrue("$r", r is RestoreResult.RolledBack)
+        assertEquals(old, q.fp())
+        // Killed inside the picture write: the next start puts the old save back.
+        q.store.failReplace = Killed()
+        try { q.engine().restore(newest(f)); fail() } catch (_: Killed) {}
+        q.engine().recoverIfNeeded()
+        assertEquals(old, q.fp())
+    }
+
+    @Test fun r01_a_restored_picture_that_fails_its_readback_check_is_not_a_success() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder(); p.backupTo(f)
+        val q = Phone("b", folder = f)
+        val old = q.fp()
+        // Damage the file between "prepared" and the readback (as a failing disk would).
+        q.checkpoint = { if (it == "stores-written") java.io.RandomAccessFile(q.lib.blobFile(v.sha256), "rw").use { raf -> raf.seek(100); raf.write(0) } }
+        val r = q.engine().restore(newest(f))
+        assertTrue("$r", r is RestoreResult.RolledBack)
+        assertTrue((r as RestoreResult.RolledBack).why.contains("pictures"))
+        assertEquals(old, q.fp())
+    }
+
+    // ------------------------------------------------------------------ R03: late deliveries and the paused library (A-L3)
+
+    @Test fun r03_a_download_waits_while_the_library_is_paused_and_never_attaches_to_a_replaced_save() = runBlocking {
+        val p = Phone("a")
+        p.own("late.a", png(64, 48, 5), ready = false)
+        val f = MemFolder()
+        val other = Phone("o"); other.own("hero.a", png(64, 48, 1)); other.backupTo(f)
+        p.folder = f
+        val entered = CompletableDeferred<Unit>()
+        val fetch = async(kotlinx.coroutines.Dispatchers.Default) { entered.await(); p.lib.fetch("late.a", 1) }
+        val r = p.lib.paused {
+            entered.complete(Unit)
+            delay(200)
+            assertFalse("no download runs while the library is paused", fetch.isCompleted)
+            p.gen = null // the restore guard is on
+            val res = p.engine().restore(newest(f))
+            p.gen = 1L // a new restore generation
+            res
+        }
+        assertTrue("$r", r is RestoreResult.Restored)
+        val late = withTimeout(5_000) { fetch.await() }
+        assertTrue("the late download finds the restored save, without its picture: $late", late is Fetched.Unknown)
+        assertNull(p.store.get("late.a", 1))
+        assertEquals(1, p.blobs()) // only the restored picture's file
+    }
+
+    @Test fun r03_inside_a_paused_library_its_own_calls_go_straight_through() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val m = withTimeout(5_000) { p.lib.paused { p.lib.manifest().also { p.lib.verifyAll() } } }
+        assertEquals(1, m.size)
+    }
+
+    // ------------------------------------------------------------------ R04 / R06
+
+    @Test fun r04_pruning_removes_only_copies_no_kept_backup_needs_and_never_the_only_copy() = runBlocking {
+        val p = Phone("a")
+        val a = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder()
+        p.backupTo(f)
+        // The save drops hero.a (a restore of another save); its file stays on the phone.
+        val b = PictureEntry.of(p.own("world.b", png(64, 48, 2)))
+        p.lib.paused { p.lib.replaceForRestore(listOf(b)) }
+        // 1 old backup still needs hero.a: kept.
+        p.backupTo(f)
+        assertEquals(2, f.pics()!!.docs.size)
+        // Seven newer backups push the old one out (keep 7): now nobody needs hero.a, and it is on the phone: removed.
+        repeat(7) { p.backupTo(f) }
+        assertEquals(7, f.docs.values.count { it.first.endsWith(".json") })
+        assertEquals(setOf(b.sha256), f.pics()!!.docs.values.map { it.first }.toSet())
+        // A copy still needed by a phone backup is kept; so is one whose phone file is gone.
+        val g = MemFolder()
+        p.lib.paused { p.lib.replaceForRestore(listOf(PictureEntry.of(a.copy(state = DownloadState.READY)), b)) }
+        p.backupTo(g)
+        p.lib.paused { p.lib.replaceForRestore(listOf(b)) }
+        val keepA = p.plan(p.engine().snapshot()).let { PictureCopies.Plan(it.needed, it.localFile, setOf(a.sha256), it.localOk) }
+        assertEquals(0, PictureCopies.prune(MemFolder(), g.pics()!!, true, keepA))
+        val noLocal = p.plan(p.engine().snapshot()).let { PictureCopies.Plan(it.needed, it.localFile, emptySet()) { false } }
+        assertEquals(0, PictureCopies.prune(MemFolder(), g.pics()!!, true, noLocal))
+        // One of our backups can't be read: nothing is removed at all.
+        val h = MemFolder(); p.backupTo(h)
+        h.docs[h.docs.keys.first { h.docs[it]!!.first.endsWith(".json") }] = h.docs.values.first { it.first.endsWith(".json") }.first to "{broken".toByteArray()
+        h.pics()!!.docs["x"] = a.sha256 to png(64, 48, 1)
+        assertEquals(0, PictureCopies.prune(h, h.pics()!!, true, p.plan(p.engine().snapshot())))
+        // Unknown phone backups (null) = nothing removed.
+        assertEquals(0, PictureCopies.prune(MemFolder(), g.pics()!!, true, PictureCopies.Plan(emptyMap(), { null }, null, { true })))
+    }
+
+    @Test fun r06_an_older_backup_leaves_the_pictures_exactly_as_they_are() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1)); p.own("card.b", png(64, 48, 2), ready = false)
+        p.store.setState("card.b", 1, DownloadState.FAILED, 3, "test", null)
+        val rowsBefore = p.store.all()
+        val d = p.engine().snapshot()
+        val v13 = BackupFormat.seal(d.copy(version = 13, extras = d.extras - BackupFormat.EXTRA_LIBRARY, checksum = null,
+            items = listOf(Item(id = 9, title = "Other", type = MediaType.ANIME, moment = Moment.BEDTIME, status = Status.ACTIVE))))
+        val r = p.engine().restore(ok(BackupFormat.encode(v13)).data)
+        assertTrue("$r", r is RestoreResult.Restored)
+        assertEquals(rowsBefore, p.store.all()) // not even rewritten (attempts, errors, states unchanged)
+        assertEquals(listOf(9L), p.base.items.map { it.id })
+    }
+
+    @Test fun r06_no_partial_success_when_a_picture_vanishes_after_the_check() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder(); p.backupTo(f)
+        val q = Phone("b", folder = f)
+        val old = q.fp()
+        q.checkpoint = { if (it == "stores-written") q.lib.blobFile(v.sha256).renameTo(File(q.root, "gone")) }
+        val r = q.engine().restore(newest(f))
+        assertFalse("$r", r is RestoreResult.Restored)
+        assertEquals(old, q.fp())
+    }
+
+    @Test fun backups_never_hold_keys_tokens_or_the_spending_journal() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val text = BackupFormat.encode(p.engine().snapshot()).lowercase()
+        listOf("apikey", "api_key", "token", "secret", "password", "journal", "reservation", "keystore").forEach {
+            assertFalse(it, text.contains(it))
+        }
+    }
+
+    // ------------------------------------------------------------------ P4-11 carry-overs
+
+    @Test fun n1_a_source_sending_more_than_declared_counts_as_wrong_bytes() = runBlocking {
+        val p = Phone("a")
+        val b = png(64, 48, 1)
+        p.own("hero.a", b, ready = false)
+        p.files["test:hero.a"] = b + byteArrayOf(1, 2, 3)
+        val r = p.lib.fetch("hero.a", 1)
+        assertTrue("$r", r is Fetched.Failed && r.reason.contains("longer than declared"))
+        assertEquals(1, File(p.root, "library/quarantine").listFiles()!!.size)
+        repeat(2) { p.lib.fetch("hero.a", 1) }
+        assertEquals(DownloadState.FAILED, p.store.get("hero.a", 1)!!.state) // wrong bytes, not endless network retries
+    }
+
+    @Test fun bf7_an_unknown_state_from_a_newer_build_reads_as_queued() {
+        assertEquals(DownloadState.QUEUED, stateOf("SOMETHING_NEW"))
+        assertEquals(DownloadState.READY, stateOf("READY"))
+    }
+
+    @Test fun static_the_restore_pauses_the_library_and_recovery_too() {
+        val t = File("src/main/java/com/hobbies/tracker/backup/Backups.kt").readText()
+        assertTrue(t.contains("withPicturesPaused(c, needed) { engine(c).restore(data, beforeRelease) }"))
+        assertTrue(t.contains("withPicturesPaused(c, needed = false) { e.recoverIfNeeded() }"))
+        // Android's own backup still leaves the library out (its 25 MB limit; rows without files).
+        listOf("src/main/res/xml/backup_rules.xml", "src/main/res/xml/data_extraction_rules.xml").forEach {
+            assertTrue(File(it).readText().contains("<exclude domain=\"database\" path=\"library.db\"/>"))
+        }
+    }
+
+    @Test fun manifest_round_trip_and_fingerprint_are_stable() {
+        val e1 = PictureEntry("b.b", 1, "k", "1".repeat(64), 10, "image/png", 2, 2, "test:b", createdAt = 1, refs = listOf("r1", "r2"), need = "BYTES")
+        val e2 = e1.copy(assetId = "a.a", need = "PENDING")
+        assertEquals(PictureManifest.fingerprint(listOf(e1, e2)), PictureManifest.fingerprint(listOf(e2, e1)))
+        assertEquals(listOf(e2, e1), PictureManifest.decode(PictureManifest.encode(listOf(e1, e2))))
+        assertNotEquals(PictureManifest.fingerprint(listOf(e1)), PictureManifest.fingerprint(listOf(e1.copy(revealed = true))))
+        assertTrue(PictureManifest.problem(listOf(e1.copy(refs = listOf("r2", "r1")))) != null)
+    }
+}

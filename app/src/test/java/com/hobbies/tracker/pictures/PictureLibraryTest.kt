@@ -18,7 +18,7 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.security.MessageDigest
 
-/** The rows in memory, with the same contract as [RoomLibraryStore] (atomic calls, no deletes). */
+/** The rows in memory, with the same contract as [RoomLibraryStore] (atomic calls; rows leave only by an exact restore). */
 class MemoryLibraryStore : LibraryStore {
     val rows = linkedMapOf<String, AssetVersion>()
     val events = mutableListOf<Triple<String, String, String>>()
@@ -38,6 +38,12 @@ class MemoryLibraryStore : LibraryStore {
         val v = rows.getValue(k(assetId, version)); rows[v.key] = v.copy(revealed = revealed)
     }
     override suspend fun event(at: Long, kind: String, key: String, detail: String) { events += Triple(kind, key, detail) }
+    /** Tests may make the restore's row write fail (or "kill" the app) to prove the way back. */
+    var failReplace: Throwable? = null
+    override suspend fun replaceAllForRestore(rows: List<AssetVersion>) {
+        failReplace?.let { failReplace = null; throw it }
+        this.rows.clear(); rows.forEach { this.rows[it.key] = it }
+    }
 }
 
 class PictureLibraryTest {
@@ -512,7 +518,11 @@ class PictureLibraryTest {
         assertFalse(LibraryRules.validSource(""))
     }
 
-    /** D152 "no eviction": the library has exactly one delete (unfinished staging files) and its database none. */
+    /**
+     * D152 "no eviction": the library has exactly one file delete (unfinished staging files). P4-12a (D153, owner-approved
+     * design): its database has exactly one place where rows leave, the exact-restore transaction, called from exactly one
+     * place ([PictureLibrary.replaceForRestore]); no picture file is ever deleted.
+     */
     @Test fun static_no_delete_paths() {
         val src = File("src/main/java/com/hobbies/tracker/pictures")
         val lib = File(src, "PictureLibrary.kt").readText()
@@ -521,10 +531,22 @@ class PictureLibraryTest {
         assertFalse(lib.contains("deleteRecursively")); assertFalse(lib.contains("Files.delete"))
         src.listFiles()!!.forEach { f ->
             val t = f.readText()
-            assertFalse(f.name, t.contains("DELETE FROM", ignoreCase = true))
+            val deletes = Regex("DELETE FROM", RegexOption.IGNORE_CASE).findAll(t).count()
+            if (f.name == "LibraryDb.kt") {
+                // Exactly the two clears of the restore transaction, used only inside replaceAllForRestore.
+                assertEquals(f.name, 2, deletes)
+                assertTrue(t.contains("@Query(\"DELETE FROM asset_refs\") abstract suspend fun clearRefsForRestore()"))
+                assertTrue(t.contains("@Query(\"DELETE FROM asset_versions\") abstract suspend fun clearRowsForRestore()"))
+                assertEquals(2, Regex("clearRefsForRestore\\(\\)").findAll(t).count()) // declared + the one call
+                assertEquals(2, Regex("clearRowsForRestore\\(\\)").findAll(t).count())
+            } else assertEquals(f.name, 0, deletes)
             assertFalse(f.name, t.contains("@Delete"))
             assertFalse(f.name, t.contains("deleteRecursively"))
         }
+        // The restore transaction is reached only through replaceForRestore (and the store method behind it).
+        val all = File("src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
+        val callers = all.filter { Regex("\\.replaceAllForRestore\\(").containsMatchIn(it.readText()) }.map { it.name }.sorted()
+        assertEquals(listOf("LibraryDb.kt", "PictureLibrary.kt"), callers)
     }
 
     @Test fun the_library_is_left_out_of_androids_own_backup() {

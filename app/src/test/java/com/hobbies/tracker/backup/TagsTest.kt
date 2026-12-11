@@ -107,7 +107,7 @@ class TagsTest {
         val logs = listOf(LogEntry(1, 1, Moment.QUICK, MediaType.MANGA, 1_700_000_000_000L, 6, 1.0, "PLUS"))
         val phone = BackupRestoreTest.FakeStores(items, logs, PortableSettings(dailyGoal = 2), RpgState())
         val text = BackupFormat.encode(engine(phone).snapshot())
-        assertEquals(13, BackupFormat.decode(text).version) // P4-03: format 12; P4-07: 13
+        assertEquals(14, BackupFormat.decode(text).version) // P4-03: format 12; P4-07: 13; P4-12a: 14
         val asB21App = BackupCheck.inspect(text, true, current = 10)
         assertTrue(asB21App is Inspection.Problem)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok

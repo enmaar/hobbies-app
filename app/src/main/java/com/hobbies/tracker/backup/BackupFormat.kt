@@ -66,9 +66,15 @@ import java.security.MessageDigest
  *   rewards and spends, and `stable.speedFrom`). A format-12 app would drop both without a word, so the version goes up and
  *   those apps refuse the file. v1–v12 files still restore exactly (their seal is unchanged: an empty ledger is not
  *   written); their hero gets a `restore` checkpoint at the first change after the restore.
+ * - v14 (P4-12a, D153, owner-approved 2026-12-11): the same layout; `extras.library` holds the picture manifest (see
+ *   [com.hobbies.tracker.pictures.PictureEntry]): every owned picture, and whether its bytes must come along. A save
+ *   without pictures writes no section. The bytes themselves are never inside this file: they are the phone's picture
+ *   store, and copies in the backup folder's picture subfolder. A format-13 app would ignore the section (and a restore
+ *   would keep pictures the save no longer has, or lose the ones it has), so the version goes up and those apps refuse
+ *   the file. v1–v13 files still restore exactly; they leave the phone's current pictures as they are.
  */
 object BackupFormat {
-    const val CURRENT = 13
+    const val CURRENT = 14
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -144,6 +150,24 @@ object BackupFormat {
 
     fun opsOf(d: BackupData): List<com.hobbies.tracker.data.OpRecord>? =
         d.extras[EXTRA_OPERATIONS]?.let { runCatching { json.decodeFromJsonElement(opsSerializer, it) }.getOrNull() }
+
+    /** P4-12a (D153): the picture manifest in `extras.library` (format 14 and newer). */
+    const val EXTRA_LIBRARY = "library"
+    const val LIBRARY_SINCE = 14
+
+    fun libraryExtras(entries: List<com.hobbies.tracker.pictures.PictureEntry>): Map<String, JsonElement> =
+        if (entries.isEmpty()) emptyMap() else mapOf(EXTRA_LIBRARY to com.hobbies.tracker.pictures.PictureManifest.encode(entries))
+
+    /**
+     * The pictures a backup holds: null for a backup made before format 14 (it says nothing about pictures, so a restore
+     * leaves the phone's pictures as they are); an empty list for a format-14 save without pictures. Throws when the
+     * section is damaged ([BackupCheck.inspect] refuses such a file before anything changes).
+     */
+    fun libraryOf(d: BackupData): List<com.hobbies.tracker.pictures.PictureEntry>? {
+        if (d.version < LIBRARY_SINCE) return null
+        val e = d.extras[EXTRA_LIBRARY] ?: return emptyList()
+        return com.hobbies.tracker.pictures.PictureManifest.decode(e)
+    }
 
     fun seal(d: BackupData): BackupData = d.copy(checksum = checksumOf(d))
 
@@ -279,6 +303,10 @@ data class BackupPreview(
     val stickers: Int?,
     val hasSettings: Boolean,
     val verified: Boolean,
+    /** P4-12a: pictures in the save (null = a backup from before format 14, which leaves the phone's pictures as they are). */
+    val pictures: Int? = null,
+    /** P4-12a: how many of them need their files (the rest are pending downloads). */
+    val pictureFiles: Int? = null,
 )
 
 sealed interface Inspection {
@@ -339,6 +367,13 @@ object BackupCheck {
         val hero = data.rpg?.let { e ->
             try { BackupFormat.decodeHero(e) } catch (x: Exception) { return Inspection.Problem("The hero in this backup is damaged.") }
         }
+        // P4-12a (D153): the picture manifest must be whole and valid, or nothing is restored.
+        val pictures = try { BackupFormat.libraryOf(data) } catch (e: Exception) {
+            return Inspection.Problem("The pictures list in this backup is damaged.")
+        }
+        if (pictures != null) com.hobbies.tracker.pictures.PictureManifest.problem(pictures)?.let {
+            return Inspection.Problem("The pictures list in this backup is damaged: $it.")
+        }
         if (data.items.isEmpty() && data.logs.isEmpty()) warnings += "This backup has no titles and no history."
         if (data.version < 2 || data.rpg == null) warnings += "This backup has no hero. Your current hero stays as it is."
         if (data.settings == null) warnings += "This backup has no settings or achievements. Your current ones stay as they are."
@@ -356,6 +391,8 @@ object BackupCheck {
             stickers = hero?.stickers?.values?.count { it > 0 },
             hasSettings = data.settings != null,
             verified = verified,
+            pictures = pictures?.size,
+            pictureFiles = pictures?.let { com.hobbies.tracker.pictures.PictureManifest.neededFiles(it).size },
         )
         return Inspection.Ok(data, preview, warnings)
     }

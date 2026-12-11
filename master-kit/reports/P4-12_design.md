@@ -1,6 +1,6 @@
 # P4-12: design (pictures in backups, exact restore)
 
-Status: **PROPOSED**, waiting for the owner's card (RISKY design = owner stop). New decision on approval: **D153**.
+Status: **APPROVED** by the owner (card 2026-12-11 20:11 UTC, "Approve as proposed") = **D153** (split P4-12a now / P4-12b later).
 Branch `claude/project-thread-i9cutb` from `integration` `1dab2f7` (includes P4-11, PR #20).
 Kit files read (read-only, to `/tmp` only, all hashes match `v1.1/MANIFEST.tsv`): `prompts/P4-12.md`,
 `specs/AUDIT_CORRECTIVE_CONTRACTS.md` (C01, C02, C03, C04, C08, C11), `specs/ARCHITECTURE_AND_DATA.md` §§1–6,

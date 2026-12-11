@@ -303,6 +303,12 @@ fun BackupSection(state: AppState, s: Settings) {
                     Fact("Sessions", "${pv.logs}")
                     Fact("Hero", if (pv.hasHero) listOfNotNull(pv.heroName, pv.gold?.let { "$it gold" }, pv.stickers?.let { "$it stickers" }).joinToString(" · ") else if (pv.heroIncluded) "no hero chosen yet in this backup: restoring it replaces your current hero too" else "not in this backup: your current hero stays")
                     Fact("Settings", if (pv.hasSettings) "included" else "not in this backup: your current settings stay")
+                    // P4-12a (D153): pictures. Only shown when the backup has some, or when this phone has a picture library.
+                    if ((pv.pictures ?: 0) > 0 || com.hobbies.tracker.pictures.Libraries.exists(ctx)) Fact("Pictures", when (val n = pv.pictures) {
+                        null -> "not in this older backup: your current pictures stay"
+                        0 -> "none: restoring leaves no pictures in your save (their files stay on this phone)"
+                        else -> "$n (${pv.pictureFiles ?: 0} files, checked before anything changes)"
+                    })
                     if (p.ok.warnings.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         p.ok.warnings.forEach { Text("⚠ $it", color = C.Amber, fontSize = 12.sp) }

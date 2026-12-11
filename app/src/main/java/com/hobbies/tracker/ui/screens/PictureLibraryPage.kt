@@ -101,6 +101,32 @@ object PicturesLab {
     }
 }
 
+/**
+ * P4-12a (D153) owner phone test helpers, Hobbies Test only. "A new phone": the library's files are moved aside
+ * (files/library-aside-<time>, never deleted) and its rows emptied, so a restore must bring every picture back from the
+ * backup folder. "Compare": every ready picture's file against its row (length + SHA-256).
+ */
+object PicturesRestoreTest {
+    suspend fun simulateNewPhone(c: Context): String = withContext(Dispatchers.IO) {
+        if (!BuildConfig.IS_TEST) return@withContext "Only in Hobbies Test."
+        val lib = Libraries.get(c)
+        lib.paused {
+            val aside = java.io.File(c.filesDir, "library-aside-${System.currentTimeMillis()}").apply { mkdirs() }
+            if (lib.blobs.exists()) java.nio.file.Files.move(lib.blobs.toPath(), java.io.File(aside, "blobs").toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            lib.replaceForRestore(emptyList())
+        }
+        "Pictures moved aside: this phone now has none. Restore your backup to bring them back."
+    }
+
+    suspend fun compare(c: Context): String = withContext(Dispatchers.IO) {
+        if (!Libraries.exists(c)) return@withContext "No pictures."
+        val lib = Libraries.get(c)
+        val ready = lib.rows().filter { it.state == DownloadState.READY }
+        val ok = ready.count { v -> val f = lib.blobFile(v.sha256); f.isFile && f.length() == v.bytes && PictureLibrary.sha256(f) == v.sha256 }
+        "Compared ${ready.size} ready pictures: $ok match their checksum" + (if (ok == ready.size) " ✓" else ", ${ready.size - ok} don't.")
+    }
+}
+
 /** What the page shows (and the Hobbies Test hooks read). */
 object PicturesLabState {
     val allowed: Boolean get() = BuildConfig.IS_TEST
@@ -158,6 +184,15 @@ fun LazyListScope.pictureLibraryItems() {
                         PicturesLabState.message = "Checked ${r.checked}: ${r.ok} fine, ${r.broken} need a new download" + (if (r.mismatched > 0) ", ${r.mismatched} wrong type or size." else ".")
                         PicturesLabState.refresh++
                     }
+                }, Modifier.weight(1f))
+            }
+            // P4-12a (D153): the owner's restore test (backup to your folder first, under Backup & recovery).
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                SecondaryButton("Simulate a new phone", {
+                    scope.launch { PicturesLabState.message = PicturesRestoreTest.simulateNewPhone(ctx); PicturesLabState.refresh++ }
+                }, Modifier.weight(1f))
+                SecondaryButton("Compare checksums", {
+                    scope.launch { PicturesLabState.message = PicturesRestoreTest.compare(ctx); PicturesLabState.refresh++ }
                 }, Modifier.weight(1f))
             }
         }
