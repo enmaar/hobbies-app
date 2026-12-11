@@ -1,0 +1,212 @@
+{
+  "stage": "P4-10 stage 1 (D108)",
+  "note": "Synthetic lab prompts for the original monk and an original boss. Prompt version 1.",
+  "prompt_version": 1,
+  "jobs": [
+    {
+      "key": "id-portrait",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1024",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp",
+        "app/src/main/assets/hero/monk/body_b.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Head-and-shoulders portrait, three-quarter view, soft rim light, simple warm dark background. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "id-fullbody",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Full body, standing in a relaxed fighting stance, whole figure from head to feet, plain warm dark background. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "id-card",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_b.webp",
+        "app/src/main/assets/hero/monk/weapon_3.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Dynamic card artwork: he throws a straight punch toward the viewer with wrapped fists, loose linen moving, dust in the light, portrait composition with room at top and bottom. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "equip-tier-mid",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_b.webp",
+        "app/src/main/assets/hero/monk/weapon_3.webp",
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Full body, same pose as a hero sheet. He wears the outfit from the body reference and the fist weapon from the weapon reference on both hands. Plain warm dark background. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "equip-tier-max",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_d.webp",
+        "app/src/main/assets/hero/monk/weapon_9.webp",
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Full body, same pose as a hero sheet. He is now at his highest level: he wears the ornate outfit from the body reference and the golden fist gauntlets from the weapon reference on both hands, with a faint jade halo. Same face as the first reference. Plain warm dark background. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "boss-1-pristine",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [],
+      "prompt": "An original boss: the Lantern Warden, a tall guardian made of weathered grey shrine stone and dark iron, with a hollow chest that holds a large glowing amber lantern flame, a long moss-covered stone cloak, a calm mask-like stone face with two ember eyes, and a heavy iron staff topped with a smaller lantern. Full body, standing on mountain shrine steps at dusk, whole figure visible from head to feet. Stage 1, pristine: stone whole and clean, lantern flame bright and steady. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "boss-2-damaged",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "@output:boss-1-pristine"
+      ],
+      "prompt": "Show exactly the same boss, pose, framing and background as in the reference image, but at stage 2, damaged: a few cracks across the stone chest and one shoulder, some moss torn away, the lantern flame flickering. Keep face, silhouette, materials and colours identical. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "boss-3-critical",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "@output:boss-1-pristine",
+        "@output:boss-2-damaged"
+      ],
+      "prompt": "Show exactly the same boss, pose, framing and background as in the reference image, but at stage 3, critical: deep glowing cracks, a broken piece of the stone cloak, the staff lantern shattered, the chest flame small and unstable. Keep face, silhouette, materials and colours identical. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "boss-4-defeated",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "@output:boss-1-pristine",
+        "@output:boss-3-critical"
+      ],
+      "prompt": "Show exactly the same boss and background as in the reference image, at stage 4, defeated: it kneels on the shrine steps, head bowed, the chest lantern gone out with a thin curl of smoke, peaceful rather than gory. Keep face, materials and colours identical. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "region-back",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1536x1024",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/background/bg_dusk.webp"
+      ],
+      "prompt": "Background plate for a layered side-view scene: a quiet mountain monastery valley at golden hour, distant pagoda roofs, terraced hills, soft haze, warm sun low on the right, no characters, nothing in the lower third foreground (it stays open for a midground layer). In the painterly style and palette of the reference sky. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "manga-panel",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1536x1024",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_b.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. One coloured manga panel in a mature seinen style with painterly colour: he stands in the rain in a stone courtyard, fists wrapped, facing an unseen opponent, dramatic low angle, speed lines in the rain, cinematic lighting. No speech bubbles, no lettering. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "rarity-common",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Trading-card artwork, COMMON rarity: simple, honest composition, he trains alone at dawn on a wooden practice post, plain background, modest light. Artwork only, no card frame. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "rarity-legendary",
+      "model": "gpt-image-2.6-sunburst",
+      "size": "1024x1536",
+      "quality": "high",
+      "background": "auto",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_d.webp",
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Trading-card artwork, LEGENDARY rarity of the same moment: he trains at the same practice post, but the scene is transformed: radiant dawn breaking through clouds, jade and gold energy spiralling around his fists, petals and light motes, epic depth and rich detail. Artwork only, no card frame. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "sprite-idle-1",
+      "model": "gpt-image-2.5-sunburst",
+      "size": "1536x512",
+      "quality": "high",
+      "background": "transparent",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Game sprite sheet: exactly 6 frames in one horizontal row, equal spacing, each frame the full figure from head to feet at the same scale, feet on the same baseline, side view facing right, transparent background, no shadows on the ground, no text. HD-2D look: painted, crisp readable silhouette at small size. Animation: idle breathing loop, a calm guard stance with fists raised; chest, shoulders and sash move slightly frame to frame and the last frame flows back into the first. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "sprite-idle-2",
+      "model": "gpt-image-2.5-sunburst",
+      "size": "1536x512",
+      "quality": "high",
+      "background": "transparent",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Game sprite sheet: exactly 6 frames in one horizontal row, equal spacing, each frame the full figure from head to feet at the same scale, feet on the same baseline, side view facing right, transparent background, no shadows on the ground, no text. HD-2D look: painted, crisp readable silhouette at small size. Animation: idle breathing loop, a calm guard stance with fists raised; chest, shoulders and sash move slightly frame to frame and the last frame flows back into the first. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "sprite-walk-1",
+      "model": "gpt-image-2.5-sunburst",
+      "size": "1536x512",
+      "quality": "high",
+      "background": "transparent",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Game sprite sheet: exactly 6 frames in one horizontal row, equal spacing, each frame the full figure from head to feet at the same scale, feet on the same baseline, side view facing right, transparent background, no shadows on the ground, no text. HD-2D look: painted, crisp readable silhouette at small size. Animation: walk cycle, legs and arms clearly alternate (contact, down, passing, up for each leg), real limb movement, the last frame flows back into the first. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "sprite-walk-2",
+      "model": "gpt-image-2.5-sunburst",
+      "size": "1536x512",
+      "quality": "high",
+      "background": "transparent",
+      "refs": [
+        "app/src/main/assets/hero/monk/body_a.webp"
+      ],
+      "prompt": "The hero is the same young adult man shown in the reference images: a lean martial-arts monk with tan skin, dark brown hair tied in a top knot with a rose-pink ribbon, light stubble, calm confident face. Keep his face, proportions, hair and colours exactly as in the references. Game sprite sheet: exactly 6 frames in one horizontal row, equal spacing, each frame the full figure from head to feet at the same scale, feet on the same baseline, side view facing right, transparent background, no shadows on the ground, no text. HD-2D look: painted, crisp readable silhouette at small size. Animation: walk cycle, legs and arms clearly alternate (contact, down, passing, up for each leg), real limb movement, the last frame flows back into the first. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    },
+    {
+      "key": "region-mid",
+      "model": "gpt-image-2.5-sunburst",
+      "size": "1536x1024",
+      "quality": "high",
+      "background": "transparent",
+      "refs": [
+        "@output:region-back"
+      ],
+      "prompt": "Midground plate for a layered side-view scene, transparent background except the painted elements: a stone path with a low wall, two lantern posts, maple trees with red-gold leaves and a small shrine gate, all in the lower half, lit by warm sun from the right, matching the light and palette of the reference background. Nothing in the sky area. Style: premium painted fantasy illustration, soft painterly brushwork with crisp edges, warm side light, rich but calm colours (cream linen, rose-pink, jade green, antique gold), mature and grounded, not childish, no text, no letters, no logos, no watermark, no frame unless asked."
+    }
+  ]
+}

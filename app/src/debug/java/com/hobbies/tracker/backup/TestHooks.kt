@@ -61,6 +61,7 @@ import java.io.File
  *        test_restore_settled 1 (the screen's clean-up, then the strict settled check) · test_legacy_room <fixture.json>
  *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row) ·
  *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
+ *   P4-10 (D148-D151): test_artlab get | decode | set:set=0|1,hp=0..100 (see P410Hooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
@@ -112,13 +113,15 @@ object TestHooks {
         val p407 = intent.getStringExtra("test_p407")
         // D146 free motion test (P4-10m): the living Hero scene's look and frame count (see P410mHooks).
         val scene = intent.getStringExtra("test_scene")
+        // P4-10 (D148-D151): the Art lab page and its bundled test pictures (see P410Hooks).
+        val artlab = intent.getStringExtra("test_artlab")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -202,6 +205,7 @@ object TestHooks {
                 if (p406 != null) P406Hooks.step(app, p406, out)
                 if (p407 != null) P407Hooks.step(app, p407, out)
                 if (scene != null) P410mHooks.step(scene, out)
+                if (artlab != null) P410Hooks.step(app, artlab, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
