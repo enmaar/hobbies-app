@@ -26,6 +26,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,11 +91,18 @@ class PictureBackupTest {
         var gen: Long? = 0L
         val backups = File(root, "backups").apply { mkdirs() }
         var checkpoint: (String) -> Unit = {}
-        fun engine() = RestoreEngine(this, backups, true, "test", clock = { 1_800_000_000_000L + tick++ }, checkpoint = { checkpoint(it) })
+        // One engine per phone (like the app's shared restore lock): a backup and a restore on the same phone meet.
+        private val eng by lazy { RestoreEngine(this, backups, true, "test", clock = { 1_800_000_000_000L + tick++ }, checkpoint = { checkpoint(it) }) }
+        fun engine() = eng
+        /** Closeout F02/F04: runs right after the titles were replaced (a barrier), and counts store replacements. */
+        var onReplaceItems: suspend () -> Unit = {}
+        var replaceCount = 0
 
         override suspend fun readItems() = base.readItems()
         override suspend fun readLogs() = base.readLogs()
-        override suspend fun replaceItemsAndLogs(items: List<Item>, logs: List<com.hobbies.tracker.data.LogEntry>) = base.replaceItemsAndLogs(items, logs)
+        override suspend fun replaceItemsAndLogs(items: List<Item>, logs: List<com.hobbies.tracker.data.LogEntry>) {
+            base.replaceItemsAndLogs(items, logs); replaceCount++; onReplaceItems()
+        }
         override suspend fun readSettings() = base.readSettings()
         override suspend fun writeSettings(s: PortableSettings) = base.writeSettings(s)
         override suspend fun readHero() = base.readHero()
@@ -607,6 +616,166 @@ class PictureBackupTest {
         listOf("apikey", "api_key", "access_token", "accesstoken", "refresh_token", "refreshtoken", "bearer", "secret",
             "password", "journal", "reservation", "keystore").forEach {
             assertFalse(it, text.contains(it))
+        }
+    }
+
+    // ================================================================== ChatGPT closeout (7.9): F01–F06, failing first
+
+    /** A copy changed in place (same length) outside its weekly re-check day: a backup that says it succeeded restores. */
+    @Test fun f01_every_successful_backup_restores_on_a_new_phone_even_after_same_length_damage() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))
+        val f = MemFolder()
+        p.backupTo(f)
+        val (id, pair) = f.copyOf(v.sha256)
+        f.pics()!!.docs[id] = pair.first to pair.second.copyOf().also { it[100] = (it[100] + 1).toByte() }
+        p.backupTo(f) // default plan: not the re-check day
+        val q = Phone("b", folder = f)
+        val r = q.engine().restore(newest(f))
+        assertTrue("a backup reported as successful must restore: $r", r is RestoreResult.Restored)
+        assertNull(q.lib.bytesProblem(q.lib.manifest()))
+    }
+
+    /** A backup folder that already holds a damaged copy (same name, same size) before this phone's first backup. */
+    @Test fun f01_a_damaged_copy_already_in_the_folder_is_not_trusted() = runBlocking {
+        val p = Phone("a")
+        val v = p.own("hero.a", png(64, 48, 1))
+        val f = MemFolder()
+        val sub = f.subfolder(PictureCopies.TEST_FOLDER, create = true)!!
+        val good = p.lib.blobFile(v.sha256).readBytes()
+        val doc = sub.create(v.sha256); sub.write(doc.id, good.copyOf().also { it[100] = (it[100] + 1).toByte() })
+        p.backupTo(f)
+        val q = Phone("b", folder = f)
+        val r = q.engine().restore(newest(f))
+        assertTrue("$r", r is RestoreResult.Restored)
+    }
+
+    private suspend fun twoDifferentSaves(): Pair<Phone, MemFolder> {
+        val p = Phone("src")
+        p.base.logs = listOf(com.hobbies.tracker.data.LogEntry(id = 11, itemId = 1, moment = Moment.QUICK, type = MediaType.MANGA, at = 1_790_000_000_000, minutes = 0, units = 2.0, kind = "PLUS"))
+        p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(64, 48, 2))
+        val f = MemFolder(); p.backupTo(f)
+        val q = Phone("dst", folder = f)
+        q.base.items = listOf(Item(id = 7, title = "Other", type = MediaType.ANIME, moment = Moment.BEDTIME, status = Status.ACTIVE))
+        q.base.logs = listOf(com.hobbies.tracker.data.LogEntry(id = 21, itemId = 7, moment = Moment.BEDTIME, type = MediaType.ANIME, at = 1_791_000_000_000, minutes = 24, units = 1.0, kind = "PLUS"))
+        q.base.hero = RpgState(heroClass = "MONK", name = "Other Monk", gold = 99)
+        q.base.settings = PortableSettings(dailyGoal = 7)
+        q.own("other.z", png(64, 48, 9))
+        return q to f
+    }
+
+    private fun whole(d: BackupData) = listOf(d.items.map { it.title }, d.logs.map { it.id }, d.rpg?.let { BackupFormat.decodeHero(it).name },
+        d.settings?.dailyGoal, BackupFormat.libraryOf(d)?.map { it.assetId })
+
+    /** A backup taken while a restore is halfway (titles replaced, hero and pictures not yet) is one whole save. */
+    @Test fun f02_a_backup_during_a_restore_is_one_whole_save() = runBlocking {
+        val (q, f) = twoDifferentSaves()
+        val src = newest(f)
+        val oldWhole = whole(q.engine().snapshot())
+        val inside = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+        q.onReplaceItems = { if (!inside.isCompleted) { inside.complete(Unit); release.await() } }
+        val restore = async { q.engine().restore(src) }
+        inside.await()
+        val backup = async { q.engine().snapshot() }
+        repeat(20) { yield() }
+        release.complete(Unit)
+        val r = restore.await(); val snap = backup.await()
+        assertTrue("$r", r is RestoreResult.Restored)
+        val newWhole = whole(q.engine().snapshot())
+        assertNotEquals(oldWhole, newWhole)
+        assertTrue("the backup is the old or the new save, never a mix: ${whole(snap)}", whole(snap) == oldWhole || whole(snap) == newWhole)
+        assertEquals(newWhole, whole(snap))
+    }
+
+    /** The same while the next start puts the old save back after a crash. */
+    @Test fun f02_a_backup_during_a_recovery_is_one_whole_save() = runBlocking {
+        val (q, f) = twoDifferentSaves()
+        val oldWhole = whole(q.engine().snapshot())
+        q.checkpoint = { if (it == "stores-written") throw Killed() }
+        try { q.engine().restore(newest(f)); fail() } catch (_: Killed) {}
+        q.checkpoint = {}
+        val inside = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+        q.onReplaceItems = { if (!inside.isCompleted) { inside.complete(Unit); release.await() } }
+        val rec = async { q.engine().recoverIfNeeded() }
+        inside.await()
+        val backup = async { q.engine().snapshot() }
+        repeat(20) { yield() }
+        release.complete(Unit)
+        assertTrue(rec.await() is RestoreResult.RolledBack)
+        assertEquals(oldWhole, whole(backup.await()))
+    }
+
+    /** A kept manual backup that can't be read right now, or a file that doesn't inspect: no picture copy is removed. */
+    @Test fun f03_an_unreadable_manual_backup_or_an_odd_json_stops_all_pruning() = runBlocking {
+        for (case in listOf("unreadable", "odd")) {
+            val p = Phone("a-$case")
+            val a = p.own("hero.a", png(64, 48, 1)); val b = p.own("world.b", png(64, 48, 2))
+            val f = object : MemFolder() {
+                var unreadable: String? = null
+                override fun read(id: String) = if (id == unreadable) throw IOException("provider error") else super.read(id)
+            }
+            val d = p.backupTo(f)
+            // A kept manual copy needing B; the dated backup is gone.
+            val dated = f.docs.entries.first { it.value.first.endsWith(".json") }
+            f.docs.remove(dated.key)
+            val manual = f.create("My copy.json"); f.write(manual.id, BackupFormat.encode(d).toByteArray())
+            if (case == "unreadable") f.unreadable = manual.id
+            else { val odd = f.create("notes.json"); f.write(odd.id, "{ not a backup".toByteArray()) }
+            // A new backup that needs only A, with B still checked on this phone: B's copy may only go if nothing is uncertain.
+            val onlyA = PictureCopies.Plan(mapOf(a.sha256 to p.plan(d).needed.getValue(a.sha256)), p.plan(d).localFile, emptySet(), p.plan(d).localOk)
+            val dA = BackupFormat.seal(d.copy(extras = d.extras + BackupFormat.libraryExtras(BackupFormat.libraryOf(d)!!.filter { it.assetId == "hero.a" }), checksum = null))
+            FolderBackup.write(f, BackupFormat.encode(dA), "hobbies-TEST-backup", true, 7, now = 1_797_000_000_000, random = { 5 }, pictures = onlyA)
+            assertTrue("$case: B's copy is kept", f.pics()!!.docs.values.any { PictureCopies.shaOf(it.first) == b.sha256 })
+        }
+    }
+
+    /** A file on this phone with the right bytes but another declared type or size: refused before anything changes. */
+    @Test fun f04_a_local_file_that_does_not_match_its_description_is_refused_at_step_0() = runBlocking {
+        for (change in listOf("width", "mime")) {
+            val p = Phone("a-$change")
+            p.own("hero.a", png(64, 48, 1))
+            val d = p.engine().snapshot()
+            val lib = BackupFormat.libraryOf(d)!!.map { if (change == "width") it.copy(width = 65) else it.copy(mime = "image/webp") }
+            val odd = BackupFormat.seal(d.copy(extras = d.extras + BackupFormat.libraryExtras(lib), checksum = null))
+            val before = p.fp(); p.replaceCount = 0
+            val r = p.engine().restore(ok(BackupFormat.encode(odd)).data)
+            assertTrue("$change: $r", r is RestoreResult.NotStarted)
+            assertEquals(change, 0, p.replaceCount)
+            assertFalse(change, p.journal())
+            assertEquals(change, before, p.fp())
+            assertNull("the valid shared file stays", p.lib.bytesProblem(p.lib.manifest()))
+            assertTrue(change, PictureRestore.availability(p.lib, lib, { null }, true)!!.contains("refused"))
+        }
+    }
+
+    /** A-L3: nothing changes the library while it is paused, also not "reveal" from another coroutine. */
+    @Test fun f05_reveal_waits_while_the_library_is_paused() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val outer = this
+        var job: kotlinx.coroutines.Job? = null
+        p.lib.paused {
+            job = outer.launch { p.lib.reveal("hero.a", 1) }
+            repeat(20) { yield() }
+            assertFalse("reveal ran during the pause", p.store.get("hero.a", 1)!!.revealed)
+        }
+        job!!.join()
+        assertTrue(p.store.get("hero.a", 1)!!.revealed)
+    }
+
+    /** Format 14 is strict: numbers and booleans must be JSON numbers and booleans, not strings. */
+    @Test fun f06_quoted_numbers_and_booleans_are_refused() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        val d = p.engine().snapshot()
+        val section = d.extras.getValue(BackupFormat.EXTRA_LIBRARY) as kotlinx.serialization.json.JsonArray
+        val entry = section[0] as kotlinx.serialization.json.JsonObject
+        assertEquals(1, PictureManifest.decode(section).size) // the valid one still reads
+        for ((k, v) in listOf("version" to "1", "width" to "64", "bytes" to entry.getValue("bytes").toString(), "revealed" to "false", "canonical" to "false", "createdAt" to "7")) {
+            val bad = kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonObject(entry + (k to kotlinx.serialization.json.JsonPrimitive(v)))))
+            try { PictureManifest.decode(bad); fail("$k as a string was accepted") } catch (e: AssertionError) { throw e } catch (_: Exception) {}
+            val sealed = BackupFormat.encode(BackupFormat.seal(d.copy(extras = d.extras + (BackupFormat.EXTRA_LIBRARY to bad), checksum = null)))
+            assertFalse(k, BackupCheck.inspect(sealed, true) is Inspection.Ok)
         }
     }
 
