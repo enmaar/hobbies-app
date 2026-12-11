@@ -1,6 +1,6 @@
 # P4-11: design (permanent picture library on the phone)
 
-Status: **WAITING FOR THE OWNER'S DESIGN CARD** (G08 pre-work approval). No code yet.
+Status: **APPROVED** by the owner (card 2026-12-11 15:22 UTC, "Approve as proposed") = **D152**.
 Branch `claude/project-thread-kxhrds` from `integration` `1efcdaf` (includes P4-10, PR #19).
 Kit files read (read-only, all hashes match `v1.1/MANIFEST.tsv`): `prompts/P4-11.md`,
 `specs/ARCHITECTURE_AND_DATA.md` §§1–6, `specs/AUDIT_CORRECTIVE_CONTRACTS.md` C01/C03/C08/C11,
