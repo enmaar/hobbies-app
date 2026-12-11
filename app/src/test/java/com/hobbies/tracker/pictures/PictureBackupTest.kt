@@ -252,7 +252,7 @@ class PictureBackupTest {
         assertEquals(listOf(PictureEntry.NEED_PENDING), BackupFormat.libraryOf(d)!!.map { it.need })
         assertEquals(DownloadState.BROKEN, p.store.get("hero.a", 1)!!.state)
         assertEquals(0, f.pics()!!.docs.size)
-        assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
+        assertEquals(1, f.docs.values.count { it.first.endsWith(".json") }) // that backup is whole: it needs no picture bytes
     }
 
     @Test fun a_damaged_copy_of_another_size_gets_a_new_copy_beside_it() = runBlocking {
@@ -780,11 +780,11 @@ class PictureBackupTest {
         val v = p.own("hero.a", png(64, 48, 1))
         val f = object : MemFolder() {
             override fun create(name: String): DocStore.Doc {
-                if (name.endsWith(".json")) pics()?.let { pf -> val (id, pair) = pf.copyOf(v.sha256); pf.docs[id] = pair.first to pair.second.copyOf().also { it[100] = (it[100] + 1).toByte() } }
+                if (name.endsWith(".json")) pics()?.let { pf -> val (id, pair) = copyOf(v.sha256); pf.docs[id] = pair.first to pair.second.copyOf().also { it[100] = (it[100] + 1).toByte() } }
                 return super.create(name)
             }
         }
-        try { p.backupTo(f); fail() } catch (e: Exception) { assertTrue(e.message!!, e.message!!.contains("stopped passing its check")) }
+        try { p.backupTo(f); fail() } catch (e: Exception) { assertTrue("$e", e.message.orEmpty().contains("stopped passing its check")) }
         assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
     }
 
