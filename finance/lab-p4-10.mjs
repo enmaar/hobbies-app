@@ -13,16 +13,26 @@ export const ENVELOPE = Object.freeze([
   { model: "gpt-image-2.6-sunburst", requests: 13, maxRequestCents: 60, amountCents: 780 },
   { model: "gpt-image-2.5-sunburst", requests: 5, maxRequestCents: 60, amountCents: 300 },
 ]);
+/** D149: the cheaper comparison run, the same 18 prompts on gpt-image-2.5-flare at medium quality. */
+export const COMPARE = Object.freeze({ model: "gpt-image-2.5-flare", quality: "medium", requests: 18, maxRequestCents: 60, amountCents: 400 });
 export const MAX_ATTEMPTS = 2;
 export const VALID_DAYS = 14;
 export const SIZES = ["1024x1024", "1536x1024", "1024x1536"];
 export const SPRITE_SIZE = "1536x512";   // custom sizes are documented for the 2.5 line only
 
 /** Loads and checks the committed job list: exactly the planned counts per model, safe keys, refs inside the repo. */
-export function loadJobs(repoRoot = ".", file = "lab/p4-10/jobs.json") {
+export function loadJobs(repoRoot = ".", file = "lab/p4-10/jobs.json", { variant = "main" } = {}) {
   const jobs = JSON.parse(readFileSync(join(repoRoot, file), "utf8")).jobs;
   checkJobs(jobs);
-  return jobs;
+  if (variant === "main") return jobs;
+  if (variant === "compare") return compareJobs(jobs);
+  throw new Error("unknown variant " + variant);
+}
+
+/** The comparison run: same prompts, references and sizes; cheaper model and quality; its own keys and chain. */
+export function compareJobs(jobs) {
+  return jobs.map((j) => ({ ...j, key: "c-" + j.key, model: COMPARE.model, quality: COMPARE.quality,
+    refs: (j.refs ?? []).map((r) => (r.startsWith("@output:") ? "@output:c-" + r.slice(8) : r)) }));
 }
 
 export function checkJobs(jobs) {
@@ -37,6 +47,7 @@ export function checkJobs(jobs) {
     if (!["medium", "high"].includes(j.quality)) throw new Error("jobs: quality outside the plan in " + j.key);
     if (!["auto", "opaque", "transparent"].includes(j.background ?? "auto")) throw new Error("jobs: bad background in " + j.key);
     if (j.background === "transparent" && j.model !== "gpt-image-2.5-sunburst") throw new Error("jobs: transparency only on 2.5 in " + j.key);
+    if (j.model === COMPARE.model) throw new Error("jobs: the comparison model is made from the main list, never listed in " + j.key);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
     for (const r of j.refs ?? []) {
       if (r.startsWith("@output:")) {
@@ -67,14 +78,17 @@ export async function ecbUsdRate(fetchImpl = globalThis.fetch) {
 }
 
 /** lab-admin: writes the two approvals with the owner's exact card words (owner role). Refuses a second envelope. */
-export async function approveEnvelope(admin, { ownerWords, source, now = new Date() }) {
+export async function approveEnvelope(admin, { ownerWords, source, now = new Date(), variant = "main" }) {
   if (!ownerWords || !ownerWords.trim() || !source || !source.trim()) throw new Error("the owner's exact words and their source are required");
+  const plan = variant === "main" ? ENVELOPE : variant === "compare" ? [COMPARE] : null;
+  if (!plan) throw new Error("unknown variant " + variant);
   const live = (await admin.query(
-    "select count(*)::int n from fin.v_approval where provider_account = $1 and not revoked and valid_until > now()", [OPENAI_PROVIDER_ACCOUNT])).rows[0].n;
-  if (live) throw new Error("an OpenAI envelope already exists; a new one needs a new owner decision");
+    "select count(*)::int n from fin.v_approval where provider_account = $1 and model = any($2) and not revoked and valid_until > now()",
+    [OPENAI_PROVIDER_ACCOUNT, plan.map((e) => e.model)])).rows[0].n;
+  if (live) throw new Error("an envelope for this run already exists; a new one needs a new owner decision");
   const from = now.toISOString(), until = new Date(now.getTime() + VALID_DAYS * 86400000).toISOString();
   const ids = [];
-  for (const e of ENVELOPE) {
+  for (const e of plan) {
     const r = await admin.query(
       "select fin.approve('INITIAL/LAB', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false) as id",
       [e.amountCents, OPENAI_PROVIDER_ACCOUNT, e.model, [CATEGORY], e.maxRequestCents, e.requests, MAX_ATTEMPTS, from, until, ownerWords, source]);
@@ -101,7 +115,7 @@ export async function generate(gwDb, { jobs, apiKey, fetchImpl = globalThis.fetc
   const results = [];
   try {
     const approvals = {};
-    for (const m of MODELS) approvals[m] = await approvalFor(gwDb, m);
+    for (const m of new Set(jobs.map((j) => j.model))) approvals[m] = await approvalFor(gwDb, m);
     await preflight(gwDb, jobs, outDir);
     await runJobs(gwDb, { jobs, apiKey, fetchImpl, fx, outDir, repoRoot, env, timeoutMs, log, gateways, approvals, results });
   } finally {

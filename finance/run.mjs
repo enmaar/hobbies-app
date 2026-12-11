@@ -141,13 +141,16 @@ async function cmdExport() {
   } finally { await c.end(); }
 }
 
+/** P4-10 run variant: "main" (D148) or "compare" (D149, the cheaper comparison). */
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare"].includes(v)) throw new Error("unknown run variant"); return v; };
+
 async function cmdApprove() {
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
   const c = await client(ownerConfig());
   try {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
-    const ids = await approveEnvelope(c, { ownerWords: words, source });
+    const ids = await approveEnvelope(c, { ownerWords: words, source, variant: variant() });
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
     await c.query("reset role");
     say(`envelope written: ${ids.length} approvals (P4-10 stage 1); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
@@ -156,7 +159,7 @@ async function cmdApprove() {
 
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
-  const jobs = loadJobs(".");
+  const jobs = loadJobs(".", undefined, { variant: variant() });
   const fx = await ecbUsdRate();
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const outDir = need("LAB_OUT_DIR");
