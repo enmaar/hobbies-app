@@ -27,7 +27,7 @@ object LibraryManifest {
         val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
             ?: return Parsed.Rejected("not a JSON object")
         val fv = root["formatVersion"] as? JsonPrimitive
-        if (fv == null || fv.isString || fv.content.toIntOrNull() != LibraryRules.MANIFEST_FORMAT) {
+        if (fv == null || fv.isString || !fv.content.matches(INT) || fv.content.toIntOrNull() != LibraryRules.MANIFEST_FORMAT) {
             return Parsed.Rejected("unsupported formatVersion")
         }
         val assets = root["assets"] as? JsonArray ?: return Parsed.Rejected("assets is not a list")

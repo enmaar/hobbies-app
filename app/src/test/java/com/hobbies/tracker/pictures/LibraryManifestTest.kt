@@ -68,7 +68,7 @@ class LibraryManifestTest {
     }
 
     @Test fun format_version_must_be_the_number_1() {
-        for (bad in listOf("\"1\"", "1.0", "2", "0", "-1", "true", "null", "[1]", "{}", "9999999999999")) {
+        for (bad in listOf("\"1\"", "1.0", "01", "+1", "1e0", "2", "0", "-1", "true", "null", "[1]", "{}", "9999999999999")) {
             assertTrue("formatVersion $bad", rejected(doc(bad)))
         }
         assertTrue(rejected("{\"assets\":[${entry()}]}"))

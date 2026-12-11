@@ -310,7 +310,8 @@ class PictureLibrary(
         val v = store.get(assetId, version) ?: return null
         if (v.state != DownloadState.READY) return null
         val f = blobFile(v.sha256)
-        return f.takeIf { it.isFile && it.length() == v.bytes }
+        // Closeout: a file whose header does not match the row's declared type/size is never handed out.
+        return f.takeIf { it.isFile && it.length() == v.bytes && fileMetaProblem(it, v) == null }
     }
 
     suspend fun rows(): List<AssetVersion> = store.all()

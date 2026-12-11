@@ -228,3 +228,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-11 verification N1 | A source that always sends more bytes than declared is treated as a network error (staging deleted, stays QUEUED, retried each drain) instead of bad bytes (quarantine, FAILED after 3) | next change to `PictureLibrary` (P4-12) | Open |
 | P4-11 verification N2 | On coroutine cancellation the row may stay DOWNLOADING until the next start (cleanup's database calls run in a cancelled coroutine; `recover()` fixes it at start); use `NonCancellable` | next change to `PictureLibrary` (P4-12) | Open |
 | P4-11 verification N3–N5 | Non-integer `formatVersion` throws in the Hobbies Test parser; unregistered source prefixes pass the grammar (they never fetch); network failures also raise `attempts` | P4-12 / P4-13 | Open (info) |
+
+- P4-11 closeout (verifier 9.2, minor): `recover()` on start only checks file length, not the declared type/size (Check all, every fetch and `openReady` do); the manifest reader does not detect duplicate JSON keys (last wins). Low; revisit with the real provider (P4-12/P4-13).

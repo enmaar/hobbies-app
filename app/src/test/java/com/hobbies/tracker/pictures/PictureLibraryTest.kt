@@ -337,6 +337,7 @@ class PictureLibraryTest {
         // As if certified by an older build: READY although the declared metadata does not match the bytes.
         store.setState("old.dims", 1, DownloadState.READY, 1, null, 7L)
         store.setState("old.mime", 1, DownloadState.READY, 1, null, 7L)
+        assertNull(lib.openReady("old.mime", 1)) // a mismatched file is never handed out, even while the row says READY
         assertTrue(lib.fetch("old.dims", 1) !is Fetched.AlreadyReady) // the quick path checks the metadata too
         store.setState("old.dims", 1, DownloadState.READY, 1, null, 7L)
         val check = lib.verifyAll()
