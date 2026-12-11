@@ -153,6 +153,7 @@ object P411Hooks {
         line("QUARANTINE", lib.quarantine.listFiles()?.size ?: 0)
         line("UNREFERENCED", lib.unreferencedBlobs().size)
         line("REFS_MISSING", rows.count { it.refs.isEmpty() })
+        line("PROVENANCE", rows.count { it.provider != null && it.model != null && it.jobRef != null && it.promptVersion != null })
         line("ID_CARD", rows.firstOrNull { it.assetId == "lab.p4-10.cheap-id-card" }?.let { "${it.state}/${it.attempts}/${it.lastError ?: "none"}" } ?: "none")
         line("PAGE_SHOWN", PicturesLabState.shown)
         line("THUMBS", PicturesLabState.thumbsShown)

@@ -2567,6 +2567,7 @@ r=$(hook --es test_p411 "free:off,import")
 echo "$r" | grep -E "^(IMPORT_|READY|FAILED|BLOBS|BLOB_BYTES)="
 p411 "space back: all 36 pictures ready" "$(val "$r" READY)" "36"
 p411 "36 checked files" "$(val "$r" BLOBS)" "36"
+p411 "provenance stored for every picture (provider, model, prompt version, job)" "$(val "$r" PROVENANCE)" "36"
 r=$(hook --es test_p411 dup)
 p411 "duplicate bytes: one file, two owned pictures" "$(val "$r" DUP_FETCH)/$(val "$r" DUP_DEDUP)/$(val "$r" BLOBS)/$(val "$r" READY)" "READY/true/36/37"
 adb shell svc wifi disable; adb shell svc data disable; sleep 4

@@ -206,7 +206,7 @@ private fun LibraryTile(v: AssetVersion, modifier: Modifier) {
     }
     Box(
         modifier.aspectRatio(0.75f).clip(RoundedCornerShape(10)).background(C.Line)
-            .semantics { contentDescription = "Picture ${v.assetId}: $label" },
+            .semantics { contentDescription = if (v.showable) "Picture: $label" else "Locked picture" },  // no ID or name of a locked spoiler
         contentAlignment = Alignment.BottomStart,
     ) {
         img?.let { Image(it, null, Modifier.fillMaxWidth().aspectRatio(0.75f), contentScale = ContentScale.Crop) }
