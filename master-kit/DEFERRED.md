@@ -219,14 +219,25 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P4-11 (permanent picture library) internal reviews, 2026-12-11
 | From | Finding | Goes to | Status |
 |---|---|---|---|
-| P4-11 review A-L3 | Restore does not yet take the library's lock; harmless while `library.db` is outside every restore, but a restore that includes the library must quiesce it first (or check the restore generation inside the READY transaction) | P4-12 entry condition | Open |
+| P4-11 review A-L3 | Restore does not yet take the library's lock; harmless while `library.db` is outside every restore, but a restore that includes the library must quiesce it first (or check the restore generation inside the READY transaction) | P4-12 entry condition | **Resolved in P4-12a** (restore and start-up recovery hold the library paused; D153) |
 | P4-11 review A-L5 / B-F6 | A JPEG with more than 64 KB of metadata before its frame header is refused as "not a picture" (generation outputs are PNG/WebP) | when JPEG sources appear | Open (info) |
 | P4-11 review A-L6 | `register` on a conflict (same ID + version, other bytes) keeps no owner refs: callers must issue a new version, otherwise an entitlement has no asset | P4-13 | Open |
-| P4-11 review B-F7 | No foreign key from `asset_refs` to `asset_versions`; refs and row read in two queries; `attempts` also counts the successful attempt; `DownloadState.valueOf` would throw on a state from a newer build (start-up is protected) | P4-12 / P4-13 | Open (info) |
+| P4-11 review B-F7 | No foreign key from `asset_refs` to `asset_versions`; refs and row read in two queries; `attempts` also counts the successful attempt; `DownloadState.valueOf` would throw on a state from a newer build (start-up is protected) | P4-12 / P4-13 | `DownloadState` part **resolved in P4-12a** (unknown state reads as QUEUED); rest open (info) |
 | P4-11 review A-L4 / B-F7d | Quarantine and `library_events` grow without a bound (each file capped at its declared size; counted on the page); cleanup is an owner decision under G08 | G08 / P4-12 | Open |
 | P4-11 review A-E5 | The page's low-space notice is checked by reading only (the emulator checks the WAITING_SPACE state) | P4-17 / first real-app library UI | Open (info) |
-| P4-11 verification N1 | A source that always sends more bytes than declared is treated as a network error (staging deleted, stays QUEUED, retried each drain) instead of bad bytes (quarantine, FAILED after 3) | next change to `PictureLibrary` (P4-12) | Open |
-| P4-11 verification N2 | On coroutine cancellation the row may stay DOWNLOADING until the next start (cleanup's database calls run in a cancelled coroutine; `recover()` fixes it at start); use `NonCancellable` | next change to `PictureLibrary` (P4-12) | Open |
+| P4-11 verification N1 | A source that always sends more bytes than declared is treated as a network error (staging deleted, stays QUEUED, retried each drain) instead of bad bytes (quarantine, FAILED after 3) | next change to `PictureLibrary` (P4-12) | **Resolved in P4-12a** (counts as wrong bytes: quarantined, FAILED) |
+| P4-11 verification N2 | On coroutine cancellation the row may stay DOWNLOADING until the next start (cleanup's database calls run in a cancelled coroutine; `recover()` fixes it at start); use `NonCancellable` | next change to `PictureLibrary` (P4-12) | **Resolved in P4-12a** (clean-up runs in `NonCancellable`) |
 | P4-11 verification N3–N5 | Non-integer `formatVersion` throws in the Hobbies Test parser; unregistered source prefixes pass the grammar (they never fetch); network failures also raise `attempts` | P4-12 / P4-13 | Open (info) |
 
 - P4-11 closeout (verifier 9.2, minor): `recover()` on start only checks file length, not the declared type/size (Check all, every fetch and `openReady` do); the manifest reader does not detect duplicate JSON keys (last wins). Low; revisit with the real provider (P4-12/P4-13).
+
+## P4-12a (pictures in backups, exact restore) internal reviews, 2026-12-11
+| From | Finding | Goes to | Status |
+|---|---|---|---|
+| P4-12a review B-L2a | Rollback is exact for picture rows' identity and ownership, but a row that was FAILED / BROKEN / WAITING_SPACE before comes back QUEUED (attempts, last error and check time reset), so a FAILED (wrong bytes) picture is tried again once | P4-13 (when generation fills the library) | Open (low) |
+| P4-12a review B-L2b | Two `hobbies-pictures` folders in one Drive backup folder: the first listed is used (a restore may look in the wrong one and is then refused, never wrong) | first real use / P7-08 | Open (low) |
+| P4-12a review B-L2c | A provider that renames a created copy (adds an extension) makes `shaOf` miss it: backups re-copy, a restore can't find it (refused). Check on the owner's Drive test | owner phone test | Open (check) |
+| P4-12a review B-L3 | The secrets test scans the test stores' backup, not the phone's own stores (the real snapshot reads no secret store); the pause check is a source-text test; the device "killed before commit" check can't see mixed items (the unit R01 test does) | P4-17 / Ultimate Bug Check | Open (info) |
+| P4-12a review A-F5 | The real Drive (SAF) folder code is not run on the emulator (a file folder stands in); R03 (late delivery during a real restore) is proved by unit tests only | owner phone test (Drive) / P4-17 | Open |
+| P4-12a verification N2a–N2c | A copy whose weekly re-check read fails for a passing reason adds another `sha.N` copy each week (never pruned while needed; creation stops after 999); two phones backing up into the same Drive folder are not covered by the in-app lock (the re-list guard and "still on this phone" narrow it) | G08 cleanup decision / P7 sync | Open (low) |
+
