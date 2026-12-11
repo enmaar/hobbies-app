@@ -120,12 +120,20 @@ class PictureLibrary(
 
     private suspend fun fetchChecked(v: AssetVersion, g0: Long, part: File): Fetched {
         val blob = blobFile(v.sha256)
-        if (v.state == DownloadState.READY && blob.isFile && blob.length() == v.bytes) return Fetched.AlreadyReady(v)
+        if (v.state == DownloadState.READY && blob.isFile && blob.length() == v.bytes) {
+            // Closeout fix 1: the quick path also checks the declared type and size against the file.
+            return fileMetaProblem(blob, v)?.let { mismatch(v, it) } ?: Fetched.AlreadyReady(v)
+        }
         val free = freeBytes()
         // An identical verified blob costs no new space, so it never waits for space.
-        val reuse = blob.isFile && blob.length() == v.bytes && sha256(blob) == v.sha256
+        val reuse = bytesGood(blob, v)
         if (!reuse && !LibraryRules.roomFor(free, v.bytes, reserve())) return waitSpace(v, free)
-        if (reuse) return attach(v, g0, staged = null)
+        if (reuse) {
+            // Closeout fix 1: same bytes are not enough; this row's declared type and size must match them too. The shared
+            // blob is right for its other owners, so it is never quarantined for this; only this row is refused.
+            fileMetaProblem(blob, v)?.let { return mismatch(v, it) }
+            return attach(v, g0, staged = null)
+        }
 
         store.setState(v.assetId, v.version, DownloadState.DOWNLOADING, v.attempts, v.lastError, v.verifiedAt)
         val result = try {
@@ -140,17 +148,15 @@ class PictureLibrary(
         val problem = when {
             result.count != v.bytes -> "length ${result.count} != ${v.bytes}"
             result.sha != v.sha256 -> "checksum mismatch"
-            else -> ImageHeader.read(result.head).let { h ->
-                when {
-                    h == null -> "not a picture"
-                    h.mime != v.mime -> "type ${h.mime} != ${v.mime}"
-                    h.width != v.width || h.height != v.height -> "size ${h.width}x${h.height} != ${v.width}x${v.height}"
-                    else -> null
-                }
-            }
+            else -> headerProblem(result.head, v)
         }
         // Review M1/F2: wrong bytes are set aside in quarantine (capped at the declared size), never attached, never deleted.
-        if (problem != null) { moveToQuarantine(part, "rejected-${v.sha256}"); return fail(v, problem, badBytes = true) }
+        if (problem != null) {
+            moveToQuarantine(part, "rejected-${v.sha256}")
+            // The right bytes with the wrong declared type/size: retrying brings the same bytes, so FAILED at once.
+            val rightBytes = result.count == v.bytes && result.sha == v.sha256
+            return if (rightBytes) mismatch(v, problem) else fail(v, problem, badBytes = true)
+        }
         return attach(v, g0, staged = part)
     }
 
@@ -184,6 +190,38 @@ class PictureLibrary(
         store.setState(v.assetId, v.version, DownloadState.READY, v.attempts + 1, null, t)
         store.event(t, if (dedup) "ready-dedup" else "ready", v.key, v.sha256)
         return Fetched.Ready(store.get(v.assetId, v.version)!!, dedup)
+    }
+
+    /** Why [head] (a file's first bytes) does not match the row's declared type and pixel size, or null when it does. */
+    private fun headerProblem(head: ByteArray, v: AssetVersion): String? {
+        val h = ImageHeader.read(head)
+        return when {
+            h == null -> "not a picture"
+            h.mime != v.mime -> "type ${h.mime} != ${v.mime}"
+            h.width != v.width || h.height != v.height -> "size ${h.width}x${h.height} != ${v.width}x${v.height}"
+            else -> null
+        }
+    }
+
+    private fun fileMetaProblem(f: File, v: AssetVersion): String? {
+        val head = ByteArray(HEAD)
+        val n = FileInputStream(f).use { s -> var off = 0; while (off < HEAD) { val r = s.read(head, off, HEAD - off); if (r < 0) break; off += r }; off }
+        return headerProblem(head.copyOf(n), v)
+    }
+
+    /** Length and SHA-256 match the row (the bytes are the right bytes). */
+    private fun bytesGood(f: File, v: AssetVersion): Boolean = f.isFile && f.length() == v.bytes && sha256(f) == v.sha256
+
+    /**
+     * Closeout fix 1: the bytes are right but this row declares another type or size. The row can never be READY with
+     * these bytes (a new download would bring the same bytes), so it turns FAILED at once; its owners stay, the shared
+     * blob stays, nothing is quarantined. A manual retry re-queues it.
+     */
+    private suspend fun mismatch(v: AssetVersion, problem: String): Fetched {
+        val clean = "metadata mismatch: $problem"
+        store.setState(v.assetId, v.version, DownloadState.FAILED, v.attempts + 1, clean, v.verifiedAt)
+        store.event(now(), "mismatch", v.key, clean)
+        return Fetched.Failed(store.get(v.assetId, v.version)!!, clean)
     }
 
     private suspend fun waitSpace(v: AssetVersion, free: Long): Fetched {
@@ -239,15 +277,18 @@ class PictureLibrary(
 
     data class Check(val checked: Int, val ok: Int, val broken: Int, val repaired: Int, val mismatched: Int = 0)
 
-    /** Full checksum of every READY and BROKEN row's file. A damaged file is set aside in quarantine (never deleted). */
+    /** Full checksum (and declared type/size check) of every READY and BROKEN row's file. A damaged file is set aside in quarantine (never deleted). */
     suspend fun verifyAll(): Check = lock.withLock {
         dirs()
-        var checked = 0; var ok = 0; var broken = 0; var repaired = 0
+        var checked = 0; var ok = 0; var broken = 0; var repaired = 0; var mismatched = 0
         for (v in store.all().filter { it.state == DownloadState.READY || it.state == DownloadState.BROKEN }) {
             checked++
             val f = blobFile(v.sha256)
-            val good = f.isFile && f.length() == v.bytes && sha256(f) == v.sha256
+            val good = bytesGood(f, v)
+            // Closeout fix 1: right bytes with the wrong declared type or size never stay or become READY.
+            val meta = if (good) fileMetaProblem(f, v) else null
             when {
+                meta != null -> { mismatch(v, meta); mismatched++ }
                 good && v.state == DownloadState.READY -> ok++
                 good -> {
                     store.setState(v.assetId, v.version, DownloadState.READY, v.attempts, null, now())
@@ -261,7 +302,7 @@ class PictureLibrary(
                 else -> broken++
             }
         }
-        Check(checked, ok, broken, repaired)
+        Check(checked, ok, broken, repaired, mismatched)
     }
 
     /** The verified file of a READY version, or null. Works without any network. */

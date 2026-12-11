@@ -30,6 +30,8 @@ import java.io.RandomAccessFile
  *   die:<assetId>   : starts a download with fault "slow" in the background, returns once its staging file exists.
  *   free:<bytes|off>: pretend the disk has this many free bytes ("off" = the real value).
  *   dup             : registers lab.p4-11.dup (same bytes as cheap-id-card, its own owner) and downloads it.
+ *   dupbad          : registers lab.p4-11.dupbad (same bytes as cheap-id-card, but a wrong declared width) and
+ *                     downloads it: must turn FAILED (metadata mismatch) and leave the shared file alone (closeout fix 1).
  *   damage:<assetId>: changes one byte inside that version's file (the test, not the library) to prove the check.
  *   verify          : full checksum of every READY/BROKEN file.
  *   open_all        : decodes every READY picture from the library (no network needed).
@@ -122,6 +124,13 @@ object P411Hooks {
                     val f = lib.fetch("lab.p4-11.dup", 1)
                     line("DUP_FETCH", name(f)); line("DUP_DEDUP", (f as? Fetched.Ready)?.deduplicated)
                 }
+                cmd == "dupbad" -> {
+                    val base = PicturesLab.manifest(c).first { it.assetId == "lab.p4-10.cheap-id-card" }
+                    val r = lib.register(base.copy(assetId = "lab.p4-11.dupbad", kind = "mismatch test", width = base.width + 1, refs = setOf("test:p4-11-dupbad")))
+                    line("DUPBAD_REGISTER", r.javaClass.simpleName)
+                    val f = lib.fetch("lab.p4-11.dupbad", 1)
+                    line("DUPBAD_FETCH", name(f)); line("DUPBAD_STATE", lib.rows().first { it.assetId == "lab.p4-11.dupbad" }.state)
+                }
                 cmd.startsWith("damage:") -> {
                     val v = lib.rows().first { it.assetId == cmd.removePrefix("damage:") }
                     val file = lib.blobFile(v.sha256)
@@ -130,7 +139,7 @@ object P411Hooks {
                 }
                 cmd == "verify" -> {
                     val r = lib.verifyAll()
-                    line("VERIFY_CHECKED", r.checked); line("VERIFY_OK", r.ok); line("VERIFY_BROKEN", r.broken); line("VERIFY_REPAIRED", r.repaired)
+                    line("VERIFY_CHECKED", r.checked); line("VERIFY_OK", r.ok); line("VERIFY_BROKEN", r.broken); line("VERIFY_REPAIRED", r.repaired); line("VERIFY_MISMATCHED", r.mismatched)
                 }
                 cmd == "open_all" -> {
                     var ok = 0; var bad = 0

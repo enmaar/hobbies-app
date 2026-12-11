@@ -214,11 +214,13 @@ class PictureLibraryTest {
         assertTrue((lib.fetch("t.long", 1) as Fetched.Failed).reason.contains("longer than declared"))
         val notPng = ByteArray(4000) { 7 }
         lib.register(entry("t.type", notPng))
-        assertEquals("not a picture", (lib.fetch("t.type", 1) as Fetched.Failed).reason)
+        assertEquals("metadata mismatch: not a picture", (lib.fetch("t.type", 1) as Fetched.Failed).reason)
         lib.register(entry("t.dims", png(64, 48, 13), w = 65))
-        assertTrue((lib.fetch("t.dims", 1) as Fetched.Failed).reason.startsWith("size"))
+        assertTrue((lib.fetch("t.dims", 1) as Fetched.Failed).reason.startsWith("metadata mismatch: size"))
         lib.register(entry("t.mime", png(64, 48, 14)).copy(assetId = "t.mime2", mime = "image/webp", source = "test:t.mime"))
-        assertTrue((lib.fetch("t.mime2", 1) as Fetched.Failed).reason.startsWith("type"))
+        assertTrue((lib.fetch("t.mime2", 1) as Fetched.Failed).reason.startsWith("metadata mismatch: type"))
+        // Right bytes, wrong declared metadata: a retry would bring the same bytes, so FAILED at once (closeout fix 1).
+        for (id in listOf("t.type", "t.dims", "t.mime2")) assertEquals(id, DownloadState.FAILED, store.get(id, 1)!!.state)
         assertEquals(0, blobCount()); assertEquals(0, stagingCount())
     }
 

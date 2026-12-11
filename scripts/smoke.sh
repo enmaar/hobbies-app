@@ -2589,6 +2589,10 @@ timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p411 verify)
 p411 "after an update install the library is intact and verifies" "$(val "$r" READY)/$(val "$r" VERIFY_OK)/$(val "$r" BLOBS)" "37/37/36"
 p411 "nothing unreferenced, nothing missing an owner" "$(val "$r" UNREFERENCED)/$(val "$r" REFS_MISSING)" "0/0"
+r=$(hook --es test_p411 "dupbad,verify")
+p411 "same bytes, wrong declared size: never ready" "$(val "$r" DUPBAD_FETCH)/$(val "$r" DUPBAD_STATE)" "FAILED/FAILED"
+p411 "the shared file and its owners are kept" "$(val "$r" READY)/$(val "$r" BLOBS)/$(val "$r" QUARANTINE)/$(val "$r" REFS_MISSING)" "37/36/3/0"
+p411 "check all: 37 fine, nothing mismatched left ready" "$(val "$r" VERIFY_OK)/$(val "$r" VERIFY_MISMATCHED)" "37/0"
 r=$(hook --es test_plus_one 1)
 p411 "core: +1 after the picture library" "$(val "$r" PLUS)" "ok"
 check p411

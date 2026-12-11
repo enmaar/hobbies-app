@@ -19,7 +19,10 @@ enum class DownloadState {
     WAITING_SPACE,
     /** Was READY, but the file is missing or damaged. Still owned; needs a new download. Never removed. */
     BROKEN,
-    /** The source kept sending wrong bytes ([LibraryRules.MAX_ATTEMPTS] times). Still owned; a manual retry re-queues it. */
+    /**
+     * The source kept sending wrong bytes ([LibraryRules.MAX_ATTEMPTS] times), or the bytes are right but this row's
+     * declared type or size does not match them. Still owned; a manual retry re-queues it.
+     */
     FAILED,
 }
 

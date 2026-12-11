@@ -38,6 +38,7 @@ import com.hobbies.tracker.pictures.AssetVersion
 import com.hobbies.tracker.pictures.DownloadState
 import com.hobbies.tracker.pictures.Fetched
 import com.hobbies.tracker.pictures.Libraries
+import com.hobbies.tracker.pictures.LibraryManifest
 import com.hobbies.tracker.pictures.PictureLibrary
 import com.hobbies.tracker.pictures.Registered
 import com.hobbies.tracker.ui.components.CardTitle
@@ -50,12 +51,6 @@ import com.hobbies.tracker.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import java.io.File
 
 /**
@@ -75,23 +70,11 @@ object PicturesLab {
         }
     }
 
-    /** The manifest entries (Hobbies Test only; empty in the real app). */
+    /** The manifest entries (Hobbies Test only; empty in the real app). Read by the strict [LibraryManifest] reader. */
     fun manifest(c: Context): List<AssetVersion> {
         val text = runCatching { c.assets.open(MANIFEST).bufferedReader().use { it.readText() } }.getOrNull() ?: return emptyList()
-        val root = Json.parseToJsonElement(text).jsonObject
-        // Review F3: an unknown manifest format is refused (fail closed), never half-read.
-        if (root["formatVersion"]?.jsonPrimitive?.int != com.hobbies.tracker.pictures.LibraryRules.MANIFEST_FORMAT) return emptyList()
-        return root["assets"]!!.jsonArray.map { e ->
-            val o = e.jsonObject
-            fun s(k: String) = o[k]!!.jsonPrimitive.content
-            AssetVersion(
-                assetId = s("assetId"), version = o["version"]!!.jsonPrimitive.int, kind = s("kind"), sha256 = s("sha256"),
-                bytes = o["bytes"]!!.jsonPrimitive.long, mime = s("mime"), width = o["width"]!!.jsonPrimitive.int,
-                height = o["height"]!!.jsonPrimitive.int, source = s("source"), provider = s("provider"), model = s("model"),
-                promptVersion = o["promptVersion"]!!.jsonPrimitive.int, jobRef = s("jobRef"), createdAt = System.currentTimeMillis(),
-                refs = o["refs"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet(),
-            )
-        }
+        // Review F3 + closeout fix 2: an unknown format or any mistyped field refuses the whole manifest (fail closed).
+        return (LibraryManifest.parse(text, System.currentTimeMillis()) as? LibraryManifest.Parsed.Ok)?.assets ?: emptyList()
     }
 
     data class Import(val registered: Int, val same: Int, val problems: Int, val ready: Int, val waiting: Int, val failed: Int)
@@ -172,7 +155,7 @@ fun LazyListScope.pictureLibraryItems() {
                 SecondaryButton("Check all", {
                     scope.launch {
                         val r = withContext(Dispatchers.IO) { Libraries.get(ctx).verifyAll() }
-                        PicturesLabState.message = "Checked ${r.checked}: ${r.ok} fine, ${r.broken} need a new download."
+                        PicturesLabState.message = "Checked ${r.checked}: ${r.ok} fine, ${r.broken} need a new download" + (if (r.mismatched > 0) ", ${r.mismatched} wrong type or size." else ".")
                         PicturesLabState.refresh++
                     }
                 }, Modifier.weight(1f))
