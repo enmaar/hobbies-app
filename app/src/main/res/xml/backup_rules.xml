@@ -6,4 +6,9 @@
         <include domain="file" path="backups/"/>
         <exclude domain="file" path="datastore/secrets.preferences_pb"/>
         <exclude domain="file" path="datastore/cloud.preferences_pb"/>
+        <!-- P4-11 (D152): the picture library is not in Android's own backup (rows without their files); P4-12 adds it to the Hobbies backup. -->
+        <exclude domain="database" path="library.db"/>
+        <exclude domain="database" path="library.db-shm"/>
+        <exclude domain="database" path="library.db-wal"/>
+        <exclude domain="database" path="library.db-journal"/>
 </full-backup-content>

@@ -1,0 +1,116 @@
+package com.hobbies.tracker.pictures
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+
+/**
+ * P4-11 (D152): the picture library's own database `library.db` (schema v1, exported in `app/schemas/`). It is separate
+ * from `hobbies.db` (which stays at version 7), not in the Hobbies backup (P4-12 adds that) and left out of Android's
+ * own backup. There is deliberately no DELETE anywhere in [LibraryDao]: rows are permanent.
+ */
+@Entity(tableName = "asset_versions", primaryKeys = ["assetId", "version"], indices = [Index("sha256"), Index("state")])
+data class AssetVersionRow(
+    val assetId: String,
+    val version: Int,
+    val kind: String,
+    val sha256: String,
+    val bytes: Long,
+    val mime: String,
+    val width: Int,
+    val height: Int,
+    val source: String,
+    val provider: String?,
+    val model: String?,
+    val promptVersion: Int?,
+    val jobRef: String?,
+    val createdAt: Long,
+    val spoiler: String?,
+    val revealed: Boolean,
+    val canonical: Boolean,
+    val state: String,
+    val attempts: Int,
+    val lastError: String?,
+    val verifiedAt: Long?,
+)
+
+/** Who owns a version (entitlement / ledger entry IDs). One row per owner; never merged by dedup. */
+@Entity(tableName = "asset_refs", primaryKeys = ["assetId", "version", "ref"])
+data class AssetRefRow(val assetId: String, val version: Int, val ref: String)
+
+/** What happened (register, ready, failed, stale, broken…): the library's own audit trail. */
+@Entity(tableName = "library_events")
+data class LibraryEventRow(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    val at: Long,
+    val kind: String,
+    val assetKey: String,
+    val detail: String,
+)
+
+@Dao
+abstract class LibraryDao {
+    @Query("SELECT * FROM asset_versions WHERE assetId = :id AND version = :version") abstract suspend fun row(id: String, version: Int): AssetVersionRow?
+    @Query("SELECT * FROM asset_versions ORDER BY createdAt, assetId, version") abstract suspend fun rows(): List<AssetVersionRow>
+    @Query("SELECT ref FROM asset_refs WHERE assetId = :id AND version = :version ORDER BY ref") abstract suspend fun refs(id: String, version: Int): List<String>
+    @Query("SELECT * FROM asset_refs") abstract suspend fun allRefs(): List<AssetRefRow>
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertRow(r: AssetVersionRow)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertRefs(r: List<AssetRefRow>): List<Long>
+    @Query("UPDATE asset_versions SET state = :state, attempts = :attempts, lastError = :err, verifiedAt = :verifiedAt WHERE assetId = :id AND version = :version")
+    abstract suspend fun setState(id: String, version: Int, state: String, attempts: Int, err: String?, verifiedAt: Long?)
+    @Query("UPDATE asset_versions SET revealed = :revealed WHERE assetId = :id AND version = :version")
+    abstract suspend fun setRevealed(id: String, version: Int, revealed: Boolean)
+    @Insert abstract suspend fun event(e: LibraryEventRow)
+    @Query("SELECT * FROM library_events ORDER BY seq DESC LIMIT :n") abstract suspend fun events(n: Int): List<LibraryEventRow>
+
+    @Transaction
+    open suspend fun insertWithRefs(r: AssetVersionRow, refs: List<AssetRefRow>) { insertRow(r); insertRefs(refs) }
+}
+
+@Database(entities = [AssetVersionRow::class, AssetRefRow::class, LibraryEventRow::class], version = 1, exportSchema = true)
+abstract class LibraryDatabase : RoomDatabase() {
+    abstract fun dao(): LibraryDao
+
+    companion object {
+        const val NAME = "library.db"
+        fun build(c: Context): LibraryDatabase = Room.databaseBuilder(c, LibraryDatabase::class.java, NAME).build()
+    }
+}
+
+/** [LibraryStore] on the Room database. */
+class RoomLibraryStore(private val dao: LibraryDao) : LibraryStore {
+    private suspend fun AssetVersionRow.toAsset() = AssetVersion(
+        assetId, version, kind, sha256, bytes, mime, width, height, source, provider, model, promptVersion, jobRef, createdAt,
+        spoiler, revealed, canonical, DownloadState.valueOf(state), attempts, lastError, verifiedAt, dao.refs(assetId, version).toSet(),
+    )
+
+    override suspend fun get(assetId: String, version: Int) = dao.row(assetId, version)?.toAsset()
+    override suspend fun all(): List<AssetVersion> {
+        val refs = dao.allRefs().groupBy({ it.assetId to it.version }, { it.ref })
+        return dao.rows().map { r ->
+            AssetVersion(r.assetId, r.version, r.kind, r.sha256, r.bytes, r.mime, r.width, r.height, r.source, r.provider, r.model,
+                r.promptVersion, r.jobRef, r.createdAt, r.spoiler, r.revealed, r.canonical, DownloadState.valueOf(r.state), r.attempts,
+                r.lastError, r.verifiedAt, refs[r.assetId to r.version].orEmpty().toSet())
+        }
+    }
+    override suspend fun insert(v: AssetVersion) = dao.insertWithRefs(
+        AssetVersionRow(v.assetId, v.version, v.kind, v.sha256, v.bytes, v.mime, v.width, v.height, v.source, v.provider, v.model,
+            v.promptVersion, v.jobRef, v.createdAt, v.spoiler, v.revealed, v.canonical, v.state.name, v.attempts, v.lastError, v.verifiedAt),
+        v.refs.map { AssetRefRow(v.assetId, v.version, it) },
+    )
+    override suspend fun addRefs(assetId: String, version: Int, refs: Set<String>) =
+        dao.insertRefs(refs.map { AssetRefRow(assetId, version, it) }).count { it != -1L }
+    override suspend fun setState(assetId: String, version: Int, state: DownloadState, attempts: Int, lastError: String?, verifiedAt: Long?) =
+        dao.setState(assetId, version, state.name, attempts, lastError, verifiedAt)
+    override suspend fun setRevealed(assetId: String, version: Int, revealed: Boolean) = dao.setRevealed(assetId, version, revealed)
+    override suspend fun event(at: Long, kind: String, key: String, detail: String) = dao.event(LibraryEventRow(at = at, kind = kind, assetKey = key, detail = detail))
+}

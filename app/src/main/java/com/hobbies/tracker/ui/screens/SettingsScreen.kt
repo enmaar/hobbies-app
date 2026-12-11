@@ -115,7 +115,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
     ABOUT("about", "About & diagnostics", Icons.Outlined.Info, C.Muted),
     DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet),
-    ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, C.Rose);
+    ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, C.Rose),
+    PICTURES("pictures", "Picture library", Icons.Outlined.Palette, Color(0xFF9BE38B));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -306,12 +307,14 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                         HCard(padding = PaddingValues(Space.xxs)) {
                             NavRow(SettingsPage.DESIGN.icon, SettingsPage.DESIGN.tint, "Design system", "Every shared color, text style and control (Hobbies Test only)") { onOpen(SettingsPage.DESIGN) }
                             NavRow(SettingsPage.ART_LAB.icon, SettingsPage.ART_LAB.tint, "Art lab", "P4-10 AI art test pictures (Hobbies Test only)") { onOpen(SettingsPage.ART_LAB) }
+                            NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                         }
                     }
                 }
 
                 SettingsPage.DESIGN -> if (BuildConfig.IS_TEST) designSystemItems() else Unit  // never drawn in the real app (D52)
                 SettingsPage.ART_LAB -> if (BuildConfig.IS_TEST) artLabItems() else Unit  // P4-10: never drawn in the real app
+                SettingsPage.PICTURES -> if (BuildConfig.IS_TEST) pictureLibraryItems() else Unit  // P4-11: never drawn in the real app
             }
         }
     }
