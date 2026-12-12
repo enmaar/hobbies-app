@@ -150,7 +150,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 |---|---|---|---|
 | P4-07 closeout A-F4 | The restore mark acts only while the hero hash matches; a sticker clean-up of the restored hero before its first change makes the mark stop applying, so old untagged celebrations may show once more (no money) | rethink | Open |
 | P4-07 closeout B-F4 | `normalize` is clock-dependent in the debug hook's `differsFromFile` (can falsely report "hero differs" for legacy stickers); app unaffected | rethink | Open (debug only) |
-| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14 | Open (info) |
+| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14b (D155: P4-14a changes no app code) | Open (info) |
 | P4-07 closeout B-F7 | Restore marks written by Hobbies Test 277 (old format) are ignored (same harmless outcome as A-F4); the connector `add_item` single-timestamp change needs an owner deploy OK (D85) | first release deploy (D85) | Open |
 | P4-07 closeout r2 A-N2 / B-N1 | A recap closed in read-only mode leaves its tagged reward queued; when this phone becomes the writer again, the boss reward or a folded level-up can show once more as a standalone moment (no money) | rethink | Open |
 | P4-07 closeout r2 A-N4 / B-N2 | A damaged current-version ledger without a checkpoint is never folded; each write may add a drift entry (grows without limit; nothing paid; "nocheckpoint" issue visible) | rethink | Open |
@@ -283,3 +283,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-13a final closeout, verification A (trusted view) | `fin.reserve_try` trusts the runner's try-1 view (`seen_seq`, now bounded by the journal head); only `fin_gateway` can call it and the journal can't see picture bytes | always-on gateway card | Open (info) |
 | P4-13a final closeout, verification A/B (upgrade role grant) | `upgrade()` grants fin_owner (SET, no INHERIT) to the installer persistently, also when it then refuses (install does the same; a no-op on a journal `install()` made) | owner lab step | Open (info) |
 | P4-13a final closeout, verification A (test runs) | The finance suites share the cluster-wide fin_* roles: don't run two suites at once on one Postgres cluster (CI runs them one after another) | always | Open (info) |
+| P4-14a | Sticker sets completed stay 0 in every simulated year although 138-145 of 164 stickers are owned (set rules or reward-only stickers); not investigated | P4-14b / P5 sticker work | Open (info) |
+| P4-14a | Simulation is slow (every round reads the whole history); runs were cut to 4 per profile | next simulation | Open (info) |
