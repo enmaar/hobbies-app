@@ -254,3 +254,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | closeout B-5 / B-6 | Smoke "killed after the commit" asserts "not the old save" (plus manifest), not equality with the backup's fingerprint; the "missing on this phone" error path of `ensure` has no direct test any more (the check before the snapshot catches it first) | P4-17 | Open (info) |
 | closeout B-7 | Sync's whole-profile replace (`exclusive`) is not on the save gate (predates P4-12), so a backup during it could in theory mix states | P7 sync | Open (low) |
 
+
+- P4-12a Drive fix (2026-12-12): a second backup made while Google Drive still hides the first picture copies may write extra `<sha>.N` copies (space only; pruning removes unneeded ones later). Low.
