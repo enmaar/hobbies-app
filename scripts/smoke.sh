@@ -2687,7 +2687,12 @@ step "P4-13a generation queue on the free mock (D154), Hobbies Test only"
 # owner's re-queue, a provider outage with fallback, A-L6 (a taken version -> the next one), and a restart keeping it all.
 p413_fail=0
 p413() { if [ "$2" = "$3" ]; then echo "P4-13 ok: $1"; else echo "P4-13 FAILED: $1 (got '$2', expected '$3')"; p413_fail=$((p413_fail + 1)); fi; }
+# Jobs belong to a save history (the hero's start + seed). Earlier steps may leave a hero-less save (a restored v2
+# fixture), so make sure a hero exists, like "Begin the adventure" does.
+r=$(hook --es test_p413 get)
+if [ "$(val "$r" HISTORY_SET)" != "true" ]; then hook --es test_create_hero MONK | head -3; fi
 r=$(hook --es test_p413 plan_private); echo "$r" | grep -E "^(PRIVATE|PRIVATE_WRITTEN|HISTORY_SET|LIB_DB_VERSION)="
+p413 "the save has a history (hero), so jobs can be planned" "$(val "$r" HISTORY_SET)" "true"
 p413 "a private picture is refused and nothing is written" "$(val "$r" PRIVATE)/$(val "$r" PRIVATE_WRITTEN)" "REFUSED/0"
 p413 "library.db is at version 2" "$(val "$r" LIB_DB_VERSION)" "2"
 r=$(hook --es test_p413 plan)
