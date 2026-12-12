@@ -33,6 +33,8 @@ class GenQueueTest {
     private lateinit var q: GenQueue
     private var history: String? = GenKeys.historyId(1_700_000_000_000L, -42L)
     private var clock = 1_000L
+    /** The restore generation the library and the queue see (null while a restore runs). */
+    private var gen: Long? = 0L
     private val extra = HashMap<String, ByteArray>()
     private var crashOnAsk = false
 
@@ -54,7 +56,7 @@ class GenQueueTest {
                 ref.startsWith("xx:") -> AssetSource { ByteArrayInputStream(extra.getValue(it.removePrefix("xx:"))) }
                 else -> null
             }
-        }, freeBytes = { 10L shl 30 }, now = { clock })
+        }, freeBytes = { 10L shl 30 }, generation = { gen }, now = { clock })
         jobs = MemoryJobStore()
         q = queue()
     }
@@ -358,5 +360,95 @@ class GenQueueTest {
         assertNull(GenRules.safeText(null))
         assertEquals("a b", GenRules.safeText("a\nb"))
         assertFalse(GenRules.safeText("key sk-abcdefghijklmnop here")!!.contains("sk-abc"))
+    }
+
+    // ------------------------------------------------------------------------------------------ external review closeout (7.6)
+
+    private val historyA = GenKeys.historyId(1_700_000_000_000L, -42L)
+    private val historyB = GenKeys.historyId(1_700_000_999_000L, 7L)
+
+    /** An exact restore of another save: the guard's generation goes up, the hero (history) and the library rows change. */
+    private suspend fun restoreTo(h: String?, rows: List<AssetVersion>) { gen = (gen ?: 0L) + 1; history = h; libStore.replaceAllForRestore(rows) }
+
+    @Test fun `closeout F04 - a restore of another save during the gateway wait - save A's picture never becomes READY in save B`() = runBlocking {
+        val restoring = object : GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String { val r = gw.ask(jobBatch); restoreTo(historyB, emptyList()); return r }
+        }
+        val qa = queue(restoring)
+        qa.plan(req())
+        qa.runOnce()
+        val j = job("lab.hero")
+        assertTrue("not READY in save B: ${j.state}", j.state != GenState.READY && j.state != GenState.STORED)
+        assertTrue("save B's library holds none of A's refs", libStore.rows.values.none { j.jobId in it.refs || "ent_test:lab.hero" in it.refs })
+        assertNotNull("its result is kept (quarantined), not lost", j.asset)
+        assertTrue("its charge is kept", j.charged)
+        // Save A comes back (same history): the kept result is stored again without another paid request.
+        restoreTo(historyA, emptyList())
+        q.plan(req())
+        q.runOnce()
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(DownloadState.READY, libStore.rows.getValue("lab.hero@1").state)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `closeout F04 - a restore between registration and download - the picture is quarantined, not attached to save B`() = runBlocking {
+        var armed = true
+        val racing = object : com.hobbies.tracker.pictures.LibraryStore by libStore {
+            override suspend fun insert(v: AssetVersion) {
+                libStore.insert(v)
+                if (armed) { armed = false; gen = (gen ?: 0L) + 1; history = historyB; libStore.replaceAllForRestore(emptyList()) }
+            }
+        }
+        val lib2 = PictureLibrary(dir, racing, source = { ref -> if (ref.startsWith("gen:")) AssetSource { gw.open(it.removePrefix("gen:")) } else null },
+            freeBytes = { 10L shl 30 }, generation = { gen }, now = { clock })
+        val q2 = GenQueue(jobs, Lossy(gw), lib2, "com.hobbies.tracker.test", { history }, now = { ++clock }, newJobId = { "job_" + "%032x".format(++n) })
+        q2.plan(req())
+        q2.runOnce()
+        val j = job("lab.hero")
+        assertTrue("not READY: ${j.state}", j.state != GenState.READY)
+        assertTrue("save B's library holds none of A's refs", libStore.rows.values.none { j.jobId in it.refs || "ent_test:lab.hero" in it.refs })
+        q2.runOnce()
+        assertTrue("still not attached to save B", libStore.rows.values.none { j.jobId in it.refs })
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `closeout F05 - a restored PENDING row with the same picture - repaired to READY with both owners, nothing sent`() = runBlocking {
+        q.plan(req())
+        assertEquals(1, q.runOnce().ready)
+        val row = libStore.rows.getValue("lab.hero@1")
+        libStore.replaceAllForRestore(listOf(row.copy(state = DownloadState.QUEUED, verifiedAt = null, refs = setOf("ent_test:lab.hero"))))
+        q.runOnce()
+        val j = job("lab.hero")
+        assertEquals(GenState.READY, j.state)
+        val v = libStore.rows.getValue("lab.hero@1")
+        assertEquals(DownloadState.READY, v.state)
+        assertEquals(setOf("ent_test:lab.hero", j.jobId), v.refs)
+        assertNotNull(lib.openReady("lab.hero", 1))
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `closeout F05 - versions 1 to 50 hold other pictures - repeated runs reach free version 51, nothing replaced`() = runBlocking {
+        for (v in 1..50) {
+            val other = MockPng.of("other $v"); extra[sha(other)] = other
+            lib.register(AssetVersion("lab.hero", v, "hero", sha(other), other.size.toLong(), "image/png", 64, 64, "xx:" + sha(other), createdAt = 1, refs = setOf("ent_other")))
+        }
+        q.plan(req())
+        repeat(3) { q.runOnce() }
+        val j = job("lab.hero")
+        assertEquals(GenState.READY, j.state)
+        assertEquals(51, j.storedVersion)
+        for (v in 1..50) assertEquals(setOf("ent_other"), libStore.rows.getValue("lab.hero@$v").refs)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `closeout F06 - 501 due jobs go out in bounded batches, by priority, and none stays DISPATCHED`() = runBlocking {
+        gw.setCeiling(2000)
+        for (k in 1..500) q.plan(req("card", target = "lab.card$k", route = "mock-card"))
+        q.plan(req("hero"))
+        val r = q.runOnce()
+        assertEquals(501, r.asked)
+        assertTrue(jobs.all().none { it.state == GenState.DISPATCHED || it.state == GenState.PLANNED })
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals("hero", gw.state.records.entries.minBy { it.value.seq }.key.split(':')[1])
     }
 }

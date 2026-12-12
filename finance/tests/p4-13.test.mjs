@@ -604,4 +604,197 @@ test("the test-only pre-P4-13 install is refused outside test mode", async () =>
   await rejects(freshJournal(dbName(), { testMode: false, preP413ForUpgradeTest: true }), /test/i, "refused");
 });
 
+// ------------------------------------------------------------------------------------------------ external review closeout (ChatGPT 7.6)
+
+/** The job payload the runner hands to fin.create_job_intent (the same fields, for the deterministic race tests). */
+function payloadOf(j, app = "com.hobbies.tracker.test") {
+  return { job_id: j.jobId, logical_key: j.logicalKey, category: j.category, target_asset: j.targetAsset, history: j.history, app,
+    entitlement_ref: j.entitlementRef, privacy: j.privacy, profile: j.profile, ordinal: String(j.ordinal), try: String(j.attempt),
+    identity_version: String(j.identityVersion), canon_version: String(j.canonVersion) };
+}
+async function createIntent(t, p, routeId = "mock-hero") {
+  const route = ROUTES.routes.find((r) => r.id === routeId);
+  return (await t.gw.query("select fin.create_job_intent($1, $2, $3, $4, $5) as i", [JSON.stringify(p), t.ctx.approvals[routeId], JSON.stringify(route), FX.rate, FX.date])).rows[0].i;
+}
+/** Exact money of one logical key: spent, reserved and held cents over all its attempts. */
+async function moneyOf(t, key) {
+  const r = (await t.gw.query(`select coalesce(sum(m.spent_cents),0)::int spent, coalesce(sum(m.reserved_cents),0)::int reserved,
+    coalesce(sum(m.held_cents),0)::int held, count(m.attempt)::int attempts
+    from fin.v_intent i left join fin.v_money m on m.intent = i.id where i.logical_key = $1`, [key])).rows[0];
+  return r;
+}
+/** A provider that answers [delayMs] after the request with a real picture (a late answer when the timeout is shorter). */
+function slowProvider(t, delayMs, tag) {
+  const p = { name: "mock", providerAccount: "mock-provider", model: "mock-image-1", calls: 0, async send(req) {
+    p.calls++;
+    const png = mockPng(req.idemKey + tag); const sha = createHash("sha256").update(png).digest("hex"); t.store.set(sha, png);
+    await new Promise((r) => setTimeout(r, delayMs));
+    return { kind: "answer", requestId: `req_${tag}_${p.calls}`, usage: { cost: "0.04", currency: "USD" }, outputSha256: sha };
+  } };
+  return p;
+}
+const attemptOf = async (t, key) => (await t.gw.query("select a.id from fin.v_attempt a join fin.v_intent i on i.id = a.intent where i.logical_key = $1 order by a.n", [key])).rows.map((x) => x.id);
+
+test("closeout F01: worker A holds an intent before reserve; B's try is held, gets a late picture and is disposed; A then never pays again", async () => {
+  const t = await setup();
+  try {
+    const slow = slowProvider(t, 400, "f01");
+    const ctx = { ...t.ctx, providerFor: () => slow, timeoutMs: 100 };
+    const t1 = job();
+    const intentA = await createIntent(t, payloadOf(t1));                     // worker A: intent created, paused before reserve
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "UNCERTAIN", "worker B: timed out, held");
+    await new Promise((r) => setTimeout(r, 700));                             // B's picture arrives late (LATE_ANSWER)
+    const [att] = await attemptOf(t, t1.logicalKey);
+    await t.j.admin.query("select fin.dispose($1, 5, 'test: owner books the worst case')", [att]);
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "DELIVERED", "a normal reread delivers the late picture");
+    const r = await new Gateway({ db: t.gw, provider: slow, worker: "worker-a-lease-0001", timeoutMs: 100 }).run(intentA);   // A resumes
+    ok(r.status !== "settled" && r.status !== "held", "worker A is refused: " + JSON.stringify(r));
+    eq(slow.calls, 1, "one provider call on the intent");
+    const m = await moneyOf(t, t1.logicalKey);
+    eq(m.attempts, 1, "one attempt"); eq(m.spent, 5, "exactly the disposed 5 cents"); eq(m.reserved, 0, "nothing reserved"); eq(m.held, 0, "nothing held");
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "DELIVERED", "still delivered");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F01: a generation try that was released (free refusal) never gets a second attempt; a lab intent keeps its retry", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "free_refusal" }, { kind: "free_refusal" }, { kind: "ok" }] } });
+  try {
+    const t1 = job();
+    const intent = await createIntent(t, payloadOf(t1));
+    const prov = t.ctx.providerFor(ROUTES.routes.find((r) => r.id === "mock-hero"));
+    eq((await new Gateway({ db: t.gw, provider: prov, worker: "worker-a-lease-0001" }).run(intent)).status, "released", "try released (free)");
+    const again = await new Gateway({ db: t.gw, provider: prov, worker: "worker-b-lease-0002" }).run(intent);
+    eq(again.status, "refused", "no second attempt on the same generation try: " + JSON.stringify(again));
+    eq(prov.calls, 1, "one provider call");
+    eq((await runBatch(batch([t1]), t.ctx))[0].answer, "FAILED_OUTPUT", "the try's answer stands (refused for free)");
+    // The lab's own intents (P4-09b/P4-10 contract): a released attempt may be retried up to the approval's maximum.
+    const apr = await approve(t.j.admin, { amount: 500 });
+    const lab = (await t.gw.query(`select fin.create_intent('lab_image:retry:hd#1', $1, 'lab_image', 'mock-provider', 'mock-image-1', 'q', $2,
+      '[{"name":"i","price":"0.04","max":"1"}]', 0, 1.16, $2, 'synthetic', null) as id`, [apr, today()])).rows[0].id;
+    eq((await new Gateway({ db: t.gw, provider: prov, worker: "worker-c-lease-0003" }).run(lab)).status, "released", "lab try 1 released");
+    eq((await new Gateway({ db: t.gw, provider: prov, worker: "worker-d-lease-0004" }).run(lab)).status, "settled", "lab try 2 allowed");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F02: a missing or malformed job field, a wrong entitlement hash or version is refused; try 2 can't skip the guard", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const t1 = job();
+    eq((await runBatch(batch([t1]), { ...t.ctx, timeoutMs: 200 }))[0].answer, "UNCERTAIN", "try 1 held");
+    const t2 = job({ ...t1, attempt: 2 }); t2.logicalKey = logicalKey(t2);
+    const bad = async (f, what) => { const p = payloadOf(t2); f(p); await rejects(createIntent(t, p), /fin:/, what); };
+    await bad((p) => { delete p.try; }, "missing try (would skip the try-2 guard)");
+    await bad((p) => { p.try = null; }, "null try");
+    await bad((p) => { delete p.ordinal; }, "missing ordinal");
+    await bad((p) => { delete p.category; }, "missing category");
+    await bad((p) => { delete p.identity_version; }, "missing identity version");
+    await bad((p) => { p.canon_version = "2"; }, "canon version not the key's");
+    await bad((p) => { p.ordinal = "01"; }, "non-canonical ordinal");
+    await bad((p) => { p.entitlement_ref = "ent_test:someone-else"; }, "entitlement hash does not match the key");
+    await bad((p) => { p.try = "3"; }, "a third try");
+    eq((await t.gw.query("select count(*)::int n from fin.v_intent where logical_key like $1", [t1.logicalKey.replace(/:t1#1$/, ":t2%")])).rows[0].n, 0, "no try-2 intent");
+    eq(t.calls(), 1, "one provider call");
+  } finally { await t.j.close(); }
+});
+
+test("closeout F02: a job id is bound to its request across batches; a second phone's new job id for the same key still works", async () => {
+  const t = await setup();
+  try {
+    const a = job();
+    eq((await runBatch(batch([a]), t.ctx))[0].answer, "DELIVERED", "job a delivered");
+    const other = job({ jobId: a.jobId });                                    // same job id, another target and entitlement
+    const [r] = await runBatch(batch([other]), t.ctx);
+    ok(r.answer !== "DELIVERED", "the same job id with another request is refused: " + r.answer);
+    eq((await t.gw.query("select count(*)::int n from fin.v_intent where logical_key = $1", [other.logicalKey])).rows[0].n, 0, "no intent for it");
+    await rejects(createIntent(t, payloadOf(other)), /job id/, "the journal refuses it too");
+    const phone2 = { ...a, jobId: "job_" + randomBytes(16).toString("hex") };
+    eq((await runBatch(batch([phone2]), t.ctx))[0].answer, "DELIVERED", "a second phone re-plans with a new job id: same picture");
+    eq(t.calls(), 1, "one provider call");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F03: timeout, then the owner disposes, then the late picture arrives: it is kept and delivered, try 2 never pays", async () => {
+  const t = await setup();
+  try {
+    const slow = slowProvider(t, 500, "f03a");
+    const ctx = { ...t.ctx, providerFor: () => slow, timeoutMs: 100 };
+    const t1 = job();
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "UNCERTAIN", "held");
+    const [att] = await attemptOf(t, t1.logicalKey);
+    await t.j.admin.query("select fin.dispose($1, 5, 'test: owner books the worst case before the picture came')", [att]);
+    await new Promise((r) => setTimeout(r, 800));                             // the late picture arrives after the disposal
+    const late = (await t.gw.query("select late_answer from fin.v_attempt where id = $1", [att])).rows[0].late_answer;
+    ok(late && late.output_sha256, "the late answer is kept on the disposed attempt");
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "DELIVERED", "delivered");
+    const t2 = job({ ...t1, attempt: 2 }); t2.logicalKey = logicalKey(t2);
+    eq((await runBatch(batch([t2]), ctx))[0].answer, "DELIVERED", "try 2 gets try 1's picture");
+    eq(slow.calls, 1, "one provider call");
+    const m = await moneyOf(t, t1.logicalKey);
+    eq(m.spent, 5, "exactly the disposed 5 cents, moved once"); eq(m.held + m.reserved, 0, "nothing open");
+    eq((await moneyOf(t, t2.logicalKey)).attempts, 0, "try 2 has no attempt");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F03: try 1 declared a picture whose bytes are not here: try 2 does not pay while it is recovered", async () => {
+  const t = await setup();
+  try {
+    const t1 = job();
+    const [r1] = await runBatch(batch([t1]), t.ctx);
+    eq(r1.answer, "DELIVERED", "try 1 delivered");
+    t.store.delete(r1.asset.sha256);                                          // the bytes are gone from the provider store
+    eq((await runBatch(batch([t1]), t.ctx))[0].answer, "UNCERTAIN", "try 1 itself stays uncertain");
+    const t2 = job({ ...t1, attempt: 2 }); t2.logicalKey = logicalKey(t2);
+    const [r2] = await runBatch(batch([t2]), t.ctx);
+    eq(r2.answer, "UNCERTAIN", "a direct try 2 waits: " + r2.reason);
+    eq((await t.gw.query("select count(*)::int n from fin.v_intent where logical_key = $1", [t2.logicalKey])).rows[0].n, 0, "no try-2 intent");
+    eq(t.calls(), 1, "one provider call");
+  } finally { await t.j.close(); }
+});
+
+test("closeout F03: a cancel racing a delivery never abandons the delivered job; a held cancel reports the held money exactly", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    // A held try: the cancel says it was sent and what it holds; the money stays held at worst case.
+    const held = job();
+    eq((await runBatch(batch([held]), { ...t.ctx, timeoutMs: 200 }))[0].answer, "UNCERTAIN", "held");
+    const c = await cancelJob(t.ctx, held.logicalKey);
+    eq(c.cancelled, true, "cancelled"); eq(c.sent, true, "a held try counts as sent"); eq(c.heldCents, 5, "held 5 cents reported");
+    eq(c.spentCents, 0, "nothing spent yet");
+    const m = await moneyOf(t, held.logicalKey);
+    eq(m.held, 5, "5 cents still held"); eq(m.spent, 0, "0 spent");
+    // The race: the cancel starts while the try is in flight; the delivery finishes before the cancel acts.
+    const slow = slowProvider(t, 300, "f03c");
+    const ctx = { ...t.ctx, providerFor: () => slow, timeoutMs: 2000 };
+    const d = job();
+    const running = runBatch(batch([d]), ctx);
+    for (let k = 0; k < 50 && (await attemptOf(t, d.logicalKey)).length === 0; k++) await new Promise((r) => setTimeout(r, 20));
+    const cr = await cancelJob({ ...ctx, beforeCancel: () => running }, d.logicalKey);
+    eq(cr.cancelled, false, "the delivered job is not cancelled: " + JSON.stringify(cr));
+    eq((await runBatch(batch([d]), ctx))[0].answer, "DELIVERED", "still delivered");
+    eq((await t.gw.query("select status from fin.v_intent where logical_key = $1", [d.logicalKey])).rows[0].status, "DONE", "intent not abandoned");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F07: upgrade fails closed on an upgraded journal whose chain broke, or whose installed functions differ", async () => {
+  const a = await freshJournal(dbName());
+  const b = await freshJournal(dbName());
+  try {
+    await approve(a.admin, { amount: 3000 });
+    eq((await upgrade(a.su)).already, true, "a sound upgraded journal: nothing to do");
+    await a.su.query("alter table fin.ledger disable trigger user");
+    await a.su.query("update fin.ledger set amount = amount + 1 where seq = (select max(seq) from fin.ledger)");
+    await a.su.query("alter table fin.ledger enable trigger user");
+    await rejects(upgrade(a.su), /does not verify/, "tampered after the upgrade");
+    await b.su.query("set role fin_owner");
+    await b.su.query("create or replace function fin.job_status(p_logical_key text) returns jsonb language sql stable security definer set search_path = fin, pg_catalog as $$ select null::jsonb $$");
+    await b.su.query("reset role");
+    await rejects(upgrade(b.su), /contract/, "a changed function is not the installed contract");
+  } finally { await a.close(); await b.close(); }
+});
+
 await run("p4-13");
