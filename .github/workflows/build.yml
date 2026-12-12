@@ -143,8 +143,9 @@ jobs:
 
       # P4-14a: the economy simulation matrix (test code only: the app's real reward code on made-up histories). Runs only
       # when the commit message contains [sim]; nothing is built, signed or published by this step. Report = artifact.
+      # Independent of the earlier steps (own Gradle run, test code only), so it also runs when a finance check failed.
       - name: Economy simulation (P4-14a, only on [sim])
-        if: contains(github.event.head_commit.message, '[sim]')
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[sim]') }}
         timeout-minutes: 75
         env:
           HOBBIES_SIM: "1"
@@ -153,7 +154,7 @@ jobs:
         run: ./gradlew testDebugUnitTest --tests 'com.hobbies.tracker.rpg.sim.*' --rerun
 
       - uses: actions/upload-artifact@v4
-        if: contains(github.event.head_commit.message, '[sim]')
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[sim]') }}
         with:
           name: economy-simulation
           path: app/build/sim/
