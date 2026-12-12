@@ -12,9 +12,12 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import com.hobbies.tracker.generation.GenJobDao
+import com.hobbies.tracker.generation.GenJobRow
+import com.hobbies.tracker.generation.LIBRARY_MIGRATION_1_2
 
 /**
- * P4-11 (D152): the picture library's own database `library.db` (schema v1, exported in `app/schemas/`). It is separate
+ * P4-11 (D152): the picture library's own database `library.db` (schema v1, v2 since P4-13a; exported in `app/schemas/`). It is separate
  * from `hobbies.db` (which stays at version 7), not in the Hobbies backup (P4-12 adds that) and left out of Android's
  * own backup. Rows are permanent: the only DELETE in [LibraryDao] is [LibraryDao.replaceAllForRestore], the one
  * transaction of an exact restore (P4-12a, D153), which replaces every row with the backup's while the library is paused
@@ -89,13 +92,20 @@ abstract class LibraryDao {
     open suspend fun insertWithRefs(r: AssetVersionRow, refs: List<AssetRefRow>) { insertRow(r); insertRefs(refs) }
 }
 
-@Database(entities = [AssetVersionRow::class, AssetRefRow::class, LibraryEventRow::class], version = 1, exportSchema = true)
+/**
+ * Schema v2 (P4-13a, D154): adds the generation queue's table `gen_jobs` ([com.hobbies.tracker.generation.GenJobRow])
+ * by [com.hobbies.tracker.generation.LIBRARY_MIGRATION_1_2]; the picture tables are untouched. No destructive fallback:
+ * a database that can't be migrated stops the library instead of being emptied.
+ */
+@Database(entities = [AssetVersionRow::class, AssetRefRow::class, LibraryEventRow::class, GenJobRow::class], version = 2, exportSchema = true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao
+    abstract fun genJobs(): GenJobDao
 
     companion object {
         const val NAME = "library.db"
-        fun build(c: Context): LibraryDatabase = Room.databaseBuilder(c, LibraryDatabase::class.java, NAME).build()
+        fun build(c: Context): LibraryDatabase =
+            Room.databaseBuilder(c, LibraryDatabase::class.java, NAME).addMigrations(LIBRARY_MIGRATION_1_2).build()
     }
 }
 

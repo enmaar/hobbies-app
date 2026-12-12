@@ -43,6 +43,9 @@ object Libraries {
 
     suspend fun events(c: Context, n: Int = 50): List<LibraryEventRow> { get(c); return db!!.dao().events(n) }
 
+    /** P4-13a: the database the library uses (opened by [get]); the generation queue keeps its table in it. */
+    fun database(c: Context): LibraryDatabase { get(c); return db!! }
+
     private fun sourceFor(c: Context, ref: String): AssetSource? {
         if (ref.startsWith("https://")) return HttpsSource
         val prefix = ref.substringBefore(':', "")

@@ -86,7 +86,22 @@ class PictureLibrary(
     private fun dirs() { blobs.mkdirs(); staging.mkdirs(); quarantine.mkdirs() }
     fun blobFile(sha: String): File { require(LibraryRules.validSha(sha)); return File(blobs, sha) }
 
-    suspend fun register(v: AssetVersion): Registered = locked {
+    suspend fun register(v: AssetVersion): Registered = locked { registerLocked(v) }
+
+    /** The restore generation right now, or null while a restore or recovery runs (P4-13a closeout F04). */
+    fun generationNow(): Long? = generation()
+
+    /**
+     * P4-13a closeout (external review F04): registers [v] only if no restore started since generation [g0] and
+     * [stillOurs] (the save the work belongs to is still the current save) holds, checked under the library lock in the
+     * same step as the registration. A restore takes this lock for its whole run, so it can't slip in between. Null =
+     * not registered (the caller keeps its result aside for its own save).
+     */
+    suspend fun registerIf(v: AssetVersion, g0: Long, stillOurs: () -> Boolean): Registered? = locked {
+        if (generation() != g0 || !stillOurs()) null else registerLocked(v)
+    }
+
+    private suspend fun registerLocked(v: AssetVersion): Registered {
         LibraryRules.problem(v)?.let { return Registered.Invalid(it) }
         val old = store.get(v.assetId, v.version)
         if (old == null) {
@@ -100,11 +115,19 @@ class PictureLibrary(
             return Registered.Conflict(old, v.sha256)
         }
         val added = store.addRefs(v.assetId, v.version, v.refs)
-        Registered.Same(store.get(v.assetId, v.version) ?: old, added)
+        return Registered.Same(store.get(v.assetId, v.version) ?: old, added)
     }
 
     /** Downloads one version (or confirms it). Safe to call again at any time. */
     suspend fun fetch(assetId: String, version: Int): Fetched = locked { fetchLocked(assetId, version) }
+
+    /**
+     * P4-13a closeout (internal verification B-3): downloads only for the save the caller works for: no restore since
+     * generation [g0] and [stillOurs] holds, checked under the lock in the same step. Null = not fetched (a restore ran).
+     */
+    suspend fun fetchIf(assetId: String, version: Int, g0: Long, stillOurs: () -> Boolean): Fetched? = locked {
+        if (generation() != g0 || !stillOurs()) null else fetchLocked(assetId, version)
+    }
 
     /** Downloads everything that is owned but not READY, in order; stops at the first space problem. */
     suspend fun drain(): List<Fetched> = locked {
@@ -344,6 +367,8 @@ class PictureLibrary(
     }
 
     suspend fun rows(): List<AssetVersion> = store.all()
+    /** One row, or null (P4-13a: the queue checks its delivered pictures are still attached). */
+    suspend fun row(assetId: String, version: Int): AssetVersion? = store.get(assetId, version)
 
     /** Free bytes on the library's disk, and the reserve that always stays free (D152). */
     fun freeSpace(): Long = freeBytes()

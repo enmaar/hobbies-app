@@ -1,0 +1,39 @@
+{
+ "formatVersion": 1,
+ "kind": "hobbies-gen-results",
+ "results": [
+  {
+   "jobId": "job_11111111111111111111111111111111",
+   "logicalKey": "gen:hero:ast_hero.portrait:a4d2fd6d535fcf8c:h0123456789abcdef01234567:1:1:std:t1#1",
+   "answer": "DELIVERED",
+   "reason": null,
+   "charged": true,
+   "intent": "fint_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "asset": {
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "bytes": 123,
+    "mime": "image/png",
+    "width": 64,
+    "height": 64,
+    "source": "gen:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "provider": "mock-provider",
+    "model": "mock-image-1",
+    "promptVersion": 1
+   },
+   "receipt": {
+    "journalSeq": 12,
+    "spentCents": 5
+   }
+  },
+  {
+   "jobId": "job_22222222222222222222222222222222",
+   "logicalKey": "gen:boss:ast_boss.victory-7:e593e0cc9ecdcf24:h0123456789abcdef01234567:1:1:std:t1#1",
+   "answer": "DEFERRED",
+   "reason": "not enough budget",
+   "charged": false,
+   "intent": null,
+   "asset": null,
+   "receipt": null
+  }
+ ]
+}

@@ -11,7 +11,7 @@ export const pg = require("pg");
 const base = () => ({ host: process.env.PGHOST ?? "localhost", port: +(process.env.PGPORT ?? 5432) });
 const ROLE_PW = (r) => "throwaway-" + r;
 
-export async function freshJournal(name, { testMode = true, genesis = true } = {}) {
+export async function freshJournal(name, { testMode = true, genesis = true, preP413ForUpgradeTest = false } = {}) {
   await assertDisposable(pg);
   const root = new pg.Client({ ...base(), user: process.env.PGUSER ?? "postgres", password: process.env.PGPASSWORD, database: "postgres" });
   await root.connect();
@@ -19,7 +19,7 @@ export async function freshJournal(name, { testMode = true, genesis = true } = {
   await root.query(`create database ${name}`);
   await root.end();
   const su = await connect(name, process.env.PGUSER ?? "postgres", process.env.PGPASSWORD);
-  await install(su, { testMode });
+  try { await install(su, { testMode, preP413ForUpgradeTest }); } catch (e) { await su.end().catch(() => {}); throw e; }
   for (const r of ["fin_gateway", "fin_reconciler", "fin_owner_admin", "fin_reader"]) {
     await su.query(`alter role ${r} login password '${ROLE_PW(r)}'`);
   }

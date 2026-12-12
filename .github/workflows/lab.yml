@@ -19,7 +19,7 @@ on:
         description: "What to run (install only once, on an empty Neon database)"
         required: true
         type: choice
-        options: [selfcheck, export, install, approve, generate, reconcile_total]
+        options: [selfcheck, export, install, approve, generate, reconcile_total, upgrade]
       variant:
         description: "approve and generate only: main (the 18 test images) or compare (the cheaper comparison run)"
         required: false
@@ -78,6 +78,30 @@ jobs:
         run: |
           set -o pipefail
           node finance/run.mjs install 2>&1 | tee run.log
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  upgrade:
+    needs: branch-guard
+    if: inputs.action == 'upgrade'
+    runs-on: ubuntu-latest
+    environment: lab-admin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: P4-13a upgrade (adds the generation-queue functions; proves nothing moved, else rolls back)
+        env:
+          FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
+        run: |
+          set -o pipefail
+          node finance/run.mjs upgrade 2>&1 | tee run.log
       - name: Log check (nothing sensitive printed)
         if: always()
         run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi

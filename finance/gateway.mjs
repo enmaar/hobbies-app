@@ -42,10 +42,16 @@ export class Gateway {
 
   crash(step) { if (this.crashAfter === step) throw new Crash("killed after " + step); }
 
-  /** Runs one attempt of an existing intent. Returns { status, attempt?, reason? }. */
-  async run(intentId) {
+  /**
+   * Runs one attempt of an existing intent. Returns { status, attempt?, reason? }. opts.t1Seen (P4-13a, a product try 2):
+   * the journal position at which the runner checked try 1; the journal then refuses to reserve or send if try 1's
+   * picture was recorded after it.
+   */
+  async run(intentId, opts = {}) {
     await this.start();
-    const r = (await this.q("select fin.reserve($1, $2) as r", [intentId, this.lease])).rows[0].r;
+    const r = ("t1Seen" in opts
+      ? await this.q("select fin.reserve_try($1, $2, $3) as r", [intentId, this.lease, opts.t1Seen])
+      : await this.q("select fin.reserve($1, $2) as r", [intentId, this.lease])).rows[0].r;
     if (!r.ok) return { status: r.already_done ? "already_done" : r.deferred ? "deferred" : "refused", reason: r.reason };
     const attempt = r.attempt;
     this.crash("reserve");
