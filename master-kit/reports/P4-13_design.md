@@ -1,6 +1,9 @@
 # P4-13: design (generation queue core, one money journal for every paid job)
 
-Status: **PROPOSED**, waiting for the owner's design card (RISKY designs always need it, D110).
+Status: **APPROVED** by the owner's design card 2026-12-12 05:32 UTC ("Approve as proposed") = **D154**. Implementation
+notes (P4-13a): the job ID uses the existing D128 kind `job` (`job_<32 hex>`, already registered) instead of a new
+`gjob` kind; identity/canon versions are integers (0 until Phase 5); each paid try has its own logical key (`:t1`,
+`:t2`), because the journal never re-reserves a settled intent. The report (`reports/P4-13.md`) lists every deviation.
 Branch `claude/project-thread-3g1qic` from `integration` `29d7393` (includes P4-12a, #21).
 Kit files read (read-only, to `/tmp` only, all hashes match `v1.1/MANIFEST.tsv`): `prompts/P4-13.md`,
 `ROADMAP_REVISED.md`, `specs/AUDIT_CORRECTIVE_CONTRACTS.md` (C01, C02, C03, C06, C08, C09, C11),

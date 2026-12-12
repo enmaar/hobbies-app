@@ -176,7 +176,7 @@ class MockGenGateway(
         if (st.committed + route.worst > st.ceilingCents - MARGIN) return res(j, GenAnswer.DEFERRED, "cap would be passed")
         val step = st.script.firstOrNull() ?: "ok"
         val seq = st.seq
-        val intent = "fint_" + sha("intent:" + j.logicalKey).take(32)
+        val intent = "fint_" + sha(("intent:" + j.logicalKey).toByteArray()).take(32)
         val png = MockPng.of(j.logicalKey)
         val s = sha(png)
         val rec = when (step) {
