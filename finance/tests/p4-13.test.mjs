@@ -2,7 +2,8 @@
 // the harness fails the file if a real network call happens. Every case is one acceptance point of the P4-13a design.
 import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
-import { freshJournal, test, run, eq, ok, rejects, approve, balance, today } from "./harness.mjs";
+import { freshJournal, test, run, eq, ok, rejects, approve, balance, today, connect } from "./harness.mjs";
+import { install } from "../install.mjs";
 import { Gateway } from "../gateway.mjs";
 import { reconcile } from "../reconcile.mjs";
 import { exportRows, verifyExport, compareWithLive, cents } from "../verify.mjs";
@@ -1031,6 +1032,48 @@ test("final closeout F07: the post-upgrade contract covers every function attrib
     await b.su.query("alter function fin.job_status(text) owner to postgres");
     await rejects(upgrade(b.su), /contract/, "owner");
   } finally { await b.close(); }
+});
+
+test("final closeout verification: the upgrade runs for a database-owner installer that is NOT a superuser (as on Neon)", async () => {
+  const name = dbName(), user = "p413inst_" + process.pid;
+  const root = await connect("postgres", process.env.PGUSER ?? "postgres", process.env.PGPASSWORD);
+  await freshJournal(dbName()).then((j) => j.close());                      // the cluster's fin_* roles exist
+  await root.query(`drop database if exists ${name} with (force)`);
+  await root.query(`drop role if exists ${user}`);
+  await root.query(`create role ${user} login password 'throwaway-inst' createrole`);
+  await root.query(`create database ${name} owner ${user}`);
+  for (const r of ["fin_owner", "fin_gateway", "fin_reconciler", "fin_owner_admin", "fin_reader"]) {
+    await root.query(`grant ${r} to ${user} with admin option, inherit false, set false`);
+  }
+  const inst = await connect(name, user, "throwaway-inst");
+  try {
+    eq((await inst.query("select rolsuper from pg_roles where rolname = current_user")).rows[0].rolsuper, false, "not a superuser");
+    await install(inst, { testMode: true, preP413ForUpgradeTest: true });
+    await root.query("alter role fin_owner_admin login password 'throwaway-fin_owner_admin'");
+    const admin = await connect(name, "fin_owner_admin", "throwaway-fin_owner_admin");
+    try { await admin.query("select fin.genesis()"); } finally { await admin.end(); }
+    const r = await upgrade(inst);
+    eq(r.upgraded, true, "upgraded by the non-superuser installer");
+    eq((await upgrade(inst)).already, true, "a second run reports a sound, already-upgraded journal");
+    eq((await inst.query("select count(*)::int n from pg_namespace where nspname like 'fin_contract%'")).rows[0].n, 0, "no scratch schema left");
+  } finally {
+    await inst.end();
+    await root.query(`drop database if exists ${name} with (force)`);
+    await root.query(`drop owned by ${user}`).catch(() => {});
+    await root.query(`drop role if exists ${user}`);
+    await root.end();
+  }
+});
+
+test("final closeout verification: reserve_try refuses a try-1 view from beyond the journal's head", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const { t2 } = await disposedTry1(t);
+    const i2 = await createIntent(t, payloadOf(t2));
+    const r = (await t.gw.query("select fin.reserve_try($1, 'test-lease-secret-forged', 999999999) as r", [i2])).rows[0].r;
+    eq(r.ok, false, "a view from the future is refused: " + JSON.stringify(r));
+    eq((await moneyOf(t, t2.logicalKey)).attempts, 0, "nothing reserved");
+  } finally { await t.j.close(); }
 });
 
 await run("p4-13");
