@@ -155,6 +155,14 @@ jobs:
           HOBBIES_SIM_CLASS_RUNS: "5"
         run: ./gradlew testDebugUnitTest --tests 'com.hobbies.tracker.rpg.sim.*' --rerun
 
+      # The report is also printed into the log (synthetic numbers only), for readers who can't download artifacts.
+      - name: Simulation report in the log (P4-14a, only on [sim])
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[sim]') }}
+        run: |
+          for f in app/build/sim/progress.log app/build/sim/P4-14_simulation.md app/build/sim/P4-14_simulation_runs.csv; do
+            [ -f "$f" ] && { echo "===== BEGIN $f"; cat "$f"; echo "===== END $f"; }
+          done; true
+
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[sim]') }}
         with:
