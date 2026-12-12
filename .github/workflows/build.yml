@@ -145,8 +145,11 @@ jobs:
       # when the commit message contains [sim]; nothing is built, signed or published by this step. Report = artifact.
       - name: Economy simulation (P4-14a, only on [sim])
         if: contains(github.event.head_commit.message, '[sim]')
+        timeout-minutes: 75
         env:
           HOBBIES_SIM: "1"
+          HOBBIES_SIM_RUNS: "12"
+          HOBBIES_SIM_CLASS_RUNS: "5"
         run: ./gradlew testDebugUnitTest --tests 'com.hobbies.tracker.rpg.sim.*' --rerun
 
       - uses: actions/upload-artifact@v4
