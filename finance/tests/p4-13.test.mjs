@@ -889,4 +889,148 @@ test("closeout M-02: upgrade refuses a journal whose base functions, security or
   }
 });
 
+// ------------------------------------------------------------------------------------------------ final closeout (ChatGPT 8.4)
+
+/** Try 1 times out (held, no picture yet), the owner disposes it at 5 cents: try 1 has ended, so try 2 may start. */
+async function disposedTry1(t) {
+  const t1 = job();
+  eq((await runBatch(batch([t1]), { ...t.ctx, timeoutMs: 200 }))[0].answer, "UNCERTAIN", "try 1 held");
+  const [att] = await attemptOf(t, t1.logicalKey);
+  await t.j.admin.query("select fin.dispose($1, 5, 'test: owner books the worst case')", [att]);
+  const t2 = job({ ...t1, attempt: 2 }); t2.logicalKey = logicalKey(t2);
+  return { t1, t2, att };
+}
+/** Try 1's picture arrives late (recorded by the journal as a LATE_ANSWER, as the gateway does). */
+async function lateT1Picture(t, att, tag) {
+  const png = mockPng("late-" + tag); const sha = createHash("sha256").update(png).digest("hex"); t.store.set(sha, png);
+  const r = (await t.gw.query("select fin.record_answer($1, 'mock-provider', $2, $3, $4, null) as r",
+    [att, "req_late_" + tag, JSON.stringify({ cost: "0.04", currency: "USD" }), sha])).rows[0].r;
+  eq(r, "LATE_ANSWER", "kept as try 1's late answer");
+  return sha;
+}
+
+test("final closeout F02: a second phone's job id is bound when it retrieves a result; it can never name another request", async () => {
+  const t = await setup();
+  try {
+    const a = job();
+    eq((await runBatch(batch([a]), t.ctx))[0].answer, "DELIVERED", "phone 1 delivered");
+    const phone2 = { ...a, jobId: "job_" + randomBytes(16).toString("hex") };
+    eq((await runBatch(batch([phone2]), t.ctx))[0].answer, "DELIVERED", "phone 2 retrieves the same result with its own id");
+    eq((await t.gw.query("select count(*)::int n from fin.v_intent where logical_key = $1", [a.logicalKey])).rows[0].n, 1, "no second financial intent");
+    const other = job({ jobId: phone2.jobId });                               // phone 2's id, another request
+    const [r] = await runBatch(batch([other]), t.ctx);
+    eq(r.answer, "REFUSED", "phone 2's id can't name another request: " + r.reason);
+    await rejects(createIntent(t, payloadOf(other)), /job id/, "the journal refuses it too");
+    eq((await runBatch(batch([phone2]), t.ctx))[0].answer, "DELIVERED", "phone 2 still gets its own result");
+    eq(t.calls(), 1, "one provider call");
+    // Atomic: one new job id offered for two different requests at the same moment binds to exactly one of them.
+    const gw2 = await t.j.as("fin_gateway");
+    const id = "job_" + randomBytes(16).toString("hex");
+    const x = job({ jobId: id }), y = job({ jobId: id });
+    const [rx, ry] = await Promise.all([runBatch(batch([x]), t.ctx), runBatch(batch([y]), { ...t.ctx, db: gw2 })]);
+    eq([rx[0].answer, ry[0].answer].filter((v) => v === "REFUSED").length, 1, "exactly one of the two is refused: " + rx[0].answer + "/" + ry[0].answer);
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("final closeout F03: an undispatched try-2 intent never pays after try 1's late picture arrived; the picture is delivered", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const { t1, t2, att } = await disposedTry1(t);
+    await createIntent(t, payloadOf(t2));                                     // try 2's intent exists, not yet dispatched
+    const sha = await lateT1Picture(t, att, "f03a");
+    const [r] = await runBatch(batch([t2]), t.ctx);
+    eq(r.answer, "DELIVERED", "try 1's late picture is the job's result: " + r.reason);
+    eq(r.asset?.sha256, sha, "the late picture itself");
+    eq(t.calls(), 1, "no second provider call");
+    const m2 = await moneyOf(t, t2.logicalKey);
+    eq(m2.attempts, 0, "try 2 never reserved"); eq(m2.spent + m2.reserved + m2.held, 0, "try 2 costs nothing");
+    eq((await moneyOf(t, t1.logicalKey)).spent, 5, "try 1 exactly the disposed 5 cents");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("final closeout F03: try 1's late picture landing between the runner's check and the dispatch: no second call or charge", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const { t2, att } = await disposedTry1(t);
+    let sha = null;
+    const ctx = { ...t.ctx, beforeDispatch: async () => { if (!sha) sha = await lateT1Picture(t, att, "f03b"); } };
+    const [r] = await runBatch(batch([t2]), ctx);
+    ok(sha, "the late picture landed inside the window");
+    eq(r.answer, "DELIVERED", "re-checked: try 1's picture is delivered: " + r.reason);
+    eq(r.asset?.sha256, sha, "the late picture itself");
+    eq(t.calls(), 1, "no second provider call");
+    const m2 = await moneyOf(t, t2.logicalKey);
+    eq(m2.spent + m2.reserved + m2.held, 0, "try 2 costs nothing");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("final closeout F03: the journal refuses to send try 2 when try 1's picture arrived after try 2 was reserved", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const { t2, att } = await disposedTry1(t);
+    const i2 = await createIntent(t, payloadOf(t2));
+    const seen = (await t.gw.query("select fin.job_status($1)->>'seen_seq' as s", [t2.logicalKey.replace(/:t2#/, ":t1#")])).rows[0].s;
+    ok(seen !== null, "the runner's view of try 1 carries the journal position it saw");
+    const lease = "test-lease-secret-f03c";
+    const res = (await t.gw.query("select fin.reserve_try($1, $2, $3) as r", [i2, lease, seen])).rows[0].r;
+    eq(res.ok, true, "reserved with the runner's view: " + JSON.stringify(res));
+    await lateT1Picture(t, att, "f03c");
+    const sent = (await t.gw.query("select fin.mark_sending($1, $2, 'mock-provider', 'mock-image-1') as ok", [res.attempt, lease])).rows[0].ok;
+    eq(sent, false, "never sent");
+    eq((await t.gw.query("select state from fin.v_attempt where id = $1", [res.attempt])).rows[0].state, "RELEASED", "released at once, free");
+    const stale = (await t.gw.query("select fin.reserve_try($1, $2, $3) as r", [i2, lease + "x", seen])).rows[0].r;
+    eq(stale.ok, false, "a reservation with the stale view is refused");
+    eq((await t.gw.query("select fin.reserve($1, $2) as r", [i2, lease + "y"])).rows[0].r.ok, false, "a try 2 never reserves without the try-1 view");
+    const [r] = await runBatch(batch([t2]), t.ctx);
+    eq(r.answer, "DELIVERED", "the runner delivers try 1's picture");
+    eq(t.calls(), 1, "one provider call in total");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("final closeout F07: the pre-upgrade contract is checked BEFORE anything is replaced (body or attributes of a replaced function)", async () => {
+  const cases = [
+    ["create or replace function fin.record_answer(p_attempt text, p_provider_account text, p_provider_request_id text, p_usage jsonb, p_output_sha256 text, p_lease text default null) returns text language plpgsql volatile security definer set search_path = fin, pg_catalog as $$ begin return 'DUPLICATE'; end $$", "replaced record_answer body"],
+    ["alter function fin.record_answer(text, text, text, jsonb, text, text) set search_path = public, fin, pg_catalog", "record_answer search path"],
+    ["alter function fin.create_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date,text,text) set work_mem = '64kB'", "create_intent setting"],
+    ["alter function fin.export_rows() volatile", "export_rows volatility"],
+    ["grant execute on function fin.dispose(text, bigint, text) to fin_gateway", "pre-upgrade grant"],
+  ];
+  for (const [sql, what] of cases) {
+    const old = await freshJournal(dbName(), { preP413ForUpgradeTest: true });
+    try {
+      await old.su.query("set role fin_owner"); await old.su.query(sql); await old.su.query("reset role");
+      await rejects(upgrade(old.su), /before the upgrade/, what);
+      eq(await isUpgraded(old.su), false, "nothing applied: " + what);
+    } finally { await old.close(); }
+  }
+});
+
+test("final closeout F07: the post-upgrade contract covers every function attribute (volatility, settings, strictness, cost, owner)", async () => {
+  const cases = [
+    ["alter function fin.job_status(text) volatile", "volatility"],
+    ["alter function fin.job_status(text) set work_mem = '64kB'", "a setting"],
+    ["alter function fin.cancel_job(text, text) reset search_path", "search path removed"],
+    ["alter function fin.cancel_job(text, text) strict", "strictness"],
+    ["alter function fin.notices(text) cost 1", "cost"],
+    ["alter function fin.job_bound(text, text, text, text) leakproof", "leakproof"],
+  ];
+  for (const [sql, what] of cases) {
+    const a = await freshJournal(dbName());
+    try {
+      eq((await upgrade(a.su)).already, true, "sound before: " + what);
+      await a.su.query(sql);
+      await rejects(upgrade(a.su), /contract/, what);
+    } finally { await a.close(); }
+  }
+  const b = await freshJournal(dbName());
+  try {
+    await b.su.query("alter function fin.job_status(text) owner to postgres");
+    await rejects(upgrade(b.su), /contract/, "owner");
+  } finally { await b.close(); }
+});
+
 await run("p4-13");
