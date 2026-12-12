@@ -14,7 +14,7 @@ import java.io.File
 
 /**
  * P4-14a: the economy simulator's own checks (small and fast, in every unit-test run). The full matrix runs only with
- * HOBBIES_SIM=1 (workflow economy-sim.yml, commit message with [sim]) and writes the report to app/build/sim/.
+ * HOBBIES_SIM=1 (build.yml step on a commit message with [sim]) and writes the report to app/build/sim/.
  */
 class EconomySimTest {
     companion object {

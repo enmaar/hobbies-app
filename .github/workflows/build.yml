@@ -141,6 +141,20 @@ jobs:
           # P4-03 final item 5: the executed count from the JUnit result files (independent of the static @Test count).
           python3 scripts/test-count.py
 
+      # P4-14a: the economy simulation matrix (test code only: the app's real reward code on made-up histories). Runs only
+      # when the commit message contains [sim]; nothing is built, signed or published by this step. Report = artifact.
+      - name: Economy simulation (P4-14a, only on [sim])
+        if: contains(github.event.head_commit.message, '[sim]')
+        env:
+          HOBBIES_SIM: "1"
+        run: ./gradlew testDebugUnitTest --tests 'com.hobbies.tracker.rpg.sim.*' --rerun
+
+      - uses: actions/upload-artifact@v4
+        if: contains(github.event.head_commit.message, '[sim]')
+        with:
+          name: economy-simulation
+          path: app/build/sim/
+
       - name: Fail-closed check (B05a) - the real app can't be built without the production secrets
         run: |
           # No secrets in this step's environment: Gradle must refuse to build, sign or install the real app.
