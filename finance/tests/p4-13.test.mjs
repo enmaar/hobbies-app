@@ -354,6 +354,47 @@ test("review A-F1: a picture that arrives after the timeout is this try's result
   } finally { await t.j.close(); }
 });
 
+test("review round 2 N1: the owner disposes a held try whose picture came late: that picture is delivered, try 2 never pays", async () => {
+  const t = await setup();
+  try {
+    let calls = 0;
+    const late = { name: "mock", providerAccount: "mock-provider", model: "mock-image-1", async send(req) {
+      calls++;
+      const png = mockPng(req.idemKey); const sha = createHash("sha256").update(png).digest("hex"); t.store.set(sha, png);
+      await new Promise((r) => setTimeout(r, 400));
+      return { kind: "answer", requestId: "req_disp_" + calls, usage: { cost: "0.04", currency: "USD" }, outputSha256: sha };
+    } };
+    const ctx = { ...t.ctx, providerFor: () => late, timeoutMs: 100 };
+    const t1 = job();
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "UNCERTAIN", "timed out: held");
+    await new Promise((r) => setTimeout(r, 700));
+    const a = (await t.gw.query("select a.id from fin.v_attempt a join fin.v_intent i on i.id = a.intent where i.logical_key = $1", [t1.logicalKey])).rows[0].id;
+    await t.j.admin.query("select fin.dispose($1, 5, 'test: no invoice came, owner books the worst case')", [a]);
+    const [r] = await runBatch(batch([t1]), ctx);
+    eq(r.answer, "DELIVERED", "the late picture is the disposed try's result: " + r.reason);
+    eq(r.charged, true, "charged");
+    const t2 = job({ ...t1, attempt: 2 }); t2.logicalKey = logicalKey(t2);
+    eq((await runBatch(batch([t2]), ctx))[0].answer, "DELIVERED", "try 2 gets that picture");
+    eq((await cancelJob(ctx, t1.logicalKey)).cancelled, false, "a delivered (disposed) try is never cancelled");
+    eq(calls, 1, "one provider call");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("review round 2 N3: the journal itself refuses '..' in a target or an entitlement", async () => {
+  const t = await setup();
+  try {
+    const route = ROUTES.routes.find((r) => r.id === "mock-hero");
+    for (const o of [{ entitlementRef: "ent_a..b" }, { targetAsset: "hero..x" }]) {
+      const j = job(o);
+      const p = { job_id: j.jobId, logical_key: j.logicalKey, category: j.category, target_asset: j.targetAsset, history: j.history,
+        app: "com.hobbies.tracker.test", entitlement_ref: j.entitlementRef, privacy: "ORDINARY", profile: j.profile, ordinal: "1", try: "1" };
+      await rejects(t.gw.query("select fin.create_job_intent($1, $2, $3, $4, $5)", [JSON.stringify(p), t.ctx.approvals["mock-hero"], JSON.stringify(route), FX.rate, FX.date]),
+        /bad entitlement ref or target asset/, "refused: " + JSON.stringify(o));
+    }
+  } finally { await t.j.close(); }
+});
+
 test("review A-F2: the JOURNAL refuses try 2 while try 1 is open or held, or never ran; it allows it after a billed failure", async () => {
   const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }, { kind: "charged_failure" }, { kind: "ok" }] } });
   try {

@@ -2696,12 +2696,12 @@ r=$(hook --es test_p413 get)
 if [ "$(val "$r" HISTORY_SET)" != "true" ]; then hook --es test_create_hero MONK | head -3; fi
 r=$(hook --es test_p413 plan_private); echo "$r" | grep -E "^(PRIVATE|PRIVATE_WRITTEN|HISTORY_SET|LIB_DB_VERSION)="
 p413 "the save has a history (hero), so jobs can be planned" "$(val "$r" HISTORY_SET)" "true"
-# A backup of this save BEFORE any picture is generated: restoring it later removes every generated picture row.
-r=$(hook --es test_backup_now 1); echo "$r" | head -3
-p413newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-adb shell "run-as $PKG sh -c 'cp files/backups/$p413newest files/p413-before.json'"
 p413 "a private picture is refused and nothing is written" "$(val "$r" PRIVATE)/$(val "$r" PRIVATE_WRITTEN)" "REFUSED/0"
 p413 "library.db is at version 2" "$(val "$r" LIB_DB_VERSION)" "2"
+# A backup of this save BEFORE any picture is generated: restoring it later removes every generated picture row.
+rb=$(hook --es test_backup_now 1); echo "$rb" | head -3
+p413newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+adb shell "run-as $PKG sh -c 'cp files/backups/$p413newest files/p413-before.json'"
 r=$(hook --es test_p413 plan)
 p413 "three sample jobs planned" "$(val "$r" PLAN_ADDED)/$(val "$r" STATE_PLANNED)" "3/3"
 r=$(hook --es test_p413 plan)

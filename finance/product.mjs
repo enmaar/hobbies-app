@@ -186,6 +186,9 @@ export async function runBatch(batch, ctx) {
   return out;
 }
 
+/** Attempt states whose money is booked (spent): settled from usage/invoice, or disposed by the owner. */
+const PAID = Object.freeze(["SETTLED", "DISPOSED"]);
+
 async function status(ctx, key) { return (await ctx.db.query("select fin.job_status($1) as s", [key])).rows[0].s; }
 
 function routeOf(ctx, id) { return ctx.routes.routes.find((r) => r.id === id) ?? null; }
@@ -201,7 +204,9 @@ function usable(ctx, batch, r) {
 async function deliverFrom(ctx, j, st) {
   // A settled try's picture: its own answer, or one that arrived late (after a timeout, or by callback) and was kept as
   // LATE_ANSWER. Both are this try's result: delivered, never paid for again (review A-F1).
-  const done = st.attempts.filter((a) => a.state === "SETTLED" && (a.output_sha256 || a.late_sha256));
+  // SETTLED by usage or invoice, or DISPOSED by the owner (a held try with no invoice): both are paid, so a picture it
+  // brought (on time or late) is its result (review round 2, N1).
+  const done = st.attempts.filter((a) => PAID.includes(a.state) && (a.output_sha256 || a.late_sha256));
   if (!done.length) return null;
   const a = done[done.length - 1];
   const want = a.output_sha256 || a.late_sha256;
@@ -234,7 +239,7 @@ async function runJob(batch, j, ctx) {
     // failure and asks for the next try (its own key and intent), at most MAX_ATTEMPTS tries per job.
     if (got) return got;
     if (st.attempts.length) {
-      const charged = st.attempts.some((a) => a.state === "SETTLED");
+      const charged = st.attempts.some((a) => PAID.includes(a.state));
       return answer(j, "FAILED_OUTPUT", { intent: st.intent, charged, reason: charged ? "this try failed (billed)" : "this try was refused for free" });
     }
   }
@@ -302,7 +307,7 @@ async function runJob(batch, j, ctx) {
 export async function cancelJob(ctx, key) {
   const st = await status(ctx, key);
   if (!st) return { cancelled: true, sent: false, intent: null };
-  if (st.attempts.some((a) => a.state === "SETTLED" && (a.output_sha256 || a.late_sha256))) return { cancelled: false, reason: "already delivered (kept, never undone)", intent: st.intent };
+  if (st.attempts.some((a) => PAID.includes(a.state) && (a.output_sha256 || a.late_sha256))) return { cancelled: false, reason: "already delivered (kept, never undone)", intent: st.intent };
   const r = (await ctx.db.query("select fin.cancel($1, $2, false) as r", [st.intent, ctx.worker])).rows[0].r;
   const held = Object.values(r).includes("HELD") || (Array.isArray(r) && r.some((x) => Object.values(x).includes("HELD")));
   return { cancelled: true, sent: held, intent: st.intent };
