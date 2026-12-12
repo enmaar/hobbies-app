@@ -4,7 +4,7 @@
 // the exported rows are identical field by field (hashes included), every balance, intent and attempt is the same, and
 // an independent rebuild of the chain still equals the live views. Any difference rolls the whole upgrade back.
 // It never writes a ledger entry. Run as the installer (the same login that installed the journal).
-import { JOURNAL_SQL, JOURNAL_P413_SQL, applyGrants, GRANTS, READ_HELPERS, ROLES } from "./install.mjs";
+import { JOURNAL_SQL, JOURNAL_P413_SQL, applyGrants, GRANTS, READ_HELPERS, ROLES, P413_FUNCTIONS } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 
 /** The money picture of a journal, for the before/after comparison (amounts as text: exact). */
@@ -23,39 +23,72 @@ export async function isUpgraded(db) {
   return (await db.query("select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' and p.proname = 'create_job_intent'")).rowCount > 0;
 }
 
-/** name -> { body, definer } of every function a SQL file creates. */
-function functionsOf(sql) {
+/** name -> the rest of its CREATE statement (argument list, attributes and body) of every function a SQL file creates. */
+function statementsOf(sql) {
   const out = new Map();
-  for (const m of sql.matchAll(/create (?:or replace )?function fin\.(\w+)\(([^]*?)\$\$([^]*?)\$\$/g)) {
-    out.set(m[1], { body: m[3], definer: /security definer/.test(m[2]) });
-  }
+  for (const m of sql.matchAll(/create (?:or replace )?function fin\.(\w+)(\([^]*?\$\$[^]*?\$\$)/g)) out.set(m[1], m[2]);
   return out;
 }
+// journal-p4-13.sql keeps two journal.sql functions under new names and puts a checking wrapper in their place.
+const RENAMED = [["reserve", "_reserve_any"], ["mark_sending", "_mark_sending_any"]];
+
+/** The functions a journal must have: "pre" = as journal.sql installs it (before this upgrade), "post" = after it. */
+export function expectedFunctions(stage) {
+  const want = statementsOf(JOURNAL_SQL);
+  if (stage === "post") {
+    for (const [from, to] of RENAMED) want.set(to, want.get(from));
+    for (const [k, v] of statementsOf(JOURNAL_P413_SQL)) want.set(k, v);
+  }
+  return want;
+}
+
+// Every attribute of a function that changes what it does or as whom it runs (not its name, schema or oid).
+const ATTRS = `pg_get_function_arguments(p.oid) as args, pg_get_function_result(p.oid) as result, p.prosrc, l.lanname,
+  p.provolatile, p.prosecdef, p.proconfig, p.proisstrict, p.proleakproof, p.procost::text as cost, p.prorows::text as rows,
+  p.proparallel, p.prokind, p.prosupport::text as support, p.probin`;
 
 /**
- * External review F07 (+ internal verification M-02): the installed contract. Every function of the journal (journal.sql
- * with journal-p4-13.sql applied on top; the old reserve lives on as fin._reserve_any) is installed exactly once with
- * exactly its file body and its security mode, no other function exists in the schema, and each login role can execute
- * exactly the functions install.mjs grants it, nothing more. Returns the problems (empty = ok).
+ * External review F07 (+ M-02, final closeout F07): the installed contract at [stage] ("pre": before the upgrade replaces
+ * anything; "post": after it, and for an already-upgraded journal). Each expected function is installed exactly once and
+ * equal to the one the journal files declare in EVERY attribute (arguments and defaults, result, body, language,
+ * volatility, security mode, settings such as search_path, strictness, leakproofness, cost, rows, parallel safety, kind),
+ * owned by fin_owner; no other function exists in the schema; and each login role can execute exactly the functions
+ * install.mjs grants it at that stage. The reference is built from the files themselves: they are created in a
+ * scratch schema inside a transaction (bodies not executed) that is always rolled back. Returns the problems (empty = ok).
  */
-export async function contractProblems(db) {
-  const want = functionsOf(JOURNAL_SQL);
-  want.set("_reserve_any", want.get("reserve"));
-  for (const [k, v] of functionsOf(JOURNAL_P413_SQL)) want.set(k, v);
+export async function contractProblems(db, { stage = "post", inTransaction = false } = {}) {
+  const want = expectedFunctions(stage);
   const out = [];
   if (want.size < 60) out.push("the contract files list too few functions");
-  const have = (await db.query(`select p.proname, p.prosrc, p.prosecdef, count(*) over (partition by p.proname) as n
-                                 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin'`)).rows;
-  for (const r of have) {
-    const w = want.get(r.proname);
-    if (!w) out.push(`fin.${r.proname} is not part of the contract`);
-    else if (Number(r.n) !== 1) out.push(`fin.${r.proname} is overloaded`);
-    else if (r.prosrc !== w.body) out.push(`fin.${r.proname} differs from the journal files`);
-    else if (r.prosecdef !== w.definer) out.push(`fin.${r.proname} has another security mode`);
+  const ref = "fin_contract_ref";
+  await db.query(inTransaction ? "savepoint fin_contract" : "begin");
+  let rows;
+  try {
+    await db.query("set local check_function_bodies = off");
+    await db.query(`create schema ${ref}`);
+    for (const [name, rest] of want) await db.query(`create function ${ref}.${name}${rest}`);
+    rows = (await db.query(`select n.nspname as ns, p.proname as name, pg_get_userbyid(p.proowner) as owner,
+        count(*) over (partition by n.nspname, p.proname) as n, ${ATTRS}
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+      where n.nspname in ('fin', $1)`, [ref])).rows;
+  } finally {
+    await db.query(inTransaction ? "rollback to savepoint fin_contract" : "rollback");
   }
-  for (const k of want.keys()) if (!have.some((r) => r.proname === k)) out.push(`fin.${k} is missing`);
+  const attrs = (r) => { const { ns, name, owner, n, ...a } = r; return JSON.stringify(a); };
+  const refOf = new Map(rows.filter((r) => r.ns === ref).map((r) => [r.name, r]));
+  const have = rows.filter((r) => r.ns === "fin");
+  for (const r of have) {
+    const w = refOf.get(r.name);
+    if (!w) out.push(`fin.${r.name} is not part of the contract`);
+    else if (Number(r.n) !== 1) out.push(`fin.${r.name} is overloaded`);
+    else if (r.prosrc !== w.prosrc) out.push(`fin.${r.name} differs from the journal files`);
+    else if (attrs(r) !== attrs(w)) out.push(`fin.${r.name} has other attributes than the journal files`);
+    else if (r.owner !== "fin_owner") out.push(`fin.${r.name} is owned by ${r.owner}, not fin_owner`);
+  }
+  for (const k of want.keys()) if (!have.some((r) => r.name === k)) out.push(`fin.${k} is missing`);
+  const atStage = (f) => stage === "post" || !P413_FUNCTIONS.includes(f);
   for (const role of ROLES.filter((x) => x !== "fin_owner")) {
-    const allowed = [...READ_HELPERS, ...(GRANTS[role] ?? [])].map((f) => "fin." + f);
+    const allowed = [...READ_HELPERS, ...(GRANTS[role] ?? [])].filter(atStage).map((f) => "fin." + f);
     const extra = (await db.query(`select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'fin' and has_function_privilege($1, p.oid, 'execute')
           and not (p.oid = any (select to_regprocedure(x)::oid from unnest($2::text[]) x where to_regprocedure(x) is not null))`, [role, allowed])).rows;
@@ -89,6 +122,10 @@ export async function upgrade(db) {
     const indep = verifyExport(before.rows);
     if (!indep.ok || indep.head !== before.chain.head) throw new Error("upgrade: the independent check disagrees before the upgrade; nothing changed");
     await db.query("reset role");
+    // Final closeout F07: the journal must be exactly the expected pre-upgrade contract BEFORE anything is replaced
+    // (the upgrade overwrites some functions: a changed one would otherwise be silently "repaired" and pass).
+    const pre = await contractProblems(db, { stage: "pre", inTransaction: true });
+    if (pre.length) throw new Error("upgrade: the journal's functions are not the expected contract before the upgrade (" + pre.join("; ") + "); nothing changed");
     await db.query(JOURNAL_P413_SQL);
     await db.query("set role fin_owner");
     await applyGrants(db);
@@ -101,7 +138,8 @@ export async function upgrade(db) {
     if (!same(after.intents, before.intents)) diffs.push("intents");
     if (!same(after.attempts, before.attempts)) diffs.push("attempts");
     diffs.push(...(await compareWithLive(db, after.rows)));
-    diffs.push(...(await contractProblems(db)).map((x) => "contract: " + x));
+    await db.query("reset role");
+    diffs.push(...(await contractProblems(db, { stage: "post", inTransaction: true })).map((x) => "contract: " + x));
     if (diffs.length) throw new Error("upgrade: something would change (" + diffs.join(", ") + "); rolled back");
     await db.query("reset role");
     await db.query("commit");

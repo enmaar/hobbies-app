@@ -225,7 +225,9 @@ async function deliverFrom(ctx, j, st) {
 async function runJob(batch, j, ctx, depth = 0) {
   if (j.privacy !== "ORDINARY") return answer(j, "REFUSED", { reason: "a private job never leaves the phone" });
   // External review F02: a job id names one request forever (across batches); a second phone plans with its own job id.
-  const bound = (await ctx.db.query("select fin.job_bound($1, $2, $3, $4) as b", [j.jobId, j.logicalKey, j.entitlementRef, batch.app])).rows[0].b;
+  // Final closeout F02: the binding is written in the same locked step as the check, before anything else (also when the
+  // job only retrieves a result another job id already has), so an accepted id can never later name another request.
+  const bound = (await ctx.db.query("select fin.bind_job($1, $2, $3, $4) as b", [j.jobId, j.logicalKey, j.entitlementRef, batch.app])).rows[0].b;
   if (!bound) return answer(j, "REFUSED", { reason: "this job id already names another request" });
   let st = await status(ctx, j.logicalKey);
   if (st) {
@@ -252,14 +254,19 @@ async function runJob(batch, j, ctx, depth = 0) {
   }
   // Try 2 of a job whose try 1 actually delivered a good picture (for example one that arrived late): that picture is
   // the job's result; nothing is paid again (review A-F1). The journal itself refuses try 2 while try 1 is open (A-F2).
-  if (!st && j.attempt === 2) {
+  // Final closeout F03: checked before EVERY dispatch of try 2, also when its intent already exists (created earlier,
+  // never dispatched); the journal position of this check goes with the reservation (fin.reserve_try), so a try-1
+  // picture recorded after this check is never paid over.
+  let t1Seen;
+  if (j.attempt === 2) {
     const k1 = j.logicalKey.replace(/:t2#(\d+)$/, ":t1#$1");
     const s1 = await status(ctx, k1);
+    t1Seen = s1 ? Number(s1.seen_seq) : null;
     const got = s1 && (await deliverFrom(ctx, j, s1));
     if (got && got.answer === "DELIVERED") return got;
     // External review F03: try 1 declared a picture whose bytes are not here (yet): it is being recovered, so try 2
     // waits; it is never paid while try 1 may still be the job's result.
-    if (got && got.answer === "UNCERTAIN") return answer(j, "UNCERTAIN", { reason: "try 1's picture is being recovered; try 2 waits" });
+    if (got && got.answer === "UNCERTAIN") return answer(j, "UNCERTAIN", { intent: st?.intent ?? null, reason: "try 1's picture is being recovered; try 2 waits" });
   }
   // Choose the route: the job's own, or its approved fallback while the provider is down. Once an intent exists its
   // provider and model are fixed (a provider switch then needs a new job: the owner's re-queue).
@@ -289,7 +296,8 @@ async function runJob(batch, j, ctx, depth = 0) {
     }
   }
   const gw = new Gateway({ db: ctx.db, provider: ctx.providerFor(route), worker: ctx.worker, timeoutMs: ctx.timeoutMs ?? 2000 });
-  const r = await gw.run(intent);
+  if (ctx.beforeDispatch) await ctx.beforeDispatch(j);   // tests only: a deterministic point between the check and the dispatch
+  const r = await gw.run(intent, j.attempt === 2 ? { t1Seen } : {});
   st = await status(ctx, j.logicalKey);
   switch (r.status) {
     case "settled": case "already_done": {
@@ -302,13 +310,20 @@ async function runJob(batch, j, ctx, depth = 0) {
     case "refused": {
       // External review F01: this try already had its one attempt (another worker ran it while this one waited): the
       // journal's record of that attempt is the answer, never a second attempt.
-      if (/one attempt/.test(r.reason ?? "") && depth < 1) return runJob(batch, j, ctx, depth + 1);
+      // Final closeout F03: try 1's picture arrived after this run looked: look again (it is delivered if it is good).
+      if (/one attempt|try 1's picture arrived/.test(r.reason ?? "") && depth < 1) return runJob(batch, j, ctx, depth + 1);
       // Another worker may own this try right now (or just finished it): the journal's state decides, never a resend.
       const got = await deliverFrom(ctx, j, st);
       if (got && got.answer === "DELIVERED") return got;
       if (st.attempts.some((a) => OPEN.includes(a.state))) return answer(j, "UNCERTAIN", { intent, reason: "another worker has this try open; it is never sent twice" });
       if (/attempt limit/.test(r.reason ?? "")) return answer(j, "REFUSED", { intent, reason: r.reason });
       return answer(j, "DEFERRED", { intent, reason: r.reason ?? "refused" });
+    }
+    case "not_sent": {
+      // The journal refused to send (final closeout F03: try 1's picture arrived after the reservation, which was
+      // released free; or the approval, freeze or lease changed). Nothing reached the provider: look again once.
+      if (depth < 1) return runJob(batch, j, ctx, depth + 1);
+      return answer(j, "DEFERRED", { intent, reason: "not sent (the journal refused); asked again later" });
     }
     default: return answer(j, "UNCERTAIN", { intent, reason: "held until it is reconciled (never sent again)" });
   }

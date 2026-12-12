@@ -8,6 +8,18 @@
 set role fin_owner;
 set search_path = fin, pg_catalog;
 
+-- Final closeout F02 (ChatGPT 8.4): a job id that only RETRIEVES a result (a second phone's own new id for a key that
+-- already has its intent) is bound durably too, by a JOB_BIND entry in the same chained ledger (no money, no intent), so
+-- it can never later name another request. The only schema change of P4-13a: one more ledger entry type and its unique
+-- index (one binding per job id); every row already written stays byte-identical.
+alter table fin.ledger drop constraint ledger_type_check;
+alter table fin.ledger add constraint ledger_type_check check (type in (
+    'GENESIS','APPROVE','REVOKE','TRANSFER','RAISE','OPERATIONAL_START','MONTH_OPEN','FREEZE','UNFREEZE',
+    'INTENT','INTENT_STATUS','RESERVE','MARK_SENDING','RECEIVED','LATE_ANSWER','HOLD','RELEASE','SETTLE','DISPOSE',
+    'ADJUST','UNMATCHED_CHARGE','RECON_OPEN','RECON','RESOLVE','CONTRADICTION','JOB_BIND'));
+create unique index ledger_one_job_bind on fin.ledger ((payload->>'job_id')) where type = 'JOB_BIND';
+create index ledger_intent_job_id on fin.ledger ((payload->'job'->>'job_id')) where type = 'INTENT';
+
 -- A product job's logical key, as the phone builds it (GenKeys.logicalKey):
 --   gen:<category>:<target asset id>:<entitlement hash 16 hex>:<save history h+24 hex>:<identity v>:<canon v>:<profile>:t<try>#<ordinal>
 -- The same key = the same paid try of the same job forever (any phone, any restore); the journal refuses a second intent
@@ -34,16 +46,41 @@ create function fin._job_key_ok(p_job jsonb) returns boolean language sql stable
     false)
 $$;
 
--- External review F02: a job id names ONE request forever. Another intent that carries this job id must be the same job
--- (same key apart from its try, same entitlement, same app). A second phone re-plans with its OWN new job id. True when
--- the job id is free or bound to this very request.
+-- External review F02: a job id names ONE request forever. Every intent that carries this job id, and every JOB_BIND of
+-- it (final closeout F02), must be the same job (same key apart from its try, same entitlement, same app). A second
+-- phone re-plans with its OWN new job id. True when the job id is free or bound to this very request.
 create function fin.job_bound(p_job_id text, p_logical_key text, p_entitlement_ref text, p_app text) returns boolean
 language sql stable security definer set search_path = fin, pg_catalog as $$
   select not exists (select 1 from fin.ledger l where l.type = 'INTENT' and l.payload->'job'->>'job_id' = p_job_id
     and (regexp_replace(l.payload->>'logical_key', ':t[12]#', ':t#') is distinct from regexp_replace(p_logical_key, ':t[12]#', ':t#')
          or l.payload->>'entitlement_ref' is distinct from p_entitlement_ref
          or l.payload->'job'->>'app' is distinct from p_app))
+  and not exists (select 1 from fin.ledger l where l.type = 'JOB_BIND' and l.payload->>'job_id' = p_job_id
+    and (regexp_replace(l.payload->>'logical_key', ':t[12]#', ':t#') is distinct from regexp_replace(p_logical_key, ':t[12]#', ':t#')
+         or l.payload->>'entitlement_ref' is distinct from p_entitlement_ref
+         or l.payload->>'app' is distinct from p_app))
 $$;
+
+-- Final closeout F02: binds a job id to its request in ONE locked step, before the runner does anything else with the
+-- job (create an intent, or only retrieve what the journal already has). False = the id already names another request.
+-- An id that an intent or an earlier binding already carries needs no new entry; otherwise one JOB_BIND entry (no money).
+create function fin.bind_job(p_job_id text, p_logical_key text, p_entitlement_ref text, p_app text) returns boolean
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+begin
+  perform fin._lock();
+  if coalesce(p_job_id, '') !~ '^job_[0-9a-f]{32}$' or coalesce(p_logical_key, '') !~ '^gen:.+:t[12]#[1-9][0-9]{0,5}$'
+     or coalesce(p_entitlement_ref, '') !~ '^[A-Za-z0-9:._@/-]{1,200}$'
+     or coalesce(p_app, '') not in ('com.hobbies.tracker', 'com.hobbies.tracker.test') then
+    raise exception 'fin: bad job binding';
+  end if;
+  if not fin.job_bound(p_job_id, p_logical_key, p_entitlement_ref, p_app) then return false; end if;
+  if not exists (select 1 from fin.ledger l where l.type = 'INTENT' and l.payload->'job'->>'job_id' = p_job_id)
+     and not exists (select 1 from fin.ledger l where l.type = 'JOB_BIND' and l.payload->>'job_id' = p_job_id) then
+    perform fin._append('JOB_BIND', null, null, null, null, null, 0, null, jsonb_build_object(
+      'job_id', p_job_id, 'logical_key', p_logical_key, 'entitlement_ref', p_entitlement_ref, 'app', p_app));
+  end if;
+  return true;
+end $$;
 
 -- One product generation job -> one intent (P4-13a). The route (provider account, model, quote and every billable
 -- dimension's price and maximum) comes from the gateway's owner-approved route table, never from the phone.
@@ -132,7 +169,10 @@ create function fin.job_status(p_logical_key text) returns jsonb language sql st
                                    -- not use up the try (internal verification M-01).
                                    'sent', exists (select 1 from fin.ledger l where l.attempt = a.id and l.type = 'MARK_SENDING')) order by a.n)
                           from fin.v_attempt a where a.intent = i.id), '[]'::jsonb),
-    'receipt', fin.receipt(i.id)) end
+    'receipt', fin.receipt(i.id),
+    -- Final closeout F03: the journal position this read saw (one statement = one snapshot). A try 2 reserves only
+    -- with it (fin.reserve_try), so a try-1 picture recorded after the runner looked is never paid over.
+    'seen_seq', (select h.seq from fin.head h where h.id = 1)) end
   from (select 1) one left join fin.v_intent i on i.logical_key = p_logical_key
 $$;
 
@@ -213,7 +253,17 @@ do $$ begin
   end if;
 end $$;
 
-create function fin.reserve(p_intent text, p_worker text) returns jsonb
+-- Final closeout F03: try 1 of this try-2 intent got a picture (on time or late) recorded AFTER journal position p_seq.
+create function fin._t1_picture_after(p_intent text, p_seq bigint) returns boolean
+language sql stable set search_path = fin, pg_catalog as $$
+  select exists (select 1 from fin.v_intent i2
+                   join fin.v_intent i1 on i1.logical_key = regexp_replace(i2.logical_key, ':t2#([0-9]+)$', ':t1#\1')
+                   join fin.ledger l on l.intent = i1.id and l.type in ('RECEIVED', 'LATE_ANSWER')
+                                    and l.payload->>'output_sha256' is not null
+                  where i2.id = p_intent and i2.logical_key ~ '^gen:.+:t2#[0-9]+$' and l.seq > coalesce(p_seq, -1))
+$$;
+
+create function fin._reserve_gen(p_intent text, p_worker text) returns jsonb
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 begin
   perform fin._lock();
@@ -226,6 +276,60 @@ begin
     return '{"ok":false,"reason":"this generation try already had its one attempt (never sent again; a new try is its own intent)","one_attempt":true}';
   end if;
   return fin._reserve_any(p_intent, p_worker);
+end $$;
+
+-- The gateway's reserve. A product try 2 reserves only through fin.reserve_try (with the runner's view of try 1).
+create function fin.reserve(p_intent text, p_worker text) returns jsonb
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+begin
+  perform fin._lock();
+  if exists (select 1 from fin.v_intent i where i.id = p_intent and i.logical_key ~ '^gen:.+:t2#[0-9]+$') then
+    return '{"ok":false,"reason":"a try 2 reserves only with the runner''s view of try 1 (fin.reserve_try)"}';
+  end if;
+  return fin._reserve_gen(p_intent, p_worker);
+end $$;
+
+-- Final closeout F03: reserve with the journal position at which the runner checked try 1 (job_status seen_seq). A try-1
+-- picture recorded after that position is checked first: nothing is reserved or sent, the runner looks again.
+create function fin.reserve_try(p_intent text, p_worker text, p_t1_seen bigint) returns jsonb
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+begin
+  perform fin._lock();
+  if p_t1_seen is null then
+    return '{"ok":false,"reason":"no view of try 1 (nothing reserved)"}';
+  end if;
+  if fin._t1_picture_after(p_intent, p_t1_seen) then
+    return '{"ok":false,"reason":"try 1''s picture arrived after the runner looked; it is checked first (nothing sent)","t1_picture":true}';
+  end if;
+  return fin._reserve_gen(p_intent, p_worker);
+end $$;
+
+-- Final closeout F03: the last check before sending, in the same lock as fin.record_answer. A try 2 whose try 1 got a
+-- picture after this reservation is never sent: the reservation is released at once (free; it never reached the
+-- provider, so the try is not used up) and the runner checks try 1's picture first.
+alter function fin.mark_sending(text, text, text, text) rename to _mark_sending_any;
+revoke all on function fin._mark_sending_any(text, text, text, text) from public;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'fin_gateway') then
+    execute 'revoke all on function fin._mark_sending_any(text, text, text, text) from fin_gateway';
+  end if;
+end $$;
+
+create function fin.mark_sending(p_attempt text, p_worker text, p_provider_account text, p_model text) returns boolean
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare a fin.v_attempt; rs bigint;
+begin
+  perform fin._lock();
+  select * into a from fin.v_attempt where id = p_attempt;
+  if found and a.state = 'RESERVED' and a.lease_owner = fin._lease(p_worker) then
+    select max(l.seq) into rs from fin.ledger l where l.attempt = a.id and l.type = 'RESERVE';
+    if fin._t1_picture_after(a.intent, rs) then
+      perform fin._append('RELEASE', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
+        'reason', 'try 1''s picture arrived after this reservation; never sent', 'documented_free_refusal', false));
+      return false;
+    end if;
+  end if;
+  return fin._mark_sending_any(p_attempt, p_worker, p_provider_account, p_model);
 end $$;
 
 -- External review F03: an answer that arrives after the owner DISPOSED a held attempt is kept as that attempt's
