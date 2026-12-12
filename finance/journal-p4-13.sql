@@ -295,8 +295,8 @@ create function fin.reserve_try(p_intent text, p_worker text, p_t1_seen bigint) 
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 begin
   perform fin._lock();
-  if p_t1_seen is null then
-    return '{"ok":false,"reason":"no view of try 1 (nothing reserved)"}';
+  if p_t1_seen is null or p_t1_seen > (select h.seq from fin.head h where h.id = 1) then
+    return '{"ok":false,"reason":"no valid view of try 1 (nothing reserved)"}';
   end if;
   if fin._t1_picture_after(p_intent, p_t1_seen) then
     return '{"ok":false,"reason":"try 1''s picture arrived after the runner looked; it is checked first (nothing sent)","t1_picture":true}';
