@@ -32,6 +32,14 @@ import java.io.IOException
  *    the job's own record when it is gone. Nothing is sent or paid for that.
  *  - A delivered picture whose bytes the library finally refuses (FAILED) counts as a failed try (review B-F2): the
  *    second try, or the owner's re-queue, instead of waiting forever.
+ *  - External review F04: a pass works for ONE save: the restore generation and the save history it started with. A
+ *    picture is registered only if, under the library lock and in the same step, neither has changed; otherwise it is
+ *    kept aside on its job (its charge too) and stored on a later pass of its own save, never in another save's library.
+ *  - External review F05: a ready job's picture must be READY in the library and owned by its entitlement and its job;
+ *    a restored row that is pending or lost an owner is repaired from the job's record (nothing sent). A version search
+ *    that meets many other pictures remembers where it stopped, so it always reaches a free version.
+ *  - External review F06: at most [GenWire.MAX_JOBS] jobs go in one batch; more go in further batches of the same pass,
+ *    highest priority first, each written as DISPATCHED before it is sent.
  */
 class GenQueue(
     private val store: JobStore,
@@ -44,6 +52,9 @@ class GenQueue(
     private val newJobId: () -> String = GenRules::newJobId,
 ) {
     private val lock = Mutex()
+    /** The save this pass works for: the restore generation and the history it started with (F04). */
+    private var passGen: Long = 0
+    private var passHistory: String = ""
 
     sealed interface Planned {
         data class Added(val job: GenJob) : Planned
@@ -85,49 +96,62 @@ class GenQueue(
     /** One pass: stale check, finish delivered pictures, then ask the gateway about every askable job. Safe to repeat. */
     suspend fun runOnce(): Run = lock.withLock {
         var run = Run()
+        // A restore is running: nothing now (the next pass works for whichever save it leaves). F04: the generation is read
+        // BEFORE the history, so a restore that finishes in between shows as a changed generation at registration.
+        val g0 = library.generationNow() ?: return run
         // No hero yet (or a restored save without one): there is no save history to work for. Nothing changes (review
         // B-F3: a missing history never makes jobs stale) and nothing is asked.
         val h = history() ?: return run
+        passGen = g0; passHistory = h
         // 1. Another save history: never sent, and never stored into this save's library. Planning it again in its own
         //    history revives it; the journal then answers what it already has (nothing is paid twice).
         for (j in store.all().filter { !it.state.final && it.history != h }) {
             save(j.copy(state = GenState.STALE_DEPENDENCY, reason = "planned for another save history"), "gen-stale")
             run = run.copy(stale = run.stale + 1)
         }
-        // 2. Review B-F1: a stored or ready picture of this history whose library row is gone (an exact restore replaced
-        //    the rows), holds other bytes, or lost its owner, is stored again from the job's own record.
+        // 2. Review B-F1 / external review F05: a stored or ready picture of this history whose library row is gone (an
+        //    exact restore replaced the rows), holds other bytes, lost an owner, or (for a READY job) is not READY there, is
+        //    stored again from the job's own record: the same bytes re-register (owners added) and download again.
         for (j in store.all().filter { (it.state == GenState.READY || it.state == GenState.STORED) && it.history == h && it.asset != null }) {
             val v = j.storedVersion?.let { library.row(j.targetAsset, it) }
-            if (v != null && v.sha256 == j.asset!!.sha256 && j.entitlementRef in v.refs) continue
+            if (v != null && v.sha256 == j.asset!!.sha256 && j.entitlementRef in v.refs && j.jobId in v.refs &&
+                (j.state == GenState.STORED || v.state == DownloadState.READY)) continue
             val back = save(j.copy(state = GenState.VALIDATED, reason = "its picture was not in the library (restore); stored again"), "gen-reattach")
             run = tally(run.copy(reattached = run.reattached + 1), finish(back))
         }
         // 3. Pictures already delivered: check, store and download (also after a crash in the middle).
         for (j in store.all().filter { it.state in DELIVERED_STEPS }) run = tally(run, finish(j))
-        // 4. Ask about the rest, in priority order, as one batch.
+        // 4. Ask about the rest, in priority order, in batches of at most GenWire.MAX_JOBS (F06): each batch is written
+        //    as DISPATCHED just before it goes out, so after a crash exactly the jobs that may have been sent are asked again.
         val due = store.all().filter { it.state.askable && it.history == h && it.privacy == GenPrivacy.ORDINARY }.sortedWith(GenRules.ORDER)
-        if (due.isEmpty()) return run
-        val sent = due.map { save(it.copy(state = GenState.DISPATCHED, reason = null), "gen-dispatch") }
-        val text = try {
-            gateway.ask(GenWire.jobBatch(app, h, sent))
-        } catch (e: IOException) {
-            // Unknown whether the gateway got it: the jobs stay DISPATCHED and are asked again (never sent twice).
-            for (j in sent) save(j.copy(reason = "gateway unreachable; will ask again"), null)
-            return run.copy(unreachable = true)
-        }
-        val results = when (val p = GenWire.parseResults(text, sent.associate { it.jobId to it.logicalKey })) {
-            is GenWire.Parsed.Ok -> p.value
-            is GenWire.Parsed.Rejected -> {
-                store.event(GenEvent(now(), "gen-bad-answer", "*", GenRules.safeText(p.reason) ?: ""))
-                for (j in sent) save(j.copy(reason = GenRules.safeText("the gateway's answer was refused: " + p.reason)), null)
-                return run.copy(rejected = p.reason)
+        for (part in due.chunked(GenWire.MAX_JOBS)) {
+            // A restore started since this pass began: the rest waits for the next pass (it works for the right save).
+            if (!stillOurs()) break
+            val sent = part.map { save(it.copy(state = GenState.DISPATCHED, reason = null), "gen-dispatch") }
+            val text = try {
+                gateway.ask(GenWire.jobBatch(app, h, sent))
+            } catch (e: IOException) {
+                // Unknown whether the gateway got it: the jobs stay DISPATCHED and are asked again (never sent twice).
+                for (j in sent) save(j.copy(reason = "gateway unreachable; will ask again"), null)
+                return run.copy(unreachable = true)
             }
+            val results = when (val p = GenWire.parseResults(text, sent.associate { it.jobId to it.logicalKey })) {
+                is GenWire.Parsed.Ok -> p.value
+                is GenWire.Parsed.Rejected -> {
+                    store.event(GenEvent(now(), "gen-bad-answer", "*", GenRules.safeText(p.reason) ?: ""))
+                    for (j in sent) save(j.copy(reason = GenRules.safeText("the gateway's answer was refused: " + p.reason)), null)
+                    return run.copy(rejected = p.reason)
+                }
+            }
+            val byId = sent.associateBy { it.jobId }
+            run = run.copy(asked = run.asked + sent.size)
+            for (r in results) run = tally(run, apply(byId.getValue(r.jobId), r))
         }
-        val byId = sent.associateBy { it.jobId }
-        run = run.copy(asked = sent.size)
-        for (r in results) run = tally(run, apply(byId.getValue(r.jobId), r))
         run
     }
+
+    /** True while the save this pass started for is still the current save (no restore since, same history). */
+    private fun stillOurs(): Boolean = library.generationNow() == passGen && history() == passHistory
 
     private fun tally(r: Run, s: GenState): Run = when (s) {
         GenState.READY -> r.copy(ready = r.ready + 1)
@@ -185,13 +209,18 @@ class GenQueue(
                     width = a.width, height = a.height, source = a.source, provider = a.provider, model = a.model,
                     promptVersion = a.promptVersion, jobRef = j.intent ?: j.jobId, createdAt = now(), refs = setOf(j.entitlementRef, j.jobId),
                 )
-                when (val reg = library.register(v)) {
+                // F04: registered only for the save this pass works for (checked with the registration, under the lock).
+                when (val reg = library.registerIf(v, passGen) { history() == passHistory && j.history == passHistory }) {
+                    null -> return save(j.copy(storedVersion = version, reason = "a restore ran meanwhile; its picture is kept for its own save"),
+                        "gen-quarantine").state
                     is Registered.New, is Registered.Same -> { stored = true; break }
                     is Registered.Conflict -> { store.event(GenEvent(now(), "gen-version-bump", j.jobId, "version $version holds other bytes")); version++ }
                     is Registered.Invalid -> return save(j.copy(state = GenState.PERMANENT_FAILURE, reason = "the library refused the picture: ${reg.reason}"), "gen-failed").state
                 }
             }
-            if (!stored) return save(j.copy(reason = "no free library version found"), null).state
+            // F05: the search continues where it stopped on the next pass (never back at the start), so it reaches a free
+            // version however many other pictures it meets. Accepted bytes are never replaced.
+            if (!stored) return save(j.copy(storedVersion = version, reason = "still looking for a free library version"), null).state
             j = save(j.copy(state = GenState.STORED, storedVersion = version), "gen-stored")
         }
         if (j.state == GenState.STORED) {

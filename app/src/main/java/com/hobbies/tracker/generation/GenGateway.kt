@@ -180,7 +180,11 @@ class MockGenGateway(
             if (r1 == null || r1.outcome == "held" || r1.outcome == "cancelled") {
                 return res(j, GenAnswer.UNCERTAIN, "try 1 has not ended; it is never retried while uncertain")
             }
-            if (r1.outcome == "settled") persist.bytes(r1.sha!!)?.let { b -> if (sha(b) == r1.sha) return delivered(j, r1) }
+            if (r1.outcome == "settled") {
+                // External review F03: try 1's declared picture whose bytes are not here is being recovered: try 2 waits.
+                val b = persist.bytes(r1.sha!!) ?: return res(j, GenAnswer.UNCERTAIN, "try 1's picture is being recovered; try 2 waits")
+                if (sha(b) == r1.sha) return delivered(j, r1)
+            }
         }
         var route = ROUTES.firstOrNull { it.id == j.route }
         if (route == null || route.category != j.category || j.profile != "std") return res(j, GenAnswer.DEFERRED, "no approved route for this job")
