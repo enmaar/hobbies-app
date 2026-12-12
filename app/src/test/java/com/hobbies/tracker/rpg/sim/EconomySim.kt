@@ -137,6 +137,14 @@ object EconomySim {
         var allPerksDay = -1
         val goldBySource = LinkedHashMap<String, Long>()
         val spent = LinkedHashMap<String, Long>()
+        /** Duplicate-sticker refunds from packs the player bought (gold recycled by the shop, not a reward). */
+        var packRefunds = 0L
+        /** Each moment's XP without the class bonus (exact: the bonus moments earned at 1.2x). */
+        val baseXpByMoment = LinkedHashMap<Moment, Double>()
+        /** The first integrity problems seen (empty in a clean run). */
+        val problems = ArrayList<String>()
+        /** The end state (for tests). */
+        var finalState: RpgState? = null
         var surprises = 0
         var pity = 0
         var finished = 0
@@ -198,7 +206,7 @@ object EconomySim {
 
         var st = RpgState(heroClass = cls.name, name = "Sim", startedAt = T0, seed = seed * 1_000_003L + 7)
         val pause = HashSet<LocalDate>()
-        val everOwned = HashMap<String, Int>()
+        val watch = Integrity()
         var first = true
         var hero: Hero? = null
 
@@ -227,6 +235,7 @@ object EconomySim {
             fun pack(): Boolean {
                 val r = Random(st.seed * 17 + st.packsOpened * 7919L + 3)
                 val (n, _) = Shop.pack(st, now) { Rpg.roll("pack", st.perk(Perk.LUCKY), r) } ?: return false
+                out.packRefunds += n.gold - (st.gold - Gear.PACK_COST)
                 st = Ledger.guard(st, n, now); out.spent.merge("pack", Gear.PACK_COST.toLong(), { a, b -> a + b }); return true
             }
             when (cfg.spending) {
@@ -237,9 +246,11 @@ object EconomySim {
 
         fun auditNow() {
             out.ledgerChecks++
-            if (!Ledger.audit(st).ok || st.ledger.drift > 0) out.ledgerFailures++
-            // Nothing earned is ever lost: a sticker count never goes down (packs and rewards only add).
-            st.stickers.forEach { (k, v) -> if (v < (everOwned[k] ?: 0)) out.lostItems++; everOwned[k] = maxOf(v, everOwned[k] ?: 0) }
+            val bad = watch.ledger(st)
+            if (bad.isNotEmpty()) { out.ledgerFailures++; if (out.problems.size < 20) out.problems += bad }
+            val gone = hero?.let { watch.lost(st, it.copy(state = st)) } ?: emptyList()
+            out.lostItems += gone.size
+            if (gone.isNotEmpty() && out.problems.size < 20) out.problems += gone.map { "lost: $it" }
         }
 
         fun round(now: Long) {
@@ -252,6 +263,8 @@ object EconomySim {
                     Rpg.roll(pull, s.perk(Perk.LUCKY), Random((s.seed xor id.hashCode().toLong()) * 31 + id.length))
                 }
                 out.duplicatePaid += ev.size - ev.distinctBy { it.id }.size + ev.count { it.id in before.claimed }
+                // What was actually paid: never an id that was already claimed before this round, never one id twice.
+                out.duplicatePaid += pay.got.count { (e, _) -> e.id in before.claimed } + (pay.got.size - pay.got.distinctBy { it.first.id }.size)
                 for ((e, _) in pay.got) {
                     out.goldBySource.merge(e.kind, e.gold.toLong(), { a, b -> a + b })
                     if (e.kind in setOf("crit", "chest", "lucky")) out.surprises++
@@ -348,6 +361,11 @@ object EconomySim {
         // The class bonus share, exactly: each title's XP was earned at its moment's rate, the bonus moments at 1.2x.
         val momentOf = items.mapValues { it.value.moment }
         out.totalRawXp = Stable.rawXp(st.stable)
+        for ((k, v) in st.stable.xp) {
+            val m = momentOf[k.toLongOrNull()] ?: continue
+            out.baseXpByMoment.merge(m, if (m in cls.bonusMoments) v.xp / 1.2 else v.xp) { a, b -> a + b }
+        }
+        out.finalState = st
         out.bonusMomentXp = st.stable.xp.entries.filter { (k, _) -> momentOf[k.toLongOrNull()]?.let { it in cls.bonusMoments } == true }.sumOf { it.value.xp }
         out.fingerprint = fp(h)
         st.stable.xp.forEach { (k, v) -> out.xpByTitle[k] = v.xp }
@@ -362,13 +380,48 @@ object EconomySim {
         MediaType.ANIME, MediaType.SERIES -> i.seasonCounts.let { c -> c.isNotEmpty() && i.season >= c.size && i.episode >= c.last() }
     }
 
+    /**
+     * Review round 1: everything the run checks after each write, in one place so a test can show it fires.
+     * Ledger: balances vs entries (drift), a reward paid twice net, a reward paid but not claimed, a new ledger issue.
+     * Nothing earned is lost: sticker counts, perk ranks, home, level, weapon and armor tier never go down.
+     */
+    class Integrity {
+        private val stickers = HashMap<String, Int>()
+        private val perks = HashMap<String, Int>()
+        private var home = 0; private var level = 0; private var weapon = 0; private var armor = 0
+        private var issues = 0
+        fun ledger(st: RpgState): List<String> {
+            val a = Ledger.audit(st)
+            val out = ArrayList<String>()
+            if (!a.ok) out += "balances differ from the ledger"
+            if (st.ledger.drift > 0) out += "drift entries: ${st.ledger.drift}"
+            a.overPaid.forEach { out += "paid twice: $it" }
+            a.unclaimed.forEach { out += "paid, not claimed: $it" }
+            if (st.ledger.issues.size > issues) out += "new ledger issue: ${st.ledger.issues.last()}"
+            issues = st.ledger.issues.size
+            return out
+        }
+        fun lost(st: RpgState, h: Hero): List<String> {
+            val out = ArrayList<String>()
+            st.stickers.forEach { (k, v) -> if (v < (stickers[k] ?: 0)) out += "sticker $k"; stickers[k] = maxOf(v, stickers[k] ?: 0) }
+            stickers.keys.filter { it !in st.stickers && stickers[it]!! > 0 }.toList().forEach { out += "sticker $it"; stickers[it] = 0 }
+            st.perks.forEach { (k, v) -> if (v < (perks[k] ?: 0)) out += "perk $k"; perks[k] = maxOf(v, perks[k] ?: 0) }
+            perks.keys.filter { k -> k !in st.perks && perks[k]!! > 0 }.toList().forEach { out += "perk $it"; perks[it] = 0 }
+            if (st.home < home) out += "home"; home = maxOf(home, st.home)
+            if (h.level < level) out += "level"; level = maxOf(level, h.level)
+            if (h.weaponTier < weapon) out += "weapon"; weapon = maxOf(weapon, h.weaponTier)
+            if (h.armorTier < armor) out += "armor"; armor = maxOf(armor, h.armorTier)
+            return out
+        }
+    }
+
     // ------------------------------------------------------------------ the profiles (kit §1 simulation matrix)
 
     private fun h(m: Moment, p: Double, a: Int, b: Int) = Habit(m, p, a, b)
 
     val ordinary = Profile("ordinary", "Ordinary: a few sessions a week, all five moments",
         listOf(h(Moment.CAR, 0.45, 1, 2), h(Moment.QUICK, 0.45, 2, 5), h(Moment.DECK, 0.25, 1, 2), h(Moment.BIG_SCREEN, 0.12, 1, 2), h(Moment.BEDTIME, 0.5, 1, 2)))
-    val ownerMix = Profile("owner-mix", "Five moments, daily car + bedtime, manga in short bursts (no Kobo)",
+    val ownerMix = Profile("five-moments", "Five moments often, manga in short bursts (no Kobo)",
         listOf(h(Moment.CAR, 0.7, 1, 2), h(Moment.QUICK, 0.6, 3, 8), h(Moment.DECK, 0.35, 1, 3), h(Moment.BIG_SCREEN, 0.15, 1, 2), h(Moment.BEDTIME, 0.8, 1, 2)))
     val busy = Profile("busy-one", "Busy: mostly one favourite hobby, busy weeks",
         listOf(h(Moment.QUICK, 0.6, 2, 6), h(Moment.BEDTIME, 0.15, 1, 1)), specials = setOf(Special.BUSY_WEEKS))

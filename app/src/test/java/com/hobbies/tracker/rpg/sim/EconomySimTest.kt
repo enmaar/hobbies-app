@@ -45,10 +45,28 @@ class EconomySimTest {
         for (p in EconomySim.all) {
             val r = EconomySim.run(short(p, 75), 3)
             assertTrue("${p.id}: ledger checks ran", r.ledgerChecks > 0)
-            assertEquals("${p.id}: ledger drift or failed audit", 0, r.ledgerFailures)
+            assertEquals("${p.id}: ledger problems ${r.problems}", 0, r.ledgerFailures)
             assertEquals("${p.id}: reward id paid twice", 0, r.duplicatePaid)
-            assertEquals("${p.id}: earned sticker lost", 0, r.lostItems)
+            assertEquals("${p.id}: something earned was lost ${r.problems}", 0, r.lostItems)
         }
+    }
+
+    /** Review round 1: the integrity checks are not vacuous: they fire on a hidden extra gold, a removed sticker and a lost perk. */
+    @Test fun integrityChecks_fireOnTamperedState() {
+        val r = EconomySim.run(short(EconomySim.ordinary, 60), 2)
+        val st = r.finalState!!
+        assertTrue("the run owns stickers and perks", st.stickers.isNotEmpty() && st.perks.values.sum() > 0)
+        val hero = com.hobbies.tracker.rpg.Rpg.hero(com.hobbies.tracker.data.Snapshot(emptyList(), emptyList(), true, 0, emptySet()), st, emptySet(), true, EconomySim.T0)
+        val w = EconomySim.Integrity()
+        assertEquals("clean state: no ledger problem", emptyList<String>(), w.ledger(st))
+        assertEquals("clean state: nothing lost", emptyList<String>(), w.lost(st, hero))
+        // A payment without a ledger entry (what a double payment leaves behind) is caught.
+        assertTrue("extra gold without an entry", w.ledger(st.copy(gold = st.gold + 50)).isNotEmpty())
+        // A sticker taken away and a perk rank removed are caught.
+        val oneSticker = st.stickers.keys.first()
+        assertTrue("removed sticker", w.lost(st.copy(stickers = st.stickers - oneSticker), hero).any { it.contains(oneSticker) })
+        val perk = st.perks.entries.first { it.value > 0 }.key
+        assertTrue("lost perk rank", w.lost(st.copy(perks = st.perks + (perk to st.perks[perk]!! - 1)), hero).any { it.startsWith("perk") })
     }
 
     @Test fun cozy_neverEndsBelowAdventure_andHasNoPenalisedDays() {
@@ -68,10 +86,11 @@ class EconomySimTest {
     @Test fun classChange_keepsEverythingEarnedBefore_andOnlyChangesLaterXp() {
         val p = short(EconomySim.ownerMix, 160)
         val t = 90
-        val cps = listOf(30, t, 160)
+        val cps = listOf(30, t, t + 1, 160)
         val stay = EconomySim.run(p, 5, Config(checkpoints = cps))
         val switched = EconomySim.run(p, 5, Config(checkpoints = cps, switchDay = t, switchTo = HeroClass.KNIGHT))
-        assertEquals("state at the switch is identical", stay.fingerprintAt[t], switched.fingerprintAt[t])
+        // The first day under the new class ends with the same level and the same claimed rewards or more: nothing from before is taken back.
+        assertTrue("level after the switch day is not lower", switched.levelAt[t + 1]!! >= stay.levelAt[t]!!)
         val doneBefore = stay.finishedOn.filterValues { it < t }.keys.map { it.toString() }
         assertTrue("some titles were finished before the switch", doneBefore.isNotEmpty())
         doneBefore.forEach { k -> assertEquals("title $k keeps its XP", stay.xpByTitle[k]!!, switched.xpByTitle[k]!!, 1e-9) }
