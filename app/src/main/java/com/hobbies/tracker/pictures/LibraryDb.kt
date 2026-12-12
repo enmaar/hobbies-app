@@ -16,7 +16,9 @@ import androidx.room.Transaction
 /**
  * P4-11 (D152): the picture library's own database `library.db` (schema v1, exported in `app/schemas/`). It is separate
  * from `hobbies.db` (which stays at version 7), not in the Hobbies backup (P4-12 adds that) and left out of Android's
- * own backup. There is deliberately no DELETE anywhere in [LibraryDao]: rows are permanent.
+ * own backup. Rows are permanent: the only DELETE in [LibraryDao] is [LibraryDao.replaceAllForRestore], the one
+ * transaction of an exact restore (P4-12a, D153), which replaces every row with the backup's while the library is paused
+ * (the replaced rows stay in the restore's safety copy; no picture file is ever deleted).
  */
 @Entity(tableName = "asset_versions", primaryKeys = ["assetId", "version"], indices = [Index("sha256"), Index("state")])
 data class AssetVersionRow(
@@ -72,6 +74,17 @@ abstract class LibraryDao {
     @Insert abstract suspend fun event(e: LibraryEventRow)
     @Query("SELECT * FROM library_events ORDER BY seq DESC LIMIT :n") abstract suspend fun events(n: Int): List<LibraryEventRow>
 
+    @Query("DELETE FROM asset_refs") abstract suspend fun clearRefsForRestore()
+    @Query("DELETE FROM asset_versions") abstract suspend fun clearRowsForRestore()
+
+    /** P4-12a (D153): an exact restore's picture rows, all or nothing. Called only by [RoomLibraryStore.replaceAllForRestore]. */
+    @Transaction
+    open suspend fun replaceAllForRestore(rows: List<AssetVersionRow>, refs: List<AssetRefRow>) {
+        clearRefsForRestore(); clearRowsForRestore()
+        rows.forEach { insertRow(it) }
+        insertRefs(refs)
+    }
+
     @Transaction
     open suspend fun insertWithRefs(r: AssetVersionRow, refs: List<AssetRefRow>) { insertRow(r); insertRefs(refs) }
 }
@@ -86,11 +99,17 @@ abstract class LibraryDatabase : RoomDatabase() {
     }
 }
 
+/**
+ * P4-11 review B-F7 (P4-12a): a state written by a newer build reads as QUEUED (owned, will be checked and downloaded
+ * again) instead of throwing.
+ */
+internal fun stateOf(s: String): DownloadState = DownloadState.entries.firstOrNull { it.name == s } ?: DownloadState.QUEUED
+
 /** [LibraryStore] on the Room database. */
 class RoomLibraryStore(private val dao: LibraryDao) : LibraryStore {
     private suspend fun AssetVersionRow.toAsset() = AssetVersion(
         assetId, version, kind, sha256, bytes, mime, width, height, source, provider, model, promptVersion, jobRef, createdAt,
-        spoiler, revealed, canonical, DownloadState.valueOf(state), attempts, lastError, verifiedAt, dao.refs(assetId, version).toSet(),
+        spoiler, revealed, canonical, stateOf(state), attempts, lastError, verifiedAt, dao.refs(assetId, version).toSet(),
     )
 
     override suspend fun get(assetId: String, version: Int) = dao.row(assetId, version)?.toAsset()
@@ -98,15 +117,18 @@ class RoomLibraryStore(private val dao: LibraryDao) : LibraryStore {
         val refs = dao.allRefs().groupBy({ it.assetId to it.version }, { it.ref })
         return dao.rows().map { r ->
             AssetVersion(r.assetId, r.version, r.kind, r.sha256, r.bytes, r.mime, r.width, r.height, r.source, r.provider, r.model,
-                r.promptVersion, r.jobRef, r.createdAt, r.spoiler, r.revealed, r.canonical, DownloadState.valueOf(r.state), r.attempts,
+                r.promptVersion, r.jobRef, r.createdAt, r.spoiler, r.revealed, r.canonical, stateOf(r.state), r.attempts,
                 r.lastError, r.verifiedAt, refs[r.assetId to r.version].orEmpty().toSet())
         }
     }
-    override suspend fun insert(v: AssetVersion) = dao.insertWithRefs(
-        AssetVersionRow(v.assetId, v.version, v.kind, v.sha256, v.bytes, v.mime, v.width, v.height, v.source, v.provider, v.model,
-            v.promptVersion, v.jobRef, v.createdAt, v.spoiler, v.revealed, v.canonical, v.state.name, v.attempts, v.lastError, v.verifiedAt),
-        v.refs.map { AssetRefRow(v.assetId, v.version, it) },
-    )
+    private fun rowOf(v: AssetVersion) = AssetVersionRow(v.assetId, v.version, v.kind, v.sha256, v.bytes, v.mime, v.width, v.height,
+        v.source, v.provider, v.model, v.promptVersion, v.jobRef, v.createdAt, v.spoiler, v.revealed, v.canonical, v.state.name, v.attempts,
+        v.lastError, v.verifiedAt)
+
+    override suspend fun insert(v: AssetVersion) = dao.insertWithRefs(rowOf(v), v.refs.map { AssetRefRow(v.assetId, v.version, it) })
+
+    override suspend fun replaceAllForRestore(rows: List<AssetVersion>) =
+        dao.replaceAllForRestore(rows.map { rowOf(it) }, rows.flatMap { v -> v.refs.map { AssetRefRow(v.assetId, v.version, it) } })
     override suspend fun addRefs(assetId: String, version: Int, refs: Set<String>) =
         dao.insertRefs(refs.map { AssetRefRow(assetId, version, it) }).count { it != -1L }
     override suspend fun setState(assetId: String, version: Int, state: DownloadState, attempts: Int, lastError: String?, verifiedAt: Long?) =

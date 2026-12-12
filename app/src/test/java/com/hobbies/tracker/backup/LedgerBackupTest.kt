@@ -58,7 +58,7 @@ class LedgerBackupTest {
         val phone = Stores(listOf(manga()), ledgered())
         val text = BackupFormat.encode(engine(phone).snapshot())
         val d = BackupFormat.decode(text)
-        assertEquals(13, d.version)
+        assertTrue("format 13 or newer (P4-12a: 14)", d.version >= 13); assertEquals(BackupFormat.CURRENT, d.version)
         assertTrue("the file carries the ledger", d.rpg.toString().contains("\"ledger\""))
         val asOld = BackupCheck.inspect(text, true, current = 12)
         assertTrue(asOld is Inspection.Problem)

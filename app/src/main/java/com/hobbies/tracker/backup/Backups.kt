@@ -11,6 +11,7 @@ import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -37,8 +38,11 @@ object RestoreGuard {
     val generation: Long get() = epoch.generation
 }
 
-/** The phone's real stores behind [SaveStores]. */
-class AndroidSaveStores(private val c: Context) : SaveStores {
+/**
+ * The phone's real stores behind [SaveStores]. [folder] (P4-12a): the backup folder whose picture copies a restore may
+ * use (by default the chosen backup folder; Hobbies Test hooks may pass a test folder).
+ */
+class AndroidSaveStores(private val c: Context, private val folder: suspend () -> DocStore? = { Backups.chosenFolder(c) }) : SaveStores {
     override suspend fun readItems() = c.repo.allItemsOnce()
     override suspend fun readLogs() = c.repo.allLogsOnce()
     override suspend fun replaceItemsAndLogs(items: List<com.hobbies.tracker.data.Item>, logs: List<com.hobbies.tracker.data.LogEntry>) = c.repo.replaceAll(items, logs)
@@ -56,6 +60,27 @@ class AndroidSaveStores(private val c: Context) : SaveStores {
     override suspend fun addOps(ops: List<com.hobbies.tracker.data.OpRecord>) = c.repo.addOps(ops)
     override suspend fun readOutbox() = c.repo.outboxOnce()
     override suspend fun putBackOutbox(entries: List<com.hobbies.tracker.data.OutboxEntry>) = c.repo.putBackOutbox(entries)
+
+    // P4-12a (D153): the picture library. A phone that never had a picture keeps having no library files at all.
+    private val lib get() = com.hobbies.tracker.pictures.Libraries.get(c)
+    private val hasLib get() = com.hobbies.tracker.pictures.Libraries.exists(c)
+
+    override suspend fun readLibrary() = if (hasLib) lib.manifest() else emptyList()
+
+    override suspend fun replaceLibrary(entries: List<com.hobbies.tracker.pictures.PictureEntry>) {
+        if (entries.isEmpty() && !hasLib) return
+        lib.replaceForRestore(entries)
+    }
+
+    override suspend fun pictureFilesProblem(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? =
+        if (com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries).isEmpty()) null else lib.bytesProblem(entries)
+
+    override suspend fun preparePictures(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? =
+        if (com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries).isEmpty()) null
+        else PictureRestore.prepare(lib, entries, folder, BuildConfig.IS_TEST)
+
+    // Closeout F01: a backup only calls a picture ready after its file passed the full check (a phone without a library: nothing to do).
+    override suspend fun checkPictureFiles() { if (hasLib) lib.verifyAll() }
 }
 
 /** One backup you can go back to, kept on the phone. */
@@ -79,7 +104,69 @@ object Backups {
 
     fun dir(c: Context) = File(c.filesDir, "backups").apply { mkdirs() }
 
-    fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) })
+    /** Hobbies Test only (P4-12a crash checks): called at each restore step; ignored in the real app. */
+    @Volatile var testCheckpoint: ((String) -> Unit)? = null
+    /** Hobbies Test only (P4-12a): a stand-in backup folder for the device checks; ignored in the real app. */
+    @Volatile var testFolder: DocStore? = null
+
+    fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) },
+        checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) }, gate = saveGate)
+
+    /** Closeout F02: restores, recoveries and every backup's snapshot meet here (see [SaveGate]). */
+    private val saveGate = SaveGate()
+
+    /** The restore preview's line about the backup's pictures (see [PictureRestore.availability]); null when it needs none. */
+    suspend fun pictureAvailability(c: Context, data: BackupData): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val entries = BackupFormat.libraryOf(data).orEmpty()
+            if (com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries).isEmpty()) null
+            else PictureRestore.availability(com.hobbies.tracker.pictures.Libraries.get(c), entries, { chosenFolder(c) }, isTest)
+        }.getOrElse { "couldn't be checked yet; they are checked again before anything changes" }
+    }
+
+    /** The backup folder the owner chose (or, in Hobbies Test, the hooks' stand-in), or null. */
+    suspend fun chosenFolder(c: Context): DocStore? {
+        if (isTest) testFolder?.let { return it }
+        val uri = c.repo.prefs.get().backupFolderUri ?: return null
+        return SafFolder(c, Uri.parse(uri))
+    }
+
+    /**
+     * P4-12a (A-L3, D153): runs a restore (or its start-up recovery) with the picture library paused: a running download
+     * finishes or is set aside first, and none starts until the restore has committed or been put back.
+     */
+    suspend fun <T> withPicturesPaused(c: Context, needed: Boolean, block: suspend () -> T): T =
+        if (needed || com.hobbies.tracker.pictures.Libraries.exists(c)) com.hobbies.tracker.pictures.Libraries.get(c).paused { block() } else block()
+
+    /** P4-12a: what a picture backup in the folder needs (null when there is nothing to do with pictures). */
+    private fun picturePlan(c: Context, data: BackupData): PictureCopies.Plan? {
+        val entries = runCatching { BackupFormat.libraryOf(data) }.getOrNull().orEmpty()
+        if (entries.isEmpty() && !com.hobbies.tracker.pictures.Libraries.exists(c)) return null
+        val lib = com.hobbies.tracker.pictures.Libraries.get(c)
+        fun good(sha: String) = runCatching {
+            val f = lib.blobFile(sha); f.isFile && com.hobbies.tracker.pictures.PictureLibrary.sha256(f) == sha
+        }.getOrDefault(false)
+        return PictureCopies.Plan(
+            needed = com.hobbies.tracker.pictures.PictureManifest.neededFiles(entries),
+            localFile = { sha -> lib.blobFile(sha).takeIf { it.isFile }?.inputStream() },
+            localNeeded = localNeeded(c),
+            localOk = ::good,
+        )
+    }
+
+    /** Every picture file a backup kept on this phone needs; null when one of them can't be read (then nothing is pruned). */
+    private fun localNeeded(c: Context): Set<String>? {
+        val out = HashSet<String>()
+        // Closeout F03: a failed listing or a picture list that can't be read means "uncertain": nothing is pruned.
+        val files = dir(c).listFiles() ?: return null
+        for (f in files.filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }) {
+            val text = runCatching { readLimited(f.inputStream()) }.getOrNull() ?: return null
+            val ok = BackupCheck.inspect(text, isTest) as? Inspection.Ok ?: return null
+            val lib = try { BackupFormat.libraryOf(ok.data) } catch (e: Exception) { return null } ?: continue
+            out += com.hobbies.tracker.pictures.PictureManifest.neededFiles(lib).keys
+        }
+        return out
+    }
 
     suspend fun build(c: Context): BackupData = engine(c).snapshot()
 
@@ -89,28 +176,37 @@ object Backups {
     // ------------------------------------------------------------------ making backups
 
     /** "Create backup now" and the daily job: a checked copy on the phone, plus one in the folder if one is chosen. */
-    suspend fun backupNow(c: Context): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun backupNow(c: Context): Result<Unit> = withContext(Dispatchers.IO) { backupLock.withLock { backupNowLocked(c) } }
+
+    /**
+     * P4-12a review round 1 (A-F4 / B-M2): one backup at a time (the daily job and the button), so one backup's picture
+     * clean-up can never remove a copy another backup has just made sure of but not yet written its file for.
+     */
+    private val backupLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun backupNowLocked(c: Context): Result<Unit> {
         val prefs = c.repo.prefs
-        val text = BackupFormat.encode(build(c))
+        val data = build(c)
+        val text = BackupFormat.encode(data)
         val local = runCatching { writeDailyLocal(c, text) }
         if (local.isFailure) {
             prefs.setBackupError("The backup on this phone failed: ${friendly(local.exceptionOrNull())}")
-            return@withContext Result.failure(local.exceptionOrNull()!!)
+            return Result.failure(local.exceptionOrNull()!!)
         }
         val folder = prefs.get().backupFolderUri
         if (folder != null) {
             // The copy on the phone worked, so it counts even if the folder fails; the folder problem is shown apart.
             prefs.setLastBackup(System.currentTimeMillis())
-            val r = runCatching { writeToFolder(c, Uri.parse(folder), text) }
+            val r = runCatching { writeToFolder(c, Uri.parse(folder), text, data) }
             if (r.isFailure) {
                 prefs.setFolderError("The copy in your backup folder failed: ${friendly(r.exceptionOrNull())}")
-                return@withContext Result.failure(r.exceptionOrNull()!!)
+                return Result.failure(r.exceptionOrNull()!!)
             }
             prefs.setLastFolderBackup(System.currentTimeMillis())
-            return@withContext Result.success(Unit)
+            return Result.success(Unit)
         }
         prefs.setLastBackup(System.currentTimeMillis())
-        Result.success(Unit)
+        return Result.success(Unit)
     }
 
     /** Today's checked copy on the phone. Old copies are only removed after the new one passed its check. */
@@ -164,26 +260,67 @@ object Backups {
     }
 
     /** A new dated file in the folder, read back and checked; then older backups of ours are removed (see [FolderBackup]). */
-    private fun writeToFolder(c: Context, tree: Uri, text: String) {
-        FolderBackup.write(SafFolder(c, tree), text, prefix, isTest, KEEP_FOLDER)
+    private fun writeToFolder(c: Context, tree: Uri, text: String, data: BackupData) {
+        FolderBackup.write(SafFolder(c, tree), text, prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data))
     }
 
-    /** A picked folder through Android's document picker. */
-    private class SafFolder(private val c: Context, private val tree: Uri) : DocStore {
+    /** Hobbies Test only (P4-12a device checks): the same folder backup, into [folder]. */
+    internal suspend fun writeToFolderForTest(c: Context, folder: DocStore): String = withContext(Dispatchers.IO) { backupLock.withLock {
+        val data = build(c)
+        FolderBackup.write(folder, BackupFormat.encode(data), prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data))
+    } }
+
+    /** A picked folder through Android's document picker ([dirId]: a subfolder inside it, P4-12a pictures). */
+    private class SafFolder(private val c: Context, private val tree: Uri, dirId: String? = null) : DocStore {
         private val cr get() = c.contentResolver
+        private val dir = dirId ?: DocumentsContract.getTreeDocumentId(tree)
         private fun uri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-        override fun list(): List<DocStore.Doc> {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val out = mutableListOf<DocStore.Doc>()
-            cr.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cur ->
-                while (cur.moveToNext()) out += DocStore.Doc(cur.getString(0), cur.getString(1) ?: "")
+        /** Each child with its MIME type (folders are MIME_TYPE_DIR). */
+        /** Closeout F03: set when the provider's last listing said it may be incomplete (still loading, or an error). */
+        private var partial = false
+        private fun children(): List<Pair<DocStore.Doc, String?>> {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dir)
+            val out = mutableListOf<Pair<DocStore.Doc, String?>>()
+            val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_MIME_TYPE)
+            cr.query(children, cols, null, null, null)?.use { cur ->
+                val x = cur.extras
+                partial = x != null && (x.getBoolean(DocumentsContract.EXTRA_LOADING, false) || x.getString(DocumentsContract.EXTRA_ERROR) != null)
+                while (cur.moveToNext()) {
+                    val size = if (cur.isNull(2)) -1L else cur.getLong(2)
+                    out += DocStore.Doc(cur.getString(0), cur.getString(1) ?: "", size) to cur.getString(3)
+                }
             } ?: error("Couldn't open the backup folder")
             return out
         }
+        override fun list(): List<DocStore.Doc> = children().filter { it.second != DocumentsContract.Document.MIME_TYPE_DIR }.map { it.first }
+        override fun listComplete(): List<DocStore.Doc>? = runCatching { list() }.getOrNull()?.takeIf { !partial }
         override fun create(name: String): DocStore.Doc {
-            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val doc = DocumentsContract.createDocument(cr, parent, "application/json", name) ?: error("Couldn't create a file in the backup folder")
+            val parent = uri(dir)
+            // P4-12a: picture copies are plain bytes; backups stay JSON.
+            val mime = if (PictureCopies.shaOf(name) != null) "application/octet-stream" else "application/json"
+            val doc = DocumentsContract.createDocument(cr, parent, mime, name) ?: error("Couldn't create a file in the backup folder")
             return DocStore.Doc(DocumentsContract.getDocumentId(doc), name)
+        }
+        override fun subfolder(name: String, create: Boolean): DocStore? {
+            children().firstOrNull { it.second == DocumentsContract.Document.MIME_TYPE_DIR && it.first.name == name }?.let { return SafFolder(c, tree, it.first.id) }
+            if (!create) return null
+            val doc = DocumentsContract.createDocument(cr, uri(dir), DocumentsContract.Document.MIME_TYPE_DIR, name)
+                ?: error("Couldn't make the pictures folder in the backup folder")
+            return SafFolder(c, tree, DocumentsContract.getDocumentId(doc))
+        }
+        override fun readBytes(id: String, limit: Long): ByteArray = (cr.openInputStream(uri(id)) ?: throw java.io.IOException("Couldn't read a picture copy")).use { s ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = s.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > limit) throw java.io.IOException("a picture copy is bigger than it should be")
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
         }
         override fun write(id: String, bytes: ByteArray) {
             cr.openOutputStream(uri(id), "wt")?.use { it.write(bytes); it.flush() } ?: error("Couldn't write to the backup folder")
@@ -288,7 +425,12 @@ object Backups {
                 com.hobbies.tracker.sync.Sync.drained {
                     // Library edits that had already started (finish, reorder, covers…) finish first; new ones wait out.
                     if (!c.repo.awaitEditsDone()) RestoreResult.NotStarted("Hobbies was still saving a change. Try again in a moment.")
-                    else c.repo.withProgressPaused { engine(c).restore(data, beforeRelease) }
+                    else c.repo.withProgressPaused {
+                        // P4-12a (A-L3): the picture library is paused for the whole restore.
+                        val needed = runCatching { BackupFormat.libraryOf(data) }.getOrNull()?.isNotEmpty() == true
+                        // Closeout F02: the save gate before the library pause, the same order a backup takes them in.
+                        saveGate.locked { withPicturesPaused(c, needed) { engine(c).restore(data, beforeRelease) } }
+                    }
                 }
             }
         } finally {
@@ -316,7 +458,7 @@ object Backups {
             c.cloud.drained {
                 com.hobbies.tracker.sync.Sync.drained {
                     c.repo.awaitEditsDone(30_000) // at start there are hardly any; recovery goes ahead regardless
-                    c.repo.withProgressPaused { e.recoverIfNeeded() }
+                    c.repo.withProgressPaused { saveGate.locked { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } } }
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }

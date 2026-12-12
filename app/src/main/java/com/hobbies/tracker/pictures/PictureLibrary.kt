@@ -22,6 +22,12 @@ interface LibraryStore {
     suspend fun setState(assetId: String, version: Int, state: DownloadState, attempts: Int, lastError: String?, verifiedAt: Long?)
     suspend fun setRevealed(assetId: String, version: Int, revealed: Boolean)
     suspend fun event(at: Long, kind: String, key: String, detail: String)
+    /**
+     * P4-12a (D153): an exact restore replaces every row and owner ref with [rows], in one transaction. The only way rows
+     * leave the library, used only by a restore while the library is paused (the replaced rows stay in the restore's
+     * safety copy, and no picture file is ever deleted).
+     */
+    suspend fun replaceAllForRestore(rows: List<AssetVersion>)
 }
 
 /** Where the bytes come from. P4-11 has no real online provider yet (D152); tests and Hobbies Test use local sources. */
@@ -46,7 +52,7 @@ class PictureLibrary(
     private val store: LibraryStore,
     private val source: (String) -> AssetSource?,
     /** Free bytes on the library's disk (the phone: `File.usableSpace`). */
-    private val freeBytes: () -> Long = { root.usableSpace },
+    private val freeBytes: () -> Long = { LibraryRules.usableSpace(root) },
     /** The restore generation (RestoreGuard), or null while a restore or recovery runs. */
     private val generation: () -> Long? = { 0L },
     private val now: () -> Long = System::currentTimeMillis,
@@ -59,10 +65,28 @@ class PictureLibrary(
     val quarantine = File(root, "quarantine")
     private val lock = Mutex()
 
+    /** P4-12a (A-L3): marks a coroutine that holds this library's lock through [paused], so library calls inside it don't wait on themselves. */
+    private class Held(val lib: PictureLibrary) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<Held>
+    }
+
+    // Inline, so the callers' early returns keep working exactly as they did with withLock.
+    private suspend inline fun <T> locked(block: () -> T): T =
+        if (kotlin.coroutines.coroutineContext[Held]?.lib === this) block() else lock.withLock { block() }
+
+    /**
+     * P4-12a (A-L3, D153): runs [block] with the library paused. It waits for a running download to finish (or set its
+     * bytes aside as stale), and no download, check or repair starts until [block] ends. Restores and their start-up
+     * recovery run inside this. Library calls made from inside [block] go straight through.
+     */
+    suspend fun <T> paused(block: suspend () -> T): T = lock.withLock {
+        kotlinx.coroutines.withContext(Held(this)) { block() }
+    }
+
     private fun dirs() { blobs.mkdirs(); staging.mkdirs(); quarantine.mkdirs() }
     fun blobFile(sha: String): File { require(LibraryRules.validSha(sha)); return File(blobs, sha) }
 
-    suspend fun register(v: AssetVersion): Registered = lock.withLock {
+    suspend fun register(v: AssetVersion): Registered = locked {
         LibraryRules.problem(v)?.let { return Registered.Invalid(it) }
         val old = store.get(v.assetId, v.version)
         if (old == null) {
@@ -80,10 +104,10 @@ class PictureLibrary(
     }
 
     /** Downloads one version (or confirms it). Safe to call again at any time. */
-    suspend fun fetch(assetId: String, version: Int): Fetched = lock.withLock { fetchLocked(assetId, version) }
+    suspend fun fetch(assetId: String, version: Int): Fetched = locked { fetchLocked(assetId, version) }
 
     /** Downloads everything that is owned but not READY, in order; stops at the first space problem. */
-    suspend fun drain(): List<Fetched> = lock.withLock {
+    suspend fun drain(): List<Fetched> = locked {
         val out = mutableListOf<Fetched>()
         for (v in store.all().filter { it.state in setOf(DownloadState.QUEUED, DownloadState.WAITING_SPACE, DownloadState.BROKEN) }) {
             val r = fetchLocked(v.assetId, v.version)
@@ -102,7 +126,8 @@ class PictureLibrary(
         return try {
             fetchChecked(v, g0, part)
         } catch (e: kotlinx.coroutines.CancellationException) {
-            cleanUp(v, part, "cancelled"); throw e
+            // P4-11 verification N2 (P4-12a): the clean-up itself can't be cancelled, so the row never stays DOWNLOADING.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { cleanUp(v, part, "cancelled") }; throw e
         } catch (e: Throwable) {
             cleanUp(v, part, "error: ${e.javaClass.simpleName}")
             Fetched.Failed(store.get(v.assetId, v.version) ?: v, "error: ${e.javaClass.simpleName}")
@@ -139,6 +164,10 @@ class PictureLibrary(
         val result = try {
             val src = source(v.source) ?: throw IOException("no source for this picture")
             src.open(v.source).use { input -> writeStaged(input, part, v.bytes) }
+        } catch (e: TooLong) {
+            // P4-11 verification N1 (P4-12a): more bytes than declared are wrong bytes, not a network problem.
+            moveToQuarantine(part, "rejected-${v.sha256}")
+            return fail(v, "longer than declared", badBytes = true)
         } catch (e: IOException) {
             deleteStaging(part)
             val low = !LibraryRules.roomFor(freeBytes(), v.bytes, reserve()) || isNoSpace(e)
@@ -240,7 +269,7 @@ class PictureLibrary(
     }
 
     /** A manual retry: FAILED, BROKEN or WAITING_SPACE go back to the queue with a fresh attempt count. */
-    suspend fun retry(assetId: String, version: Int): Boolean = lock.withLock {
+    suspend fun retry(assetId: String, version: Int): Boolean = locked {
         val v = store.get(assetId, version) ?: return false
         if (v.state !in setOf(DownloadState.FAILED, DownloadState.BROKEN, DownloadState.WAITING_SPACE)) return false
         store.setState(assetId, version, DownloadState.QUEUED, 0, null, v.verifiedAt)
@@ -251,7 +280,7 @@ class PictureLibrary(
     data class Recovery(val stagingCleaned: Int, val requeued: Int, val broken: Int)
 
     /** On start: clean unfinished staging files, re-queue interrupted downloads, flag READY rows whose file is gone. */
-    suspend fun recover(): Recovery = lock.withLock {
+    suspend fun recover(): Recovery = locked {
         dirs()
         var cleaned = 0
         staging.listFiles()?.forEach { if (deleteStaging(it)) cleaned++ }
@@ -278,7 +307,7 @@ class PictureLibrary(
     data class Check(val checked: Int, val ok: Int, val broken: Int, val repaired: Int, val mismatched: Int = 0)
 
     /** Full checksum (and declared type/size check) of every READY and BROKEN row's file. A damaged file is set aside in quarantine (never deleted). */
-    suspend fun verifyAll(): Check = lock.withLock {
+    suspend fun verifyAll(): Check = locked {
         dirs()
         var checked = 0; var ok = 0; var broken = 0; var repaired = 0; var mismatched = 0
         for (v in store.all().filter { it.state == DownloadState.READY || it.state == DownloadState.BROKEN }) {
@@ -316,7 +345,98 @@ class PictureLibrary(
 
     suspend fun rows(): List<AssetVersion> = store.all()
 
-    suspend fun reveal(assetId: String, version: Int) = store.setRevealed(assetId, version, true)
+    /** Free bytes on the library's disk, and the reserve that always stays free (D152). */
+    fun freeSpace(): Long = freeBytes()
+    fun reserveBytes(): Long = reserve()
+
+    // ------------------------------------------------------------------ P4-12a (D153): backups and exact restore
+
+    /** What a backup records: every row as a [PictureEntry] (READY = its bytes must come along; anything else = pending). */
+    suspend fun manifest(): List<PictureEntry> = PictureManifest.of(store.all())
+
+    /**
+     * Exact restore, step "write the picture rows": every row and owner becomes exactly [entries]. Only call this inside
+     * [paused] (a restore holds it), after [bytesProblem] said every needed file is here. Files are never touched:
+     * pictures the restored save doesn't have keep their files (listed as unreferenced).
+     */
+    suspend fun replaceForRestore(entries: List<PictureEntry>) = locked {
+        val t = now()
+        store.replaceAllForRestore(entries.map { it.toAsset(t) })
+        store.event(t, "restore", "*", "${entries.size} pictures, ${entries.count { it.needsBytes }} with files")
+    }
+
+    /** Null when every file [entries] needs is here with the right length, SHA-256, type and pixel size; else the first problem. */
+    suspend fun bytesProblem(entries: List<PictureEntry>): String? = locked {
+        for ((sha, e) in PictureManifest.neededFiles(entries)) {
+            val f = blobFile(sha)
+            if (!f.isFile) return@locked "a picture file is missing (${e.key})"
+            if (f.length() != e.bytes || sha256(f) != sha) return@locked "a picture file is damaged (${e.key})"
+            fileMetaProblem(f, e.toAsset(0))?.let { return@locked "a picture file doesn't match its description (${e.key}: $it)" }
+        }
+        null
+    }
+
+    /**
+     * Closeout F04: a picture whose file IS on this phone with the right bytes, but whose entry declares another type or
+     * pixel size: the restore must refuse before anything changes (the readback would only catch it after the save was
+     * written). Every BYTES entry is checked, not one per file. Null when there is none.
+     */
+    suspend fun descriptionProblem(entries: List<PictureEntry>): String? = locked {
+        for (e in entries.filter { it.needsBytes }) {
+            val f = blobFile(e.sha256)
+            val v = e.toAsset(0)
+            if (!bytesGood(f, v)) continue
+            fileMetaProblem(f, v)?.let { return@locked "a picture (${e.key}) doesn't match its description ($it)" }
+        }
+        null
+    }
+
+    /** The files [entries] need that this phone doesn't have yet, checked (sha256 -> entry). */
+    suspend fun missingFiles(entries: List<PictureEntry>): Map<String, PictureEntry> = locked {
+        PictureManifest.neededFiles(entries).filterValues { e -> !bytesGood(blobFile(e.sha256), e.toAsset(0)) }
+    }
+
+    sealed interface Adopted {
+        data object Here : Adopted
+        data class Added(val bytes: Long) : Adopted
+        data class Refused(val why: String) : Adopted
+    }
+
+    /**
+     * Brings one picture file into the store from a backup copy (a restore's first step, before anything in the save
+     * changes): staged, length/SHA-256/type/pixel size checked, fsynced, atomically renamed into `blobs/`. Wrong bytes are
+     * set aside in quarantine. Harmless if the restore then stops: the file is content-addressed and simply unreferenced.
+     */
+    suspend fun adopt(e: PictureEntry, open: () -> InputStream): Adopted = locked {
+        dirs()
+        val v = e.toAsset(0)
+        val blob = blobFile(e.sha256)
+        if (bytesGood(blob, v)) return@locked if (fileMetaProblem(blob, v) == null) Adopted.Here else Adopted.Refused("doesn't match its description")
+        if (!LibraryRules.roomFor(freeBytes(), e.bytes, reserve())) return@locked Adopted.Refused("not enough free space")
+        val part = File(staging, "${e.sha256}-${now()}-${seq.incrementAndGet()}.part")
+        val got = try {
+            open().use { writeStaged(it, part, e.bytes) }
+        } catch (x: TooLong) {
+            moveToQuarantine(part, "restore-rejected-${e.sha256}"); return@locked Adopted.Refused("longer than declared")
+        } catch (x: IOException) {
+            deleteStaging(part)
+            return@locked Adopted.Refused(if (isNoSpace(x)) "not enough free space" else "couldn't be read")
+        }
+        val problem = when {
+            got.count != e.bytes -> "cut off"
+            got.sha != e.sha256 -> "damaged"
+            else -> headerProblem(got.head, v)
+        }
+        if (problem != null) { moveToQuarantine(part, "restore-rejected-${e.sha256}"); return@locked Adopted.Refused(problem) }
+        if (blob.exists()) moveToQuarantine(blob, "damaged-${e.sha256}")
+        Files.move(part.toPath(), blob.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        syncDir(blobs)
+        store.event(now(), "restore-file", e.key, e.sha256)
+        Adopted.Added(e.bytes)
+    }
+
+    /** Closeout F05 (A-L3): like every other change, waits while the library is paused (a restore). */
+    suspend fun reveal(assetId: String, version: Int) = locked { store.setRevealed(assetId, version, true) }
 
     data class Stats(
         val rows: Int, val byState: Map<DownloadState, Int>, val blobCount: Int, val blobBytes: Long, val free: Long, val reserve: Long,
@@ -339,6 +459,7 @@ class PictureLibrary(
     }
 
     private class Staged(val count: Long, val sha: String, val head: ByteArray)
+    private class TooLong : IOException("longer than declared")
 
     private fun writeStaged(input: InputStream, part: File, declared: Long): Staged {
         val md = MessageDigest.getInstance("SHA-256")
@@ -351,7 +472,7 @@ class PictureLibrary(
                 if (n < 0) break
                 count += n
                 // Never write past what the manifest declared (+1 so "too long" is noticed): bounded disk use.
-                if (count > declared) throw IOException("longer than declared")
+                if (count > declared) throw TooLong()
                 md.update(buf, 0, n)
                 if (head.size() < HEAD) head.write(buf, 0, minOf(n, HEAD - head.size()))
                 out.write(buf, 0, n)

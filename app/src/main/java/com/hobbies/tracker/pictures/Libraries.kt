@@ -35,7 +35,7 @@ object Libraries {
                 root = root,
                 store = RoomLibraryStore(d.dao()),
                 source = { ref -> sourceFor(app, ref) },
-                freeBytes = { (if (BuildConfig.IS_TEST) testFreeBytes else null) ?: root.usableSpace },
+                freeBytes = { (if (BuildConfig.IS_TEST) testFreeBytes else null) ?: LibraryRules.usableSpace(root) },
                 generation = { RestoreGuard.epoch.current() },
             ).also { lib = it }
         }

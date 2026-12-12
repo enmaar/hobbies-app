@@ -4,6 +4,7 @@ import com.hobbies.tracker.data.BackupData
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.rpg.RpgState
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -46,6 +47,41 @@ interface SaveStores {
      */
     suspend fun readOutbox(): List<com.hobbies.tracker.data.OutboxEntry> = emptyList()
     suspend fun putBackOutbox(entries: List<com.hobbies.tracker.data.OutboxEntry>) {}
+    /** P4-12a (D153): the picture library's manifest (empty when this phone has no pictures). */
+    suspend fun readLibrary(): List<com.hobbies.tracker.pictures.PictureEntry> = emptyList()
+    /** P4-12a: replaces every picture row with [entries] (one transaction; picture files are never touched). */
+    suspend fun replaceLibrary(entries: List<com.hobbies.tracker.pictures.PictureEntry>) {}
+    /**
+     * P4-12a: makes sure every file [entries] needs is on this phone, checked, copying missing ones from the backup
+     * folder's picture copies, BEFORE anything in the save changes. Returns why that isn't possible (missing, damaged,
+     * cut-off file, no space, no folder), or null when every needed file is here.
+     */
+    suspend fun preparePictures(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? = null
+    /** P4-12a: null when every file [entries] needs is here and checked (length, SHA-256, type, size); else the problem. */
+    suspend fun pictureFilesProblem(entries: List<com.hobbies.tracker.pictures.PictureEntry>): String? = null
+    /**
+     * Closeout F01: before a backup (never the restore's own safety copy) every ready picture's file is checked in full;
+     * a damaged or mismatching file stops counting as ready (the library's own check: set aside, BROKEN / FAILED, owners
+     * kept), so no backup ever says it carries bytes that aren't there.
+     */
+    suspend fun checkPictureFiles() {}
+}
+
+/**
+ * Closeout F02: one save, one writer at a time between restores and backups. A restore or a start-up recovery holds it for
+ * its whole run; every backup (daily, button, folder, "Save a copy…", safety copies of other features) takes its snapshot
+ * inside it, so a backup can never catch a half-restored save. Reentrant within one coroutine (a restore's own safety
+ * copy, a hook reading the save inside a restore), so it never waits on itself. Order: taken after the cloud/sync/edit
+ * holds and before the picture library's pause, the same order for restores and backups.
+ */
+class SaveGate {
+    private val m = kotlinx.coroutines.sync.Mutex()
+    private class Held(val gate: SaveGate) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<Held>
+    }
+    suspend fun <T> locked(block: suspend () -> T): T =
+        if (kotlin.coroutines.coroutineContext[Held]?.gate === this) block()
+        else m.withLock { kotlinx.coroutines.withContext(Held(this)) { block() } }
 }
 
 sealed interface RestoreResult {
@@ -61,10 +97,15 @@ sealed interface RestoreResult {
 
 /**
  * Exact restore with a way back. Steps:
+ * 0. (P4-12a, D153) Every picture file the backup needs is made available on the phone and checked, copied in from the
+ *    backup folder if needed. Files are content-addressed and never deleted, so this changes nothing in the save; any
+ *    problem stops the restore here. The caller holds the picture library paused for the whole restore (A-L3).
  * 1. A full safety copy of the phone's current save is written and read back to check it.
  * 2. A small journal file says "a restore is running, the way back is <safety copy>".
- * 3. Items + history (one Room transaction), then settings, then the hero are replaced.
- * 4. The result is read back and its fingerprint must equal the backup's.
+ * 3. Items + history (one Room transaction), then settings, then the hero, then the picture rows (one library.db
+ *    transaction) are replaced.
+ * 4. The result is read back and its fingerprint must equal the backup's; the picture rows must equal its picture
+ *    manifest and every needed picture file is checked again (length, SHA-256, type, pixel size).
  * 5. The journal is removed.
  * If step 3 or 4 fails, the safety copy is put back the same way. If the app is closed in the middle,
  * [recoverIfNeeded] finds the journal on the next start and puts the safety copy back.
@@ -82,6 +123,8 @@ class RestoreEngine(
     private val clock: () -> Long = { System.currentTimeMillis() },
     /** Tests only: called at each step ("journal-written", "committed") so a kill can be simulated there. */
     private val checkpoint: (String) -> Unit = {},
+    /** Closeout F02: shared by every engine of one app (see [SaveGate]). */
+    private val gate: SaveGate = SaveGate(),
 ) {
     /**
      * The restore notes. [committed] is set only after the restored save was read back and matched the backup,
@@ -106,23 +149,41 @@ class RestoreEngine(
     fun protectedCopy(): String? = if (!journal.exists()) null
         else runCatching { journalJson.decodeFromString(Journal.serializer(), journal.readText()).safetyCopy }.getOrNull()
 
-    private class Reading(val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings, val dayRuleAt: Long, val ui: String?) {
-        val fp by lazy { BackupFormat.fingerprint(items, logs, hero, settings) + ":" + dayRuleAt + ":" + ui }
+    private class Reading(
+        val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings, val dayRuleAt: Long, val ui: String?,
+        val library: List<com.hobbies.tracker.pictures.PictureEntry>,
+    ) {
+        val fp by lazy {
+            BackupFormat.fingerprint(items, logs, hero, settings) + ":" + dayRuleAt + ":" + ui + ":" +
+                com.hobbies.tracker.pictures.PictureManifest.fingerprint(library)
+        }
     }
 
-    private suspend fun readAll() = Reading(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings(), stores.readDayRuleAt(), stores.readUi())
+    private suspend fun readAll() = Reading(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings(), stores.readDayRuleAt(),
+        stores.readUi(), stores.readLibrary())
 
     /**
      * Builds a sealed v3 backup of what's on the phone now. The three stores can't be read in one transaction, so
      * everything is read twice: only when both readings are identical is the save known to be one consistent moment
      * (nothing changed while it was being read). Otherwise it waits briefly and tries again.
      */
-    suspend fun snapshot(): BackupData {
+    /**
+     * A backup of the whole save (closeout F01/F02): taken inside the save gate, so never during a restore or recovery,
+     * after every ready picture's file was checked.
+     */
+    suspend fun snapshot(): BackupData = gate.locked {
+        stores.checkPictureFiles()
+        snapshotNow()
+    }
+
+    /** The restore's own safety copy: inside the restore, as the save is (no picture check, never depends on files). */
+    private suspend fun snapshotNow(): BackupData {
         repeat(SNAPSHOT_TRIES) { attempt ->
             val a = readAll()
             val b = readAll()
             if (a.fp == b.fp) return BackupFormat.make(b.items, b.logs, b.hero, b.settings, isTestApp, appVersion, clock(),
-                BackupFormat.dayRuleExtras(b.dayRuleAt) + BackupFormat.opsExtras(stores.readOps()) + BackupFormat.uiExtras(b.ui))
+                BackupFormat.dayRuleExtras(b.dayRuleAt) + BackupFormat.opsExtras(stores.readOps()) + BackupFormat.uiExtras(b.ui) +
+                    BackupFormat.libraryExtras(b.library))
             if (attempt < SNAPSHOT_TRIES - 1) kotlinx.coroutines.delay(150L * (attempt + 1))
         }
         throw IllegalStateException("Your save kept changing while the backup was being made. Try again in a moment.")
@@ -134,13 +195,25 @@ class RestoreEngine(
      * exact committed save there, before anything else (the screen's clean-up of not-yet-shown moments) may touch it.
      * It can't change the outcome: a failure in it is ignored.
      */
-    suspend fun restore(data: BackupData, afterCommit: (suspend () -> Unit)? = null): RestoreResult {
+    suspend fun restore(data: BackupData, afterCommit: (suspend () -> Unit)? = null): RestoreResult = gate.locked { restoreNow(data, afterCommit) }
+
+    private suspend fun restoreNow(data: BackupData, afterCommit: (suspend () -> Unit)?): RestoreResult {
         dir.mkdirs()
         if (journal.exists()) return RestoreResult.NotStarted("An earlier restore still needs to be finished. Restart the app first.")
+        // 0. P4-12a (D153): every picture file the backup needs must be on this phone, checked, before anything changes.
+        //    Missing files are copied in from the backup folder's picture copies; any problem stops here, nothing changed.
+        val pictures = try { BackupFormat.libraryOf(data) } catch (e: Exception) {
+            return RestoreResult.NotStarted("The pictures list in this backup is damaged, so nothing was changed.")
+        }
+        if (pictures != null) {
+            val problem = try { stores.preparePictures(pictures) } catch (e: Exception) { e.message ?: "error" }
+            if (problem != null) return RestoreResult.NotStarted("Its pictures aren't all available, so nothing was changed: $problem")
+            checkpoint("pictures-prepared")
+        }
         // 1. Safety copy, checked.
         val safetyName = "before-restore-${clock()}.json"
         val safety = try {
-            val snap = snapshot()
+            val snap = snapshotNow()
             LocalFiles.writeVerified(File(dir, safetyName), BackupFormat.encode(snap), isTestApp)
             snap
         } catch (e: Exception) {
@@ -180,7 +253,9 @@ class RestoreEngine(
     }
 
     /** After an interrupted restore: puts the safety copy back. Returns null when there was nothing to do. */
-    suspend fun recoverIfNeeded(): RestoreResult? {
+    suspend fun recoverIfNeeded(): RestoreResult? = gate.locked { recoverNow() }
+
+    private suspend fun recoverNow(): RestoreResult? {
         if (!journal.exists()) return null
         val j = runCatching { journalJson.decodeFromString(Journal.serializer(), journal.readText()) }.getOrNull()
             ?: return RestoreResult.NeedsRecovery("The restore notes are unreadable.")
@@ -225,11 +300,28 @@ class RestoreEngine(
         if (hero != null) stores.writeHero(hero, imported = data !== fallback && data.rpg != null)
         if (dayRuleAt != null) stores.writeDayRuleAt(dayRuleAt)
         if (ui != null) stores.writeUi(ui)
+        // P4-12a (D153): the picture rows. A backup from before format 14 says nothing about pictures: the phone's stay
+        // exactly as they are (not even rewritten). A rollback or recovery passes the safety copy (format 14), so the
+        // phone's own picture rows always come back with it.
+        val library = BackupFormat.libraryOf(data)
+        if (library != null) stores.replaceLibrary(library)
+        checkpoint("stores-written")
         val expected = BackupFormat.fingerprint(data.items, data.logs, hero, settings)
         val actual = BackupFormat.fingerprint(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings())
         if (expected != actual) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (dayRuleAt != null && stores.readDayRuleAt() != dayRuleAt) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (ui != null && stores.readUi() != ui) throw IllegalStateException("The restored save didn't match the backup when checked.")
+        if (library != null) {
+            if (com.hobbies.tracker.pictures.PictureManifest.fingerprint(stores.readLibrary()) != com.hobbies.tracker.pictures.PictureManifest.fingerprint(library))
+                throw IllegalStateException("The restored pictures didn't match the backup when checked.")
+            // The files are checked only for a real restore (they were prepared and checked in step 0). The way back (a
+            // rollback or a recovery passes the phone's own safety copy as both) puts the rows back exactly and never
+            // depends on files: restores never change or remove a picture file, so the files are as they were before, and
+            // a file that was already damaged then is found by the library's own check (BROKEN, P4-11), not here
+            // (review round 1, A-F1 / B-H1: otherwise one bad file could keep the app in "needs recovery" for good).
+            if (data !== fallback)
+                stores.pictureFilesProblem(library)?.let { throw IllegalStateException("The restored pictures didn't pass their check: $it") }
+        }
     }
 
     companion object {
