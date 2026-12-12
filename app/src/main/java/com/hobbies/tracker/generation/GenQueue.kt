@@ -224,7 +224,10 @@ class GenQueue(
             j = save(j.copy(state = GenState.STORED, storedVersion = version), "gen-stored")
         }
         if (j.state == GenState.STORED) {
-            return when (val f = library.fetch(j.targetAsset, j.storedVersion!!)) {
+            // B-3: downloaded (and marked READY) only for the save this pass works for; a restore since then waits.
+            val f = library.fetchIf(j.targetAsset, j.storedVersion!!, passGen) { history() == passHistory && j.history == passHistory }
+                ?: return save(j.copy(reason = "a restore ran meanwhile; downloaded later for its own save"), null).state
+            return when (f) {
                 is Fetched.Ready, is Fetched.AlreadyReady -> save(j.copy(state = GenState.READY, reason = null), "gen-ready").state
                 // Review B-F2: the library gave up on these bytes (wrong bytes every time, or not the declared picture):
                 // that is a failed try, not a wait.

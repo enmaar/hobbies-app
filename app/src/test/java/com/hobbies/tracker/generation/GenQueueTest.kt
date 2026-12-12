@@ -451,4 +451,45 @@ class GenQueueTest {
         assertEquals(GenState.READY, job("lab.hero").state)
         assertEquals("hero", gw.state.records.entries.minBy { it.value.seq }.key.split(':')[1])
     }
+
+    @Test fun `verification B-3 - a restore between registration and download, save B has its own row there - not READY on B's row`() = runBlocking {
+        val other = MockPng.of("save B's own picture"); extra[sha(other)] = other
+        val bRow = AssetVersion("lab.hero", 1, "hero", sha(other), other.size.toLong(), "image/png", 64, 64, "xx:" + sha(other), createdAt = 1, refs = setOf("ent_b"))
+        var armed = true
+        val racing = object : com.hobbies.tracker.pictures.LibraryStore by libStore {
+            override suspend fun insert(v: AssetVersion) {
+                libStore.insert(v)
+                if (armed) { armed = false; gen = (gen ?: 0L) + 1; history = historyB; libStore.replaceAllForRestore(listOf(bRow)) }
+            }
+        }
+        val lib2 = PictureLibrary(dir, racing, source = { ref ->
+            when {
+                ref.startsWith("gen:") -> AssetSource { gw.open(it.removePrefix("gen:")) }
+                ref.startsWith("xx:") -> AssetSource { ByteArrayInputStream(extra.getValue(it.removePrefix("xx:"))) }
+                else -> null
+            }
+        }, freeBytes = { 10L shl 30 }, generation = { gen }, now = { clock })
+        val q2 = GenQueue(jobs, Lossy(gw), lib2, "com.hobbies.tracker.test", { history }, now = { ++clock }, newJobId = { "job_" + "%032x".format(++n) })
+        q2.plan(req())
+        q2.runOnce()
+        val j = job("lab.hero")
+        assertTrue("save A's job is not READY on save B's row: ${j.state}", j.state != GenState.READY)
+        assertEquals(setOf("ent_b"), libStore.rows.getValue("lab.hero@1").refs)
+        assertEquals(DownloadState.QUEUED, libStore.rows.getValue("lab.hero@1").state)
+    }
+
+    @Test fun `verification B-4 - a quarantined result that went STALE in save B comes back in save A without a new paid request`() = runBlocking {
+        val restoring = object : GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String { val r = gw.ask(jobBatch); restoreTo(historyB, emptyList()); return r }
+        }
+        queue(restoring).let { it.plan(req()); it.runOnce() }
+        q.runOnce()                                                     // a pass in save B: the job is another save's
+        assertEquals(GenState.STALE_DEPENDENCY, job("lab.hero").state)
+        assertTrue(job("lab.hero").charged)
+        restoreTo(historyA, emptyList())
+        assertTrue(q.plan(req()) is GenQueue.Planned.Existing)         // planned again in its own save: revived
+        q.runOnce()
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(1, gw.state.sends)
+    }
 }

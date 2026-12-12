@@ -127,7 +127,10 @@ create function fin.job_status(p_logical_key text) returns jsonb language sql st
                                    'output_sha256', a.output_sha256,
                                    -- A picture that arrived after the timeout (or by callback) is kept as LATE_ANSWER:
                                    -- it is this try's result too, so it is delivered, never paid for again (review A-F1).
-                                   'late_sha256', a.late_answer->>'output_sha256') order by a.n)
+                                   'late_sha256', a.late_answer->>'output_sha256',
+                                   -- Sent to the provider (MARK_SENDING): an attempt released without being sent does
+                                   -- not use up the try (internal verification M-01).
+                                   'sent', exists (select 1 from fin.ledger l where l.attempt = a.id and l.type = 'MARK_SENDING')) order by a.n)
                           from fin.v_attempt a where a.intent = i.id), '[]'::jsonb),
     'receipt', fin.receipt(i.id)) end
   from (select 1) one left join fin.v_intent i on i.logical_key = p_logical_key
@@ -198,7 +201,7 @@ create function fin._notice_flags(p_ceil bigint, p_com bigint) returns jsonb lan
     'max_month_cents', 2000)
 $$;
 
--- External review F01: ONE attempt per generation try, decided inside the journal lock. A product try is its own intent
+-- External review F01: ONE sent attempt per generation try, decided inside the journal lock. A product try is its own intent
 -- (try 2 = its own key), so once a try has had an attempt (whatever became of it: settled, disposed, released or still
 -- open) the try is over: a worker that created the intent and resumed late never reserves again. The lab's own intents
 -- (P4-09b / P4-10 'lab_image:' keys) keep their contract: a released attempt may be retried up to the approval's maximum.
@@ -214,8 +217,12 @@ create function fin.reserve(p_intent text, p_worker text) returns jsonb
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 begin
   perform fin._lock();
+  -- Counted: every attempt that was sent (it may have cost money or brought a picture) or is not yet released. An
+  -- attempt released without ever being sent (its lease ran out after a crash, or it was refused before sending) cost
+  -- nothing and reached no provider, so it does not use up the try (internal verification M-01).
   if exists (select 1 from fin.v_intent i where i.id = p_intent and i.logical_key like 'gen:%')
-     and exists (select 1 from fin.v_attempt a where a.intent = p_intent) then
+     and exists (select 1 from fin.v_attempt a where a.intent = p_intent
+                   and (a.state <> 'RELEASED' or exists (select 1 from fin.ledger l where l.attempt = a.id and l.type = 'MARK_SENDING'))) then
     return '{"ok":false,"reason":"this generation try already had its one attempt (never sent again; a new try is its own intent)","one_attempt":true}';
   end if;
   return fin._reserve_any(p_intent, p_worker);
@@ -265,8 +272,8 @@ begin
   raise exception 'fin: an answer is not expected in state %', a.state;
 end $$;
 
--- External review F03: cancelling a product job is ONE locked step. A try whose booked attempt already carries its
--- picture (on time or late) is never cancelled; otherwise fin.cancel holds what was sent and releases what was not, and
+-- External review F03: cancelling a product job is ONE locked step. A try whose attempt already received its picture
+-- (on time or late, booked or not yet) is never cancelled; otherwise fin.cancel holds what was sent and releases what was not, and
 -- the answer reports exactly what stays booked: held and spent cents of the try, and whether anything was sent.
 create function fin.cancel_job(p_logical_key text, p_worker text) returns jsonb
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
@@ -277,9 +284,11 @@ begin
   if not found then
     return jsonb_build_object('cancelled', true, 'intent', null, 'sent', false, 'held_cents', 0, 'spent_cents', 0, 'changed', '[]'::jsonb);
   end if;
-  if exists (select 1 from fin.v_attempt a where a.intent = i.id and a.state in ('SETTLED', 'DISPOSED')
+  -- Internal verification V-01/V-02: a picture that has ARRIVED (recorded, not yet settled; or late, on a held try) is
+  -- the try's result as well: it will be booked and delivered, so the try is never cancelled, whatever its state.
+  if exists (select 1 from fin.v_attempt a where a.intent = i.id
                and (a.output_sha256 is not null or a.late_answer->>'output_sha256' is not null)) then
-    return jsonb_build_object('cancelled', false, 'intent', i.id, 'reason', 'already has its picture (kept, never undone)');
+    return jsonb_build_object('cancelled', false, 'intent', i.id, 'reason', 'its picture already arrived (kept, never undone)');
   end if;
   if i.status <> 'ABANDONED' then r := fin.cancel(i.id, p_worker, false); end if;
   return jsonb_build_object('cancelled', true, 'intent', i.id, 'changed', r,

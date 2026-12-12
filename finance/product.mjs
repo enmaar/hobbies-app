@@ -232,8 +232,10 @@ async function runJob(batch, j, ctx, depth = 0) {
     // The key already carries the save history; a restored save or a new phone re-plans the same job under the same key
     // (with its own new job id) and gets what the journal already has: the result, or the failed try to move past.
     if (st.job && st.job.history !== j.history) return answer(j, "REFUSED", { reason: "this key belongs to another save history" });
-    if (st.status === "ABANDONED") return answer(j, "CANCELLED", { intent: st.intent, reason: "cancelled" });
     const got = await deliverFrom(ctx, j, st);
+    // Internal verification V-02: a cancelled try whose held attempt later got its picture and was booked delivers that
+    // paid picture (never lost, never paid again); otherwise a cancelled try answers CANCELLED.
+    if (st.status === "ABANDONED") return got && got.answer === "DELIVERED" ? got : answer(j, "CANCELLED", { intent: st.intent, reason: "cancelled" });
     if (got && got.answer === "DELIVERED") return got;   // asked again: the same result, nothing sent, nothing charged again
     if (st.attempts.some((a) => OPEN.includes(a.state))) {
       return answer(j, "UNCERTAIN", { intent: st.intent, reason: "an attempt is still open or held; it is never sent again" });
@@ -241,7 +243,9 @@ async function runJob(batch, j, ctx, depth = 0) {
     // This try failed (billed, or refused for free) or never got an attempt: its answer stands. The phone counts the
     // failure and asks for the next try (its own key and intent), at most MAX_ATTEMPTS tries per job.
     if (got) return got;
-    if (st.attempts.length) {
+    // An attempt released before it was ever sent cost nothing and reached no provider: the try is not used up, it
+    // simply runs (internal verification M-01). A sent attempt's outcome stands.
+    if (st.attempts.some((a) => a.sent)) {
       const charged = st.attempts.some((a) => PAID.includes(a.state));
       return answer(j, "FAILED_OUTPUT", { intent: st.intent, charged, reason: charged ? "this try failed (billed)" : "this try was refused for free" });
     }

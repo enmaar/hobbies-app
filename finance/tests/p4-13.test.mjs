@@ -796,4 +796,97 @@ test("closeout F07: upgrade fails closed on an upgraded journal whose chain brok
   } finally { await a.close(); await b.close(); }
 });
 
+// ------------------------------------------------------------------------------------------------ internal verification round 1 (closeout)
+
+test("closeout V-01: a cancel between the picture's arrival and its settlement is refused; the paid picture is delivered", async () => {
+  const t = await setup();
+  try {
+    const gw2 = await t.j.as("fin_gateway");
+    const d = job(); let cr = null;
+    const proxy = { query: async (sql, args) => { const r = await t.gw.query(sql, args);
+      if (!cr && /fin\.record_answer/.test(sql)) cr = await cancelJob({ ...t.ctx, db: gw2 }, d.logicalKey);
+      return r; } };
+    const [r1] = await runBatch(batch([d]), { ...t.ctx, db: proxy });
+    eq(cr.cancelled, false, "the cancel is refused: the picture already arrived (" + JSON.stringify(cr) + ")");
+    eq(r1.answer, "DELIVERED", "the try settles and delivers: " + r1.reason);
+    eq(t.calls(), 1, "one provider call");
+    const m = await moneyOf(t, d.logicalKey);
+    eq(m.spent, 5, "exactly the settled 5 cents (0.04 USD at 1.16)"); eq(m.held + m.reserved, 0, "nothing open");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout V-02: a held try whose late picture already arrived can't be cancelled; after booking it is delivered", async () => {
+  const t = await setup();
+  try {
+    const slow = slowProvider(t, 300, "v02");
+    const ctx = { ...t.ctx, providerFor: () => slow, timeoutMs: 80 };
+    const d = job();
+    eq((await runBatch(batch([d]), ctx))[0].answer, "UNCERTAIN", "held");
+    await new Promise((r) => setTimeout(r, 600));
+    const cr = await cancelJob(ctx, d.logicalKey);
+    eq(cr.cancelled, false, "refused: its picture arrived late (" + JSON.stringify(cr) + ")");
+    const [att] = await attemptOf(t, d.logicalKey);
+    await t.j.admin.query("select fin.dispose($1, 5, 'test: owner books the worst case')", [att]);
+    eq((await runBatch(batch([d]), ctx))[0].answer, "DELIVERED", "delivered after booking");
+    eq(slow.calls, 1, "one provider call");
+    const m = await moneyOf(t, d.logicalKey);
+    eq(m.spent, 5, "exactly 5 cents"); eq(m.held + m.reserved, 0, "nothing open");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout V-02: a picture that arrives after a cancel (held, then booked) is still delivered, never paid again", async () => {
+  const t = await setup();
+  try {
+    const slow = slowProvider(t, 400, "v02b");
+    const ctx = { ...t.ctx, providerFor: () => slow, timeoutMs: 80 };
+    const d = job();
+    eq((await runBatch(batch([d]), ctx))[0].answer, "UNCERTAIN", "held");
+    const cr = await cancelJob(ctx, d.logicalKey);
+    eq(cr.cancelled, true, "cancelled while nothing had come"); eq(cr.heldCents, 5, "5 cents held");
+    await new Promise((r) => setTimeout(r, 700));                          // the picture arrives after the cancel
+    const [att] = await attemptOf(t, d.logicalKey);
+    await t.j.admin.query("select fin.dispose($1, 5, 'test: booked')", [att]);
+    eq((await runBatch(batch([d]), ctx))[0].answer, "DELIVERED", "the paid picture is the job's result");
+    eq(slow.calls, 1, "one provider call");
+    eq((await moneyOf(t, d.logicalKey)).spent, 5, "exactly 5 cents");
+  } finally { await t.j.close(); }
+});
+
+test("closeout M-01: a try whose only attempt was never sent (lease ran out after a crash) is not used up", async () => {
+  const t = await setup();
+  try {
+    const d = job();
+    const intent = await createIntent(t, payloadOf(d));
+    const prov = t.ctx.providerFor(ROUTES.routes.find((r) => r.id === "mock-hero"));
+    await rejects(new Gateway({ db: t.gw, provider: prov, worker: "worker-crash-00000001", crashAfter: "reserve" }).run(intent), /killed/, "crash after reserve");
+    const [att] = await attemptOf(t, d.logicalKey);
+    // The sweep releases the never-sent attempt once its lease has run out (the test-mode journal clock, 2 hours on).
+    await t.gw.query("set fin.clock_offset = '2 hours'");
+    await t.gw.query("select fin.sweep()");
+    eq((await t.gw.query("select state from fin.v_attempt where id = $1", [att])).rows[0].state, "RELEASED", "released, never sent");
+    const [r] = await runBatch(batch([d]), t.ctx);
+    eq(r.answer, "DELIVERED", "the try runs (nothing was ever sent): " + r.reason);
+    eq(prov.calls, 1, "one provider call");
+  } finally { await t.j.close(); }
+});
+
+test("closeout M-02: upgrade refuses a journal whose base functions, security or grants differ from the contract", async () => {
+  const cases = [
+    ["alter function fin.reserve(text, text) security invoker", "reserve no longer security definer"],
+    ["grant execute on function fin.dispose(text, bigint, text) to fin_gateway", "the gateway may dispose"],
+    ["create or replace function fin.cancel(p_intent text, p_worker text, p_provider_confirmed_no_charge boolean) returns jsonb language plpgsql volatile security definer set search_path = fin, pg_catalog as $$ begin return '[]'::jsonb; end $$", "base fin.cancel replaced"],
+    ["create or replace function fin._reserve_any(p_intent text, p_worker text) returns jsonb language plpgsql volatile security definer set search_path = fin, pg_catalog as $$ begin return '{}'::jsonb; end $$", "the core reserve replaced"],
+  ];
+  for (const [sql, what] of cases) {
+    const a = await freshJournal(dbName());
+    try {
+      eq((await upgrade(a.su)).already, true, "sound before: " + what);
+      await a.su.query("set role fin_owner"); await a.su.query(sql); await a.su.query("reset role");
+      await rejects(upgrade(a.su), /contract/, what);
+    } finally { await a.close(); }
+  }
+});
+
 await run("p4-13");

@@ -121,6 +121,14 @@ class PictureLibrary(
     /** Downloads one version (or confirms it). Safe to call again at any time. */
     suspend fun fetch(assetId: String, version: Int): Fetched = locked { fetchLocked(assetId, version) }
 
+    /**
+     * P4-13a closeout (internal verification B-3): downloads only for the save the caller works for: no restore since
+     * generation [g0] and [stillOurs] holds, checked under the lock in the same step. Null = not fetched (a restore ran).
+     */
+    suspend fun fetchIf(assetId: String, version: Int, g0: Long, stillOurs: () -> Boolean): Fetched? = locked {
+        if (generation() != g0 || !stillOurs()) null else fetchLocked(assetId, version)
+    }
+
     /** Downloads everything that is owned but not READY, in order; stops at the first space problem. */
     suspend fun drain(): List<Fetched> = locked {
         val out = mutableListOf<Fetched>()
