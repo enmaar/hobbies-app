@@ -1,6 +1,6 @@
 # P4-14: design (economy simulations, universal-hero mapping and mastery: numbers first, changes later)
 
-Status: **PROPOSED**, waiting on the owner's design card. Proposed decision **D155**.
+Status: **APPROVED** by the owner's design card 2026-12-12 12:55 UTC ("Approve as proposed") = **D155**.
 Branch `claude/project-thread-6fm2lf` from `integration` `6ebc72b` (includes P4-13a, #22).
 Kit files read (read-only, to `/tmp` only, all hashes match `v1.1/MANIFEST.tsv`): `prompts/P4-14.md`,
 `specs/PROGRESSION_AND_FEATURES.md` §§1–7, `specs/AUDIT_CORRECTIVE_CONTRACTS.md` (C01, C05, C11),
