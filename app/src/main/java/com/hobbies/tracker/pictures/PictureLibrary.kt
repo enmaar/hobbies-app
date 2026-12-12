@@ -344,6 +344,8 @@ class PictureLibrary(
     }
 
     suspend fun rows(): List<AssetVersion> = store.all()
+    /** One row, or null (P4-13a: the queue checks its delivered pictures are still attached). */
+    suspend fun row(assetId: String, version: Int): AssetVersion? = store.get(assetId, version)
 
     /** Free bytes on the library's disk, and the reserve that always stays free (D152). */
     fun freeSpace(): Long = freeBytes()

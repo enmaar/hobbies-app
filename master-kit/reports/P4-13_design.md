@@ -2,7 +2,8 @@
 
 Status: **APPROVED** by the owner's design card 2026-12-12 05:32 UTC ("Approve as proposed") = **D154**. Implementation
 notes (P4-13a): the job ID uses the existing D128 kind `job` (`job_<32 hex>`, already registered) instead of a new
-`gjob` kind; identity/canon versions are integers (0 until Phase 5); each paid try has its own logical key (`:t1`,
+`gjob` kind; identity/canon versions are integers (1 until Phase 5); the logical key leaves the target VERSION out (D154:
+the version can move up under A-L6, the job stays the same); each paid try has its own logical key (`:t1`,
 `:t2`), because the journal never re-reserves a settled intent. The report (`reports/P4-13.md`) lists every deviation.
 Branch `claude/project-thread-3g1qic` from `integration` `29d7393` (includes P4-12a, #21).
 Kit files read (read-only, to `/tmp` only, all hashes match `v1.1/MANIFEST.tsv`): `prompts/P4-13.md`,

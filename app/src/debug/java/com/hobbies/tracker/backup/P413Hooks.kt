@@ -60,6 +60,7 @@ object P413Hooks {
                     val r = q.runOnce()
                     line("RUN_ASKED", r.asked); line("RUN_READY", r.ready); line("RUN_DEFERRED", r.deferred); line("RUN_OFFLINE", r.offline)
                     line("RUN_UNCERTAIN", r.uncertain); line("RUN_RETRY", r.retry); line("RUN_FAILED", r.failed); line("RUN_UNREACHABLE", r.unreachable)
+                    line("RUN_REATTACHED", r.reattached)
                 }
                 cmd.startsWith("script:") -> mock.script(cmd.removePrefix("script:"))
                 cmd.startsWith("down:") -> mock.setDown(cmd.removePrefix("down:"), true)

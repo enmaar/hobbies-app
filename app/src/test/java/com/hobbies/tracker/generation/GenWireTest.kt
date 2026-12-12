@@ -32,6 +32,16 @@ class GenWireTest {
         assertTrue(GenWire.parseResults(fixture("result-batch.v1.json"), asked + (b.jobs[0].jobId to "gen:other")) is GenWire.Parsed.Rejected)
     }
 
+    @Test fun `a repeated result for one job (a duplicate callback) refuses the whole answer`() {
+        // Review B-F4: the same job answered twice in one batch is never applied twice.
+        val b = with(GenWire) { GenWire.parseJobBatch(fixture("job-batch.v1.json")).okOrNull()!! }
+        val asked = b.jobs.associate { it.jobId to it.logicalKey }
+        val r = with(GenWire) { GenWire.parseResults(fixture("result-batch.v1.json"), asked).okOrNull()!! }
+        val twice = GenWire.resultBatch(listOf(r[0], r[0]))
+        assertTrue(GenWire.parseResults(twice, asked) is GenWire.Parsed.Rejected)
+        assertTrue(GenWire.parseResults(GenWire.resultBatch(listOf(r[0])), asked) is GenWire.Parsed.Ok)
+    }
+
     @Test fun `strict - wrong types, extra fields, unknown answers and a third try are refused`() {
         val good = fixture("job-batch.v1.json")
         assertTrue(GenWire.parseJobBatch(good.replaceFirst("\"targetVersion\": 1", "\"targetVersion\": \"1\"")) is GenWire.Parsed.Rejected)

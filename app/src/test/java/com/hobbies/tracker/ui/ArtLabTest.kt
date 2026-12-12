@@ -18,6 +18,13 @@ class ArtLabTest {
         assertFalse(SettingsRoutes.allowedRoute("settings/artlab", isTest = false))
     }
 
+    @Test fun generationQueueOnlyInHobbiesTest() {
+        // P4-13a review B-F4: the real app never opens the Generation queue page.
+        assertEquals("genqueue", SettingsRoutes.pageKey("genqueue", isTest = true))
+        assertNull(SettingsRoutes.pageKey("genqueue", isTest = false))
+        assertFalse(SettingsRoutes.allowedRoute("settings/genqueue", isTest = false))
+    }
+
     @Test fun eighteenPicturesPerRunAndUnknownNamesRefused() {
         assertEquals(18, ArtLab.KEYS.size)
         assertEquals(18, ArtLab.KEYS.toSet().size)

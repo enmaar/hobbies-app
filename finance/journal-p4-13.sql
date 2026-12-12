@@ -42,7 +42,10 @@ begin
   if p_job->>'app' = 'com.hobbies.tracker.test' and coalesce(p_route->>'provider_account', '') not in ('mock-provider', 'mock-provider-b') then
     raise exception 'fin: a Hobbies Test job can only use the mock provider (test mode never charges)';
   end if;
-  if coalesce(p_job->>'entitlement_ref', '') !~ '^[A-Za-z0-9:._@/-]{1,200}$' then raise exception 'fin: bad entitlement ref'; end if;
+  if coalesce(p_job->>'entitlement_ref', '') !~ '^[A-Za-z0-9:._@/-]{1,200}$' or p_job->>'entitlement_ref' like '%..%'
+     or coalesce(p_job->>'target_asset', '') like '%..%' then
+    raise exception 'fin: bad entitlement ref or target asset';
+  end if;
   if not fin._job_key_ok(p_job) then raise exception 'fin: logical key does not match the job'; end if;
   if p_route->>'category' is distinct from p_job->>'category' or p_route->>'profile' is distinct from p_job->>'profile' then
     raise exception 'fin: the route is not for this job''s category and quality profile';
@@ -50,6 +53,23 @@ begin
   if exists (select 1 from fin.ledger where type = 'INTENT' and payload->>'logical_key' = p_job->>'logical_key') then
     raise exception 'fin: duplicate logical key % (refused; a deliberate redo needs the next ordinal)', p_job->>'logical_key'
       using errcode = '23505';
+  end if;
+  -- Try 2 only after try 1 has ENDED (D135, review A-F2): try 1's intent exists, is not cancelled, had at least one
+  -- attempt, and none of its attempts is still open (reserved, sending, received or held at worst case). An uncertain
+  -- try 1 is never "retried": it waits for its answer or the reconciliation. (Whether try 1's picture was good is the
+  -- runner's check: the journal can't see the bytes.)
+  if p_job->>'try' = '2' then
+    declare t1 fin.v_intent;
+    begin
+      select * into t1 from fin.v_intent
+        where logical_key = regexp_replace(p_job->>'logical_key', ':t2#([0-9]+)$', ':t1#\1');
+      if not found or t1.status = 'ABANDONED'
+         or not exists (select 1 from fin.v_attempt a where a.intent = t1.id)
+         or exists (select 1 from fin.v_attempt a where a.intent = t1.id and a.state in ('RESERVED','SENDING','RECEIVED','HELD')) then
+        raise exception 'fin: try 1 has not ended (try 2 starts only after try 1 failed; an uncertain try is never retried)'
+          using errcode = 'P0413';
+      end if;
+    end;
   end if;
   select * into ap from fin.v_approval where v_approval.id = p_approval;
   if not found then raise exception 'fin: unknown approval'; end if;
@@ -77,11 +97,51 @@ create function fin.job_status(p_logical_key text) returns jsonb language sql st
     'intent', i.id, 'status', i.status, 'account', i.account, 'worst_cents', i.worst_cents,
     'job', (select l.payload->'job' from fin.ledger l where l.type = 'INTENT' and l.intent = i.id),
     'attempts', coalesce((select jsonb_agg(jsonb_build_object('attempt', a.id, 'n', a.n, 'state', a.state,
-                                   'output_sha256', a.output_sha256) order by a.n)
+                                   'output_sha256', a.output_sha256,
+                                   -- A picture that arrived after the timeout (or by callback) is kept as LATE_ANSWER:
+                                   -- it is this try's result too, so it is delivered, never paid for again (review A-F1).
+                                   'late_sha256', a.late_answer->>'output_sha256') order by a.n)
                           from fin.v_attempt a where a.intent = i.id), '[]'::jsonb),
     'receipt', fin.receipt(i.id)) end
   from (select 1) one left join fin.v_intent i on i.logical_key = p_logical_key
 $$;
+
+-- Review A-F3: the general create_intent stays for the lab's own requests (P4-10 'lab_image:' keys), but it can no
+-- longer mint a product job's key (those go through create_job_intent and its checks) nor a PRIVATE request (G09).
+create or replace function fin.create_intent(p_logical_key text, p_approval text, p_category text, p_provider_account text, p_model text,
+                                  p_quote_version text, p_quote_date date, p_dims jsonb, p_fee numeric,
+                                  p_fx_rate numeric, p_fx_date date, p_privacy_class text, p_entitlement_ref text default null)
+returns text language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare id text := fin._mint('fint'); ap fin.v_approval; worst bigint;
+begin
+  perform fin._lock();
+  if p_logical_key is null or p_logical_key !~ '^[a-z0-9_:/.-]+#[0-9]+$' then
+    raise exception 'fin: logical key must be <category:target:profile>#<ordinal>';
+  end if;
+  if p_logical_key like 'gen:%' then
+    raise exception 'fin: a generation job''s key is created only through create_job_intent';
+  end if;
+  if upper(coalesce(p_privacy_class, '')) like '%PRIVATE%' then
+    raise exception 'fin: a PRIVATE request never leaves the phone (G09)';
+  end if;
+  if exists (select 1 from fin.ledger where type = 'INTENT' and payload->>'logical_key' = p_logical_key) then
+    raise exception 'fin: duplicate logical key % (refused; a deliberate redo needs the next ordinal)', p_logical_key
+      using errcode = '23505';
+  end if;
+  select * into ap from fin.v_approval where v_approval.id = p_approval;
+  if not found then raise exception 'fin: unknown approval'; end if;
+  if ap.provider_account is distinct from p_provider_account or ap.model is distinct from p_model then
+    raise exception 'fin: provider account or model is outside the approval (a provider switch needs a new approval)';
+  end if;
+  if not (p_category = any (ap.categories)) then raise exception 'fin: category % is outside the approval', p_category; end if;
+  if not fin._fx_ok(p_fx_date) then raise exception 'fin: exchange rate is missing or too old'; end if;
+  worst := fin.worst_case(p_dims, p_fee, p_fx_rate);
+  perform fin._append('INTENT', ap.account, p_approval, id, null, null, worst, null, jsonb_build_object(
+    'logical_key', p_logical_key, 'category', p_category, 'provider_account', p_provider_account, 'model', p_model,
+    'quote_version', p_quote_version, 'quote_date', p_quote_date, 'dims', p_dims, 'fee', coalesce(p_fee, 0),
+    'fx_rate', p_fx_rate, 'fx_date', p_fx_date, 'privacy_class', p_privacy_class, 'entitlement_ref', p_entitlement_ref));
+  return id;
+end $$;
 
 -- The operational month's notices (D132/D133, BUD-01): read-outs only, nothing changes. €8 notice; at €10 the one
 -- question "allow up to €20 this month?"; for a raised month 80 % and 100 % of the new total. Committed = spent +
@@ -94,17 +154,22 @@ begin
   ceil := fin.ceiling_of(acc);
   if ceil is null then return jsonb_build_object('month', p_win, 'open', false); end if;
   com := fin.committed_of(acc);
-  return jsonb_build_object('month', p_win, 'open', true, 'ceiling_cents', ceil, 'committed_cents', com,
-    'frozen', fin.frozen_of(acc),
-    'usable_left_cents', greatest(ceil - fin.margin_of(ceil) - com, 0),
-    'notice_8', com >= 800,
-    -- "Full" = the next request no longer fits under the cap minus its safety margin (D132: €9 usable of €10).
-    'ask_raise_at_10', ceil <= 1000 and com >= ceil - fin.margin_of(ceil),
-    'raised', ceil > 1000,
-    'raised_80', ceil > 1000 and com * 100 >= ceil * 80,
-    'raised_100', ceil > 1000 and com >= ceil - fin.margin_of(ceil),
-    'max_month_cents', 2000);
+  return jsonb_build_object('month', p_win, 'open', true, 'frozen', fin.frozen_of(acc)) || fin._notice_flags(ceil, com);
 end $$;
+
+-- The notice rules alone (pure, so their edges are tested exactly). "Full" = what is committed has reached the cap minus
+-- its safety margin (D132: margin = max(€1, 5 %)), so for the standing €10 month the "allow up to €20?" question comes at
+-- €9.00 committed, which is when the next picture no longer fits.
+create function fin._notice_flags(p_ceil bigint, p_com bigint) returns jsonb language sql immutable set search_path = fin, pg_catalog as $$
+  select jsonb_build_object('ceiling_cents', p_ceil, 'committed_cents', p_com,
+    'usable_left_cents', greatest(p_ceil - fin.margin_of(p_ceil) - p_com, 0),
+    'notice_8', p_com >= 800,
+    'ask_raise_at_10', p_ceil <= 1000 and p_com >= p_ceil - fin.margin_of(p_ceil),
+    'raised', p_ceil > 1000,
+    'raised_80', p_ceil > 1000 and p_com * 100 >= p_ceil * 80,
+    'raised_100', p_ceil > 1000 and p_com >= p_ceil - fin.margin_of(p_ceil),
+    'max_month_cents', 2000)
+$$;
 
 -- DEFERRED P4-09b V4-7 (closed here): every amount leaves as TEXT, so an independent checker never loses precision
 -- (finance/verify.mjs reads it with BigInt). Everything else is exactly as before; import_row accepts both.

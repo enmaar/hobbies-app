@@ -35,7 +35,8 @@ interface JobStore {
 
 /**
  * The queue's table in the picture library's database `library.db` (schema v2, [LIBRARY_MIGRATION_1_2]). Not in the
- * Hobbies backup (D154: a restore makes its jobs stale; the journal, not the phone, keeps what was spent). Every column
+ * Hobbies backup (D154: a restore of ANOTHER save makes its jobs stale; a restore of the same save keeps them, and the
+ * queue stores their pictures again if the restore removed the rows; the journal, not the phone, keeps what was spent). Every column
  * is a plain value the queue wrote itself; no secret, no prompt text.
  */
 @Entity(tableName = "gen_jobs", indices = [Index(value = ["requestKey"], unique = true), Index("state")])

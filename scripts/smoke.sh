@@ -155,6 +155,9 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   else
     echo "FAILED: update-over-previous-test-build"; crashes=$((crashes + 1))
   fi
+  if [ -z "${prev_lib_rows:-}" ]; then
+    echo "NOT APPLICABLE: P4-13 update check (the previous build $prev_tag has no picture library v1, or none was registered)"
+  fi
   if [ -n "${prev_lib_rows:-}" ]; then
     r=$(hook --es test_p413 get); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p413 get); }
     lv=$(echo "$r" | grep "^LIB_DB_VERSION=" | head -1 | cut -d= -f2-); lr=$(echo "$r" | grep "^LIB_ROWS=" | head -1 | cut -d= -f2-)
@@ -2693,6 +2696,10 @@ r=$(hook --es test_p413 get)
 if [ "$(val "$r" HISTORY_SET)" != "true" ]; then hook --es test_create_hero MONK | head -3; fi
 r=$(hook --es test_p413 plan_private); echo "$r" | grep -E "^(PRIVATE|PRIVATE_WRITTEN|HISTORY_SET|LIB_DB_VERSION)="
 p413 "the save has a history (hero), so jobs can be planned" "$(val "$r" HISTORY_SET)" "true"
+# A backup of this save BEFORE any picture is generated: restoring it later removes every generated picture row.
+r=$(hook --es test_backup_now 1); echo "$r" | head -3
+p413newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
+adb shell "run-as $PKG sh -c 'cp files/backups/$p413newest files/p413-before.json'"
 p413 "a private picture is refused and nothing is written" "$(val "$r" PRIVATE)/$(val "$r" PRIVATE_WRITTEN)" "REFUSED/0"
 p413 "library.db is at version 2" "$(val "$r" LIB_DB_VERSION)" "2"
 r=$(hook --es test_p413 plan)
@@ -2735,6 +2742,16 @@ timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p413 get)
 p413 "after a restart: every job, picture and send count kept" "$(val "$r" STATE_READY)/$(val "$r" LIB_GEN_FILES_OK)/$(val "$r" SENDS)" "$before13"
 p413 "ten pictures ready in the end" "$(val "$r" STATE_READY)" "10"
+p413 "a damaged try was billed (the mock journal holds what was spent)" "$([ "$(val "$r" COMMITTED)" -gt 0 ] 2>/dev/null && echo yes)" "yes"
+# Review B-F1: an exact restore of the SAME save from before the pictures: the library rows are replaced, the queue's jobs
+# stay (same history); the next run stores every picture again from the job's own record. Nothing is sent or paid.
+sends13=$(val "$r" SENDS)
+r=$(hook --es test_restore_file p413-before.json); echo "$r" | head -3
+p413 "the exact restore of the earlier backup ran" "$(val "$r" RESTORE)" "Restored"
+r=$(hook --es test_p413 get)
+p413 "after the restore the generated rows are gone, the jobs stay" "$(val "$r" LIB_GEN)/$(val "$r" STATE_READY)/$(val "$r" HISTORY_SET)" "0/10/true"
+r=$(hook --es test_p413 run); echo "$r" | grep -E "^(RUN_REATTACHED|LIB_GEN|SENDS)"
+p413 "every picture is stored again, owned and checked; nothing sent" "$(val "$r" RUN_REATTACHED)/$(val "$r" LIB_GEN_READY)/$(val "$r" LIB_GEN_OWNED)/$(val "$r" SENDS)" "10/10/10/$sends13"
 echo "P4-13 checks failed: $p413_fail"
 crashes=$((crashes + p413_fail))
 fi

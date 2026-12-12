@@ -39,7 +39,10 @@ enum class GenState {
     PERMANENT_FAILURE,
     /** Cancelled. Anything already sent stays in the journal (a cancel never assumes "free"). Final. */
     CANCELLED_UNRELEASED,
-    /** The save it was planned for is gone (a restore or another save history): never sent. Final. */
+    /**
+     * Planned for another save history (a restore of another save): never sent. Final for the run; planning the same
+     * request again in its own history revives it (same key).
+     */
     STALE_DEPENDENCY;
 
     val final: Boolean get() = this in FINAL

@@ -76,6 +76,8 @@ export function parseJobBatch(text) {
     S(j.targetAsset, /^[a-z0-9][a-z0-9._-]{0,127}$/, "targetAsset");
     I(j.targetVersion, 1, 1_000_000, "targetVersion");
     S(j.entitlementRef, /^[A-Za-z0-9:._@/-]{1,200}$/, "entitlementRef");
+    // Same rule as the phone (GenRules.problem) and the journal: no ".." in a target or an entitlement (review A-F9).
+    if (j.targetAsset.includes("..") || j.entitlementRef.includes("..")) throw new Error("job batch: '..' in a target or entitlement");
     if (j.history !== b.history) throw new Error("job batch: a job from another save history");
     I(j.identityVersion, 0, 999_999, "identityVersion"); I(j.canonVersion, 0, 999_999, "canonVersion");
     S(j.profile, /^[a-z0-9-]{1,32}$/, "profile");
@@ -197,16 +199,19 @@ function usable(ctx, batch, r) {
 }
 
 async function deliverFrom(ctx, j, st) {
-  const done = st.attempts.filter((a) => a.state === "SETTLED" && a.output_sha256);
+  // A settled try's picture: its own answer, or one that arrived late (after a timeout, or by callback) and was kept as
+  // LATE_ANSWER. Both are this try's result: delivered, never paid for again (review A-F1).
+  const done = st.attempts.filter((a) => a.state === "SETTLED" && (a.output_sha256 || a.late_sha256));
   if (!done.length) return null;
   const a = done[done.length - 1];
-  const bytes = ctx.store.get(a.output_sha256);
+  const want = a.output_sha256 || a.late_sha256;
+  const bytes = ctx.store.get(want);
   const r = { intent: st.intent, receipt: { journalSeq: Number(st.receipt.journal_seq), spentCents: Number(st.receipt.spent_cents) } };
   // The provider's bytes must be exactly what it declared and a real picture; otherwise it was billed but is not delivered.
   if (!bytes) return answer(j, "UNCERTAIN", { ...r, reason: "the result's bytes are not here (fetch them again from the provider store)", charged: true });
   const sha = createHash("sha256").update(bytes).digest("hex");
   const info = pngInfo(bytes);
-  if (sha !== a.output_sha256 || !info) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the provider's picture is damaged", charged: true });
+  if (sha !== want || !info) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the provider's picture is damaged", charged: true });
   const route = routeOf(ctx, st.job?.route) ?? {};
   return answer(j, "DELIVERED", { ...r, charged: true, asset: { sha256: sha, bytes: bytes.length, mime: info.mime, width: info.width,
     height: info.height, source: "gen:" + sha, provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: 1 } });
@@ -233,6 +238,14 @@ async function runJob(batch, j, ctx) {
       return answer(j, "FAILED_OUTPUT", { intent: st.intent, charged, reason: charged ? "this try failed (billed)" : "this try was refused for free" });
     }
   }
+  // Try 2 of a job whose try 1 actually delivered a good picture (for example one that arrived late): that picture is
+  // the job's result; nothing is paid again (review A-F1). The journal itself refuses try 2 while try 1 is open (A-F2).
+  if (!st && j.attempt === 2) {
+    const k1 = j.logicalKey.replace(/:t2#(\d+)$/, ":t1#$1");
+    const s1 = await status(ctx, k1);
+    const got = s1 && (await deliverFrom(ctx, j, s1));
+    if (got && got.answer === "DELIVERED") return got;
+  }
   // Choose the route: the job's own, or its approved fallback while the provider is down. Once an intent exists its
   // provider and model are fixed (a provider switch then needs a new job: the owner's re-queue).
   let route = st ? routeOf(ctx, st.job?.route) : routeOf(ctx, j.route);
@@ -253,6 +266,8 @@ async function runJob(batch, j, ctx) {
         [JSON.stringify(job), ctx.approvals[route.id], JSON.stringify(route), ctx.fx.rate, ctx.fx.date])).rows[0].i;
     } catch (e) {
       if (e.code === "23505") return runJob(batch, j, ctx);   // another worker created it first: ask again
+      // Try 2 while try 1 has not ended (journal check, A-F2): wait for try 1's answer; never a second paid call.
+      if (e.code === "P0413") return answer(j, "UNCERTAIN", { reason: "try 1 has not ended; it is never retried while uncertain" });
       return answer(j, "DEFERRED", { reason: "the journal refused the job: " + String(e.message).replace(/^.*fin: /, "").slice(0, 160) });
     }
   }
@@ -287,7 +302,7 @@ async function runJob(batch, j, ctx) {
 export async function cancelJob(ctx, key) {
   const st = await status(ctx, key);
   if (!st) return { cancelled: true, sent: false, intent: null };
-  if (st.attempts.some((a) => a.state === "SETTLED" && a.output_sha256)) return { cancelled: false, reason: "already delivered (kept, never undone)", intent: st.intent };
+  if (st.attempts.some((a) => a.state === "SETTLED" && (a.output_sha256 || a.late_sha256))) return { cancelled: false, reason: "already delivered (kept, never undone)", intent: st.intent };
   const r = (await ctx.db.query("select fin.cancel($1, $2, false) as r", [st.intent, ctx.worker])).rows[0].r;
   const held = Object.values(r).includes("HELD") || (Array.isArray(r) && r.some((x) => Object.values(x).includes("HELD")));
   return { cancelled: true, sent: held, intent: st.intent };

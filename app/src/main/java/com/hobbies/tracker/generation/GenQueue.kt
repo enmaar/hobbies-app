@@ -1,6 +1,7 @@
 package com.hobbies.tracker.generation
 
 import com.hobbies.tracker.pictures.AssetVersion
+import com.hobbies.tracker.pictures.DownloadState
 import com.hobbies.tracker.pictures.Fetched
 import com.hobbies.tracker.pictures.PictureLibrary
 import com.hobbies.tracker.pictures.Registered
@@ -24,7 +25,13 @@ import java.io.IOException
  *  - A delivered picture whose target version already holds other bytes is stored as the next version, with its owners
  *    (P4-11 A-L6: a conflict never leaves an entitlement without its picture). Bytes already accepted are never replaced.
  *  - A job of another save history (after a restore of another save) is never sent: STALE_DEPENDENCY. Planning it again
- *    in its own history revives it (same key: the journal answers what it already has).
+ *    in its own history revives it (same key: the journal answers what it already has). With no hero (no history at
+ *    all) nothing changes and nothing is asked.
+ *  - A delivered picture stays attached (review B-F1): an exact restore of the same save replaces the library's rows, so
+ *    every run first checks each stored or ready job's row (same bytes, owned by its entitlement) and stores it again from
+ *    the job's own record when it is gone. Nothing is sent or paid for that.
+ *  - A delivered picture whose bytes the library finally refuses (FAILED) counts as a failed try (review B-F2): the
+ *    second try, or the owner's re-queue, instead of waiting forever.
  */
 class GenQueue(
     private val store: JobStore,
@@ -47,7 +54,7 @@ class GenQueue(
     data class Run(
         val asked: Int = 0, val ready: Int = 0, val stored: Int = 0, val deferred: Int = 0, val offline: Int = 0,
         val uncertain: Int = 0, val retry: Int = 0, val failed: Int = 0, val cancelled: Int = 0, val stale: Int = 0,
-        val unreachable: Boolean = false, val rejected: String? = null,
+        val unreachable: Boolean = false, val rejected: String? = null, val reattached: Int = 0,
     )
 
     suspend fun jobs(): List<GenJob> = store.all()
@@ -78,18 +85,28 @@ class GenQueue(
     /** One pass: stale check, finish delivered pictures, then ask the gateway about every askable job. Safe to repeat. */
     suspend fun runOnce(): Run = lock.withLock {
         var run = Run()
-        val h = history()
-        // 1. Another save history (or none): never sent, and never stored into this save's library. Planning it again in
-        //    its own history revives it; the journal then answers what it already has (nothing is paid twice).
+        // No hero yet (or a restored save without one): there is no save history to work for. Nothing changes (review
+        // B-F3: a missing history never makes jobs stale) and nothing is asked.
+        val h = history() ?: return run
+        // 1. Another save history: never sent, and never stored into this save's library. Planning it again in its own
+        //    history revives it; the journal then answers what it already has (nothing is paid twice).
         for (j in store.all().filter { !it.state.final && it.history != h }) {
             save(j.copy(state = GenState.STALE_DEPENDENCY, reason = "planned for another save history"), "gen-stale")
             run = run.copy(stale = run.stale + 1)
         }
-        // 2. Pictures already delivered: check, store and download (also after a crash in the middle).
+        // 2. Review B-F1: a stored or ready picture of this history whose library row is gone (an exact restore replaced
+        //    the rows), holds other bytes, or lost its owner, is stored again from the job's own record.
+        for (j in store.all().filter { (it.state == GenState.READY || it.state == GenState.STORED) && it.history == h && it.asset != null }) {
+            val v = j.storedVersion?.let { library.row(j.targetAsset, it) }
+            if (v != null && v.sha256 == j.asset!!.sha256 && j.entitlementRef in v.refs) continue
+            val back = save(j.copy(state = GenState.VALIDATED, reason = "its picture was not in the library (restore); stored again"), "gen-reattach")
+            run = tally(run.copy(reattached = run.reattached + 1), finish(back))
+        }
+        // 3. Pictures already delivered: check, store and download (also after a crash in the middle).
         for (j in store.all().filter { it.state in DELIVERED_STEPS }) run = tally(run, finish(j))
-        // 3. Ask about the rest, in priority order, as one batch.
+        // 4. Ask about the rest, in priority order, as one batch.
         val due = store.all().filter { it.state.askable && it.history == h && it.privacy == GenPrivacy.ORDINARY }.sortedWith(GenRules.ORDER)
-        if (due.isEmpty() || h == null) return run
+        if (due.isEmpty()) return run
         val sent = due.map { save(it.copy(state = GenState.DISPATCHED, reason = null), "gen-dispatch") }
         val text = try {
             gateway.ask(GenWire.jobBatch(app, h, sent))
@@ -150,7 +167,7 @@ class GenQueue(
         else save(j.copy(state = GenState.PERMANENT_FAILURE, reason = "$why (two tries used; only the owner re-queues)"), "gen-failed").state
 
     /** RESULT_RECEIVED -> VALIDATED -> STORED -> READY, as far as it goes now. */
-    private suspend fun finish(j0: GenJob): GenState {
+    private suspend fun finish(j0: GenJob, again: Boolean = false): GenState {
         var j = j0
         if (j.state == GenState.RESULT_RECEIVED) {
             val a = j.asset ?: return failedTry(j, "delivered without a picture")
@@ -180,7 +197,13 @@ class GenQueue(
         if (j.state == GenState.STORED) {
             return when (val f = library.fetch(j.targetAsset, j.storedVersion!!)) {
                 is Fetched.Ready, is Fetched.AlreadyReady -> save(j.copy(state = GenState.READY, reason = null), "gen-ready").state
-                is Fetched.Failed -> save(j.copy(reason = "download: ${f.reason}"), null).state
+                // Review B-F2: the library gave up on these bytes (wrong bytes every time, or not the declared picture):
+                // that is a failed try, not a wait.
+                is Fetched.Failed -> if (f.v.state == DownloadState.FAILED) failedTry(j, "the delivered picture's bytes were damaged")
+                    else save(j.copy(reason = "download: ${f.reason}"), null).state
+                // Its row vanished (a restore ran in between): store it again once from the job's record (B-F1).
+                is Fetched.Unknown -> if (again) save(j.copy(reason = "download later: its picture row is gone"), null).state
+                    else finish(save(j.copy(state = GenState.VALIDATED, reason = "its picture was not in the library (restore); stored again"), "gen-reattach"), again = true)
                 is Fetched.WaitingSpace -> save(j.copy(reason = "waiting for free space"), null).state
                 else -> save(j.copy(reason = "download later: ${f.javaClass.simpleName}"), null).state
             }
@@ -202,7 +225,13 @@ class GenQueue(
         } catch (e: IOException) { return CancelResult.Refused("the gateway is unreachable; try again later") }
         if (outcome == Cancelled.ALREADY_DELIVERED) return CancelResult.Refused("its picture was already delivered; it is kept")
         val sent = outcome == Cancelled.CANCELLED
-        CancelResult.Done(save(j.copy(state = GenState.CANCELLED_UNRELEASED, reason = if (sent) "cancelled; what was booked stays in the journal" else "cancelled; nothing was sent"), "gen-cancel"), sent)
+        // Review B-F7: a job on its second try already paid for its first; say so instead of "nothing was sent".
+        val why = when {
+            sent -> "cancelled; what was booked stays in the journal"
+            j.attempt > 1 || j.charged -> "cancelled; the earlier try stays in the journal"
+            else -> "cancelled; nothing was sent"
+        }
+        CancelResult.Done(save(j.copy(state = GenState.CANCELLED_UNRELEASED, reason = why), "gen-cancel"), sent || j.charged)
     }
 
     /**

@@ -129,11 +129,18 @@ class MockGenGateway(
     /** The whole gateway unreachable (the phone's network is off): [ask] throws, nothing is booked. */
     fun setUnreachable(v: Boolean) = synchronized(lock) { put(st.copy(unreachable = v)) }
     fun setCeiling(cents: Long) = synchronized(lock) { require(cents in 0..2000); put(st.copy(ceilingCents = cents)) }
-    /** The reconciler's answer for a held try (test only): it was billed, the picture never came. */
-    fun settleHeld(logicalKey: String) = synchronized(lock) {
+    /**
+     * The reconciler's answer for a held try (test only): it was billed, and the picture never came, or (withPicture,
+     * review A-F1) it arrived late and is this try's result: delivered, never paid for again.
+     */
+    fun settleHeld(logicalKey: String, withPicture: Boolean = false) = synchronized(lock) {
         val r = st.records[logicalKey] ?: return@synchronized false
         if (r.outcome != "held") return@synchronized false
-        put(st.copy(records = st.records + (logicalKey to r.copy(outcome = "failed_charged", spentCents = r.heldCents, heldCents = 0))))
+        val settled = if (withPicture) {
+            val png = MockPng.of(logicalKey); val s = sha(png); persist.putBytes(s, png)
+            r.copy(outcome = "settled", sha = s, spentCents = r.heldCents, heldCents = 0)
+        } else r.copy(outcome = "failed_charged", spentCents = r.heldCents, heldCents = 0)
+        put(st.copy(records = st.records + (logicalKey to settled)))
         true
     }
 
@@ -166,6 +173,14 @@ class MockGenGateway(
                 "failed_charged" -> res(j, GenAnswer.FAILED_OUTPUT, "this try failed (billed)", r)
                 else -> res(j, GenAnswer.FAILED_OUTPUT, "this try was refused for free", r)
             }
+        }
+        // Try 2 only after try 1 ended (the journal's rule, review A-F2), and never when try 1's picture is good (A-F1).
+        if (j.attempt == 2) {
+            val r1 = st.records[j.logicalKey.replace(Regex(":t2#(\\d+)$"), ":t1#$1")]
+            if (r1 == null || r1.outcome == "held" || r1.outcome == "cancelled") {
+                return res(j, GenAnswer.UNCERTAIN, "try 1 has not ended; it is never retried while uncertain")
+            }
+            if (r1.outcome == "settled") persist.bytes(r1.sha!!)?.let { b -> if (sha(b) == r1.sha) return delivered(j, r1) }
         }
         var route = ROUTES.firstOrNull { it.id == j.route }
         if (route == null || route.category != j.category || j.profile != "std") return res(j, GenAnswer.DEFERRED, "no approved route for this job")

@@ -199,7 +199,7 @@ class GenQueueTest {
         assertEquals(setOf("ent_test:lab.hero", j.jobId), libStore.rows.getValue("lab.hero@2").refs)
     }
 
-    @Test fun `delivered but damaged bytes - the library's own check refuses them, the job waits in STORED, nothing attached`() = runBlocking {
+    @Test fun `delivered but damaged bytes - the library refuses them, after its last try the job moves to try 2, which delivers`() = runBlocking {
         gw.script("corrupt_bytes")
         q.plan(req())
         val r = q.runOnce()
@@ -207,6 +207,86 @@ class GenQueueTest {
         assertEquals(GenState.STORED, job("lab.hero").state)
         assertTrue(libStore.rows.getValue("lab.hero@1").state != DownloadState.READY)
         assertTrue(lib.blobs.listFiles().isNullOrEmpty())
+        // Review B-F2: the library gives up on those bytes (FAILED) -> a failed try, never a job stuck in STORED.
+        var guard = 0
+        while (job("lab.hero").state == GenState.STORED && guard++ < 5) q.runOnce()
+        assertEquals(DownloadState.FAILED, libStore.rows.getValue("lab.hero@1").state)
+        assertEquals(GenState.RETRYABLE_FAILURE, job("lab.hero").state)
+        assertEquals(2, job("lab.hero").attempt)
+        assertEquals(1, q.runOnce().ready)
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(2, job("lab.hero").storedVersion)   // v1 keeps the refused bytes (never replaced): A-L6 next version
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun `review B-F1 - an exact restore that removed the picture rows - the queue stores them again, nothing sent`() = runBlocking {
+        q.plan(req()); q.plan(req("boss"))
+        assertEquals(2, q.runOnce().ready)
+        libStore.replaceAllForRestore(emptyList())   // the restored save's library had none of them
+        val r = q.runOnce()
+        assertEquals(2, r.reattached); assertEquals(2, r.ready)
+        for (t in listOf("lab.hero", "lab.boss")) {
+            val j = job(t)
+            assertEquals(GenState.READY, j.state)
+            val v = libStore.rows.getValue("$t@1")
+            assertEquals(DownloadState.READY, v.state)
+            assertEquals(setOf("ent_test:$t", j.jobId), v.refs)
+        }
+        assertEquals(2, gw.state.sends)
+        assertEquals(0, q.runOnce().reattached)   // attached: nothing more to do
+    }
+
+    @Test fun `review B-F1 - a restored older library holds other bytes at that version - the next version, owned, nothing sent`() = runBlocking {
+        q.plan(req()); q.runOnce()
+        val other = MockPng.of("an older restored picture")
+        extra[sha(other)] = other
+        libStore.replaceAllForRestore(listOf(AssetVersion("lab.hero", 1, "hero", sha(other), other.size.toLong(), "image/png", 64, 64,
+            "xx:" + sha(other), createdAt = 1, refs = setOf("ent_other"))))
+        assertEquals(1, q.runOnce().reattached)
+        val j = job("lab.hero")
+        assertEquals(GenState.READY, j.state); assertEquals(2, j.storedVersion)
+        assertEquals(setOf("ent_other"), libStore.rows.getValue("lab.hero@1").refs)
+        assertEquals(setOf("ent_test:lab.hero", j.jobId), libStore.rows.getValue("lab.hero@2").refs)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `review B-F3 - no hero (no save history) changes nothing and asks nothing`() = runBlocking {
+        q.plan(req()); gw.script("corrupt_bytes"); q.plan(req("boss"))
+        q.runOnce()
+        val before = jobs.all().associate { it.jobId to it.state }
+        history = null
+        assertEquals(GenQueue.Run(), q.runOnce())
+        assertEquals(before, jobs.all().associate { it.jobId to it.state })
+        assertTrue(q.plan(req("companion")) is GenQueue.Planned.Refused)
+    }
+
+    @Test fun `review A-F2 and A-F1 - the gateway never pays try 2 while try 1 is held, and a late picture is try 1's result`() = runBlocking {
+        gw.script("timeout")
+        q.plan(req())
+        assertEquals(1, q.runOnce().uncertain)
+        val t1 = job("lab.hero")
+        val t2 = t1.copy(attempt = 2)
+        val asked = GenWire.parseResults(gw.ask(GenWire.jobBatch("com.hobbies.tracker.test", history!!, listOf(t2))), mapOf(t2.jobId to t2.logicalKey))
+        assertEquals(GenAnswer.UNCERTAIN, with(GenWire) { asked.okOrNull()!! }.single().answer)
+        assertEquals(1, gw.state.sends)
+        // The picture arrived late; the reconciler settles the try with it: delivered, never sent again.
+        assertTrue(gw.settleHeld(t1.logicalKey, withPicture = true))
+        assertEquals(1, q.runOnce().ready)
+        assertEquals(GenState.READY, job("lab.hero").state)
+        val again = GenWire.parseResults(gw.ask(GenWire.jobBatch("com.hobbies.tracker.test", history!!, listOf(t2))), mapOf(t2.jobId to t2.logicalKey))
+        assertEquals(GenAnswer.DELIVERED, with(GenWire) { again.okOrNull()!! }.single().answer)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `review B-F7 - cancelling a job on its second try says the first try stays in the journal`() = runBlocking {
+        gw.script("bad_output")
+        q.plan(req())
+        q.runOnce()
+        gw.setDown("mock-provider", true); gw.setDown("mock-provider-b", true)
+        q.runOnce()   // try 2 waits for the provider
+        val c = q.cancel(job("lab.hero").jobId) as GenQueue.CancelResult.Done
+        assertTrue(c.sent)
+        assertEquals("cancelled; the earlier try stays in the journal", job("lab.hero").reason)
     }
 
     @Test fun `another save history - its jobs are never sent (STALE), and come back when planned in their own history`() = runBlocking {

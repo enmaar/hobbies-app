@@ -8,7 +8,7 @@ import { reconcile } from "../reconcile.mjs";
 import { exportRows, verifyExport, compareWithLive, cents } from "../verify.mjs";
 import { upgrade, isUpgraded } from "../upgrade.mjs";
 import { mockProvider } from "../mock-provider.mjs";
-import { parseJobBatch, logicalKey, entitlementHash, loadRoutes, checkRoutes, productMock, runBatch, cancelJob, pngInfo, MOCK_ACCOUNTS, resultBatch } from "../product.mjs";
+import { parseJobBatch, logicalKey, entitlementHash, loadRoutes, checkRoutes, productMock, runBatch, cancelJob, pngInfo, MOCK_ACCOUNTS, resultBatch, mockPng } from "../product.mjs";
 
 const FX = { rate: "1.1600", date: today() };
 const ROUTES = loadRoutes();
@@ -67,6 +67,7 @@ test("a bad job batch is refused as a whole: extra field, other history, wrong k
   const good = JSON.parse(readFileSync(new URL("../fixtures/p4-13/job-batch.v1.json", import.meta.url), "utf8"));
   const bad = (f, re, what) => { const b = structuredClone(good); f(b); let e; try { parseJobBatch(JSON.stringify(b)); } catch (x) { e = x; } ok(e && re.test(e.message), what + ": " + e?.message); };
   bad((b) => { b.jobs[0].extra = 1; }, /missing or extra/, "extra field");
+  bad((b) => { b.jobs[0].entitlementRef = "ent_a..b"; }, /'\.\.'/, "'..' in an entitlement (same rule as the phone)");
   bad((b) => { delete b.jobs[0].priority; }, /missing or extra/, "missing field");
   bad((b) => { b.extra = 1; }, /unexpected fields/, "extra top-level field");
   bad((b) => { b.jobs[0].history = "h" + "f".repeat(24); }, /another save history/, "other history");
@@ -322,6 +323,85 @@ test("cancel: nothing booked = nothing to do; a held try stays held (a cancel ne
     eq((await runBatch(batch([done]), t.ctx))[0].answer, "DELIVERED", "still delivered");
     await t.sound();
   } finally { await t.j.close(); }
+});
+
+test("review A-F1: a picture that arrives after the timeout is this try's result: delivered after the invoice, never paid twice", async () => {
+  const t = await setup();
+  try {
+    const rc = await t.j.as("fin_reconciler");
+    let calls = 0; let idem;
+    const late = { name: "mock", providerAccount: "mock-provider", model: "mock-image-1", async send(req) {
+      calls++; idem = req.idemKey;
+      const png = mockPng(req.idemKey);
+      const sha = createHash("sha256").update(png).digest("hex"); t.store.set(sha, png);
+      await new Promise((r) => setTimeout(r, 400));
+      return { kind: "answer", requestId: "req_late_" + calls, usage: { cost: "0.04", currency: "USD" }, outputSha256: sha };
+    } };
+    const ctx = { ...t.ctx, providerFor: () => late, timeoutMs: 100 };
+    const t1 = job();
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "UNCERTAIN", "timed out: held");
+    await new Promise((r) => setTimeout(r, 700));
+    eq((await runBatch(batch([t1]), ctx))[0].answer, "UNCERTAIN", "held with a late answer: still waits for the invoice");
+    await reconcile(rc, { providerAccount: "mock-provider", source: "invoice", lines: [{ idemKey: idem, grossCents: 4, vatCents: 0, ref: "inv-late", final: true }] });
+    const [r] = await runBatch(batch([t1]), ctx);
+    eq(r.answer, "DELIVERED", "the late picture is delivered: " + r.reason);
+    eq(r.charged, true, "charged once");
+    eq(calls, 1, "one provider call");
+    const t2 = job({ ...t1, attempt: 2 }); t2.logicalKey = logicalKey(t2);
+    eq((await runBatch(batch([t2]), ctx))[0].answer, "DELIVERED", "a try 2 after a delivered try 1 gets that picture, never paid");
+    eq(calls, 1, "still one provider call");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("review A-F2: the JOURNAL refuses try 2 while try 1 is open or held, or never ran; it allows it after a billed failure", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }, { kind: "charged_failure" }, { kind: "ok" }] } });
+  try {
+    const held = job();
+    eq((await runBatch(batch([held]), { ...t.ctx, timeoutMs: 200 }))[0].answer, "UNCERTAIN", "try 1 held");
+    const h2 = job({ ...held, attempt: 2 }); h2.logicalKey = logicalKey(h2);
+    const [r] = await runBatch(batch([h2]), t.ctx);
+    eq(r.answer, "UNCERTAIN", "try 2 waits: " + r.reason);
+    eq((await t.gw.query("select count(*)::int n from fin.v_intent where logical_key = $1", [h2.logicalKey])).rows[0].n, 0, "no try-2 intent");
+    eq(t.calls(), 1, "no second provider call");
+    const never = job(); const n2 = job({ ...never, attempt: 2 }); n2.logicalKey = logicalKey(n2);
+    eq((await runBatch(batch([n2]), t.ctx))[0].answer, "UNCERTAIN", "try 2 without a try 1 is refused");
+    const failed = job();
+    const [f1] = await runBatch(batch([failed]), t.ctx);
+    eq(f1.answer, "FAILED_OUTPUT", "try 1 billed failure");
+    const f2 = job({ ...failed, attempt: 2 }); f2.logicalKey = logicalKey(f2);
+    eq((await runBatch(batch([f2]), t.ctx))[0].answer, "DELIVERED", "try 2 runs after a billed failure");
+    eq(t.calls(), 3, "three calls in all");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("review A-F3: the general create_intent can't mint a generation key or a PRIVATE request; the lab's own keys still work", async () => {
+  const t = await setup();
+  try {
+    const apr = t.ctx.approvals["mock-hero"];
+    const call = (key, cls) => t.gw.query(`select fin.create_intent($1, $2, 'hero', 'mock-provider', 'mock-image-1', 'q', $3, $4, 0, $5, $3, $6, null) as id`,
+      [key, apr, FX.date, JSON.stringify([{ name: "image", price: "0.04", max: "1" }]), FX.rate, cls]);
+    await rejects(call(job().logicalKey, "ORDINARY"), /create_job_intent/, "a gen: key");
+    await rejects(call("hero:x:std#1", "PRIVATE"), /PRIVATE/, "a private request");
+    await rejects(call("hero:y:std#1", "private-habit"), /PRIVATE/, "any private class");
+    ok((await call("hero:z:std#1", "synthetic")).rows[0].id.startsWith("fint_"), "an ordinary lab key still works");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("review A-F6: the notice edges are exact: EUR 8.00, the EUR 10 question at EUR 9.00 (cap minus margin), 80 % and 100 % of a raise", async () => {
+  const j = await freshJournal(dbName());
+  try {
+    const f = async (ceil, com) => (await j.su.query("select fin._notice_flags($1, $2) n", [ceil, com])).rows[0].n;
+    eq((await f(1000, 799)).notice_8, false, "7.99: no notice"); eq((await f(1000, 800)).notice_8, true, "8.00: notice");
+    eq((await f(1000, 899)).ask_raise_at_10, false, "8.99: not full"); eq((await f(1000, 900)).ask_raise_at_10, true, "9.00: full, ask");
+    eq((await f(1000, 900)).usable_left_cents, 0, "nothing usable at 9.00");
+    eq((await f(1500, 1199)).raised_80, false, "79.9 %"); eq((await f(1500, 1200)).raised_80, true, "80 %");
+    eq((await f(1500, 1399)).raised_100, false, "13.99 of 15: not full"); eq((await f(1500, 1400)).raised_100, true, "14.00 of 15 (margin 1.00): full");
+    eq((await f(2000, 1900)).raised_100, true, "20 month full at 19.00");
+    eq((await f(1500, 1500)).ask_raise_at_10, false, "a raised month never asks again");
+  } finally { await j.close(); }
 });
 
 // ------------------------------------------------------------------------------------------------ month notices
