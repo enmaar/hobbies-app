@@ -1,0 +1,472 @@
+// P4-13a (D154): the generation queue's money core, against the mock providers on a disposable journal. Free, offline:
+// the harness fails the file if a real network call happens. Every case is one acceptance point of the P4-13a design.
+import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { freshJournal, test, run, eq, ok, rejects, approve, balance, today } from "./harness.mjs";
+import { Gateway } from "../gateway.mjs";
+import { reconcile } from "../reconcile.mjs";
+import { exportRows, verifyExport, compareWithLive, cents } from "../verify.mjs";
+import { upgrade, isUpgraded } from "../upgrade.mjs";
+import { mockProvider } from "../mock-provider.mjs";
+import { parseJobBatch, logicalKey, entitlementHash, loadRoutes, checkRoutes, productMock, runBatch, cancelJob, pngInfo, MOCK_ACCOUNTS, resultBatch } from "../product.mjs";
+
+const FX = { rate: "1.1600", date: today() };
+const ROUTES = loadRoutes();
+const HISTORY = "h" + "0123456789abcdef01234567";
+let dbN = 0;
+const dbName = () => `p413_${process.pid}_${++dbN}`;
+let jobN = 0;
+
+function job(o = {}) {
+  const j = { jobId: "job_" + randomBytes(16).toString("hex"), logicalKey: "", category: "hero", targetAsset: "hero.portrait" + (++jobN),
+    targetVersion: 1, entitlementRef: "ent_test:" + jobN, history: HISTORY, identityVersion: 1, canonVersion: 1, profile: "std",
+    ordinal: 1, privacy: "ORDINARY", route: "mock-hero", priority: 0, attempt: 1, ...o };
+  j.logicalKey = logicalKey(j);
+  return j;
+}
+const batch = (jobs, app = "com.hobbies.tracker.test") => parseJobBatch(JSON.stringify({ formatVersion: 1, kind: "hobbies-gen-jobs", app, history: HISTORY, jobs }));
+
+/** A journal with an owner approval per mock route (the mock accounts' own approvals) and a product context. */
+async function setup({ scripts = {}, routes = ROUTES, account = "INITIAL/LAB", amount = 3000, maxRequest = 500, operational = false } = {}) {
+  const j = await freshJournal(dbName());
+  const gw = await j.as("fin_gateway");
+  if (operational) await j.admin.query("select fin.operational_start('test: go live')");
+  const approvals = {};
+  const providers = {};
+  const store = new Map();
+  for (const r of routes.routes.filter((x) => x.approved && !x.paid)) {
+    approvals[r.id] = await approve(j.admin, { account, amount, maxRequest, maxRequests: 100, maxAttempts: 2, standing: operational,
+      categories: [r.category], provider: r.provider_account, model: r.model });
+    providers[r.provider_account + "/" + r.model] ??= productMock(r.model, scripts[r.provider_account] ?? [], store, r.provider_account);
+  }
+  const ctx = { db: gw, routes, approvals, store, fx: FX, worker: "w-" + dbN, paidLab: false, down: new Set(),
+    providerFor: (r) => providers[r.provider_account + "/" + r.model] };
+  const calls = () => Object.values(providers).reduce((n, p) => n + p.calls, 0);
+  const sound = async () => {
+    const rows = await exportRows(j.admin);
+    eq(verifyExport(rows).ok, true, "chain verifies independently");
+    eq((await compareWithLive(j.admin, rows)).length, 0, "rebuild equals live");
+  };
+  return { j, gw, ctx, providers, calls, sound, store };
+}
+
+// ------------------------------------------------------------------------------------------------ wire and routes
+
+test("golden fixture: the phone's job batch parses, every key recomputes, and the result batch has the agreed shape", () => {
+  const text = readFileSync(new URL("../fixtures/p4-13/job-batch.v1.json", import.meta.url), "utf8");
+  const b = parseJobBatch(text);
+  eq(b.jobs.length, 3, "three jobs");
+  eq(b.jobs[0].logicalKey, "gen:hero:ast_hero.portrait:" + entitlementHash("ent_hero:level-5") + ":" + b.history + ":1:1:std:t1#1", "key layout");
+  eq(entitlementHash("ent_hero:level-5"), "a4d2fd6d535fcf8c", "entitlement hash is pinned (the phone's test pins the same value)");
+  const res = JSON.parse(readFileSync(new URL("../fixtures/p4-13/result-batch.v1.json", import.meta.url), "utf8"));
+  eq(res.kind, "hobbies-gen-results", "result kind");
+  eq(resultBatch(res.results), readFileSync(new URL("../fixtures/p4-13/result-batch.v1.json", import.meta.url), "utf8").trimEnd(), "same bytes as the writer");
+});
+
+test("a bad job batch is refused as a whole: extra field, other history, wrong key, third try, duplicate, unknown app", () => {
+  const good = JSON.parse(readFileSync(new URL("../fixtures/p4-13/job-batch.v1.json", import.meta.url), "utf8"));
+  const bad = (f, re, what) => { const b = structuredClone(good); f(b); let e; try { parseJobBatch(JSON.stringify(b)); } catch (x) { e = x; } ok(e && re.test(e.message), what + ": " + e?.message); };
+  bad((b) => { b.jobs[0].extra = 1; }, /missing or extra/, "extra field");
+  bad((b) => { delete b.jobs[0].priority; }, /missing or extra/, "missing field");
+  bad((b) => { b.extra = 1; }, /unexpected fields/, "extra top-level field");
+  bad((b) => { b.jobs[0].history = "h" + "f".repeat(24); }, /another save history/, "other history");
+  bad((b) => { b.jobs[0].ordinal = 2; }, /logical key does not match/, "key mismatch");
+  bad((b) => { b.jobs[0].attempt = 3; }, /attempt/, "third try");
+  bad((b) => { b.jobs.push(structuredClone(b.jobs[0])); }, /duplicate/, "duplicate");
+  bad((b) => { b.app = "com.example"; }, /unknown app/, "unknown app");
+  bad((b) => { b.formatVersion = 2; }, /unsupported/, "newer format");
+  bad((b) => { b.jobs[0].privacy = "SECRET"; }, /privacy/, "unknown privacy");
+});
+
+test("the route table: free routes are mocks, paid routes are never mocks, every dimension is priced and bounded", () => {
+  ok(ROUTES.routes.find((r) => r.id === "openai-flare-medium" && r.paid && !r.approved), "the paid route is listed but NOT approved");
+  const t = () => structuredClone(ROUTES);
+  const bad = (f, re, what) => { const x = t(); f(x); let e; try { checkRoutes(x); } catch (y) { e = y; } ok(e && re.test(e.message), what + ": " + e?.message); };
+  bad((x) => { x.routes[0].provider_account = "openai:hobbies-lab"; }, /free route must be a mock/, "free non-mock");
+  bad((x) => { x.routes[6].provider_account = "mock-provider"; }, /never paid/, "paid mock");
+  bad((x) => { delete x.routes[0].dims[0].price; }, /unpriced or unbounded/, "unpriced");
+  bad((x) => { x.routes[0].dims[0].max = "unlimited"; }, /unpriced or unbounded/, "unbounded");
+  bad((x) => { x.routes[0].fallback = "mock-boss"; }, /fallback/, "fallback for another category");
+  bad((x) => { x.routes[1].id = "mock-hero"; }, /duplicate/, "duplicate id");
+  eq(MOCK_ACCOUNTS.length, 2, "two mock accounts");
+});
+
+// ------------------------------------------------------------------------------------------------ the run
+
+test("a hero job is delivered once: a real checked picture, a receipt, and asking again sends nothing", async () => {
+  const t = await setup();
+  try {
+    const j1 = job();
+    const [r] = await runBatch(batch([j1]), t.ctx);
+    eq(r.answer, "DELIVERED", "delivered: " + r.reason);
+    eq(r.charged, true, "charged (mock money)");
+    ok(/^[0-9a-f]{64}$/.test(r.asset.sha256) && r.asset.source === "gen:" + r.asset.sha256, "content address");
+    eq(r.asset.width, 64, "width"); eq(r.asset.mime, "image/png", "mime");
+    ok(pngInfo(t.store.get(r.asset.sha256)), "real PNG");
+    ok(r.receipt.journalSeq > 0 && r.receipt.spentCents > 0, "receipt");
+    const before = t.calls();
+    for (let k = 0; k < 3; k++) {
+      const [again] = await runBatch(batch([j1]), t.ctx);
+      eq(again.answer, "DELIVERED", "asked again");
+      eq(again.asset.sha256, r.asset.sha256, "same picture");
+      eq(again.receipt.spentCents, r.receipt.spentCents, "same receipt");
+    }
+    eq(t.calls(), before, "no second provider call");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("two workers on the same job at once: one provider call, one intent, both end with the same picture", async () => {
+  const t = await setup();
+  try {
+    const gw2 = await t.j.as("fin_gateway");
+    const j1 = job();
+    const b = batch([j1]);
+    const [a, c] = await Promise.all([runBatch(b, t.ctx), runBatch(b, { ...t.ctx, db: gw2, worker: "w-other" })]);
+    ok(["DELIVERED", "UNCERTAIN"].includes(a[0].answer) && ["DELIVERED", "UNCERTAIN"].includes(c[0].answer), `answers ${a[0].answer}/${c[0].answer}`);
+    eq(t.calls(), 1, "one provider call");
+    eq(Number((await t.gw.query("select count(*) n from fin.v_intent where logical_key = $1", [j1.logicalKey])).rows[0].n), 1, "one intent");
+    const [again] = await runBatch(b, t.ctx);
+    eq(again.answer, "DELIVERED", "settles to the picture");
+    eq(t.calls(), 1, "still one call");
+  } finally { await t.j.close(); }
+});
+
+test("a restored save or a new phone re-plans the job with a new job id: same key, same picture, nothing sent", async () => {
+  const t = await setup();
+  try {
+    const j1 = job();
+    const [r] = await runBatch(batch([j1]), t.ctx);
+    const replanned = { ...j1, jobId: "job_" + randomBytes(16).toString("hex") };
+    const [again] = await runBatch(batch([replanned]), t.ctx);
+    eq(again.answer, "DELIVERED", "same result");
+    eq(again.asset.sha256, r.asset.sha256, "same picture");
+    eq(again.jobId, replanned.jobId, "answered for the new job id");
+    eq(t.calls(), 1, "one call");
+  } finally { await t.j.close(); }
+});
+
+test("a PRIVATE job never leaves the phone: refused by the runner AND by the journal itself", async () => {
+  const t = await setup();
+  try {
+    const p = job({ privacy: "PRIVATE" });
+    const [r] = await runBatch(batch([p]), t.ctx);
+    eq(r.answer, "REFUSED", "refused");
+    eq(t.calls(), 0, "nothing sent");
+    eq(Number((await t.gw.query("select count(*) n from fin.v_intent")).rows[0].n), 0, "no intent");
+    const route = ROUTES.routes.find((x) => x.id === "mock-hero");
+    const row = { job_id: p.jobId, logical_key: p.logicalKey, category: "hero", target_asset: p.targetAsset, history: HISTORY,
+      app: "com.hobbies.tracker.test", entitlement_ref: p.entitlementRef, privacy: "PRIVATE", profile: "std", ordinal: "1", try: "1" };
+    await rejects(t.gw.query("select fin.create_job_intent($1,$2,$3,$4,$5)", [JSON.stringify(row), t.ctx.approvals["mock-hero"], JSON.stringify(route), FX.rate, FX.date]),
+      /only ORDINARY/, "journal refuses PRIVATE");
+    // The journal also re-checks the key against the job (a phone bug can't book one job's money on another key).
+    const wrong = { ...row, privacy: "ORDINARY", target_asset: "someone.else" };
+    await rejects(t.gw.query("select fin.create_job_intent($1,$2,$3,$4,$5)", [JSON.stringify(wrong), t.ctx.approvals["mock-hero"], JSON.stringify(route), FX.rate, FX.date]),
+      /logical key does not match/, "journal refuses key mismatch");
+  } finally { await t.j.close(); }
+});
+
+test("Hobbies Test can never reach a paid provider: the runner refuses, and the journal refuses even with an approval", async () => {
+  const routes = structuredClone(ROUTES);
+  routes.routes.find((r) => r.id === "openai-flare-medium").approved = true;   // pretend the owner approved it
+  const t = await setup({ routes });
+  try {
+    const paid = routes.routes.find((r) => r.id === "openai-flare-medium");
+    const apr = await approve(t.j.admin, { categories: ["hero"], provider: paid.provider_account, model: paid.model, maxRequest: 500 });
+    const ctx = { ...t.ctx, approvals: { ...t.ctx.approvals, [paid.id]: apr }, paidLab: true };
+    const p = job({ route: paid.id });
+    const [r] = await runBatch(batch([p]), ctx);
+    eq(r.answer, "REFUSED", "runner refuses test app on a paid route");
+    eq(r.reason, "test mode never charges", "reason");
+    const row = { job_id: p.jobId, logical_key: p.logicalKey, category: "hero", target_asset: p.targetAsset, history: HISTORY,
+      app: "com.hobbies.tracker.test", entitlement_ref: p.entitlementRef, privacy: "ORDINARY", profile: "std", ordinal: "1", try: "1" };
+    await rejects(t.gw.query("select fin.create_job_intent($1,$2,$3,$4,$5)", [JSON.stringify(row), apr, JSON.stringify(paid), FX.rate, FX.date]),
+      /Hobbies Test job can only use the mock/, "journal refuses");
+    // The real app on a paid route outside a paid lab run waits (DEFERRED), nothing sent, no intent.
+    const [real] = await runBatch(batch([job({ route: paid.id })], "com.hobbies.tracker"), { ...ctx, paidLab: false });
+    eq(real.answer, "DEFERRED", "real app outside a paid lab run waits");
+    eq(Number((await t.gw.query("select count(*) n from fin.v_intent")).rows[0].n), 0, "no intent");
+  } finally { await t.j.close(); }
+});
+
+test("an unapproved route, a route for another category, or a route without an envelope waits; nothing is booked", async () => {
+  const t = await setup();
+  try {
+    const out = await runBatch(batch([
+      job({ route: "openai-flare-medium" }),                   // listed, not approved
+      job({ route: "mock-boss" }),                             // a boss route for a hero job
+      job({ route: "no-such-route" }),
+    ], "com.hobbies.tracker"), t.ctx);
+    for (const r of out) eq(r.answer, "DEFERRED", "waits: " + r.reason);
+    const noEnv = await runBatch(batch([job({ route: "mock-hero" })], "com.hobbies.tracker"), { ...t.ctx, approvals: {} });
+    eq(noEnv[0].answer, "DEFERRED", "no envelope");
+    eq(t.calls(), 0, "nothing sent");
+    eq(Number((await t.gw.query("select count(*) n from fin.v_intent")).rows[0].n), 0, "no intent");
+  } finally { await t.j.close(); }
+});
+
+test("priority: hero, then boss victories, then companion evolutions; a too-small budget defers the rest, never drops them", async () => {
+  // One request fits: worst case of a mock request is 5 cents; the approval allows 3 requests in total.
+  const t = await setup();
+  try {
+    const cap = await approve(t.j.admin, { categories: ["hero", "boss", "companion"], maxRequests: 1, maxRequest: 500 });
+    const approvals = { "mock-hero": cap, "mock-boss": cap, "mock-companion": cap };
+    const jobs = [job({ category: "companion", route: "mock-companion", priority: 2 }), job({ category: "boss", route: "mock-boss", priority: 1 }), job({ priority: 0 })];
+    const out = await runBatch(batch(jobs), { ...t.ctx, approvals });
+    eq(out.map((r) => r.jobId).join(), [jobs[2], jobs[1], jobs[0]].map((x) => x.jobId).join(), "hero first, boss, then companion");
+    eq(out[0].answer, "DELIVERED", "hero delivered");
+    ok(out.slice(1).every((r) => r.answer === "DEFERRED" || r.answer === "REFUSED"), "the others wait: " + out.map((r) => r.answer + " " + r.reason).join(" | "));
+    eq(t.calls(), 1, "one call");
+  } finally { await t.j.close(); }
+});
+
+test("outage: a down provider waits (OFFLINE); an approved fallback serves a NEW job; an existing intent never switches provider", async () => {
+  const t = await setup();
+  try {
+    t.ctx.down = new Set(["mock-provider"]);
+    const [fb] = await runBatch(batch([job()]), t.ctx);
+    eq(fb.answer, "DELIVERED", "fallback delivered: " + fb.reason);
+    eq(fb.asset.provider, "mock-provider-b", "via the fallback provider");
+    eq(fb.asset.model, "mock-image-2", "fallback model");
+    // A job whose intent already exists on mock-hero (booked before the outage) waits instead of switching.
+    const j2 = job();
+    const route = ROUTES.routes.find((x) => x.id === "mock-hero");
+    const row = { job_id: j2.jobId, logical_key: j2.logicalKey, category: "hero", target_asset: j2.targetAsset, history: HISTORY,
+      app: "com.hobbies.tracker.test", entitlement_ref: j2.entitlementRef, privacy: "ORDINARY", profile: "std", ordinal: "1", try: "1" };
+    await t.gw.query("select fin.create_job_intent($1,$2,$3,$4,$5)", [JSON.stringify(row), t.ctx.approvals["mock-hero"], JSON.stringify(route), FX.rate, FX.date]);
+    const [w] = await runBatch(batch([j2]), t.ctx);
+    eq(w.answer, "OFFLINE", "waits: " + w.reason);
+    // Both providers down: a new job waits too.
+    t.ctx.down = new Set(MOCK_ACCOUNTS);
+    eq((await runBatch(batch([job()]), t.ctx))[0].answer, "OFFLINE", "everything down");
+    eq(t.calls(), 1, "only the fallback call");
+    t.ctx.down = new Set();
+    const [back] = await runBatch(batch([j2]), t.ctx);
+    eq(back.answer, "DELIVERED", "after the outage the booked job runs on its own provider");
+    eq(back.asset.provider, "mock-provider", "own provider");
+  } finally { await t.j.close(); }
+});
+
+test("a damaged picture is billed but not delivered; the second try (its own key) delivers; there is no third try", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "bad_output" }] } });
+  try {
+    const t1 = job();
+    const [r1] = await runBatch(batch([t1]), t.ctx);
+    eq(r1.answer, "FAILED_OUTPUT", "damaged");
+    eq(r1.charged, true, "billed");
+    const [again] = await runBatch(batch([t1]), t.ctx);
+    eq(again.answer, "FAILED_OUTPUT", "asking again keeps the answer, nothing re-sent");
+    eq(t.calls(), 1, "one call");
+    const t2 = job({ ...t1, attempt: 2 });
+    ok(t2.logicalKey !== t1.logicalKey && t2.logicalKey.endsWith(":t2#1"), "own key");
+    const [r2] = await runBatch(batch([t2]), t.ctx);
+    eq(r2.answer, "DELIVERED", "second try delivered");
+    let e; try { job({ ...t1, attempt: 3 }); batch([job({ ...t1, attempt: 3 })]); } catch (x) { e = x; }
+    ok(e && /attempt/.test(e.message), "third try refused by the wire format");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("a billed provider failure and a free refusal: both end the try; only the billed one is charged", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "charged_failure" }, { kind: "free_refusal" }] } });
+  try {
+    const [a] = await runBatch(batch([job()]), t.ctx);
+    eq(a.answer, "FAILED_OUTPUT", "billed failure"); eq(a.charged, true, "charged");
+    const [b] = await runBatch(batch([job()]), t.ctx);
+    eq(b.answer, "FAILED_OUTPUT", "free refusal"); eq(b.charged, false, "not charged");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("no answer from the provider: held at worst case (UNCERTAIN), and asking again never sends again", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const j1 = job();
+    const [r] = await runBatch(batch([j1]), { ...t.ctx, timeoutMs: 200 });
+    eq(r.answer, "UNCERTAIN", "held");
+    for (let k = 0; k < 2; k++) eq((await runBatch(batch([j1]), t.ctx))[0].answer, "UNCERTAIN", "still held");
+    eq(t.calls(), 1, "never re-sent");
+    ok((await balance(t.gw, "INITIAL/LAB")).held > 0, "held at worst case");
+  } finally { await t.j.close(); }
+});
+
+test("cancel: nothing booked = nothing to do; a held try stays held (a cancel never assumes free); a delivered job is never undone", async () => {
+  const t = await setup({ scripts: { "mock-provider": [{ kind: "timeout" }] } });
+  try {
+    const fresh = job();
+    eq((await cancelJob(t.ctx, fresh.logicalKey)).sent, false, "nothing was booked");
+    const held = job();
+    await runBatch(batch([held]), { ...t.ctx, timeoutMs: 200 });
+    const c = await cancelJob(t.ctx, held.logicalKey);
+    eq(c.cancelled, true, "cancelled");
+    const [after] = await runBatch(batch([held]), t.ctx);
+    eq(after.answer, "CANCELLED", "asking again answers cancelled");
+    const done = job();
+    eq((await runBatch(batch([done]), t.ctx))[0].answer, "DELIVERED", "delivered");
+    const d = await cancelJob(t.ctx, done.logicalKey);
+    eq(d.cancelled, false, "a delivered job is kept");
+    eq((await runBatch(batch([done]), t.ctx))[0].answer, "DELIVERED", "still delivered");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+// ------------------------------------------------------------------------------------------------ month notices
+
+test("month notices: EUR 8 notice, ask to raise when EUR 10 is full, a raise is a new total, then 80 %; a full month defers", async () => {
+  // A dear mock route (3.00 USD worst case a picture, 2.50 billed) so a few jobs fill the month; late invoice lines then
+  // bring the booked amounts up to (never above) each worst case, which is how a month really becomes full.
+  const routes = structuredClone(ROUTES);
+  for (const r of routes.routes) if (r.id === "mock-hero") r.dims = [{ name: "image", price: "3.00", max: "1" }];
+  const t = await setup({ routes, account: "OPERATIONAL", amount: 2000, maxRequest: 400, operational: true,
+    scripts: { "mock-provider": Array.from({ length: 10 }, () => ({ kind: "ok", cost: "2.50" })) } });
+  try {
+    const rc = await t.j.as("fin_reconciler");
+    const win = (await t.j.admin.query("select fin.brussels_month(now()) m")).rows[0].m;
+    const notices = async () => (await t.gw.query("select fin.notices($1) n", [win])).rows[0].n;
+    eq((await notices()).open, false, "no month yet");
+    const jobs = [job(), job(), job(), job()];
+    const answers = [];
+    for (const x of jobs) answers.push((await runBatch(batch([x], "com.hobbies.tracker"), t.ctx))[0]);
+    eq(answers.slice(0, 3).map((r) => r.answer).join(), "DELIVERED,DELIVERED,DELIVERED", "three fit under 10.00 minus the margin");
+    eq(answers[3].answer, "DEFERRED", "the fourth waits for the owner: " + answers[3].reason);
+    let n = await notices();
+    ok(n.open && !n.ask_raise_at_10 && n.ceiling_cents === 1000, "standing 10.00, not full yet: " + JSON.stringify(n));
+    // Late invoices: each picture costs a bit more than first booked (still within its worst case: no freeze).
+    const lines = [];
+    for (const [k, x] of jobs.slice(0, 3).entries()) {
+      const a = (await t.gw.query(`select a.idem_key, m.spent_cents, a.worst_cents from fin.v_attempt a join fin.v_intent i on i.id = a.intent
+                                   join fin.v_money m on m.attempt = a.id where i.logical_key = $1`, [x.logicalKey])).rows[0];
+      lines.push({ idemKey: a.idem_key, grossCents: Number(a.worst_cents) - 5, vatCents: 0, ref: "late-" + k, final: true });
+    }
+    await reconcile(rc, { providerAccount: "mock-provider", source: "late invoice", lines });
+    n = await notices();
+    eq(n.frozen, true, "differences this large freeze the month until the owner looks (P4-09b rule), and the notice says so");
+    await t.j.admin.query("select fin.unfreeze($1, 'test: owner checked the invoice')", ["OPERATIONAL/" + win]);
+    await t.j.admin.query("select fin.unfreeze(null, 'test: owner checked the invoice')");
+    n = await notices();
+    ok(n.notice_8 && n.ask_raise_at_10 && !n.raised && !n.frozen, "EUR 8 notice and the EUR 10 question: " + JSON.stringify(n));
+    eq(n.usable_left_cents, 0, "nothing usable left");
+    await t.j.admin.query("select fin.raise_month($1, 1500, 'test: allow 15')", [win]);
+    n = await notices();
+    eq(n.ceiling_cents, 1500, "15 means 15: the raise is the new total");
+    ok(n.raised && !n.raised_80, "raised, below 80 %: " + JSON.stringify(n));
+    const r4 = (await runBatch(batch([jobs[3]], "com.hobbies.tracker"), t.ctx))[0];
+    eq(r4.answer, "DELIVERED", "the waiting job runs after the raise (same key, nothing lost)");
+    n = await notices();
+    ok(n.raised_80 && !n.raised_100, "80 % notice: " + JSON.stringify(n));
+    eq((await runBatch(batch([job()], "com.hobbies.tracker"), t.ctx))[0].answer, "DEFERRED", "the next one waits");
+    eq(n.max_month_cents, 2000, "never above 20");
+    ok(n.committed_cents <= 1400, "never past the cap minus its margin");
+    await rejects(t.gw.query("select fin.notices('2026-13')"), /yyyy-mm/, "bad month");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("a late invoice line moves the job's receipt (ADJUST), the picture stays, nothing is sent again", async () => {
+  const t = await setup();
+  try {
+    const rc = await t.j.as("fin_reconciler");
+    const j1 = job();
+    const [r] = await runBatch(batch([j1]), t.ctx);
+    const idem = (await t.gw.query("select a.idem_key from fin.v_attempt a join fin.v_intent i on i.id = a.intent where i.logical_key = $1", [j1.logicalKey])).rows[0].idem_key;
+    await reconcile(rc, { providerAccount: "mock-provider", source: "late invoice", lines: [{ idemKey: idem, grossCents: r.receipt.spentCents + 2, vatCents: 0, ref: "inv-1", final: true }] });
+    const [again] = await runBatch(batch([j1]), t.ctx);
+    eq(again.answer, "DELIVERED", "still delivered");
+    eq(again.receipt.spentCents, r.receipt.spentCents + 2, "receipt follows the invoice");
+    eq(t.calls(), 1, "nothing re-sent");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+// ------------------------------------------------------------------------------------------------ deferred items closed
+
+test("V4-8: a documented free refusal arriving after an invoice settled the attempt is a CONTRADICTION and freezes the journal", async () => {
+  const j = await freshJournal(dbName());
+  try {
+    const gw = await j.as("fin_gateway"); const rc = await j.as("fin_reconciler");
+    const apr = await approve(j.admin, { amount: 3000 });
+    const inner = mockProvider([{ kind: "free_refusal" }]);
+    const prov = { ...inner, async send(req) {
+      await reconcile(rc, { providerAccount: "mock-provider", source: "early invoice", lines: [{ idemKey: req.idemKey, grossCents: 6, vatCents: 1, ref: "early-1", final: true }] });
+      return inner.send(req);
+    } };
+    const id = (await gw.query(`select fin.create_intent('lab_image:v48:hd#1', $1, 'lab_image', 'mock-provider', 'mock-image-1', 'q', $2,
+      '[{"name":"i","price":"0.04","max":"1"}]', 0, 1.16, $2, 'synthetic', null) as id`, [apr, today()])).rows[0].id;
+    const r = await new Gateway({ db: gw, provider: prov, worker: "w" }).run(id);
+    eq(r.status, "contradiction", "gateway reports it (no exception)");
+    eq((await gw.query("select fin.frozen_of('INITIAL/LAB') f")).rows[0].f, true, "journal frozen");
+    eq(Number((await j.su.query("select count(*) n from fin.ledger where type = 'CONTRADICTION'")).rows[0].n), 1, "recorded once");
+  } finally { await j.close(); }
+});
+
+test("V4-7: every exported amount is text, and the checker reads cents exactly (refusing fractions and unsafe sizes)", async () => {
+  const t = await setup();
+  try {
+    await runBatch(batch([job()]), t.ctx);
+    const rows = (await t.j.admin.query("select fin.export_rows() r")).rows.map((x) => x.r);
+    ok(rows.length > 3 && rows.every((r) => typeof r.amount === "string"), "amounts are text");
+    eq(cents("1250"), 1250, "text"); eq(cents(7), 7, "number");
+    for (const bad of ["1.5", "9007199254740993", "", "1e3", 1.5, "abc"]) {
+      let e; try { cents(bad); } catch (x) { e = x; } ok(e, "refused " + JSON.stringify(bad));
+    }
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+// ------------------------------------------------------------------------------------------------ upgrade
+
+async function functionDefs(db) {
+  return (await db.query(`select p.oid::regprocedure::text sig, md5(pg_get_functiondef(p.oid)) d, p.proacl::text acl
+                          from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' order by 1`)).rows;
+}
+
+test("upgrade: an existing journal with charges gets the queue functions with nothing moved, identical to a fresh install, once", async () => {
+  const old = await freshJournal(dbName(), { preP413ForUpgradeTest: true });
+  const fresh = await freshJournal(dbName());
+  try {
+    eq(await isUpgraded(old.su), false, "old journal has no queue functions");
+    const gw = await old.as("fin_gateway");
+    const apr = await approve(old.admin, { amount: 3000 });
+    for (const [k, step] of [["a", { kind: "ok", cost: "0.04" }], ["b", { kind: "charged_failure", cost: "0.02" }], ["c", { kind: "timeout" }]]) {
+      const id = (await gw.query(`select fin.create_intent($1, $2, 'lab_image', 'mock-provider', 'mock-image-1', 'q', $3,
+        '[{"name":"i","price":"0.04","max":"1"}]', 0, 1.16, $3, 'synthetic', null) as id`, ["lab_image:up" + k + ":hd#1", apr, today()])).rows[0].id;
+      await new Gateway({ db: gw, provider: mockProvider([step]), worker: "w", timeoutMs: 200 }).run(id);
+    }
+    const before = (await old.admin.query("select fin.verify_chain() v")).rows[0].v;
+    const balBefore = await balance(old.admin, "INITIAL/LAB");
+    const r = await upgrade(old.su);
+    eq(r.upgraded, true, "upgraded");
+    eq(r.seq, before.seq, "same last sequence"); eq(r.head, before.head, "same head");
+    eq(JSON.stringify(await balance(old.admin, "INITIAL/LAB")), JSON.stringify(balBefore), "same balance");
+    const again = await upgrade(old.su);
+    eq(again.already, true, "second run changes nothing");
+    eq(again.head, before.head, "head still the same");
+    const a = await functionDefs(old.su), b = await functionDefs(fresh.su);
+    eq(JSON.stringify(a.map((x) => [x.sig, x.d])), JSON.stringify(b.map((x) => [x.sig, x.d])), "function definitions identical to a fresh install");
+    eq(JSON.stringify(a.map((x) => [x.sig, x.acl])), JSON.stringify(b.map((x) => [x.sig, x.acl])), "grants identical to a fresh install");
+    // After the upgrade the old journal runs product jobs.
+    const ctx = { db: gw, routes: ROUTES, store: new Map(), fx: FX, worker: "w2", paidLab: false, down: new Set(),
+      approvals: { "mock-hero": await approve(old.admin, { amount: 500, categories: ["hero"], maxAttempts: 2 }) } };
+    const p = productMock("mock-image-1", [], ctx.store);
+    ctx.providerFor = () => p;
+    eq((await runBatch(batch([job()]), ctx))[0].answer, "DELIVERED", "product job after the upgrade");
+  } finally { await old.close(); await fresh.close(); }
+});
+
+test("upgrade refuses a journal whose chain does not verify, and changes nothing", async () => {
+  const old = await freshJournal(dbName(), { preP413ForUpgradeTest: true });
+  try {
+    await approve(old.admin, { amount: 3000 });
+    await old.su.query("alter table fin.ledger disable trigger user");
+    await old.su.query("update fin.ledger set amount = amount + 1 where seq = (select max(seq) from fin.ledger)");
+    await old.su.query("alter table fin.ledger enable trigger user");
+    await rejects(upgrade(old.su), /does not verify/, "tampered chain");
+    eq(await isUpgraded(old.su), false, "nothing applied");
+  } finally { await old.close(); }
+});
+
+test("the test-only pre-P4-13 install is refused outside test mode", async () => {
+  await rejects(freshJournal(dbName(), { testMode: false, preP413ForUpgradeTest: true }), /test/i, "refused");
+});
+
+await run("p4-13");

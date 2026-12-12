@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const JOURNAL_SQL = readFileSync(join(here, "journal.sql"), "utf8");
+// P4-13a (D154): the generation queue's additions; the same file upgrades an existing journal (finance/upgrade.mjs).
+export const JOURNAL_P413_SQL = readFileSync(join(here, "journal-p4-13.sql"), "utf8");
 
 export const ROLES = ["fin_owner", "fin_gateway", "fin_reconciler", "fin_owner_admin", "fin_reader"];
 
@@ -15,7 +17,9 @@ export const GRANTS = {
   fin_gateway: ["create_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date,text,text)", "intent_by_key(text)",
     "reserve(text,text)", "mark_sending(text,text,text,text)", "record_answer(text,text,text,jsonb,text,text)", "settle_from_usage(text)",
     "hold(text,text)", "release(text,text,boolean,text)", "sweep()", "callback(text,boolean,text,text,jsonb,text)",
-    "cancel(text,text,boolean)", "freeze(text,text)"],
+    "cancel(text,text,boolean)", "freeze(text,text)",
+    // P4-13a (D154): product jobs (one intent per logical key) and the "ask again" read-out.
+    "create_job_intent(jsonb,text,jsonb,numeric,date)", "job_status(text)"],
   fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text,boolean)", "recon_close(text,text,jsonb,text)",
     "freeze(text,text)", "export_rows()"],
   fin_owner_admin: ["genesis()", "approve(text,bigint,text,text,text[],bigint,integer,integer,timestamptz,timestamptz,text,text,boolean)",
@@ -27,13 +31,33 @@ export const GRANTS = {
 };
 // Read-only helpers every login role may call (they run inside the views or are pure arithmetic).
 export const READ_HELPERS = ["ceiling_of(text)", "committed_of(text)", "frozen_of(text)", "margin_of(bigint)", "brussels_month(timestamptz)",
-  "receipt(text)", "is_test_mode()", "open_recon_runs()", "canon(fin.ledger)", "entry_hash(fin.ledger)", "worst_case(jsonb,numeric,numeric)", "gross_from_cost(numeric,numeric)", "verify_chain()"];
+  "receipt(text)", "is_test_mode()", "open_recon_runs()", "canon(fin.ledger)", "entry_hash(fin.ledger)", "worst_case(jsonb,numeric,numeric)", "gross_from_cost(numeric,numeric)", "verify_chain()",
+  "notices(text)"];
 export const VIEWS = ["v_attempt", "v_intent", "v_money", "v_balance", "v_approval_limits"];
 // The full approvals view carries the owner's own words: never for the gateway (external review closeout).
 export const OWNER_TEXT_VIEWS = { v_approval: ["fin_reconciler", "fin_owner_admin", "fin_reader"] };
 
+/** Role grants (run as fin_owner): nothing for PUBLIC, each login role exactly its own functions. Also re-run by an upgrade. */
+export async function applyGrants(client, { preP413 = false } = {}) {
+  const p413 = (f) => !preP413 || !P413_FUNCTIONS.includes(f);
+  await client.query("revoke all on all tables in schema fin from public");
+  await client.query("revoke all on all functions in schema fin from public");
+  await client.query("revoke all on all sequences in schema fin from public");
+  const logins = ROLES.filter((r) => r !== "fin_owner");
+  await client.query(`grant usage on schema fin to ${logins.join(", ")}`);
+  for (const v of VIEWS) await client.query(`grant select on fin.${v} to ${logins.join(", ")}`);
+  for (const [v, roles] of Object.entries(OWNER_TEXT_VIEWS)) await client.query(`grant select on fin.${v} to ${roles.join(", ")}`);
+  for (const f of READ_HELPERS.filter(p413)) await client.query(`grant execute on function fin.${f} to ${logins.join(", ")}`);
+  for (const [role, fns] of Object.entries(GRANTS)) {
+    for (const f of fns.filter(p413)) await client.query(`grant execute on function fin.${f} to ${role}`);
+  }
+}
+const P413_FUNCTIONS = ["create_job_intent(jsonb,text,jsonb,numeric,date)", "job_status(text)", "notices(text)"];
+
 /** Installs into the database [client] is connected to. testMode is fixed forever at this point. */
-export async function install(client, { testMode }) {
+export async function install(client, { testMode, preP413ForUpgradeTest = false }) {
+  // preP413ForUpgradeTest: ONLY the P4-13 upgrade test uses it, to build a journal exactly as P4-09b/P4-10 installed it.
+  if (preP413ForUpgradeTest && !testMode) throw new Error("install: a pre-P4-13 journal is for the upgrade test only (test mode)");
   if (typeof testMode !== "boolean") throw new Error("install: testMode must be true or false");
   const ver = Number((await client.query("show server_version_num")).rows[0].server_version_num);
   if (Math.floor(ver / 10000) !== 16) throw new Error(`install: Postgres 16 is required (D131; CI uses 16), found ${ver}`);
@@ -47,20 +71,11 @@ export async function install(client, { testMode }) {
   await client.query("begin");
   try {
     await client.query(JOURNAL_SQL);
+    if (!preP413ForUpgradeTest) await client.query(JOURNAL_P413_SQL);
     await client.query("set role fin_owner");
     await client.query("insert into fin.config (id, test_mode) values (1, $1)", [testMode]);
     await client.query("insert into fin.head (id, seq, hash) values (1, 0, $1)", ["0".repeat(64)]);
-    await client.query("revoke all on all tables in schema fin from public");
-    await client.query("revoke all on all functions in schema fin from public");
-    await client.query("revoke all on all sequences in schema fin from public");
-    const logins = ROLES.filter((r) => r !== "fin_owner");
-    await client.query(`grant usage on schema fin to ${logins.join(", ")}`);
-    for (const v of VIEWS) await client.query(`grant select on fin.${v} to ${logins.join(", ")}`);
-    for (const [v, roles] of Object.entries(OWNER_TEXT_VIEWS)) await client.query(`grant select on fin.${v} to ${roles.join(", ")}`);
-    for (const f of READ_HELPERS) await client.query(`grant execute on function fin.${f} to ${logins.join(", ")}`);
-    for (const [role, fns] of Object.entries(GRANTS)) {
-      for (const f of fns) await client.query(`grant execute on function fin.${f} to ${role}`);
-    }
+    await applyGrants(client, { preP413: preP413ForUpgradeTest });
     await client.query("reset role");
     await client.query("commit");
   } catch (e) {

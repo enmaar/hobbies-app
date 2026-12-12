@@ -1,0 +1,294 @@
+// P4-13a (D154): the product side of the gateway. It takes a phone's JOB BATCH (wire format 1, the same strict format the
+// app writes: app/.../generation/GenWire.kt, golden fixture finance/fixtures/p4-13/), runs every job through the ONE
+// journal (finance/journal.sql + journal-p4-13.sql) and the gateway (finance/gateway.mjs), and answers with a RESULT
+// BATCH. Mock provider only in this batch: a paid route is refused unless the owner approved it (routes.json) AND the run
+// is a paid lab run; a Hobbies Test job never reaches a paid provider (also refused inside the journal).
+//
+// Asking about a job is always safe: a job's logical key has exactly one intent, so asking again (after a restart, a
+// restore, a second phone or a repeated callback) returns what the journal already knows and never sends a second time.
+import { createHash, randomBytes } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { Gateway } from "./gateway.mjs";
+import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
+
+/** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
+export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const WIRE = 1;
+export const APPS = Object.freeze(["com.hobbies.tracker", "com.hobbies.tracker.test"]);
+export const TEST_APP = "com.hobbies.tracker.test";
+export const MAX_ATTEMPTS = 2;   // D154 (d): at most 2 attempts per job, then only an owner re-queue (next ordinal)
+export const ANSWERS = Object.freeze(["DELIVERED", "DEFERRED", "REFUSED", "OFFLINE", "UNCERTAIN", "FAILED_OUTPUT", "CANCELLED"]);
+
+// ------------------------------------------------------------------------------------------------ route table
+
+export function loadRoutes(file = join(here, "routes.json")) { return checkRoutes(JSON.parse(readFileSync(file, "utf8"))); }
+
+export function checkRoutes(t) {
+  if (t?.formatVersion !== 1 || !Array.isArray(t.routes)) throw new Error("routes: unsupported format");
+  const ids = new Set();
+  for (const r of t.routes) {
+    if (!/^[a-z0-9-]{3,40}$/.test(r.id ?? "") || ids.has(r.id)) throw new Error("routes: bad or duplicate id " + r.id);
+    ids.add(r.id);
+    if (!Number.isInteger(r.version) || r.version < 1) throw new Error("routes: bad version in " + r.id);
+    if (!/^[a-z]{2,16}$/.test(r.category ?? "") || !/^[a-z0-9-]{1,32}$/.test(r.profile ?? "")) throw new Error("routes: bad category/profile in " + r.id);
+    if (typeof r.paid !== "boolean" || typeof r.approved !== "boolean") throw new Error("routes: paid/approved must be booleans in " + r.id);
+    if (!r.paid && !MOCK_ACCOUNTS.includes(r.provider_account)) throw new Error("routes: a free route must be a mock in " + r.id);
+    if (r.paid && MOCK_ACCOUNTS.includes(r.provider_account)) throw new Error("routes: a mock is never paid in " + r.id);
+    if (!Array.isArray(r.dims) || r.dims.length === 0) throw new Error("routes: no billable dimensions in " + r.id);
+    for (const d of r.dims) if (!/^[0-9]+(\.[0-9]+)?$/.test(d.price ?? "") || !/^[0-9]+$/.test(d.max ?? "")) throw new Error("routes: unpriced or unbounded dimension in " + r.id);
+  }
+  for (const r of t.routes) {
+    if (r.fallback === undefined) continue;
+    const f = t.routes.find((x) => x.id === r.fallback);
+    if (!f || f.category !== r.category || f.profile !== r.profile || f.id === r.id) throw new Error("routes: fallback must be another route for the same category and profile in " + r.id);
+  }
+  return t;
+}
+
+// ------------------------------------------------------------------------------------------------ wire format
+
+const S = (v, re, what) => { if (typeof v !== "string" || !re.test(v)) throw new Error("job batch: bad " + what); return v; };
+const I = (v, lo, hi, what) => { if (!Number.isInteger(v) || v < lo || v > hi) throw new Error("job batch: bad " + what); return v; };
+export const JOB_FIELDS = ["jobId", "logicalKey", "category", "targetAsset", "targetVersion", "entitlementRef", "history",
+  "identityVersion", "canonVersion", "profile", "ordinal", "privacy", "route", "priority", "attempt"];
+export const ENT_HASH_RX = /^[0-9a-f]{16}$/;
+
+/** Reads a job batch strictly (every field present, typed, nothing extra): one bad job refuses the whole batch. */
+export function parseJobBatch(text) {
+  const b = JSON.parse(text);
+  if (b === null || typeof b !== "object" || Array.isArray(b)) throw new Error("job batch: not an object");
+  if (b.formatVersion !== WIRE || b.kind !== "hobbies-gen-jobs") throw new Error("job batch: unsupported format");
+  if (!APPS.includes(b.app)) throw new Error("job batch: unknown app");
+  S(b.history, /^h[0-9a-f]{24}$/, "history");
+  if (!Array.isArray(b.jobs) || b.jobs.length > 500) throw new Error("job batch: jobs is not a list (at most 500)");
+  if (Object.keys(b).sort().join() !== ["app", "formatVersion", "history", "jobs", "kind"].join()) throw new Error("job batch: unexpected fields");
+  const seen = new Set();
+  const jobs = b.jobs.map((j, i) => {
+    if (j === null || typeof j !== "object" || Array.isArray(j)) throw new Error("job batch: job " + i + " is not an object");
+    if (Object.keys(j).sort().join() !== [...JOB_FIELDS].sort().join()) throw new Error("job batch: job " + i + " has missing or extra fields");
+    S(j.jobId, /^job_[0-9a-f]{32}$/, "jobId");
+    S(j.category, /^[a-z]{2,16}$/, "category");
+    S(j.targetAsset, /^[a-z0-9][a-z0-9._-]{0,127}$/, "targetAsset");
+    I(j.targetVersion, 1, 1_000_000, "targetVersion");
+    S(j.entitlementRef, /^[A-Za-z0-9:._@/-]{1,200}$/, "entitlementRef");
+    if (j.history !== b.history) throw new Error("job batch: a job from another save history");
+    I(j.identityVersion, 0, 999_999, "identityVersion"); I(j.canonVersion, 0, 999_999, "canonVersion");
+    S(j.profile, /^[a-z0-9-]{1,32}$/, "profile");
+    I(j.ordinal, 1, 999_999, "ordinal");
+    S(j.privacy, /^(ORDINARY|PRIVATE)$/, "privacy");
+    S(j.route, /^[a-z0-9-]{3,40}$/, "route");
+    I(j.priority, 0, 9, "priority"); I(j.attempt, 1, MAX_ATTEMPTS, "attempt");
+    if (j.logicalKey !== logicalKey(j)) throw new Error("job batch: logical key does not match the job " + j.jobId);
+    if (seen.has(j.logicalKey) || seen.has(j.jobId)) throw new Error("job batch: duplicate job");
+    seen.add(j.logicalKey); seen.add(j.jobId);
+    return j;
+  });
+  return { app: b.app, history: b.history, jobs };
+}
+
+/** The logical key of one paid try of a job, exactly as the phone builds it (GenKeys.logicalKey). */
+export function entitlementHash(ref) { return createHash("sha256").update("hobbies-ent:v1:" + ref, "utf8").digest("hex").slice(0, 16); }
+export function logicalKey(j) {
+  return `gen:${j.category}:${j.targetAsset}:${entitlementHash(j.entitlementRef)}:${j.history}:${j.identityVersion}:${j.canonVersion}:${j.profile}:t${j.attempt}#${j.ordinal}`;
+}
+
+export function resultBatch(results) { return JSON.stringify({ formatVersion: WIRE, kind: "hobbies-gen-results", results }, null, 1); }
+
+// ------------------------------------------------------------------------------------------------ mock pictures
+
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(buf) { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+/** A small solid-colour PNG (the same encoder as the app's MockPng): a real picture the library checks and decodes. */
+export function mockPng(seed, w = 64, h = 64) {
+  const col = createHash("sha256").update(String(seed)).digest();
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  const row = Buffer.alloc(1 + w * 3); for (let x = 0; x < w; x++) { row[1 + x * 3] = col[0]; row[2 + x * 3] = col[1]; row[3 + x * 3] = col[2]; }
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/**
+ * The product mock provider (free, offline): like finance/mock-provider.mjs, but every answer carries real picture bytes
+ * (kept in [store] by SHA-256) so the phone side can check them. Script steps: ok, bad_output (billed, bytes don't match
+ * their checksum), charged_failure, free_refusal, timeout (held), down (the provider is unreachable before anything is sent).
+ */
+export function productMock(model, script = [], store = new Map(), providerAccount = MOCK_PROVIDER_ACCOUNT) {
+  const steps = [...script];
+  const sent = [];
+  const usageLog = [];
+  return {
+    name: "mock", providerAccount, model, sent, usageLog, store,
+    get calls() { return sent.length; },
+    async send(req) {
+      sent.push(req);
+      const step = steps.shift() ?? { kind: "ok" };
+      const requestId = "req_" + randomBytes(8).toString("hex");
+      const bill = (cost) => usageLog.push({ idemKey: req.idemKey, requestId, cost, currency: "USD", ref: "line_" + randomBytes(8).toString("hex") });
+      const png = mockPng(req.idemKey);
+      const sha = createHash("sha256").update(png).digest("hex");
+      switch (step.kind) {
+        case "ok": { const cost = step.cost ?? "0.04"; bill(cost); store.set(sha, png); return { kind: "answer", requestId, usage: { cost, currency: "USD" }, outputSha256: sha }; }
+        case "bad_output": bill("0.04"); store.set(sha, Buffer.concat([png.subarray(0, 40), Buffer.from("broken")])); return { kind: "answer", requestId, usage: { cost: "0.04", currency: "USD" }, outputSha256: sha };
+        case "charged_failure": bill("0.02"); return { kind: "charged_failure", requestId, usage: { cost: "0.02", currency: "USD" } };
+        case "free_refusal": return { kind: "free_refusal", requestId };
+        case "timeout": bill("0.04"); throw Object.assign(new Error("timeout"), { code: "TIMEOUT" });
+        default: throw new Error("product mock: unknown step " + step.kind);
+      }
+    },
+  };
+}
+
+/** Reads a picture's type and size from its first bytes (PNG only here; the phone checks PNG/WebP/JPEG). */
+export function pngInfo(buf) {
+  if (!buf || buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47 || buf.subarray(12, 16).toString("ascii") !== "IHDR") return null;
+  return { mime: "image/png", width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+// ------------------------------------------------------------------------------------------------ the run
+
+const OPEN = Object.freeze(["HELD", "SENDING", "RECEIVED", "RESERVED"]);
+const answer = (j, kind, extra = {}) => ({ jobId: j.jobId, logicalKey: j.logicalKey, answer: kind, reason: extra.reason ?? null,
+  charged: extra.charged ?? false, intent: extra.intent ?? null, asset: extra.asset ?? null, receipt: extra.receipt ?? null });
+
+/**
+ * Runs a parsed job batch. ctx: {
+ *   db            pg client as fin_gateway,
+ *   routes        loadRoutes() result,
+ *   approvals     { routeId: approval id },
+ *   providerFor   (route) => provider (productMock for mock routes; a paid adapter only inside a paid lab run),
+ *   store         Map sha256 -> bytes the provider delivered,
+ *   down          Set of provider accounts that are unreachable right now (an outage known before sending),
+ *   fx            { rate, date } (EUR per provider currency unit, ECB),
+ *   worker, paidLab (boolean: an owner-started lab-send run on the lab branch) }
+ * Jobs run in priority order (hero, then boss victories, then companion evolutions, then the rest), oldest first.
+ */
+export async function runBatch(batch, ctx) {
+  const out = [];
+  await ctx.db.query("select fin.sweep()");   // ends expired leases first, so an abandoned reservation never blocks a job
+  const jobs = [...batch.jobs].sort((a, b) => a.priority - b.priority);   // stable: the phone already orders by age
+  for (const j of jobs) {
+    try { out.push(await runJob(batch, j, ctx)); }
+    catch (e) { out.push(answer(j, "UNCERTAIN", { reason: "gateway error: " + String(e.message).slice(0, 160) })); }
+  }
+  return out;
+}
+
+async function status(ctx, key) { return (await ctx.db.query("select fin.job_status($1) as s", [key])).rows[0].s; }
+
+function routeOf(ctx, id) { return ctx.routes.routes.find((r) => r.id === id) ?? null; }
+
+function usable(ctx, batch, r) {
+  if (!r || !r.approved) return "no approved route";
+  if (r.paid && batch.app === TEST_APP) return "test mode never charges";
+  if (r.paid && !ctx.paidLab) return "a paid route runs only inside an owner-started paid lab run";
+  if (!ctx.approvals?.[r.id]) return "no owner envelope for this route";
+  return null;
+}
+
+async function deliverFrom(ctx, j, st) {
+  const done = st.attempts.filter((a) => a.state === "SETTLED" && a.output_sha256);
+  if (!done.length) return null;
+  const a = done[done.length - 1];
+  const bytes = ctx.store.get(a.output_sha256);
+  const r = { intent: st.intent, receipt: { journalSeq: Number(st.receipt.journal_seq), spentCents: Number(st.receipt.spent_cents) } };
+  // The provider's bytes must be exactly what it declared and a real picture; otherwise it was billed but is not delivered.
+  if (!bytes) return answer(j, "UNCERTAIN", { ...r, reason: "the result's bytes are not here (fetch them again from the provider store)", charged: true });
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const info = pngInfo(bytes);
+  if (sha !== a.output_sha256 || !info) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the provider's picture is damaged", charged: true });
+  const route = routeOf(ctx, st.job?.route) ?? {};
+  return answer(j, "DELIVERED", { ...r, charged: true, asset: { sha256: sha, bytes: bytes.length, mime: info.mime, width: info.width,
+    height: info.height, source: "gen:" + sha, provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: 1 } });
+}
+
+async function runJob(batch, j, ctx) {
+  if (j.privacy !== "ORDINARY") return answer(j, "REFUSED", { reason: "a private job never leaves the phone" });
+  let st = await status(ctx, j.logicalKey);
+  if (st) {
+    // The key already carries the save history; a restored save or a new phone re-plans the same job under the same key
+    // (with its own new job id) and gets what the journal already has: the result, or the failed try to move past.
+    if (st.job && st.job.history !== j.history) return answer(j, "REFUSED", { reason: "this key belongs to another save history" });
+    if (st.status === "ABANDONED") return answer(j, "CANCELLED", { intent: st.intent, reason: "cancelled" });
+    const got = await deliverFrom(ctx, j, st);
+    if (got && got.answer === "DELIVERED") return got;   // asked again: the same result, nothing sent, nothing charged again
+    if (st.attempts.some((a) => OPEN.includes(a.state))) {
+      return answer(j, "UNCERTAIN", { intent: st.intent, reason: "an attempt is still open or held; it is never sent again" });
+    }
+    // This try failed (billed, or refused for free) or never got an attempt: its answer stands. The phone counts the
+    // failure and asks for the next try (its own key and intent), at most MAX_ATTEMPTS tries per job.
+    if (got) return got;
+    if (st.attempts.length) {
+      const charged = st.attempts.some((a) => a.state === "SETTLED");
+      return answer(j, "FAILED_OUTPUT", { intent: st.intent, charged, reason: charged ? "this try failed (billed)" : "this try was refused for free" });
+    }
+  }
+  // Choose the route: the job's own, or its approved fallback while the provider is down. Once an intent exists its
+  // provider and model are fixed (a provider switch then needs a new job: the owner's re-queue).
+  let route = st ? routeOf(ctx, st.job?.route) : routeOf(ctx, j.route);
+  if (!route || route.category !== j.category || route.profile !== j.profile) return answer(j, "DEFERRED", { reason: "no approved route for this job" });
+  if (ctx.down?.has(route.provider_account)) {
+    const fb = !st && route.fallback ? routeOf(ctx, route.fallback) : null;
+    if (fb && !ctx.down.has(fb.provider_account) && !usable(ctx, batch, fb)) route = fb;
+    else return answer(j, "OFFLINE", { intent: st?.intent ?? null, reason: "the provider is unreachable; the job waits (nothing sent)" });
+  }
+  const why = usable(ctx, batch, route);
+  if (why) return answer(j, why === "test mode never charges" ? "REFUSED" : "DEFERRED", { reason: why });
+  let intent = st?.intent;
+  if (!intent) {
+    const job = { job_id: j.jobId, logical_key: j.logicalKey, category: j.category, target_asset: j.targetAsset, history: j.history,
+      app: batch.app, entitlement_ref: j.entitlementRef, privacy: j.privacy, profile: j.profile, ordinal: String(j.ordinal), try: String(j.attempt) };
+    try {
+      intent = (await ctx.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) as i",
+        [JSON.stringify(job), ctx.approvals[route.id], JSON.stringify(route), ctx.fx.rate, ctx.fx.date])).rows[0].i;
+    } catch (e) {
+      if (e.code === "23505") return runJob(batch, j, ctx);   // another worker created it first: ask again
+      return answer(j, "DEFERRED", { reason: "the journal refused the job: " + String(e.message).replace(/^.*fin: /, "").slice(0, 160) });
+    }
+  }
+  const gw = new Gateway({ db: ctx.db, provider: ctx.providerFor(route), worker: ctx.worker, timeoutMs: ctx.timeoutMs ?? 2000 });
+  const r = await gw.run(intent);
+  st = await status(ctx, j.logicalKey);
+  switch (r.status) {
+    case "settled": case "already_done": {
+      const got = await deliverFrom(ctx, j, st);
+      return got ?? answer(j, "UNCERTAIN", { intent, reason: "settled without a result" });
+    }
+    case "charged_failure": return answer(j, "FAILED_OUTPUT", { intent, charged: true, reason: "the provider failed (billed)" });
+    case "released": return answer(j, "FAILED_OUTPUT", { intent, charged: false, reason: "the provider refused for free" });
+    case "deferred": return answer(j, "DEFERRED", { intent, reason: r.reason ?? "not enough budget" });
+    case "refused": {
+      // Another worker may own this try right now (or just finished it): the journal's state decides, never a resend.
+      const got = await deliverFrom(ctx, j, st);
+      if (got && got.answer === "DELIVERED") return got;
+      if (st.attempts.some((a) => OPEN.includes(a.state))) return answer(j, "UNCERTAIN", { intent, reason: "another worker has this try open; it is never sent twice" });
+      if (/attempt limit/.test(r.reason ?? "")) return answer(j, "REFUSED", { intent, reason: r.reason });
+      return answer(j, "DEFERRED", { intent, reason: r.reason ?? "refused" });
+    }
+    default: return answer(j, "UNCERTAIN", { intent, reason: "held until it is reconciled (never sent again)" });
+  }
+}
+
+/**
+ * Cancels a job's current try (owner or phone "cancel"). Nothing was ever reserved: nothing to do. Reserved but not sent:
+ * released. Sent: the journal holds it at worst case until reconciliation (a cancel never assumes "free"). The intent
+ * becomes ABANDONED, so asking again answers CANCELLED; a new try needs the owner's re-queue (next ordinal).
+ */
+export async function cancelJob(ctx, key) {
+  const st = await status(ctx, key);
+  if (!st) return { cancelled: true, sent: false, intent: null };
+  if (st.attempts.some((a) => a.state === "SETTLED" && a.output_sha256)) return { cancelled: false, reason: "already delivered (kept, never undone)", intent: st.intent };
+  const r = (await ctx.db.query("select fin.cancel($1, $2, false) as r", [st.intent, ctx.worker])).rows[0].r;
+  const held = Object.values(r).includes("HELD") || (Array.isArray(r) && r.some((x) => Object.values(x).includes("HELD")));
+  return { cancelled: true, sent: held, intent: st.intent };
+}

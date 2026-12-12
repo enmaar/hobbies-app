@@ -1,0 +1,30 @@
+{
+  "formatVersion": 1,
+  "version": 1,
+  "note": "P4-13a (D154): the owner-approved route table. A job names a route by id; the gateway takes provider, model, quote and every billable price and maximum from HERE, never from the phone. Only routes with approved=true can be used. Mock routes are free and used by the tests and Hobbies Test. The OpenAI route is listed for the per-model price table (P4-10 D148 deferred item) but is NOT approved: a paid product run needs the owner's own route approval and a CREATION envelope (G07).",
+  "routes": [
+    { "id": "mock-hero", "version": 1, "category": "hero", "profile": "std", "provider_account": "mock-provider", "model": "mock-image-1",
+      "quote_version": "mock-1", "quote_date": "2026-12-12", "fee": "0", "dims": [{ "name": "image", "price": "0.04", "max": "1" }],
+      "paid": false, "approved": true, "fallback": "mock-alt-hero" },
+    { "id": "mock-alt-hero", "version": 1, "category": "hero", "profile": "std", "provider_account": "mock-provider-b", "model": "mock-image-2",
+      "quote_version": "mock-1", "quote_date": "2026-12-12", "fee": "0", "dims": [{ "name": "image", "price": "0.05", "max": "1" }],
+      "paid": false, "approved": true },
+    { "id": "mock-boss", "version": 1, "category": "boss", "profile": "std", "provider_account": "mock-provider", "model": "mock-image-1",
+      "quote_version": "mock-1", "quote_date": "2026-12-12", "fee": "0", "dims": [{ "name": "image", "price": "0.04", "max": "1" }],
+      "paid": false, "approved": true },
+    { "id": "mock-companion", "version": 1, "category": "companion", "profile": "std", "provider_account": "mock-provider", "model": "mock-image-1",
+      "quote_version": "mock-1", "quote_date": "2026-12-12", "fee": "0", "dims": [{ "name": "image", "price": "0.04", "max": "1" }],
+      "paid": false, "approved": true },
+    { "id": "mock-card", "version": 1, "category": "card", "profile": "std", "provider_account": "mock-provider", "model": "mock-image-1",
+      "quote_version": "mock-1", "quote_date": "2026-12-12", "fee": "0", "dims": [{ "name": "image", "price": "0.04", "max": "1" }],
+      "paid": false, "approved": true },
+    { "id": "mock-world", "version": 1, "category": "world", "profile": "std", "provider_account": "mock-provider", "model": "mock-image-1",
+      "quote_version": "mock-1", "quote_date": "2026-12-12", "fee": "0", "dims": [{ "name": "image", "price": "0.04", "max": "1" }],
+      "paid": false, "approved": true },
+    { "id": "openai-flare-medium", "version": 1, "category": "hero", "profile": "std", "provider_account": "openai:hobbies-lab", "model": "gpt-image-2.5-flare",
+      "quote_version": "openai-2026-12-10", "quote_date": "2026-12-10", "fee": "0",
+      "dims": [{ "name": "text_in", "price": "0.000005", "max": "3000" }, { "name": "image_in", "price": "0.000008", "max": "25000" }, { "name": "image_out", "price": "0.00003", "max": "8000" }],
+      "price_basis": "OpenAI Standard per-million prices read 2026-12-10 ($5 / $8 / $30), an upper bound for the 2.5 line (D148, D151); re-read and approved by the owner before any paid product run",
+      "paid": true, "approved": false }
+  ]
+}

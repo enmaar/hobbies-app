@@ -8,6 +8,9 @@
 //                                                   owner's exact card words ($FIN_OWNER_WORDS, $FIN_OWNER_SOURCE)
 //   node finance/run.mjs generate  [lab-send]       P4-10: the 18-image run through the journal ($OPENAI_API_KEY only here)
 //   node finance/run.mjs reconcile_total [lab-reconcile] P4-10 (D148): OpenAI usage total ($FIN_OWNER_USAGE_USD) vs journal
+//   node finance/run.mjs upgrade   [lab-admin]      P4-13a (D154): adds the generation-queue functions to the existing
+//                                                   journal in one transaction; proves the chain, rows and balances are
+//                                                   unchanged (else rolls back). Moves no money; safe to run twice.
 //
 // install/selfcheck/export never use a provider (--provider other than "mock" is refused). Only `generate` reaches the
 // OpenAI adapter, and the gateway accepts it only inside an owner-started lab-send run on the lab branch.
@@ -15,6 +18,7 @@ import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
+import { upgrade } from "./upgrade.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
 import { paidLabAllowed } from "./openai-provider.mjs";
@@ -128,6 +132,15 @@ async function cmdSelfcheck() {
   } finally { await c.end(); }
 }
 
+async function cmdUpgrade() {
+  const c = await client(ownerConfig());
+  try {
+    const r = await upgrade(c);
+    if (r.already) say(`already upgraded: nothing changed; chain seq=${r.seq} head=${r.head}`);
+    else say(`upgraded: generation-queue functions added; nothing moved (chain seq=${r.seq} head=${r.head}, ${r.rows} rows, ${r.intents} intents, ${r.attempts} attempts, ${r.balances} balances identical)`);
+  } finally { await c.end(); }
+}
+
 async function cmdExport() {
   const c = await client(roleConfig("fin_reconciler", "FIN_RECONCILER_PASSWORD"));
   try {
@@ -204,7 +217,8 @@ export async function main(argv) {
   if (cmd === "approve") return cmdApprove();
   if (cmd === "generate") return cmdGenerate();
   if (cmd === "reconcile_total") return cmdReconcileTotal();
-  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate|reconcile_total");
+  if (cmd === "upgrade") return cmdUpgrade();
+  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate|reconcile_total|upgrade");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -27,6 +27,17 @@ export function verifyExport(rows) {
   return { ok: true, seq: rows.length, head: prev };
 }
 
+// P4-13a (DEFERRED P4-09b V4-7): amounts arrive as text (older exports: numbers) and are read exactly with BigInt; an
+// amount outside JavaScript's safe integer range is refused, never rounded (the journal's caps keep real amounts tiny).
+export function cents(v) {
+  if (typeof v === "number" && !Number.isSafeInteger(v)) throw new Error("export: amount is not an exact integer");
+  const s = String(v);
+  if (!/^-?[0-9]{1,30}$/.test(s)) throw new Error("export: amount is not an integer: " + s);
+  const b = BigInt(s);
+  if (b > BigInt(Number.MAX_SAFE_INTEGER) || b < -BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("export: amount beyond 2^53 cents refused");
+  return Number(b);
+}
+
 const STATE = { RESERVE: "RESERVED", MARK_SENDING: "SENDING", RECEIVED: "RECEIVED", HOLD: "HELD", RELEASE: "RELEASED", SETTLE: "SETTLED", DISPOSE: "DISPOSED" };
 
 export function rebuild(rows) {
@@ -36,7 +47,7 @@ export function rebuild(rows) {
   const openRuns = new Set();   // RECON_OPEN without RECON: the journal is frozen while a run is open
   for (const r of rows) {
     const p = JSON.parse(r.payload_text);
-    const amt = Number(r.amount);
+    const amt = cents(r.amount);
     switch (r.type) {
       case "GENESIS": ceilings.set(r.account, amt); break;
       case "MONTH_OPEN": case "RAISE": ceilings.set(r.account, amt); break;
@@ -60,7 +71,7 @@ export function rebuild(rows) {
           const a = attempts.get(r.attempt);
           a.spent += amt;
           // A pending (not yet final) line counts at once while the attempt is in flight or held.
-          if (p.pending === true) a.pending += Math.max(Number(p.line_gross_cents), 0);
+          if (p.pending === true) a.pending += Math.max(cents(p.line_gross_cents), 0);
         }
         else loose.set(r.account, (loose.get(r.account) ?? 0) + amt);
         break;
