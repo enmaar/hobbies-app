@@ -458,6 +458,38 @@ class PictureBackupTest {
         assertEquals(0, f.docs.values.count { it.first.endsWith(".json") })
     }
 
+    // Owner phone test of Hobbies Test 344 (Google Drive): Drive's folder listing can lag behind files it just made, or
+    // show them under another id. The guard must read the copies it made by their id, not trust the listing.
+    @Test fun a_drive_folder_whose_listing_lags_behind_new_files_still_backs_up_and_restores() = runBlocking {
+        class Laggy : MemFolder() {
+            val fresh = HashSet<String>()
+            override fun list() = super.list().filter { it.id !in fresh }
+            override fun create(name: String) = super.create(name).also { fresh += it.id }
+            override fun subfolder(name: String, create: Boolean): DocStore? = subs[name] ?: if (create) Laggy().also { subs[name] = it } else null
+            fun settle() { fresh.clear(); subs.values.forEach { (it as Laggy).settle() } }
+        }
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        p.own("hero.b", png(32, 32, 2), 32, 32)
+        val f = Laggy()
+        val d = p.backupTo(f)
+        assertEquals(1, f.docs.values.count { it.first.endsWith(".json") })
+        assertEquals(2, f.pics()!!.docs.size)
+        f.settle()
+        // A fresh phone restores from that folder once Drive has caught up.
+        val q = Phone("b", folder = f)
+        assertTrue(q.engine().restore(d) is RestoreResult.Restored)
+        assertNull(q.lib.bytesProblem(q.lib.manifest()))
+        // A copy really deleted during the backup is still caught (read by id fails, nothing listed).
+        val g = object : MemFolder() {
+            override fun create(name: String): DocStore.Doc {
+                if (name.endsWith(".json")) pics()?.docs?.clear()
+                return super.create(name)
+            }
+        }
+        try { p.backupTo(g); fail() } catch (e: Exception) { assertTrue(e.message!!, e.message!!.contains("went missing")) }
+    }
+
     // Verification N1: a new phone has no library folder yet; free space is measured on its nearest existing folder.
     @Test fun a_new_phone_without_a_library_folder_measures_real_free_space_and_restores() = runBlocking {
         val missingDir = File(dir, "new-phone/files/library")

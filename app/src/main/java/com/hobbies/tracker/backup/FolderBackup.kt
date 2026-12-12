@@ -175,16 +175,26 @@ object PictureCopies {
     private fun good(folder: DocStore, d: DocStore.Doc, e: com.hobbies.tracker.pictures.PictureEntry) =
         runCatching { folder.readBytes(d.id, e.bytes).let { it.size.toLong() == e.bytes && sha256(it) == e.sha256 } }.getOrDefault(false)
 
-    /** Null when every [chosen] copy is still listed and passes its full check again; else what happened. */
+    /**
+     * Null when every [chosen] copy can still be read and passes its full check again; else what happened.
+     * Owner phone test of Hobbies Test 344 (Google Drive): a copy is looked up by the id it was created with first,
+     * because Drive's folder listing can lag behind a file it just made (or show it under a new id), so "not in the
+     * listing yet" is not "gone". Only when that read fails is the listing searched for any copy of the same picture.
+     */
     fun stillGood(folder: DocStore, needed: Map<String, com.hobbies.tracker.pictures.PictureEntry>, chosen: Map<String, DocStore.Doc>): String? {
-        val ids = folder.list().map { it.id }.toSet()
+        var listed: List<DocStore.Doc>? = null
         for ((sha, e) in needed) {
             val d = chosen[sha] ?: return "was never made"
-            if (d.id !in ids) return "went missing"
-            if (!good(folder, d, e)) return "stopped passing its check"
+            if (good(folder, d, e)) continue
+            val all = listed ?: runCatching { folder.list() }.getOrDefault(emptyList()).also { listed = it }
+            if (all.any { it.id != d.id && shaOf(it.name) == sha && good(folder, it, e) }) continue
+            return if (all.any { it.id == d.id } || readable(folder, d, e)) "stopped passing its check" else "went missing"
         }
         return null
     }
+
+    private fun readable(folder: DocStore, d: DocStore.Doc, e: com.hobbies.tracker.pictures.PictureEntry) =
+        runCatching { folder.readBytes(d.id, e.bytes + 1) }.isSuccess
 
     /** The copies that may hold [sha], for a restore to try in turn (each is fully checked when it is used). */
     fun candidates(folder: DocStore, sha: String): List<DocStore.Doc> =
