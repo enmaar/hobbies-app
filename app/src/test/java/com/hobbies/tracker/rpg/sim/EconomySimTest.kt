@@ -1,0 +1,88 @@
+package com.hobbies.tracker.rpg.sim
+
+import com.hobbies.tracker.rpg.HeroClass
+import com.hobbies.tracker.rpg.Stickers
+import com.hobbies.tracker.rpg.sim.EconomySim.Config
+import com.hobbies.tracker.rpg.sim.EconomySim.Difficulty
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.File
+
+/**
+ * P4-14a: the economy simulator's own checks (small and fast, in every unit-test run). The full matrix runs only with
+ * HOBBIES_SIM=1 (workflow economy-sim.yml, commit message with [sim]) and writes the report to app/build/sim/.
+ */
+class EconomySimTest {
+    companion object {
+        /** The phone loads the sticker sets from assets/stickers/<set>/stickers.json; the sim reads the same files. */
+        @BeforeClass @JvmStatic fun stickers() {
+            val root = File("src/main/assets/stickers")
+            val found = root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { d ->
+                File(d, "stickers.json").takeIf { it.exists() }?.let { Stickers.parse(it.readText(), "stickers/${d.name}") }
+            }.filter { it.second.isNotEmpty() }.toMap()
+            Stickers.apply(found)
+        }
+        @AfterClass @JvmStatic fun back() { Stickers.apply(emptyMap()) }
+    }
+
+    private fun short(p: EconomySim.Profile, days: Int) = p.copy(days = days)
+
+    @Test fun sameSeed_givesTheSameResult_otherSeedDoesNot() {
+        val p = short(EconomySim.ordinary, 60)
+        val a = EconomySim.run(p, 7)
+        val b = EconomySim.run(p, 7)
+        assertEquals(a.fingerprint, b.fingerprint)
+        assertEquals(a.xpByTitle, b.xpByTitle)
+        assertNotEquals(a.fingerprint, EconomySim.run(p, 8).fingerprint)
+        assertTrue("the sim really played", a.logs > 50 && a.finalLevel > 1)
+    }
+
+    @Test fun everyProfile_keepsTheLedgerExact_paysEachRewardOnce_losesNothing() {
+        for (p in EconomySim.all) {
+            val r = EconomySim.run(short(p, 75), 3)
+            assertTrue("${p.id}: ledger checks ran", r.ledgerChecks > 0)
+            assertEquals("${p.id}: ledger drift or failed audit", 0, r.ledgerFailures)
+            assertEquals("${p.id}: reward id paid twice", 0, r.duplicatePaid)
+            assertEquals("${p.id}: earned sticker lost", 0, r.lostItems)
+        }
+    }
+
+    @Test fun cozy_neverEndsBelowAdventure_andHasNoPenalisedDays() {
+        val p = short(EconomySim.missed, 200)
+        for (seed in 1L..3L) {
+            val adv = EconomySim.run(p, seed)
+            val cozy = EconomySim.run(p, seed, Config(difficulty = Difficulty.COZY))
+            assertEquals("Cozy: no missed day is penalised", 0, cozy.missedDays)
+            assertTrue("Adventure has missed days in this profile", adv.missedDays > 0)
+            assertTrue("Cozy XP >= Adventure XP", cozy.finalXp >= adv.finalXp)
+            assertEquals("same history, same titles finished", adv.finished, cozy.finished)
+        }
+    }
+
+    /** G11 evidence: a class change (the existing prospective mechanism) keeps everything earned before it, exactly. */
+    @Test fun classChange_keepsEverythingEarnedBefore_andOnlyChangesLaterXp() {
+        val p = short(EconomySim.ownerMix, 160)
+        val t = 90
+        val cps = listOf(30, t, 160)
+        val stay = EconomySim.run(p, 5, Config(checkpoints = cps))
+        val switched = EconomySim.run(p, 5, Config(checkpoints = cps, switchDay = t, switchTo = HeroClass.KNIGHT))
+        assertEquals("state at the switch is identical", stay.fingerprintAt[t], switched.fingerprintAt[t])
+        val doneBefore = stay.finishedOn.filterValues { it < t }.keys.map { it.toString() }
+        assertTrue("some titles were finished before the switch", doneBefore.isNotEmpty())
+        doneBefore.forEach { k -> assertEquals("title $k keeps its XP", stay.xpByTitle[k]!!, switched.xpByTitle[k]!!, 1e-9) }
+        assertNotEquals("later XP follows the new class", stay.finalXp, switched.finalXp)
+    }
+
+    /** The full matrix (slow): only on request. */
+    @Test fun fullMatrix_writesTheReport() {
+        if (System.getenv("HOBBIES_SIM") != "1") return
+        val runs = System.getenv("HOBBIES_SIM_RUNS")?.toIntOrNull() ?: 30
+        val classRuns = System.getenv("HOBBIES_SIM_CLASS_RUNS")?.toIntOrNull() ?: 10
+        val r = SimReport.write(File("build/sim"), runs, classRuns, System.getenv("GITHUB_SHA") ?: "local")
+        assertTrue("integrity: no drift, no double payment, nothing lost", r.clean())
+    }
+}
