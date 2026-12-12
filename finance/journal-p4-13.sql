@@ -13,14 +13,36 @@ set search_path = fin, pg_catalog;
 -- The same key = the same paid try of the same job forever (any phone, any restore); the journal refuses a second intent
 -- for it. <try> (1 or 2, D154 (d)) is the job's paid try: a billed failure is retried at most once, as its own intent (so it
 -- is counted and capped like any request); only the owner's re-queue starts a new <ordinal>.
-create function fin._job_key_ok(p_job jsonb) returns boolean language sql immutable as $$
-  select (p_job->>'logical_key') ~ '^gen:[a-z]{2,16}:[a-z0-9][a-z0-9._-]{0,127}:[0-9a-f]{16}:h[0-9a-f]{24}:[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:t[12]#[1-9][0-9]{0,5}$'
-     and split_part(p_job->>'logical_key', ':', 2) = p_job->>'category'
-     and split_part(p_job->>'logical_key', ':', 3) = p_job->>'target_asset'
-     and split_part(p_job->>'logical_key', ':', 5) = p_job->>'history'
-     and split_part(p_job->>'logical_key', ':', 8) = p_job->>'profile'
-     and split_part(split_part(p_job->>'logical_key', ':', 9), '#', 1) = 't' || (p_job->>'try')
-     and split_part(p_job->>'logical_key', '#', 2) = p_job->>'ordinal'
+create function fin._job_key_ok(p_job jsonb) returns boolean language sql stable as $$
+  -- External review F02: every field must be present and canonical (a missing field is a refusal, never NULL), and the
+  -- key must be exactly the one these fields build, entitlement hash included (the phone's GenKeys.logicalKey).
+  select coalesce(
+    jsonb_typeof(p_job) = 'object'
+    and (p_job->>'category') ~ '^[a-z]{2,16}$'
+    and (p_job->>'target_asset') ~ '^[a-z0-9][a-z0-9._-]{0,127}$'
+    and (p_job->>'entitlement_ref') ~ '^[A-Za-z0-9:._@/-]{1,200}$'
+    and (p_job->>'history') ~ '^h[0-9a-f]{24}$'
+    and (p_job->>'identity_version') ~ '^(0|[1-9][0-9]{0,5})$'
+    and (p_job->>'canon_version') ~ '^(0|[1-9][0-9]{0,5})$'
+    and (p_job->>'profile') ~ '^[a-z0-9-]{1,32}$'
+    and (p_job->>'try') in ('1', '2')
+    and (p_job->>'ordinal') ~ '^[1-9][0-9]{0,5}$'
+    and (p_job->>'logical_key') = 'gen:' || (p_job->>'category') || ':' || (p_job->>'target_asset') || ':'
+          || substr(encode(sha256(convert_to('hobbies-ent:v1:' || (p_job->>'entitlement_ref'), 'UTF8')), 'hex'), 1, 16) || ':'
+          || (p_job->>'history') || ':' || (p_job->>'identity_version') || ':' || (p_job->>'canon_version') || ':'
+          || (p_job->>'profile') || ':t' || (p_job->>'try') || '#' || (p_job->>'ordinal'),
+    false)
+$$;
+
+-- External review F02: a job id names ONE request forever. Another intent that carries this job id must be the same job
+-- (same key apart from its try, same entitlement, same app). A second phone re-plans with its OWN new job id. True when
+-- the job id is free or bound to this very request.
+create function fin.job_bound(p_job_id text, p_logical_key text, p_entitlement_ref text, p_app text) returns boolean
+language sql stable security definer set search_path = fin, pg_catalog as $$
+  select not exists (select 1 from fin.ledger l where l.type = 'INTENT' and l.payload->'job'->>'job_id' = p_job_id
+    and (regexp_replace(l.payload->>'logical_key', ':t[12]#', ':t#') is distinct from regexp_replace(p_logical_key, ':t[12]#', ':t#')
+         or l.payload->>'entitlement_ref' is distinct from p_entitlement_ref
+         or l.payload->'job'->>'app' is distinct from p_app))
 $$;
 
 -- One product generation job -> one intent (P4-13a). The route (provider account, model, quote and every billable
@@ -46,7 +68,11 @@ begin
      or coalesce(p_job->>'target_asset', '') like '%..%' then
     raise exception 'fin: bad entitlement ref or target asset';
   end if;
-  if not fin._job_key_ok(p_job) then raise exception 'fin: logical key does not match the job'; end if;
+  if not fin._job_key_ok(p_job) then raise exception 'fin: logical key does not match the job (or a field is missing)'; end if;
+  if not fin.job_bound(p_job->>'job_id', p_job->>'logical_key', p_job->>'entitlement_ref', p_job->>'app') then
+    raise exception 'fin: job id % already names another request (a new request needs its own job id)', p_job->>'job_id'
+      using errcode = 'P0414';
+  end if;
   if p_route->>'category' is distinct from p_job->>'category' or p_route->>'profile' is distinct from p_job->>'profile' then
     raise exception 'fin: the route is not for this job''s category and quality profile';
   end if;
@@ -86,7 +112,8 @@ begin
     'fee', coalesce((p_route->>'fee')::numeric, 0), 'fx_rate', p_fx_rate, 'fx_date', p_fx_date,
     'privacy_class', 'ORDINARY', 'entitlement_ref', p_job->>'entitlement_ref',
     'job', jsonb_build_object('job_id', p_job->>'job_id', 'history', p_job->>'history', 'app', p_job->>'app',
-                              'target_asset', p_job->>'target_asset', 'try', p_job->>'try', 'route', p_route->>'id', 'route_version', p_route->>'version')));
+                              'target_asset', p_job->>'target_asset', 'try', p_job->>'try', 'route', p_route->>'id', 'route_version', p_route->>'version',
+                              'identity_version', p_job->>'identity_version', 'canon_version', p_job->>'canon_version')));
   return id;
 end $$;
 
@@ -170,6 +197,97 @@ create function fin._notice_flags(p_ceil bigint, p_com bigint) returns jsonb lan
     'raised_100', p_ceil > 1000 and p_com >= p_ceil - fin.margin_of(p_ceil),
     'max_month_cents', 2000)
 $$;
+
+-- External review F01: ONE attempt per generation try, decided inside the journal lock. A product try is its own intent
+-- (try 2 = its own key), so once a try has had an attempt (whatever became of it: settled, disposed, released or still
+-- open) the try is over: a worker that created the intent and resumed late never reserves again. The lab's own intents
+-- (P4-09b / P4-10 'lab_image:' keys) keep their contract: a released attempt may be retried up to the approval's maximum.
+alter function fin.reserve(text, text) rename to _reserve_any;
+revoke all on function fin._reserve_any(text, text) from public;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'fin_gateway') then
+    execute 'revoke all on function fin._reserve_any(text, text) from fin_gateway';
+  end if;
+end $$;
+
+create function fin.reserve(p_intent text, p_worker text) returns jsonb
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+begin
+  perform fin._lock();
+  if exists (select 1 from fin.v_intent i where i.id = p_intent and i.logical_key like 'gen:%')
+     and exists (select 1 from fin.v_attempt a where a.intent = p_intent) then
+    return '{"ok":false,"reason":"this generation try already had its one attempt (never sent again; a new try is its own intent)","one_attempt":true}';
+  end if;
+  return fin._reserve_any(p_intent, p_worker);
+end $$;
+
+-- External review F03: an answer that arrives after the owner DISPOSED a held attempt is kept as that attempt's
+-- LATE_ANSWER (its picture is the try's result); no money moves. Otherwise exactly as journal.sql.
+create or replace function fin.record_answer(p_attempt text, p_provider_account text, p_provider_request_id text, p_usage jsonb, p_output_sha256 text,
+                                  p_lease text default null)
+returns text language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare a fin.v_attempt;
+begin
+  perform fin._lock();
+  select * into a from fin.v_attempt where id = p_attempt;
+  if not found then raise exception 'fin: unknown attempt'; end if;
+  if (select provider_account from fin.v_intent where id = a.intent) is distinct from p_provider_account then
+    raise exception 'fin: answer from another provider account';
+  end if;
+  if a.state = 'SENDING' then
+    perform fin._append('RECEIVED', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
+      'by_lease', coalesce(length(p_lease) >= 16 and fin._lease(p_lease) = a.lease_owner, false),
+      'provider_account', p_provider_account, 'provider_request_id', p_provider_request_id, 'usage', p_usage,
+      'output_sha256', p_output_sha256));
+    return 'RECEIVED';
+  elsif a.state = 'HELD' or (a.state = 'DISPOSED' and a.provider_request_id is null) then
+    if a.late_answer is null then
+      perform fin._append('LATE_ANSWER', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
+        'provider_account', p_provider_account, 'provider_request_id', p_provider_request_id, 'usage', p_usage,
+        'output_sha256', p_output_sha256));
+      return 'LATE_ANSWER';
+    end if;
+    return 'DUPLICATE';
+  elsif a.state = 'DISPOSED' then
+    return 'DUPLICATE';   -- disposed after its answer was recorded: nothing more is kept, no money moves
+  elsif a.state in ('RECEIVED', 'SETTLED') and a.provider_request_id = p_provider_request_id then
+    return 'DUPLICATE';
+  elsif a.state = 'SETTLED' and a.provider_request_id is null then
+    -- Reconciliation settled it while it was in flight: the answer is kept as a LATE_ANSWER, money unchanged.
+    if a.late_answer is null then
+      perform fin._append('LATE_ANSWER', a.account, a.approval, a.intent, a.id, null, 0, a.win, jsonb_build_object(
+        'provider_account', p_provider_account, 'provider_request_id', p_provider_request_id, 'usage', p_usage,
+        'output_sha256', p_output_sha256));
+      return 'LATE_ANSWER';
+    end if;
+    return 'DUPLICATE';
+  end if;
+  raise exception 'fin: an answer is not expected in state %', a.state;
+end $$;
+
+-- External review F03: cancelling a product job is ONE locked step. A try whose booked attempt already carries its
+-- picture (on time or late) is never cancelled; otherwise fin.cancel holds what was sent and releases what was not, and
+-- the answer reports exactly what stays booked: held and spent cents of the try, and whether anything was sent.
+create function fin.cancel_job(p_logical_key text, p_worker text) returns jsonb
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare i fin.v_intent; r jsonb := '[]';
+begin
+  perform fin._lock();
+  select * into i from fin.v_intent where logical_key = p_logical_key;
+  if not found then
+    return jsonb_build_object('cancelled', true, 'intent', null, 'sent', false, 'held_cents', 0, 'spent_cents', 0, 'changed', '[]'::jsonb);
+  end if;
+  if exists (select 1 from fin.v_attempt a where a.intent = i.id and a.state in ('SETTLED', 'DISPOSED')
+               and (a.output_sha256 is not null or a.late_answer->>'output_sha256' is not null)) then
+    return jsonb_build_object('cancelled', false, 'intent', i.id, 'reason', 'already has its picture (kept, never undone)');
+  end if;
+  if i.status <> 'ABANDONED' then r := fin.cancel(i.id, p_worker, false); end if;
+  return jsonb_build_object('cancelled', true, 'intent', i.id, 'changed', r,
+    'sent', exists (select 1 from fin.ledger l join fin.v_attempt a on a.id = l.attempt where a.intent = i.id and l.type = 'MARK_SENDING'),
+    'held_cents', (select coalesce(sum(m.held_cents), 0) from fin.v_money m where m.intent = i.id),
+    'reserved_cents', (select coalesce(sum(m.reserved_cents), 0) from fin.v_money m where m.intent = i.id),
+    'spent_cents', (select coalesce(sum(m.spent_cents), 0) from fin.v_money m where m.intent = i.id));
+end $$;
 
 -- DEFERRED P4-09b V4-7 (closed here): every amount leaves as TEXT, so an independent checker never loses precision
 -- (finance/verify.mjs reads it with BigInt). Everything else is exactly as before; import_row accepts both.

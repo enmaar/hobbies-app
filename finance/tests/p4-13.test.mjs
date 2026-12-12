@@ -246,8 +246,7 @@ test("outage: a down provider waits (OFFLINE); an approved fallback serves a NEW
     // A job whose intent already exists on mock-hero (booked before the outage) waits instead of switching.
     const j2 = job();
     const route = ROUTES.routes.find((x) => x.id === "mock-hero");
-    const row = { job_id: j2.jobId, logical_key: j2.logicalKey, category: "hero", target_asset: j2.targetAsset, history: HISTORY,
-      app: "com.hobbies.tracker.test", entitlement_ref: j2.entitlementRef, privacy: "ORDINARY", profile: "std", ordinal: "1", try: "1" };
+    const row = payloadOf(j2);
     await t.gw.query("select fin.create_job_intent($1,$2,$3,$4,$5)", [JSON.stringify(row), t.ctx.approvals["mock-hero"], JSON.stringify(route), FX.rate, FX.date]);
     const [w] = await runBatch(batch([j2]), t.ctx);
     eq(w.answer, "OFFLINE", "waits: " + w.reason);

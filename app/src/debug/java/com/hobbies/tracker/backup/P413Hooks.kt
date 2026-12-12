@@ -29,9 +29,26 @@ import java.security.MessageDigest
  *   ceiling:<cents>   : the mock month's cap.
  *   cancel:<target> / requeue:<target> / settle_held:<target> : on the newest job for that library target.
  *   conflict:<target> : puts OTHER bytes at <target> version 1 in the library first (A-L6: the job must use version 2).
+ *   cost:<target>     : the mock journal's exact booking of each try of the newest job for <target>:
+ *                       COST_T1 / COST_T2 = spent cents/held cents/outcome (external review F08).
+ *   libfp             : fingerprints of the picture library (every row's metadata, SHA-256 and state, every owner ref):
+ *                       of the copy the smoke test took of the OLDER build's library.db (files/p413-libv1/) and of the
+ *                       live database after the update (external review F08: the v1 -> v2 migration moved nothing).
  *   get               : counts (always printed last).
  */
 object P413Hooks {
+    private const val VERSIONS_Q = "SELECT assetId, version, kind, sha256, bytes, mime, width, height, source, provider, model, promptVersion, " +
+        "jobRef, createdAt, spoiler, revealed, canonical, state, attempts, lastError, verifiedAt FROM asset_versions ORDER BY assetId, version"
+    private const val REFS_Q = "SELECT assetId, version, ref FROM asset_refs ORDER BY assetId, version, ref"
+
+    private fun lines(cur: android.database.Cursor): List<String> = cur.use { c ->
+        buildList { while (c.moveToNext()) add((0 until c.columnCount).joinToString("\u001f") { i -> if (c.isNull(i)) "\u0000" else c.getString(i) }) }
+    }
+
+    private fun fingerprint(versions: List<String>, refs: List<String>): String =
+        MessageDigest.getInstance("SHA-256").digest((versions + "--refs--" + refs).joinToString("\n").toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
     private suspend fun newest(q: GenQueue, target: String) = q.jobs().filter { it.targetAsset == target }.maxByOrNull { it.ordinal * 10 + it.attempt }
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
@@ -88,6 +105,26 @@ object P413Hooks {
                     line("CONFLICT_FETCH", lib.fetch(target, 1).javaClass.simpleName.uppercase())
                     val r = q.plan(GenRequest("hero", target, "ent_lab:p4-13:$target", route = "mock-hero"))
                     line("CONFLICT_PLAN", r.javaClass.simpleName.uppercase())
+                }
+                cmd.startsWith("cost:") -> {
+                    val target = cmd.removePrefix("cost:")
+                    for (t in 1..2) {
+                        val r = mock.state.records.entries.filter { it.key.split(':')[2] == target && it.key.contains(":t$t#") }.maxByOrNull { it.value.seq }?.value
+                        line("COST_T$t", r?.let { "${it.spentCents}/${it.heldCents}/${it.outcome}" } ?: "none")
+                    }
+                }
+                cmd == "libfp" -> {
+                    val old = java.io.File(app.filesDir, "p413-libv1/library.db")
+                    if (old.isFile) {
+                        val db = android.database.sqlite.SQLiteDatabase.openDatabase(old.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)
+                        try {
+                            val v = lines(db.rawQuery(VERSIONS_Q, null)); val r = lines(db.rawQuery(REFS_Q, null))
+                            line("LIB_FP_BEFORE", fingerprint(v, r)); line("LIB_FP_BEFORE_ROWS", v.size); line("LIB_FP_BEFORE_REFS", r.size)
+                        } finally { db.close() }
+                    } else line("LIB_FP_BEFORE", "none")
+                    val live = Libraries.database(app).openHelper.readableDatabase
+                    val v = lines(live.query(VERSIONS_Q)); val r = lines(live.query(REFS_Q))
+                    line("LIB_FP_NOW", fingerprint(v, r)); line("LIB_FP_NOW_ROWS", v.size); line("LIB_FP_NOW_REFS", r.size)
                 }
                 cmd == "get" -> Unit
                 else -> line("UNKNOWN_COMMAND", cmd)

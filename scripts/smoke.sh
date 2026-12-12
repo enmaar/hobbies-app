@@ -143,6 +143,10 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     prev_lib_rows=$(echo "$r" | grep "^ROWS=" | head -1 | cut -d= -f2-)
     echo "Picture library rows on $prev_tag before the update: ${prev_lib_rows:-none}"
     adb shell am force-stop $PKG
+    # External review F08: a copy of the older build's library.db (with its WAL) for the before/after fingerprint.
+    if ! adb shell "run-as $PKG sh -c 'rm -rf files/p413-libv1; mkdir files/p413-libv1 && cp databases/library.db* files/p413-libv1/ && echo copied'" | grep -q copied; then
+      echo "FAILED: P4-13 update: the older build's library.db could not be copied for the fingerprint"; crashes=$((crashes + 1))
+    fi
   fi
   # Captured after the older build's last run (P4-07 final review B-F1), right before the update.
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
@@ -159,10 +163,18 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     echo "NOT APPLICABLE: P4-13 update check (the previous build $prev_tag has no picture library v1, or none was registered)"
   fi
   if [ -n "${prev_lib_rows:-}" ]; then
-    r=$(hook --es test_p413 get); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p413 get); }
+    r=$(hook --es test_p413 libfp); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p413 libfp); }
+    echo "$r" | grep -E "^(LIB_DB_VERSION|LIB_ROWS|LIB_FP_)"
     lv=$(echo "$r" | grep "^LIB_DB_VERSION=" | head -1 | cut -d= -f2-); lr=$(echo "$r" | grep "^LIB_ROWS=" | head -1 | cut -d= -f2-)
     if [ "$lv" = 2 ] && [ "$lr" = "$prev_lib_rows" ] && [ "$lr" -ge 36 ] 2>/dev/null; then echo "OK: P4-13 update: library.db v1 -> v2 kept all $lr picture rows"
     else echo "FAILED: P4-13 update: library.db version '$lv', rows '$lr' (before the update: $prev_lib_rows)"; crashes=$((crashes + 1)); fi
+    # External review F08: every row's metadata, SHA-256 and state, and every owner ref, identical before and after.
+    fpb=$(echo "$r" | grep "^LIB_FP_BEFORE=" | head -1 | cut -d= -f2-); fpn=$(echo "$r" | grep "^LIB_FP_NOW=" | head -1 | cut -d= -f2-)
+    fbr=$(echo "$r" | grep "^LIB_FP_BEFORE_ROWS=" | head -1 | cut -d= -f2-); fbf=$(echo "$r" | grep "^LIB_FP_BEFORE_REFS=" | head -1 | cut -d= -f2-)
+    fnf=$(echo "$r" | grep "^LIB_FP_NOW_REFS=" | head -1 | cut -d= -f2-)
+    if [ -n "$fpb" ] && [ "$fpb" != none ] && [ "$fpb" = "$fpn" ] && [ "$fbr" = "$prev_lib_rows" ] && [ "$fbf" = "$fnf" ] && [ "$fbf" -ge 36 ] 2>/dev/null; then
+      echo "OK: P4-13 update: metadata, SHA-256, state and $fbf owner refs of all $fbr pictures identical before and after (fingerprint $fpb)"
+    else echo "FAILED: P4-13 update: library fingerprint before '$fpb' ($fbr rows, $fbf refs), after '$fpn' ($fnf refs)"; crashes=$((crashes + 1)); fi
   fi
   if [ -n "${prev_releases:-}" ]; then
     # P4-05 closeout: the release file the previous build left behind, read and migrated by this build.
@@ -2716,6 +2728,10 @@ r=$(hook --es test_p413 "plan:hero:2,script:bad_output,run")
 p413 "a damaged picture: billed, retried once under its own key" "$(val "$r" RUN_RETRY)/$(val "$r" STATE_RETRYABLE_FAILURE)" "1/1"
 r=$(hook --es test_p413 run)
 p413 "the second try delivers" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/5"
+# External review F08: the exact booking of both tries (mock route: 4 cents billed per picture, worst case 5).
+r=$(hook --es test_p413 cost:lab.p4-13.hero-2); echo "$r" | grep -E "^COST_"
+p413 "the damaged try booked exactly 4 cents (billed, nothing held)" "$(val "$r" COST_T1)" "4/0/failed_charged"
+p413 "the second try booked exactly 4 cents for its picture" "$(val "$r" COST_T2)" "4/0/settled"
 r=$(hook --es test_p413 "plan:boss:2,offline:on,run")
 p413 "gateway unreachable: the job stays asked (recorded before sending)" "$(val "$r" RUN_UNREACHABLE)/$(val "$r" STATE_DISPATCHED)" "true/1"
 adb shell am force-stop $PKG; sleep 2
@@ -2742,7 +2758,6 @@ timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p413 get)
 p413 "after a restart: every job, picture and send count kept" "$(val "$r" STATE_READY)/$(val "$r" LIB_GEN_FILES_OK)/$(val "$r" SENDS)" "$before13"
 p413 "ten pictures ready in the end" "$(val "$r" STATE_READY)" "10"
-p413 "a damaged try was billed (the mock journal holds what was spent)" "$([ "$(val "$r" COMMITTED)" -gt 0 ] 2>/dev/null && echo yes)" "yes"
 # Review B-F1: an exact restore of the SAME save from before the pictures: the library rows are replaced, the queue's jobs
 # stay (same history); the next run stores every picture again from the job's own record. Nothing is sent or paid.
 sends13=$(val "$r" SENDS)

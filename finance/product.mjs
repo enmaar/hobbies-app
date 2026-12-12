@@ -222,8 +222,11 @@ async function deliverFrom(ctx, j, st) {
     height: info.height, source: "gen:" + sha, provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: 1 } });
 }
 
-async function runJob(batch, j, ctx) {
+async function runJob(batch, j, ctx, depth = 0) {
   if (j.privacy !== "ORDINARY") return answer(j, "REFUSED", { reason: "a private job never leaves the phone" });
+  // External review F02: a job id names one request forever (across batches); a second phone plans with its own job id.
+  const bound = (await ctx.db.query("select fin.job_bound($1, $2, $3, $4) as b", [j.jobId, j.logicalKey, j.entitlementRef, batch.app])).rows[0].b;
+  if (!bound) return answer(j, "REFUSED", { reason: "this job id already names another request" });
   let st = await status(ctx, j.logicalKey);
   if (st) {
     // The key already carries the save history; a restored save or a new phone re-plans the same job under the same key
@@ -250,6 +253,9 @@ async function runJob(batch, j, ctx) {
     const s1 = await status(ctx, k1);
     const got = s1 && (await deliverFrom(ctx, j, s1));
     if (got && got.answer === "DELIVERED") return got;
+    // External review F03: try 1 declared a picture whose bytes are not here (yet): it is being recovered, so try 2
+    // waits; it is never paid while try 1 may still be the job's result.
+    if (got && got.answer === "UNCERTAIN") return answer(j, "UNCERTAIN", { reason: "try 1's picture is being recovered; try 2 waits" });
   }
   // Choose the route: the job's own, or its approved fallback while the provider is down. Once an intent exists its
   // provider and model are fixed (a provider switch then needs a new job: the owner's re-queue).
@@ -265,7 +271,8 @@ async function runJob(batch, j, ctx) {
   let intent = st?.intent;
   if (!intent) {
     const job = { job_id: j.jobId, logical_key: j.logicalKey, category: j.category, target_asset: j.targetAsset, history: j.history,
-      app: batch.app, entitlement_ref: j.entitlementRef, privacy: j.privacy, profile: j.profile, ordinal: String(j.ordinal), try: String(j.attempt) };
+      app: batch.app, entitlement_ref: j.entitlementRef, privacy: j.privacy, profile: j.profile, ordinal: String(j.ordinal), try: String(j.attempt),
+      identity_version: String(j.identityVersion), canon_version: String(j.canonVersion) };
     try {
       intent = (await ctx.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) as i",
         [JSON.stringify(job), ctx.approvals[route.id], JSON.stringify(route), ctx.fx.rate, ctx.fx.date])).rows[0].i;
@@ -273,6 +280,7 @@ async function runJob(batch, j, ctx) {
       if (e.code === "23505") return runJob(batch, j, ctx);   // another worker created it first: ask again
       // Try 2 while try 1 has not ended (journal check, A-F2): wait for try 1's answer; never a second paid call.
       if (e.code === "P0413") return answer(j, "UNCERTAIN", { reason: "try 1 has not ended; it is never retried while uncertain" });
+      if (e.code === "P0414") return answer(j, "REFUSED", { reason: "this job id already names another request" });
       return answer(j, "DEFERRED", { reason: "the journal refused the job: " + String(e.message).replace(/^.*fin: /, "").slice(0, 160) });
     }
   }
@@ -288,6 +296,9 @@ async function runJob(batch, j, ctx) {
     case "released": return answer(j, "FAILED_OUTPUT", { intent, charged: false, reason: "the provider refused for free" });
     case "deferred": return answer(j, "DEFERRED", { intent, reason: r.reason ?? "not enough budget" });
     case "refused": {
+      // External review F01: this try already had its one attempt (another worker ran it while this one waited): the
+      // journal's record of that attempt is the answer, never a second attempt.
+      if (/one attempt/.test(r.reason ?? "") && depth < 1) return runJob(batch, j, ctx, depth + 1);
       // Another worker may own this try right now (or just finished it): the journal's state decides, never a resend.
       const got = await deliverFrom(ctx, j, st);
       if (got && got.answer === "DELIVERED") return got;
@@ -300,15 +311,16 @@ async function runJob(batch, j, ctx) {
 }
 
 /**
- * Cancels a job's current try (owner or phone "cancel"). Nothing was ever reserved: nothing to do. Reserved but not sent:
- * released. Sent: the journal holds it at worst case until reconciliation (a cancel never assumes "free"). The intent
- * becomes ABANDONED, so asking again answers CANCELLED; a new try needs the owner's re-queue (next ordinal).
+ * Cancels a job's current try (owner or phone "cancel") in ONE locked journal step (external review F03): a try whose
+ * booked attempt already carries its picture is never cancelled (a delivery that won a race stays delivered). Otherwise
+ * nothing reserved = nothing to do; reserved but not sent = released; sent = held at worst case until reconciliation (a
+ * cancel never assumes "free"). The intent becomes ABANDONED, so asking again answers CANCELLED; a new try needs the
+ * owner's re-queue (next ordinal). The answer says exactly what stays booked: held and spent cents.
+ * ctx.beforeCancel (tests only) runs right before that one step.
  */
 export async function cancelJob(ctx, key) {
-  const st = await status(ctx, key);
-  if (!st) return { cancelled: true, sent: false, intent: null };
-  if (st.attempts.some((a) => PAID.includes(a.state) && (a.output_sha256 || a.late_sha256))) return { cancelled: false, reason: "already delivered (kept, never undone)", intent: st.intent };
-  const r = (await ctx.db.query("select fin.cancel($1, $2, false) as r", [st.intent, ctx.worker])).rows[0].r;
-  const held = Object.values(r).includes("HELD") || (Array.isArray(r) && r.some((x) => Object.values(x).includes("HELD")));
-  return { cancelled: true, sent: held, intent: st.intent };
+  if (ctx.beforeCancel) await ctx.beforeCancel();
+  const r = (await ctx.db.query("select fin.cancel_job($1, $2) as r", [key, ctx.worker])).rows[0].r;
+  if (!r.cancelled) return { cancelled: false, reason: r.reason, intent: r.intent };
+  return { cancelled: true, sent: r.sent, intent: r.intent, heldCents: Number(r.held_cents), spentCents: Number(r.spent_cents) };
 }

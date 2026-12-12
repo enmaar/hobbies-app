@@ -19,6 +19,8 @@ import kotlinx.serialization.json.put
  * JSON integers for numbers, known enum values only. One bad result refuses the whole batch (nothing half-applied).
  */
 object GenWire {
+    /** The most jobs one batch may carry (the gateway refuses more); the queue sends bigger work in several batches. */
+    const val MAX_JOBS = 500
     val JOB_FIELDS = listOf("jobId", "logicalKey", "category", "targetAsset", "targetVersion", "entitlementRef", "history",
         "identityVersion", "canonVersion", "profile", "ordinal", "privacy", "route", "priority", "attempt")
     val RESULT_FIELDS = setOf("jobId", "logicalKey", "answer", "reason", "charged", "intent", "asset", "receipt")
@@ -31,7 +33,7 @@ object GenWire {
         require(app in GenRules.APPS) { "unknown app" }
         require(GenRules.HISTORY.matches(history)) { "bad history" }
         require(jobs.all { it.history == history }) { "a job from another save history" }
-        require(jobs.size <= 500) { "at most 500 jobs a batch" }
+        require(jobs.size <= MAX_JOBS) { "at most $MAX_JOBS jobs a batch" }
         val o = buildJsonObject {
             put("formatVersion", GenRules.WIRE)
             put("kind", "hobbies-gen-jobs")

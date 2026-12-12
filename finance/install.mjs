@@ -19,7 +19,9 @@ export const GRANTS = {
     "hold(text,text)", "release(text,text,boolean,text)", "sweep()", "callback(text,boolean,text,text,jsonb,text)",
     "cancel(text,text,boolean)", "freeze(text,text)",
     // P4-13a (D154): product jobs (one intent per logical key) and the "ask again" read-out.
-    "create_job_intent(jsonb,text,jsonb,numeric,date)", "job_status(text)"],
+    "create_job_intent(jsonb,text,jsonb,numeric,date)", "job_status(text)",
+    // External review closeout: the job-id binding check and the one-step cancel of a product job.
+    "job_bound(text,text,text,text)", "cancel_job(text,text)"],
   fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text,boolean)", "recon_close(text,text,jsonb,text)",
     "freeze(text,text)", "export_rows()"],
   fin_owner_admin: ["genesis()", "approve(text,bigint,text,text,text[],bigint,integer,integer,timestamptz,timestamptz,text,text,boolean)",
@@ -52,7 +54,8 @@ export async function applyGrants(client, { preP413 = false } = {}) {
     for (const f of fns.filter(p413)) await client.query(`grant execute on function fin.${f} to ${role}`);
   }
 }
-const P413_FUNCTIONS = ["create_job_intent(jsonb,text,jsonb,numeric,date)", "job_status(text)", "notices(text)"];
+const P413_FUNCTIONS = ["create_job_intent(jsonb,text,jsonb,numeric,date)", "job_status(text)", "notices(text)",
+  "job_bound(text,text,text,text)", "cancel_job(text,text)"];
 
 /** Installs into the database [client] is connected to. testMode is fixed forever at this point. */
 export async function install(client, { testMode, preP413ForUpgradeTest = false }) {

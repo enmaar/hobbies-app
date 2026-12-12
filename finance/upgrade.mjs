@@ -23,11 +23,36 @@ export async function isUpgraded(db) {
   return (await db.query("select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' and p.proname = 'create_job_intent'")).rowCount > 0;
 }
 
+/**
+ * External review F07: the installed contract. Every function journal-p4-13.sql defines must be installed with exactly
+ * that body, and the gateway must not be able to call the pre-P4-13 reserve directly. Returns the problems (empty = ok).
+ */
+export async function contractProblems(db) {
+  const want = [...JOURNAL_P413_SQL.matchAll(/create (?:or replace )?function fin\.(\w+)\([^]*?\$\$([^]*?)\$\$/g)].map((m) => [m[1], m[2]]);
+  const out = [];
+  if (want.length < 8) out.push("the contract file lists too few functions");
+  for (const [name, body] of want) {
+    const r = await db.query("select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' and p.proname = $1", [name]);
+    if (r.rowCount !== 1) out.push(`fin.${name} is missing or overloaded`);
+    else if (r.rows[0].prosrc !== body) out.push(`fin.${name} differs from journal-p4-13.sql`);
+  }
+  const core = await db.query("select has_function_privilege('fin_gateway', 'fin._reserve_any(text, text)', 'execute') as x");
+  if (core.rows[0].x) out.push("the gateway can call fin._reserve_any directly");
+  return out;
+}
+
 /** Upgrades the journal [db] is connected to (as the installer). Returns { upgraded, seq, head, rows } or throws. */
 export async function upgrade(db) {
   if ((await db.query("select 1 from pg_namespace where nspname = 'fin'")).rowCount === 0) throw new Error("upgrade: no journal here");
   if (await isUpgraded(db)) {
+    // External review F07: "already upgraded" is reported only for a sound journal: the chain verifies (also by the
+    // independent checker) and the installed functions are exactly this contract. Anything else fails closed.
     const v = (await db.query("select fin.verify_chain() as v")).rows[0].v;
+    if (!v.ok) throw new Error(`upgrade: the chain does not verify (${v.why} at ${v.at}); nothing changed`);
+    const indep = verifyExport(await exportRows(db));
+    if (!indep.ok || indep.head !== v.head) throw new Error("upgrade: the independent check disagrees (chain does not verify); nothing changed");
+    const bad = await contractProblems(db);
+    if (bad.length) throw new Error("upgrade: the installed functions are not this contract (" + bad.join("; ") + "); nothing changed");
     return { upgraded: false, already: true, seq: v.seq, head: v.head };
   }
   await db.query("grant fin_owner to current_user with set true, inherit false");
@@ -51,6 +76,7 @@ export async function upgrade(db) {
     if (!same(after.intents, before.intents)) diffs.push("intents");
     if (!same(after.attempts, before.attempts)) diffs.push("attempts");
     diffs.push(...(await compareWithLive(db, after.rows)));
+    diffs.push(...(await contractProblems(db)).map((x) => "contract: " + x));
     if (diffs.length) throw new Error("upgrade: something would change (" + diffs.join(", ") + "); rolled back");
     await db.query("reset role");
     await db.query("commit");
