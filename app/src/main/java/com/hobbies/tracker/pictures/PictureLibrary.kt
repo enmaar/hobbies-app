@@ -86,22 +86,7 @@ class PictureLibrary(
     private fun dirs() { blobs.mkdirs(); staging.mkdirs(); quarantine.mkdirs() }
     fun blobFile(sha: String): File { require(LibraryRules.validSha(sha)); return File(blobs, sha) }
 
-    suspend fun register(v: AssetVersion): Registered = locked { registerLocked(v) }
-
-    /** The restore generation right now, or null while a restore or recovery runs (P4-13a closeout F04). */
-    fun generationNow(): Long? = generation()
-
-    /**
-     * P4-13a closeout (external review F04): registers [v] only if no restore started since generation [g0] and
-     * [stillOurs] (the save the work belongs to is still the current save) holds, checked under the library lock in the
-     * same step as the registration. A restore takes this lock for its whole run, so it can't slip in between. Null =
-     * not registered (the caller keeps its result aside for its own save).
-     */
-    suspend fun registerIf(v: AssetVersion, g0: Long, stillOurs: () -> Boolean): Registered? = locked {
-        if (generation() != g0 || !stillOurs()) null else registerLocked(v)
-    }
-
-    private suspend fun registerLocked(v: AssetVersion): Registered {
+    suspend fun register(v: AssetVersion): Registered = locked {
         LibraryRules.problem(v)?.let { return Registered.Invalid(it) }
         val old = store.get(v.assetId, v.version)
         if (old == null) {
@@ -115,7 +100,7 @@ class PictureLibrary(
             return Registered.Conflict(old, v.sha256)
         }
         val added = store.addRefs(v.assetId, v.version, v.refs)
-        return Registered.Same(store.get(v.assetId, v.version) ?: old, added)
+        Registered.Same(store.get(v.assetId, v.version) ?: old, added)
     }
 
     /** Downloads one version (or confirms it). Safe to call again at any time. */
