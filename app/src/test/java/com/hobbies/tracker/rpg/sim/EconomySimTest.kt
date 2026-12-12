@@ -52,7 +52,8 @@ class EconomySimTest {
     }
 
     @Test fun cozy_neverEndsBelowAdventure_andHasNoPenalisedDays() {
-        val p = short(EconomySim.missed, 200)
+        // A sparse player (one hobby, 3 days in 10): runs of idle days that the free weekly freeze can't all cover.
+        val p = EconomySim.Profile("sparse", "Sparse", listOf(EconomySim.Habit(com.hobbies.tracker.data.Moment.QUICK, 0.3, 1, 3)), days = 150)
         for (seed in 1L..3L) {
             val adv = EconomySim.run(p, seed)
             val cozy = EconomySim.run(p, seed, Config(difficulty = Difficulty.COZY))
