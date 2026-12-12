@@ -136,6 +136,14 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     if adb shell "run-as $PKG cp files/rpg_state.json files/rpg_state_prev.json && echo copied" | grep -q copied; then prev_hero=1
     else echo "FAILED: P4-07 upgrade: the older build's hero could not be kept for the check"; crashes=$((crashes + 1)); fi
   fi
+  # P4-13a (D154): library.db v1 -> v2. An older build that has the picture library (Hobbies Test 333 and later) registers
+  # the 36 lab pictures first; after the update this build must open the library at version 2 with every row kept.
+  if [ "${prev_tag#hobbies-test-}" -ge 333 ] 2>/dev/null; then
+    r=$(hook --es test_p411 register); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p411 register); }
+    prev_lib_rows=$(echo "$r" | grep "^ROWS=" | head -1 | cut -d= -f2-)
+    echo "Picture library rows on $prev_tag before the update: ${prev_lib_rows:-none}"
+    adb shell am force-stop $PKG
+  fi
   # Captured after the older build's last run (P4-07 final review B-F1), right before the update.
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "Before update: $before"
@@ -146,6 +154,12 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     echo "OK: update-over-previous-test-build"
   else
     echo "FAILED: update-over-previous-test-build"; crashes=$((crashes + 1))
+  fi
+  if [ -n "${prev_lib_rows:-}" ]; then
+    r=$(hook --es test_p413 get); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p413 get); }
+    lv=$(echo "$r" | grep "^LIB_DB_VERSION=" | head -1 | cut -d= -f2-); lr=$(echo "$r" | grep "^LIB_ROWS=" | head -1 | cut -d= -f2-)
+    if [ "$lv" = 2 ] && [ "$lr" = "$prev_lib_rows" ] && [ "$lr" -ge 36 ] 2>/dev/null; then echo "OK: P4-13 update: library.db v1 -> v2 kept all $lr picture rows"
+    else echo "FAILED: P4-13 update: library.db version '$lv', rows '$lr' (before the update: $prev_lib_rows)"; crashes=$((crashes + 1)); fi
   fi
   if [ -n "${prev_releases:-}" ]; then
     # P4-05 closeout: the release file the previous build left behind, read and migrated by this build.
@@ -2663,6 +2677,61 @@ check p412
 echo "P4-12 device checks failed: $p412_fail"
 crashes=$((crashes + p412_fail))
 
+fi
+if smoke_want "P4-13"; then
+step "P4-13a generation queue on the free mock (D154), Hobbies Test only"
+# Picture jobs (hero, boss victory, companion evolution) go through the real queue, its library.db table and the real
+# picture library, against the FREE in-app mock gateway. Proves: PRIVATE refused, idempotent planning, priority order,
+# delivery into the library (checked, owned), asking again never re-sends, a damaged try retried once under its own key,
+# record-before-send surviving a killed app, a full month deferring (never dropping), a held try kept on cancel and the
+# owner's re-queue, a provider outage with fallback, A-L6 (a taken version -> the next one), and a restart keeping it all.
+p413_fail=0
+p413() { if [ "$2" = "$3" ]; then echo "P4-13 ok: $1"; else echo "P4-13 FAILED: $1 (got '$2', expected '$3')"; p413_fail=$((p413_fail + 1)); fi; }
+r=$(hook --es test_p413 plan_private); echo "$r" | grep -E "^(PRIVATE|PRIVATE_WRITTEN|HISTORY_SET|LIB_DB_VERSION)="
+p413 "a private picture is refused and nothing is written" "$(val "$r" PRIVATE)/$(val "$r" PRIVATE_WRITTEN)" "REFUSED/0"
+p413 "library.db is at version 2" "$(val "$r" LIB_DB_VERSION)" "2"
+r=$(hook --es test_p413 plan)
+p413 "three sample jobs planned" "$(val "$r" PLAN_ADDED)/$(val "$r" STATE_PLANNED)" "3/3"
+r=$(hook --es test_p413 plan)
+p413 "planning again adds nothing" "$(val "$r" PLAN_ADDED)/$(val "$r" PLAN_EXISTING)/$(val "$r" JOBS)" "0/3/3"
+r=$(hook --es test_p413 run); echo "$r" | grep -E "^(RUN_|SEND_ORDER|SENDS|LIB_GEN)"
+p413 "all three delivered, checked and ready in the library" "$(val "$r" RUN_READY)/$(val "$r" LIB_GEN_READY)/$(val "$r" LIB_GEN_FILES_OK)" "3/3/3"
+p413 "hero first, then the boss victory, then the companion" "$(val "$r" SEND_ORDER)" "hero>boss>companion"
+p413 "each picture owned by its entitlement and its job" "$(val "$r" LIB_GEN_OWNED)" "3"
+r=$(hook --es test_p413 run)
+p413 "asking again sends nothing" "$(val "$r" SENDS)/$(val "$r" STATE_READY)" "3/3"
+r=$(hook --es test_p413 "plan:hero:2,script:bad_output,run")
+p413 "a damaged picture: billed, retried once under its own key" "$(val "$r" RUN_RETRY)/$(val "$r" STATE_RETRYABLE_FAILURE)" "1/1"
+r=$(hook --es test_p413 run)
+p413 "the second try delivers" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/5"
+r=$(hook --es test_p413 "plan:boss:2,offline:on,run")
+p413 "gateway unreachable: the job stays asked (recorded before sending)" "$(val "$r" RUN_UNREACHABLE)/$(val "$r" STATE_DISPATCHED)" "true/1"
+adb shell am force-stop $PKG; sleep 2
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
+r=$(hook --es test_p413 "offline:off,run")
+p413 "after the app was killed: asked again, delivered once" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/6"
+r=$(hook --es test_p413 "ceiling:100,plan:companion:2,run")
+p413 "a full month: the job waits, nothing sent" "$(val "$r" RUN_DEFERRED)/$(val "$r" STATE_DEFERRED_BUDGET)/$(val "$r" SENDS)" "1/1/6"
+r=$(hook --es test_p413 "ceiling:1000,run")
+p413 "budget back: the waiting job is delivered" "$(val "$r" RUN_READY)/$(val "$r" STATE_DEFERRED_BUDGET)" "1/0"
+r=$(hook --es test_p413 "plan:hero:3,script:timeout,run,run")
+p413 "no answer: held, asked again without resending" "$(val "$r" STATE_NEEDS_REVIEW)/$(val "$r" SENDS)" "1/8"
+r=$(hook --es test_p413 "cancel:lab.p4-13.hero-3,requeue:lab.p4-13.hero-3,run")
+p413 "cancel keeps the held try; the owner's re-queue (#2) delivers" "$(val "$r" CANCEL)/$(val "$r" REQUEUE)/$(val "$r" RUN_READY)/$(val "$r" STATE_CANCELLED_UNRELEASED)" "CANCELLED_SENT/2/1/1"
+r=$(hook --es test_p413 "down:mock-provider,plan:hero:4,plan:boss:4,run")
+p413 "provider outage: the hero uses the approved fallback, the boss waits" "$(val "$r" RUN_READY)/$(val "$r" RUN_OFFLINE)" "1/1"
+r=$(hook --es test_p413 "up:mock-provider,run")
+p413 "provider back: the waiting boss is delivered" "$(val "$r" RUN_READY)/$(val "$r" STATE_OFFLINE_WAIT)" "1/0"
+r=$(hook --es test_p413 "conflict:lab.p4-13.conflict,run")
+p413 "A-L6: a taken version gets the next one, both owned" "$(val "$r" CONFLICT_FETCH)/$(echo "$(val "$r" READY_TARGETS)" | grep -c 'lab.p4-13.conflict@2')" "READY/1"
+before13=$(val "$r" STATE_READY)/$(val "$r" LIB_GEN_FILES_OK)/$(val "$r" SENDS)
+adb shell am force-stop $PKG; sleep 2
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
+r=$(hook --es test_p413 get)
+p413 "after a restart: every job, picture and send count kept" "$(val "$r" STATE_READY)/$(val "$r" LIB_GEN_FILES_OK)/$(val "$r" SENDS)" "$before13"
+p413 "ten pictures ready in the end" "$(val "$r" STATE_READY)" "10"
+echo "P4-13 checks failed: $p413_fail"
+crashes=$((crashes + p413_fail))
 fi
 if smoke_want "Screenshots"; then
 step "Screenshots"

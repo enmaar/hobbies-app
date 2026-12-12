@@ -62,6 +62,7 @@ import java.io.File
  *        (a synthetic Room v2 database migrated by the app's real migrations to v7, compared row by row) ·
  *        test_backup_checked 1 (closeout F02: settle, then source save == backup file, strictly)
  *   P4-10 (D148-D151): test_artlab get | decode | set:set=0|1,hp=0..100 (see P410Hooks)
+ *   P4-13a (D154): test_p413 <commands> (generation queue on the free mock: plan, run, script:..., offline:..., cancel:..., get; see P413Hooks)
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
@@ -121,13 +122,15 @@ object TestHooks {
         val p411 = intent.getStringExtra("test_p411")
         // P4-12a (D153): pictures in backups and exact restore (see P412Hooks).
         val p412 = intent.getStringExtra("test_p412")
+        // P4-13a (D154): the generation queue on the free in-app mock gateway (see P413Hooks).
+        val p413 = intent.getStringExtra("test_p413")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -214,6 +217,7 @@ object TestHooks {
                 if (artlab != null) P410Hooks.step(app, artlab, out)
                 if (p411 != null) P411Hooks.step(app, p411, out)
                 if (p412 != null) P412Hooks.step(app, p412, out)
+                if (p413 != null) P413Hooks.step(app, p413, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

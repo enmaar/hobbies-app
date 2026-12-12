@@ -220,6 +220,20 @@ test("priority: hero, then boss victories, then companion evolutions; a too-smal
   } finally { await t.j.close(); }
 });
 
+test("a frozen journal: every job waits (DEFERRED), nothing is sent; after the owner unfreezes it runs", async () => {
+  const t = await setup();
+  try {
+    await t.j.admin.query("select fin.freeze(null, 'test: owner looks first')");
+    const j1 = job();
+    const [r] = await runBatch(batch([j1]), t.ctx);
+    eq(r.answer, "DEFERRED", "waits: " + r.reason);
+    eq(t.calls(), 0, "nothing sent");
+    await t.j.admin.query("select fin.unfreeze(null, 'test: owner checked')");
+    eq((await runBatch(batch([j1]), t.ctx))[0].answer, "DELIVERED", "runs after the unfreeze (same key, same intent)");
+    eq(Number((await t.gw.query("select count(*) n from fin.v_intent")).rows[0].n), 1, "one intent");
+  } finally { await t.j.close(); }
+});
+
 test("outage: a down provider waits (OFFLINE); an approved fallback serves a NEW job; an existing intent never switches provider", async () => {
   const t = await setup();
   try {
