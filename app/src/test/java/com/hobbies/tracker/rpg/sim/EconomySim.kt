@@ -323,7 +323,7 @@ object EconomySim {
             var any = false
             for ((m, n) in dp.taps) repeat(n) { if (plus(m, t)) { any = true; t += 20 * 60_000L } }
             val gd = Rpg.gameDay(dayStart)
-            if (any) out.activeDays++ else if (cfg.difficulty == Difficulty.COZY && dp.day > 0) pause += gd
+            if (any) out.activeDays++ else if (cfg.difficulty == Difficulty.COZY) pause += gd
             weekCount += if (any) 1 else 0
             if (dp.day % 7 == 6) { out.weekActive += weekCount; weekCount = 0 }
             if (any || dp.day == 0 || (dp.day + 1) in cfg.checkpoints || dp.day == plan.size - 1) round(t + 60_000)
