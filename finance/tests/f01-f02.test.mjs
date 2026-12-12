@@ -124,25 +124,40 @@ test("F02: a month raised 10 -> 20 EUR: a raise is a new total, and 20 racing wo
   } finally { await j.close(); }
 });
 
-test("F02 control: with the journal lock removed the same race DOES over-reserve (the test can catch it)", async () => {
-  const j = await freshJournal("fin_f02ctl");
+// F02 control (P4-14, test-only fix). Earlier version: the sabotaged _lock() was a barrier at the START of reserve().
+// On the slow CI runner that still let the reservations run one after another now and then (7 reservations, 36.75,
+// twice on 2026-12-12), so the control failed although the real lock was never in place. Fix: the barrier now sits
+// right before the WRITE (fin._append, which every reservation and deferral goes through): every reserve() reads the
+// caps first, and nobody writes before the same instant. That is the worst case a missing lock allows, and it no
+// longer depends on when the 20 calls arrive. A paired run keeps the real lock with the same write barrier and must
+// still stop at 7: the over-reservation comes from the missing lock, not from the barrier.
+async function controlRace(name, { removeLock }) {
+  const j = await freshJournal(name);
   try {
-    // Sabotage (superuser, throwaway database only): the lock is removed. A fixed pause was not enough on a slow CI
-    // runner (0.2 s on e4f6e76, 2 s on ec6039b: calls arrived spread out, checked one after another, 7 reservations).
-    // So the sabotaged "lock" is a barrier: every reserve() sleeps until the SAME instant, then all check at once.
-    const noLock = (body) => j.su.query(`create or replace function fin._lock() returns void language plpgsql volatile security definer
-      set search_path = fin, pg_catalog as $$ begin ${body} end $$`);
-    await noLock("");
+    // Sabotage (superuser, throwaway database only).
+    if (removeLock) {
+      await j.su.query(`create or replace function fin._lock() returns void language plpgsql volatile security definer
+        set search_path = fin, pg_catalog as $$ begin end $$`);
+    }
+    const appendDef = (await j.su.query("select pg_get_functiondef('fin._append(text,text,text,text,text,text,bigint,text,jsonb)'::regprocedure) d")).rows[0].d;
+    ok(appendDef.split("\nbegin\n").length === 2, "fin._append has one plain begin (the barrier can be placed)");
     const apr = await approve(j.admin, { amount: 3800, maxRequest: 600 });
     const res = await race(j, 20, (c, k) => intent(c, apr, { key: `lab_image:ctl${k}:hd#1`, dims: [{ name: "i", price: "5.00", max: "1" }], fx: "1.21" }), {
       beforeReserve: async () => {
         const at = (await j.su.query("select (clock_timestamp() + interval '3 seconds')::text t")).rows[0].t;
-        await noLock(`perform pg_sleep_until('${at}'::timestamptz);`);
+        await j.su.query(appendDef.replace("\nbegin\n", `\nbegin\n  perform pg_sleep_until('${at}'::timestamptz);\n`));
       },
     });
-    const b = await balance(j.admin, "INITIAL/LAB");
-    ok(res.filter((r) => r.ok).length > 7 && b.committed > 3800, "expected an over-reservation without the lock, got " + b.committed);
+    return { reserved: res.filter((r) => r.ok).length, committed: (await balance(j.admin, "INITIAL/LAB")).committed };
   } finally { await j.close(); }
+}
+
+test("F02 control: with the journal lock removed the same race DOES over-reserve (the test can catch it)", async () => {
+  const without = await controlRace("fin_f02ctl", { removeLock: true });
+  ok(without.reserved > 7 && without.committed > 3800, "expected an over-reservation without the lock, got " + without.reserved + " reservations, " + without.committed);
+  const withLock = await controlRace("fin_f02ctl2", { removeLock: false });
+  eq(withLock.reserved, 7, "the real lock, same write barrier: still only what fits");
+  ok(withLock.committed <= 3800, "the real lock, same write barrier: LAB passed " + withLock.committed);
 });
 
 await run("f01-f02");
