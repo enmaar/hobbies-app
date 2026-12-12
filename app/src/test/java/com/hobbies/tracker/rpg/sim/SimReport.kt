@@ -73,8 +73,8 @@ class SimReport(private val runs: Int, private val classRuns: Int) {
     }
 
     fun build(commit: String): String {
-        // Three-year runs cost about three times a one-year run (and every round reads the whole history): half the seeds.
-        val base = EconomySim.all.associateWith { sweep(it, Config(), if (it.days > 365) maxOf(4, runs / 2) else runs) }
+        // Three-year runs cost about nine times a one-year run (every round reads the whole history): a quarter of the seeds.
+        val base = EconomySim.all.associateWith { sweep(it, Config(), if (it.days > 365) maxOf(1, runs / 4) else runs) }
 
         line("# P4-14a: economy simulation results")
         line()

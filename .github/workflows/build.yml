@@ -151,8 +151,8 @@ jobs:
         timeout-minutes: 170
         env:
           HOBBIES_SIM: "1"
-          HOBBIES_SIM_RUNS: "12"
-          HOBBIES_SIM_CLASS_RUNS: "5"
+          HOBBIES_SIM_RUNS: "4"
+          HOBBIES_SIM_CLASS_RUNS: "1"
         run: ./gradlew testDebugUnitTest --tests 'com.hobbies.tracker.rpg.sim.*' --rerun
 
       # The report is also printed into the log (synthetic numbers only), for readers who can't download artifacts.
