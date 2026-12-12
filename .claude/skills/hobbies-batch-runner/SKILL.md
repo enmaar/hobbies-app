@@ -5,7 +5,7 @@ description: Use when starting, running, reviewing or closing a Hobbies Master K
 
 # Hobbies batch runner
 
-A checklist, not a second rulebook. The binding rules are root `CLAUDE.md` (rules 0–19), `master-kit/CLAUDE.md`
+A checklist, not a second rulebook. The binding rules are root `CLAUDE.md` (rules 0–26), `master-kit/CLAUDE.md`
 and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with them, they win; tell the owner.
 
 ## 1. Before any work
@@ -36,7 +36,8 @@ and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with 
   binding requirements, acceptance criteria, decisions, raw test evidence and read-only surrounding source (brief:
   `master-kit/INDEPENDENT_REVIEW.md`), never your conclusions or each other's findings. Both must score >= 9.0; the
   lower governs; max two internal corrective rounds, then stop and tell the owner.
-- RISKY: the same internal review, then **one external ChatGPT implementation review** (short prompt for the owner).
+- Batches that touch sync, IDs or the save format (whatever the label): the same internal review, then **one external
+  ChatGPT implementation review** (short prompt for the owner). All others are accepted on the two reviewers (D144).
 - Never accept with an open data-loss, corruption, update, restore, signing, privacy, security or financial risk,
   or missing mandatory evidence, whatever the score (rule 15).
 
