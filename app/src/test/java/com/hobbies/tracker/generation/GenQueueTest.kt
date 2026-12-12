@@ -210,11 +210,11 @@ class GenQueueTest {
         // Review B-F2: the library gives up on those bytes (FAILED) -> a failed try, never a job stuck in STORED.
         var guard = 0
         while (job("lab.hero").state == GenState.STORED && guard++ < 5) q.runOnce()
+        // The pass that sees the library give up moves the job to try 2 and asks for it in the same pass.
         assertEquals(DownloadState.FAILED, libStore.rows.getValue("lab.hero@1").state)
-        assertEquals(GenState.RETRYABLE_FAILURE, job("lab.hero").state)
         assertEquals(2, job("lab.hero").attempt)
-        assertEquals(1, q.runOnce().ready)
         assertEquals(GenState.READY, job("lab.hero").state)
+        assertTrue(job("lab.hero").logicalKey.endsWith(":t2#1"))
         assertEquals(2, job("lab.hero").storedVersion)   // v1 keeps the refused bytes (never replaced): A-L6 next version
         assertEquals(2, gw.state.sends)
     }
