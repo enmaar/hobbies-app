@@ -44,8 +44,20 @@ class SimReport(private val runs: Int, private val classRuns: Int) {
         return "${f1(m)} d" + if (share < 1.0) " (${pct(share)} reach)" else ""
     }
 
-    private fun sweep(p: Profile, cfg: Config, n: Int = runs): List<Run> = EconomySim.seeds(n).map { seed ->
-        EconomySim.run(p, seed, cfg).also { r ->
+    // Runs are independent and pure, so they run side by side on all cores; results are still read in seed order, so the
+    // report is the same as a one-by-one run. A plan that travels changes the JVM's default time zone, so those runs go
+    // one by one, alone (the report holds the default at UTC for everything else).
+    private fun runAll(p: Profile, cfg: Config, n: Int): List<Run> {
+        val seeds = EconomySim.seeds(n)
+        if (EconomySim.Special.ZONE_TRIP in p.specials) return seeds.map { EconomySim.run(p, it, cfg) }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        try {
+            return pool.invokeAll(seeds.map { seed -> java.util.concurrent.Callable { EconomySim.run(p, seed, cfg) } }).map { it.get() }
+        } finally { pool.shutdown() }
+    }
+
+    private fun sweep(p: Profile, cfg: Config, n: Int = runs): List<Run> = runAll(p, cfg, n).zip(EconomySim.seeds(n)).map { (res, seed) ->
+        res.also { r ->
             checks += r.ledgerChecks; failures += r.ledgerFailures; duplicates += r.duplicatePaid; lost += r.lostItems
             val end = p.days.coerceAtMost(365)
             csv.append(listOf(p.id, seed, cfg.difficulty, cfg.spending, cfg.cls ?: p.cls, r.levelAt[end], r.xpAt[end], r.goldAt[end], r.finalHome,
@@ -220,7 +232,9 @@ class SimReport(private val runs: Int, private val classRuns: Int) {
         fun write(dir: File, runs: Int, classRuns: Int, commit: String): SimReport {
             dir.mkdirs()
             val r = SimReport(runs, classRuns)
-            File(dir, "P4-14_simulation.md").writeText(r.build(commit))
+            val oldTz = java.util.TimeZone.getDefault()
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            try { File(dir, "P4-14_simulation.md").writeText(r.build(commit)) } finally { java.util.TimeZone.setDefault(oldTz) }
             File(dir, "P4-14_simulation_runs.csv").writeText(r.csv())
             return r
         }
