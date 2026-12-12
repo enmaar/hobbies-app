@@ -472,14 +472,13 @@ class PictureBackupTest {
         p.own("hero.a", png(64, 48, 1))
         p.own("hero.b", png(32, 32, 2), 32, 32)
         val f = Laggy()
-        val d = p.backupTo(f)
+        p.backupTo(f)
         assertEquals(1, f.docs.values.count { it.first.endsWith(".json") })
         assertEquals(2, f.pics()!!.docs.size)
         f.settle()
-        // A fresh phone restores from that folder once Drive has caught up.
-        val q = Phone("b", folder = f)
-        assertTrue(q.engine().restore(d) is RestoreResult.Restored)
-        assertNull(q.lib.bytesProblem(q.lib.manifest()))
+        // External verification follow-up 2: a fresh phone restores from the JSON actually saved in the folder, once Drive
+        // has caught up: exactly the same pictures, every file's bytes matching its SHA-256.
+        restoresExactly(p, f)
         // A copy really deleted during the backup is still caught (read by id fails, nothing listed).
         val g = object : MemFolder() {
             override fun create(name: String): DocStore.Doc {
@@ -488,6 +487,53 @@ class PictureBackupTest {
             }
         }
         try { p.backupTo(g); fail() } catch (e: Exception) { assertTrue(e.message!!, e.message!!.contains("went missing")) }
+    }
+
+    /** A fresh phone restores [f]'s newest saved JSON: same picture list as [p], same hashes, every file checked. */
+    private suspend fun restoresExactly(p: Phone, f: MemFolder) {
+        val saved = newest(f)
+        val q = Phone("restored", folder = f)
+        assertTrue(q.engine().restore(saved) is RestoreResult.Restored)
+        val want = p.lib.manifest().sortedBy { it.assetId }
+        val got = q.lib.manifest().sortedBy { it.assetId }
+        assertEquals(want.size, got.size)
+        assertEquals(want.map { it.assetId to it.sha256 }, got.map { it.assetId to it.sha256 })
+        assertEquals(PictureManifest.neededFiles(want).keys, PictureManifest.neededFiles(got).keys)
+        assertTrue(q.lib.missingFiles(got).isEmpty())
+        assertNull(q.lib.bytesProblem(got))
+    }
+
+    /** Drive giving the picture copies new ids once the backup file is created ([corrupt]: one comes back damaged). */
+    private class ReIdFolder(val corrupt: Boolean) : MemFolder() {
+        override fun create(name: String): DocStore.Doc {
+            if (name.endsWith(".json")) pics()?.let { pf ->
+                val old = pf.docs.toList(); pf.docs.clear()
+                old.forEachIndexed { i, (id, v) ->
+                    pf.docs["drive-$id"] = if (corrupt && i == 0) v.first to v.second.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() } else v
+                }
+            }
+            return super.create(name)
+        }
+    }
+
+    // External verification follow-up 1: Drive changes a copy's id. The old id can't be read any more; the listed copy
+    // under its new id is fully checked and used. A damaged copy under the new id is refused and no backup file is kept.
+    @Test fun a_drive_folder_that_changes_copy_ids_backs_up_and_restores_and_refuses_a_damaged_replacement() = runBlocking {
+        val p = Phone("a")
+        p.own("hero.a", png(64, 48, 1))
+        p.own("hero.b", png(32, 32, 2), 32, 32)
+        val f = ReIdFolder(corrupt = false)
+        p.backupTo(f)
+        assertEquals(1, f.docs.values.count { it.first.endsWith(".json") })
+        assertTrue(f.pics()!!.docs.keys.all { it.startsWith("drive-") })
+        assertEquals(2, f.pics()!!.docs.size)
+        restoresExactly(p, f)
+
+        val bad = ReIdFolder(corrupt = true)
+        try { p.backupTo(bad); fail() } catch (e: Exception) {
+            assertTrue(e.message!!, e.message!!.contains("went missing") || e.message!!.contains("stopped passing its check"))
+        }
+        assertEquals(0, bad.docs.values.count { it.first.endsWith(".json") })
     }
 
     // Verification N1: a new phone has no library folder yet; free space is measured on its nearest existing folder.
