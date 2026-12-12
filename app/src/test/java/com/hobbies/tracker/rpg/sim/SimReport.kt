@@ -56,7 +56,13 @@ class SimReport(private val runs: Int, private val classRuns: Int) {
         } finally { pool.shutdown() }
     }
 
-    private fun sweep(p: Profile, cfg: Config, n: Int = runs): List<Run> = runAll(p, cfg, n).zip(EconomySim.seeds(n)).map { (res, seed) ->
+    /** Progress with timings (uploaded with the report, also when the step runs out of time). */
+    var progress: File? = null
+    private val started = System.nanoTime()
+
+    private fun sweep(p: Profile, cfg: Config, n: Int = runs): List<Run> = runAll(p, cfg, n).also {
+        progress?.appendText("${(System.nanoTime() - started) / 1_000_000_000}s ${p.id} ${cfg.difficulty} ${cfg.spending} ${cfg.cls ?: p.cls} x$n\n")
+    }.zip(EconomySim.seeds(n)).map { (res, seed) ->
         res.also { r ->
             checks += r.ledgerChecks; failures += r.ledgerFailures; duplicates += r.duplicatePaid; lost += r.lostItems
             val end = p.days.coerceAtMost(365)
@@ -232,6 +238,7 @@ class SimReport(private val runs: Int, private val classRuns: Int) {
         fun write(dir: File, runs: Int, classRuns: Int, commit: String): SimReport {
             dir.mkdirs()
             val r = SimReport(runs, classRuns)
+            r.progress = File(dir, "progress.log").also { it.writeText("runs=$runs classRuns=$classRuns cores=${Runtime.getRuntime().availableProcessors()}\n") }
             val oldTz = java.util.TimeZone.getDefault()
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
             try { File(dir, "P4-14_simulation.md").writeText(r.build(commit)) } finally { java.util.TimeZone.setDefault(oldTz) }

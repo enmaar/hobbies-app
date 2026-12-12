@@ -146,7 +146,9 @@ jobs:
       # Independent of the earlier steps (own Gradle run, test code only), so it also runs when a finance check failed.
       - name: Economy simulation (P4-14a, only on [sim])
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[sim]') }}
-        timeout-minutes: 75
+        # Every reward round reads the whole history (as on the phone), so a run grows with its length; the matrix
+        # takes well over an hour even on all cores. Public repository: Actions minutes are free.
+        timeout-minutes: 170
         env:
           HOBBIES_SIM: "1"
           HOBBIES_SIM_RUNS: "12"
