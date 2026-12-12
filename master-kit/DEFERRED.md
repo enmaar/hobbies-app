@@ -285,3 +285,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-13a final closeout, verification A (test runs) | The finance suites share the cluster-wide fin_* roles: don't run two suites at once on one Postgres cluster (CI runs them one after another) | always | Open (info) |
 | P4-14a | Sticker sets completed stay 0 in every simulated year although 138-145 of 164 stickers are owned (set rules or reward-only stickers); not investigated | P4-14b / P5 sticker work | Open (info) |
 | P4-14a | Simulation is slow (every round reads the whole history); runs were cut to 4 per profile | next simulation | Open (info) |
+| P4-14a review round 1 (A4/B4) | Not simulated: Challenge variant, replay profile, synthetic legacy high-level fixture, near-set-completion profile, "saves for next home" and freeze-buying spending styles | P4-14b re-check run | Open |
+| P4-14a review round 1 (A1/B3) | Runs per profile 4 (design: 200); spread is rough | P4-14b re-check run (bigger, targeted) | Open |
