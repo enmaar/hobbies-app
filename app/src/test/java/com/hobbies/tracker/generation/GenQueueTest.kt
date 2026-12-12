@@ -99,7 +99,7 @@ class GenQueueTest {
         assertTrue(q.plan(req(target = "lab.other")) is GenQueue.Planned.Refused)
     }
 
-    @Test fun `priority hero, then boss victories, then companion evolutions; a full month defers the rest, nothing dropped`() = runBlocking {
+    @Test fun `priority hero, then boss victories, then companion evolutions, a full month defers the rest, nothing dropped`() = runBlocking {
         gw.setCeiling(110)   // usable 10 cents: two mock pictures (5 cents worst case each)
         q.plan(req("companion")); q.plan(req("boss")); q.plan(req("hero")); q.plan(req("card"))
         val r = q.runOnce()
@@ -137,7 +137,7 @@ class GenQueueTest {
         assertEquals(1, q.runOnce().ready)
     }
 
-    @Test fun `a damaged try is retried once under its own key; a second failure needs the owner's re-queue`() = runBlocking {
+    @Test fun `a damaged try is retried once under its own key, a second failure needs the owner's re-queue`() = runBlocking {
         gw.script("bad_output", "charged_failure")
         q.plan(req())
         assertEquals(1, q.runOnce().retry)
@@ -154,7 +154,7 @@ class GenQueueTest {
         assertEquals(3, gw.state.sends)
     }
 
-    @Test fun `no answer - held (NEEDS_REVIEW), asked again without resending; a cancel keeps the booked money`() = runBlocking {
+    @Test fun `no answer - held (NEEDS_REVIEW), asked again without resending, a cancel keeps the booked money`() = runBlocking {
         gw.script("timeout")
         q.plan(req())
         assertEquals(1, q.runOnce().uncertain)
@@ -199,7 +199,7 @@ class GenQueueTest {
         assertEquals(setOf("ent_test:lab.hero", j.jobId), libStore.rows.getValue("lab.hero@2").refs)
     }
 
-    @Test fun `delivered but damaged bytes - the library's own check refuses them; the job waits in STORED, nothing attached`() = runBlocking {
+    @Test fun `delivered but damaged bytes - the library's own check refuses them, the job waits in STORED, nothing attached`() = runBlocking {
         gw.script("corrupt_bytes")
         q.plan(req())
         val r = q.runOnce()
