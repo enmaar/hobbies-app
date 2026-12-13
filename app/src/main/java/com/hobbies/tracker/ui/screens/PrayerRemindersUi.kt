@@ -68,7 +68,7 @@ internal fun PrayerRemindersSection(s: PrayerHabit.Settings, save: (PrayerHabit.
         save(s.copy(reminders = s.reminders.copy(delayMin = delays[it])))
     }
     if (s.setup.groups.any { PrayerReminders.isOn(s, it, now, BuildConfig.IS_TEST) } && !PrayerReminderAlarms.exactAllowed(ctx))
-        Note("Android doesn't allow on-the-minute alarms for this app right now, so a reminder can come a few minutes late.", color = C.Amber)
+        Note("Android doesn't allow on-the-minute alarms for this app right now, so a reminder can come up to about 10 minutes late (more when the phone is in deep sleep).", color = C.Amber)
     if (BuildConfig.IS_TEST) {
         val until = s.reminders.testUntil
         Note(if (until != null && now < until) "Hobbies Test: reminders run in the background until ${java.text.DateFormat.getDateInstance().format(java.util.Date(until))}, then switch themselves off."

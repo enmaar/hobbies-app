@@ -58,6 +58,15 @@ class PrayerRemindersTest {
         assertEquals(d.plusDays(1), third.date); assertEquals(listOf("dhuhr"), third.group)
     }
 
+    @Test fun aClockSetBackNeverRepeatsAShownReminder() {
+        val s = settings(listOf("dhuhr", "maghrib"))
+        val dhuhr = PrayerReminders.next(s, at(d, 6, 0), zone, false)!!
+        // Shown at its start, then the clock goes back a few minutes: the next alarm is the following reminder, not dhuhr again.
+        val back = dhuhr.at - 5 * min
+        assertEquals(dhuhr.at, PrayerReminders.next(s, back, zone, false)!!.at)
+        assertEquals(listOf("maghrib"), PrayerReminders.next(s, back, zone, false, shownUpTo = dhuhr.at)!!.group)
+    }
+
     @Test fun aCombinedGroupGetsOneReminderAtTheGroupStart() {
         val g = london.copy(groups = listOf(listOf("dhuhr", "asr"), listOf("maghrib", "isha")))
         val s = settings(listOf("asr"), setup = g)
@@ -103,11 +112,10 @@ class PrayerRemindersTest {
         val s = settings(listOf("isha"))
         val e = close(s, d, "isha")
         val now = e - 5 * min
-        if (now > at(d.plusDays(1), 0, 0)) { // June in London: the night's middle is after civil midnight
-            val r = PrayerReminders.due(s, now, zone, false, never)!!
-            assertEquals(d, r.date); assertEquals(listOf("isha"), r.group)
-            assertNull(PrayerReminders.due(s, now, zone, false) { date, p -> date == d && p == "isha" })
-        }
+        assertTrue("June in London: the night's middle is after civil midnight", now > at(d.plusDays(1), 0, 0))
+        val r = PrayerReminders.due(s, now, zone, false, never)!!
+        assertEquals(d, r.date); assertEquals(listOf("isha"), r.group)
+        assertNull(PrayerReminders.due(s, now, zone, false) { date, p -> date == d && p == "isha" })
     }
 
     @Test fun dstDaysUseTheSameInstantsAsThePrayerScreen() {
@@ -124,6 +132,7 @@ class PrayerRemindersTest {
         val s = settings(listOf("dhuhr"))
         val now = at(d, 6, 0)
         val tokyo = PrayerReminders.next(s, now, ZoneId.of("Asia/Tokyo"), false)!!
+        assertEquals(PrayerReminders.next(s, now, zone, false)!!.at, tokyo.at)
         assertEquals(open(s, tokyo.date, "dhuhr"), tokyo.at)
         assertTrue(tokyo.at > now)
     }

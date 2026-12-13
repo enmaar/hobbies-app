@@ -160,6 +160,8 @@ class MidnightReceiver : BroadcastReceiver() {
                 Midnight.schedule(context)
                 // P4-16 (D162 §3.2 finality tick): weeks that became final unlock their claims without waiting for a tap.
                 runCatching { com.hobbies.tracker.fitness.FitnessApp.onDayChange(context) }
+                // P4-15b review A F4: a daily safety net, so a failed re-arm never stops prayer reminders for long.
+                runCatching { com.hobbies.tracker.habit.Habits.refresh(context); com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(context) }
             }
         }
     }

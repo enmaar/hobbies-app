@@ -73,7 +73,10 @@ object Notifier {
      * driving (rule 10). Tap opens the private Habits screen. Returns true when it was handed to Android.
      */
     fun personalReminder(c: Context, title: String, text: String, silent: Boolean, timeoutMs: Long): Boolean {
-        if (!canPost(c)) return false
+        // Review A F9: the app's notifications or this channel switched off in Android = not shown.
+        if (!canPost(c) || !NotificationManagerCompat.from(c).areNotificationsEnabled()) return false
+        val ch = c.getSystemService(NotificationManager::class.java).getNotificationChannel(CH_PERSONAL)
+        if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = Intent(c, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_ROUTE, "habits")
@@ -85,7 +88,6 @@ object Notifier {
             .setContentIntent(PendingIntent.getActivity(c, 1960, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
             .setSilent(silent)
-            .setOnlyAlertOnce(true)
             .setLocalOnly(true)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

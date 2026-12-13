@@ -66,10 +66,14 @@ object PrayerReminders {
         return (-1L..2L).flatMap { ofDate(s, d.plusDays(it)) }.sortedBy { it.at }
     }
 
-    /** The next reminder strictly after [now] (the one alarm to set), or null. In Hobbies Test only inside the window. */
-    fun next(s: PrayerHabit.Settings, now: Long, zone: ZoneId, isTest: Boolean): Reminder? {
+    /**
+     * The next reminder strictly after [now] and after [shownUpTo] (the start of the last reminder shown, so a clock set back
+     * never repeats it; review B F4), or null. In Hobbies Test only inside the window.
+     */
+    fun next(s: PrayerHabit.Settings, now: Long, zone: ZoneId, isTest: Boolean, shownUpTo: Long? = null): Reminder? {
         if (!active(s, now, isTest)) return null
-        return around(s, now, zone).firstOrNull { it.at > now && active(s, it.at, isTest) }
+        val after = maxOf(now, shownUpTo ?: Long.MIN_VALUE)
+        return around(s, now, zone).firstOrNull { it.at > after && active(s, it.at, isTest) }
     }
 
     /**

@@ -28,6 +28,7 @@ import java.time.ZoneId
  *   driving:on|off     : the car rule (drive started now / no drive).
  *   afterchange        : what the app runs after a private box restore or delete.
  *   testreminder       : the Hobbies Test sample reminder, now.
+ *   testin             : the "test reminder" button's alarm (in 10 minutes here); clear: removes a shown reminder.
  *   get                : always printed last.
  */
 object P415bHooks {
@@ -82,9 +83,11 @@ object P415bHooks {
                     line("ARMED_MATCH", a != null && (a == openOf(slot)?.plus(delay) || a == openOf(slot, date().plusDays(1))?.plus(delay)))
                 }
                 p[0] == "mark" -> line("MARK", Habits.markPrayer(app, date(), p.getOrNull(1).orEmpty(), zone, date(), enforce = false, now = now(), gen = Habits.view.value.gen).code)
-                p[0] == "driving" -> app.repo.prefs.setDriveStart(if (p.getOrNull(1) == "on") System.currentTimeMillis() else 0L)
+                p[0] == "driving" -> app.repo.prefs.setDriveStart(if (p.getOrNull(1) == "on") now() else 0L) // the virtual clock (review F1)
                 cmd == "afterchange" -> com.hobbies.tracker.ui.screens.afterPrivateBoxChange(app)
                 cmd == "testreminder" -> line("TEST_REMINDER", PrayerReminderAlarms.fireTest(app))
+                cmd == "testin" -> PrayerReminderAlarms.testIn(app, 10 * 60_000L)
+                cmd == "clear" -> Notifier.cancel(app, Notifier.ID_PERSONAL)
                 cmd == "get" -> {}
                 else -> line("UNKNOWN", cmd)
             }
@@ -96,6 +99,7 @@ object P415bHooks {
         line("TEST_WINDOW", s.reminders.testUntil?.let { now() < it } == true)
         line("ARMED", PrayerReminderAlarms.armedAt != null)
         line("ALARM_REGISTERED", PrayerReminderAlarms.alarmRegistered(app))
+        line("TEST_ALARM_REGISTERED", PrayerReminderAlarms.testAlarmRegistered(app))
         line("SHOWN", n != null)
         if (n != null) {
             val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()

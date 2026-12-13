@@ -235,7 +235,7 @@
         </receiver>
 
         <!-- P4-15b (D166): the prayer reminder alarm (only the app's own PendingIntents reach it). -->
-        <receiver android:name=".prayer.PrayerReminderReceiver" android:exported="false" />
+        <receiver android:name=".prayer.PersonalReminderReceiver" android:exported="false" />
 
         <receiver android:name=".system.BootReceiver" android:exported="true">
             <intent-filter>

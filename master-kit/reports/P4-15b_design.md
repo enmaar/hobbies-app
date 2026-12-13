@@ -35,7 +35,7 @@ D162 (the 14-day test-switch pattern), D144, D145, D165; gates G09, G12 (C09 bef
 ## 3. On time
 - **Recommended:** exact alarms (`setExactAndAllowWhileIdle`) through `USE_EXACT_ALARM` (Android 13+, granted at install,
   no prompt; the app is side-loaded, so the Play policy on it does not apply) and `SCHEDULE_EXACT_ALARM` (max SDK 32,
-  granted by default there). If exact alarms are not allowed, it falls back to a 5-minute window.
+  granted by default there). If exact alarms are not allowed, it falls back to a 10-minute window (`setWindow`; Android 12+ makes shorter windows 10 minutes anyway), later in deep sleep.
 - **Alternative:** no new permission, a 5-minute window (`setWindow`), so a reminder can come a few minutes late (more in
   deep sleep).
 - One alarm at a time (the next due reminder). Re-armed after: app start, a settings change, a mark or unmark, a box
