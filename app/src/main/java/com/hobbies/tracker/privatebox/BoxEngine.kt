@@ -117,6 +117,8 @@ class BoxEngine(
         const val NOTICE = "notice"
         /** P4-15: goes up with every restore commit and every "empty": a change decided before one of those is refused. */
         const val GEN = "gen"
+        /** P4-15 closeout F03: the key of a newer copy the owner skipped with "Restore the older copy" (empty: none). */
+        const val PENDING_KEY = "pendingKey"
         const val LOG_KEEP = 40
         const val PHONE_COPIES_KEEP = 3
         const val SAFETY_KEEP = 3
@@ -192,7 +194,7 @@ class BoxEngine(
         if (earlierCopy && !startNewAnyway) return BoxResult.fail("BOX-E42")
         if (!confirms(n, typed)) return BoxResult.fail("BOX-E01")
         keys.add(entryFor(n))
-        rows.setMeta(mapOf(BOX_ID to n.boxId, KEY_ID to n.keyId, RUN to (m[RUN] ?: "0")))
+        rows.setMeta(mapOf(BOX_ID to n.boxId, KEY_ID to n.keyId, RUN to (m[RUN] ?: "0"), PENDING_KEY to ""))
         BoxResult.ok("The private box is on.")
     }
 
@@ -220,7 +222,7 @@ class BoxEngine(
         val back = BoxContainer.read(written.bytes!!) as? BoxContainer.Read.Ok
         if (back == null || BoxContainer.keyFromCode(back.parts, n.secret)?.contentEquals(n.k) != true) { rollbackRotation(n.keyId); return BoxResult.fail("BOX-E22") }
         checkpoint("rotate-copy-written")
-        rows.setMeta(mapOf(KEY_ID to n.keyId, NOTICE to "") + written.meta)
+        rows.setMeta(mapOf(KEY_ID to n.keyId, NOTICE to "", PENDING_KEY to "") + written.meta)
         checkpoint("rotate-activated")
         reencryptSafety(oldK, n.k, n.wrapR, n.boxId, n.keyId)
         rotationFile.delete()
@@ -304,7 +306,16 @@ class BoxEngine(
      * what to write, or null for "nothing to do". [expectGen]: the generation the screen read ([read]); null = don't check.
      * Every record and claim is checked first (BOX-E43), the total size too (BOX-E45); then ONE transaction writes them.
      */
-    suspend fun change(expectGen: Long?, decide: (BoxContent) -> BoxChange?): BoxResult = lock.withLock {
+    suspend fun change(expectGen: Long?, decide: (BoxContent) -> BoxChange?): BoxResult = changeLocked(expectGen, false, decide)
+
+    /**
+     * P4-15 closeout F02: like [change], but an encrypted safety copy of the box exactly as [decide] sees it is written first
+     * and the generation moves on, all under ONE hold of the lock (used by "Delete prayer data"): nothing can land between
+     * the copy and the change, and actions decided before it are refused afterwards (BOX-E46).
+     */
+    suspend fun changeWithSafetyCopy(expectGen: Long?, decide: (BoxContent) -> BoxChange?): BoxResult = changeLocked(expectGen, true, decide)
+
+    private suspend fun changeLocked(expectGen: Long?, safety: Boolean, decide: (BoxContent) -> BoxChange?): BoxResult = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
         if (blocked()) return BoxResult.fail("BOX-E40")
@@ -316,12 +327,19 @@ class BoxEngine(
         if (ch.records.any { BoxContents.recordProblem(it) != null } || ch.claims.any { BoxContents.claimProblem(it) != null }) return BoxResult.fail("BOX-E43")
         if (ch.records.map { it.id }.toSet().size != ch.records.size || ch.claims.map { it.eventId }.toSet().size != ch.claims.size) return BoxResult.fail("BOX-E43")
         if (tooBig(current, ch)) return BoxResult.fail("BOX-E45")
+        if (safety) {
+            val e = keys.read().entry(m[KEY_ID]!!)!!
+            val k = keyOf(e) ?: return BoxResult.fail("BOX-E20")
+            runCatching { writeSafety(m, current, k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
+        }
         runCatching { rows.apply(ch.records, ch.claims) }.getOrElse { return BoxResult.fail("BOX-E10") }
+        if (safety) rows.setMeta(mapOf(nextGen(m)))
         BoxResult.ok("saved")
     }
 
     suspend fun addClaim(c: PrivateClaim): Boolean = lock.withLock {
-        isOn(rows.meta()) && !blocked() && BoxContents.claimProblem(c) == null && rows.addClaim(c)
+        isOn(rows.meta()) && !blocked() && BoxContents.claimProblem(c) == null &&
+            !tooBig(rows.content(), BoxChange(claims = listOf(c))) && rows.addClaim(c)
     }
 
     // ------------------------------------------------------------------ copies (every backup run)
@@ -537,7 +555,13 @@ class BoxEngine(
         var skippedNewer = false
         /** [prepareBest] restored an older copy because the newest one (this run) needs another recovery code. */
         var newerNeedsOtherCode: Long? = null
+        /** The key of that newer copy (closeout F03: remembered as the pending key). */
+        var newerKeyId: String? = null
+        /** Closeout F03: the pending key, opened with the typed code from a copy under it, to make current at commit. */
+        internal var adopt: Adopt? = null
     }
+
+    internal class Adopt(val boxId: String, val keyId: String, val k: ByteArray, val wrapR: ByteArray)
 
     sealed interface Prep {
         data class Ready(val prepared: Prepared) : Prep
@@ -586,6 +610,10 @@ class BoxEngine(
         if (on && m[BOX_ID] != p.header.boxId) return BoxResult.fail("BOX-E33")
         val current = rows.content()
         val target = BoxContents.restored(current, p.content)
+        // Closeout F04: the result (the copy's records + the union of claims) must stay within the total limit, like every
+        // write; otherwise nothing changes (claims are never dropped to make room).
+        if (BoxContents.encode(target).size > BoxContents.MAX_TOTAL) return BoxResult(false, "BOX-E45",
+            "This copy together with the rewards already on this phone is too big for the private box. Nothing was changed.")
         val expected = BoxContents.hash(target)
         // The copy's key as this phone holds it: null = not here yet; a dead phone wrap (Keystore reset) is renewed below,
         // because opening the copy with the code just proved that key.
@@ -605,6 +633,10 @@ class BoxEngine(
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
         else if (renew) rewrapLocal(known, p.k)
+        val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() }
+        val adopt = p.adopt?.takeIf { it.keyId == pending && it.boxId == p.header.boxId && it.keyId != p.header.keyId && !rotationFile.exists() }
+        if (adopt != null && keys.read().entry(adopt.keyId) == null) keys.add(KeyFile.Entry(adopt.boxId, adopt.keyId,
+            B64.e(wrapper.wrap(adopt.k, localAad(adopt.boxId, adopt.keyId))), B64.e(adopt.wrapR), BoxCrypto.sha256Hex(adopt.wrapR), clock()))
         checkpoint("restore-keys")
         val name = BoxContainer.name(p.header.boxId, p.header.run)
         // P4-15 activation precondition (P4-12b closeout verifier A L4): the phone's current key stays its own, EXCEPT when
@@ -614,10 +646,22 @@ class BoxEngine(
         // (its key is newer than any older key), and nothing changes while a rotation is still being settled.
         val switchKey = on && p.header.keyId != m[KEY_ID] && !rotationFile.exists() &&
             p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
-            (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE))
+            (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE)) ||
+            // Closeout F03: key authority doesn't depend on backup runs. The key of the newer copy the owner skipped with
+            // "Restore the older copy" becomes current as soon as the owner proves it (restoring a copy under it, or typing
+            // its code with a restore: [Prepared.adopt]), whatever backups ran since. Only that recorded key: an older key
+            // can never come back this way.
+            (on && p.header.keyId == pending && !rotationFile.exists())
+        val newKey = adopt?.keyId ?: if (on && !switchKey) m[KEY_ID]!! else p.header.keyId
+        val newPending = when {
+            newKey == pending -> ""
+            p.newerNeedsOtherCode != null && p.newerKeyId != null && p.newerKeyId != newKey -> p.newerKeyId!!
+            else -> pending ?: ""
+        }
         val newMeta = buildMap {
             put(BOX_ID, p.header.boxId)
-            put(KEY_ID, if (on && !switchKey) m[KEY_ID]!! else p.header.keyId)
+            put(KEY_ID, newKey)
+            put(PENDING_KEY, newPending)
             put(RUN, maxOf(m[RUN]?.toLongOrNull() ?: 0, p.header.run).toString())
             put(REGISTRY, json.encodeToString(registrySer, registryOf(m) + (name to p.header.keyId)))
             nextGen(m).let { put(it.first, it.second) }
@@ -633,6 +677,7 @@ class BoxEngine(
         }
         intentFile.delete()
         BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy." +
+            (if (adopt != null) " Your newer recovery code is now the one in use." else "") +
             (if (p.skippedNewer) " A newer copy made by a newer version of Hobbies was skipped: update the app to restore that one." else "") +
             (p.newerNeedsOtherCode?.let { " A newer copy (backup run $it) needs a different recovery code." } ?: ""))
     }
@@ -713,6 +758,24 @@ class BoxEngine(
     }
 
     /**
+     * Closeout F03: when this phone has a pending key (a newer copy was skipped with "Restore the older copy") and the owner
+     * typed a code, the newest copy under that key is opened with the code (one file, size-limited, re-read check); its key
+     * is then made current at commit. Null when there is nothing to adopt or the code doesn't open it.
+     */
+    private suspend fun adoptPending(seen: List<Triple<BoxContainer.Header, String, Candidate>>, chosenKey: String, typedCode: String?): Adopt? {
+        val pending = rows.meta()[PENDING_KEY]?.takeIf { it.isNotBlank() } ?: return null
+        if (typedCode == null || pending == chosenKey) return null
+        val secret = (RecoveryCode.parse(typedCode) as? RecoveryCode.Parsed.Ok)?.secret ?: return null
+        val s = seen.filter { it.first.keyId == pending }.maxByOrNull { it.first.run } ?: return null
+        val b = s.third.load()?.takeIf { BoxCrypto.sha256Hex(it) == s.second } ?: return null
+        val parts = (BoxContainer.read(b) as? BoxContainer.Read.Ok)?.parts ?: return null
+        if (parts.header.env != env) return null
+        val k = BoxContainer.keyFromCode(parts, secret) ?: return null
+        if (BoxContainer.content(parts, k) == null) return null
+        return Adopt(parts.header.boxId, parts.header.keyId, k, parts.wrapR)
+    }
+
+    /**
      * "Restore private box". Copies are grouped by the box their label names: this phone's own box first, then the boxes
      * the local game backups point to ([preferBoxes], newest first), then the others by their newest run. Inside a box the
      * newest copy is tried first (by the run in its label; a file whose name says another run is skipped, so a renamed old
@@ -753,6 +816,7 @@ class BoxEngine(
             // a key that already failed are never tried again.
             val failedKeys = mutableSetOf<String>()
             var newerRun: Long? = null
+            var newerKeyId: String? = null
             for (seen in byBox.getValue(box).sortedByDescending { it.header.run }) {
                 val h = seen.header
                 if (h.keyId in failedKeys) continue
@@ -764,11 +828,13 @@ class BoxEngine(
                         if (newerRun != null && !allowOlderKey) return Prep.Failed(BoxResult(false, "BOX-E44",
                             "The newest private box copy (backup run $newerRun) needs a different recovery code. Your code opens an older copy " +
                                 "(backup run ${h.run}). Nothing was changed. Choose \"Restore the older copy\" only if you no longer have the newer code."))
-                        r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; return r
+                        r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; r.prepared.newerKeyId = newerKeyId
+                        r.prepared.adopt = adoptPending(byBox.getValue(box).map { Triple(it.header, it.sha, it.c) }, r.prepared.header.keyId, typedCode)
+                        return r
                     }
                     is Prep.Failed -> when (r.result.code) {
                         "BOX-E35" -> return r
-                        "BOX-E34", "BOX-E36" -> { codeFail = codeFail ?: r; failedKeys += h.keyId; if (newerRun == null) newerRun = h.run }
+                        "BOX-E34", "BOX-E36" -> { codeFail = codeFail ?: r; failedKeys += h.keyId; if (newerRun == null) { newerRun = h.run; newerKeyId = h.keyId } }
                         else -> damage = damage ?: r
                     }
                 }

@@ -59,8 +59,13 @@ object Habits {
         return r
     }
 
-    suspend fun savePrayer(c: Context, s: PrayerHabit.Settings): BoxResult =
-        run(c) { it.saveSettings(PrayerHabit.ID, json.encodeToString(PrayerHabit.Settings.serializer(), s), view.value.gen.takeIf { g -> g >= 0 }) }
+    /**
+     * Closeout F01: every action takes the box generation the screen showed when the owner decided it ([gen], read before
+     * any work is launched); a restore or delete since then refuses it (BOX-E46). A negative [gen] skips the check (only
+     * right after the box was switched on by this same action, and in the Hobbies Test hooks).
+     */
+    suspend fun savePrayer(c: Context, s: PrayerHabit.Settings, gen: Long): BoxResult =
+        run(c) { it.saveSettings(PrayerHabit.ID, json.encodeToString(PrayerHabit.Settings.serializer(), s), gen.takeIf { g -> g >= 0 }) }
 
     /**
      * Marks a prayer, then records any milestone it reaches (once, never taken back). The day rules (HabitRules: open window,
@@ -68,7 +73,7 @@ object Habits {
      * pass [enforce] = false.
      */
     suspend fun markPrayer(c: Context, date: LocalDate, slot: String, zone: ZoneId, today: LocalDate, enforce: Boolean = true,
-                           now: Long = System.currentTimeMillis(), gen: Long = view.value.gen): BoxResult {
+                           now: Long = System.currentTimeMillis(), gen: Long): BoxResult {
         if (enforce) refuse(date, slot, zone, now, marking = true)?.let { return it }
         // [gen]: the box generation the screen showed when the tap was decided (review A-F9): a restore since then drops it.
         val r = run(c) { it.mark(PrayerHabit.ID, date, slot, zone.id, PrayerHabit.XP, gen.takeIf { g -> g >= 0 }) }
@@ -77,7 +82,7 @@ object Habits {
     }
 
     suspend fun unmarkPrayer(c: Context, date: LocalDate, slot: String, enforce: Boolean = true, zone: ZoneId = ZoneId.systemDefault(),
-                             now: Long = System.currentTimeMillis(), gen: Long = view.value.gen): BoxResult {
+                             now: Long = System.currentTimeMillis(), gen: Long): BoxResult {
         if (enforce) refuse(date, slot, zone, now, marking = false)?.let { return it }
         return run(c) { it.unmark(PrayerHabit.ID, date, slot, gen.takeIf { g -> g >= 0 }) }
     }
@@ -108,7 +113,7 @@ object Habits {
     }
 
     /** "Delete prayer data": a safety copy first, then every prayer record becomes an empty tombstone (claims stay). */
-    suspend fun deletePrayer(c: Context): BoxResult = run(c) { it.deleteHabit(PrayerHabit.ID, view.value.gen.takeIf { g -> g >= 0 }) }
+    suspend fun deletePrayer(c: Context, gen: Long): BoxResult = run(c) { it.deleteHabit(PrayerHabit.ID, gen.takeIf { g -> g >= 0 }) }
 
     suspend fun dismissNotice(c: Context) { PrivateBox.guarded(c, Unit) { PrivateBox.engine(c).setNotice(null) }; refresh(c) }
 }

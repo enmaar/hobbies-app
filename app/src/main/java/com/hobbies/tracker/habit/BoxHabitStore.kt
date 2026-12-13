@@ -152,10 +152,10 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
      * An encrypted safety copy of the box is kept first; without it nothing is deleted.
      */
     suspend fun deleteHabit(habit: String, gen: Long?): BoxResult {
-        box.safetyCopy().let { if (!it.ok) return it }
         val now = clock()
         val settingsId = HabitIds.recordId(HabitIds.settingsKey(habit))
-        return box.change(gen) { c ->
+        // Closeout F02: safety copy, generation check and the delete under one hold of the box lock; the generation moves on.
+        return box.changeWithSafetyCopy(gen) { c ->
             val v = HabitView.of(c, 0)
             val ids = v.marks.values.filter { it.habit == habit }.map { HabitIds.recordId(it.eventId) }.toSet() + settingsId
             val gone = c.records.filter { it.id in ids && !(it.deleted && it.body == "{}") }

@@ -2883,6 +2883,10 @@ adb shell am force-stop $PKG; sleep 2
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p415 get); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p415 get); }
 p415 "private XP survives a restart" "$(val "$r" PRIVATE_XP)" "24"
+# ChatGPT closeout F01: an action decided on screen (generation captured), delayed past a box restore, is refused.
+r=$(hook --es test_p415 capture); p415 "an action captures the box generation" "$(val "$r" CAPTURED)" "true"
+r=$(hook --es test_p412b "restore:right"); p415 "a box restore lands in between" "$(val "$r" RESTORE_CODE)" "OK"
+r=$(hook --es test_p415 "markcaptured:0:fajr,deletecaptured"); p415 "the delayed mark and delete are refused, nothing changed" "$(val "$r" MARK_CAPTURED)/$(val "$r" DELETE_CAPTURED)/$(val "$r" PRIVATE_XP)/$(val "$r" LIVE_MARKS)" "BOX-E46/BOX-E46/24/3"
 # The real Settings > Habits page renders (route), no crash.
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/habits > /dev/null; sleep 6
 check p415-settings

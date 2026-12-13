@@ -139,9 +139,10 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
                     val check = HabitRules.check(current, plan, slot, now)
                     val can = if (marked) HabitRules.canUnmark(current, date) else check == HabitRules.Check.OK
                     Chip(PrayerHabit.LABELS.getValue(slot), marked, can) {
+                        val g = v.gen // closeout F01: captured when tapped
                         scope.launch {
                             val r = withContext(Dispatchers.IO) {
-                                if (marked) Habits.unmarkPrayer(ctx, date, slot, zone = zone, gen = v.gen) else Habits.markPrayer(ctx, date, slot, zone, current, gen = v.gen)
+                                if (marked) Habits.unmarkPrayer(ctx, date, slot, zone = zone, gen = g) else Habits.markPrayer(ctx, date, slot, zone, current, gen = g)
                             }
                             msg = if (r.ok) null else r.message
                             undo = if (r.ok && marked) slot else null
@@ -155,8 +156,9 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
                 Text("${PrayerHabit.LABELS[slot]} unmarked.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextAction("Undo", {
                     undo = null
+                    val g = v.gen
                     scope.launch {
-                        val r = withContext(Dispatchers.IO) { Habits.markPrayer(ctx, date, slot, zone, current, gen = v.gen) }
+                        val r = withContext(Dispatchers.IO) { Habits.markPrayer(ctx, date, slot, zone, current, gen = g) }
                         msg = if (r.ok) null else r.message
                     }
                 })
@@ -223,7 +225,8 @@ private fun MilestonesCard() {
             val opts = listOf<String?>(null) + owned
             ChoiceRow("Hero scene effect", "Shown only on your Hero screen on this phone", opts.map { o -> o?.let { c -> HabitStats.cosmetics.first { it.first == c }.second } ?: "None" },
                 opts.indexOf(s.cosmetic).coerceAtLeast(0)) { i ->
-                scope.launch { withContext(Dispatchers.IO) { Habits.savePrayer(ctx, s.copy(cosmetic = opts[i])) } }
+                val g = v.gen
+                scope.launch { withContext(Dispatchers.IO) { Habits.savePrayer(ctx, s.copy(cosmetic = opts[i]), g) } }
             }
         }
     }

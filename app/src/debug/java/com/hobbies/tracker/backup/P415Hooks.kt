@@ -20,12 +20,15 @@ import java.time.ZoneId
  *   mark:<d>:<slot>  : marks <slot> on the date <d> days before today (the hook skips the window check; the app doesn't).
  *   unmark:<d>:<slot>: unmarks it.
  *   delete           : "Delete prayer data" (safety copy first).
+ *   capture          : remembers the box generation now, like a screen that decided an action (closeout F01).
+ *   markcaptured:<d>:<slot>, deletecaptured : that action, run later with the remembered generation.
  *   leakcheck        : no habit event id or record kind in any backed-up or shared place (backups, settings, databases,
  *                      crash files, the hero file).
  *   get              : always printed last.
  */
 object P415Hooks {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var captured = -1L
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
@@ -41,16 +44,23 @@ object P415Hooks {
             when {
                 cmd == "setup" -> {
                     val s = PrayerHabit.Settings(on = true).withSetup(PrayerHabit.Setup(lat = 51.5, lng = -0.1), today)
-                    line("SETUP", Habits.savePrayer(app, s).code)
+                    line("SETUP", Habits.savePrayer(app, s, Habits.view.value.gen).code)
                 }
                 cmd.startsWith("mark:") || cmd.startsWith("unmark:") -> {
                     val p = cmd.split(':')
                     val d = today.minusDays(p.getOrNull(1)?.toLongOrNull() ?: 0)
                     val slot = p.getOrNull(2).orEmpty()
-                    val r = if (p[0] == "mark") Habits.markPrayer(app, d, slot, ZoneId.systemDefault(), today, enforce = false) else Habits.unmarkPrayer(app, d, slot, enforce = false)
+                    val r = if (p[0] == "mark") Habits.markPrayer(app, d, slot, ZoneId.systemDefault(), today, enforce = false, gen = Habits.view.value.gen) else Habits.unmarkPrayer(app, d, slot, enforce = false, gen = Habits.view.value.gen)
                     line(if (p[0] == "mark") "MARK" else "UNMARK", r.code)
                 }
-                cmd == "delete" -> line("DELETE", Habits.deletePrayer(app).code)
+                cmd == "delete" -> line("DELETE", Habits.deletePrayer(app, Habits.view.value.gen).code)
+                cmd == "capture" -> { Habits.refresh(app); captured = Habits.view.value.gen; line("CAPTURED", captured >= 0) }
+                cmd.startsWith("markcaptured:") -> {
+                    val p = cmd.split(':')
+                    val d = today.minusDays(p.getOrNull(1)?.toLongOrNull() ?: 0)
+                    line("MARK_CAPTURED", Habits.markPrayer(app, d, p.getOrNull(2).orEmpty(), ZoneId.systemDefault(), today, enforce = false, gen = captured).code)
+                }
+                cmd == "deletecaptured" -> line("DELETE_CAPTURED", Habits.deletePrayer(app, captured).code)
                 cmd == "leakcheck" -> {
                     val roots = listOf(Backups.dir(app), File(app.filesDir.parentFile, "shared_prefs"), File(app.filesDir.parentFile, "databases"), app.filesDir)
                     val needles = listOf("habit:prayer", HabitIds.KIND_MARK, HabitIds.KIND_SETTINGS, "\"asrFactor\"")
