@@ -176,7 +176,7 @@ private fun WorkshopLine(line: Workshop.Line) {
         title = { Text(if (cancel) "Cancel this picture?" else "Try this picture again?") },
         text = {
             Text(
-                if (cancel) "It won't be made. Anything already paid for stays counted in this month's budget. You can try again later."
+                if (cancel) "You won't get this picture. Anything already paid for stays counted in this month's budget. You can try again later."
                 else "This is a new request. Once AI pictures are live it counts against this month's picture budget, like any other.",
             )
         },
