@@ -1256,7 +1256,7 @@ else
   b20 "the title page shows Length & pace" "not found" "1"
 fi
 adb shell input keyevent BACK; sleep 2
-# Core (D32): backup (format 13 since P4-07, with the length) and restore round trip, then a +1.
+# Core (D32): backup (the current format, BackupFormat.CURRENT, with the length) and restore round trip, then a +1.
 r=$(hook --es test_backup_checked 1); echo "$r"
 checked_backup b20 "$r"
 fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
@@ -1358,7 +1358,7 @@ b21 "a second reread the same day is refused" "$(val "$r" SAME_DAY)" "TODAY"
 b21 "a correction is no new run and withdraws the finish" "$(val "$r" CORRECTION)" "1/true"
 b21 "a deleted title keeps its history" "$(val "$r" DELETED_HISTORY)" "true"
 b21 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
-# Core (D32): backup (format 13 since P4-07, with the runs) and restore round trip, then a +1.
+# Core (D32): backup (the current format, BackupFormat.CURRENT, with the runs) and restore round trip, then a +1.
 r=$(hook --es test_backup_checked 1); echo "$r"; b21_bk="$r"
 checked_backup b21 "$r"
 fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
@@ -1406,7 +1406,7 @@ if smoke_want "B22"; then
 step "B22 tags, mood and adaptive What now"
 # 8g. B22 (D74-D77): the database update from the previous build (v6 -> v7) is the core update step above. Through the
 #     real repository and settings (Hobbies Test hook): tags saved on a title (own tag, a removed tag), the mood and time
-#     ranking, the night window, the car, the Library tag filter and the opt-out; then a backup (format 13 since P4-07, with the tags)
+#     ranking, the night window, the car, the Library tag filter and the opt-out; then a backup (the current format, BackupFormat.CURRENT, with the tags)
 #     and restore round trip, and a +1.
 b22_fail=0
 r=$(hook --es test_b22 run); echo "$r"
@@ -1422,7 +1422,7 @@ b22 "switched off: exactly the old suggestion" "$(val "$r" OFF_IS_OLD)" "true"
 b22 "the switch is synced as its own field" "$(val "$r" OFF_SYNCED)" "false"
 b22 "switched back on" "$(val "$r" SMART_BACK_ON)" "true"
 b22 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
-# Core (D32): backup (format 13 since P4-07, with the tags) and restore round trip, then a +1.
+# Core (D32): backup (the current format, BackupFormat.CURRENT, with the tags) and restore round trip, then a +1.
 r=$(hook --es test_backup_now 1); echo "$r"
 b22 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
@@ -1903,7 +1903,7 @@ crashes=$((crashes + p405_fail))
 fi
 if smoke_want "P4-07"; then
 step "P4-07 reward ledger"
-# P4-07 (D139-D143): every reward and spend is an entry, the books balance after a +1, shop spends, a backup (format 13)
+# P4-07 (D139-D143): every reward and spend is an entry, the books balance after a +1, shop spends, a backup (current format)
 # and its exact restore; the ledger never goes to the cloud; Settings > Backup shows the one-line summary.
 p407_fail=0
 r=$(hook --es test_p407 run); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407 state); }; echo "$r"

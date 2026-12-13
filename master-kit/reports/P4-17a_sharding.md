@@ -31,10 +31,17 @@ them the same older-build data they were written for. Each shard keeps the `smok
 and the 45-minute job limit stay; each shard uses about two-thirds of it.
 
 ## Evidence
-- `bash scripts/smoke-select.sh --self-test`: 29 checks, 0 failures (also against the P4-15a branch's `smoke.sh`: P4-15
+- `bash scripts/smoke-select.sh --self-test`: 32 checks, 0 failures (a whole-name check added after review; mutating it to substring matching turns it red) (also against the P4-15a branch's `smoke.sh`: P4-15
   goes to shard 3, union still exact).
 - `python3 .claude/hooks/test_hooks.py` 97/97; `bash scripts/check-test-hooks.sh --self-test` ok; `bash -n scripts/smoke.sh`.
 - Real sharded FULL run: see §Run below (filled in after the run).
+
+## Notes from the review (D110: A 9.4, B 9.3, accepted with a short fix list)
+- **Shard 1 margin:** about 22 min normally, 27 min when the old 228 build is slow to answer its first hooks; still inside 33 min. If it grows, move one or two B sections to shard 2.
+- **B20's older-build checks** run from 228 in a full run (before: from the newest test build); the newest-build update is still checked in the core set of shards 2 and 3 and in any targeted B20 run.
+- **Shards 2 and 3** start from the newest Hobbies Test of another commit, which may come from another branch (run 49161869445: 408, P4-15a). Pre-existing behaviour; DEFERRED row added.
+- **`hook_late`** was not needed in the final run (B25 on 228 answered first time); checked by reading. If it ever gets no answer, the release upgrade checks fail loudly.
+- Fixes applied after review (no app code, script comments and self-test only, so run 49161869445 stays the evidence): whole-name self-test, stale "format 13" comments, this report, the DEFERRED row.
 
 ## Cost
 `enmaar/hobbies-app` is public, so GitHub-hosted runners cost nothing. Runner time for one sharded full run: about
@@ -44,4 +51,5 @@ and the 45-minute job limit stay; each shard uses about two-thirds of it.
 | Run | Commit | Result |
 |---|---|---|
 | 49157727053 | `6120445` | All 3 shards stopped at the selector self-test: CI sets `SMOKE_SHARD`, and the self-test's targeted-run checks ran sharded. Fixed in `78e07c9` (the self-test starts unsharded). |
-| 49157903748 | `78e07c9` | Shard 3 **green** (script 20:22–20:40, 0 failures). Shard 2: 2 failures, shard 1: 13 failures, all in the test script, none in the app: 12 stale "format 13" checks (P4-03, P4-07, B03b, B18–B25, B04b) and 3 release-update checks from 228 after the doubled B25 scenario (all other 228 → now update checks passed: P4-07 first-ledger checkpoint, release file v1 → v3, data kept). Shard script times: 1 ≈ 22 min (from 228), 2 ≈ 18 min, 3 ≈ 18 min. |
+| 49157903748 | `78e07c9` | Shard 3 **green** (script 20:22–20:40, 0 failures). Shard 2: 2 failures, shard 1: 13 failures, all in the test script, none in the app: 12 stale "format 13" checks (P4-03, P4-07, B03b, B18–B25, B04b) and 3 release-update checks from 228 after the doubled B25 scenario (all other 228 → now update checks passed: P4-07 first-ledger checkpoint, release file v1 → v3, data kept). Shard script times: 1 ≈ 27 min (from 228, 4 hook time-outs on the cold old build), 2 ≈ 16 min, 3 ≈ 23 min (20:17–20:40). |
+| **49161869445** | **`1a38780`** | **All 3 shards green, "Full run result (all shards)" green = the evidence of record.** Shard 1 from 228: 19/19 release-file upgrade checks OK, P4-07 first-ledger checkpoint OK, B20 older backup format 11 restored exactly, P4-02 summary 7 exact / 6 source checks, 0 failed. Script times 21.7 / 21.3 / 21.0 min; jobs ≈ 27–28 min (limits 33 / 45 min). Build APK + unit tests on the same commit: run 49161869433 green. |

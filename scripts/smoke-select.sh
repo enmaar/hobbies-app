@@ -136,6 +136,9 @@ smoke_self_test() {
   grp=$(for sec in $SMOKE_SHARD_TOGETHER; do smoke_shard_of "$sec"; done | sort -u | wc -l)
   t "sections that share counters (P4-02 totals) are in one shard" "$grp" "1"
   t "an unlisted (new) section runs in the last shard" "$(smoke_shard_of ZZ-NEW)" "$SMOKE_SHARDS"
+  local keep1=$SMOKE_SHARD_1; SMOKE_SHARD_1="$keep1 ZZ-10m"
+  t "whole names only: ZZ-10 is not matched by ZZ-10m" "$(smoke_shard_of ZZ-10)" "$SMOKE_SHARDS"
+  SMOKE_SHARD_1=$keep1
   SMOKE_SHARD=2; smoke_select "x [smoke]" > /dev/null
   t "a sharded full run is still FULL" "$SMOKE_MODE" "full"
   smoke_want B17 > /dev/null; t "shard 2 skips a shard-1 section" "$?" "1"
