@@ -225,7 +225,7 @@ private fun PrivateBoxCard() {
     fun act(block: suspend () -> BoxResult?) {
         scope.launch {
             val typed = code.isNotBlank()
-            val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() }.also { Habits.refresh(ctx) } }
+            val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() }.also { Habits.refresh(ctx); runCatching { com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) } } }  // P4-16 review A F7: gym alerts follow a restored box
             // An older copy under another key with no code typed: ask for the newest code first instead of offering the older copy.
             HabitSetupState.message = if (r?.code == "BOX-E44" && !typed) "Type your newest recovery code first, then tap Restore again." else r?.message
             HabitSetupState.olderOffer = r?.code == "BOX-E44" && typed

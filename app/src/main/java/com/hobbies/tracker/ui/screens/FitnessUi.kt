@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import com.hobbies.tracker.ui.components.TextAction
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -72,7 +74,10 @@ fun FitnessHubCards() {
     val scope = rememberCoroutineScope()
     val v by Habits.view.collectAsState()
     val shownGen = v.gen
-    val today = FitnessApp.today()
+    // Review A F8: the screen notices the game-day change (04:00) without a new box write.
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); tick++ } }
+    val today = remember(tick) { FitnessApp.today() }
     val fv = remember(v, today) { FitnessView.of(v, today) }
     if (!fv.settings.on) return
     var msg by remember { mutableStateOf<String?>(null) }

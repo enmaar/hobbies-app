@@ -180,10 +180,12 @@ class FitnessStore(private val box: BoxEngine, private val clock: () -> Long = {
      * (automatic + manual, a double tap or a retry = one visit). Rules (fitness on, editable day) are checked by the caller
      * AND here on the box as it is.
      */
-    suspend fun visit(day: LocalDate, method: String, zone: String, at: Long, today: LocalDate, gen: Long?): BoxResult {
+    suspend fun visit(day: LocalDate, method: String, zone: String, at: Long, today: LocalDate, gen: Long?,
+                      reconcileToday: LocalDate = today): BoxResult {
         val now = clock()
         var refused: String? = null
-        val r = change(gen, today) { c ->
+        // Review A F6: the edit rule may use the stay's own day, but weeks are judged (finality) only on the real today.
+        val r = change(gen, reconcileToday) { c ->
             val v = HabitView.of(c, 0)
             val s = FitnessView.settings(v)
             if (!s.on) { refused = "FIT-OFF"; return@change null }
@@ -232,6 +234,9 @@ class FitnessStore(private val box: BoxEngine, private val clock: () -> Long = {
         }
         return refused?.let { BoxResult(false, it, FitnessMessages.text(it)) } ?: r
     }
+
+    /** The fitness view read straight from the box (never a possibly older screen snapshot; review B F5). */
+    suspend fun fresh(today: LocalDate): FitnessView? = box.read()?.let { FitnessView.of(HabitView.of(it.content, it.gen), today, rates) }
 
     /** Writes (or clears, with null) the stay record of [spot]. */
     suspend fun presence(spot: String, body: PresenceBody?, today: LocalDate): BoxResult {

@@ -156,7 +156,7 @@ class MidnightReceiver : BroadcastReceiver() {
                 com.hobbies.tracker.widget.WidgetUpdater.update(context)
                 Midnight.schedule(context)
                 // P4-16 (D162 §3.2 finality tick): weeks that became final unlock their claims without waiting for a tap.
-                runCatching { com.hobbies.tracker.fitness.FitnessApp.reconcile(context) }
+                runCatching { com.hobbies.tracker.fitness.FitnessApp.onDayChange(context) }
             }
         }
     }

@@ -84,8 +84,10 @@ object FitnessApp {
     suspend fun levels(c: Context, levels: Collection<Int>): BoxResult = run(c) { it.levels(levels, today()) }
 
     suspend fun delete(c: Context, gen: Long): BoxResult {
+        val before = view().settings.spots.map { it.id } + view().presence.keys
         val r = run(c) { it.delete(gen.takeIf { g -> g >= 0 }) }
-        if (r.ok) rearm(c)
+        // Review F1: the spots are gone from the box, so their alerts are removed by the ids read before the delete.
+        if (r.ok) before.distinct().forEach { removeAlert(c, it); cancelAlarm(c, it) }
         return r
     }
 
@@ -106,7 +108,8 @@ object FitnessApp {
     /** Removes a spot: its alert is removed and an open stay record for it is closed without a visit. */
     suspend fun removeSpot(c: Context, id: String, gen: Long): BoxResult {
         val r = edit(c, gen) { s -> s.copy(spots = s.spots.filter { it.id != id }) }
-        if (r.ok) { run(c) { it.presence(id, null, today()) }; cancelAlarm(c, id) }
+        // Review F1: the system alert for the removed spot goes too (Android keeps no removed place).
+        if (r.ok) { run(c) { it.presence(id, null, today()) }; removeAlert(c, id); cancelAlarm(c, id) }
         return r
     }
 
@@ -117,9 +120,14 @@ object FitnessApp {
         ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** One current reading (fused on API 31+, then network, then GPS; 20 s). Null on any refusal or no fix. */
-    @SuppressLint("MissingPermission")
     suspend fun readOnce(c: Context): Fix? {
         testReading?.let { return it() }
+        // Review F4: one 20 s budget for all providers together (well inside a background receiver's time).
+        return withTimeoutOrNull(20_000) { readProviders(c) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun readProviders(c: Context): Fix? {
         if (!hasFine(c)) return null
         val lm = c.getSystemService(LocationManager::class.java) ?: return null
         val providers = buildList {
@@ -191,9 +199,10 @@ object FitnessApp {
      * in Hobbies Test the saved real gym spots are deleted too (C09).
      */
     suspend fun cleanup(c: Context, testSpots: Boolean) {
-        val s = view().settings
-        s.spots.forEach { removeAlert(c, it.id); cancelAlarm(c, it.id) }
-        view().presence.keys.forEach { id -> run(c) { it.presence(id, null, today()) } }
+        val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: view()
+        val s = v.settings
+        (s.spots.map { it.id } + v.presence.keys).distinct().forEach { removeAlert(c, it); cancelAlarm(c, it) }
+        v.presence.keys.forEach { id -> run(c) { it.presence(id, null, today()) } }
         if (testSpots || (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil)) {
             run(c) { it.editSettings(null, today()) { x -> x.copy(auto = false, testUntil = null, spots = emptyList()) } }
         }
@@ -210,7 +219,9 @@ object FitnessApp {
             if (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil) cleanup(c, testSpots = true)
             return
         }
-        s.spots.forEach { addAlert(c, it) }
+        // Review F2: in Hobbies Test the system drops the alerts by itself when the 14-day window ends.
+        val expires = if (BuildConfig.IS_TEST) (s.testUntil ?: clock()) - clock() else -1L
+        s.spots.forEach { addAlert(c, it, expires) }
         // Open stays are resumed (their alarm again) or closed when their spot is gone.
         v.presence.forEach { (id, p) ->
             if (s.spots.none { it.id == id }) run(c) { it.presence(id, null, today()) }
@@ -232,10 +243,11 @@ object FitnessApp {
     }
 
     @SuppressLint("MissingPermission")
-    private fun addAlert(c: Context, s: Spot) {
+    private fun addAlert(c: Context, s: Spot, expires: Long) {
+        if (testReading != null) return // Hobbies Test hooks drive the events by hand; no system alert is registered
         val lm = c.getSystemService(LocationManager::class.java) ?: return
         val pi = proximityIntent(c, s.id, true) ?: return
-        try { lm.addProximityAlert(s.lat, s.lng, Presence.RADIUS_M, -1, pi) } catch (e: SecurityException) { } catch (e: IllegalArgumentException) { }
+        try { lm.addProximityAlert(s.lat, s.lng, Presence.RADIUS_M, expires, pi) } catch (e: SecurityException) { } catch (e: IllegalArgumentException) { }
     }
 
     private fun removeAlert(c: Context, spotId: String) {
@@ -246,7 +258,8 @@ object FitnessApp {
     private fun setAlarm(c: Context, spotId: String, at: Long) {
         if (testReading != null) return // Hobbies Test hooks drive the alarm by hand
         val am = c.getSystemService(AlarmManager::class.java) ?: return
-        alarmIntent(c, spotId, true)?.let { am.set(AlarmManager.RTC_WAKEUP, at, it) } // inexact, battery friendly
+        // Inexact and battery friendly, but allowed in Doze (review A F5: a phone lying still in a locker).
+        alarmIntent(c, spotId, true)?.let { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, it) }
     }
 
     private fun cancelAlarm(c: Context, spotId: String) {
@@ -256,12 +269,14 @@ object FitnessApp {
 
     /** One detection event for [spotId] ([kind] = enter | exit | alarm), decided by [Presence] on a fresh reading. */
     suspend fun onEvent(c: Context, spotId: String, kind: String): String = detectLock.withLock {
-        if (!PrivateBox.isOn(c)) return "off"
-        Habits.refresh(c)
-        val v = view()
+        if (!PrivateBox.isOn(c)) { removeAlert(c, spotId); cancelAlarm(c, spotId); return "off" }
+        // Decided on the box as it is now (review B F5), never on an older screen snapshot.
+        val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: return "error"
         val s = v.settings
-        if (!autoActive(c, s)) { rearm(c); return "inactive" }
-        val spot = s.spots.firstOrNull { it.id == spotId } ?: run { run(c) { it.presence(spotId, null, today()) }; return "nospot" }
+        if (!autoActive(c, s)) { removeAlert(c, spotId); cancelAlarm(c, spotId); rearm(c); return "inactive" }
+        val spot = s.spots.firstOrNull { it.id == spotId } ?: run {
+            run(c) { it.presence(spotId, null, today()) }; removeAlert(c, spotId); cancelAlarm(c, spotId); return "nospot"
+        }
         val now = clock()
         val old = v.presence[spotId]
         fun read(f: Fix?) = f?.let { Presence.reading(spot, it.lat, it.lng, it.accuracy, it.mock) }
@@ -274,7 +289,7 @@ object FitnessApp {
             is Presence.Next.Count -> {
                 // The visit's own day and the "today" used for the edit rule are the stay's game day (never moved by a late alarm).
                 val p = old!!
-                val r = run(c) { it.visit(next.day, "auto", p.zone, p.enteredAt + Presence.STAY_MS, maxOf(next.day, today()), null) }
+                val r = run(c) { it.visit(next.day, "auto", p.zone, p.enteredAt + Presence.STAY_MS, maxOf(next.day, today()), null, reconcileToday = today()) }
                 run(c) { it.presence(spotId, null, today()) }
                 cancelAlarm(c, spotId)
                 "count:${r.code}"
@@ -283,6 +298,28 @@ object FitnessApp {
             Presence.Next.Close -> { run(c) { it.presence(spotId, null, today()) }; cancelAlarm(c, spotId); "close" }
             Presence.Next.Ignore -> "ignore"
         }
+    }
+
+    /**
+     * App start, the game-day change and after a box restore (review F2/F7): claims the records ask for, then the alerts
+     * again (or the cleanup when automatic detection is no longer allowed, e.g. the Hobbies Test window ended).
+     */
+    suspend fun onDayChange(c: Context) {
+        if (!PrivateBox.isOn(c)) return
+        reconcile(c)
+        rearm(c)
+    }
+
+    /**
+     * After a reboot or an app update. Hobbies Test runs no background work (rule 3) unless the owner's 14-day test switch
+     * is on or its cleanup is still due (review B F6).
+     */
+    suspend fun onBoot(c: Context) {
+        if (BuildConfig.IS_TEST) {
+            Habits.refresh(c)
+            if (view().settings.testUntil == null) return
+        }
+        onDayChange(c)
     }
 
     const val ACTION_PROXIMITY = "com.hobbies.tracker.fitness.PROXIMITY"
@@ -309,9 +346,10 @@ class FitnessReceiver : BroadcastReceiver() {
 class FitnessBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (!PrivateBox.isOn(context)) return
         val pending = goAsync()
         context.appScope.launch {
-            try { PrivateBox.guarded(context, Unit) { FitnessApp.reconcile(context); FitnessApp.rearm(context) } } finally { pending.finish() }
+            try { PrivateBox.guarded(context, Unit) { FitnessApp.onBoot(context) } } finally { pending.finish() }
         }
     }
 }

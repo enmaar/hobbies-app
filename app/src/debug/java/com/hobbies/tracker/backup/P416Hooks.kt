@@ -24,7 +24,7 @@ import java.security.MessageDigest
  *   rest:<w>:on|off       : the rest mark of the week <w> weeks before this one.
  *   auto:on|off           : automatic check on (Hobbies Test: 14-day window) / off (kill switch, cleanup).
  *   event:enter|exit|alarm: one detection event for the sample spot, decided on the current fix.
- *   reconcile, delete, leakcheck, get (always printed last).
+ *   reconcile, daychange, delete, leakcheck, get (always printed last).
  */
 object P416Hooks {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -68,6 +68,7 @@ object P416Hooks {
                     line("EVENT", if (spot == null) "nospot" else FitnessApp.onEvent(app, spot, p.getOrNull(1) ?: "alarm"))
                 }
                 "reconcile" -> line("RECONCILE", FitnessApp.reconcile(app).code)
+                "daychange" -> { FitnessApp.onDayChange(app); line("DAYCHANGE", "ok") }
                 "delete" -> line("DELETE", FitnessApp.delete(app, gen()).code)
                 "leakcheck" -> {
                     val roots = listOf(Backups.dir(app), File(app.filesDir.parentFile, "shared_prefs"), File(app.filesDir.parentFile, "databases"), app.filesDir)

@@ -47,7 +47,8 @@ object Habits {
         PrivateBox.guarded(c, null) { store(c).repair { if (it == PrayerHabit.ID) PrayerHabit.XP else null } }
         refresh(c)
         PrivateBox.guarded(c, Unit) { recordMilestones(c, PrayerHabit.prayerDate(prayer().setup, System.currentTimeMillis(), ZoneId.systemDefault())) }
-        PrivateBox.guarded(c, Unit) { com.hobbies.tracker.fitness.FitnessApp.reconcile(c) }
+        // P4-16 review F2/F7: claims, then the gym alerts again (or the Hobbies Test cleanup once its window ended).
+        PrivateBox.guarded(c, Unit) { com.hobbies.tracker.fitness.FitnessApp.onDayChange(c) }
     }
 
     fun prayer(v: HabitView = view.value): PrayerHabit.Settings =

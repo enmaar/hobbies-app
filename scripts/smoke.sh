@@ -2947,7 +2947,7 @@ hook --es test_p416 "clock:0" > /dev/null
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/habits > /dev/null; sleep 6
 check p416-settings
 # 14 days later the Hobbies Test window ends by itself: detection off, the saved spot deleted (C09 cleanup).
-r=$(hook --es test_p416 "clock:22000,event:alarm"); p416 "after 14 days the test switch is off and the spot is gone" "$(val "$r" AUTO_ACTIVE)/$(val "$r" SPOTS)/$(val "$r" PRESENCE)" "false/0/0"
+r=$(hook --es test_p416 "clock:22000,daychange"); p416 "after 14 days the day change alone switches the test off and removes the spot" "$(val "$r" AUTO_ACTIVE)/$(val "$r" SPOTS)/$(val "$r" PRESENCE)" "false/0/0"
 r=$(hook --es test_p416 "clock:0,delete"); p416 "Delete fitness data: visits gone, claims kept" "$(val "$r" DELETE)/$(val "$r" GYM_XP)/$(val "$r" LIVE_VISITS)/$(val "$r" VISIT_CLAIMS)/$(val "$r" FITNESS_ON)" "OK/0/0/2/false"
 hook --es test_p412b reset > /dev/null
 check p416
