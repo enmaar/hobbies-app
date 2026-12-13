@@ -145,7 +145,7 @@ object FitnessApp {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun one(c: Context, lm: LocationManager, provider: String): Location? = withTimeoutOrNull(20_000) {
+    private suspend fun one(c: Context, lm: LocationManager, provider: String): Location? = withTimeoutOrNull(8_000) { // review A N1: each provider gets a share of the 20 s
         suspendCancellableCoroutine { cont ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val cancel = android.os.CancellationSignal()
