@@ -68,6 +68,9 @@ object BoxContents {
     }
 
     val ID = Regex("^prv_[0-9a-f]{32}$")
+    /** Limits shared by writing and restoring (closeout F05 seam). */
+    const val MAX_BODY = 64 * 1024
+    const val MAX_EVENT_ID = 200
     fun newRecordId() = "prv_" + BoxCrypto.newId(16)
     internal val recordList = ListSerializer(PrivateRecord.serializer())
 }

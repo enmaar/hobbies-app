@@ -72,6 +72,9 @@ object B64 {
 
 /** Durable small-file writes for the box (temporary file, fsync, rename). */
 object BoxFiles {
+    /** Moves the finished temporary file over the target (unit tests inject a failure here). */
+    @Volatile internal var mover: (File, File) -> Boolean = { from, to -> from.renameTo(to) }
+
     fun writeAtomic(target: File, bytes: ByteArray) {
         target.parentFile?.mkdirs()
         val tmp = File(target.path + ".tmp")
@@ -79,9 +82,9 @@ object BoxFiles {
             java.io.FileOutputStream(tmp).use { it.write(bytes); it.flush(); it.fd.sync() }
             if (!tmp.readBytes().contentEquals(bytes)) error("BOX-E11")
         } catch (e: Exception) { tmp.delete(); throw e }
-        if (!tmp.renameTo(target)) {
+        if (!mover(tmp, target)) {
             target.delete()
-            if (!tmp.renameTo(target)) error("BOX-E11")
+            if (!mover(tmp, target)) error("BOX-E11")
         }
     }
 }

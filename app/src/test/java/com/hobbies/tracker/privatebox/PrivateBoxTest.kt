@@ -1,6 +1,7 @@
 package com.hobbies.tracker.privatebox
 
 import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.BoxRoots
 import com.hobbies.tracker.backup.DocStore
 import com.hobbies.tracker.backup.PortableSettings
 import com.hobbies.tracker.data.Settings
@@ -312,7 +313,7 @@ class PrivateBoxEngineTest {
         assertTrue(a.engine.writeCopies(null, true).ok)
         assertTrue(a.engine.empty().ok)
         val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
-        assertTrue(a.engine.finishRotation(n2, mapOf(1 to n2.groups[1]), null, true).ok)
+        assertTrue(a.engine.finishRotation(n2, mapOf(1 to n2.groups[1], 6 to n2.groups[6]), null, true).ok)
     }
 
     @Test fun aLostPhoneKeyIsAlsoRenewedByARestoreWithTheCode() = runBlocking {
@@ -366,7 +367,7 @@ class PrivateBoxEngineTest {
         repeat(10) { a.engine.writeCopies(folder, true) }
         // Box B was started anyway in the same folder; its runs are lower than A's.
         val b = Phone("b"); val nb = b.engine.beginSetup()
-        assertTrue(b.engine.finishSetup(nb, mapOf(1 to nb.groups[1]), earlierCopy = true, startNewAnyway = true).ok)
+        assertTrue(b.engine.finishSetup(nb, mapOf(1 to nb.groups[1], 2 to nb.groups[2]), earlierCopy = true, startNewAnyway = true).ok)
         add(b, "B", 2)
         repeat(2) { b.engine.writeCopies(folder, true) }
         val c = Phone("c")
@@ -410,7 +411,7 @@ class PrivateBoxEngineTest {
         val folder = MemFolder()
         a.engine.writeCopies(folder, true)
         val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
-        assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4]), folder, true).ok)
+        assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4], 5 to n2.groups[5]), folder, true).ok)
         val b = Phone("b")
         // The newest copy needs the new code: the old code stops there (it doesn't fall back to the old key's copy).
         assertEquals("BOX-E36", (b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Failed).result.code)
@@ -562,5 +563,165 @@ class PrivateBoxCrashLogTest {
         assertFalse(w.contains("P412B-SECRET"))
         // Other crashes keep their trace (unchanged behaviour).
         assertTrue(com.hobbies.tracker.system.CrashLog.entryText("2026 · v1", "home", "at com.hobbies.tracker.ui.Home").contains("ui.Home"))
+    }
+}
+
+/** P4-12b ChatGPT closeout (F01–F05): written failing first. */
+class PrivateBoxCloseoutTest {
+    private lateinit var tmp: File
+    private var crashAt: String? = null
+
+    @Before fun setUp() { tmp = Files.createTempDirectory("p412b-c").toFile() }
+    @After fun tearDown() { tmp.deleteRecursively() }
+
+    inner class Phone(val name: String) {
+        val rows = MemRows()
+        val wrapper = FakeWrapper()
+        val root = File(tmp, name).apply { mkdirs() }
+        val engine = BoxEngine(rows, root, wrapper, "test", freeBytes = { 10L shl 30 },
+            checkpoint = { s -> if (s == crashAt) { crashAt = null; throw IllegalStateException("crash at $s") } })
+    }
+
+    private fun on(p: Phone): BoxEngine.NewKey = runBlocking {
+        val n = p.engine.beginSetup()
+        assertTrue(p.engine.finishSetup(n, mapOf(0 to n.groups[0], 5 to n.groups[5])).ok)
+        n
+    }
+
+    private fun rec(marker: String) = PrivateRecord(BoxContents.newRecordId(), "test.marker", 1, 1, false, "{\"m\":\"$marker\"}")
+
+    private fun gameBackupWith(p: BoxPointer?) = BackupFormat.encode(
+        BackupFormat.make(emptyList(), emptyList(), RpgState(), PortableSettings.from(Settings()), true, "t", 1L, BackupFormat.privateBoxExtras(p)))
+
+    // F01: a failed replace of key.json must leave the last valid key file exactly as it was.
+    @Test fun f01_aFailedKeyFileReplaceKeepsTheOldFile() = runBlocking {
+        val a = Phone("a"); on(a)
+        val keyFile = File(a.root, "key.json")
+        val before = keyFile.readBytes()
+        val saved = BoxFiles.mover
+        BoxFiles.mover = { _, _ -> throw java.io.IOException("power cut") }
+        try {
+            assertTrue(runCatching { a.engine.keys.add(a.engine.keys.read().entries.single().copy(keyId = "k2")) }.isFailure)
+        } finally { BoxFiles.mover = saved }
+        assertTrue(keyFile.isFile)
+        assertArrayEquals(before, keyFile.readBytes())
+        assertTrue(a.engine.status().keyReadable)
+        assertFalse(File(a.root, "key.json.tmp").exists())
+    }
+
+    // F02: game backups kept in the folder keep their box copies, however long the game file writes fail.
+    @Test fun f02_folderGameBackupsAreRootsEvenWhenLaterGameWritesFail() = runBlocking {
+        val a = Phone("a"); on(a); a.engine.putRecord(rec("M"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val kept = a.engine.pointerForSnapshot()!!
+        folder.create("hobbies-test-2026-12-01-1200.json").also { folder.write(it.id, gameBackupWith(kept).toByteArray()) }
+        repeat(BoxEngine.LOG_KEEP + 10) {
+            a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot() // the game file write fails: no new JSON
+            a.engine.prune(folder, emptySet(), true, BoxRoots.inFolder(folder))
+        }
+        assertNotNull(a.engine.find(kept, folder, true))
+        assertEquals(setOf(kept.name), BoxRoots.inFolder(folder))
+    }
+
+    @Test fun f02_rootsThatCannotBeEstablishedPruneNothing() = runBlocking {
+        val bad = object : MemFolder() { override fun readBytes(id: String, limit: Long): ByteArray = throw java.io.IOException("offline") }
+        bad.create("hobbies-test-2026-12-01-1200.json").also { bad.write(it.id, "{}".toByteArray()) }
+        assertNull(BoxRoots.inFolder(bad))
+        val incomplete = MemFolder().apply { incomplete = true }
+        assertNull(BoxRoots.inFolder(incomplete))
+        val a = Phone("a"); on(a)
+        val folder = MemFolder()
+        val first = (1..3).map { a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot()!! }.first()
+        repeat(BoxEngine.LOG_KEEP + 5) { a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot() }
+        a.engine.prune(folder, emptySet(), true, null)
+        assertNotNull(a.engine.find(first, folder, true))
+    }
+
+    @Test fun f02_aFailedFolderDeleteKeepsTheRegistryAndTheKey() = runBlocking {
+        val a = Phone("a"); on(a); a.engine.putRecord(rec("M"))
+        val folder = MemFolder()
+        val sub = object : MemFolder() { override fun delete(id: String) = throw java.io.IOException("can't delete") }
+        folder.subs[BoxEngine.folderName(true)] = sub
+        a.engine.writeCopies(folder, true)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(0 to n2.groups[0], 3 to n2.groups[3]), folder, true).ok)
+        repeat(BoxEngine.LOG_KEEP + 5) { a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot(); a.engine.prune(folder, emptySet(), true, emptySet()) }
+        // The old key's copy is still in the folder (its delete failed), so the old key must still be here.
+        assertTrue(sub.docs.values.any { (BoxContainer.read(it.second) as? BoxContainer.Read.Ok)?.parts?.header?.keyId != n2.keyId })
+        assertEquals(1, a.engine.status().oldKeys)
+    }
+
+    // F03: a rotation interrupted before the new key became current: the old code stays authoritative.
+    @Test fun f03_aRotationCrashBeforeActivationKeepsTheOldCodeWorking() = runBlocking {
+        val a = Phone("a"); val n1 = on(a); a.engine.putRecord(rec("M"))
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        crashAt = "rotate-copy-written"
+        runCatching { a.engine.finishRotation(n2, mapOf(0 to n2.groups[0], 3 to n2.groups[3]), folder, true) }
+        a.engine.recoverOnStart()
+        assertEquals(n1.keyId, a.engine.status().keyId)
+        assertTrue(a.engine.checkCode(n1.formatted).ok)
+        assertEquals(0, a.engine.status().oldKeys)
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        // A new phone with only the folder: the old code still restores (the uncommitted newer copy doesn't block it).
+        val b = Phone("b")
+        val r = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted)
+        assertTrue(r.toString(), r is BoxEngine.Prep.Ready)
+    }
+
+    @Test fun f03_aRotationCrashAfterActivationKeepsTheNewCode() = runBlocking {
+        val a = Phone("a"); a.let { on(it) }; a.engine.putRecord(rec("M"))
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        crashAt = "rotate-activated"
+        runCatching { a.engine.finishRotation(n2, mapOf(0 to n2.groups[0], 3 to n2.groups[3]), folder, true) }
+        a.engine.recoverOnStart()
+        assertEquals(n2.keyId, a.engine.status().keyId)
+        assertTrue(a.engine.checkCode(n2.formatted).ok)
+        val b = Phone("b")
+        assertTrue(b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n2.formatted) is BoxEngine.Prep.Ready)
+    }
+
+    // F04: start-up recovery that can establish neither state keeps the marker and blocks private writes.
+    @Test fun f04_anUnprovableInterruptedRestoreBlocksWrites() = runBlocking {
+        val a = Phone("a"); on(a); a.engine.putRecord(rec("M"))
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true)
+        val copy = a.engine.find(a.engine.pointerForSnapshot()!!, folder, true)!!
+        a.engine.intentFile.writeText("{\"expected\":\"00\",\"before\":\"11\",\"keyId\":\"x\",\"at\":1}")
+        assertEquals("BOX-E40", a.engine.recoverOnStart()!!.code)
+        assertTrue(a.engine.intentFile.exists())
+        assertEquals("BOX-E40", a.engine.putRecord(rec("N")).code)
+        assertFalse(a.engine.addClaim(PrivateClaim("e9", 1, 1)))
+        assertEquals("BOX-E40", a.engine.writeCopies(folder, true).code)
+        // A garbled marker: the same.
+        a.engine.intentFile.writeText("garbage")
+        assertEquals("BOX-E40", a.engine.recoverOnStart()!!.code)
+        assertTrue(a.engine.intentFile.exists())
+        // A full restore settles it.
+        assertTrue(a.engine.commit((a.engine.prepare(copy, null) as BoxEngine.Prep.Ready).prepared).ok)
+        assertFalse(a.engine.intentFile.exists())
+        assertTrue(a.engine.putRecord(rec("N")).ok)
+    }
+
+    // F05: whatever is accepted for writing also passes the restore checks; two groups are always needed.
+    @Test fun f05_writesAreCheckedLikeRestoresAndTwoGroupsAreNeeded() = runBlocking {
+        val p = Phone("a")
+        val n = p.engine.beginSetup()
+        assertEquals("BOX-E01", p.engine.finishSetup(n, mapOf(0 to n.groups[0])).code)
+        assertEquals("BOX-E01", p.engine.finishSetup(n, mapOf(0 to n.groups[0], 8 to n.groups[8])).code) // the check group doesn't count
+        assertTrue(p.engine.finishSetup(n, mapOf(0 to n.groups[0], 1 to n.groups[1])).ok)
+        val bad = listOf(rec("x").copy(kind = ""), rec("x").copy(kind = "Has Spaces"), rec("x").copy(body = "a".repeat(BoxContents.MAX_BODY + 1)), rec("x").copy(createdAt = -1))
+        bad.forEach { assertFalse(it.toString().take(60), runCatching { p.engine.putRecord(it).ok }.getOrDefault(false)) }
+        assertFalse(p.engine.addClaim(PrivateClaim("", 1, 1)))
+        assertFalse(p.engine.addClaim(PrivateClaim("e".repeat(BoxContents.MAX_EVENT_ID + 1), 1, 1)))
+        assertFalse(p.engine.addClaim(PrivateClaim("e1", 1, -5)))
+        assertTrue(p.engine.putRecord(rec("ok")).ok)
+        assertTrue(p.engine.addClaim(PrivateClaim("e1", 1, 5)))
+        assertNull(BoxContents.problem(p.rows.content()))
+        bad.forEach { assertNotNull(BoxContents.problem(BoxContent(listOf(it)))) }
     }
 }

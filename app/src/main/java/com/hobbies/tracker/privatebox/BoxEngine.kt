@@ -321,7 +321,7 @@ class BoxEngine(
      * newest [PHONE_COPIES_KEEP] on the phone. Folder copies only when the folder's listing is complete, and only files this
      * box registered (another box's or an unknown key's files are never touched). Old keys go when no kept copy needs them.
      */
-    suspend fun prune(folder: DocStore?, localNames: Set<String>, isTestApp: Boolean) = lock.withLock {
+    suspend fun prune(folder: DocStore?, localNames: Set<String>, isTestApp: Boolean, externalRoots: Set<String>? = emptySet()) = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return
         val registry = registryOf(m).toMutableMap()
