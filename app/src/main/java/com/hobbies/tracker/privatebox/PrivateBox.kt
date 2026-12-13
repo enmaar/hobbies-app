@@ -92,12 +92,22 @@ object PrivateBox {
             engine(c).prepare(bytes, code)
         }
 
-    /** Opens the newest copy in the folder (a new phone without a game backup that points to one). */
-    suspend fun prepareNewest(c: Context, folder: DocStore?, code: String?): BoxEngine.Prep =
+    /** "Restore private box": the newest copy that opens, from what [pointers] name, the phone's copies and the folder. */
+    suspend fun prepareBest(c: Context, pointers: List<BoxPointer>, folder: DocStore?, code: String?): BoxEngine.Prep =
         guarded(c, BoxEngine.Prep.Failed(BoxResult.fail("BOX-E99"))) {
-            val bytes = engine(c).newestInFolder(folder, isTest) ?: return@guarded BoxEngine.Prep.Failed(BoxResult.fail("BOX-E41"))
-            engine(c).prepare(bytes, code)
+            val e = engine(c)
+            e.prepareBest(e.candidates(pointers, folder, isTest), code)
         }
+
+    /**
+     * Before a NEW box is made: does an earlier box exist somewhere (a backup on this phone points to one, or the backup
+     * folder has a copy)? Then the owner is asked to restore it first. Reads files only; creates nothing.
+     */
+    fun hasEarlierCopy(c: Context, localPointers: List<BoxPointer>, folder: DocStore?): Boolean {
+        if (localPointers.isNotEmpty()) return true
+        val sub = runCatching { folder?.subfolder(BoxEngine.folderName(isTest), create = false) }.getOrNull() ?: return false
+        return runCatching { sub.list() }.getOrDefault(emptyList()).any { it.name.endsWith(BoxContainer.EXT) }
+    }
 
     suspend fun commit(c: Context, p: BoxEngine.Prepared): BoxResult = guarded(c, BoxResult.fail("BOX-E99")) { engine(c).commit(p) }
 

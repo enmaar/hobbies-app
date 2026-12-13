@@ -38,22 +38,25 @@ object BoxRestore {
 
     suspend fun commit(c: Context, p: BoxEngine.Prepared): BoxResult = withContext(Dispatchers.IO) { PrivateBox.commit(c, p) }
 
-    /** The pointer of the newest backup kept on this phone that has one, or null. */
-    fun newestLocalPointer(c: Context): BoxPointer? = Backups.dir(c).listFiles().orEmpty()
+    /** Every box pointer the game backups kept on this phone carry (their order doesn't matter: the run decides). */
+    fun localPointers(c: Context): List<BoxPointer> = Backups.dir(c).listFiles().orEmpty()
         .filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }
-        .sortedByDescending { it.lastModified() }
-        .firstNotNullOfOrNull { f: File -> runCatching { BackupFormat.privateBoxOf(BackupFormat.decode(Backups.readLimited(f.inputStream()))) }.getOrNull() }
+        .mapNotNull { f: File -> runCatching { BackupFormat.privateBoxOf(BackupFormat.decode(Backups.readLimited(f.inputStream()))) }.getOrNull() }
+        .distinct()
+
+    /** Before "Switch on": an earlier box exists (a local backup points to one, or the folder has a copy). */
+    suspend fun hasEarlierCopy(c: Context): Boolean = withContext(Dispatchers.IO) {
+        PrivateBox.hasEarlierCopy(c, localPointers(c), runCatching { Backups.chosenFolder(c) }.getOrNull())
+    }
 
     /**
-     * "Restore private box" on its own: the copy the newest local backup points to (else the newest copy in the backup
-     * folder: a new phone), opened with this phone's key or [code], then committed.
+     * "Restore private box" on its own: the newest copy (by backup run) that opens, among the ones the local backups point to,
+     * the phone's copies and the backup folder (a new phone); damaged copies are skipped. Opened with this phone's key or
+     * [code], then committed. The result names the run it came from.
      */
     suspend fun restoreLatest(c: Context, code: String?): BoxResult = withContext(Dispatchers.IO) {
         val folder = runCatching { Backups.chosenFolder(c) }.getOrNull()
-        val typed = code?.takeIf { it.isNotBlank() }
-        val prep = newestLocalPointer(c)?.let { PrivateBox.prepare(c, it, folder, typed) }
-            ?.takeUnless { it is BoxEngine.Prep.Failed && it.result.code == "BOX-E41" }
-            ?: PrivateBox.prepareNewest(c, folder, typed)
+        val prep = PrivateBox.prepareBest(c, localPointers(c), folder, code?.takeIf { it.isNotBlank() })
         when (prep) {
             is BoxEngine.Prep.Failed -> prep.result
             is BoxEngine.Prep.Ready -> PrivateBox.commit(c, prep.prepared)

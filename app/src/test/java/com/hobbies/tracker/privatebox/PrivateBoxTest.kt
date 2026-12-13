@@ -1,6 +1,7 @@
 package com.hobbies.tracker.privatebox
 
 import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.DocStore
 import com.hobbies.tracker.backup.PortableSettings
 import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.pictures.MemFolder
@@ -297,10 +298,141 @@ class PrivateBoxEngineTest {
     }
 
     @Test fun aLostPhoneKeyNeedsTheCode() = runBlocking {
-        val a = Phone("a"); on(a); add(a, "M")
+        val a = Phone("a"); val n = on(a); add(a, "M", 2)
+        val records = a.rows.content()
         a.wrapper.forget()
         assertFalse(a.engine.status().keyReadable)
         assertEquals("BOX-E20", a.engine.writeCopies(null, true).code)
+        // Round 1 H1: the code opens it again ("Check my code"), the records stay exactly as they are, copies work again.
+        assertEquals("BOX-E36", a.engine.checkCode(RecoveryCode.format(RecoveryCode.newSecret())).code)
+        assertFalse(a.engine.status().keyReadable)
+        assertTrue(a.engine.checkCode(n.formatted).ok)
+        assertTrue(a.engine.status().keyReadable)
+        assertEquals(records, a.rows.content())
+        assertTrue(a.engine.writeCopies(null, true).ok)
+        assertTrue(a.engine.empty().ok)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(1 to n2.groups[1]), null, true).ok)
+    }
+
+    @Test fun aLostPhoneKeyIsAlsoRenewedByARestoreWithTheCode() = runBlocking {
+        val a = Phone("a"); val n = on(a); add(a, "M", 2); a.engine.writeCopies(null, true)
+        val copy = File(a.engine.copiesDir, a.engine.pointerForSnapshot()!!.name).readBytes()
+        add(a, "NEWER")
+        a.wrapper.forget()
+        assertEquals("BOX-E34", (a.engine.prepare(copy, null) as BoxEngine.Prep.Failed).result.code)
+        val ready = a.engine.prepare(copy, n.formatted) as BoxEngine.Prep.Ready
+        val before = a.rows.content()
+        assertTrue(a.engine.commit(ready.prepared).ok)
+        assertTrue(a.engine.status().keyReadable)
+        // The box as it was is kept in a safety copy (under the key the code proved), and copies work again.
+        assertEquals(before, a.engine.newestSafety())
+        assertTrue(a.engine.writeCopies(null, true).ok)
+    }
+
+    @Test fun aNewBoxIsNotMadeOverAnEarlierOneUnlessTheOwnerSaysSo() = runBlocking {
+        val p = Phone("a")
+        val n = p.engine.beginSetup()
+        val typed = mapOf(0 to n.groups[0], 3 to n.groups[3])
+        assertEquals("BOX-E42", p.engine.finishSetup(n, typed, earlierCopy = true).code)
+        assertFalse(p.engine.status().on)
+        assertTrue(p.engine.finishSetup(n, typed, earlierCopy = true, startNewAnyway = true).ok)
+    }
+
+    @Test fun restoreTriesTheNewestCopyThatOpensAndSkipsDamagedOnes() = runBlocking {
+        val a = Phone("a"); val n = on(a); add(a, "M", 2)
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true); val older = a.engine.pointerForSnapshot()!!
+        add(a, "N")
+        a.engine.writeCopies(folder, true); val newest = a.engine.pointerForSnapshot()!!
+        val sub = folder.subs[BoxEngine.folderName(true)]!!
+        val (id, doc) = sub.docs.entries.first { it.value.first == newest.name }.let { it.key to it.value }
+        sub.docs[id] = doc.first to doc.second.copyOf(doc.second.size / 2)
+        // A new phone, no game backup at hand: the cut newest copy is skipped, the older one comes back.
+        val b = Phone("b")
+        val r = b.engine.prepareBest(b.engine.candidates(listOf(newest), folder, true), n.formatted) as BoxEngine.Prep.Ready
+        assertEquals(older.run, r.prepared.header.run)
+        assertTrue(b.engine.commit(r.prepared).ok)
+        // Nothing found at all: E41. Only damaged files: the damage is named.
+        assertEquals("BOX-E41", (Phone("c").engine.prepareBest(emptyList(), n.formatted) as BoxEngine.Prep.Failed).result.code)
+        assertNull(Phone("d").engine.find(BoxPointer(older.boxId, older.keyId, 999, "00"), folder, true))
+        val onlyCut = sub.docs.values.first { it.first == newest.name }.second
+        assertEquals("BOX-E30", (Phone("e").engine.prepareBest(listOf(onlyCut), n.formatted) as BoxEngine.Prep.Failed).result.code)
+    }
+
+    @Test fun anOldCodeNeverQuietlyPicksAnOlderCopy() = runBlocking {
+        val a = Phone("a"); val n1 = on(a); add(a, "M")
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4]), folder, true).ok)
+        val b = Phone("b")
+        // The newest copy needs the new code: the old code stops there (it doesn't fall back to the old key's copy).
+        assertEquals("BOX-E36", (b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Failed).result.code)
+        assertTrue(b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n2.formatted) is BoxEngine.Prep.Ready)
+    }
+
+    @Test fun manySnapshotsOfOneCopyNeverPushOlderKeptCopiesOut() = runBlocking {
+        val a = Phone("a"); on(a)
+        val folder = MemFolder()
+        val kept = (1..7).map {
+            a.engine.writeCopies(folder, true)
+            repeat(6) { a.engine.pointerForSnapshot() } // safety copies, sync, "Save a copy"...
+            a.engine.pointerForSnapshot()!!
+        }
+        repeat(BoxEngine.LOG_KEEP) { a.engine.pointerForSnapshot() }
+        a.engine.prune(folder, emptySet(), true)
+        kept.forEach { assertNotNull(it.name, a.engine.find(it, folder, true)) }
+    }
+
+    @Test fun aCrashWhileWritingACopyKeepsThePreviousPointer() = runBlocking {
+        for (step in listOf("copy-phone", "copy-folder")) {
+            val a = Phone("crash-$step"); on(a); add(a, "M")
+            val folder = MemFolder()
+            assertTrue(a.engine.writeCopies(folder, true).ok)
+            val first = a.engine.pointerForSnapshot()!!
+            add(a, "N")
+            crashAt = step
+            runCatching { a.engine.writeCopies(folder, true) }
+            assertEquals(step, first, a.engine.pointerForSnapshot())
+            // The next run works and doesn't reuse a name.
+            assertTrue(step, a.engine.writeCopies(folder, true).ok)
+            val next = a.engine.pointerForSnapshot()!!
+            assertTrue(step, next.run > first.run + 1)
+            assertNotNull(a.engine.find(next, folder, true))
+        }
+    }
+
+    @Test fun aRevokedFolderAndAnOlderFormatAreRefusedSafely() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "M")
+        assertTrue(a.engine.writeCopies(null, true).ok)
+        val first = a.engine.pointerForSnapshot()!!
+        val revoked = object : MemFolder() { override fun subfolder(name: String, create: Boolean): DocStore? = throw SecurityException("permission revoked") }
+        assertEquals("BOX-E24", a.engine.writeCopies(revoked, true).code)
+        assertEquals(first, a.engine.pointerForSnapshot())
+        assertEquals("BOX-E24", a.engine.status().copyError)
+        // A container whose label says format 0 (older than any real one): refused as damaged before any key is used.
+        val bytes = File(a.engine.copiesDir, first.name).readBytes()
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val at = text.indexOf("\"fmt\":1")
+        assertTrue(at > 0)
+        val old = bytes.copyOf().also { it[at + 6] = '0'.code.toByte() }
+        val before = a.rows.content()
+        assertEquals("BOX-E30", (a.engine.prepare(old, null) as BoxEngine.Prep.Failed).result.code)
+        assertEquals(before, a.rows.content())
+    }
+
+    @Test fun aNewPhoneNeverReusesAFileNameTheOldPhoneWrote() = runBlocking {
+        val a = Phone("a"); val n = on(a)
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true); val firstPtr = a.engine.pointerForSnapshot()!!
+        repeat(3) { a.engine.writeCopies(folder, true) }
+        val b = Phone("b")
+        val r = b.engine.prepare(a.engine.find(firstPtr, folder, true)!!, n.formatted) as BoxEngine.Prep.Ready
+        assertTrue(b.engine.commit(r.prepared).ok)
+        val names = folder.subs[BoxEngine.folderName(true)]!!.docs.values.map { it.first }.toSet()
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        assertFalse(b.engine.pointerForSnapshot()!!.name in names)
     }
 
     @Test fun rotationKeepsOldCopiesOpenableUntilPruned() = runBlocking {
@@ -320,8 +452,11 @@ class PrivateBoxEngineTest {
         // The old copy still opens with the old code on a new phone.
         val old = a.engine.find(oldPtr, folder, true)!!
         assertTrue(Phone("b").engine.prepare(old, n1.formatted) is BoxEngine.Prep.Ready)
-        // The safety copy was re-encrypted under the new key.
+        // The safety copy was re-encrypted under the new key (its label names the new key) and still opens.
         assertNotNull(a.engine.newestSafety())
+        a.engine.safetyDir.listFiles()!!.forEach {
+            assertEquals(n2.keyId, (BoxContainer.read(it.readBytes()) as BoxContainer.Read.Ok).parts.header.keyId)
+        }
         // Many later runs: the old copy falls out of every kept root and the old key goes.
         repeat(BoxEngine.LOG_KEEP + 2) { a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot(); a.engine.prune(folder, emptySet(), true) }
         assertEquals(0, a.engine.status().oldKeys)
@@ -350,9 +485,12 @@ class PrivateBoxEngineTest {
 
     @Test fun emptyingKeepsASafetyCopyAndTheBoxStaysOn() = runBlocking {
         val a = Phone("a"); on(a); add(a, "M", 3)
+        a.engine.addClaim(PrivateClaim("e1", 1, 5))
         val before = a.rows.content()
         assertTrue(a.engine.empty().ok)
         assertEquals(0, a.rows.content().records.size)
+        // Claims stay: a paid reward is never paid again (rule 5).
+        assertEquals(listOf("e1"), a.rows.content().claims.map { it.eventId })
         assertEquals(before, a.engine.newestSafety())
         assertTrue(a.engine.status().on)
     }
@@ -367,5 +505,17 @@ class PrivateBoxEngineTest {
         assertFalse(text.contains("prv_"))
         assertFalse(text.contains(a.engine.keys.read().entries.single().wrapR))
         assertTrue(text.contains(p!!.sha256))
+    }
+}
+
+class PrivateBoxCrashLogTest {
+    @Test fun aCrashInsideThePrivateBoxLeavesOnlyAMarker() {
+        val t = com.hobbies.tracker.system.CrashLog.entryText("2026 · v1", "backup", "java.lang.IllegalStateException: P412B-SECRET\n\tat com.hobbies.tracker.privatebox.BoxEngine.commit(BoxEngine.kt:1)")
+        assertFalse(t.contains("P412B-SECRET")); assertFalse(t.contains("BoxEngine"))
+        assertTrue(t.contains("BOX-CRASH"))
+        val w = com.hobbies.tracker.system.CrashLog.entryText("2026 · v1", "privatebox restore", "anything P412B-SECRET")
+        assertFalse(w.contains("P412B-SECRET"))
+        // Other crashes keep their trace (unchanged behaviour).
+        assertTrue(com.hobbies.tracker.system.CrashLog.entryText("2026 · v1", "home", "at com.hobbies.tracker.ui.Home").contains("ui.Home"))
     }
 }

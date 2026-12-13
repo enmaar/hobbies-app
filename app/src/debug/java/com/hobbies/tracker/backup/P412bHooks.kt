@@ -21,6 +21,7 @@ import java.io.File
  *   rotate           : "Make a new recovery code" (the old code is kept as "old").
  *   gamerestore      : restores the newest daily backup, game only: the box must not change.
  *   combined:<right|wrong> : the newest daily backup, game AND box (the box copy is opened before the game commits).
+ *   forgetkey        : forgets only this phone's Keystore key (the box files stay): a Keystore reset.
  *   foldercut        : cuts the newest container in the stand-in folder in half (the phone copy stays).
  *   crash_at:<step>  : the next box restore kills the app at that step (restore-safety, restore-intent, restore-keys, restore-committed).
  *   recover          : PrivateBox.recoverOnStart (what the app does on start).
@@ -70,6 +71,8 @@ object P412bHooks {
                     line("PHONE_HAS_COPY", p != null && File(PrivateBox.engine(app).copiesDir, p.name).isFile)
                 }
                 cmd == "newphone" -> line("NEWPHONE", PrivateBox.simulateNewPhone(app))
+                // Only this phone's Keystore key goes (a Keystore reset); the box files stay.
+                cmd == "forgetkey" -> line("FORGOT_KEY", runCatching { com.hobbies.tracker.privatebox.KeystoreWrapper("hobbies.test.box.v1").forget() }.isSuccess)
                 cmd.startsWith("restore:") -> line("RESTORE_CODE", BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restore:"))).code)
                 cmd.startsWith("checkcode:") -> line("CHECK_CODE", PrivateBox.engine(app).checkCode(code(app, cmd.removePrefix("checkcode:")).orEmpty()).code)
                 cmd == "rotate" -> {

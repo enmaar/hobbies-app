@@ -51,6 +51,13 @@ class KeyStoreFile(private val file: File) {
         write(cur.copy(entries = cur.entries + e))
     }
 
+    /** Replaces one entry's phone wrap (after the recovery code proved the key); nothing else changes. */
+    fun replaceLocal(keyId: String, local: String) {
+        val cur = read()
+        if (cur.entry(keyId) == null) error("BOX-E10")
+        write(cur.copy(entries = cur.entries.map { if (it.keyId == keyId) it.copy(local = local) else it }))
+    }
+
     fun remove(keyIds: Set<String>) {
         if (keyIds.isEmpty()) return
         val cur = read()

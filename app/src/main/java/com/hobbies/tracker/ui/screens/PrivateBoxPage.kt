@@ -54,6 +54,10 @@ object PrivateBoxLabState {
     /** A new key waiting for its code to be typed back (setup or rotation); only in memory. */
     var pending by mutableStateOf<BoxEngine.NewKey?>(null)
     var rotating by mutableStateOf(false)
+    /** An earlier box exists (a local backup points to one, or the folder has a copy): restore it before a new box. */
+    var earlier by mutableStateOf(false)
+    /** The owner chose "Start a new box anyway" for the pending setup. */
+    var startNew by mutableStateOf(false)
     /** The two group positions (0-based) the owner must type back. */
     var ask by mutableStateOf(listOf(1, 6))
 }
@@ -85,6 +89,7 @@ fun LazyListScope.privateBoxItems() {
             PrivateBoxLabState.status = withContext(Dispatchers.IO) {
                 if (PrivateBox.isOn(ctx)) PrivateBox.guarded(ctx, null) { PrivateBox.engine(ctx).status() } else null
             }
+            PrivateBoxLabState.earlier = PrivateBoxLabState.status == null && runCatching { BoxRestore.hasEarlierCopy(ctx) }.getOrDefault(false)
         }
         fun act(block: suspend () -> BoxResult?) {
             scope.launch {
@@ -100,7 +105,7 @@ fun LazyListScope.privateBoxItems() {
                 if (st == null) "Off: no box, no key, no file on this phone."
                 else "On · ${st.records} records · ${st.claims} claims · backup run ${st.run}" +
                     (if (st.oldKeys > 0) " · ${st.oldKeys} older key(s) kept for older copies" else "") +
-                    (if (!st.keyReadable) " · this phone can't open its key: restore with your code" else ""),
+                    (if (!st.keyReadable) " · this phone can't open its key: type your code in Check my code" else ""),
                 color = C.Text,
             )
             st?.copyError?.let { Note("Last copy failed: " + com.hobbies.tracker.privatebox.BoxMessages.text(it), color = C.Amber) }
@@ -128,7 +133,7 @@ fun LazyListScope.privateBoxItems() {
                             val r = withContext(Dispatchers.IO) {
                                 PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) {
                                     if (PrivateBoxLabState.rotating) PrivateBox.engine(ctx).finishRotation(n, typed, Backups.chosenFolder(ctx), true)
-                                    else PrivateBox.engine(ctx).finishSetup(n, typed)
+                                    else PrivateBox.engine(ctx).finishSetup(n, typed, BoxRestore.hasEarlierCopy(ctx), PrivateBoxLabState.startNew)
                                 }
                             }
                             PrivateBoxLabState.message = r.message
@@ -156,8 +161,10 @@ fun LazyListScope.privateBoxItems() {
         val on = PrivateBoxLabState.status != null
         HCard {
             if (!on) {
-                if (BoxRestore.newestLocalPointer(ctx) != null) Note("A backup on this phone has a private box copy: recover it below before starting a new box.", color = C.Amber)
-                PrimaryButton("Switch on the private box", { newAsk(); PrivateBoxLabState.rotating = false; PrivateBoxLabState.pending = PrivateBox.engine(ctx).beginSetup() })
+                if (PrivateBoxLabState.earlier) {
+                    Note("A private box copy already exists (in a backup on this phone or in your backup folder). Restore it below with your recovery code.", color = C.Amber)
+                    SecondaryButton("Start a new box anyway", { newAsk(); PrivateBoxLabState.rotating = false; PrivateBoxLabState.startNew = true; PrivateBoxLabState.pending = PrivateBox.engine(ctx).beginSetup() })
+                } else PrimaryButton("Switch on the private box", { newAsk(); PrivateBoxLabState.rotating = false; PrivateBoxLabState.startNew = false; PrivateBoxLabState.pending = PrivateBox.engine(ctx).beginSetup() })
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     PrimaryButton("Add 5 fake records", { act { addFakeRecords(ctx) } }, Modifier.weight(1f))

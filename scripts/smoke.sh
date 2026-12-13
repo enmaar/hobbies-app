@@ -2837,8 +2837,14 @@ r=$(hook --es test_p412b "checkcode:old"); p412b "the old code no longer opens t
 p412b "the old key is kept for older copies" "$(val "$r" OLD_KEYS)" "1"
 r=$(hook --es test_p412b "backup,free:1000,restore:right,free:off"); echo "$r" | grep -E "^(BACKUP|RESTORE|FREE)"
 p412b "no space: the restore changes nothing" "$(val "$r" RESTORE_CODE)/$(val "$r" BOX_HASH)" "BOX-E38/$h1"
+# A Keystore reset (the box files stay): copies stop with BOX-E20 until the code is typed in "Check my code"; then they work again.
+r=$(hook --es test_p412b "forgetkey,backup"); echo "$r" | grep -E "^(FORGOT|COPY|KEY)"
+p412b "a lost phone key stops the copies" "$(val "$r" COPY_ERROR)/$(val "$r" KEY_READABLE)" "BOX-E20/false"
+r=$(hook --es test_p412b "checkcode:right,backup"); echo "$r" | grep -E "^(CHECK|COPY|KEY)"
+p412b "the code renews the phone key and copies work again" "$(val "$r" CHECK_CODE)/$(val "$r" KEY_READABLE)/$(val "$r" COPY_ERROR)/$(val "$r" BOX_HASH)" "OK/true/none/$h1"
+# The newest folder copy is cut off: on a new phone the next valid copy (same key, older run) is restored instead.
 r=$(hook --es test_p412b "foldercut,newphone,restore:right"); echo "$r" | grep -E "^(FOLDER_CUT|RESTORE|BOX_ON)"
-p412b "a cut-off copy in the folder is refused on a new phone" "$(val "$r" RESTORE_CODE)/$(val "$r" BOX_ON)" "BOX-E30/false"
+p412b "a cut-off newest copy is skipped on a new phone" "$(val "$r" RESTORE_CODE)/$(val "$r" BOX_ON)/$(val "$r" BOX_HASH)" "OK/true/$h1"
 hook --es test_p412b reset > /dev/null
 check p412b
 echo "P4-12b device checks failed: $p412b_fail"

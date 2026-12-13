@@ -194,7 +194,8 @@ object Backups {
         val boxFolder = if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c)) runCatching { chosenFolder(c) }.getOrNull() else null
         com.hobbies.tracker.privatebox.PrivateBox.writeCopies(c, boxFolder)
         val r = backupGameLocked(c)
-        com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, localBoxNames(c))
+        // Only with a box: an app without one never decodes its backups for this.
+        if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c)) com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, localBoxNames(c))
         return r
     }
 

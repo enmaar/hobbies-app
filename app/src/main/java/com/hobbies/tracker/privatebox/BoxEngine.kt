@@ -42,7 +42,7 @@ object BoxMessages {
         "BOX-ON" -> "The private box is already switched on."
         "BOX-E01" -> "The groups you typed don't match the code. Nothing was saved; try again."
         "BOX-E10", "BOX-E11" -> "A file of the private box couldn't be saved. Nothing was changed."
-        "BOX-E20" -> "This phone can't open its private box key any more. Restore the box with your recovery code."
+        "BOX-E20" -> "This phone can't open its private box key any more. Type your recovery code in \"Check my code\" to open it again."
         "BOX-E21" -> "The recovery part of the private box key looks damaged. Make a new recovery code."
         "BOX-E22" -> "The private box copy on this phone didn't pass its check."
         "BOX-E23" -> "The private box copy in your backup folder didn't pass its check."
@@ -50,7 +50,7 @@ object BoxMessages {
         "BOX-E30" -> "That file isn't a readable private box copy (damaged or cut off). Nothing was changed."
         "BOX-E31" -> "That private box copy was made by a newer version of Hobbies. Update the app first. Nothing was changed."
         "BOX-E32" -> "That private box copy belongs to the other app (Hobbies and Hobbies Test never share one). Nothing was changed."
-        "BOX-E33" -> "That copy belongs to a different private box than the one on this phone. Empty this phone's box first (a safety copy is kept). Nothing was changed."
+        "BOX-E33" -> "That copy belongs to a different private box than the one on this phone. Nothing was changed."
         "BOX-E34" -> "This phone doesn't have the key for that copy. Type your recovery code."
         "BOX-E35" -> "That code has a typing mistake (the last group doesn't match). Check it and try again."
         "BOX-E36" -> "This code doesn't open this box. Nothing was changed."
@@ -59,6 +59,7 @@ object BoxMessages {
         "BOX-E39" -> "The restored private box didn't match its copy, so the box was put back as it was."
         "BOX-E40" -> "An interrupted private box restore couldn't be checked yet. It is checked again next time."
         "BOX-E41" -> "No private box copy was found."
+        "BOX-E42" -> "A private box copy already exists. Restore it with your recovery code first, or choose \"Start a new box anyway\"."
         else -> "Something went wrong with the private box. Nothing was changed."
     }
 }
@@ -154,10 +155,15 @@ class BoxEngine(
     private fun entryFor(n: NewKey) = KeyFile.Entry(n.boxId, n.keyId, B64.e(wrapper.wrap(n.k, localAad(n.boxId, n.keyId))),
         B64.e(n.wrapR), BoxCrypto.sha256Hex(n.wrapR), clock())
 
-    suspend fun finishSetup(n: NewKey, typed: Map<Int, String>): BoxResult = lock.withLock {
-        if (!confirms(n, typed)) return BoxResult.fail("BOX-E01")
+    /**
+     * [earlierCopy]: a backup on this phone or the backup folder already has a private box copy. Then a new box is only made
+     * when the owner chose "Start a new box anyway" ([startNewAnyway]); the normal way is to restore the earlier box first.
+     */
+    suspend fun finishSetup(n: NewKey, typed: Map<Int, String>, earlierCopy: Boolean = false, startNewAnyway: Boolean = false): BoxResult = lock.withLock {
         val m = rows.meta()
         if (isOn(m)) return BoxResult.fail("BOX-ON")
+        if (earlierCopy && !startNewAnyway) return BoxResult.fail("BOX-E42")
+        if (!confirms(n, typed)) return BoxResult.fail("BOX-E01")
         keys.add(entryFor(n))
         rows.setMeta(mapOf(BOX_ID to n.boxId, KEY_ID to n.keyId, RUN to (m[RUN] ?: "0")))
         BoxResult.ok("The private box is on.")
@@ -193,8 +199,21 @@ class BoxEngine(
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
         val secret = (RecoveryCode.parse(typed) as? RecoveryCode.Parsed.Ok)?.secret ?: return BoxResult.fail("BOX-E35")
         val e = keys.read().entry(m[KEY_ID]!!)!!
-        val ok = BoxCrypto.open(RecoveryCode.recoveryKey(secret, e.boxId), BoxContainer.wrapAad(e.boxId, e.keyId, env), B64.d(e.wrapR)) != null
-        if (ok) BoxResult.ok("Yes, this code opens your private box.") else BoxResult.fail("BOX-E36")
+        val wrapR = B64.d(e.wrapR)
+        val k = BoxCrypto.open(RecoveryCode.recoveryKey(secret, e.boxId), BoxContainer.wrapAad(e.boxId, e.keyId, env), wrapR)
+            ?.takeIf { it.size == BoxCrypto.KEY_BYTES } ?: return BoxResult.fail("BOX-E36")
+        if (keyOf(e) != null) return BoxResult.ok("Yes, this code opens your private box.")
+        // This phone lost its own key (Keystore reset) but the box is still here: the code just proved the key, so it is
+        // wrapped again with this phone's key. Records stay exactly as they are; copies and rotation work again.
+        if (BoxCrypto.sha256Hex(wrapR) != e.wrapRSha) return BoxResult.fail("BOX-E21")
+        rewrapLocal(e, k)
+        BoxResult.ok("Yes, this code opens your private box. This phone's key was renewed, so private box copies work again.")
+    }
+
+    /** Replaces [e]'s phone wrap with a new one of [k] (the recovery part stays as it is) and checks it opens again. */
+    private fun rewrapLocal(e: KeyFile.Entry, k: ByteArray) {
+        keys.replaceLocal(e.keyId, B64.e(wrapper.wrap(k, localAad(e.boxId, e.keyId))))
+        if (keys.read().entry(e.keyId)?.let(::keyOf)?.contentEquals(k) != true) error("BOX-E10")
     }
 
     // ------------------------------------------------------------------ records (P4-15 and the test page)
@@ -218,7 +237,13 @@ class BoxEngine(
      */
     private suspend fun writeOne(m: Map<String, String>, keyId: String, k: ByteArray, wrapR: ByteArray, folder: DocStore?, isTestApp: Boolean, requireFolder: Boolean): Written {
         val boxId = m[BOX_ID]!!
-        val run = (m[RUN]?.toLongOrNull() ?: 0) + 1
+        // Names never repeat: after a restore of an older copy (or on a new phone) the run moves past every copy of this
+        // box already on the phone or in the folder, so pruning (by name) and finding (by name) never mix two files up.
+        val sub = folder?.let { f -> runCatching { f.subfolder(folderName(isTestApp), create = true) }.getOrNull() }
+        val taken = copiesDir.listFiles().orEmpty().map { it.name }.toSet() +
+            (sub?.let { runCatching { it.list() }.getOrNull() }.orEmpty().map { it.name })
+        val highest = taken.mapNotNull { BoxContainer.parseName(it.removeSuffix(".tmp")) }.filter { it.first == boxId.take(8) }.maxOfOrNull { it.second } ?: 0
+        val run = maxOf(m[RUN]?.toLongOrNull() ?: 0, highest) + 1
         rows.setMeta(mapOf(RUN to run.toString()))
         val content = rows.content()
         val bytes = BoxContainer.build(content, k, wrapR, env, boxId, keyId, run)
@@ -235,7 +260,6 @@ class BoxEngine(
         val pointer = BoxPointer(boxId, keyId, run, BoxCrypto.sha256Hex(bytes))
         var folderProblem: String? = null
         if (folder != null) {
-            val sub = runCatching { folder.subfolder(folderName(isTestApp), create = true) }.getOrNull()
             if (sub == null) folderProblem = "BOX-E24"
             else {
                 var docId: String? = null
@@ -285,7 +309,8 @@ class BoxEngine(
         val m = rows.meta()
         if (!isOn(m)) return null
         val p = pointerOf(m) ?: return null
-        val log = (logOf(m) + p.name).takeLast(LOG_KEEP)
+        // Distinct names, newest last: many snapshots of the same copy (safety copies, sync) never push older copies out.
+        val log = (logOf(m).filter { it != p.name } + p.name).takeLast(LOG_KEEP)
         rows.setMeta(mapOf(LOG to json.encodeToString(names, log)))
         p
     }
@@ -361,14 +386,17 @@ class BoxEngine(
         keys.read().entry(p.header.keyId)?.let(::keyOf)?.let { BoxContainer.content(p, it) }
     }
 
-    /** "Empty the private box": an encrypted safety copy first, then no records and no claims (keys stay). */
+    /**
+     * "Empty the private box": an encrypted safety copy first, then no records. Claims stay (a reward that was paid is never
+     * paid again, rule 5), and so do the keys.
+     */
     suspend fun empty(): BoxResult = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
         val e = keys.read().entry(m[KEY_ID]!!)!!
         val k = keyOf(e) ?: return BoxResult.fail("BOX-E20")
         runCatching { writeSafety(m, rows.content(), k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
-        rows.replaceAll(BoxContent(), m)
+        rows.replaceAll(BoxContent(claims = rows.content().claims), m)
         BoxResult.ok("The private box is empty. A safety copy of what was in it is kept on this phone.")
     }
 
@@ -425,17 +453,22 @@ class BoxEngine(
         val current = rows.content()
         val target = BoxContents.restored(current, p.content)
         val expected = BoxContents.hash(target)
+        // The copy's key as this phone holds it: null = not here yet; a dead phone wrap (Keystore reset) is renewed below,
+        // because opening the copy with the code just proved that key.
+        val known = keys.read().entry(p.header.keyId)
+        val renew = known != null && keyOf(known) == null
         if (on) {
             val e = keys.read().entry(m[KEY_ID]!!)!!
-            val k = keyOf(e)
+            val k = keyOf(e) ?: p.k.takeIf { e.keyId == p.header.keyId }
             if (k == null) { if (current.records.isNotEmpty() || current.claims.isNotEmpty()) return BoxResult.fail("BOX-E20") }
             else runCatching { writeSafety(m, current, k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
         }
         checkpoint("restore-safety")
         BoxFiles.writeAtomic(intentFile, json.encodeToString(Intent.serializer(), Intent(expected, p.header.keyId, clock())).toByteArray())
         checkpoint("restore-intent")
-        if (keys.read().entry(p.header.keyId) == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
+        if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
+        else if (renew) rewrapLocal(known, p.k)
         checkpoint("restore-keys")
         val name = BoxContainer.name(p.header.boxId, p.header.run)
         val newMeta = buildMap {
@@ -454,7 +487,7 @@ class BoxEngine(
             return BoxResult.fail("BOX-E39")
         }
         intentFile.delete()
-        BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records, checked against the copy.")
+        BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy.")
     }
 
     /**
@@ -484,11 +517,41 @@ class BoxEngine(
         return null
     }
 
-    /** The newest container in the folder (by run), whatever box: for a new phone without a game backup. */
-    fun newestInFolder(folder: DocStore?, isTestApp: Boolean): ByteArray? {
-        val sub = runCatching { folder?.subfolder(folderName(isTestApp), create = false) }.getOrNull() ?: return null
-        val d = runCatching { sub.list() }.getOrDefault(emptyList()).filter { BoxContainer.parseName(it.name) != null }
-            .maxByOrNull { BoxContainer.parseName(it.name)!!.second } ?: return null
-        return runCatching { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }.getOrNull()
+    /**
+     * Every container that could be restored, newest run first, each file once: the ones [pointers] name (the game backups
+     * kept on this phone) and every copy in the folder. A damaged file still counts here (by its name's run); [prepareBest]
+     * skips it.
+     */
+    fun candidates(pointers: List<BoxPointer>, folder: DocStore?, isTestApp: Boolean): List<ByteArray> {
+        val found = mutableListOf<Pair<Long, ByteArray>>()
+        pointers.distinct().forEach { p -> find(p, folder, isTestApp)?.let { found += p.run to it } }
+        copiesDir.listFiles().orEmpty().forEach { f -> BoxContainer.parseName(f.name)?.let { n -> runCatching { found += n.second to f.readBytes() } } }
+        val sub = runCatching { folder?.subfolder(folderName(isTestApp), create = false) }.getOrNull()
+        if (sub != null) runCatching { sub.list() }.getOrDefault(emptyList()).forEach { d ->
+            val n = BoxContainer.parseName(d.name) ?: return@forEach
+            runCatching { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }.getOrNull()?.let { found += n.second to it }
+        }
+        return found.sortedByDescending { it.first }.distinctBy { BoxCrypto.sha256Hex(it.second) }.map { it.second }
+    }
+
+    /**
+     * "Restore private box": tries the candidates newest first. Damaged, cut-off, newer-format, other-app and other-box files
+     * are skipped (the next one is tried); a missing, mistyped or wrong code stops at once (an older copy under an older key
+     * is never picked just because an old code happens to open it). This phone's own box goes before any other box.
+     */
+    suspend fun prepareBest(candidates: List<ByteArray>, typedCode: String?): Prep {
+        val boxId = rows.meta()[BOX_ID]
+        val ordered = candidates.sortedByDescending { b -> (BoxContainer.read(b) as? BoxContainer.Read.Ok)?.parts?.header?.boxId?.let { it == boxId } ?: false }
+        var first: Prep.Failed? = null
+        for (b in ordered) {
+            when (val r = prepare(b, typedCode)) {
+                is Prep.Ready -> return r
+                is Prep.Failed -> {
+                    if (r.result.code in setOf("BOX-E34", "BOX-E35", "BOX-E36")) return r
+                    if (first == null) first = r
+                }
+            }
+        }
+        return first ?: Prep.Failed(BoxResult.fail("BOX-E41"))
     }
 }
