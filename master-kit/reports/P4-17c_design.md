@@ -1,6 +1,6 @@
 # P4-17c design: key age in the private box copies (RISKY child of P4-17a)
 
-**Status:** DESIGN, waiting for the owner's card. No code until approved. Authorized as part of P4-17a
+**Status:** DESIGN **APPROVED by the owner 2026-12-13 23:29 UTC (option A) = D168**. Built after P4-17a is accepted. Authorized as part of P4-17a
 (owner 2026-12-13 23:10 UTC, D164: "a RISKY child with its own design card"). Branch `claude/project-thread-ttfjru`.
 **Risk: RISKY** under D144: it changes the encrypted private-box copy (a backup format) and the phone's key list.
 Not sync, not item/log IDs, not the game save format (`BackupFormat` stays at 15); the box copy *is* a backup format, so
