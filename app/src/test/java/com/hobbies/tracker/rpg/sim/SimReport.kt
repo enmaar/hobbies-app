@@ -141,7 +141,7 @@ class SimReport(private val runs: Int, private val classRuns: Int) {
 
         line("## 5. Difficulty: Adventure (today) vs Cozy (missed days cost nothing)")
         line()
-        line("Cozy is simulated with the app's own break-day rule: every day without activity is a break day (no HP, XP or home loss).")
+        line("Cozy runs through the hero's own Cozy mark (P4-14b, D157 break-day rule): every quiet day is a break day (no HP, XP or home loss).")
         line()
         line("Break days also keep the streak going, so the Flame perk's streak bonus can differ a little too.")
         line()

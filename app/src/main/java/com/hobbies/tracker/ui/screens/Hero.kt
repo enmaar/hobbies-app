@@ -185,7 +185,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState) {
         }
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
@@ -310,6 +310,8 @@ private fun ClassPicker(padding: PaddingValues) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var pick by remember { mutableStateOf<HeroClass?>(null) }
+    var fav by remember { mutableStateOf<com.hobbies.tracker.data.Moment?>(null) }
+    val prefs by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     LazyColumn(
@@ -320,7 +322,7 @@ private fun ClassPicker(padding: PaddingValues) {
         item {
             Text("⚔️ Create your hero", style = MaterialTheme.typography.headlineMedium, color = C.Text)
             Spacer(Modifier.height(4.dp))
-            Text("Your hobbies become an adventure. Pick a class: it gives +20% XP from one kind of hobby. Everything you've already done counts, so you won't start at level 1.", color = C.Muted)
+            Text("Your hobbies become an adventure. Pick a class for your look and title, and your favourite hobby: it earns +20% XP. Everything you've already done counts, so you won't start at level 1.", color = C.Muted)
         }
         HeroClass.entries.forEach { c ->
             item {
@@ -335,12 +337,18 @@ private fun ClassPicker(padding: PaddingValues) {
                         Spacer(Modifier.width(14.dp))
                         Column {
                             Text(c.label, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            Text(c.bonusText, color = Color(c.color), fontSize = 13.sp)
                             Text("Starts with: ${c.weapons[0]}", color = C.Faint, fontSize = 12.sp)
                         }
                     }
                 }
             }
+        }
+        item {
+            val choices = com.hobbies.tracker.data.Moment.entries.filter { com.hobbies.tracker.data.MomentSwitch.isOn(it, prefs.ui) }
+            com.hobbies.tracker.ui.components.ChoiceRow(
+                title = "Favourite hobby", hint = "+20% XP from it. You can change it later.",
+                options = choices.map { "${it.emoji} ${it.label}" }, selected = choices.indexOf(fav),
+            ) { fav = choices[it] }
         }
         item {
             OutlinedTextField(
@@ -356,10 +364,10 @@ private fun ClassPicker(padding: PaddingValues) {
                     // App-wide scope: this screen is swapped for the hero screen as soon as the class is saved,
                     // and a screen scope would then cancel the first rewards halfway.
                     ctx.appScope.launch {
-                        runCatching { ctx.rpgStore.create(c, name) }.onFailure { CrashLog.error(ctx, "create hero", it); busy = false }
+                        runCatching { ctx.rpgStore.create(c, name, fav) }.onFailure { CrashLog.error(ctx, "create hero", it); busy = false }
                     }
                 },
-                enabled = pick != null && !busy, modifier = Modifier.fillMaxWidth(),
+                enabled = pick != null && fav != null && !busy, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = C.Violet, contentColor = C.Bg),
             ) { Text(if (busy) "Counting your past adventures…" else "Begin the adventure", fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp)) }
         }
@@ -540,6 +548,66 @@ private fun BreakRow(prefs: Settings) {
             }) { Text(if (since != null) "I'm back" else "Take a break", color = C.Violet, fontWeight = FontWeight.Bold) }
         }
     }
+}
+
+/**
+ * P4-14b (D157, D158): the favourite hobby. Until one is picked the class bonus stays exactly as before; after a pick the
+ * favourite earns +20 % XP from that moment on (nothing earned earlier changes).
+ */
+@Composable
+private fun FavouriteCard(st: com.hobbies.tracker.rpg.RpgState, prefs: Settings, readOnly: Boolean) {
+    val ctx = LocalContext.current
+    val fav = com.hobbies.tracker.rpg.Stable.favourite(st)
+    val picked = st.stable.favs.isNotEmpty()
+    val choices = com.hobbies.tracker.data.Moment.entries.filter { com.hobbies.tracker.data.MomentSwitch.isOn(it, prefs.ui) || it == fav }
+    var open by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val restoring = com.hobbies.tracker.backup.RestoreGuard.active
+    val canChange = !readOnly && !restoring && com.hobbies.tracker.rpg.Stable.canMark(st) && !busy
+    Section("Favourite hobby") {
+        when {
+            fav != null -> Text("${fav.emoji} ${fav.label} earns +20% XP. Your ${st.cls?.label ?: "class"} is your look and title.", color = C.Text, fontSize = 14.sp)
+            picked -> Text("Your favourite hobby isn't available in this version. Pick one again for its +20% XP.", color = C.Muted, fontSize = 14.sp)
+            else -> Text("Pick your favourite hobby: it earns +20% XP from now on. Until then your class bonus stays (${st.cls?.bonusText ?: ""}).", color = C.Muted, fontSize = 14.sp)
+        }
+        if (fav == com.hobbies.tracker.data.Moment.KOBO && !com.hobbies.tracker.data.MomentSwitch.isOn(fav, prefs.ui))
+            Text("Kobo reading is switched off, so it earns nothing right now. Pick another favourite if you like.", color = C.Faint, fontSize = 12.sp)
+        when {
+            readOnly -> Text("Your hero lives on another phone; change it there.", color = C.Faint, fontSize = 12.sp)
+            restoring -> Text("A backup is being restored. Try again in a moment.", color = C.Faint, fontSize = 12.sp)
+        }
+        if (open || !picked) {
+            com.hobbies.tracker.ui.components.ChoiceRow(
+                title = if (picked) "Change favourite" else "Favourite hobby",
+                hint = "Counts from the moment you pick it. XP you already earned stays.",
+                options = choices.map { "${it.emoji} ${it.label}" },
+                selected = choices.indexOf(fav),
+            ) { i ->
+                if (!canChange) return@ChoiceRow
+                val m = choices[i]
+                if (m == fav) { open = false; return@ChoiceRow }
+                busy = true
+                ctx.appScope.launch {
+                    val r = ctx.rpgStore.setFavourite(m)
+                    note = markNote(r)
+                    busy = false
+                    if (r == com.hobbies.tracker.rpg.RpgStore.MarkResult.DONE) open = false
+                }
+            }
+        } else if (canChange) {
+            com.hobbies.tracker.ui.components.TextAction("Change", { open = true })
+        }
+        note?.let { Text(it, color = C.Faint, fontSize = 12.sp) }
+    }
+}
+
+/** P4-14b: what a favourite or Cozy change says when it didn't go through (null when it did). */
+internal fun markNote(r: com.hobbies.tracker.rpg.RpgStore.MarkResult): String? = when (r) {
+    com.hobbies.tracker.rpg.RpgStore.MarkResult.DONE -> null
+    com.hobbies.tracker.rpg.RpgStore.MarkResult.BLOCKED -> "Not now: your hero can't be changed at the moment (restore running or hero on another phone)."
+    com.hobbies.tracker.rpg.RpgStore.MarkResult.NO_BACKUP -> "Nothing changed: the safety copy couldn't be written first. Check free space and try again."
+    com.hobbies.tracker.rpg.RpgStore.MarkResult.FAILED -> "Couldn't save. Nothing changed; try again."
 }
 
 @Composable
