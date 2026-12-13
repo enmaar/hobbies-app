@@ -78,7 +78,7 @@ class GenQueue(
         val h = history() ?: return Planned.Refused("no save history yet (create the hero first)")
         val t = now()
         val j = GenJob(newJobId(), r.category, r.targetAsset, r.targetVersion, r.entitlementRef, h, r.identityVersion, r.canonVersion,
-            r.profile, r.ordinal, r.privacy, r.route, GenRules.priorityOf(r.category), 1, GenState.PLANNED, t, t)
+            r.profile, r.ordinal, r.privacy, r.route, r.priority ?: GenRules.priorityOf(r.category), 1, GenState.PLANNED, t, t)
         store.byRequest(j.requestKey)?.let { old ->
             if (old.state == GenState.STALE_DEPENDENCY) {
                 val back = old.copy(state = GenState.PLANNED, reason = "planned again in its own save history", updatedAt = t)
@@ -274,8 +274,30 @@ class GenQueue(
         val j = store.get(jobId) ?: return Planned.Refused("unknown job")
         if (j.state != GenState.PERMANENT_FAILURE && j.state != GenState.CANCELLED_UNRELEASED) return Planned.Refused("only a failed or cancelled job is re-queued")
         if (j.history != history()) return Planned.Refused("this job belongs to another save history")
+        // D160: the owner's "Do this first" mark goes with the re-queue.
         return plan(GenRequest(j.category, j.targetAsset, j.entitlementRef, j.identityVersion, j.canonVersion, j.profile, j.privacy, j.route,
-            j.targetVersion, j.ordinal + 1))
+            j.targetVersion, j.ordinal + 1, priority = j.priority.takeIf { it == GenRules.OWNER_FIRST }))
+    }
+
+    sealed interface PriorityResult {
+        data class Done(val job: GenJob) : PriorityResult
+        data class Refused(val reason: String) : PriorityResult
+    }
+
+    /**
+     * P4-13b (D160): the owner's "Do this first" (on) or "Back to normal order" (off) for a job still on its way. Under the
+     * queue's lock and on a fresh read, so a pass running at the same time never writes an older copy over it. Changes
+     * only the priority: same job, same keys, nothing sent, no money intent.
+     */
+    suspend fun setOwnerFirst(jobId: String, on: Boolean): PriorityResult = lock.withLock {
+        val j = store.get(jobId) ?: return PriorityResult.Refused("unknown job")
+        if (j.state.final || j.state in DELIVERED_STEPS) return PriorityResult.Refused("this picture is no longer waiting")
+        if (j.history != history()) return PriorityResult.Refused("this job belongs to another save")
+        val p = if (on) GenRules.OWNER_FIRST else GenRules.priorityOf(j.category)
+        if (j.priority == p) return PriorityResult.Done(j)
+        val u = j.copy(priority = p, updatedAt = now())
+        store.update(u, GenEvent(u.updatedAt, "gen-priority", u.jobId, if (on) "owner first" else "normal order"))
+        PriorityResult.Done(u)
     }
 
     companion object {

@@ -222,6 +222,21 @@ test("priority: hero, then boss victories, then companion evolutions; a too-smal
   } finally { await t.j.close(); }
 });
 
+test("P4-13b (D160): the owner's 'Do this first' companion, sent as priority 0 ahead of a hero job, runs first; the batch passes the check", async () => {
+  const t = await setup();
+  try {
+    const cap = await approve(t.j.admin, { categories: ["hero", "companion"], maxRequests: 1, maxRequest: 500 });
+    const approvals = { "mock-hero": cap, "mock-companion": cap };
+    // The phone sends the marked job first and carries its priority as 0 (wire format 1 knows 0..9 only).
+    const jobs = [job({ category: "companion", route: "mock-companion", priority: 0 }), job({ priority: 0 })];
+    const out = await runBatch(batch(jobs), { ...t.ctx, approvals });
+    eq(out.map((r) => r.jobId).join(), jobs.map((x) => x.jobId).join(), "the stable sort keeps the phone's order: companion, then hero");
+    eq(out[0].answer, "DELIVERED", "the marked companion is delivered");
+    ok(out[1].answer === "DEFERRED" || out[1].answer === "REFUSED", "the hero waits: " + out[1].answer);
+    await rejects((async () => batch([job({ priority: -1 })]))(), /priority/, "a raw -1 would be refused: the phone never sends it");
+  } finally { await t.j.close(); }
+});
+
 test("a frozen journal: every job waits (DEFERRED), nothing is sent; after the owner unfreezes it runs", async () => {
   const t = await setup();
   try {

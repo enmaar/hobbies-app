@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -121,12 +122,13 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, C.Rose),
     PICTURES("pictures", "Picture library", Icons.Outlined.Palette, Color(0xFF9BE38B)),
     GEN_QUEUE("genqueue", "Generation queue", Icons.Outlined.Palette, Color(0xFFE3C58B)),
+    WORKSHOP("workshop", "AI Workshop", Icons.Outlined.AutoAwesome, C.Violet),
     PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
         fun of(key: String?, isTest: Boolean = BuildConfig.IS_TEST): SettingsPage? =
-            SettingsRoutes.pageKey(key, isTest)?.let { k -> entries.first { it.key == k } }
+            SettingsRoutes.pageKey(key, isTest, com.hobbies.tracker.generation.Generation.enabled)?.let { k -> entries.first { it.key == k } }
     }
 }
 
@@ -199,7 +201,9 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
                 SettingsPage.APPS to "Listen, Mihon, Nuvio, AniList, Trakt, Steam, PlayStation, game info",
                 SettingsPage.WIDGETS to "Home screen widgets, shortcuts and the +1 tile",
             ),
-            "Data" to listOf(
+            "Data" to listOfNotNull(
+                // P4-13b (D160): only where the generation queue exists (Hobbies Test today).
+                (SettingsPage.WORKSHOP to "Personal pictures for what you earned").takeIf { com.hobbies.tracker.generation.Generation.enabled },
                 SettingsPage.BACKUP to if (s.lastBackupAt > 0) "Last checked copy " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.lastBackupAt)) else "Backups, history and restore",
                 SettingsPage.ABOUT to if (BuildConfig.IS_TEST) "Version, crash reports, design system" else "Version, updates and crash reports",
             ),
@@ -210,7 +214,11 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
                 HCard(padding = PaddingValues(Space.xxs)) {
                     pages.forEachIndexed { i, (page, summary) ->
                         if (i > 0) CardDivider(Modifier.padding(horizontal = Space.s))
-                        NavRow(page.icon, page.tint, page.title, summary) { onOpen(page) }
+                        NavRow(page.icon, page.tint, page.title, summary) {
+                            // P4-13b review B-7 / round 2 B-N1: a fresh Workshop visit shows no message from an earlier one.
+                            if (page == SettingsPage.WORKSHOP) WorkshopState.message = null
+                            onOpen(page)
+                        }
                     }
                 }
             }
@@ -331,6 +339,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.ART_LAB -> if (BuildConfig.IS_TEST) artLabItems() else Unit  // P4-10: never drawn in the real app
                 SettingsPage.PICTURES -> if (BuildConfig.IS_TEST) pictureLibraryItems() else Unit  // P4-11: never drawn in the real app
                 SettingsPage.GEN_QUEUE -> if (BuildConfig.IS_TEST) generationQueueItems() else Unit  // P4-13a: never drawn in the real app
+                SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
                 SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b: never drawn in the real app (yet)
             }
         }
