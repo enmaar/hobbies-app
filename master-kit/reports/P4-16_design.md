@@ -1,6 +1,6 @@
 # P4-16 design: Basic-Fit attendance and weekly fitness progression
 
-Status: **DESIGN, waiting for the owner's card** (internal checks: final 9.1 / 8.8, last fix applied after the two allowed rounds, see §10) (paper only: no app code, fixtures, builds, tests or spending).
+Status: **APPROVED = D162** (owner card 2026-12-13 17:37 UTC, "Approve, private gym XP (F)": option F and every rule in §6 as proposed; internal checks final 9.1 / 8.8, last fix applied after the two allowed rounds, see §10) (paper only: no app code, fixtures, builds, tests or spending).
 Building waits until **P4-15a is accepted and merged** (P4-16 extends its habit engine and is the second feature on the
 P4-12b private box).
 **Authorization record (C01):** owner card 2026-12-13 17:02 UTC, option "P4-16 design + P4-17 prep" (thread "Find
