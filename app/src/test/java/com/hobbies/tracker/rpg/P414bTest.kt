@@ -284,6 +284,45 @@ class P414bTest {
         assertTrue("the Auckland day of the switch is cozy", dayD.plusDays(1) in days)
     }
 
+    /**
+     * ChatGPT closeout F02: the phone clock set back, then a new time zone adopted by the real reward round
+     * (RewardRound.prepare -> Stable.upToDate -> adoptDayRules). The zone mark must not land before the Cozy marks: their
+     * game days, and so every settled day's HP, XP and freeze use, stay exactly as they were.
+     */
+    private fun rollbackThenZone(markAt: Long, cozyOn: Boolean, newZone: String) {
+        val s = quietSim(freezeOn = true) // quiet days 5..1 ago (UTC)
+        s.now = markAt; s.cozy(cozyOn)
+        s.now = t0; s.process()
+        val before = s.hero()
+        val beforeDays = Stable.cozyDays(s.st, s.date(t0 - 12 * day), s.date(t0), Stable.clockOf(s.st, ZoneId.of("UTC"))::gameDay)
+        // Clock set back 6 days while in the new zone: the next reward round adopts the zone.
+        TimeZone.setDefault(TimeZone.getTimeZone(newZone))
+        s.now = t0 - 6 * day; s.process()
+        val zoneMark = s.st.stable.zones.last()
+        assertEquals(newZone, zoneMark.zone)
+        assertTrue("the zone mark comes after the last Cozy mark", zoneMark.from > s.st.stable.modes.last().at)
+        // Back to the right time, still in the new zone.
+        s.now = t0; s.process()
+        val after = s.hero()
+        val clock = Stable.clockOf(s.st, ZoneId.of(newZone))
+        val utcDay = { t: Long -> java.time.Instant.ofEpochMilli(t).atZone(ZoneId.of("UTC")).toLocalDate() }
+        val afterDays = Stable.cozyDays(s.st, utcDay(t0 - 12 * day), clock.gameDay(t0), clock::gameDay)
+        assertEquals("the same cozy days", beforeDays, afterDays.filter { !it.isAfter(utcDay(t0)) }.toSet())
+        assertEquals("the same missed days", before.missedDays, after.missedDays)
+        assertEquals("the same HP", before.hp, after.hp)
+        assertEquals("the same XP", before.xp, after.xp)
+        assertEquals("the same freezes", before.freezesLeft, after.freezesLeft)
+        assertEquals("the same streak", before.streak, after.streak)
+    }
+
+    @Test fun closeoutF02_rollbackThenZoneEast_cantReviveAForgivenDay() =
+        // Cozy on at 23:00 UTC five days ago (game day -5); in Auckland that moment is the next day.
+        rollbackThenZone(t0 - 5 * day + 11 * hour, true, "Pacific/Auckland")
+
+    @Test fun closeoutF02_rollbackThenZoneWest_cantForgiveASettledDay() =
+        // Cozy on at 05:00 UTC two days ago (game day -2); in Los Angeles that moment is the day before (day -3, settled).
+        rollbackThenZone(t0 - 2 * day - 7 * hour, true, "America/Los_Angeles")
+
     @Test fun ac3_koboFavourite_onlyKoboGetsTheBonus() {
         val s = fresh("MONK")
         s.favourite(Moment.KOBO)

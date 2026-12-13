@@ -116,22 +116,21 @@ class RpgStore(private val context: Context) {
      * and adds the mark in the same locked save, so minutes from before a pick never get the new rate.
      */
     private suspend fun mark(f: (RpgState, Long) -> RpgState): MarkResult {
-        if (!canMark()) return MarkResult.BLOCKED
-        val s0 = _state.value.stable
-        if (s0.favs.isEmpty() && s0.looks.isEmpty() && s0.modes.isEmpty()) {
-            val copy = runCatching {
+        val r = MarkFlow.run(
+            allowed = ::canMark,
+            generation = { if (com.hobbies.tracker.backup.RestoreGuard.active) null else com.hobbies.tracker.backup.RestoreGuard.generation },
+            hasMarks = { _state.value.stable.let { it.favs.isNotEmpty() || it.looks.isNotEmpty() || it.modes.isNotEmpty() } },
+            safetyCopy = {
                 if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
                 com.hobbies.tracker.backup.Backups.safetyCopy(context, SAFETY_TAG)
-            }
-            if (copy.isFailure) {
-                runCatching { CrashLog.error(context, "P4-14b safety copy", copy.exceptionOrNull()!!) }
-                return MarkResult.NO_BACKUP
-            }
-        }
-        var ran = false
-        val ok = process(then = { st -> ran = true; if (Stable.canMark(st)) f(st, System.currentTimeMillis()) else st })
+            },
+            progressPaused = { block -> context.repo.withProgressPaused { block() } },
+            round = { gen, then -> process(expectGen = gen, then = then) },
+            apply = { st -> if (Stable.canMark(st)) f(st, System.currentTimeMillis()) else st },
+            onCopyFailed = { CrashLog.error(context, "P4-14b safety copy", it) },
+        )
         WidgetUpdater.update(context)
-        return if (ok && ran) MarkResult.DONE else MarkResult.FAILED
+        return r
     }
 
     // ------------------------------------------------------------------ rewards
@@ -141,7 +140,7 @@ class RpgStore(private val context: Context) {
      * when the round's result is on disk (or there was nothing to pay); false when it couldn't run or its save failed, so
      * a Boss defeated recap waiting on it is not opened (it is tried again later).
      */
-    suspend fun process(firstTime: Boolean = false, then: ((RpgState) -> RpgState)? = null): Boolean {
+    suspend fun process(firstTime: Boolean = false, then: ((RpgState) -> RpgState)? = null, expectGen: Long? = null): Boolean {
         // No rewards are worked out while a backup is being restored (B02b).
         if (com.hobbies.tracker.backup.RestoreGuard.active) return false
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
