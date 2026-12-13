@@ -1,6 +1,6 @@
 # P4-17 preparation: Phase 4 finish plan (DESIGN, read-only)
 
-**Status:** PREP / PROPOSAL, not P4-17 itself. Authorized 2026-12-13 17:02 UTC by the owner (card "Which designs should run
+**Status:** PREP, plan approved by the owner (D164, 2026-12-13 17:11 UTC); not P4-17 itself. Authorized 2026-12-13 17:02 UTC by the owner (card "Which designs should run
 alongside the P4-15a build?" → "P4-16 design + P4-17 prep"; recorded in [EXECUTION_ORDER.md](../EXECUTION_ORDER.md)).
 Scope of this prep: (1) the G18 phase-end checklist and benchmark proposal, (2) triage of the DEFERRED rows aimed at
 P4-17, (3) the plan for the phase-end full emulator run and the owner phone checklist. Read-only: no code, fixtures,
@@ -132,7 +132,9 @@ rarity proven; manga panel and AI sprite strips conditional → P5-08 keeps code
 prompt work), INTEGRATION.md producer status (I01 slice, I02 P4-16, I10/I13 P4-15, I11 P4-03/06/07/11 golden
 contracts, I14 P4-13), GATES.md stage updates, handover, then the ChatGPT phase-end audit and phase approval.
 
-## 7. Owner choices this plan needs (one card now; numbers given only when decided)
+## 7. Owner choices this plan needs
+**Decided 2026-12-13 17:11 UTC: "Approve as proposed" = D164** (items 1–3 below).
+
 1. Split P4-17 into **P4-17a** (tooling + C06 slice, test-only code) and **P4-17b** (polish + phase acceptance).
 2. Full run as **three parallel shards** (Proposal A) instead of one long job (Proposal B).
 3. The G18 thresholds in §6 as the starting calibration (they can be tightened after the 228 baseline is measured).
