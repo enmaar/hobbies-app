@@ -194,9 +194,9 @@ reconcile runs inside the same locked transaction as each mark.
 - **What the producer exposes (C06, F3):** one read-only value, `FitnessStage.current(): Int` (0–5), no dates or counts,
   from an allowlisted projection. Whether P5-04/05 may send that stage number outside the phone (an AI hero image) is an
   **FQ05/G09 decision for P5-04/05**, not made here; a phone-only code-drawn look needs no such decision.
-- **Private level-up cards:** P4-15 records level-up cards on the combined Hero-screen level. Fitness XP adds to that
-  level, so P4-16 uses a neutral id (`habit:level:<N>`, shown in the Habits hub) or, if P4-15a ships the prayer-only id,
-  fitness never triggers those cards (settled at the build against the merged code).
+- **Private level-up cards:** P4-15a records them per habit as `habit:<habit>:level:<N>` (`HabitIds.levelId`, prayer
+  uses `habit:prayer:level:<N>`), so gym XP never triggers a prayer card. P4-16 uses the same pattern,
+  `habit:fitness:level:<N>` (no new id scheme), shown on the fitness screen; confirmed against the merged P4-15a code.
 - **Numbers V, T, B, the stay time and the stage thresholds** are proposals: before the build, the P4-14a simulation
   tools run fitness profiles (steady 2/week, 3/week, irregular, missed week and recovery, rest weeks, long break) next to
   the hobby and prayer profiles, and the owner picks them on a numbers card (B26-T04, as in P4-15).
