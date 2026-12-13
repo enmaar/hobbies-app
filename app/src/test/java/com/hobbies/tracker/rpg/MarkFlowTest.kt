@@ -128,7 +128,7 @@ class MarkFlowTest {
         suspend fun step(name: String) { at.remove(name)?.invoke() }
 
         /** RpgStore.replaceFromCloud: the guard is told, then the hero is replaced. */
-        fun replaceFromCloud(online: RpgState) { guard.heroReplaced(); hero = online }
+        suspend fun replaceFromCloud(online: RpgState) { guard.replacing { hero = online } }
         suspend fun recover(online: RpgState) = progress.withLock { replaceFromCloud(online) }
 
         suspend fun process(expectGen: MarkGuard.Token, then: (RpgState) -> RpgState): Boolean {
@@ -168,5 +168,38 @@ class MarkFlowTest {
         val p = Recovering(original)
         assertEquals(RpgStore.MarkResult.DONE, p.run())
         assertEquals(1, p.hero.marks())
+    }
+
+    // ------------------------------------------------------------------ final check F01-R: token vs hero swap timing
+
+    /**
+     * A mark that starts in the middle of a replacement (after the guard was told, before the new hero is published)
+     * still shows the old hero: it must never take a token that is valid for the new hero. [Recovering.recoverVia] swaps
+     * the hero through the real [MarkGuard.replacing], as [RpgStore.replaceFromCloud] does.
+     */
+    @Test fun f01R_aMarkStartingMidReplacement_neverLandsOnTheNewHero() = runBlocking {
+        val p = Recovering(original)
+        var result: RpgStore.MarkResult? = null
+        val tokenTaken = CompletableDeferred<Unit>()
+        p.at["after-copy"] = { tokenTaken.complete(Unit) }
+        p.progress.withLock { // the recovery holds the progress lock (local.exclusive), as SyncEngine.recoverOnline does
+            p.guard.replacing {
+                // Between the guard being told and the new hero being published, the user taps the Cozy switch.
+                launch { result = p.run(); tokenTaken.complete(Unit) }
+                tokenTaken.await()
+                p.hero = backup // published
+            }
+        }
+        while (result == null) yield()
+        assertNotEquals(RpgStore.MarkResult.DONE, result)
+        assertEquals("the recovered hero is exactly the online one", backup, p.hero)
+    }
+
+    @Test fun f01R_aMarkStartingAfterTheReplacement_isSavedOnTheNewHero() = runBlocking {
+        val p = Recovering(original)
+        p.progress.withLock { p.guard.replacing { p.hero = backup } }
+        assertEquals(RpgStore.MarkResult.DONE, p.run())
+        assertEquals(1, p.hero.marks())
+        assertEquals("MAGE", p.hero.heroClass)
     }
 }

@@ -499,10 +499,9 @@ class RpgStore(private val context: Context) {
         val o = e as? JsonObject ?: return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
         // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
-        markGuard.heroReplaced()
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
         // first; if that fails, nothing is replaced.
-        val ok = book.replaceFromCloud(normalize(decoded, "recovery"))
+        val ok = markGuard.replacing { book.replaceFromCloud(normalize(decoded, "recovery")) }
         if (ok) WidgetUpdater.update(context)
         return ok
     }

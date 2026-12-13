@@ -18,5 +18,8 @@ class MarkGuard(private val epoch: RestoreEpoch) {
     /** The hero is about to be replaced by one from the online profile: marks started before it must not land. */
     fun heroReplaced() { hero++ }
 
+    /** Runs [replace] (the hero swapped for one from the online profile) with in-flight marks invalidated. */
+    suspend fun <R> replacing(replace: suspend () -> R): R { heroReplaced(); return replace() }
+
     fun still(t: Token): Boolean = current() == t
 }
