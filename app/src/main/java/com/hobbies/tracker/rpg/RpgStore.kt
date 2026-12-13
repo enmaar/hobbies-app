@@ -455,8 +455,7 @@ class RpgStore(private val context: Context) {
     // ------------------------------------------------------------------ online profile
 
     /** The saved state plus a short summary that the web version and Claude can read. */
-    suspend fun cloudJson(): JsonElement {
-        val st = _state.value
+    suspend fun cloudJson(st: RpgState = _state.value): JsonElement {
         // P4-07 (D141): the ledger is phone only; the online hero row never carries it.
         val base = json.encodeToJsonElement(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList())) as JsonObject
         if (st.cls == null) return base
@@ -528,7 +527,10 @@ class RpgStore(private val context: Context) {
     /** The full saved state for a backup file (pending celebrations included). */
     fun backupJson(): JsonElement = json.encodeToJsonElement(RpgState.serializer(), _state.value)
 
-    fun fingerprintSource(): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(_state.value).copy(pending = emptyList()))
+    fun fingerprintSource(st: RpgState = _state.value): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList()))
+
+    /** P4-14b re-review F03-R: the hero row and its fingerprint from ONE read of the hero (what is sent = what is acknowledged). */
+    suspend fun cloudExact(): Pair<JsonElement, Int> { val st = _state.value; return cloudJson(st) to fingerprintSource(st).hashCode() }
 
     /** P4-07: the read-only line for Settings › Backup & recovery ("Reward records: N · books balance"), or null. */
     fun ledgerSummary(): String? = Ledger.summary(_state.value)

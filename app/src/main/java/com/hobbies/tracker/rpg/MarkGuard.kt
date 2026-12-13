@@ -16,7 +16,7 @@ class MarkGuard(private val epoch: RestoreEpoch) {
     fun current(): Token? = epoch.current()?.let { Token(it, hero) }
 
     /** The hero is about to be replaced by one from the online profile: marks started before it must not land. */
-    fun heroReplaced() { }
+    fun heroReplaced() { hero++ }
 
     fun still(t: Token): Boolean = current() == t
 }

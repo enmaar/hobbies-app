@@ -61,6 +61,11 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
         return hero?.let { JsonObject(it + ("summary" to buildJsonObject { put("level", 3) })) }
     }
     override fun heroFingerprint(): Int = hero.toString().hashCode()
+    override suspend fun heroCloudExact(): Pair<JsonElement, Int>? {
+        onHeroCloud?.let { onHeroCloud = null; it() }
+        val h = hero ?: return null
+        return JsonObject(h + ("summary" to buildJsonObject { put("level", 3) })) to h.toString().hashCode()
+    }
     override fun heroReadable(e: JsonElement): Boolean = e is JsonObject
     /** P4-07 final verification 2: the phone's hero can't be replaced (its reward records copy fails, as in HeroBook). */
     var heroReplaceFails = false

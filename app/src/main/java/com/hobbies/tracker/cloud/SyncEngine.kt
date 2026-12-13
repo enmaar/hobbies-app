@@ -69,6 +69,11 @@ interface LocalSave {
     /** The hero as it goes online (with its summary), or null if it can't be made now. */
     suspend fun heroCloud(): JsonElement?
     fun heroFingerprint(): Int
+    /**
+     * P4-14b re-review F03-R: the hero as it goes online together with the fingerprint of exactly that hero (one read).
+     * The default takes the fingerprint first, so a change between the two reads is sent again later, never lost.
+     */
+    suspend fun heroCloudExact(): Pair<JsonElement, Int>? { val fp = heroFingerprint(); return heroCloud()?.let { it to fp } }
     /** Whether an online hero can be read by this app version. */
     fun heroReadable(e: JsonElement): Boolean
     /** Replaces the hero exactly with an online one (never merged). */
@@ -134,7 +139,8 @@ data class SyncState(
     val localOnly: List<String> = emptyList(),
 ) {
     /** [rows]: the save as it was uploaded (JSON list), [outboxSeq]: operations up to here are part of it. */
-    @Serializable data class PendingReplace(val restoreId: String, val newEpoch: String, val expectedRev: Long, val count: Int, val rows: String = "[]", val outboxSeq: Long = 0)
+    /** [heroFp] (P4-14b re-review F03-R): the fingerprint of exactly the staged hero; null (older pending state) = not known. */
+    @Serializable data class PendingReplace(val restoreId: String, val newEpoch: String, val expectedRev: Long, val count: Int, val rows: String = "[]", val outboxSeq: Long = 0, val heroFp: Int? = null)
 }
 
 /** Where [SyncState] is kept. */
@@ -749,12 +755,12 @@ class SyncEngine(
             if (diff.isNotEmpty()) writes += write("prefs", "main", "merge", JsonObject(prefsBase + diff), prefsBase)
         }
         var heroWrite: JsonObject? = null
-        // P4-14b closeout F03: the fingerprint is taken BEFORE the hero is read for sending, and only that one is recorded
-        // when the server confirms. A change made after it (a mark during the upload) then still differs: it stays waiting
-        // and the next sync sends it. (A change between the two reads is sent now and once more later: harmless.)
+        // P4-14b closeout F03 (+ re-review F03-R): the hero is read once with its own fingerprint, and only that fingerprint
+        // is recorded when the server confirms: a change made after the read (a mark during the upload) still differs, stays
+        // waiting and is sent by the next sync.
         var heroSentFp = 0
-        if (!state.heroElsewhere && local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint().also { heroSentFp = it }) {
-            local.heroCloud()?.let { h -> heroWrite = buildJsonObject { put("kind", "rpg"); put("id", "hero"); put("mode", "replace"); put("base_rev", state.revs["rpg:hero"]?.let { JsonPrimitive(it) } ?: JsonNull); put("data", h) } }
+        if (!state.heroElsewhere && local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint()) {
+            local.heroCloudExact()?.let { (h, fp) -> heroSentFp = fp; heroWrite = buildJsonObject { put("kind", "rpg"); put("id", "hero"); put("mode", "replace"); put("base_rev", state.revs["rpg:hero"]?.let { JsonPrimitive(it) } ?: JsonNull); put("data", h) } }
         }
         if (sendStatus) local.status()?.let { writes += write("status", "phone", "put", it as? JsonObject ?: JsonObject(emptyMap()), null) }
 
@@ -991,7 +997,7 @@ class SyncEngine(
                 local.keepCopy("online-profile-before-replace-${clock()}.json", JsonArray(before.map { buildJsonObject { put("kind", it.kind); put("id", it.id); put("deleted", it.deleted); put("data", it.data) } }).toString())
                 // The save as it is at this moment (no progress can happen while it is read). Operations made up to now are
                 // part of it; later ones are sent normally after the replacement.
-                val (rows, seq) = local.exclusive {
+                val (staging, seq) = local.exclusive {
                     // New titles and sessions from now on get numbers above every one ever used online (deleted ones too).
                     // P4-06 (D126): only when a whole block is left below the web band; otherwise nothing is replaced.
                     val above = maxOf(maxId(before), local.items().map { it.id }.filter { it < WEB_IDS }.maxOrNull() ?: 0, local.logs().map { it.id }.filter { it < WEB_IDS }.maxOrNull() ?: 0)
@@ -999,8 +1005,9 @@ class SyncEngine(
                     local.reserveIds(above)
                     localRows() to (local.outbox().maxOfOrNull { it.seq } ?: 0L)
                 }
-                if (rows == null) return Choice.Failed(NUMBERS_USED_UP)
-                pr = SyncState.PendingReplace(newId(), newId(), p.onlineRev, rows.size, JsonArray(rows).toString(), seq)
+                if (staging == null) return Choice.Failed(NUMBERS_USED_UP)
+                val (rows, heroFp) = staging
+                pr = SyncState.PendingReplace(newId(), newId(), p.onlineRev, rows.size, JsonArray(rows).toString(), seq, heroFp)
                 save(state.copy(pendingReplace = pr))
             }
             val staged = (CloudRows.json.parseToJsonElement(pr.rows) as JsonArray).map { it as JsonObject }
@@ -1033,7 +1040,8 @@ class SyncEngine(
                 return Choice.Failed("The online profile was replaced, but checking it found a difference ($problem). Syncing stays paused.")
             }
             local.exclusive { local.outbox().filter { it.seq <= pr.outboxSeq }.forEach { local.outboxDone(it.seq) } }
-            adopt(online, all.maxOfOrNull { it.rev } ?: 0, pr.newEpoch, heroElsewhere = false)
+            // P4-14b re-review F03-R: the hero counts as sent only as it was staged; a change made since stays waiting.
+            adopt(online, all.maxOfOrNull { it.rev } ?: 0, pr.newEpoch, heroElsewhere = false, heroFp = pr.heroFp)
             return Choice.Done("Your online profile now matches this phone. A copy of the old online profile is kept on this phone and online.")
         } catch (e: OfflineError) {
             return Choice.Failed("No connection. Nothing was replaced yet; try again when you're online.")
@@ -1131,7 +1139,9 @@ class SyncEngine(
                 elsewhere = str(c, "status") != "claimed"
             }
             // Closeout (correction 3): adopt() sets aside the same rows again, plus valid sessions whose title is set aside.
-            val asideAll = adopt(live, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere)
+            // P4-14b re-review F03-R: the recovered hero is not taken as this phone's sent hero: a change made during the
+            // recovery stays waiting, and the next sync sends the hero once (unchanged content is a harmless rewrite).
+            val asideAll = adopt(live, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere, heroFp = null)
             local.setHeroReadOnly(elsewhere)
             local.changedFromRemote()
             val asideNote = if (asideAll == 0) "" else " $asideAll old online row(s) with an unusual number were left online untouched and not brought over."
@@ -1147,15 +1157,16 @@ class SyncEngine(
     private fun maxId(rows: List<RemoteRow>): Long =
         rows.filter { it.kind == "item" || it.kind == "log" }.mapNotNull { Ids.number(it.id) }.filter { it < WEB_IDS }.maxOrNull() ?: 0
 
-    /** The phone's save as online rows. */
-    private suspend fun localRows(): List<JsonObject> {
+    /** The phone's save as online rows, and the fingerprint of exactly the hero row in it (null: no hero row). */
+    private suspend fun localRows(): Pair<List<JsonObject>, Int?> {
         val out = mutableListOf<JsonObject>()
+        var heroFp: Int? = null
         local.items().forEach { out += row("item", it.id.toString(), CloudRows.item(it)) }
         val ids = local.items().map { it.id }.toSet()
         local.logs().filter { it.itemId in ids }.forEach { out += row("log", it.id.toString(), CloudRows.log(it)) }
         out += row("prefs", "main", local.prefs())
-        if (local.heroHasClass()) local.heroCloud()?.let { out += row("rpg", "hero", it as JsonObject) }
-        return out
+        if (local.heroHasClass()) local.heroCloudExact()?.let { (h, fp) -> out += row("rpg", "hero", h as JsonObject); heroFp = fp }
+        return out to heroFp
     }
 
     private fun row(kind: String, id: String, data: JsonObject) = buildJsonObject { put("kind", kind); put("id", id); put("data", data) }
@@ -1192,7 +1203,7 @@ class SyncEngine(
      * P4-06 closeout (correction 3): rows set aside online ([asideIn]) are not taken as known: they are remembered as
      * unreadable (read again on every sync, never written, edited or deleted from here). Returns how many.
      */
-    private suspend fun adopt(online: List<RemoteRow>, rev: Long, epoch: String?, heroElsewhere: Boolean): Int {
+    private suspend fun adopt(online: List<RemoteRow>, rev: Long, epoch: String?, heroElsewhere: Boolean, heroFp: Int?): Int {
         val revs = HashMap<String, Long>(); val bases = HashMap<String, String>(); val hashes = HashMap<String, Int>()
         val aside = asideIn(online)
         online.filter { it.key !in aside }.forEach { r ->
@@ -1201,7 +1212,7 @@ class SyncEngine(
                 "item" -> bases[r.key] = r.data.toString()
                 "log" -> Ids.number(r.id)?.let { CloudRows.logHash(r.data, it) }?.let { hashes[r.key] = it }
                 "prefs" -> { bases[r.key] = r.data.toString(); hashes[r.key] = CloudRows.fingerprint(local.prefs()) }
-                "rpg" -> hashes[r.key] = local.heroFingerprint()
+                "rpg" -> heroFp?.let { hashes[r.key] = it } // P4-14b re-review F03-R: null = send the hero again
             }
         }
         // The cursor is the last change actually read, so a change made meanwhile is still received by the next sync.
