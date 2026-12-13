@@ -53,6 +53,10 @@ jobs:
       - name: Hobbies Test hook guard
         run: bash scripts/check-test-hooks.sh --self-test && bash scripts/check-test-hooks.sh
 
+      # P4-12b (D159, G09): only a known set of files may use the private box; no network or logging inside it.
+      - name: Private box boundary
+        run: bash scripts/check-private-boundary.sh --self-test && bash scripts/check-private-boundary.sh
+
       # D71: this repository started over at run 1. Build numbers continue after the old repository (last build 196),
       # so versions keep going up and Hobbies Test still installs over the old test builds (same test key).
       - name: Build number

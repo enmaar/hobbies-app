@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhonelinkErase
@@ -119,7 +120,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet),
     ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, C.Rose),
     PICTURES("pictures", "Picture library", Icons.Outlined.Palette, Color(0xFF9BE38B)),
-    GEN_QUEUE("genqueue", "Generation queue", Icons.Outlined.Palette, Color(0xFFE3C58B));
+    GEN_QUEUE("genqueue", "Generation queue", Icons.Outlined.Palette, Color(0xFFE3C58B)),
+    PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -303,7 +305,15 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.WIDGETS -> item { WidgetsCard() }
 
-                SettingsPage.BACKUP -> item { BackupSection(state, s) }
+                SettingsPage.BACKUP -> {
+                    item { BackupSection(state, s) }
+                    // P4-12b (D159): the private box page, Hobbies Test only until a private feature exists (P4-15).
+                    if (BuildConfig.IS_TEST) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.PRIVATE_BOX.icon, SettingsPage.PRIVATE_BOX.tint, "Private box (test)", "P4-12b encrypted private copies and the recovery code (Hobbies Test only)") { onOpen(SettingsPage.PRIVATE_BOX) }
+                        }
+                    }
+                }
 
                 SettingsPage.ABOUT -> {
                     item { VersionCard() }
@@ -321,6 +331,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.ART_LAB -> if (BuildConfig.IS_TEST) artLabItems() else Unit  // P4-10: never drawn in the real app
                 SettingsPage.PICTURES -> if (BuildConfig.IS_TEST) pictureLibraryItems() else Unit  // P4-11: never drawn in the real app
                 SettingsPage.GEN_QUEUE -> if (BuildConfig.IS_TEST) generationQueueItems() else Unit  // P4-13a: never drawn in the real app
+                SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b: never drawn in the real app (yet)
             }
         }
     }

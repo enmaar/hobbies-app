@@ -81,6 +81,9 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
 
     // Closeout F01: a backup only calls a picture ready after its file passed the full check (a phone without a library: nothing to do).
     override suspend fun checkPictureFiles() { if (hasLib) lib.verifyAll() }
+
+    // P4-12b (D159): the private box pointer (a phone without a box: none, nothing is opened).
+    override suspend fun readPrivatePointer() = com.hobbies.tracker.privatebox.PrivateBox.pointer(c)
 }
 
 /** One backup you can go back to, kept on the phone. */
@@ -186,6 +189,23 @@ object Backups {
 
     private suspend fun backupNowLocked(c: Context): Result<Unit> {
         val prefs = c.repo.prefs
+        // P4-12b (D159): the private box's encrypted copies first (phone, then folder), so the pointer this backup carries
+        // names a copy that was read back and checked. A failed box copy never fails the game backup (its own amber line).
+        val boxFolder = if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c)) runCatching { chosenFolder(c) }.getOrNull() else null
+        com.hobbies.tracker.privatebox.PrivateBox.writeCopies(c, boxFolder)
+        val r = backupGameLocked(c)
+        com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, localBoxNames(c))
+        return r
+    }
+
+    /** P4-12b: the box copies the backups kept on this phone point to (they must stay). */
+    private fun localBoxNames(c: Context): Set<String> = dir(c).listFiles().orEmpty()
+        .filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }
+        .mapNotNull { f -> runCatching { BackupFormat.privateBoxOf(BackupFormat.decode(readLimited(f.inputStream())))?.name }.getOrNull() }
+        .toSet()
+
+    private suspend fun backupGameLocked(c: Context): Result<Unit> {
+        val prefs = c.repo.prefs
         val data = build(c)
         val text = BackupFormat.encode(data)
         val local = runCatching { writeDailyLocal(c, text) }
@@ -266,6 +286,8 @@ object Backups {
 
     /** Hobbies Test only (P4-12a device checks): the same folder backup, into [folder]. */
     internal suspend fun writeToFolderForTest(c: Context, folder: DocStore): String = withContext(Dispatchers.IO) { backupLock.withLock {
+        // P4-12b: the private box's copies go into the same stand-in folder first (as in a real backup run).
+        com.hobbies.tracker.privatebox.PrivateBox.writeCopies(c, folder)
         val data = build(c)
         FolderBackup.write(folder, BackupFormat.encode(data), prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data))
     } }
@@ -297,8 +319,9 @@ object Backups {
         override fun listComplete(): List<DocStore.Doc>? = runCatching { list() }.getOrNull()?.takeIf { !partial }
         override fun create(name: String): DocStore.Doc {
             val parent = uri(dir)
-            // P4-12a: picture copies are plain bytes; backups stay JSON.
-            val mime = if (PictureCopies.shaOf(name) != null) "application/octet-stream" else "application/json"
+            // P4-12a: picture copies are plain bytes; backups stay JSON. P4-12b: private box copies (.hbox) are plain bytes too
+            // (a JSON type could make a provider add ".json" to the name).
+            val mime = if (PictureCopies.shaOf(name) != null || name.endsWith(com.hobbies.tracker.privatebox.BoxContainer.EXT)) "application/octet-stream" else "application/json"
             val doc = DocumentsContract.createDocument(cr, parent, mime, name) ?: error("Couldn't create a file in the backup folder")
             return DocStore.Doc(DocumentsContract.getDocumentId(doc), name)
         }

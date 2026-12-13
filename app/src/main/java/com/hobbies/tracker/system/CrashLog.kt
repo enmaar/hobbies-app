@@ -35,7 +35,12 @@ object CrashLog {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val text = "$time · v${BuildConfig.VERSION_NAME} · $where\n$sw"
+        // P4-12b (D159): nothing from inside the private box (its stack frames, values, SQL texts) ever reaches this file,
+        // which goes online with the phone status. Only a fixed marker; the box keeps its own codes on the phone.
+        val trace = sw.toString()
+        val text = if (trace.contains("privatebox", ignoreCase = true) || where.contains("privatebox", ignoreCase = true))
+            "$time · v${BuildConfig.VERSION_NAME} · private box\nBOX-CRASH (details stay on the phone)"
+        else "$time · v${BuildConfig.VERSION_NAME} · $where\n$sw"
         // B05a: keys, tokens and e-mail addresses never reach the file (it is shown in Settings and sent with the status).
         File(c.filesDir, name).writeText(Redact.text(text).take(8000))
     }

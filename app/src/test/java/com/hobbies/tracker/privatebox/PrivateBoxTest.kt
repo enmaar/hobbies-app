@@ -1,0 +1,371 @@
+package com.hobbies.tracker.privatebox
+
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.pictures.MemFolder
+import com.hobbies.tracker.rpg.RpgState
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/** In-memory [BoxRows] with Room's contract: [replaceAll] is one all-or-nothing step. */
+class MemRows : BoxRows {
+    var records = linkedMapOf<String, PrivateRecord>()
+    var claims = linkedMapOf<String, PrivateClaim>()
+    var meta = linkedMapOf<String, String>()
+    override suspend fun content() = BoxContent(records.values.toList(), claims.values.toList()).canonical()
+    override suspend fun meta(): Map<String, String> = LinkedHashMap(meta)
+    override suspend fun setMeta(values: Map<String, String>) { meta.putAll(values) }
+    override suspend fun putRecord(r: PrivateRecord) { records[r.id] = r }
+    override suspend fun addClaim(c: PrivateClaim): Boolean = if (c.eventId in claims) false else { claims[c.eventId] = c; true }
+    override suspend fun replaceAll(content: BoxContent, meta: Map<String, String>) {
+        records = LinkedHashMap(content.records.associateBy { it.id }); claims = LinkedHashMap(content.claims.associateBy { it.eventId })
+        this.meta = LinkedHashMap(meta)
+    }
+}
+
+/** A stand-in for this phone's Keystore key: AES-GCM under its own random key; [forget] loses it. */
+class FakeWrapper : KeyWrapper {
+    private var key: ByteArray? = BoxCrypto.random(32)
+    override fun wrap(k: ByteArray, aad: ByteArray) = BoxCrypto.seal(key ?: BoxCrypto.random(32).also { key = it }, aad, k)
+    override fun unwrap(wrapped: ByteArray, aad: ByteArray) = key?.let { BoxCrypto.open(it, aad, wrapped) }
+    override fun forget() { key = null }
+}
+
+private fun hexBytes(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+class PrivateBoxCryptoTest {
+    // RFC 5869 appendix A, test cases 1-3 (SHA-256).
+    @Test fun hkdfMatchesRfc5869() {
+        assertEquals("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+            BoxCrypto.hex(BoxCrypto.hkdf(hexBytes("0b".repeat(22)), hexBytes("000102030405060708090a0b0c"), hexBytes("f0f1f2f3f4f5f6f7f8f9"), 42)))
+        val ikm2 = hexBytes((0x00..0x4f).joinToString("") { "%02x".format(it) })
+        val salt2 = hexBytes((0x60..0xaf).joinToString("") { "%02x".format(it) })
+        val info2 = hexBytes((0xb0..0xff).joinToString("") { "%02x".format(it) })
+        assertEquals("b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87",
+            BoxCrypto.hex(BoxCrypto.hkdf(ikm2, salt2, info2, 82)))
+        assertEquals("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8",
+            BoxCrypto.hex(BoxCrypto.hkdf(hexBytes("0b".repeat(22)), ByteArray(0), ByteArray(0), 42)))
+    }
+
+    @Test fun gcmNeedsTheSameKeyAndAdditionalData() {
+        val k = BoxCrypto.random(32)
+        val s = BoxCrypto.seal(k, "a".toByteArray(), "hello".toByteArray())
+        assertEquals("hello", String(BoxCrypto.open(k, "a".toByteArray(), s)!!))
+        assertNull(BoxCrypto.open(k, "b".toByteArray(), s))
+        assertNull(BoxCrypto.open(BoxCrypto.random(32), "a".toByteArray(), s))
+        val tampered = s.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+        assertNull(BoxCrypto.open(k, "a".toByteArray(), tampered))
+        // A fresh nonce every time: the same input never gives the same bytes.
+        assertFalse(s.contentEquals(BoxCrypto.seal(k, "a".toByteArray(), "hello".toByteArray())))
+    }
+
+    @Test fun recoveryCodeRoundTripAndTypingMistakes() {
+        val secret = RecoveryCode.newSecret()
+        val text = RecoveryCode.format(secret)
+        assertEquals(9, RecoveryCode.groups(secret).size)
+        assertArrayEquals(secret, (RecoveryCode.parse(text) as RecoveryCode.Parsed.Ok).secret)
+        assertArrayEquals(secret, (RecoveryCode.parse(text.lowercase().replace("-", " ")) as RecoveryCode.Parsed.Ok).secret)
+        // One wrong character in the code: the check group catches it (before any decryption).
+        val g = RecoveryCode.groups(secret).toMutableList()
+        g[3] = g[3].map { if (it == 'A') 'B' else 'A' }.joinToString("")
+        assertEquals(RecoveryCode.Parsed.Mistyped, RecoveryCode.parse(g.joinToString("")))
+        assertEquals(RecoveryCode.Parsed.Mistyped, RecoveryCode.parse(text.dropLast(1)))
+        assertEquals(RecoveryCode.Parsed.Mistyped, RecoveryCode.parse(""))
+        // Look-alikes read as meant: O -> 0, I/L -> 1.
+        val withLookAlikes = text.replace('0', 'O').replace('1', 'I')
+        assertArrayEquals(secret, (RecoveryCode.parse(withLookAlikes) as RecoveryCode.Parsed.Ok).secret)
+    }
+
+    @Test fun containerRoundTripPaddingAndTamper() {
+        val k = BoxCrypto.random(32); val secret = RecoveryCode.newSecret()
+        val wrap = BoxContainer.wrapForRecovery(k, RecoveryCode.recoveryKey(secret, "b".repeat(32)), "b".repeat(32), "k1", "test")
+        val content = BoxContent(listOf(PrivateRecord(BoxContents.newRecordId(), "t", 1, 1, false, "{\"m\":\"SECRET-MARKER\"}")))
+        val bytes = BoxContainer.build(content, k, wrap, "test", "b".repeat(32), "k1", 3)
+        assertFalse(String(bytes, Charsets.ISO_8859_1).contains("SECRET-MARKER"))
+        val p = (BoxContainer.read(bytes) as BoxContainer.Read.Ok).parts
+        assertEquals(BoxContainer.MIN_PADDED, p.header.padded)
+        assertEquals(content.canonical(), BoxContainer.content(p, k))
+        assertArrayEquals(k, BoxContainer.keyFromCode(p, secret))
+        assertNull(BoxContainer.keyFromCode(p, RecoveryCode.newSecret()))
+        // Header change (run 3 -> 4) fails the content check.
+        val changed = String(bytes, Charsets.ISO_8859_1).replace("\"run\":3", "\"run\":4").toByteArray(Charsets.ISO_8859_1)
+        assertNull(BoxContainer.content((BoxContainer.read(changed) as BoxContainer.Read.Ok).parts, k))
+        assertTrue(BoxContainer.read(bytes.copyOf(bytes.size - 10)) is BoxContainer.Read.Damaged)
+        assertTrue(BoxContainer.read("nope".toByteArray()) is BoxContainer.Read.Damaged)
+        val newer = String(bytes, Charsets.ISO_8859_1).replace("\"fmt\":1", "\"fmt\":2").toByteArray(Charsets.ISO_8859_1)
+        assertTrue(BoxContainer.read(newer) is BoxContainer.Read.Newer)
+        // Bigger content: the next power of two.
+        assertEquals(131072, BoxContainer.paddedSize(70_000))
+        assertEquals(65536, BoxContainer.paddedSize(65532))
+        assertEquals(131072, BoxContainer.paddedSize(65533))
+    }
+
+    @Test fun restoreMergesClaimsAndRestoresRecordsExactly() {
+        val r1 = PrivateRecord(BoxContents.newRecordId(), "t", 1, 1)
+        val r2 = PrivateRecord(BoxContents.newRecordId(), "t", 2, 2)
+        val phone = BoxContent(listOf(r1, r2), listOf(PrivateClaim("e1", 1, 5), PrivateClaim("e2", 2, 5)))
+        val copy = BoxContent(listOf(r1), listOf(PrivateClaim("e1", 1, 5), PrivateClaim("e3", 3, 7)))
+        val out = BoxContents.restored(phone, copy)
+        assertEquals(listOf(r1), out.records)
+        assertEquals(setOf("e1", "e2", "e3"), out.claims.map { it.eventId }.toSet())
+    }
+
+    @Test fun pointerTravelsInExtrasWithoutAFormatBump() {
+        val p = BoxPointer("a".repeat(32), "k".repeat(32), 7, "f".repeat(64))
+        val d = BackupFormat.make(emptyList(), emptyList(), RpgState(), PortableSettings.from(Settings()), true, "t", 1L, BackupFormat.privateBoxExtras(p))
+        assertEquals(15, d.version)
+        val back = BackupFormat.decode(BackupFormat.encode(d))
+        assertEquals(p, BackupFormat.privateBoxOf(back))
+        assertEquals(d.checksum, BackupFormat.checksumOf(back))
+        val text = BackupFormat.encode(d)
+        // Only the four fields: no record, count, size or date.
+        assertFalse(text.contains("records")); assertFalse(text.contains("length"))
+        assertNull(BackupFormat.privateBoxOf(BackupFormat.make(emptyList(), emptyList(), RpgState(), PortableSettings.from(Settings()), true, "t", 1L)))
+        assertTrue(BackupFormat.privateBoxExtras(null).isEmpty())
+    }
+
+    @Test fun androidBackupRulesNeverIncludeTheBoxFolder() {
+        val res = listOf(File("src/main/res/xml/backup_rules.xml"), File("app/src/main/res/xml/backup_rules.xml")).first { it.exists() }.parentFile
+        for (name in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
+            val xml = File(res, name).readText().replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+            assertFalse("$name includes the root domain", Regex("<include[^>]*domain=\"root\"").containsMatchIn(xml))
+            assertFalse("$name names no_backup", xml.contains("no_backup"))
+            assertFalse("$name names private", xml.contains("private"))
+        }
+        // The box code keeps everything under noBackupFilesDir and never under the backed-up places.
+        val src = listOf(File("src/main/java/com/hobbies/tracker/privatebox"), File("app/src/main/java/com/hobbies/tracker/privatebox")).first { it.exists() }
+        val code = src.listFiles()!!.joinToString("\n") { it.readText() }
+        assertTrue(code.contains("noBackupFilesDir"))
+        assertFalse(code.contains("getDatabasePath")); assertFalse(code.contains(".filesDir")); assertFalse(code.contains("cacheDir"))
+    }
+}
+
+class PrivateBoxEngineTest {
+    private lateinit var tmp: File
+    private var free = 10L shl 30
+    private var crashAt: String? = null
+
+    @Before fun setUp() { tmp = Files.createTempDirectory("p412b").toFile() }
+    @After fun tearDown() { tmp.deleteRecursively() }
+
+    inner class Phone(val name: String, val env: String = "test") {
+        val rows = MemRows()
+        val wrapper = FakeWrapper()
+        val root = File(tmp, name).apply { mkdirs() }
+        val engine = BoxEngine(rows, root, wrapper, env, freeBytes = { free },
+            checkpoint = { s -> if (s == crashAt) { crashAt = null; throw IllegalStateException("crash at $s") } })
+    }
+
+    private fun on(p: Phone): BoxEngine.NewKey = runBlocking {
+        val n = p.engine.beginSetup()
+        assertTrue(p.engine.finishSetup(n, mapOf(0 to n.groups[0], 5 to n.groups[5])).ok)
+        n
+    }
+
+    private fun add(p: Phone, marker: String, n: Int = 1) = runBlocking {
+        repeat(n) { p.engine.putRecord(PrivateRecord(BoxContents.newRecordId(), "test.marker", 1, 1, false, "{\"m\":\"$marker-$it\"}")) }
+    }
+
+    @Test fun setupNeedsTheTypedGroups() = runBlocking {
+        val p = Phone("a")
+        val n = p.engine.beginSetup()
+        assertEquals("BOX-E01", p.engine.finishSetup(n, mapOf(0 to "XXXX", 1 to n.groups[1])).code)
+        assertFalse(p.engine.status().on)
+        assertTrue(p.engine.finishSetup(n, mapOf(0 to n.groups[0].lowercase(), 1 to n.groups[1])).ok)
+        assertTrue(p.engine.status().on)
+        assertEquals("BOX-ON", p.engine.finishSetup(n, mapOf(0 to n.groups[0])).code)
+    }
+
+    @Test fun copiesGoToPhoneAndFolderAndTheNewPhoneRecoversWithTheCode() = runBlocking {
+        val a = Phone("a"); val n = on(a); add(a, "P412B-MARKER", 5)
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val ptr = a.engine.pointerForSnapshot()!!
+        val sub = folder.subs[BoxEngine.folderName(true)]!!
+        assertEquals(1, sub.docs.size)
+        assertTrue(File(a.engine.copiesDir, ptr.name).isFile)
+        // Nothing readable in either copy.
+        assertFalse(String(sub.docs.values.first().second, Charsets.ISO_8859_1).contains("P412B-MARKER"))
+        // A new phone: no key. Without a code: asked for it; wrong / mistyped code: refused; the right code: restored.
+        val b = Phone("b")
+        val bytes = a.engine.find(ptr, folder, true)!!
+        assertEquals("BOX-E34", (b.engine.prepare(bytes, null) as BoxEngine.Prep.Failed).result.code)
+        assertEquals("BOX-E36", (b.engine.prepare(bytes, RecoveryCode.format(RecoveryCode.newSecret())) as BoxEngine.Prep.Failed).result.code)
+        val g = n.groups.toMutableList(); g[2] = g[2].map { if (it == 'A') 'B' else 'A' }.joinToString("")
+        assertEquals("BOX-E35", (b.engine.prepare(bytes, g.joinToString("-")) as BoxEngine.Prep.Failed).result.code)
+        val ready = b.engine.prepare(bytes, n.formatted) as BoxEngine.Prep.Ready
+        assertTrue(b.engine.commit(ready.prepared).ok)
+        assertEquals(BoxContents.hash(a.rows.content()), BoxContents.hash(b.rows.content()))
+        // The new phone now opens its box without the code, and its next copies work.
+        assertTrue(b.engine.status().keyReadable)
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        assertTrue(b.engine.checkCode(n.formatted).ok)
+    }
+
+    @Test fun wrongEnvironmentOtherBoxDamagedAndCutOffCopiesChangeNothing() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "M", 2); a.engine.writeCopies(null, true)
+        val bytes = File(a.engine.copiesDir, a.engine.pointerForSnapshot()!!.name).readBytes()
+        val real = Phone("real", env = "production"); on(real)
+        assertEquals("BOX-E32", (real.engine.prepare(bytes, null) as BoxEngine.Prep.Failed).result.code)
+        val other = Phone("other"); on(other); add(other, "O")
+        val before = other.rows.content()
+        assertEquals("BOX-E33", (other.engine.prepare(bytes, null) as BoxEngine.Prep.Failed).result.code)
+        assertEquals("BOX-E30", (a.engine.prepare(bytes.copyOf(bytes.size - 1), null) as BoxEngine.Prep.Failed).result.code)
+        val flipped = bytes.copyOf().also { it[it.size - 20] = (it[it.size - 20] + 1).toByte() }
+        assertEquals("BOX-E37", (a.engine.prepare(flipped, null) as BoxEngine.Prep.Failed).result.code)
+        assertEquals(before, other.rows.content())
+    }
+
+    @Test fun claimsAreNeverPaidTwiceOrLostByARestore() = runBlocking {
+        val a = Phone("a"); on(a)
+        a.engine.addClaim(PrivateClaim("e1", 1, 5)); a.engine.writeCopies(null, true)
+        val old = File(a.engine.copiesDir, a.engine.pointerForSnapshot()!!.name).readBytes()
+        a.engine.addClaim(PrivateClaim("e2", 2, 5))
+        assertFalse(a.engine.addClaim(PrivateClaim("e1", 9, 99)))
+        val r = a.engine.prepare(old, null) as BoxEngine.Prep.Ready
+        assertTrue(a.engine.commit(r.prepared).ok)
+        assertEquals(listOf("e1", "e2"), a.rows.content().claims.map { it.eventId })
+        assertEquals(5L, a.rows.content().claims.first { it.eventId == "e1" }.amount)
+    }
+
+    @Test fun aCrashAtEveryRestoreStepLeavesOneConsistentBox() = runBlocking {
+        for (step in listOf("restore-safety", "restore-intent", "restore-keys", "restore-committed")) {
+            val a = Phone("crash-$step"); on(a); add(a, "OLD", 2); a.engine.writeCopies(null, true)
+            val copy = File(a.engine.copiesDir, a.engine.pointerForSnapshot()!!.name).readBytes()
+            add(a, "NEW", 1)
+            val before = BoxContents.hash(a.rows.content())
+            val prepared = (a.engine.prepare(copy, null) as BoxEngine.Prep.Ready).prepared
+            val target = BoxContents.hash(BoxContents.restored(a.rows.content(), prepared.content))
+            crashAt = step
+            runCatching { a.engine.commit(prepared) }
+            val after = a.engine.recoverOnStart()
+            val now = BoxContents.hash(a.rows.content())
+            assertTrue("$step: $now", now == before || now == target)
+            if (step == "restore-committed") assertEquals(target, now) else assertEquals(before, now)
+            assertFalse("$step left its marker", a.engine.intentFile.exists())
+            if (step == "restore-intent" || step == "restore-keys" || step == "restore-committed") assertNotNull(after)
+            assertTrue(a.engine.status().keyReadable)
+        }
+    }
+
+    @Test fun noSpaceChangesNothing() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "M", 2); a.engine.writeCopies(null, true)
+        val copy = File(a.engine.copiesDir, a.engine.pointerForSnapshot()!!.name).readBytes()
+        add(a, "N")
+        val before = a.rows.content()
+        free = 1000
+        assertEquals("BOX-E38", a.engine.commit((a.engine.prepare(copy, null) as BoxEngine.Prep.Ready).prepared).code)
+        assertEquals(before, a.rows.content())
+        assertFalse(a.engine.intentFile.exists())
+    }
+
+    @Test fun aFailedFolderCopyKeepsThePreviousPointerAndSaysSo() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "M")
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val first = a.engine.pointerForSnapshot()!!
+        folder.subs[BoxEngine.folderName(true)]!!.failWrite = true
+        val r = a.engine.writeCopies(folder, true)
+        assertEquals("BOX-E23", r.code)
+        assertEquals(first, a.engine.pointerForSnapshot())
+        assertEquals("BOX-E23", a.engine.status().copyError)
+        assertEquals(1, folder.subs[BoxEngine.folderName(true)]!!.docs.size)
+        folder.subs[BoxEngine.folderName(true)]!!.failWrite = false
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        assertNull(a.engine.status().copyError)
+    }
+
+    @Test fun aDamagedRecoveryWrapIsNoticedAtTheNextCopy() = runBlocking {
+        val a = Phone("a"); on(a)
+        val kf = a.engine.keys.read()
+        val e = kf.entries.single()
+        val bad = B64.d(e.wrapR).also { it[5] = (it[5] + 1).toByte() }
+        a.engine.keys.write(kf.copy(entries = listOf(e.copy(wrapR = B64.e(bad)))))
+        assertEquals("BOX-E21", a.engine.writeCopies(null, true).code)
+        assertNull(a.engine.pointerForSnapshot())
+    }
+
+    @Test fun aLostPhoneKeyNeedsTheCode() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "M")
+        a.wrapper.forget()
+        assertFalse(a.engine.status().keyReadable)
+        assertEquals("BOX-E20", a.engine.writeCopies(null, true).code)
+    }
+
+    @Test fun rotationKeepsOldCopiesOpenableUntilPruned() = runBlocking {
+        val a = Phone("a"); val n1 = on(a); add(a, "M", 2)
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true); val oldPtr = a.engine.pointerForSnapshot()!!
+        a.engine.empty() // a safety copy under the old key
+        add(a, "M2", 1)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertEquals("BOX-E01", a.engine.finishRotation(n2, mapOf(2 to "ZZZZ"), folder, true).code)
+        assertEquals(oldPtr.keyId, a.engine.status().keyId)
+        assertTrue(a.engine.finishRotation(n2, mapOf(2 to n2.groups[2], 7 to n2.groups[7]), folder, true).ok)
+        assertEquals(n2.keyId, a.engine.status().keyId)
+        assertTrue(a.engine.checkCode(n2.formatted).ok)
+        assertEquals("BOX-E36", a.engine.checkCode(n1.formatted).code)
+        assertEquals(1, a.engine.status().oldKeys)
+        // The old copy still opens with the old code on a new phone.
+        val old = a.engine.find(oldPtr, folder, true)!!
+        assertTrue(Phone("b").engine.prepare(old, n1.formatted) is BoxEngine.Prep.Ready)
+        // The safety copy was re-encrypted under the new key.
+        assertNotNull(a.engine.newestSafety())
+        // Many later runs: the old copy falls out of every kept root and the old key goes.
+        repeat(BoxEngine.LOG_KEEP + 2) { a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot(); a.engine.prune(folder, emptySet(), true) }
+        assertEquals(0, a.engine.status().oldKeys)
+        assertNull(a.engine.find(oldPtr, folder, true))
+        assertTrue(a.engine.find(a.engine.pointerForSnapshot()!!, folder, true) != null)
+    }
+
+    @Test fun pruningKeepsWhatBackupsNeedAndNeverTrustsAnIncompleteListing() = runBlocking {
+        val a = Phone("a"); on(a)
+        val folder = MemFolder()
+        val ptrs = (1..6).map { a.engine.writeCopies(folder, true); a.engine.pointerForSnapshot()!! }
+        val sub = folder.subs[BoxEngine.folderName(true)]!!
+        // Another box's file and an unrelated file in the same folder: never touched.
+        sub.create("box-deadbeef-00000001.hbox").also { sub.write(it.id, byteArrayOf(1)) }
+        sub.create("notes.txt").also { sub.write(it.id, byteArrayOf(2)) }
+        sub.incomplete = true
+        a.engine.prune(folder, emptySet(), true)
+        assertEquals(8, sub.docs.size)
+        sub.incomplete = false
+        // Every pointer handed to a backup is still in the log: nothing of ours goes yet; the strangers stay.
+        a.engine.prune(folder, setOf(ptrs[0].name), true)
+        assertTrue(sub.docs.values.any { it.first == "box-deadbeef-00000001.hbox" })
+        assertTrue(sub.docs.values.any { it.first == "notes.txt" })
+        ptrs.forEach { assertNotNull(a.engine.find(it, folder, true)) }
+    }
+
+    @Test fun emptyingKeepsASafetyCopyAndTheBoxStaysOn() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "M", 3)
+        val before = a.rows.content()
+        assertTrue(a.engine.empty().ok)
+        assertEquals(0, a.rows.content().records.size)
+        assertEquals(before, a.engine.newestSafety())
+        assertTrue(a.engine.status().on)
+    }
+
+    @Test fun anOrdinaryBackupCarriesNoPrivateContent() = runBlocking {
+        val a = Phone("a"); on(a); add(a, "P412B-LEAK-MARKER", 3)
+        a.engine.writeCopies(null, true)
+        val p = a.engine.pointerForSnapshot()
+        val d = BackupFormat.make(emptyList(), emptyList(), RpgState(), PortableSettings.from(Settings()), true, "t", 1L, BackupFormat.privateBoxExtras(p))
+        val text = BackupFormat.encode(d)
+        assertFalse(text.contains("P412B-LEAK-MARKER"))
+        assertFalse(text.contains("prv_"))
+        assertFalse(text.contains(a.engine.keys.read().entries.single().wrapR))
+        assertTrue(text.contains(p!!.sha256))
+    }
+}
