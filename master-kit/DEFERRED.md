@@ -390,3 +390,15 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Round 2 A N2 | `runCatching` around the restore follow-up also swallows a coroutine cancellation (harmless there) | P4-17 | Open |
 | Design V6 / G09 | Automatic stay detection in Hobbies Test only runs while the owner's 14-day test switch is on; real-world reliability (Doze, OEM battery savers, indoor GPS) is proven only by the owner phone test, not by the emulator | Phone test | Open |
 
+## P4-16 ChatGPT closeout (F01–F04 internal verification), 2026-12-13
+| Finding | What | Target | Status |
+|---|---|---|---|
+| ChatGPT F05 (non-blocking) | Mixed-habit XP visibility: the Hero bar shows one private XP number for prayer and gym together | P4-17 / P5-04 | Open |
+| ChatGPT F06 (non-blocking) | Enforce the generic id grammar at write time (not only by test) and protect spot ids against collisions (random 12-hex ids today) | P4-17 | Open |
+| Closeout B L1 | A Close write that keeps failing (box paused, BOX-E40, or a lasting write error) retries every 10 minutes with a location reading until the box unblocks (battery only, no data risk); cap the retries | P4-17 | Open |
+| Closeout B L2 | A failed write on an "enter" plans a retry that finds no stay: that stay is missed (safe direction) | P4-17 | Open |
+| Closeout A N3 / B L3 | Cleanup with the box off or unreadable removes no alerts; the next event removes them itself ("off") | P4-17 | Open |
+| Closeout B L4 | A Hobbies Test wipe doesn't compare spot lists: a spot added in the same session in the commit window loses its record; its alert removes itself on its next event | P4-17 | Open |
+| Closeout B L5 | "count:OK" is reported when only the stay ended (a visit was already live or the day is no longer editable) | P4-17 | Open |
+| Closeout test gap | Permission loss during the reading and FitnessApp's alarm/alert calls are covered by code review and the emulator hooks, not by unit tests | P4-17 | Open |
+
