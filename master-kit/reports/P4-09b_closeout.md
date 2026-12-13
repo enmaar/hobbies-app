@@ -298,3 +298,15 @@ check as `fin_gateway`.
 
 Still to do for AC4: a later `selfcheck` (persistence, same head or longer chain) and one run from `integration` that
 must fail at the branch guard. G07 stays OPEN until the owner approves.
+
+## 15. Lab evidence (AC4, second part), 2026-12-13
+
+| Run | Result |
+|---|---|
+| 49091633190, branch `integration` (`fea7634`) | **failed at `branch-guard`** as required: "The lab workflow runs only from the branch 'lab' (D138). This run is from refs/heads/integration." Every job that holds secrets was skipped (upgrade, install, selfcheck, export, approve, generate, reconcile-total), so a work branch gets no lab secrets. |
+| 49091693495, branch `lab` (`a735e9a`), selfcheck | green: the 4 refusals as expected; **chain ok from genesis, seq=222** head=`ef5ee68f…cb1c` (the journal kept its data across days and grew with the later lab runs of 2026-12-11); mode real; 3 accounts; within limits; nothing frozen; selfcheck paid calls 0; log check clean. |
+
+Persistence is shown by the full chain check from genesis three days after the install (seq 3 → 222, the chain verifying
+end to end). The head at seq 3 (`cdfeaffc…`) is not re-printed by selfcheck; the owner's encrypted export of
+2026-12-10 holds it if a direct comparison is ever wanted.
+**AC4 ACCEPTED by the owner 2026-12-13 10:44 UTC** (card "Accept AC4"). G07 stays OPEN for its other steps.
