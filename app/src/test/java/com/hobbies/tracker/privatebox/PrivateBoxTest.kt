@@ -357,7 +357,47 @@ class PrivateBoxEngineTest {
         assertEquals("BOX-E41", (Phone("c").engine.prepareBest(emptyList(), n.formatted) as BoxEngine.Prep.Failed).result.code)
         assertNull(Phone("d").engine.find(BoxPointer(older.boxId, older.keyId, 999, "00"), folder, true))
         val onlyCut = sub.docs.values.first { it.first == newest.name }.second
-        assertEquals("BOX-E30", (Phone("e").engine.prepareBest(listOf(onlyCut), n.formatted) as BoxEngine.Prep.Failed).result.code)
+        assertEquals("BOX-E30", (Phone("e").engine.prepareBest(listOf(BoxEngine.Candidate(newest.run, onlyCut)), n.formatted) as BoxEngine.Prep.Failed).result.code)
+    }
+
+    @Test fun anotherBoxsCopiesNeverBlockThisBoxesRestore() = runBlocking {
+        val folder = MemFolder()
+        val a = Phone("a"); val na = on(a); add(a, "A")
+        repeat(10) { a.engine.writeCopies(folder, true) }
+        // Box B was started anyway in the same folder; its runs are lower than A's.
+        val b = Phone("b"); val nb = b.engine.beginSetup()
+        assertTrue(b.engine.finishSetup(nb, mapOf(1 to nb.groups[1]), earlierCopy = true, startNewAnyway = true).ok)
+        add(b, "B", 2)
+        repeat(2) { b.engine.writeCopies(folder, true) }
+        val c = Phone("c")
+        val rb = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), nb.formatted) as BoxEngine.Prep.Ready
+        assertEquals(nb.boxId, rb.prepared.header.boxId)
+        val ra = Phone("d").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), na.formatted) } as BoxEngine.Prep.Ready
+        assertEquals(na.boxId, ra.prepared.header.boxId)
+        // Neither code: "this code doesn't open" (not a damage message).
+        assertEquals("BOX-E36", (Phone("e").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), RecoveryCode.format(RecoveryCode.newSecret())) } as BoxEngine.Prep.Failed).result.code)
+    }
+
+    @Test fun aRenamedOldCopyNeverWinsAndANewerFormatIsReported() = runBlocking {
+        val a = Phone("a"); val n = on(a); add(a, "M")
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true); val old = a.engine.pointerForSnapshot()!!
+        add(a, "N"); a.engine.writeCopies(folder, true); val newest = a.engine.pointerForSnapshot()!!
+        val sub = folder.subs[BoxEngine.folderName(true)]!!
+        val id = sub.docs.entries.first { it.value.first == old.name }.key
+        sub.docs[id] = BoxContainer.name(old.boxId, 99999999) to sub.docs.getValue(id).second
+        val r = Phone("b").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), n.formatted) } as BoxEngine.Prep.Ready
+        assertEquals(newest.run, r.prepared.header.run)
+        // A newer-format copy is skipped, and the result says so.
+        val text = String(sub.docs.values.first { it.first == newest.name }.second, Charsets.ISO_8859_1)
+        val at = text.indexOf("\"fmt\":1")
+        val nid = sub.docs.entries.first { it.value.first == newest.name }.key
+        sub.docs[nid] = newest.name to sub.docs.getValue(nid).second.copyOf().also { it[at + 6] = '2'.code.toByte() }
+        sub.docs[id] = old.name to sub.docs.getValue(id).second
+        val c = Phone("c")
+        val r2 = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), n.formatted) as BoxEngine.Prep.Ready
+        assertEquals(old.run, r2.prepared.header.run)
+        assertTrue(c.engine.commit(r2.prepared).message.contains("newer version"))
     }
 
     @Test fun anOldCodeNeverQuietlyPicksAnOlderCopy() = runBlocking {

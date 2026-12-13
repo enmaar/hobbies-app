@@ -96,7 +96,7 @@ object PrivateBox {
     suspend fun prepareBest(c: Context, pointers: List<BoxPointer>, folder: DocStore?, code: String?): BoxEngine.Prep =
         guarded(c, BoxEngine.Prep.Failed(BoxResult.fail("BOX-E99"))) {
             val e = engine(c)
-            e.prepareBest(e.candidates(pointers, folder, isTest), code)
+            e.prepareBest(e.candidates(pointers, folder, isTest), code, pointers.sortedByDescending { it.run }.map { it.boxId }.distinct())
         }
 
     /**
@@ -105,8 +105,11 @@ object PrivateBox {
      */
     fun hasEarlierCopy(c: Context, localPointers: List<BoxPointer>, folder: DocStore?): Boolean {
         if (localPointers.isNotEmpty()) return true
-        val sub = runCatching { folder?.subfolder(BoxEngine.folderName(isTest), create = false) }.getOrNull() ?: return false
-        return runCatching { sub.list() }.getOrDefault(emptyList()).any { it.name.endsWith(BoxContainer.EXT) }
+        if (File(dir(c), "copies").listFiles().orEmpty().any { it.name.endsWith(BoxContainer.EXT) }) return true
+        if (folder == null) return false
+        // Fails closed: a folder that can't be read counts as "may have one" (the owner can still start a new box).
+        val sub = try { folder.subfolder(BoxEngine.folderName(isTest), create = false) } catch (e: Exception) { return true } ?: return false
+        return runCatching { sub.list() }.getOrElse { return true }.any { it.name.endsWith(BoxContainer.EXT) }
     }
 
     suspend fun commit(c: Context, p: BoxEngine.Prepared): BoxResult = guarded(c, BoxResult.fail("BOX-E99")) { engine(c).commit(p) }

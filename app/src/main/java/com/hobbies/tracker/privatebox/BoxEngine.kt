@@ -404,7 +404,10 @@ class BoxEngine(
 
     /** A container that was opened and checked, ready to be committed. Nothing on the phone has changed yet. */
     class Prepared internal constructor(val header: BoxContainer.Header, internal val parts: BoxContainer.Parts,
-                                        internal val k: ByteArray, val content: BoxContent, val bytes: Int)
+                                        internal val k: ByteArray, val content: BoxContent, val bytes: Int) {
+        /** [prepareBest] skipped a copy made by a newer app version (the result says so). */
+        var skippedNewer = false
+    }
 
     sealed interface Prep {
         data class Ready(val prepared: Prepared) : Prep
@@ -468,7 +471,10 @@ class BoxEngine(
         checkpoint("restore-intent")
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
-        else if (renew) rewrapLocal(known, p.k)
+        else if (renew) {
+            if (BoxCrypto.sha256Hex(p.parts.wrapR) != known.wrapRSha) return BoxResult.fail("BOX-E21").also { intentFile.delete() }
+            rewrapLocal(known, p.k)
+        }
         checkpoint("restore-keys")
         val name = BoxContainer.name(p.header.boxId, p.header.run)
         val newMeta = buildMap {
@@ -487,7 +493,8 @@ class BoxEngine(
             return BoxResult.fail("BOX-E39")
         }
         intentFile.delete()
-        BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy.")
+        BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy." +
+            if (p.skippedNewer) " A newer copy made by a newer version of Hobbies was skipped: update the app to restore that one." else "")
     }
 
     /**
@@ -517,41 +524,60 @@ class BoxEngine(
         return null
     }
 
+    /** A file that could be restored: the run its name (or the pointer that named it) gives, and its bytes. */
+    class Candidate(val run: Long, val bytes: ByteArray)
+
     /**
-     * Every container that could be restored, newest run first, each file once: the ones [pointers] name (the game backups
-     * kept on this phone) and every copy in the folder. A damaged file still counts here (by its name's run); [prepareBest]
-     * skips it.
+     * Every container that could be restored, each file once: the ones [pointers] name (the game backups kept on this phone),
+     * the phone's copies and every copy in the folder. A damaged file still counts here; [prepareBest] skips it.
      */
-    fun candidates(pointers: List<BoxPointer>, folder: DocStore?, isTestApp: Boolean): List<ByteArray> {
-        val found = mutableListOf<Pair<Long, ByteArray>>()
-        pointers.distinct().forEach { p -> find(p, folder, isTestApp)?.let { found += p.run to it } }
-        copiesDir.listFiles().orEmpty().forEach { f -> BoxContainer.parseName(f.name)?.let { n -> runCatching { found += n.second to f.readBytes() } } }
+    fun candidates(pointers: List<BoxPointer>, folder: DocStore?, isTestApp: Boolean): List<Candidate> {
+        val found = mutableListOf<Candidate>()
+        pointers.distinct().forEach { p -> find(p, folder, isTestApp)?.let { found += Candidate(p.run, it) } }
+        copiesDir.listFiles().orEmpty().forEach { f -> BoxContainer.parseName(f.name)?.let { n -> runCatching { found += Candidate(n.second, f.readBytes()) } } }
         val sub = runCatching { folder?.subfolder(folderName(isTestApp), create = false) }.getOrNull()
         if (sub != null) runCatching { sub.list() }.getOrDefault(emptyList()).forEach { d ->
             val n = BoxContainer.parseName(d.name) ?: return@forEach
-            runCatching { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }.getOrNull()?.let { found += n.second to it }
+            runCatching { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }.getOrNull()?.let { found += Candidate(n.second, it) }
         }
-        return found.sortedByDescending { it.first }.distinctBy { BoxCrypto.sha256Hex(it.second) }.map { it.second }
+        return found.sortedByDescending { it.run }.distinctBy { BoxCrypto.sha256Hex(it.bytes) }
     }
 
     /**
-     * "Restore private box": tries the candidates newest first. Damaged, cut-off, newer-format, other-app and other-box files
-     * are skipped (the next one is tried); a missing, mistyped or wrong code stops at once (an older copy under an older key
-     * is never picked just because an old code happens to open it). This phone's own box goes before any other box.
+     * "Restore private box". Copies are grouped by the box their label names: this phone's own box first, then the boxes
+     * the local game backups point to ([preferBoxes], newest first), then the others by their newest run. Inside a box the
+     * newest copy is tried first (by the run in its label; a file whose name says another run is skipped, so a renamed old
+     * copy never wins); damaged and other-app copies are skipped. A missing or wrong code moves on to the next box (another
+     * box's copies never block this one) but never to an older copy of the same box; a typing mistake stops at once.
+     * A copy made by a newer app version is skipped, and the result says so.
      */
-    suspend fun prepareBest(candidates: List<ByteArray>, typedCode: String?): Prep {
-        val boxId = rows.meta()[BOX_ID]
-        val ordered = candidates.sortedByDescending { b -> (BoxContainer.read(b) as? BoxContainer.Read.Ok)?.parts?.header?.boxId?.let { it == boxId } ?: false }
-        var first: Prep.Failed? = null
-        for (b in ordered) {
-            when (val r = prepare(b, typedCode)) {
-                is Prep.Ready -> return r
-                is Prep.Failed -> {
-                    if (r.result.code in setOf("BOX-E34", "BOX-E35", "BOX-E36")) return r
-                    if (first == null) first = r
+    suspend fun prepareBest(candidates: List<Candidate>, typedCode: String?, preferBoxes: List<String> = emptyList()): Prep {
+        fun fail(code: String) = Prep.Failed(BoxResult.fail(code))
+        val own = rows.meta()[BOX_ID]
+        var newer = false
+        var damage: Prep.Failed? = null
+        var codeFail: Prep.Failed? = null
+        val readable = mutableListOf<Pair<BoxContainer.Header, ByteArray>>()
+        for (c in candidates) when (val r = BoxContainer.read(c.bytes)) {
+            is BoxContainer.Read.Ok -> if (r.parts.header.run == c.run) readable += r.parts.header to c.bytes else damage = damage ?: fail("BOX-E30")
+            is BoxContainer.Read.Newer -> newer = true
+            is BoxContainer.Read.Damaged -> damage = damage ?: fail("BOX-E30")
+        }
+        val byBox = readable.groupBy { it.first.boxId }
+        val order = byBox.keys.sortedWith(compareBy<String>({ it != own }, { preferBoxes.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
+            { -byBox.getValue(it).maxOf { h -> h.first.run } }))
+        for (box in order) {
+            for ((_, b) in byBox.getValue(box).sortedByDescending { it.first.run }) {
+                when (val r = prepare(b, typedCode)) {
+                    is Prep.Ready -> { r.prepared.skippedNewer = newer; return r }
+                    is Prep.Failed -> when (r.result.code) {
+                        "BOX-E35" -> return r
+                        "BOX-E34", "BOX-E36" -> { codeFail = codeFail ?: r; break }
+                        else -> damage = damage ?: r
+                    }
                 }
             }
         }
-        return first ?: Prep.Failed(BoxResult.fail("BOX-E41"))
+        return codeFail ?: (if (newer) fail("BOX-E31") else null) ?: damage ?: fail("BOX-E41")
     }
 }
