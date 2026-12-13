@@ -16,6 +16,9 @@ source "$(dirname "$0")/smoke-select.sh"
 smoke_select "${HEAD_MSG:-}" || exit 2
 if [ "$SMOKE_MODE" = targeted ]; then
   echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)"
+elif [ "$SMOKE_SHARD" != 0 ]; then
+  # D164: one of the three shards of a FULL run on this commit; the full run is all shards green on the same commit.
+  echo "SMOKE MODE: FULL (shard $SMOKE_SHARD/$SMOKE_SHARDS): core set + sections $(smoke_shard_sections)"
 else
   echo "SMOKE MODE: FULL (every section)"
 fi
@@ -59,6 +62,12 @@ hook() {
 mkdir -p smoke/prev
 prev_tag=$(printf '%s' "${HEAD_MSG:-}" | grep -o 'smoke-from:hobbies-test-[0-9]*' | head -1 | cut -d: -f2)
 [ -n "$prev_tag" ] && echo "Update test starts from the build named in the commit message: $prev_tag"
+# D164: in a sharded full run, shard 1 always starts from the Phase 3 build (direct Phase 3 -> 4 update, C08).
+baseline_run=no
+if [ "$SMOKE_MODE" = full ] && [ "$SMOKE_SHARD" = "$SMOKE_BASELINE_SHARD" ]; then
+  prev_tag=$SMOKE_BASELINE_TAG; baseline_run=yes
+  echo "Update test starts from the Phase 3 build $prev_tag (D164, shard $SMOKE_SHARD)"
+fi
 [ -z "$prev_tag" ] && prev_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\")][0].tag_name" 2>/dev/null)
 if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir smoke/prev 2>/dev/null; then
   echo "Update test: from $prev_tag to this build"
@@ -289,6 +298,10 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     fi
   fi
   adb shell pm uninstall $PKG > /dev/null
+elif [ "$baseline_run" = yes ]; then
+  # Required evidence for the phase end: a missing Phase 3 build must never turn into a quiet "not run".
+  echo "FAILED: update test from the Phase 3 build $prev_tag (D164): its Hobbies-Test.apk could not be downloaded"
+  crashes=$((crashes + 1))
 else
   echo "NOT RUN: update test (no earlier hobbies-test-* build from another commit yet)"
 fi
@@ -656,9 +669,10 @@ expect "online-profile hold still on after a restart" "$(val "$r" HOLD)" "true"
 r=$(hook --es test_restore_file ../databases/hobbies.db); echo "$r"
 expect "test hook refuses paths" "$(val "$r" RESTORE)" "Refused: not a plain file name"
 
-# D145 core (4) in a targeted run: a +1 through the same path as the +1 button. (A full run checks it in B03b and later.)
-if [ "$SMOKE_MODE" = targeted ]; then
-  step "Core +1 (targeted run)"
+# D145 core (4): a +1 through the same path as the +1 button, in every job that does not run B03b (which checks it in a
+# full run): a targeted run, and the shards of a sharded full run without B03b (D164).
+if ! smoke_runs B03b; then
+  step "Core +1 ($SMOKE_MODE run$([ "$SMOKE_SHARD" != 0 ] && echo ", shard $SMOKE_SHARD"))"
   core_fail=0
   r0=$(hook --es test_plus_one 1); echo "$r0"
   r=$(hook --es test_plus_one 1); echo "$r"

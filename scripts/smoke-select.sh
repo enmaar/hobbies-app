@@ -8,18 +8,65 @@
 # trip (B02b). Section names are the first word of each section title in smoke.sh (for example B17, P4-03, B12-B14).
 # An unknown name stops the run (a typo must never silently run less). Skipped sections are listed in the log.
 # The full run stays mandatory at each phase end and in the Ultimate Bug Check (RELEASE_GATE.md).
+#
+# D164 (owner 2026-12-13): a FULL run is split into three shards that run side by side on the same commit (smoke.yml
+# starts one emulator job per shard with SMOKE_SHARD=1, 2 or 3). Each shard runs the core set plus its own sections, in
+# the usual order. A section not named in any list below runs in the LAST shard, so every section runs exactly once
+# (the self-test proves it). SMOKE_SHARD empty or 0 = not sharded (a targeted run, or the whole suite in one job).
+# Shard 1 starts its update test from Hobbies Test 228, the Phase 3 build (D164: proves the direct Phase 3 -> 4 update).
+# Lists balanced by the measured section times (master-kit/reports/P4-17a_sharding.md). Sections that share counters
+# stay in one shard: P4-02's totals count the exact restore checks of B04a, B19, B20, B21 and B04b (SMOKE_SHARD_TOGETHER).
+SMOKE_SHARDS=3
+SMOKE_SHARD_1="B03a B03b B04a B17 B18 B19 B20 B21 B22 B23 B24 B25 B04b B05a P4-02 Screenshots"
+SMOKE_SHARD_2="P4-03 P4-04 P4-05 P4-07 P4-09b B12-B14 B15-B16 P4-10 P4-14b"
+SMOKE_SHARD_3="P4-10m P4-11 P4-12 P4-13 P4-12b P4-13b"
+SMOKE_SHARD_TOGETHER="B04a B19 B20 B21 B04b P4-02"
+SMOKE_BASELINE_SHARD=1
+SMOKE_BASELINE_TAG=hobbies-test-228
 
 SMOKE_SCRIPT=${SMOKE_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/smoke.sh}
 
 # The section names smoke.sh can skip or select, in order.
 smoke_sections() { grep -o '^if smoke_want "[^"]*"' "$SMOKE_SCRIPT" | cut -d'"' -f2; }
 
+# smoke_shard_list <n>: the sections named for shard n.
+smoke_shard_list() { eval "printf '%s' \"\${SMOKE_SHARD_$1:-}\""; }
+
+# smoke_shard_of <section>: the shard that runs it (an unlisted section runs in the last shard).
+smoke_shard_of() {
+  local n
+  for n in $(seq 1 "$SMOKE_SHARDS"); do
+    case " $(smoke_shard_list "$n") " in *" $1 "*) echo "$n"; return 0 ;; esac
+  done
+  echo "$SMOKE_SHARDS"
+}
+
+# smoke_shard_check: the shard lists name only real sections, each once (a renamed section must never move silently).
+smoke_shard_check() {
+  local known name n seen="," bad=0
+  known=",$(smoke_sections | tr '\n' ',')"
+  for n in $(seq 1 "$SMOKE_SHARDS"); do
+    for name in $(smoke_shard_list "$n"); do
+      case "$known" in *",$name,"*) ;; *) echo "SMOKE SHARD ERROR: shard $n names '$name', which is not a section of smoke.sh"; bad=1 ;; esac
+      case "$seen" in *",$name,"*) echo "SMOKE SHARD ERROR: '$name' is named in more than one shard"; bad=1 ;; esac
+      seen="$seen$name,"
+    done
+  done
+  return $((bad * 2))
+}
+
 # smoke_select "<commit message>": sets SMOKE_MODE (full|targeted) and SMOKE_ONLY (",A,B,"). Returns 2 on a bad list.
+# Reads SMOKE_SHARD (0/empty = not sharded, else 1..SMOKE_SHARDS; only in a full run).
 smoke_select() {
   local msg=$1 list name known
   SMOKE_MODE=full; SMOKE_ONLY=
+  SMOKE_SHARD=${SMOKE_SHARD:-0}
+  case "$SMOKE_SHARD" in 0) ;; [1-9]) [ "$SMOKE_SHARD" -le "$SMOKE_SHARDS" ] || { echo "SMOKE SELECT ERROR: shard $SMOKE_SHARD of $SMOKE_SHARDS"; return 2; } ;;
+    *) echo "SMOKE SELECT ERROR: bad shard '$SMOKE_SHARD'"; return 2 ;; esac
+  if [ "$SMOKE_SHARD" != 0 ]; then smoke_shard_check || return 2; fi
   list=$(printf '%s' "$msg" | grep -o '\[smoke-only:[^]]*\]' | head -1 | sed 's/^\[smoke-only://; s/\]$//' | tr -d ' ')
   [ -z "$(printf '%s' "$msg" | grep -o '\[smoke-only:')" ] && return 0
+  [ "$SMOKE_SHARD" != 0 ] && { echo "SMOKE SELECT ERROR: a targeted run is never sharded (shard $SMOKE_SHARD)"; return 2; }
   [ -z "$list" ] && { echo "SMOKE SELECT ERROR: [smoke-only:] names no section"; return 2; }
   known=",$(smoke_sections | tr '\n' ',')"
   for name in $(printf '%s' "$list" | tr ',' ' '); do
@@ -29,13 +76,26 @@ smoke_select() {
   return 0
 }
 
-# smoke_want <section>: true when the section runs in this mode.
-smoke_want() {
-  [ "${SMOKE_MODE:-full}" = full ] && return 0
+# smoke_runs <section>: true when the section runs in this job (no output).
+smoke_runs() {
+  if [ "${SMOKE_MODE:-full}" = full ]; then
+    [ "${SMOKE_SHARD:-0}" = 0 ] && return 0
+    [ "$(smoke_shard_of "$1")" = "$SMOKE_SHARD" ]; return
+  fi
   case "$SMOKE_ONLY" in *",$1,"*) return 0 ;; esac
-  echo "SKIPPED (targeted run): section $1"
   return 1
 }
+
+# smoke_want <section>: true when the section runs in this job; a skipped section is named in the log.
+smoke_want() {
+  smoke_runs "$1" && return 0
+  if [ "${SMOKE_MODE:-full}" = full ]; then echo "SKIPPED (runs in shard $(smoke_shard_of "$1") of $SMOKE_SHARDS): section $1"
+  else echo "SKIPPED (targeted run): section $1"; fi
+  return 1
+}
+
+# smoke_shard_sections: the sections this shard runs, in smoke.sh order.
+smoke_shard_sections() { local s; for s in $(smoke_sections); do smoke_runs "$s" && printf '%s ' "$s"; done; }
 
 smoke_self_test() {
   local fails=0
@@ -52,11 +112,48 @@ smoke_self_test() {
   smoke_select "x [smoke-only:P4-7]" > /dev/null; t "an unknown name stops the run" "$?" "2"
   smoke_select "x [smoke-only:]" > /dev/null; t "an empty list stops the run" "$?" "2"
   smoke_select "docs: [smoke-only:<sections>] [smoke]" > /dev/null; t "a placeholder in the message stops the run (CI run 48417377623)" "$?" "2"
+  # D164: the three shards of a full run.
+  local saved=${SMOKE_SHARD:-0} sec n hits union="" missing="" twice="" grp
+  smoke_shard_check > /dev/null; t "the shard lists name only real sections, each once" "$?" "0"
+  for sec in $(smoke_sections); do
+    hits=0
+    for n in $(seq 1 "$SMOKE_SHARDS"); do
+      SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null
+      smoke_runs "$sec" && { hits=$((hits + 1)); union="$union$sec "; }
+    done
+    [ "$hits" = 0 ] && missing="$missing $sec"
+    [ "$hits" -gt 1 ] && twice="$twice $sec"
+  done
+  t "union: no section is left out of the shards" "${missing:-none}" "none"
+  t "union: no section runs in two shards" "${twice:-none}" "none"
+  t "union: the three shards together are exactly every section, in order" "$union" "$(smoke_sections | tr '\n' ' ')"
+  for n in $(seq 1 "$SMOKE_SHARDS"); do
+    SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null
+    t "shard $n runs at least one section" "$([ -n "$(smoke_shard_sections)" ] && echo yes)" "yes"
+  done
+  grp=$(for sec in $SMOKE_SHARD_TOGETHER; do smoke_shard_of "$sec"; done | sort -u | wc -l)
+  t "sections that share counters (P4-02 totals) are in one shard" "$grp" "1"
+  t "an unlisted (new) section runs in the last shard" "$(smoke_shard_of ZZ-NEW)" "$SMOKE_SHARDS"
+  SMOKE_SHARD=2; smoke_select "x [smoke]" > /dev/null
+  t "a sharded full run is still FULL" "$SMOKE_MODE" "full"
+  smoke_want B17 > /dev/null; t "shard 2 skips a shard-1 section" "$?" "1"
+  smoke_want P4-03 > /dev/null; t "shard 2 runs its own section" "$?" "0"
+  t "a skipped section names its shard" "$(smoke_want B17)" "SKIPPED (runs in shard 1 of $SMOKE_SHARDS): section B17"
+  SMOKE_SHARD=0; smoke_select "x [smoke]" > /dev/null; smoke_want P4-13b > /dev/null; t "not sharded = every section" "$?" "0"
+  SMOKE_SHARD=1; smoke_select "x [smoke][smoke-only:B17]" > /dev/null; t "a targeted run with a shard stops" "$?" "2"
+  SMOKE_SHARD=4; smoke_select "x [smoke]" > /dev/null; t "a shard number past the last stops" "$?" "2"
+  SMOKE_SHARD=x; smoke_select "x [smoke]" > /dev/null; t "a bad shard value stops" "$?" "2"
+  local keep=$SMOKE_SHARD_2; SMOKE_SHARD_2="$keep P4-7"; SMOKE_SHARD=2; smoke_select "x [smoke]" > /dev/null
+  t "a shard list with an unknown name stops" "$?" "2"
+  SMOKE_SHARD_2="$keep B17"; smoke_shard_check > /dev/null; t "a section named in two shards stops" "$?" "2"
+  SMOKE_SHARD_2=$keep; SMOKE_SHARD=$saved; smoke_select "" > /dev/null
   echo "smoke-select self-test failures: $fails"
   return $fails
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   [ "${1:-}" = "--self-test" ] && { smoke_self_test; exit $?; }
-  smoke_select "${HEAD_MSG:-}"; rc=$?; echo "SMOKE_MODE=$SMOKE_MODE SMOKE_ONLY=$SMOKE_ONLY"; exit $rc
+  smoke_select "${HEAD_MSG:-}"; rc=$?; echo "SMOKE_MODE=$SMOKE_MODE SMOKE_ONLY=$SMOKE_ONLY SMOKE_SHARD=$SMOKE_SHARD"
+  [ $rc = 0 ] && [ "$SMOKE_SHARD" != 0 ] && echo "Shard $SMOKE_SHARD of $SMOKE_SHARDS runs: $(smoke_shard_sections)"
+  exit $rc
 fi
