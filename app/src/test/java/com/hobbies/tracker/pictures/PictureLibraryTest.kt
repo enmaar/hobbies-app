@@ -563,9 +563,9 @@ class PictureLibraryTest {
 class PictureRouteTest {
     @Test fun the_picture_library_page_is_hobbies_test_only() {
         val r = com.hobbies.tracker.ui.screens.SettingsRoutes
-        assertEquals("pictures", r.pageKey("pictures", isTest = true))
-        assertNull(r.pageKey("pictures", isTest = false))
-        assertTrue(r.allowedRoute("settings/pictures", isTest = true))
-        assertFalse(r.allowedRoute("settings/pictures", isTest = false))
+        assertEquals("pictures", r.pageKey("pictures", isTest = true, workshopOn = true))
+        assertNull(r.pageKey("pictures", isTest = false, workshopOn = false))
+        assertTrue(r.allowedRoute("settings/pictures", isTest = true, workshopOn = true))
+        assertFalse(r.allowedRoute("settings/pictures", isTest = false, workshopOn = false))
     }
 }

@@ -44,7 +44,7 @@ object GenWire {
                     put("jobId", j.jobId); put("logicalKey", j.logicalKey); put("category", j.category); put("targetAsset", j.targetAsset)
                     put("targetVersion", j.targetVersion); put("entitlementRef", j.entitlementRef); put("history", j.history)
                     put("identityVersion", j.identityVersion); put("canonVersion", j.canonVersion); put("profile", j.profile)
-                    put("ordinal", j.ordinal); put("privacy", j.privacy.name); put("route", j.route); put("priority", j.priority)
+                    put("ordinal", j.ordinal); put("privacy", j.privacy.name); put("route", j.route); put("priority", GenRules.wirePriority(j.priority))
                     put("attempt", j.attempt)
                 })
             })
