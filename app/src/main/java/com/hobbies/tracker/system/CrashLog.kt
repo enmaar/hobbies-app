@@ -44,8 +44,14 @@ object CrashLog {
      * The text written for one crash or error. P4-12b: a trace or place that mentions the private box becomes a fixed marker.
      * B05a: keys, tokens and e-mail addresses never reach the file (it is shown in Settings and sent with the status).
      */
+    /**
+     * P4-12b + P4-15 (D161): the private box, private habits (prayer) and their screens. A trace or place naming any of
+     * them becomes the fixed marker: no frame, value, time, place or date from them reaches this file.
+     */
+    private val PRIVATE = Regex("privatebox|habit|prayer|RecoveryCodeHost|SecureCode", RegexOption.IGNORE_CASE)
+
     internal fun entryText(head: String, where: String, trace: String): String {
-        val text = if (trace.contains("privatebox", ignoreCase = true) || where.contains("privatebox", ignoreCase = true))
+        val text = if (PRIVATE.containsMatchIn(trace) || PRIVATE.containsMatchIn(where))
             "$head · private box\nBOX-CRASH (details stay on the phone)"
         else "$head · $where\n$trace"
         return Redact.text(text).take(8000)

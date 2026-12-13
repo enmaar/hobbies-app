@@ -315,7 +315,8 @@ class MainActivity : ComponentActivity() {
                 popEnterTransition = { com.hobbies.tracker.ui.fx.NavMotion.popEnter(motion, this) },
                 popExitTransition = { com.hobbies.tracker.ui.fx.NavMotion.popExit(motion, this) },
             ) {
-                composable("home") { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) }) }
+                composable("home") { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
+                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }) }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
@@ -330,9 +331,15 @@ class MainActivity : ComponentActivity() {
                 // B11: one page per Settings category. Back returns to the overview.
                 composable("settings/{page}", arguments = listOf(navArgument("page") { type = NavType.StringType })) {
                     val page = com.hobbies.tracker.ui.screens.SettingsPage.of(it.arguments?.getString("page")) ?: com.hobbies.tracker.ui.screens.SettingsPage.ABOUT
-                    com.hobbies.tracker.ui.screens.SettingsPageScreen(page, state, onBack = { if (!nav.popBackStack()) nav.navigate("settings") }, onOpen = ::settingsPage, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                    com.hobbies.tracker.ui.screens.SettingsPageScreen(page, state, onBack = { if (!nav.popBackStack()) nav.navigate("settings") }, onOpen = ::settingsPage, onReleases = { nav.navigate("releases") { launchSingleTop = true } },
+                        onHabits = { nav.navigate("habits") { launchSingleTop = true } })
                 }
-                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state) }
+                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }) }
+                // P4-15 (D161): the private Habits hub (prayer). Its data lives only in the private box on this phone.
+                composable("habits") {
+                    com.hobbies.tracker.ui.screens.HabitsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("hero") },
+                        onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HABITS) })
+                }
                 composable("item/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     DetailScreen(it.arguments!!.getLong("id"), state, onBack = { nav.popBackStack() }, onFindInfo = { id -> nav.navigate("add?moment=QUICK&attach=$id") })
                 }
@@ -373,6 +380,8 @@ class MainActivity : ComponentActivity() {
             BigMoments()
             // Small banners (loot, streak) on top of everything; they never catch taps outside themselves.
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { FxHost() }
+            // P4-15 (P4-12b closeout F05): a recovery code is shown only on this full-screen, screenshot-blocked layer.
+            com.hobbies.tracker.ui.screens.RecoveryCodeHost()
         }
     }
 }

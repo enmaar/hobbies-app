@@ -68,6 +68,8 @@ class HobbiesApp : Application() {
             }
             // P4-12b (D159): an interrupted private box restore is settled before anything uses the box (no-op without a box).
             runCatching { com.hobbies.tracker.privatebox.PrivateBox.recoverOnStart(this@HobbiesApp) }
+            // P4-15 (D161): private habits read the box once it is settled (pays a live mark that lost its claim; no-op without a box).
+            runCatching { com.hobbies.tracker.habit.Habits.onStart(this@HobbiesApp) }
             // B03b: remember once when the one day rule arrived (saves without a hero use it for their streak).
             runCatching { repo.prefs.markDayRule(System.currentTimeMillis()) }
             // B05a: a RAWG key from an older version moves out of the backed-up settings into the secrets.

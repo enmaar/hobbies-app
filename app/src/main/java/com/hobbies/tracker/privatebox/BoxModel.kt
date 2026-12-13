@@ -87,6 +87,8 @@ object BoxContents {
     /** Limits shared by writing and restoring (closeout F05 seam). */
     const val MAX_BODY = 64 * 1024
     const val MAX_EVENT_ID = 200
+    /** P4-15: the whole box (records + claims, as stored in a copy) stays under 8 MiB, well inside a 32 MiB container. */
+    const val MAX_TOTAL = 8 * 1024 * 1024
     val KIND = Regex("^[a-z][a-z0-9._-]{0,63}$")
     fun newRecordId() = "prv_" + BoxCrypto.newId(16)
     internal val recordList = ListSerializer(PrivateRecord.serializer())
