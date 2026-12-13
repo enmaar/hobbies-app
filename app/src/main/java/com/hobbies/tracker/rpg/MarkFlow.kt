@@ -7,7 +7,7 @@ package com.hobbies.tracker.rpg
 internal object MarkFlow {
     /**
      * @param allowed       the controls may be used now (no restore, not read-only, a set-up hero).
-     * @param generation    the restore generation now, or null while a restore or its recovery holds the guard.
+     * @param generation    the save the mark belongs to now ([MarkGuard.current]), or null while a restore runs.
      * @param hasMarks      the hero already carries a mark (then no new safety copy is made).
      * @param safetyCopy    writes the checked safety copy; throws when it couldn't.
      * @param progressPaused runs its block while no progress change (+1, timer, sync) can land.
@@ -15,13 +15,13 @@ internal object MarkFlow {
      *                      locked save. True when that save is on disk.
      * @param apply         the mark itself.
      */
-    suspend fun run(
+    suspend fun <T : Any> run(
         allowed: () -> Boolean,
-        generation: () -> Long?,
+        generation: () -> T?,
         hasMarks: () -> Boolean,
         safetyCopy: suspend () -> Unit,
         progressPaused: suspend (suspend () -> Boolean) -> Boolean,
-        round: suspend (expectGen: Long?, then: (RpgState) -> RpgState) -> Boolean,
+        round: suspend (expectGen: T, then: (RpgState) -> RpgState) -> Boolean,
         apply: (RpgState) -> RpgState,
         onCopyFailed: (Throwable) -> Unit = {},
     ): RpgStore.MarkResult {

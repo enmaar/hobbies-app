@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import java.util.UUID
@@ -33,6 +34,16 @@ class P414bSyncAckTest {
     /** The real remote, plus one action run while a hero write is on its way (after it was built, before the answer). */
     private class Slow(val real: DbRemote) : Remote by real {
         var duringHeroWrite: (() -> Unit)? = null
+        var duringStage: (() -> Unit)? = null
+        var duringClaim: (() -> Unit)? = null
+        override suspend fun stage(restoreId: String, rows: JsonArray): JsonObject {
+            duringStage?.let { duringStage = null; it() }
+            return real.stage(restoreId, rows)
+        }
+        override suspend fun claimHero(device: String, expectedGen: Int): JsonObject {
+            duringClaim?.let { duringClaim = null; it() }
+            return real.claimHero(device, expectedGen)
+        }
         override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject {
             if (writes.any { (it as? JsonObject)?.get("kind")?.jsonPrimitive?.contentOrNull == "rpg" }) duringHeroWrite?.let { duringHeroWrite = null; it() }
             return real.write(writes, atomic, opId, opHash, epoch, device, heroGen)
@@ -70,5 +81,67 @@ class P414bSyncAckTest {
         val online2 = db.row("rpg", "hero")!!.data.jsonObject
         assertEquals(local.hero!!["stable"]!!.jsonObject["modes"], online2["stable"]!!.jsonObject["modes"])
         assertEquals(local.heroFingerprint(), state.s.hashes["rpg:hero"])
+    }
+
+    // ------------------------------------------------------------------ re-review F03-R
+
+    private inner class Phone(user: String, device: String) {
+        val db = DbRemote(dbUrl, user)
+        val remote = Slow(db)
+        val local = MemLocalSave(clock = { now })
+        val state = SyncEngineDbTest.MemState()
+        private var n = 0
+        val engine = SyncEngine(remote, local, state, device, { now }, { "$device-${++n}-${UUID.randomUUID()}" }, page = 3)
+        fun onlineModes() = db.row("rpg", "hero")!!.data.jsonObject["stable"]!!.jsonObject["modes"]
+        fun localModes() = local.hero!!["stable"]!!.jsonObject["modes"]
+    }
+
+    private fun newUser() = UUID.randomUUID().toString().also { DbRemote.addUser(dbUrl, it) }
+
+    @Test fun f03R_replaceOnline_aMarkWrittenDuringTheUpload_staysPending_andTheNextSyncSendsIt() = runBlocking {
+        val user = newUser()
+        val a = Phone(user, "phoneA")
+        a.local.makeHero(gold = 100)
+        assertEquals(Outcome.Done, a.engine.sync(user))
+        a.local.makeHero(gold = 120)
+        // "Replace my online profile": while the save is uploaded, the Cozy switch is turned on.
+        a.remote.duringStage = { now += 1_000; a.local.hero = marked(a.local.hero!!) }
+        assertTrue(a.engine.replaceOnline(user, a.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertEquals("the staged hero (no mark) is online", null, a.onlineModes())
+        assertNotEquals("the mark is not counted as sent", a.local.heroFingerprint(), a.state.s.hashes["rpg:hero"])
+        now += 1_000
+        assertEquals(Outcome.Done, a.engine.sync(user))
+        assertEquals(a.localModes(), a.onlineModes())
+        assertEquals(a.local.heroFingerprint(), a.state.s.hashes["rpg:hero"])
+    }
+
+    @Test fun f03R_recoverOnline_aMarkWrittenDuringRecovery_staysPending_andTheNextSyncSendsIt() = runBlocking {
+        val user = newUser()
+        val a = Phone(user, "phoneA")
+        a.local.makeHero(gold = 100)
+        assertEquals(Outcome.Done, a.engine.sync(user))
+        // A new phone recovers the online profile; while it claims the hero, a mark is written there.
+        val b = Phone(user, "phoneB")
+        b.remote.duringClaim = { now += 1_000; b.local.hero = marked(b.local.hero!!) }
+        assertTrue(b.engine.recoverOnline(user, b.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertEquals(null, b.onlineModes())
+        assertNotEquals("the mark is not counted as sent", b.local.heroFingerprint(), b.state.s.hashes["rpg:hero"])
+        now += 1_000
+        assertEquals(Outcome.Done, b.engine.sync(user))
+        assertEquals(b.localModes(), b.onlineModes())
+        assertEquals(b.local.heroFingerprint(), b.state.s.hashes["rpg:hero"])
+    }
+
+    @Test fun f03R_ordinaryUpload_isAcknowledgedForExactlyThePayloadSent() = runBlocking {
+        val user = newUser()
+        val a = Phone(user, "phoneA")
+        a.local.makeHero(gold = 100)
+        assertEquals(Outcome.Done, a.engine.sync(user))
+        a.local.makeHero(gold = 150)
+        // A mark lands exactly when the hero is read for sending: the payload carries it, so it is acknowledged as sent.
+        a.local.onHeroCloud = { now += 1_000; a.local.hero = marked(a.local.hero!!) }
+        assertEquals(Outcome.Done, a.engine.sync(user))
+        assertEquals(a.localModes(), a.onlineModes())
+        assertEquals("acknowledged for the exact payload sent", a.local.heroFingerprint(), a.state.s.hashes["rpg:hero"])
     }
 }

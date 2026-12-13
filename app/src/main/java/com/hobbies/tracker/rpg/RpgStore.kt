@@ -31,6 +31,8 @@ class RpgStore(private val context: Context) {
         const val SAVE_FAILED = "Couldn't save. Nothing was spent."
         /** P4-14b: the safety copy written before the hero's first favourite, look or Cozy mark. */
         const val SAFETY_TAG = "p414b"
+        /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
+        internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -119,7 +121,7 @@ class RpgStore(private val context: Context) {
     private suspend fun mark(f: (RpgState, Long) -> RpgState): MarkResult {
         val r = MarkFlow.run(
             allowed = ::canMark,
-            generation = { if (com.hobbies.tracker.backup.RestoreGuard.active) null else com.hobbies.tracker.backup.RestoreGuard.generation },
+            generation = { markGuard.current() },
             hasMarks = { _state.value.stable.let { it.favs.isNotEmpty() || it.looks.isNotEmpty() || it.modes.isNotEmpty() } },
             safetyCopy = {
                 if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
@@ -141,12 +143,12 @@ class RpgStore(private val context: Context) {
      * when the round's result is on disk (or there was nothing to pay); false when it couldn't run or its save failed, so
      * a Boss defeated recap waiting on it is not opened (it is tried again later).
      */
-    suspend fun process(firstTime: Boolean = false, then: ((RpgState) -> RpgState)? = null, expectGen: Long? = null): Boolean {
+    suspend fun process(firstTime: Boolean = false, then: ((RpgState) -> RpgState)? = null, expectGen: MarkGuard.Token? = null): Boolean {
         // No rewards are worked out while a backup is being restored (B02b).
         if (com.hobbies.tracker.backup.RestoreGuard.active) return false
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
         // P4-14b closeout F01: a mark's round runs only on the save the mark started on (checked again in the locked save).
-        if (expectGen != null && restoreGen != expectGen) return false
+        if (expectGen != null && (restoreGen != expectGen.restore || !markGuard.still(expectGen))) return false
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
@@ -173,6 +175,8 @@ class RpgStore(private val context: Context) {
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
             if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) { stale = true; return@update start }
+            // P4-14b closeout F01-R: a mark's round saves nothing once its save is gone (restore, or the hero replaced online).
+            if (expectGen != null && !markGuard.still(expectGen)) { stale = true; return@update start }
             // B03a: the hero comes back migrated (once) and with its stable inputs brought up to date; that is saved too.
             val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, protect = book.paidAfter(readTick))
             // P4-07 closeout (finding 5): an event id is paid (and celebrated) once, also if it came twice.
@@ -495,6 +499,8 @@ class RpgStore(private val context: Context) {
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
+        // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
+        markGuard.heroReplaced()
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
         // first; if that fails, nothing is replaced.
         val ok = book.replaceFromCloud(normalize(decoded, "recovery"))

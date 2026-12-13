@@ -112,4 +112,61 @@ class MarkFlowTest {
         assertEquals(listOf("copy", "snapshot", "commit", "plus"), p.log)
         assertTrue(p.hero.marks() == 1)
     }
+
+    // ------------------------------------------------------------------ re-review F01-R: online-profile recovery
+
+    /**
+     * The real [MarkGuard] (as [RpgStore] uses it) with the restore epoch, and a recovery from the online profile as
+     * SyncEngine.recoverOnline does it: under the progress lock (local.exclusive), the hero replaced through
+     * [RpgStore.replaceFromCloud], which tells the guard first. The round checks the token at its start and in its save.
+     */
+    inner class Recovering(var hero: RpgState) {
+        val epoch = com.hobbies.tracker.data.RestoreEpoch()
+        val guard = MarkGuard(epoch)
+        val progress = Mutex()
+        val at = HashMap<String, suspend () -> Unit>()
+        suspend fun step(name: String) { at.remove(name)?.invoke() }
+
+        /** RpgStore.replaceFromCloud: the guard is told, then the hero is replaced. */
+        fun replaceFromCloud(online: RpgState) { guard.heroReplaced(); hero = online }
+        suspend fun recover(online: RpgState) = progress.withLock { replaceFromCloud(online) }
+
+        suspend fun process(expectGen: MarkGuard.Token, then: (RpgState) -> RpgState): Boolean {
+            if (epoch.active || !guard.still(expectGen)) return false
+            step("between-snapshot-and-commit")
+            if (epoch.active || !guard.still(expectGen)) return false
+            hero = then(hero); return true
+        }
+
+        suspend fun run(): RpgStore.MarkResult = MarkFlow.run(
+            allowed = { !epoch.active },
+            generation = { guard.current() },
+            hasMarks = { hero.marks() > 0 },
+            safetyCopy = { step("after-copy") },
+            progressPaused = { block -> progress.withLock { block() } },
+            round = { g, then -> process(g, then) },
+            apply = { it.withMark() },
+        )
+    }
+
+    @Test fun f01R_aRecoveryFromTheOnlineProfileDuringAMark_neverGetsTheMark() = runBlocking {
+        val p = Recovering(original)
+        p.at["after-copy"] = { p.recover(backup) } // the recovery runs while the mark waits for the progress lock
+        assertNotEquals(RpgStore.MarkResult.DONE, p.run())
+        assertEquals("the recovered hero is exactly the online one", backup, p.hero)
+    }
+
+    @Test fun f01R_aHeroWithMarks_replacedByAnotherPhonesHeroMidRound_neverGetsTheMark() = runBlocking {
+        val p = Recovering(original.withMark())
+        // heroLost / a read-only sync replace the hero without the progress lock: caught in the round's save.
+        p.at["between-snapshot-and-commit"] = { p.replaceFromCloud(backup) }
+        assertNotEquals(RpgStore.MarkResult.DONE, p.run())
+        assertEquals(backup, p.hero)
+    }
+
+    @Test fun f01R_withoutARecovery_theMarkIsSaved() = runBlocking {
+        val p = Recovering(original)
+        assertEquals(RpgStore.MarkResult.DONE, p.run())
+        assertEquals(1, p.hero.marks())
+    }
 }
