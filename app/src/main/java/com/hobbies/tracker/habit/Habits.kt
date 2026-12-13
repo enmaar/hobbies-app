@@ -52,6 +52,8 @@ object Habits {
     fun anyOn(v: HabitView = view.value) = prayer(v).on
 
     private suspend fun run(c: Context, block: suspend (BoxHabitStore) -> BoxResult): BoxResult {
+        // P4-12b dormancy: with no box nothing is opened or created here (switching on goes through the recovery code).
+        if (!PrivateBox.isOn(c)) return BoxResult.fail("BOX-OFF")
         val r = PrivateBox.guarded(c, BoxResult.fail("BOX-E99")) { block(store(c)) }
         refresh(c)
         return r

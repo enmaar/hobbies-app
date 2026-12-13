@@ -102,7 +102,8 @@ class P415NonInterferenceTest {
             out += "events:" + ev.map { it.id }.sorted().joinToString(",")
             out += "cloud:" + cloud(hero)
             val screen = Rpg.hero(Snapshot(items, logs), hero, emptySet(), true, now, ZoneId.of("UTC"))
-            out += "hero:${screen.level}:${screen.xp}:${screen.state.gold}:${screen.skillPoints}:${screen.armor}:${screen.titleText}"
+            out += "hero:${screen.level}:${screen.xp}:${screen.state.gold}:${screen.skillPoints}:${screen.armor}:${screen.titleText}:" +
+                "${screen.streak}:${screen.hp}:${screen.homeDamaged}:${screen.dayDone}:${screen.freezesLeft}:${screen.xpGap}"
             // The game backup's hero part. (Its `extras.privateBox` pointer is the P4-12b one: it exists whenever the box is
             // on, says nothing about the contents, and is checked to hold only {boxId, keyId, run, sha256}.)
             out += "backup:" + json.encodeToString(RpgState.serializer(), hero)
