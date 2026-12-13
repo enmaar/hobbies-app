@@ -74,6 +74,7 @@ object P412bHooks {
                 cmd == "newphone" -> line("NEWPHONE", PrivateBox.simulateNewPhone(app))
                 // Only this phone's Keystore key goes (a Keystore reset); the box files stay.
                 cmd == "forgetkey" -> line("FORGOT_KEY", runCatching { com.hobbies.tracker.privatebox.KeystoreWrapper("hobbies.test.box.v1").forget() }.isSuccess)
+                cmd.startsWith("restoreolder:") -> line("RESTORE_CODE", BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restoreolder:")), allowOlderKey = true).code)
                 cmd.startsWith("restore:") -> line("RESTORE_CODE", BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restore:"))).code)
                 cmd.startsWith("checkcode:") -> line("CHECK_CODE", PrivateBox.engine(app).checkCode(code(app, cmd.removePrefix("checkcode:")).orEmpty()).code)
                 cmd == "rotate" -> {

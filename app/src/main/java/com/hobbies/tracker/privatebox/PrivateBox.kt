@@ -93,10 +93,10 @@ object PrivateBox {
         }
 
     /** "Restore private box": the newest copy that opens, from what [pointers] name, the phone's copies and the folder. */
-    suspend fun prepareBest(c: Context, pointers: List<BoxPointer>, folder: DocStore?, code: String?): BoxEngine.Prep =
+    suspend fun prepareBest(c: Context, pointers: List<BoxPointer>, folder: DocStore?, code: String?, allowOlderKey: Boolean = false): BoxEngine.Prep =
         guarded(c, BoxEngine.Prep.Failed(BoxResult.fail("BOX-E99"))) {
             val e = engine(c)
-            e.prepareBest(e.candidates(pointers, folder, isTest), code, pointers.sortedByDescending { it.run }.map { it.boxId }.distinct())
+            e.prepareBest(e.candidates(pointers, folder, isTest), code, pointers.sortedByDescending { it.run }.map { it.boxId }.distinct(), allowOlderKey)
         }
 
     /**

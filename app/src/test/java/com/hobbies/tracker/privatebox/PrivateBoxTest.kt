@@ -413,11 +413,15 @@ class PrivateBoxEngineTest {
         val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
         assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4], 5 to n2.groups[5]), folder, true).ok)
         val b = Phone("b")
-        // The newest copy needs the new code. The old code opens only the older copy under the old key, and the result says
-        // that a newer copy needs another code (closeout F03: the old code stays usable after an unfinished rotation).
-        val old = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Ready
+        // The newest copy needs the new code. The old code never restores the older copy on its own: BOX-E44 names both runs
+        // and nothing changes; only the owner's explicit "Restore the older copy" opens it (and the result says so).
+        val refused = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Failed
+        assertEquals("BOX-E44", refused.result.code)
+        assertFalse(b.engine.status().on)
+        val old = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted, allowOlderKey = true) as BoxEngine.Prep.Ready
         assertEquals(n1.keyId, old.prepared.header.keyId)
         assertNotNull(old.prepared.newerNeedsOtherCode)
+        assertTrue(b.engine.commit(old.prepared).message.contains("needs a different recovery code"))
         assertTrue(b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n2.formatted) is BoxEngine.Prep.Ready)
     }
 
@@ -668,10 +672,40 @@ class PrivateBoxCloseoutTest {
         assertTrue(a.engine.checkCode(n1.formatted).ok)
         assertEquals(0, a.engine.status().oldKeys)
         assertTrue(a.engine.writeCopies(folder, true).ok)
-        // A new phone with only the folder: the old code still restores (the uncommitted newer copy doesn't block it).
+        assertNotNull(a.engine.status().notice)
+        // A new phone with only the folder: the old code restores the newest copy it opens, without any question.
         val b = Phone("b")
         val r = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted)
         assertTrue(r.toString(), r is BoxEngine.Prep.Ready)
+        // The copy the cut-off rotation wrote to the folder is removed by the next pruning (it is in no kept root).
+        a.engine.prune(folder, emptySet(), true, emptySet())
+        val sub = folder.subs[BoxEngine.folderName(true)]!!
+        assertTrue(sub.docs.values.none { (BoxContainer.read(it.second) as? BoxContainer.Read.Ok)?.parts?.header?.keyId == n2.keyId })
+    }
+
+    @Test fun f03_theOldPhoneLostMidRotationTheOwnerChoosesTheOlderCopy() = runBlocking {
+        val a = Phone("a"); val n1 = on(a); a.engine.putRecord(rec("M"))
+        val folder = MemFolder()
+        a.engine.writeCopies(folder, true)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        crashAt = "rotate-copy-written"
+        runCatching { a.engine.finishRotation(n2, mapOf(0 to n2.groups[0], 3 to n2.groups[3]), folder, true) }
+        // Phone A is never started again. On a new phone the old code gets BOX-E44 first, then restores when the owner says so.
+        val b = Phone("b")
+        assertEquals("BOX-E44", (b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Failed).result.code)
+        val r = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted, allowOlderKey = true) as BoxEngine.Prep.Ready
+        assertTrue(b.engine.commit(r.prepared).ok)
+        assertTrue(b.engine.checkCode(n1.formatted).ok)
+    }
+
+    // Closeout review N3: with no folder ever used, old keys still go once no kept copy needs them.
+    @Test fun withoutAnyFolderOldKeysStillGo() = runBlocking {
+        val a = Phone("a"); on(a)
+        a.engine.writeCopies(null, true)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(0 to n2.groups[0], 3 to n2.groups[3]), null, true).ok)
+        repeat(BoxEngine.LOG_KEEP + 5) { a.engine.writeCopies(null, true); a.engine.pointerForSnapshot(); a.engine.prune(null, emptySet(), true, emptySet()) }
+        assertEquals(0, a.engine.status().oldKeys)
     }
 
     @Test fun f03_aRotationCrashAfterActivationKeepsTheNewCode() = runBlocking {

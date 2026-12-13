@@ -58,6 +58,8 @@ object PrivateBoxLabState {
     var earlier by mutableStateOf(false)
     /** The owner chose "Start a new box anyway" for the pending setup. */
     var startNew by mutableStateOf(false)
+    /** The last restore said BOX-E44: offer "Restore the older copy" (the owner's explicit choice). */
+    var olderOffer by mutableStateOf(false)
     /** The two group positions (0-based) the owner must type back. */
     var ask by mutableStateOf(listOf(1, 6))
 }
@@ -95,6 +97,7 @@ fun LazyListScope.privateBoxItems() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() } }
                 PrivateBoxLabState.message = r?.message
+                PrivateBoxLabState.olderOffer = r?.code == "BOX-E44"
                 PrivateBoxLabState.refresh++
             }
         }
@@ -108,6 +111,7 @@ fun LazyListScope.privateBoxItems() {
                     (if (!st.keyReadable) " · this phone can't open its key: type your code in Check my code" else ""),
                 color = C.Text,
             )
+            st?.notice?.let { Note(it, color = C.Amber) }
             if (st?.blocked == true) Note(com.hobbies.tracker.privatebox.BoxMessages.text("BOX-E40"), color = C.Amber)
             st?.copyError?.let { Note("Last copy failed: " + com.hobbies.tracker.privatebox.BoxMessages.text(it), color = C.Amber) }
             PrivateBoxLabState.message?.let { Note(it, color = C.Muted) }
@@ -155,6 +159,7 @@ fun LazyListScope.privateBoxItems() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() } }
                 PrivateBoxLabState.message = r?.message
+                PrivateBoxLabState.olderOffer = r?.code == "BOX-E44"
                 PrivateBoxLabState.refresh++
             }
         }
@@ -183,6 +188,7 @@ fun LazyListScope.privateBoxItems() {
                 if (on) SecondaryButton("Check my code", { act { PrivateBox.engine(ctx).checkCode(code) } }, Modifier.weight(1f))
                 SecondaryButton("Restore private box", { act { BoxRestore.restoreLatest(ctx, code) } }, Modifier.weight(1f))
             }
+            if (PrivateBoxLabState.olderOffer) SecondaryButton("Restore the older copy", { act { BoxRestore.restoreLatest(ctx, code, allowOlderKey = true) } })
             if (on) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 SecondaryButton("Empty the box", { act { PrivateBox.engine(ctx).empty() } }, Modifier.weight(1f))
                 SecondaryButton("Simulate a new phone", { act { if (PrivateBox.simulateNewPhone(ctx)) BoxResult.ok("This phone now has no box and no key (the test backup folder stays).") else BoxResult.fail("BOX-E99") } }, Modifier.weight(1f))

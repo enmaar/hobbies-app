@@ -10,7 +10,8 @@ object BoxRoots {
         if (folder == null) return emptySet()
         val docs = runCatching { folder.listComplete() }.getOrNull() ?: return null
         val names = mutableSetOf<String>()
-        for (d in docs.filter { it.name.endsWith(".json") }) {
+        // A file bigger than any backup can be is not a backup (it can never hold a root), so it doesn't stop pruning.
+        for (d in docs.filter { it.name.endsWith(".json") && it.size <= BackupFormat.MAX_BYTES }) {
             val bytes = try { folder.readBytes(d.id, BackupFormat.MAX_BYTES.toLong()) } catch (e: Exception) { return null }
             val data = runCatching { BackupFormat.decode(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: continue
             BackupFormat.privateBoxOf(data)?.let { names += it.name }

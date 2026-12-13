@@ -54,9 +54,9 @@ object BoxRestore {
      * the phone's copies and the backup folder (a new phone); damaged copies are skipped. Opened with this phone's key or
      * [code], then committed. The result names the run it came from.
      */
-    suspend fun restoreLatest(c: Context, code: String?): BoxResult = withContext(Dispatchers.IO) {
+    suspend fun restoreLatest(c: Context, code: String?, allowOlderKey: Boolean = false): BoxResult = withContext(Dispatchers.IO) {
         val folder = runCatching { Backups.chosenFolder(c) }.getOrNull()
-        val prep = PrivateBox.prepareBest(c, localPointers(c), folder, code?.takeIf { it.isNotBlank() })
+        val prep = PrivateBox.prepareBest(c, localPointers(c), folder, code?.takeIf { it.isNotBlank() }, allowOlderKey)
         when (prep) {
             is BoxEngine.Prep.Failed -> prep.result
             is BoxEngine.Prep.Ready -> PrivateBox.commit(c, prep.prepared)
