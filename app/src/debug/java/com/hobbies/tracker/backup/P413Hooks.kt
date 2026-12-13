@@ -38,7 +38,7 @@ import java.security.MessageDigest
  *                       job for that target: PRIORITY=DONE|REFUSED|NONE, PRIORITY_KEYS_SAME=true|false (job id + keys unchanged).
  *   workshop          : P4-13b the AI Workshop page as data: WS_SUMMARY, WS_LINES (label/status/first, fixed texts only, in
  *                       page order), WS_OTHER_SAVE and WS_LEAK (true if any text holds a target, entitlement, job ID or key);
- *                       WS_PAGE_SHOWN / WS_PAGE_LINES: the real page was composed and how many job lines it drew.
+ *                       WS_PAGE_SHOWN / WS_PAGE_LINES: the real page was composed and how many job lines it listed.
  *   get               : counts (always printed last).
  */
 object P413Hooks {

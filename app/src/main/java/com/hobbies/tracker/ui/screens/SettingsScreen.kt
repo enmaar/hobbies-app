@@ -210,7 +210,11 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
                 HCard(padding = PaddingValues(Space.xxs)) {
                     pages.forEachIndexed { i, (page, summary) ->
                         if (i > 0) CardDivider(Modifier.padding(horizontal = Space.s))
-                        NavRow(page.icon, page.tint, page.title, summary) { onOpen(page) }
+                        NavRow(page.icon, page.tint, page.title, summary) {
+                            // P4-13b review B-7 / round 2 B-N1: a fresh Workshop visit shows no message from an earlier one.
+                            if (page == SettingsPage.WORKSHOP) WorkshopState.message = null
+                            onOpen(page)
+                        }
                     }
                 }
             }

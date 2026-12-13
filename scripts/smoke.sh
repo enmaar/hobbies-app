@@ -2786,11 +2786,11 @@ p413b "Do this first on the companion: done, same job and keys" "$(val "$r" PRIO
 r=$(hook --es test_p413 workshop); echo "$r" | grep -E "^WS_"
 p413b "the Workshop shows the companion first, fixed texts only" "$(val "$r" WS_LINES | cut -d'|' -f1)" "Companion evolution/Your art is on its way/first"
 p413b "no target, entitlement, job ID or key in any Workshop text" "$(val "$r" WS_LEAK)" "false"
-# The real page renders on the device (reviews A-3 / B-4): opened by its route, composed, every line drawn, no crash.
+# The real page renders on the device (reviews A-3 / B-4): opened by its route, composed, its lines listed, no crash.
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/workshop > /dev/null; sleep 7
 check p413b-workshop
 r=$(hook --es test_p413 workshop)
-p413b "the AI Workshop page is shown with all its lines" "$(val "$r" WS_PAGE_SHOWN)/$([ "$(val "$r" WS_PAGE_LINES)" -ge 3 ] 2>/dev/null && echo 3+ || val "$r" WS_PAGE_LINES)" "true/3+"
+p413b "the AI Workshop page is shown and lists its lines" "$(val "$r" WS_PAGE_SHOWN)/$([ "$(val "$r" WS_PAGE_LINES)" -ge 3 ] 2>/dev/null && echo 3+ || val "$r" WS_PAGE_LINES)" "true/3+"
 r=$(hook --es test_p413 run); echo "$r" | grep -E "^(RUN_|SENDS|SEND_ORDER)"
 p413b "two sends this month: the marked companion, then the hero" "$(( $(val "$r" SENDS) - sends0 ))/$(val "$r" SEND_ORDER | awk -F'>' '{print $(NF-1)">"$NF}')" "2/companion>hero"
 p413b "the boss victory waits for budget (never dropped)" "$(val "$r" RUN_DEFERRED)" "1"

@@ -46,6 +46,7 @@ import com.hobbies.tracker.ui.components.TextAction
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.Space
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -62,7 +63,7 @@ object WorkshopState {
     var view by mutableStateOf(Workshop.View(emptyList(), 0))
     var message by mutableStateOf<String?>(null)
     var refresh by mutableIntStateOf(0)
-    /** For the smoke test (Hobbies Test hook): the page was composed, and how many job lines it drew. */
+    /** For the smoke test (Hobbies Test hook): the page was composed, and how many job lines it listed (built, not all drawn). */
     @Volatile var shown = false
     @Volatile var linesDrawn = 0
 }
@@ -86,7 +87,8 @@ private fun PendingArt(line: Workshop.Line) {
  * the sheet never drops a Cancel, a Try again or a pass half-way (review A-1). Only the message after it may be lost.
  */
 private fun act(scope: CoroutineScope, block: suspend (GenQueue?) -> String) {
-    scope.launch {
+    // ATOMIC: once tapped, the action starts even if the page closes in the same frame (round 2 A-N2).
+    scope.launch(start = CoroutineStart.ATOMIC) {
         val app = WorkshopApp.context ?: return@launch
         WorkshopState.message = withContext(NonCancellable + Dispatchers.IO) { block(Generation.get(app)) }
         WorkshopState.refresh++
@@ -102,8 +104,6 @@ fun LazyListScope.aiWorkshopItems() {
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
         WorkshopApp.context = ctx.applicationContext
-        // A fresh page: no message from an earlier visit (review B-7).
-        LaunchedEffect(Unit) { WorkshopState.message = null }
         LaunchedEffect(WorkshopState.refresh) {
             withContext(Dispatchers.IO) {
                 val q = Generation.get(ctx)
