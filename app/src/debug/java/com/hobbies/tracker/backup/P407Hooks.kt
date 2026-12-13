@@ -90,8 +90,11 @@ object P407Hooks {
                 line("SETTLED_UPGRADE_CHANGES", P402Expect.upgradeChanges(prevJson, cur).joinToString(",").ifEmpty { "none" })
                 // DEFERRED P4-07 final B-F6 (P4-17a): whole moments, not titles. Allowed: a moment the older hero was already
                 // waiting to show, or the level moment the settle step makes from one of its waiting recaps.
-                val waiting = prev.pending.toSet() + com.hobbies.tracker.rpg.RecapRewards.settle(prev.pending, emptySet()).show
-                line("SETTLED_UPGRADE_NEW_DELIVERIES", store.deliveredForTest().count { it.second !in waiting })
+                // Review A 1 / B 2: the settle step stamps a level moment it makes with the time it runs, so those are compared
+                // without their time; every other moment must be exactly one the older hero was waiting to show.
+                fun noTime(m: com.hobbies.tracker.rpg.BigMoment) = if (m.kind == "level") m.copy(at = 0) else m
+                val waiting = (prev.pending + com.hobbies.tracker.rpg.RecapRewards.settle(prev.pending, emptySet()).show).map(::noTime).toSet()
+                line("SETTLED_UPGRADE_NEW_DELIVERIES", store.deliveredForTest().count { noTime(it.second) !in waiting })
                 val minted = com.hobbies.tracker.rpg.RewardRound.pay(cur, listOf(com.hobbies.tracker.rpg.RpgEvent("drop:p407neg:1", "drop", 25, 0, null, "negative control", 1)), System.currentTimeMillis(), false) { _, _ -> null }.state
                     .let { it.copy(pending = it.pending + com.hobbies.tracker.rpg.BigMoment("kill", "Negative control!", "never saved")) }
                 // The negative control is measured against the hero as it is now, so it shows only what minting changed.

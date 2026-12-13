@@ -299,7 +299,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Source | Finding | Target | Status |
 |---|---|---|---|
 | P4-14b review round 2 (A F-a) | Re-check simulation: 2 seeds per row (design: about 4), local run (~1 h), no CI log of record | next simulation change | Open (info) |
-| P4-14b review round 2 (A F-b, B N4) | Not executed: Kobo favourite while Kobo is switched off; controls blocked during a running restore; device asserts of Cozy effects and the FavouriteCard (unit tests cover the rules) | owner phone test / next emulator-touching batch | Open (info) |
+| P4-14b review round 2 (A F-b, B N4) | Not executed: Kobo favourite while Kobo is switched off; controls blocked during a running restore; device asserts of Cozy effects and the FavouriteCard (unit tests cover the rules) | P4-17b combined owner phone test (re-targeted by P4-17a: device asserts need UI-level hooks, outside the C06 slice) | Open (info) |
 | P4-14b review round 2 (A F-c) | A reward or freeze recorded while the clock was set forward moves the mark floor forward (safe direction: withholds protection, never forgives a settled day) | none (residual risk in report) | Open (info) |
 | P4-14b review round 2 (A F-d, B N3) | `markTime` turns the newest quest day into a time with the system zone; after a move west the floor can lie hours in the future (safe direction); the zone test builds the mark by hand | next day-rule change | Open (info) |
 | P4-14b review round 2 (A F-e) | `changeClass` has no UI caller (pre-existing); `mergeRemote` can keep a remote `heroClass` that differs from the newest `looks` mark (no production caller today); `failNextCopyForTest` is a test flag in main code (debug hooks only) | next hero-look batch | Open (info) |
@@ -405,4 +405,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P4-16 owner real-world check (deferred by the owner), 2026-12-13
 | Finding | What | Target | Status |
 |---|---|---|---|
-| P4-16 owner phone steps 4–7 (Hobbies Test 415) | The at-the-gym automatic-visit check (a real stay at the gym recorded automatically) was NOT done: the owner did not go to the gym and deferred it, 2026-12-13 23:14 UTC ("remind me when the app is finished"). Not passed; it no longer blocks P4-17b | when the app is finished (remind the owner) / Ultimate Bug Check | Open (deferred by owner) |
+| P4-16 owner phone steps 4–7 (Hobbies Test 415) | The real-world automatic-visit check was not done; the owner deferred it (2026-12-13) until the app is finished. Not passed; it no longer blocks P4-17b | when the app is finished (remind the owner) / Ultimate Bug Check | Open (deferred by owner) |
+
+## P4-17a (C06 vertical slice) internal reviews, 2026-12-13
+| Finding | What | Target | Status |
+|---|---|---|---|
+| Review A 3 / B info | "Offline display" in the slice is a local decode of the verified picture file (the same decode the picture page uses), not a screen render; the mock gateway runs inside the app, so turning the network off proves only that no network is needed to show it | first reveal / collection UI (Phase 5) | Open (info) |
+| Review B 6 | The reveal marker is per save: restoring a save from before the reveal re-registers the picture unrevealed, so it would be revealed again (it pays nothing). The rule (`SliceReveal`) lives in the debug source set; the Phase 5 reveal UI must reuse or move it and decide whether a re-reveal after such a restore is wanted | P5 reveal UI design | Open |

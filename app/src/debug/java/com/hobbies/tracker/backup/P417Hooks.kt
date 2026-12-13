@@ -39,6 +39,7 @@ import java.security.MessageDigest
  *   other_save:<file> : writes files/p417-other.json = the backup files/<file> as another save (the hero's start time moved
  *                       by 1 ms: another save history; the seed's JSON value is never decoded), sealed again.
  *   kill_reveal       : the reveal is shown, then the app is halted (like a power cut) before the marker is written.
+ *   reveal_kill       : the marker is written, then the app is halted at once (it must survive a cold start).
  *   reveal            : reveals every picture waiting ([SliceReveal]): REVEALED=<n>.
  *   get               : the slice's state (always printed last).
  */
@@ -108,8 +109,10 @@ object P417Hooks {
                 }
                 cmd == "budget_full" -> {
                     // The slice picture's worst case (5 cents) no longer fits under the cap and its safety margin.
+                    // Review B 5: room is needed to bring it back later under the 2000 cap (fail early, never clamp silently).
                     val cap = mock.state.committed + MockGenGateway.MARGIN + 4
-                    mock.setCeiling(cap.coerceIn(0, 2000)); line("CEILING_SET", cap)
+                    if (cap + 1 > 2000 - 4) { line("BUDGET_ROOM", false); continue }
+                    mock.setCeiling(cap); line("BUDGET_ROOM", true); line("CEILING_SET", cap)
                 }
                 cmd == "budget_back" -> { mock.setCeiling(2000); line("CEILING_SET", 2000) }
                 cmd.startsWith("script:") -> mock.script(cmd.removePrefix("script:"))
@@ -130,6 +133,14 @@ object P417Hooks {
                     if (waiting.isEmpty()) { line("KILL_REVEAL", "nothing waiting"); continue }
                     // The reveal is on the screen; the app dies before the marker is written.
                     File(app.filesDir, "p417-shown.txt").writeText(waiting.joinToString("\n") { it.key })
+                    Runtime.getRuntime().halt(9)
+                }
+                cmd == "reveal_kill" -> {
+                    // Review B 4: the marker is written, then the app dies at once: after a cold start it must still be there.
+                    val lib = Libraries.get(app)
+                    val waiting = SliceReveal.pending(lib.rows(), store.state.value.claimed.toSet())
+                    if (waiting.isEmpty()) { line("REVEAL_KILL", "nothing waiting"); continue }
+                    waiting.forEach { lib.reveal(it.assetId, it.version) }
                     Runtime.getRuntime().halt(9)
                 }
                 cmd == "reveal" -> {
@@ -164,6 +175,11 @@ object P417Hooks {
         line("TRY", rec?.let { "${it.outcome}/${it.spentCents}/${it.heldCents}" } ?: "none")
         line("SLICE_TRIES", target?.let { t -> ms.records.keys.count { it.split(':').getOrNull(2) == t } } ?: 0)
         line("SENDS", ms.sends); line("COMMITTED", ms.committed); line("CEILING", ms.ceilingCents)
+        // Review B 3: the slice's sends must be its own: no other job of this save may be waiting to be asked, and no
+        // scripted mock step may be left over from an earlier section.
+        val h = Generation.history(app)
+        line("OTHER_ASKABLE", q.jobs().count { it.targetAsset != target && it.history == h && it.state.askable })
+        line("SCRIPT_LEFT", ms.script.size)
         val lib = Libraries.get(app)
         val rows = target?.let { t -> lib.rows().filter { it.assetId == t } }.orEmpty()
         val row = rows.maxByOrNull { it.version }

@@ -3039,7 +3039,8 @@ p417 "a real +1 earned a stable loot reward (claimed)" "$(val "$r" ENT_CLAIMED)/
 p417 "the reward is booked once in the ledger, as loot" "$(val "$r" ENT_ENTRIES)/$(val "$r" ENT_CLS)" "1/encounter-loot"
 c0=$(val "$r" COMMITTED); s0=$(val "$r" SENDS)
 # 2. job from the earned entitlement; a full month makes it wait (budget recovery next).
-r=$(hook --es test_p417 "budget_full,plan,run"); echo "$r" | grep -E "^(PLAN|JOB_|TRY|RUN_)"
+r=$(hook --es test_p417 "budget_full,plan,run"); echo "$r" | grep -E "^(PLAN|JOB_|TRY|RUN_|BUDGET_ROOM|OTHER_ASKABLE|SCRIPT_LEFT)"
+p417 "the slice's sends are its own (no other waiting job, no leftover mock step) and the month has room to come back" "$(val "$r" OTHER_ASKABLE)/$(val "$r" SCRIPT_LEFT)/$(val "$r" BUDGET_ROOM)" "0/0/true"
 p417 "the picture is planned from the earned reward" "$(val "$r" PLAN)" "ADDED"
 p417 "a full month: the picture waits, nothing sent" "$(val "$r" JOB_STATE)/$(val "$r" SLICE_TRIES)/$(val "$r" SENDS)" "DEFERRED_BUDGET/0/$s0"
 r=$(hook --es test_p417 plan)
@@ -3088,8 +3089,15 @@ gone=no; for i in $(seq 1 30); do sleep 2; if [ -z "$(adb shell pidof $PKG | tr 
 p417 "the app was killed during the reveal" "$gone" "yes"
 r=$(hook --es test_p417 get)
 p417 "interrupted reveal: shown, not marked, still waiting after the restart" "$(val "$r" SHOWN_BEFORE)/$(val "$r" ROW_REVEALED)/$(val "$r" PENDING_REVEAL)" "true/false/1"
-r=$(hook --es test_p417 reveal)
-p417 "the reveal: once, marked, nothing left waiting" "$(val "$r" REVEALED)/$(val "$r" ROW_REVEALED)/$(val "$r" PENDING_REVEAL)" "1/true/0"
+# Review A 2 / B 4: the check above holds by construction (the marker is the only record); the real one is next: the
+# marker is written and the app dies at once; after a cold start it must still be there.
+adb shell "run-as $PKG rm -f files/test_hook_result.txt"
+timeout 20 adb shell am start -n $ACT > /dev/null; sleep 3
+timeout 30 adb shell am broadcast -n $PKG/com.hobbies.tracker.backup.TestHookReceiver --es test_p417 reveal_kill > /dev/null
+gone=no; for i in $(seq 1 30); do sleep 2; if [ -z "$(adb shell pidof $PKG | tr -d '\r')" ]; then gone=yes; break; fi; done
+p417 "the app was killed right after the reveal was marked" "$gone" "yes"
+r=$(hook --es test_p417 get)
+p417 "the reveal: marked once, kept after a cold start, nothing left waiting" "$(val "$r" ROW_REVEALED)/$(val "$r" PENDING_REVEAL)" "true/0"
 p417 "revealing paid nothing (claims, ledger, balances unchanged)" "$(val "$r" REWARD_PRINT)" "$rp0"
 r=$(hook --es test_p417 reveal)
 p417 "revealing again does nothing" "$(val "$r" REVEALED)/$(val "$r" REWARD_PRINT)" "0/$rp0"
@@ -3100,8 +3108,8 @@ r=$(hook --es test_p417 get)
 p417 "after the restore: still revealed, not shown again, nothing paid" "$(val "$r" ROW_REVEALED)/$(val "$r" PENDING_REVEAL)/$(val "$r" REWARD_PRINT)" "true/0/$rp0"
 # 10. a game restore from before the +1: the reward goes, the money stays spent, nothing is sent again or revealed.
 r=$(hook --es test_restore_file p417-before.json); p417 "restore from before the +1" "$(val "$r" RESTORE)" "Restored"
-r=$(hook --es test_p417 "run,get"); echo "$r" | grep -E "^(ENT_|JOB_|ROW|PENDING|COMMITTED|SENDS)"
-p417 "before the +1: the reward is not earned, the picture stays paid and owned, not revealed for this save" "$(val "$r" ENT_CLAIMED)/$(val "$r" ROW_STATE)/$(val "$r" PENDING_REVEAL)" "false/READY/0"
+r=$(hook --es test_p417 "run,get"); echo "$r" | grep -E "^(ENT_|JOB_|ROW|PENDING|COMMITTED|SENDS|RUN_REATTACHED)"
+p417 "before the +1: the reward is not earned; the paid picture is stored again from its job, owned, not revealed for this save" "$(val "$r" ENT_CLAIMED)/$([ "$(val "$r" RUN_REATTACHED)" -ge 1 ] 2>/dev/null && echo 1+ || val "$r" RUN_REATTACHED)/$(val "$r" ROW_STATE)/$(val "$r" ROW_OWNED)/$(val "$r" PENDING_REVEAL)" "false/1+/READY/true/0"
 p417 "a game restore never rewinds spending; nothing sent again" "$(( $(val "$r" COMMITTED) - c0 ))/$(val "$r" SENDS)" "5/$((s0 + 1))"
 r=$(hook --es test_p417 plan)
 p417 "no picture is planned for a reward this save has not earned" "$(val "$r" PLAN)" "REFUSED_NOT_EARNED"

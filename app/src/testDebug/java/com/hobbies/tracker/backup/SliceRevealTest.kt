@@ -21,10 +21,13 @@ class SliceRevealTest {
         assertFalse("not a generated picture", SliceReveal.waiting(v("x", setOf("drop:7:1"), source = "lab:abc"), claimed))
     }
 
-    @Test fun pending_is_in_creation_order_and_reveals_never_touch_claims() {
+    @Test fun pending_is_in_creation_order_and_leaves_the_rows_as_they_are() {
         val claimed = setOf("drop:1:1", "drop:2:1")
         val rows = listOf(v("b", setOf("drop:2:1"), at = 5), v("a", setOf("drop:1:1"), at = 3), v("c", setOf("drop:9:1"), at = 1))
+        val before = rows.toList()
         assertEquals(listOf("a", "b"), SliceReveal.pending(rows, claimed).map { it.assetId })
-        assertEquals(setOf("drop:1:1", "drop:2:1"), claimed)
+        // Only a filter: no row is marked revealed or changed by asking what waits.
+        assertEquals(before, rows)
+        assertTrue(rows.none { it.revealed })
     }
 }
