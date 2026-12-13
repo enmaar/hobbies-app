@@ -135,7 +135,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         scope.launch { list.scrollToItem(if (heroReadOnly) 2 else 1) }
     }
 
-    val privateXp = habitView.privateXp
+    // Private XP shows only while a private habit is on: switching prayer off hides it (the data is kept, D161 review fix).
+    val privateXp = if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) habitView.privateXp else 0L
     val cosmetic = remember(habitView) { heroCosmetic() }
     // Private level cards: each level the combined bar reaches beyond the hero's own is recorded once (never a notification).
     val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level

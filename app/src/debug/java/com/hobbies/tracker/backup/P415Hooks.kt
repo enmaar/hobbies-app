@@ -47,7 +47,7 @@ object P415Hooks {
                     val p = cmd.split(':')
                     val d = today.minusDays(p.getOrNull(1)?.toLongOrNull() ?: 0)
                     val slot = p.getOrNull(2).orEmpty()
-                    val r = if (p[0] == "mark") Habits.markPrayer(app, d, slot, ZoneId.systemDefault(), today) else Habits.unmarkPrayer(app, d, slot)
+                    val r = if (p[0] == "mark") Habits.markPrayer(app, d, slot, ZoneId.systemDefault(), today, enforce = false) else Habits.unmarkPrayer(app, d, slot, enforce = false)
                     line(if (p[0] == "mark") "MARK" else "UNMARK", r.code)
                 }
                 cmd == "delete" -> line("DELETE", Habits.deletePrayer(app).code)

@@ -141,7 +141,7 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
                     Chip(PrayerHabit.LABELS.getValue(slot), marked, can) {
                         scope.launch {
                             val r = withContext(Dispatchers.IO) {
-                                if (marked) Habits.unmarkPrayer(ctx, date, slot) else Habits.markPrayer(ctx, date, slot, zone, current)
+                                if (marked) Habits.unmarkPrayer(ctx, date, slot, zone = zone, gen = v.gen) else Habits.markPrayer(ctx, date, slot, zone, current, gen = v.gen)
                             }
                             msg = if (r.ok) null else r.message
                             undo = if (r.ok && marked) slot else null
@@ -213,7 +213,7 @@ private fun MilestonesCard() {
             Text((if (got) "✓ " else "· ") + m.label + (m.cosmetic?.let { c -> " · unlocks " + HabitStats.cosmetics.first { it.first == c }.second.lowercase() } ?: ""),
                 color = if (got) C.Text else C.Faint, fontSize = 13.sp)
         }
-        val levels = v.levelCards()
+        val levels = v.levelCards(PrayerHabit.ID)
         if (levels.isNotEmpty()) Text("Private level-ups: " + levels.takeLast(5).joinToString(" · ") { "Level $it" }, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = Space.xs))
         val owned = HabitStats.milestones.filter { it.id in unlocked }.mapNotNull { it.cosmetic }
         if (owned.isNotEmpty()) {
@@ -254,7 +254,7 @@ fun HabitsHomeCard(onOpen: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val date = PrayerHabit.prayerDate(s.setup, now, zone)
     val plan = PrayerHabit.plan(s.setup, date) ?: return
-    val open = plan.windows.entries.firstOrNull { now >= it.value.open && v.marks[com.hobbies.tracker.habit.HabitIds.eventId(PrayerHabit.ID, date, it.key)]?.live != true }
+    val open = plan.windows.entries.firstOrNull { now >= it.value.open && now < it.value.close && v.marks[com.hobbies.tracker.habit.HabitIds.eventId(PrayerHabit.ID, date, it.key)]?.live != true }
     HCard(Modifier.clickable(role = Role.Button, onClick = onOpen)) {
         CardTitle("Habits", open?.let { "${PrayerHabit.LABELS[it.key]} is open" } ?: "Open your habits")
     }

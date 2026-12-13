@@ -102,4 +102,37 @@ class PrayerHabitTest {
         assertFalse(PrayerHabit.zoneLooksFar(london, now, zone))
         assertTrue(PrayerHabit.zoneLooksFar(london, now, ZoneId.of("Asia/Tokyo")))
     }
+
+    @Test fun noWindowIsEverEmptyOrInverted() {
+        // Every method, Asr setting and high-latitude rule, extreme offsets, both groupings, a whole year at far-north and
+        // tropical sample places: each tracked window opens before it closes (review fix A-F4/B-F3).
+        val places = listOf(64.1 to -21.9, 59.9 to 10.8, 51.5 to -0.1, 21.4 to 39.8, -33.9 to 151.2)
+        val groupings = listOf(listOf(listOf("fajr"), listOf("dhuhr"), listOf("asr"), listOf("maghrib"), listOf("isha")),
+            listOf(listOf("dhuhr", "asr"), listOf("maghrib", "isha")))
+        val offsets = listOf(emptyMap(), mapOf("isha" to 30, "midnight" to -30, "maghrib" to 30), mapOf("fajr" to 30, "sunrise" to -30))
+        var checked = 0
+        for ((lat, lng) in places) for (m in PrayerTimes.methods) for (hl in PrayerTimes.HighLat.values()) for (g in groupings) for (o in offsets) {
+            val s = PrayerHabit.Setup(groups = g, method = m.id, highLat = hl.name, lat = lat, lng = lng, offsets = o)
+            var day = LocalDate.of(2026, 1, 1)
+            while (day.year == 2026) {
+                val p = PrayerHabit.plan(s, day)!!
+                p.windows.forEach { (k, w) -> assertTrue("$k $lat ${m.id} ${hl.name} $day $o", w.open < w.close) }
+                // The moment the last prayer opens, it still belongs to its own date (also when it opens after midnight).
+                val z = java.time.ZoneOffset.ofHours(Math.round(lng / 15.0).toInt())
+                val last = p.windows.values.maxOf { it.open }
+                assertEquals("$lat ${m.id} ${hl.name} $day $o", day, PrayerHabit.prayerDate(s, last + 60_000, z))
+                checked++
+                day = day.plusDays(15)
+            }
+        }
+        assertTrue(checked > 1000)
+    }
+
+    @Test fun travelHintFoldsAroundTheDateLine() {
+        val now = ZonedDateTime.of(d, java.time.LocalTime.NOON, zone).toInstant().toEpochMilli()
+        // UTC+13 at longitude -179.9 is one hour away across the date line, not 25.
+        assertFalse(PrayerHabit.zoneLooksFar(london.copy(lng = -179.9), now, ZoneId.of("Pacific/Auckland")))
+        assertFalse(PrayerHabit.zoneLooksFar(london.copy(lng = -157.4), now, ZoneId.of("Pacific/Kiritimati")))
+        assertTrue(PrayerHabit.zoneLooksFar(london.copy(lng = 120.0), now, ZoneId.of("America/New_York")))
+    }
 }

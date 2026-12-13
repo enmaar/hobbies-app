@@ -50,6 +50,17 @@ check() {
   done < <(grep -lE 'tracker\.(habit|prayer|privatebox)\b' app/src/main/java/com/hobbies/tracker/rpg/*.kt \
       app/src/main/java/com/hobbies/tracker/sync/*.kt app/src/main/java/com/hobbies/tracker/cloud/*.kt \
       app/src/main/java/com/hobbies/tracker/widget/*.kt app/src/main/java/com/hobbies/tracker/generation/*.kt 2>/dev/null)
+  # Review A-F10/B-F8: the screen helpers that return private-derived values live in ui.screens, so name them here too.
+  while IFS= read -r f; do echo "$f: hero/sync/widget/generation code must not call the private habit screen helpers"; bad=1
+  done < <(grep -lE '\b(heroCosmetic|habitsOnHome|HabitsHomeCard|HabitCosmetic|HabitsHeroTile|HabitsScreen|habitSettingsItems|RecoveryCodeHost|privateXp)\b' \
+      app/src/main/java/com/hobbies/tracker/rpg/*.kt app/src/main/java/com/hobbies/tracker/sync/*.kt app/src/main/java/com/hobbies/tracker/cloud/*.kt \
+      app/src/main/java/com/hobbies/tracker/widget/*.kt app/src/main/java/com/hobbies/tracker/generation/*.kt 2>/dev/null)
+  # The private habit screens themselves log nothing and use no network (the box's own rule, extended to its screens).
+  for f in app/src/main/java/com/hobbies/tracker/ui/screens/Habits.kt app/src/main/java/com/hobbies/tracker/ui/screens/PrayerSetup.kt; do
+    [ -f "$f" ] || continue
+    while IFS= read -r l; do echo "$f:$l"; echo "  -> no network, Log or CrashLog in the private habit screens"; bad=1
+    done < <(grep -nE 'java\.net\.|okhttp|ktor|HttpURLConnection|supabase|android\.util\.Log|\bLog\.[dewiv]\(|CrashLog|printStackTrace|println\(' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)')
+  done
   local pkg
   for pkg in app/src/main/java/com/hobbies/tracker/privatebox app/src/main/java/com/hobbies/tracker/habit app/src/main/java/com/hobbies/tracker/prayer; do
     if [ ! -d "$pkg" ]; then echo "$pkg: missing (fail closed)"; return 1; fi
@@ -78,6 +89,13 @@ if [ "${1:-}" = "--self-test" ]; then
   rm "$tmp/app/src/main/java/com/hobbies/tracker/rpg/Leak3.kt"
   echo 'fun y() { println("x") }' > "$tmp/app/src/main/java/com/hobbies/tracker/prayer/Planted.kt"
   if check "$tmp" >/dev/null; then echo "self-test: planted println in prayer NOT caught"; exit 1; fi
+  rm "$tmp/app/src/main/java/com/hobbies/tracker/prayer/Planted.kt"
+  mkdir -p "$tmp/app/src/main/java/com/hobbies/tracker/widget"
+  echo 'fun z() = heroCosmetic()' > "$tmp/app/src/main/java/com/hobbies/tracker/widget/Leak4.kt"
+  if check "$tmp" >/dev/null; then echo "self-test: planted heroCosmetic() in widget NOT caught"; exit 1; fi
+  rm "$tmp/app/src/main/java/com/hobbies/tracker/widget/Leak4.kt"
+  echo 'fun w() { android.util.Log.d("a", "b") }' >> "$tmp/app/src/main/java/com/hobbies/tracker/ui/screens/Habits.kt"
+  if check "$tmp" >/dev/null; then echo "self-test: planted Log in Habits.kt NOT caught"; exit 1; fi
   echo "self-test ok"; exit 0
 fi
 check "$here" && echo "private box and habit boundary ok"

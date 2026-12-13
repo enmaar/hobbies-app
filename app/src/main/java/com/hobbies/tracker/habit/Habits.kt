@@ -62,15 +62,35 @@ object Habits {
     suspend fun savePrayer(c: Context, s: PrayerHabit.Settings): BoxResult =
         run(c) { it.saveSettings(PrayerHabit.ID, json.encodeToString(PrayerHabit.Settings.serializer(), s), view.value.gen.takeIf { g -> g >= 0 }) }
 
-    /** Marks a prayer, then records any milestone it reaches (once, never taken back). */
-    suspend fun markPrayer(c: Context, date: LocalDate, slot: String, zone: ZoneId, today: LocalDate): BoxResult {
-        val r = run(c) { it.mark(PrayerHabit.ID, date, slot, zone.id, PrayerHabit.XP, view.value.gen.takeIf { g -> g >= 0 }) }
+    /**
+     * Marks a prayer, then records any milestone it reaches (once, never taken back). The day rules (HabitRules: open window,
+     * today and two dates before it, a tracked slot) are enforced here, not only by the screen; only the Hobbies Test hooks
+     * pass [enforce] = false.
+     */
+    suspend fun markPrayer(c: Context, date: LocalDate, slot: String, zone: ZoneId, today: LocalDate, enforce: Boolean = true,
+                           now: Long = System.currentTimeMillis(), gen: Long = view.value.gen): BoxResult {
+        if (enforce) refuse(date, slot, zone, now, marking = true)?.let { return it }
+        // [gen]: the box generation the screen showed when the tap was decided (review A-F9): a restore since then drops it.
+        val r = run(c) { it.mark(PrayerHabit.ID, date, slot, zone.id, PrayerHabit.XP, gen.takeIf { g -> g >= 0 }) }
         if (r.ok) recordMilestones(c, today)
         return r
     }
 
-    suspend fun unmarkPrayer(c: Context, date: LocalDate, slot: String): BoxResult =
-        run(c) { it.unmark(PrayerHabit.ID, date, slot, view.value.gen.takeIf { g -> g >= 0 }) }
+    suspend fun unmarkPrayer(c: Context, date: LocalDate, slot: String, enforce: Boolean = true, zone: ZoneId = ZoneId.systemDefault(),
+                             now: Long = System.currentTimeMillis(), gen: Long = view.value.gen): BoxResult {
+        if (enforce) refuse(date, slot, zone, now, marking = false)?.let { return it }
+        return run(c) { it.unmark(PrayerHabit.ID, date, slot, gen.takeIf { g -> g >= 0 }) }
+    }
+
+    /** Why a mark or unmark of [slot] on [date] is not allowed now, or null when it is. */
+    internal fun refuse(date: LocalDate, slot: String, zone: ZoneId, now: Long, marking: Boolean, v: HabitView = view.value): BoxResult? {
+        val s = prayer(v)
+        if (!s.on) return BoxResult(false, "HABIT-OFF", "Prayer tracking is off.")
+        val current = PrayerHabit.prayerDate(s.setup, now, zone)
+        val ok = if (marking) HabitRules.check(current, PrayerHabit.plan(s.setup, date), slot, now) == HabitRules.Check.OK
+                 else HabitRules.canUnmark(current, date)
+        return if (ok) null else BoxResult(false, "HABIT-E01", "This salat can't be changed now (its time hasn't started, or the date is too old).")
+    }
 
     private suspend fun recordMilestones(c: Context, today: LocalDate) {
         val v = view.value
@@ -82,7 +102,7 @@ object Habits {
 
     /** The Hero screen: levels the combined bar reached that have no private level card yet get one (shown once). */
     suspend fun recordLevels(c: Context, levels: IntRange) {
-        val have = view.value.levelCards().toSet()
+        val have = view.value.levelCards(PrayerHabit.ID).toSet()
         val new = levels.filter { it !in have }
         if (new.isNotEmpty()) run(c) { it.record(PrayerHabit.ID, emptyList(), new) }
     }

@@ -172,8 +172,11 @@ fun RecoveryCodeHost() {
 @SuppressLint("MissingPermission")
 private suspend fun locationOnce(c: Context): Location? {
     val lm = c.getSystemService(LocationManager::class.java) ?: return null
-    val provider = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return null
-    return withTimeoutOrNull(20_000) {
+    // Only approximate (coarse) location is asked for, so only the network provider is used: GPS needs fine location and would
+    // throw a SecurityException (review fix F3/B-F5). Any refusal means "no location", never a crash.
+    val provider = LocationManager.NETWORK_PROVIDER
+    if (!runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)) return null
+    return try { withTimeoutOrNull(20_000) {
         suspendCancellableCoroutine { cont ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val cancel = android.os.CancellationSignal()
@@ -190,7 +193,7 @@ private suspend fun locationOnce(c: Context): Location? {
                 @Suppress("DEPRECATION") lm.requestSingleUpdate(provider, l, Looper.getMainLooper())
             }
         }
-    }
+    } } catch (e: SecurityException) { null } catch (e: IllegalArgumentException) { null }
 }
 
 private val METHOD_LABELS = mapOf("MWL" to "Muslim World League", "ISNA" to "ISNA (North America)", "Egypt" to "Egyptian Authority",
@@ -217,11 +220,14 @@ private fun PrivateBoxCard() {
     val scope = rememberCoroutineScope()
     val st by Habits.box.collectAsState()
     var code by remember { mutableStateOf("") }
+    var confirmRestore by remember { mutableStateOf<Boolean?>(null) } // null = no dialog, false = latest, true = older copy
     fun act(block: suspend () -> BoxResult?) {
         scope.launch {
+            val typed = code.isNotBlank()
             val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() }.also { Habits.refresh(ctx) } }
-            HabitSetupState.message = r?.message
-            HabitSetupState.olderOffer = r?.code == "BOX-E44"
+            // An older copy under another key with no code typed: ask for the newest code first instead of offering the older copy.
+            HabitSetupState.message = if (r?.code == "BOX-E44" && !typed) "Type your newest recovery code first, then tap Restore again." else r?.message
+            HabitSetupState.olderOffer = r?.code == "BOX-E44" && typed
         }
     }
     HCard {
@@ -243,15 +249,28 @@ private fun PrivateBoxCard() {
         Field(code, { code = it }, "Recovery code", secret = true)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             if (s != null) SecondaryButton("Check my code", { act { PrivateBox.engine(ctx).checkCode(code) } }, Modifier.weight(1f))
-            SecondaryButton("Restore private box", { act { BoxRestore.restoreLatest(ctx, code) } }, Modifier.weight(1f))
+            SecondaryButton("Restore private box", { confirmRestore = false }, Modifier.weight(1f))
         }
-        if (HabitSetupState.olderOffer) SecondaryButton("Restore the older copy", { act { BoxRestore.restoreLatest(ctx, code, allowOlderKey = true) } })
+        if (HabitSetupState.olderOffer) SecondaryButton("Restore the older copy", { confirmRestore = true })
         if (s != null) TextAction("Make a new recovery code", {
             scope.launch {
                 val id = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, null) { PrivateBox.engine(ctx).status().boxId } }
                 if (id != null) SecureCode.start(PrivateBox.engine(ctx).beginRotation(id), rotating = true)
             }
         })
+    }
+    confirmRestore?.let { older ->
+        AlertDialog(
+            onDismissRequest = { confirmRestore = null },
+            title = { Text(if (older) "Restore the older copy?" else "Restore private box?") },
+            text = { Text("Your private habits on this phone are replaced by the " + (if (older) "older copy" else "newest copy") +
+                ". A safety copy of what is here now is kept on this phone first. Rewards already paid are never paid twice.") },
+            confirmButton = { TextButton({
+                confirmRestore = null
+                act { BoxRestore.restoreLatest(ctx, code, allowOlderKey = older) }
+            }) { Text("Restore") } },
+            dismissButton = { TextButton({ confirmRestore = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -338,7 +357,7 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete prayer data?") },
-        text = { Text("Every prayer mark and setting is deleted from the private box. A safety copy is kept on this phone first. Milestones you reached stay unlocked.") },
+        text = { Text("Every prayer mark and setting is deleted from the private box, and your prayer XP on the Hero screen goes away. A safety copy is kept on this phone first. The private note that each salat was already rewarded stays, so marking the same salat again never pays twice. Milestones you reached stay unlocked.") },
         confirmButton = { TextButton({
             confirmDelete = false
             scope.launch { HabitSetupState.message = withContext(Dispatchers.IO) { Habits.deletePrayer(ctx) }.let { if (it.ok) "Prayer data deleted." else it.message } }

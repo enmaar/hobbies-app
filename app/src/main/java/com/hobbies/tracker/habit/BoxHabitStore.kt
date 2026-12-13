@@ -32,8 +32,8 @@ data class HabitView(
         return claims.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
     }
 
-    fun levelCards(): List<Int> {
-        val prefix = HabitIds.levelId(0).removeSuffix("0")
+    fun levelCards(habit: String): List<Int> {
+        val prefix = HabitIds.levelId(habit, 0).removeSuffix("0")
         return claims.keys.filter { it.startsWith(prefix) }.mapNotNull { it.removePrefix(prefix).toIntOrNull() }.sorted()
     }
 
@@ -123,7 +123,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
      */
     suspend fun record(habit: String, ids: Collection<String>, levels: Collection<Int>): BoxResult {
         val now = clock()
-        val keys = ids.map { HabitIds.milestoneId(habit, it) } + levels.map { HabitIds.levelId(it) }
+        val keys = ids.map { HabitIds.milestoneId(habit, it) } + levels.map { HabitIds.levelId(habit, it) }
         if (keys.isEmpty()) return BoxResult.ok("nothing to change")
         return box.change(null) { c ->
             val have = c.claims.map { it.eventId }.toSet()

@@ -109,7 +109,8 @@ class BoxHabitStoreTest {
         assertTrue(p.store.record("prayer", listOf("slots-10", "days-7"), listOf(7)).ok)
         val v = p.view()
         assertEquals(setOf("slots-10", "days-7"), v.unlocked("prayer"))
-        assertEquals(listOf(6, 7), v.levelCards())
+        assertEquals(listOf(6, 7), v.levelCards(PrayerHabit.ID))
+        assertTrue(p.rows.claims.keys.containsAll(listOf("habit:prayer:level:6", "habit:prayer:level:7")))
         assertEquals(0L, v.privateXp)
         assertTrue(p.rows.claims.values.all { it.amount == 0L })
     }

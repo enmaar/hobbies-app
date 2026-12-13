@@ -23,6 +23,8 @@ object PrayerHabit {
     val LABELS = mapOf("fajr" to "Fajr", "dhuhr" to "Dhuhr", "asr" to "Asr", "maghrib" to "Maghrib", "isha" to "Isha")
 
     /** When each prayer's own time ends (the next time of the day; the last one at the method's midnight). */
+    private const val DAY_MS = 86_400_000L
+    private const val HOUR_MS = 3_600_000L
     private val END = mapOf("fajr" to "sunrise", "dhuhr" to "asr", "asr" to "maghrib", "maghrib" to "isha", "isha" to "midnight")
 
     /** Places are kept rounded to this many degrees (a few km; under a minute of difference in the times). */
@@ -102,11 +104,11 @@ object PrayerHabit {
         val w = LinkedHashMap<String, Window>()
         for (p in s.tracked) {
             val g = s.groups.first { p in it }
-            if (g.size > 1) {
-                val open = g.minOf { t.of(it) }
-                val close = g.maxOf { t.of(END.getValue(it)) }
-                w[p] = Window(open, close)
-            } else w[p] = Window(t.of(p), t.of(END.getValue(p)))
+            val open = if (g.size > 1) g.minOf { t.of(it) } else t.of(p)
+            val close = if (g.size > 1) g.maxOf { t.of(END.getValue(it)) } else t.of(END.getValue(p))
+            // Near the high-latitude limits (or with large offsets) an end can fall on or before its start: never leave an empty
+            // or inverted window, keep it open until the next day's dawn (at least one hour).
+            w[p] = Window(open, if (close > open) close else maxOf(t.of("fajr") + DAY_MS, open + HOUR_MS))
         }
         return DayPlan(date, w)
     }
@@ -125,6 +127,7 @@ object PrayerHabit {
     fun zoneLooksFar(s: Setup, now: Long, zone: ZoneId): Boolean {
         val lng = s.lng ?: return false
         val offH = zone.rules.getOffset(Instant.ofEpochMilli(now)).totalSeconds / 3600.0
-        return kotlin.math.abs(offH - lng / 15.0) > 3.0
+        val diff = ((offH - lng / 15.0) % 24.0 + 36.0) % 24.0 - 12.0 // folded into -12..12 (date line)
+        return kotlin.math.abs(diff) > 3.0
     }
 }

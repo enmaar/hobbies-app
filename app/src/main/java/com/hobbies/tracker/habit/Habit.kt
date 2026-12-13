@@ -20,11 +20,8 @@ object HabitIds {
     fun eventId(habit: String, date: LocalDate, slot: String) = "habit:$habit:$date:$slot"
     fun settingsKey(habit: String) = "habit:$habit:settings"
     fun milestoneId(habit: String, id: String) = "habit:$habit:milestone:$id"
-    /**
-     * A private level card: keyed on the combined Hero-screen level, which every private habit feeds (prayer now, fitness in
-     * P4-16), so it names no habit (design §3.4 said `habit:prayer:level:<N>`; neutral so P4-16 needs no new id).
-     */
-    fun levelId(level: Int) = "habit:level:$level"
+    /** A private level card of the combined Hero-screen level, recorded under the habit that reached it (design §3.4). */
+    fun levelId(habit: String, level: Int) = "habit:$habit:level:$level"
 
     /**
      * The box record id for [key] (an event id or a settings key): `prv_` + the first 32 hex of its SHA-256. Derived, so two
