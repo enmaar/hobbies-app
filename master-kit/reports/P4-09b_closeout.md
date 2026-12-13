@@ -309,4 +309,4 @@ must fail at the branch guard. G07 stays OPEN until the owner approves.
 Persistence is shown by the full chain check from genesis three days after the install (seq 3 → 222, the chain verifying
 end to end). The head at seq 3 (`cdfeaffc…`) is not re-printed by selfcheck; the owner's encrypted export of
 2026-12-10 holds it if a direct comparison is ever wanted.
-**AC4 evidence complete; acceptance is the owner's decision. G07 stays OPEN until the owner approves.**
+**AC4 ACCEPTED by the owner 2026-12-13 10:44 UTC** (card "Accept AC4"). G07 stays OPEN for its other steps.
