@@ -385,9 +385,7 @@ fun BackupSection(state: AppState, s: Settings) {
                             else -> ""
                         }
                         // P4-16 review A F7: a restored private box gets its claims and gym alerts right away.
-                        if (prep is com.hobbies.tracker.privatebox.BoxEngine.Prep.Ready) runCatching {
-                            com.hobbies.tracker.habit.Habits.refresh(ctx); com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx)
-                        }
+                        if (prep is com.hobbies.tracker.privatebox.BoxEngine.Prep.Ready) afterPrivateBoxChange(ctx)
                         result = Backups.describe(r) + boxLine
                         busy = null; reload++
                     }

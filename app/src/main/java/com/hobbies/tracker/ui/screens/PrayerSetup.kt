@@ -225,7 +225,7 @@ private fun PrivateBoxCard() {
     fun act(block: suspend () -> BoxResult?) {
         scope.launch {
             val typed = code.isNotBlank()
-            val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() }.also { Habits.refresh(ctx); runCatching { com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) } } }  // P4-16 review A F7: gym alerts follow a restored box
+            val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() }.also { afterPrivateBoxChange(ctx) } }
             // An older copy under another key with no code typed: ask for the newest code first instead of offering the older copy.
             HabitSetupState.message = if (r?.code == "BOX-E44" && !typed) "Type your newest recovery code first, then tap Restore again." else r?.message
             HabitSetupState.olderOffer = r?.code == "BOX-E44" && typed
@@ -390,3 +390,12 @@ private fun groupsFor(tracked: List<String>, s: PrayerHabit.Setup,
     }
     return out
 }
+
+/**
+ * After any private box action or restore (P4-16 review A F7): the screens read the box again and the gym claims and
+ * alerts follow it. Lives here so the game's backup screen never names the private habit packages (boundary script).
+ */
+internal suspend fun afterPrivateBoxChange(ctx: android.content.Context) {
+    runCatching { Habits.refresh(ctx); com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) }
+}
+
