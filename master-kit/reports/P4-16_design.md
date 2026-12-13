@@ -1,6 +1,6 @@
 # P4-16 design: Basic-Fit attendance and weekly fitness progression
 
-Status: **DESIGN, waiting for the owner's card** (paper only: no app code, fixtures, builds, tests or spending).
+Status: **DESIGN, waiting for the owner's card** (internal checks: final 9.1 / 8.8, last fix applied after the two allowed rounds, see §10) (paper only: no app code, fixtures, builds, tests or spending).
 Building waits until **P4-15a is accepted and merged** (P4-16 extends its habit engine and is the second feature on the
 P4-12b private box).
 **Authorization record (C01):** owner card 2026-12-13 17:02 UTC, option "P4-16 design + P4-17 prep" (thread "Find
@@ -78,9 +78,10 @@ spending. The Basic-Fit export import (V3) only as a later P4-16b if the owner c
 - **Week states**, always **derived from the records** (no stored "missed" flag, no background job):
   - `met` = 2+ live visits (a rest mark is then ignored);
   - `rest` = a rest mark and fewer than 2 live visits;
-  - `off` = fitness was switched off **at the week's start** (Monday 04:00; switch history, stamped, only forward).
-    Switching off mid-week never turns a running week into `off`, and switching back on mid-week leaves an `off` week
-    paused. Off weeks are an **uncapped pause of the streak** (only forward, never retroactive); the card says so;
+  - `off` = fitness was switched off for the **whole** week (Monday 04:00 to the next Monday 04:00; switch history,
+    stamped). A week in which fitness was on at any moment is judged normally, so a quick off/on around Monday can't turn
+    weeks into pauses; coming back mid-week after a break, the owner can use a rest week (cap) for that week. Whole off
+    weeks are an uncapped pause, but only while the feature is really off (no automatic or tapped visits); the card says so;
   - `first` = the week of the **first-ever** switch-on **if it is not met**. The stamp is kept as a 0-XP claim
     `habit:fitness:firston` (claims survive every box restore by union), so switching off/on, "Delete fitness data" or
     restoring an older box copy can never create a new first week;
@@ -107,7 +108,8 @@ spending. The Basic-Fit export import (V3) only as a later P4-16b if the owner c
 - **Gym spots (owner request: add other gyms later):** as many as needed (up to 20), each with a **stable id** and a
   name, added, renamed or removed at any time in Settings › Habits › Fitness, by "Save this spot (I'm at the gym now)"
   (only with a reading of accuracy ≤ 30 m) or typed. Visits never point to a spot, so changing or removing a gym never
-  changes past visits, weeks, streaks or stages; alerts are re-registered at once. Stored only in the box at
+  changes past visits, weeks, streaks or stages; alerts are re-registered at once; an open presence record of a removed
+  spot is closed without a visit. Stored only in the box at
   **4 decimals (about 11 m)**, which a 120 m circle needs; this is the one place a position is kept, encrypted, and the
   card asks the owner to agree to it.
 - **Circle:** 120 m around each spot (proposal; indoor GPS needs some slack).
@@ -116,7 +118,8 @@ spending. The Basic-Fit export import (V3) only as a later P4-16b if the owner c
   confirming reading** (one current location, same accuracy and mock rules as V2, inside the circle).
   - On *enter*: a presence record (kind `habit.presence`, box only: entered-at time, spot id, last confirmed time,
     pending-exit time; **no coordinates**) and one inexact alarm at +30 min.
-  - At the alarm: one fresh reading. Inside → the visit is marked; outside or no fix → nothing, the record waits.
+  - At the alarm: one fresh reading. Inside → the visit is marked; no fix → one retry alarm every 10 min until a fix,
+    an exit or the 4-hour expiry; outside → nothing, the record waits for the exit.
   - On *exit*: one fresh reading. Still inside → ignored (jitter); outside → pending-exit time set; an *enter* within
     5 minutes clears it. A visit counts on exit only if a confirmed in-circle reading at least 30 min after entered-at
     exists; the stay is measured from entered-at to the **last confirmed in-circle reading**, never to when a callback
@@ -185,7 +188,8 @@ reconcile runs inside the same locked transaction as each mark.
 - **4th visit and more:** V only.
 - **Strength stages (I02 producer, version `v1`):** stage 1–5 at **4 / 12 / 26 / 52 / 104 final met weeks** (counted,
   never reset, never lowered). Only final weeks count, so an unmark inside the edit window can't leave a stage it no longer
-  earns. Once unlocked a stage stays, also after "Delete fitness data" (shown only while fitness is on). The fitness
+  earns. Once unlocked a stage stays, also after "Delete fitness data" (shown only while fitness is on); progress
+  toward the **next** stage then restarts from the weeks still on record. The fitness
   screen shows "Strength stage n: the new hero look comes with the hero update" (pending display, C06).
 - **What the producer exposes (C06, F3):** one read-only value, `FitnessStage.current(): Int` (0–5), no dates or counts,
   from an allowlisted projection. Whether P5-04/05 may send that stage number outside the phone (an AI hero image) is an
@@ -237,8 +241,9 @@ backup format 17 (RISKY), weekly gym results visible online in the `rpg/hero` ro
   week, stage unlocks): every listed channel identical to the run without (option F).
 
 ### 3.7 Hobbies Test, backups, IDs
-- Hobbies Test uses a **synthetic sample gym spot** (a public place far from the owner, never a real nearby gym) and
-  synthetic visits. Test hook `test_p416` (set clock and zone, inject a location reading, an enter/exit/alarm or a denial,
+- Automated runs and fixtures use a **synthetic sample gym spot** (a public place far from the owner, never a real
+  nearby gym) and synthetic visits; the owner's real spot exists only in Hobbies Test's own box during the G09 window
+  (§3.2). Test hook `test_p416` (set clock and zone, inject a location reading, an enter/exit/alarm or a denial,
   mark/unmark, rest, switch, read private XP, streak and stages) never writes spots or readings into its result file. A
   `P4-16` section in `scripts/smoke.sh` (P4-17's full run puts it in shard 3, D164).
 - Fixture (G13 "realistic test fixture"): a synthetic 20-week visit history with automatic, checked and tapped visits,
@@ -262,7 +267,7 @@ backup format 17 (RISKY), weekly gym results visible online in the `rpg/hero` ro
 | 1 | Duplicate: double tap, retry, automatic + manual the same day, two racing marks, restore = one visit and one claim per game day; the 3rd visit always gets bonus3 under racing marks | prompt, C05, rule 5 |
 | 2 | Week boundary: Sunday 23:59, Monday 03:59 (Sunday's game day), 04:00; DST weeks; zone change mid-week; a stay crossing 04:00; clock set back (accepted residual: like the rest of the app, the edit window follows the phone clock) | prompt, B31-T02 |
 | 3 | **Same records in any tap order give the same total**; late tap and unmark inside the window update met, streak and bonuses; nothing pays twice | C05, rule 5, B42-T02 |
-| 4 | Missed week → streak 0, bonus off, earned XP and stages unchanged; next met week → bonus back for the week after; rest pauses; rest cap; first week only once ever (switch off/on and delete can't reset it); whole-week off only | R19, B26-T02, BDB |
+| 4 | Missed week → streak 0, bonus off, earned XP and stages unchanged; next met week → bonus back for the week after; rest pauses; rest cap; first week only once ever (switch off/on and delete can't reset it); an off/on toggle across Monday 04:00 leaves the week judged; clock set back (accepted residual, as row 2) | R19, B26-T02, BDB |
 | 5 | Automatic: enter + confirmed 30 min stay → one visit on the right game day; pass-by with a missed exit and a delayed exit → no visit; short stay; jitter exit < 5 min; stay crossing 04:00 and a week boundary; stale presence after 4 h; reboot and app update re-arm; no permission, approximate only, location off, Doze-delayed alarm; adding, renaming and removing spots leaves history unchanged; kill switch, 14-day auto-off in the receiver and cleanup (spot deleted) | G13, C09 |
 | 6 | One-tap check: inside radius → checked; denied, revoked mid-request, approximate-only, timeout, too far, mock → "Count it anyway" works | G13, R20 |
 | 7 | No reading stored, logged or sent (grep, boundary script, request-log comparison); spots only in the box | prompt, rule 16 |
@@ -287,7 +292,7 @@ confirmed by a fresh reading; background location "all the time" needed, small b
 changing history, stored precisely (about 11 m) but only in the encrypted box; all visit kinds count the same; 2
 visits per RPG week, one per game day; 3rd visit large bonus, 4th+ normal; numbers on a numbers card after the
 simulation; missed week = streak reset + training bonus off until a met week, nothing earned lost; rest weeks capped at 6
-a year (switching fitness off before a week starts pauses without limit, only forward); "Delete fitness data" removes
+a year (a week with fitness switched off the whole week is a pause without limit; on at any moment = judged); "Delete fitness data" removes
 fitness XP from the Hero bar but keeps stages; first week counted once ever; strength stages 4/12/26/52/104 final met weeks, look with P5-04/05 (sending the
 stage to AI art is decided then); Hobbies Test automatic detection only with your permission (G09 test approval),
 14-day auto-off, kill switch, your real gym spot deleted afterwards; V3 export import only if you confirm it exists; V4 rejected; label LOW-RISK with the review route in §4.
@@ -302,7 +307,8 @@ stage to AI art is decided then); Hobbies Test automatic detection only with you
    a rest week keeps the streak.
 5. Hero tab: the XP bar includes the private part (F); gold, armor, skill points unchanged.
 6. Back up, *Simulate a new phone*, restore the box: visits, streak, stages come back.
-7. Turn automatic detection off (kill switch): no more automatic visits.
+7. Turn automatic detection off (kill switch): no more automatic visits, and your saved gym spot and any open stay
+   record are gone from Hobbies Test.
 
 ## 8. Risks and residual risks
 - No supported Basic-Fit data: automatic and checked visits prove place and time spent, not a workout; tapped visits are
@@ -361,3 +367,11 @@ double pay or retro grant left; gaps in the new automatic detection). Applied:
   an older box restore can't reset it; rest cap year and met-week rule (§3.1).
 - **Gate for the C09 test**: G09 named. **Play services**: owner approval. **Permission flow per API level and
   approximate-only**. **Stable spot ids**, which also serve the owner's 17:15 request to add other gyms later.
+
+**Round 3 (second corrective verification, on `e873399`):** reviewer A 9.1 ACCEPT WITH MINOR FOLLOW-UP, reviewer B 8.8
+BLOCK: all round-2 findings verified fixed; one new bypass (N1: "off at the week's start" let a quick off/on around
+Monday pause every week). Both allowed internal corrective rounds are used (rule 19), so the last fixes below are applied
+without another internal round and the owner is told on the card: `off` = off for the **whole** week again (any moment on
+→ judged; a returning week can use a rest week); retry alarm when the +30 min reading has no fix; open presence record of
+a removed spot closed; next-stage progress after a delete; §3.7 wording on the real spot; acceptance row 4 updated;
+phone-test cleanup step.
