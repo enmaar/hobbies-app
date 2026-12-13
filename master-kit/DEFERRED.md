@@ -316,7 +316,15 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Source | Finding | Target | Status |
 |---|---|---|---|
 | P4-14b re-review verification (A2, B2) | After `recoverOnline` no hero fingerprint is recorded until the next sync sends the hero; if another phone takes the hero in that gap, `heroLost` keeps an unneeded "hero-not-sent" copy and a misleading note (nothing lost); each recovery is followed by one identical hero rewrite. Fix: `replaceHero` returns the fingerprint of the exact hero written (under HeroBook's lock) and `adopt` records it | next sync change | Open |
-| P4-14b re-review verification (A1) | `heroLost` and the read-only replace call `MarkGuard.heroReplaced()` before HeroBook's lock: a mark already inside its locked save can land on the old hero just before it is overwritten (user sees DONE for a gone mark; the recovered hero is unaffected). Fix: bump inside `HeroBook.replaceFromCloud`'s lock | next sync change | Open (info) |
-| P4-14b re-review verification (A3) | `MarkGuard` counter is a volatile `++` (not atomic); syncs run one at a time. Fix: `AtomicLong` | next change to MarkGuard | Open (info) |
+| P4-14b re-review verification (A1) — FIXED in 3acedc8 (ChatGPT final check) | `heroLost` and the read-only replace call `MarkGuard.heroReplaced()` before HeroBook's lock: a mark already inside its locked save can land on the old hero just before it is overwritten (user sees DONE for a gone mark; the recovered hero is unaffected). Fix: bump inside `HeroBook.replaceFromCloud`'s lock | next sync change | Open (info) |
+| P4-14b re-review verification (A3) — FIXED in 3acedc8 (AtomicLong) | `MarkGuard` counter is a volatile `++` (not atomic); syncs run one at a time. Fix: `AtomicLong` | next change to MarkGuard | Open (info) |
 | P4-14b re-review verification (B3) | F01-R tests drive a model of `RpgStore.process`, not `RpgStore` (real wiring read in code) | none (accepted) | Open (info) |
+
+## P4-14b ChatGPT final check (token vs hero swap) internal verification, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b final verification (A1) | The committed regression test is single-threaded; cross-thread safety rests on reasoning plus a scratch stress test (0 violations). Optional: commit a small multi-thread stress test | next change to MarkGuard | Open (info) |
+| P4-14b final verification (A2/B1) | A tap from a screen not yet refreshed after a swap applies to the new hero (as any action); `apply` re-checks `Stable.canMark` | none | Open (info) |
+| P4-14b final verification (A3/B3) | `MarkFlowTest` KDoc names `[Recovering.recoverVia]`, which doesn't exist | next touch of MarkFlowTest | Open (info) |
+| P4-14b final verification (A4) | `MarkGuard.replacing`: the order running++ before gen++ is load-bearing; add a comment | next change to MarkGuard | Open (info) |
 
