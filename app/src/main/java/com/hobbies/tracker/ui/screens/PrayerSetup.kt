@@ -279,6 +279,7 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val v by Habits.view.collectAsState()
+    val shownGen = v.gen // closeout F01 (verification N2): the generation of what this screen shows
     val boxOn = Habits.box.collectAsState().value != null
     val s = Habits.prayer(v)
     var draft by remember(s.setup) { mutableStateOf(s.setup) }
@@ -288,7 +289,7 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
     var adjust by remember { mutableStateOf(false) }
     val today = LocalDate.now()
     // Closeout F01: the generation is read here, when the owner acts, not later inside the launched work.
-    fun save(n: PrayerHabit.Settings) { val g = v.gen; scope.launch { HabitSetupState.message = withContext(Dispatchers.IO) { Habits.savePrayer(ctx, n, g) }.takeIf { !it.ok }?.message } }
+    fun save(n: PrayerHabit.Settings) { val g = shownGen; scope.launch { HabitSetupState.message = withContext(Dispatchers.IO) { Habits.savePrayer(ctx, n, g) }.takeIf { !it.ok }?.message } }
     val withPlace = draft.copy(lat = lat.replace(',', '.').toDoubleOrNull()?.let(PrayerHabit::round), lng = lng.replace(',', '.').toDoubleOrNull()?.let(PrayerHabit::round))
     val problem = PrayerHabit.problem(withPlace)
     val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -361,7 +362,7 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
         text = { Text("Every prayer mark and setting is deleted from the private box, and your prayer XP on the Hero screen goes away. A safety copy is kept on this phone first. The private note that each salat was already rewarded stays, so marking the same salat again never pays twice. Milestones you reached stay unlocked.") },
         confirmButton = { TextButton({
             confirmDelete = false
-            val g = v.gen
+            val g = shownGen
             scope.launch { HabitSetupState.message = withContext(Dispatchers.IO) { Habits.deletePrayer(ctx, g) }.let { if (it.ok) "Prayer data deleted." else it.message } }
         }) { Text("Delete", color = C.Rose) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text("Keep") } },

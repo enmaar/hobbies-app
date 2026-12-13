@@ -115,6 +115,7 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val v by Habits.view.collectAsState()
+    val shownGen = v.gen // closeout F01 (verification N2): the generation of what this screen shows
     val s = Habits.prayer(v)
     val plan = remember(s.setup, date) { PrayerHabit.plan(s.setup, date) }
     var undo by remember { mutableStateOf<String?>(null) }
@@ -139,7 +140,7 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
                     val check = HabitRules.check(current, plan, slot, now)
                     val can = if (marked) HabitRules.canUnmark(current, date) else check == HabitRules.Check.OK
                     Chip(PrayerHabit.LABELS.getValue(slot), marked, can) {
-                        val g = v.gen // closeout F01: captured when tapped
+                        val g = shownGen // closeout F01: captured with what was shown
                         scope.launch {
                             val r = withContext(Dispatchers.IO) {
                                 if (marked) Habits.unmarkPrayer(ctx, date, slot, zone = zone, gen = g) else Habits.markPrayer(ctx, date, slot, zone, current, gen = g)
@@ -156,7 +157,7 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
                 Text("${PrayerHabit.LABELS[slot]} unmarked.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextAction("Undo", {
                     undo = null
-                    val g = v.gen
+                    val g = shownGen
                     scope.launch {
                         val r = withContext(Dispatchers.IO) { Habits.markPrayer(ctx, date, slot, zone, current, gen = g) }
                         msg = if (r.ok) null else r.message
@@ -209,6 +210,7 @@ private fun MilestonesCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val v by Habits.view.collectAsState()
+    val shownGen = v.gen // closeout F01 (verification N2): the generation of what this screen shows
     val s = Habits.prayer(v)
     val unlocked = v.unlocked(PrayerHabit.ID)
     HCard {
@@ -225,7 +227,7 @@ private fun MilestonesCard() {
             val opts = listOf<String?>(null) + owned
             ChoiceRow("Hero scene effect", "Shown only on your Hero screen on this phone", opts.map { o -> o?.let { c -> HabitStats.cosmetics.first { it.first == c }.second } ?: "None" },
                 opts.indexOf(s.cosmetic).coerceAtLeast(0)) { i ->
-                val g = v.gen
+                val g = shownGen
                 scope.launch { withContext(Dispatchers.IO) { Habits.savePrayer(ctx, s.copy(cosmetic = opts[i]), g) } }
             }
         }

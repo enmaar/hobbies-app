@@ -119,6 +119,8 @@ class BoxEngine(
         const val GEN = "gen"
         /** P4-15 closeout F03: the key of a newer copy the owner skipped with "Restore the older copy" (empty: none). */
         const val PENDING_KEY = "pendingKey"
+        /** Closeout F03 (verification N1/N2): keys this phone used as its current key and then left (comma-separated). */
+        const val RETIRED_KEYS = "retiredKeys"
         const val LOG_KEEP = 40
         const val PHONE_COPIES_KEEP = 3
         const val SAFETY_KEEP = 3
@@ -222,7 +224,7 @@ class BoxEngine(
         val back = BoxContainer.read(written.bytes!!) as? BoxContainer.Read.Ok
         if (back == null || BoxContainer.keyFromCode(back.parts, n.secret)?.contentEquals(n.k) != true) { rollbackRotation(n.keyId); return BoxResult.fail("BOX-E22") }
         checkpoint("rotate-copy-written")
-        rows.setMeta(mapOf(KEY_ID to n.keyId, NOTICE to "", PENDING_KEY to "") + written.meta)
+        rows.setMeta(mapOf(KEY_ID to n.keyId, NOTICE to "", PENDING_KEY to "", RETIRED_KEYS to (retiredOf(m) + m[KEY_ID]!!).joinToString(",")) + written.meta)
         checkpoint("rotate-activated")
         reencryptSafety(oldK, n.k, n.wrapR, n.boxId, n.keyId)
         rotationFile.delete()
@@ -299,6 +301,7 @@ class BoxEngine(
     }
 
     private fun genOf(m: Map<String, String>) = m[GEN]?.toLongOrNull() ?: 0L
+    private fun retiredOf(m: Map<String, String>): Set<String> = m[RETIRED_KEYS].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
     private fun nextGen(m: Map<String, String>) = GEN to (genOf(m) + 1).toString()
 
     /**
@@ -559,6 +562,8 @@ class BoxEngine(
         var newerKeyId: String? = null
         /** Closeout F03: the pending key, opened with the typed code from a copy under it, to make current at commit. */
         internal var adopt: Adopt? = null
+        /** The earliest backup run seen for each key of this box (a key's first copy comes after every copy of the keys before it). */
+        internal var keyFirstRun: Map<String, Long> = emptyMap()
     }
 
     internal class Adopt(val boxId: String, val keyId: String, val k: ByteArray, val wrapR: ByteArray)
@@ -633,7 +638,8 @@ class BoxEngine(
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
         else if (renew) rewrapLocal(known, p.k)
-        val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() }
+        val retired = if (on) retiredOf(m) else emptySet()
+        val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() && on && it !in retired }
         val adopt = p.adopt?.takeIf { it.keyId == pending && it.boxId == p.header.boxId && it.keyId != p.header.keyId && !rotationFile.exists() }
         if (adopt != null && keys.read().entry(adopt.keyId) == null) keys.add(KeyFile.Entry(adopt.boxId, adopt.keyId,
             B64.e(wrapper.wrap(adopt.k, localAad(adopt.boxId, adopt.keyId))), B64.e(adopt.wrapR), BoxCrypto.sha256Hex(adopt.wrapR), clock()))
@@ -644,24 +650,29 @@ class BoxEngine(
         // current one (or only now). Then the copy's key becomes current, so restoring an older copy with an old code and
         // later the newest copy with the new code leaves the NEW code in use. A rotation made on this phone is never undone
         // (its key is newer than any older key), and nothing changes while a rotation is still being settled.
-        val switchKey = on && p.header.keyId != m[KEY_ID] && !rotationFile.exists() &&
-            p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
-            (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE)) ||
+        val switchKey = on && p.header.keyId != m[KEY_ID] && p.header.keyId !in retired && !rotationFile.exists() && (
+            (p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
+                (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE))) ||
             // Closeout F03: key authority doesn't depend on backup runs. The key of the newer copy the owner skipped with
-            // "Restore the older copy" becomes current as soon as the owner proves it (restoring a copy under it, or typing
-            // its code with a restore: [Prepared.adopt]), whatever backups ran since. Only that recorded key: an older key
-            // can never come back this way.
-            (on && p.header.keyId == pending && !rotationFile.exists())
+            // "Restore the older copy" (recorded only when that key's first copy came after the restored key's first copy)
+            // becomes current as soon as the owner proves it (restoring a copy under it, or typing its code with a restore:
+            // [Prepared.adopt]), whatever backups ran since. A key this phone already left (rotated away from, or replaced) never
+            // comes back (verification N1/N2).
+            p.header.keyId == pending)
         val newKey = adopt?.keyId ?: if (on && !switchKey) m[KEY_ID]!! else p.header.keyId
+        val newerKey = p.newerKeyId?.takeIf { k -> k != newKey && k !in retired &&
+            (p.keyFirstRun[k] ?: 0) > (p.keyFirstRun[newKey] ?: Long.MAX_VALUE) }
         val newPending = when {
             newKey == pending -> ""
-            p.newerNeedsOtherCode != null && p.newerKeyId != null && p.newerKeyId != newKey -> p.newerKeyId!!
+            p.newerNeedsOtherCode != null && newerKey != null -> newerKey
             else -> pending ?: ""
         }
+        val newRetired = if (on && newKey != m[KEY_ID]) retired + m[KEY_ID]!! else retired
         val newMeta = buildMap {
             put(BOX_ID, p.header.boxId)
             put(KEY_ID, newKey)
             put(PENDING_KEY, newPending)
+            put(RETIRED_KEYS, newRetired.joinToString(","))
             put(RUN, maxOf(m[RUN]?.toLongOrNull() ?: 0, p.header.run).toString())
             put(REGISTRY, json.encodeToString(registrySer, registryOf(m) + (name to p.header.keyId)))
             nextGen(m).let { put(it.first, it.second) }
@@ -677,7 +688,7 @@ class BoxEngine(
         }
         intentFile.delete()
         BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy." +
-            (if (adopt != null) " Your newer recovery code is now the one in use." else "") +
+            (if (adopt != null) " The recovery code you typed is now the one in use." else "") +
             (if (p.skippedNewer) " A newer copy made by a newer version of Hobbies was skipped: update the app to restore that one." else "") +
             (p.newerNeedsOtherCode?.let { " A newer copy (backup run $it) needs a different recovery code." } ?: ""))
     }
@@ -762,9 +773,14 @@ class BoxEngine(
      * typed a code, the newest copy under that key is opened with the code (one file, size-limited, re-read check); its key
      * is then made current at commit. Null when there is nothing to adopt or the code doesn't open it.
      */
-    private suspend fun adoptPending(seen: List<Triple<BoxContainer.Header, String, Candidate>>, chosenKey: String, typedCode: String?): Adopt? {
-        val pending = rows.meta()[PENDING_KEY]?.takeIf { it.isNotBlank() } ?: return null
+    private suspend fun adoptPending(seen: List<Triple<BoxContainer.Header, String, Candidate>>, chosenKey: String, typedCode: String?,
+                                     firstRun: Map<String, Long>): Adopt? {
+        val m = rows.meta()
+        val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() && it !in retiredOf(m) } ?: return null
         if (typedCode == null || pending == chosenKey) return null
+        // Only a key whose first copy came after the current key's first copy (never an older one).
+        val current = m[KEY_ID] ?: return null
+        if ((firstRun[pending] ?: 0) <= (firstRun[current] ?: Long.MAX_VALUE)) return null
         val secret = (RecoveryCode.parse(typedCode) as? RecoveryCode.Parsed.Ok)?.secret ?: return null
         val s = seen.filter { it.first.keyId == pending }.maxByOrNull { it.first.run } ?: return null
         val b = s.third.load()?.takeIf { BoxCrypto.sha256Hex(it) == s.second } ?: return null
@@ -829,7 +845,9 @@ class BoxEngine(
                             "The newest private box copy (backup run $newerRun) needs a different recovery code. Your code opens an older copy " +
                                 "(backup run ${h.run}). Nothing was changed. Choose \"Restore the older copy\" only if you no longer have the newer code."))
                         r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; r.prepared.newerKeyId = newerKeyId
-                        r.prepared.adopt = adoptPending(byBox.getValue(box).map { Triple(it.header, it.sha, it.c) }, r.prepared.header.keyId, typedCode)
+                        val firstRun = byBox.getValue(box).groupBy { it.header.keyId }.mapValues { (_, l) -> l.minOf { it.header.run } }
+                        r.prepared.keyFirstRun = firstRun
+                        r.prepared.adopt = adoptPending(byBox.getValue(box).map { Triple(it.header, it.sha, it.c) }, r.prepared.header.keyId, typedCode, firstRun)
                         return r
                     }
                     is Prep.Failed -> when (r.result.code) {

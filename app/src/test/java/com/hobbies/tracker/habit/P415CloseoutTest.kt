@@ -177,4 +177,50 @@ class P415CloseoutTest {
         while (p.engine.putRecord(PrivateRecord(BoxContents.newRecordId(), "test.big", 1, 1, false, "{\"b\":\"${i++}$big\"}")).ok) { }
         assertNotNull(p.engine.status())
     }
+
+    private fun rotated(): Triple<MemFolder, BoxEngine.NewKey, BoxEngine.NewKey> = runBlocking {
+        val a = Phone("a0"); val n1 = a.on(); a.engine.putRecord(PrivateRecord(BoxContents.newRecordId(), "test.marker", 1, 1, false, "{\"m\":1}"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4], 5 to n2.groups[5]), folder, true).ok)
+        Triple(folder, n1, n2)
+    }
+
+    // Verification N1: another phone keeps backing up under the OLD code; a phone with the new code that restores an older
+    // copy never records the old key as pending, and typing the old code never makes it current.
+    @Test fun anOldKeyWithNewerRunsIsNeverAdopted() = runBlocking {
+        val (folder, n1, n2) = rotated()
+        val b = Phone("b")
+        assertTrue(b.restoreLatest(folder, n1.formatted, older = true).ok)
+        assertTrue(b.engine.writeCopies(folder, true).ok) // the highest run is now under the old key
+        val c = Phone("c")
+        assertTrue(c.restoreLatest(folder, n2.formatted, older = true).ok)
+        assertEquals(n2.keyId, c.engine.status().keyId)
+        assertTrue(c.rows.meta()[BoxEngine.PENDING_KEY].isNullOrBlank())
+        assertTrue(c.engine.writeCopies(folder, true).ok)
+        val r = c.restoreLatest(folder, n1.formatted)
+        assertEquals(n2.keyId, c.engine.status().keyId)
+        assertFalse(r.message.contains("now the one in use"))
+    }
+
+    // Verification N2: the phone that made the rotation never gets its old key back, even after pruning dropped the old key
+    // there and another phone keeps backing up under the old code.
+    @Test fun theRotatingPhoneNeverGetsItsOldKeyBack() = runBlocking {
+        val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(PrivateRecord(BoxContents.newRecordId(), "test.marker", 1, 1, false, "{\"m\":1}"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4], 5 to n2.groups[5]), folder, true).ok)
+        val b = Phone("b")
+        assertTrue(b.restoreLatest(folder, n1.formatted, older = true).ok)
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        repeat(3) { assertTrue(a.engine.writeCopies(folder, true).ok) }
+        a.engine.prune(folder, emptySet(), true, emptySet())
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        a.restoreLatest(folder, n2.formatted)
+        a.restoreLatest(folder, n2.formatted, older = true)
+        a.restoreLatest(folder, n1.formatted)
+        assertEquals(n2.keyId, a.engine.status().keyId)
+    }
 }
