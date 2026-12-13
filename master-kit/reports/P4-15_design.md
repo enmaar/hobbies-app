@@ -1,6 +1,6 @@
 # P4-15 design: shared habit engine and private prayer tracking
 
-Status: **DESIGN, waiting for the owner's card**. Decision number **D161** (reserved with the coordinator). Paper only:
+Status: **APPROVED** = **D161** (owner card 2026-12-13 13:18 UTC, "Approve, shown together (R)": option R + the rules package, the P4-15a/P4-15b split and the LOW-RISK label with full reviews, all as proposed). Paper only:
 no app code, fixtures, builds, tests or spending. Building waits until **P4-12b is accepted and merged** (P4-15 stores
 everything private in the P4-12b box and is the first feature that switches the box on in the real app). P4-14b is
 merged (#31), P4-13b is merged (#30).
