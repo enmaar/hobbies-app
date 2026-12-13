@@ -97,6 +97,26 @@ class EconomySimTest {
         assertNotEquals("later XP follows the new class", stay.finalXp, switched.finalXp)
     }
 
+    /**
+     * P4-14b (D157): the favourite hobby through the real marks. Everything finished before the pick keeps its XP (the
+     * pick is right after the set-up here, so nothing is), the books stay exact, and the favourite's minutes earn exactly
+     * x1.2 against the same history without any bonus moment.
+     */
+    @Test fun favourite_throughTheRealMarks_keepsTheBooks_andPaysItsMomentX12() {
+        val p = EconomySim.Profile("deck-manga", "Deck and manga", listOf(
+            EconomySim.Habit(com.hobbies.tracker.data.Moment.QUICK, 0.6, 1, 4), EconomySim.Habit(com.hobbies.tracker.data.Moment.DECK, 0.5, 1, 2)), days = 120)
+        val fav = EconomySim.run(p, 4, Config(favourite = com.hobbies.tracker.data.Moment.DECK))
+        assertEquals("ledger ${fav.problems}", 0, fav.ledgerFailures)
+        assertEquals(0, fav.duplicatePaid); assertEquals(0, fav.lostItems)
+        assertEquals(com.hobbies.tracker.data.Moment.DECK, com.hobbies.tracker.rpg.Stable.favourite(fav.finalState!!))
+        // Against a class whose bonus is on a moment this profile doesn't play (no bonus anywhere): same history.
+        val unused = HeroClass.entries.first { c -> c.bonusMoments.none { m -> p.habits.any { it.moment == m } } }
+        val none = EconomySim.run(p, 4, Config(cls = unused))
+        val favNoBonusElsewhere = EconomySim.run(p, 4, Config(cls = unused, favourite = com.hobbies.tracker.data.Moment.DECK))
+        assertTrue("the favourite earns more XP", favNoBonusElsewhere.finalXp > none.finalXp)
+        assertEquals("same history, same titles finished", none.finished, favNoBonusElsewhere.finished)
+    }
+
     /** The full matrix (slow): only on request. */
     @Test fun fullMatrix_writesTheReport() {
         if (System.getenv("HOBBIES_SIM") != "1") return

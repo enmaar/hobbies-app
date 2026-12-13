@@ -67,6 +67,8 @@ object EconomySim {
         /** G11 evidence: the class is changed (as RpgStore.changeClass does) at the start of this day. */
         val switchDay: Int? = null,
         val switchTo: HeroClass? = null,
+        /** P4-14b (D157): the favourite hobby picked right after the hero's set-up (null = keep the class rule). */
+        val favourite: Moment? = null,
     )
 
     /** The activity of a whole run. Drawn from [seed] only: rewards never change what is played. */
@@ -212,7 +214,8 @@ object EconomySim {
 
         fun snapAt(now: Long): Snapshot {
             val base = Snapshot(items.values.toList(), logs.toList(), true, 0, pause.toSet(), asOf = Rpg.gameDay(now))
-            return base.copy(savedDays = Rpg.savedDays(base, st, true, now))
+            // P4-14b: as Repository.snapshotNow: the hero's clock, saved days and Cozy days.
+            return Rpg.streakView(base, st, true, now)
         }
 
         fun spend(now: Long) {
@@ -274,9 +277,15 @@ object EconomySim {
                 pay.refunds.values.forEach { out.goldBySource.merge("refund", it.toLong(), { a, b -> a + b }) }
                 s = Ledger.guard(before, pay.state.copy(lastLevel = h.level), now)
             }
+            val wasFirst = first
             first = false
             st = s
-            hero = h.copy(state = s)
+            // P4-14b: the real marks, written right after the set-up round (as RpgStore.create / setCozy do).
+            if (wasFirst) {
+                cfg.favourite?.let { st = Stable.withFavourite(st, it, now) }
+                if (cfg.difficulty == Difficulty.COZY) st = Stable.withCozy(st, true, now)
+            }
+            hero = h.copy(state = st)
             spend(now)
             auditNow()
         }
@@ -335,8 +344,8 @@ object EconomySim {
             var t = dayStart - 3 * HOUR // 09:00 UTC
             var any = false
             for ((m, n) in dp.taps) repeat(n) { if (plus(m, t)) { any = true; t += 20 * 60_000L } }
-            val gd = Rpg.gameDay(dayStart)
-            if (any) out.activeDays++ else if (cfg.difficulty == Difficulty.COZY) pause += gd
+            // P4-14b: Cozy now runs through the hero's own Cozy mark (Stable.cozyDays), not hand-made break days.
+            if (any) out.activeDays++
             weekCount += if (any) 1 else 0
             if (dp.day % 7 == 6) { out.weekActive += weekCount; weekCount = 0 }
             if (any || dp.day == 0 || (dp.day + 1) in cfg.checkpoints || dp.day == plan.size - 1) round(t + 60_000)

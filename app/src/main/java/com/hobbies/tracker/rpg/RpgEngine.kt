@@ -408,7 +408,9 @@ object Rpg {
 
         // Missed days (since the hero was made, before today): HP and XP loss, unless a freeze saves the day.
         // A bought freeze only protects days from the day you got it (B03a).
-        val walk = Stable.walk(start, today, activeDays, snap.pauseDays, freezeOn, Stable.tokensOf(st1), ironCut, gameDay, clock::weekId, clock.ruleDay)
+        // P4-14b (D157): Cozy days count as break days (no HP or XP lost, no freeze used, the streak keeps going).
+        val pause = snap.pauseDays + Stable.cozyDays(st1, start, today, gameDay)
+        val walk = Stable.walk(start, today, activeDays, pause, freezeOn, Stable.tokensOf(st1), ironCut, gameDay, clock::weekId, clock.ruleDay)
         val missed = walk.missed
         var hp = walk.hp
         if (today in activeDays) hp = min(100, hp + 10)
@@ -533,7 +535,24 @@ object Rpg {
         val clock = Stable.clockOf(st, zone)
         val today = clock.gameDay(now)
         val start = if (st.startedAt > 0) clock.gameDay(st.startedAt) else today
-        return clock to Stable.walk(start, today, snap.logs.map { clock.gameDay(it.at) }.toSet(), snap.pauseDays, freezeOn, Stable.tokensOf(st), 1.0, clock::gameDay, clock::weekId, clock.ruleDay).covered
+        val pause = snap.pauseDays + Stable.cozyDays(st, start, today, clock::gameDay)
+        return clock to Stable.walk(start, today, snap.logs.map { clock.gameDay(it.at) }.toSet(), pause, freezeOn, Stable.tokensOf(st), 1.0, clock::gameDay, clock::weekId, clock.ruleDay).covered
+    }
+
+    /**
+     * P4-14b (D157): the snapshot as every screen counts the streak with this hero: its day clock, the days its freezes
+     * saved, and its Cozy days added to the break days. Without a hero (or before its set-up) nothing is added.
+     */
+    fun streakView(snap: Snapshot, st0: RpgState, freezeOn: Boolean, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Snapshot {
+        if (st0.cls == null) return snap
+        val st = Stable.upToDate(st0, snap, freezeOn, now, zone)
+        val clock = Stable.clockOf(st, zone)
+        val today = clock.gameDay(now)
+        val start = if (st.startedAt > 0) clock.gameDay(st.startedAt) else today
+        val cozy = Stable.cozyDays(st, start, today, clock::gameDay)
+        val pause = snap.pauseDays + cozy
+        val saved = Stable.walk(start, today, snap.logs.map { clock.gameDay(it.at) }.toSet(), pause, freezeOn, Stable.tokensOf(st), 1.0, clock::gameDay, clock::weekId, clock.ruleDay).covered
+        return snap.copy(dayClock = clock, savedDays = saved, pauseDays = pause)
     }
 
     /** RPG names for the existing achievements. */

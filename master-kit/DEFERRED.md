@@ -150,7 +150,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 |---|---|---|---|
 | P4-07 closeout A-F4 | The restore mark acts only while the hero hash matches; a sticker clean-up of the restored hero before its first change makes the mark stop applying, so old untagged celebrations may show once more (no money) | rethink | Open |
 | P4-07 closeout B-F4 | `normalize` is clock-dependent in the debug hook's `differsFromFile` (can falsely report "hero differs" for legacy stickers); app unaffected | rethink | Open (debug only) |
-| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14b (D155: P4-14a changes no app code) | Open (info) |
+| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14b (D155: P4-14a changes no app code); P4-14b found no path undercounting today (only historical values and the clamp at 0), owner moved it out of P4-14b 2026-12-13 09:12 UTC (D158 amendment): post-Phase-4 rethink | Open (info) |
 | P4-07 closeout B-F7 | Restore marks written by Hobbies Test 277 (old format) are ignored (same harmless outcome as A-F4); the connector `add_item` single-timestamp change needs an owner deploy OK (D85) | first release deploy (D85) | Open |
 | P4-07 closeout r2 A-N2 / B-N1 | A recap closed in read-only mode leaves its tagged reward queued; when this phone becomes the writer again, the boss reward or a folded level-up can show once more as a standalone moment (no money) | rethink | Open |
 | P4-07 closeout r2 A-N4 / B-N2 | A damaged current-version ledger without a checkpoint is never folded; each write may add a drift entry (grows without limit; nothing paid; "nocheckpoint" issue visible) | rethink | Open |
@@ -285,11 +285,49 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-13a final closeout, verification A (test runs) | The finance suites share the cluster-wide fin_* roles: don't run two suites at once on one Postgres cluster (CI runs them one after another) | always | Open (info) |
 | P4-14a | Sticker sets completed stay 0 in a simulated year: packs hold only common-very rare stickers, every set needs epic+ ones (bosses, raids, lucky surprises only) | P5 sticker work (owner taste) | Open (info) |
 | P4-14a | Simulation is slow (every round reads the whole history); runs were cut to 4 per profile | next simulation | Open (info) |
-| P4-14a review round 1 (A4/B4) | Not simulated: Challenge variant, replay profile, synthetic legacy high-level fixture, near-set-completion profile, "saves for next home" and freeze-buying spending styles | P4-14b re-check run | Open |
-| P4-14a review round 1 (A1/B3) | Runs per profile 4 (design: 200); spread is rough | P4-14b re-check run (bigger, targeted) | Open |
-| P4-14a review round 2 (B5/b, c) | §5 "XP Adventure is behind Cozy" is mostly the Flame streak difference (missed-day XP is returned by day 365); "missed days" is the total, not days still owed; XP lost and won back over the year is not measured | P4-14b re-check run | Open (info) |
+| P4-14a review round 1 (A4/B4) | Not simulated: Challenge variant, replay profile, synthetic legacy high-level fixture, near-set-completion profile, "saves for next home" and freeze-buying spending styles | next simulation change (P4-14b re-check ran only favourite + Cozy, 2 seeds) | Open |
+| P4-14a review round 1 (A1/B3) | Runs per profile 4 (design: 200); spread is rough | next simulation change (P4-14b re-check had 2 seeds per row, local run) | Open |
+| P4-14a review round 2 (B5/b, c) | §5 "XP Adventure is behind Cozy" is mostly the Flame streak difference (missed-day XP is returned by day 365); "missed days" is the total, not days still owed; XP lost and won back over the year is not measured | next simulation change (not covered by the P4-14b re-check) | Open (info) |
 | P4-14a review round 2 (B8/e) | The tamper test proves the balance, sticker and perk checks; not yet duplicatePaid, overPaid/unclaimed, home/level/gear | next simulation change | Open (info) |
 | P4-14a review round 2 (A) | "Favourite" = most XP before the class bonus (≈ most played); the ÷1.2 assumes no class change inside a run; §4 "refund" column = reward-sticker refunds (label) | next simulation change | Open (info) |
 | P4-13b design check (Phase 5 reveal) | Today every job is for an already earned entitlement (preparation horizon 0), so the Workshop's category label is no spoiler. Once jobs are planned ahead of earning (horizon > 0), a job whose reward is not yet earned or revealed must show only as "New picture" (or only be counted) | Phase 5 (first horizon > 0) | Open (mandatory when the horizon is raised) |
 | P4-13b round 2 A-N3 | The P4-13b smoke check waits a fixed 7 s after opening `settings/workshop` instead of polling `WS_PAGE_SHOWN` (passed in CI; would only matter on a slow emulator) | next change to the P4-13b smoke section | Open (low) |
 | P4-13b round 2 A-N4 | `WorkshopState.shown` is never reset (harmless: the smoke step reads it false before opening the page) | next change to the P4-13b smoke section | Open (info) |
+
+## P4-14b (favourite hobby + Cozy switch, D157/D158) internal reviews, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b review round 2 (A F-a) | Re-check simulation: 2 seeds per row (design: about 4), local run (~1 h), no CI log of record | next simulation change | Open (info) |
+| P4-14b review round 2 (A F-b, B N4) | Not executed: Kobo favourite while Kobo is switched off; controls blocked during a running restore; device asserts of Cozy effects and the FavouriteCard (unit tests cover the rules) | owner phone test / next emulator-touching batch | Open (info) |
+| P4-14b review round 2 (A F-c) | A reward or freeze recorded while the clock was set forward moves the mark floor forward (safe direction: withholds protection, never forgives a settled day) | none (residual risk in report) | Open (info) |
+| P4-14b review round 2 (A F-d, B N3) | `markTime` turns the newest quest day into a time with the system zone; after a move west the floor can lie hours in the future (safe direction); the zone test builds the mark by hand | next day-rule change | Open (info) |
+| P4-14b review round 2 (A F-e) | `changeClass` has no UI caller (pre-existing); `mergeRemote` can keep a remote `heroClass` that differs from the newest `looks` mark (no production caller today); `failNextCopyForTest` is a test flag in main code (debug hooks only) | next hero-look batch | Open (info) |
+| P4-14b review round 2 (A F-e, B N2) | Favourite and Cozy controls follow `RestoreGuard.flow` (restore running), the store checks `active` (restore unfinished): after an interrupted restore the controls look usable and answer BLOCKED with a note | next UI polish | Open (info) |
+| P4-14b review round 2 (B N5) | Simulation report doesn't explain why "freezes owned" ends equal in Adventure and Cozy (freeze switch is on in the simulator) | next simulation change | Open (info) |
+
+## P4-14b ChatGPT closeout (F01–F05) internal verification, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b closeout verification (A2, B2) — FIXED in 3e1dbbb (ChatGPT F03-R) | `SyncEngine.adopt()` after "Replace my online profile" or "Recover from online" records the hero fingerprint after the network round trip, so a mark made during that action counts as sent until the hero next changes (older than P4-14b; nothing is lost on the phone). Fix: take the fingerprint inside the same `local.exclusive` as the staged rows / the replace | next sync change | Open |
+| P4-14b closeout verification (A3) — FIXED in 3e1dbbb (ChatGPT F01-R) | Recovering from the online profile does not raise the restore generation, so a mark already in flight can land on the recovered hero (serialised by the progress lock; a recover safety copy exists) | next sync change | Open (info) |
+| P4-14b closeout verification (A4) | `ProgressOps.kt` lock-order comment says rewards are updated after the lock is released; a mark's round now runs inside it (order progress → hero file, as restore) | next change to ProgressOps | Open (info) |
+| P4-14b closeout verification (B3, A5) | `MarkFlowTest` drives a model of `RpgStore.process` (the real wiring is read, not run); F02 tests compare with the values before the zone change, not fixed numbers | none (accepted) | Open (info) |
+| P4-14b closeout verification (B4) | The `restorefile:` device hook reads the hero after the restore guard is released; a reward round started in that gap could make `RESTORED_HERO_EXACT` flaky (read inside `beforeRelease` if it ever does) | if it flakes | Open (info) |
+| P4-14b closeout verification (B a) | The new zone-mark floor uses the marks, not the ledger, freeze or quest-day moments that `markTime` uses (B03b behaviour, not needed for Cozy days) | next day-rule change | Open (info) |
+
+## P4-14b ChatGPT re-review (F01-R, F03-R) internal verification, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b re-review verification (A2, B2) | After `recoverOnline` no hero fingerprint is recorded until the next sync sends the hero; if another phone takes the hero in that gap, `heroLost` keeps an unneeded "hero-not-sent" copy and a misleading note (nothing lost); each recovery is followed by one identical hero rewrite. Fix: `replaceHero` returns the fingerprint of the exact hero written (under HeroBook's lock) and `adopt` records it | next sync change | Open |
+| P4-14b re-review verification (A1) — FIXED in 3acedc8 (ChatGPT final check) | `heroLost` and the read-only replace call `MarkGuard.heroReplaced()` before HeroBook's lock: a mark already inside its locked save can land on the old hero just before it is overwritten (user sees DONE for a gone mark; the recovered hero is unaffected). Fix: bump inside `HeroBook.replaceFromCloud`'s lock | next sync change | Open (info) |
+| P4-14b re-review verification (A3) — FIXED in 3acedc8 (AtomicLong) | `MarkGuard` counter is a volatile `++` (not atomic); syncs run one at a time. Fix: `AtomicLong` | next change to MarkGuard | Open (info) |
+| P4-14b re-review verification (B3) | F01-R tests drive a model of `RpgStore.process`, not `RpgStore` (real wiring read in code) | none (accepted) | Open (info) |
+
+## P4-14b ChatGPT final check (token vs hero swap) internal verification, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b final verification (A1) | The committed regression test is single-threaded; cross-thread safety rests on reasoning plus a scratch stress test (0 violations). Optional: commit a small multi-thread stress test | next change to MarkGuard | Open (info) |
+| P4-14b final verification (A2/B1) | A tap from a screen not yet refreshed after a swap applies to the new hero (as any action); `apply` re-checks `Stable.canMark` | none | Open (info) |
+| P4-14b final verification (A3/B3) | `MarkFlowTest` KDoc names `[Recovering.recoverVia]`, which doesn't exist | next touch of MarkFlowTest | Open (info) |
+| P4-14b final verification (A4) | `MarkGuard.replacing`: the order running++ before gen++ is load-bearing; add a comment | next change to MarkGuard | Open (info) |
+
