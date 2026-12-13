@@ -81,7 +81,11 @@ object PrivateBox {
 
     /** On start, before anything uses the box: settles an interrupted box restore. */
     suspend fun recoverOnStart(c: Context): BoxResult? =
-        if (!File(dir(c), "restore.intent").exists() && !File(dir(c), "rotation.intent").exists()) null else guarded(c, BoxResult.fail("BOX-E40")) { engine(c).recoverOnStart() }
+        if (!File(dir(c), "restore.intent").exists() && !File(dir(c), "rotation.intent").exists()) null else guarded(c, BoxResult.fail("BOX-E40")) {
+            // P4-15 (P4-12b closeout): the result is kept as the box's notice, so the real app shows it (a paused box shows
+            // its BOX-E40 line from the status on its own).
+            engine(c).recoverOnStart().also { r -> if (r != null && r.ok) engine(c).setNotice(r.message, onlyIfEmpty = true) }
+        }
 
     // ------------------------------------------------------------------ restore
 

@@ -100,8 +100,11 @@ import com.hobbies.tracker.ui.theme.accent
 import kotlinx.coroutines.launch
 
 @Composable
-fun HeroScreen(padding: PaddingValues, state: AppState) {
+fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}) {
     val ctx = LocalContext.current
+    // P4-15 (D161 option R): private habit XP is SHOWN on this screen only; the saved and synced hero never contains it.
+    val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.habit.Habits.refresh(ctx) } }
     val st by ctx.rpgStore.state.collectAsState()
     val heroReadOnly by ctx.rpgStore.readOnly.collectAsState()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
@@ -130,6 +133,16 @@ fun HeroScreen(padding: PaddingValues, state: AppState) {
     androidx.activity.compose.BackHandler(enabled = tab != HeroSection.OVERVIEW) {
         sectionKey = HeroSection.OVERVIEW.key
         scope.launch { list.scrollToItem(if (heroReadOnly) 2 else 1) }
+    }
+
+    val privateXp = habitView.privateXp
+    val cosmetic = remember(habitView) { heroCosmetic() }
+    // Private level cards: each level the combined bar reaches beyond the hero's own is recorded once (never a notification).
+    val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level
+    LaunchedEffect(shownLevel, hero.level) {
+        if (shownLevel > hero.level) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.hobbies.tracker.habit.Habits.recordLevels(ctx, com.hobbies.tracker.habit.HeroDisplay.privateLevels(hero.level, shownLevel))
+        }
     }
 
     val all = Stickers.all
@@ -167,7 +180,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero) }
+        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic) }
         if (heroReadOnly) item(key = "hero-readonly") {
             // B04b: another phone is the hero's writer (you recovered your profile there).
             Text("Your hero lives on another phone now. Here it is shown as it is online; rewards, the shop and gear happen on that phone.", color = C.Muted, fontSize = 12.sp)
@@ -184,6 +197,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState) {
             }
         }
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
+        if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         when (tab) {
             HeroSection.OVERVIEW -> { item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
@@ -375,7 +389,7 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
     val ctx = LocalContext.current
     // The background follows the time of day; check it again every few minutes.
@@ -432,6 +446,7 @@ private fun HeroCard(h: Hero) {
         glowDone = true
     }
     val accent = Color(h.cls?.color ?: 0xFFA78BFA)
+    val bar = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(h.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor) else null
     Surface(shape = RoundedCornerShape(24.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
         Column {
             // New gear or a new home fades in over the old picture.
@@ -448,6 +463,8 @@ private fun HeroCard(h: Hero) {
                 }
                 val p = pose
                 if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize(), if (living) HeroSceneChoice.heroMatrix720 else null)
+                // P4-15: a phone-only scene effect unlocked by a private milestone (code-drawn; still with Motion Off).
+                cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
                 if (glow.value > 0f) Box(
                     Modifier.matchParentSize().background(
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
@@ -459,7 +476,7 @@ private fun HeroCard(h: Hero) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
-                        Text(listOfNotNull(h.titleText, "Level ${h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
+                        Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -467,8 +484,16 @@ private fun HeroCard(h: Hero) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("XP ${h.xpThisLevel} / ${h.xpForNext}", color = C.Muted, fontSize = 12.sp)
-                com.hobbies.tracker.ui.fx.FillBar("xp", h.xpThisLevel, h.xpForNext, accent, height = 8.dp)
+                if (bar == null) {
+                    Text("XP ${h.xpThisLevel} / ${h.xpForNext}", color = C.Muted, fontSize = 12.sp)
+                    com.hobbies.tracker.ui.fx.FillBar("xp", h.xpThisLevel, h.xpForNext, accent, height = 8.dp)
+                } else {
+                    // P4-15 (D161 option R): hobby XP + private habit XP, shown here only. Gold, skill points, armor and
+                    // titles keep following the hobby level (${h.level}), which is what the hero saves and syncs.
+                    Text("XP ${bar.thisLevel} / ${bar.forNext} · includes ${bar.privateXp} habit XP", color = C.Muted, fontSize = 12.sp)
+                    com.hobbies.tracker.ui.fx.FillBar("xp", bar.thisLevel, bar.forNext, accent.copy(alpha = 0.8f), height = 8.dp)
+                    if (bar.level > h.level) Text("Hobby level ${h.level}: gold, skill points and gear follow it.", color = C.Faint, fontSize = 11.sp)
+                }
                 if (h.xpGap > 0) {
                     // D30: a correction lowered XP; the level stays, and new activity first makes up the difference.
                     Text("XP paused after a correction: your level stays. The next ${h.xpGap} XP make up the difference first.", color = C.Muted, fontSize = 11.sp)

@@ -14,9 +14,9 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 allow='^app/src/main/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/backup/(Backups|BackupFormat|RestoreEngine|BoxRestore)\.kt$
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
-^app/src/main/java/com/hobbies/tracker/ui/screens/(BackupSection|PrivateBoxPage)\.kt$
+^app/src/main/java/com/hobbies/tracker/ui/screens/(BackupSection|PrivateBoxPage|PrayerSetup)\.kt$
 ^app/src/debug/java/com/hobbies/tracker/backup/(P412bHooks|TestHooks)\.kt$
-^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
+^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z0-9]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/habit/[A-Za-z]+\.kt$
 ^app/src/test/java/com/hobbies/tracker/habit/[A-Za-z]+\.kt$'
 # Who may name the habit and prayer packages (P4-15): those packages, their screens, the Hero screen's XP bar (display only),
@@ -24,7 +24,7 @@ allow='^app/src/main/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
 allow_habit='^app/src/main/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z]+\.kt$
 ^app/src/test/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
-^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|Hero|SettingsRoutes)\.kt$
+^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|Hero)\.kt$
 ^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|TestHooks)\.kt$'
 check() {
   local root=$1 bad=0 f

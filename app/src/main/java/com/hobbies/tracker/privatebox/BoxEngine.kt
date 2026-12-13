@@ -496,6 +496,16 @@ class BoxEngine(
      * "Empty the private box": an encrypted safety copy first, then no records. Claims stay (a reward that was paid is never
      * paid again, rule 5), and so do the keys.
      */
+    /**
+     * P4-15 (P4-12b closeout): a plain notice for the owner (start-up recovery results, a rolled-back new code), shown in
+     * the real app's private box card until the owner dismisses it ([text] = null). [onlyIfEmpty]: keep an existing one.
+     */
+    suspend fun setNotice(text: String?, onlyIfEmpty: Boolean = false) = lock.withLock {
+        val m = rows.meta()
+        if (onlyIfEmpty && !m[NOTICE].isNullOrBlank()) return@withLock
+        if (m.isNotEmpty()) rows.setMeta(mapOf(NOTICE to (text ?: "")))
+    }
+
     /** P4-15: an encrypted safety copy of the box as it is now (before "Delete prayer data" and similar). */
     suspend fun safetyCopy(): BoxResult = lock.withLock {
         val m = rows.meta()
@@ -566,7 +576,8 @@ class BoxEngine(
      * Commits a prepared restore: free space checked, an encrypted safety copy of the current box, the intent marker
      * (synced), the container's key added (only ever added), then ONE transaction that makes the records exactly the copy's
      * and the claims the union of both; then the result is checked against the expected hash and the marker removed.
-     * The current key stays the phone's own when it has one (a restore never undoes a rotation); a new phone takes the copy's.
+     * The current key stays the phone's own when it has one (a restore never undoes a rotation); a new phone takes the copy's,
+     * and so does a phone restoring a newer copy under a key it only got later (P4-15, see `switchKey`).
      */
     suspend fun commit(p: Prepared): BoxResult = lock.withLock {
         if (freeBytes() < p.bytes.toLong() * 4 + 1024 * 1024) return BoxResult.fail("BOX-E38")
@@ -596,9 +607,17 @@ class BoxEngine(
         else if (renew) rewrapLocal(known, p.k)
         checkpoint("restore-keys")
         val name = BoxContainer.name(p.header.boxId, p.header.run)
+        // P4-15 activation precondition (P4-12b closeout verifier A L4): the phone's current key stays its own, EXCEPT when
+        // the copy is newer than anything this phone made (its run is higher) under a key this phone got later than its
+        // current one (or only now). Then the copy's key becomes current, so restoring an older copy with an old code and
+        // later the newest copy with the new code leaves the NEW code in use. A rotation made on this phone is never undone
+        // (its key is newer than any older key), and nothing changes while a rotation is still being settled.
+        val switchKey = on && p.header.keyId != m[KEY_ID] && !rotationFile.exists() &&
+            p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
+            (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE))
         val newMeta = buildMap {
             put(BOX_ID, p.header.boxId)
-            put(KEY_ID, if (on) m[KEY_ID]!! else p.header.keyId)
+            put(KEY_ID, if (on && !switchKey) m[KEY_ID]!! else p.header.keyId)
             put(RUN, maxOf(m[RUN]?.toLongOrNull() ?: 0, p.header.run).toString())
             put(REGISTRY, json.encodeToString(registrySer, registryOf(m) + (name to p.header.keyId)))
             nextGen(m).let { put(it.first, it.second) }
@@ -654,7 +673,7 @@ class BoxEngine(
 
     /** The bytes of the container [pointer] names, from the phone's copies or the folder, checked by SHA-256. */
     fun find(pointer: BoxPointer, folder: DocStore?, isTestApp: Boolean): ByteArray? {
-        File(copiesDir, pointer.name).takeIf { it.isFile }?.readBytes()?.takeIf { BoxCrypto.sha256Hex(it) == pointer.sha256 }?.let { return it }
+        File(copiesDir, pointer.name).takeIf { it.isFile && it.length() <= BoxContainer.MAX_BYTES }?.readBytes()?.takeIf { BoxCrypto.sha256Hex(it) == pointer.sha256 }?.let { return it }
         val sub = runCatching { folder?.subfolder(folderName(isTestApp), create = false) }.getOrNull() ?: return null
         val docs = runCatching { sub.list() }.getOrDefault(emptyList()).filter { it.name == pointer.name || it.name.startsWith(pointer.name.removeSuffix(BoxContainer.EXT)) }
         for (d in docs) {
@@ -664,24 +683,33 @@ class BoxEngine(
         return null
     }
 
-    /** A file that could be restored: the run its name (or the pointer that named it) gives, and its bytes. */
-    class Candidate(val run: Long, val bytes: ByteArray)
+    /**
+     * A file that could be restored: the run its name (or the pointer that named it) gives, and how to read its bytes.
+     * P4-15 activation precondition (P4-12b closeout F05): candidates hold no bytes; [prepareBest] reads them ONE at a
+     * time (each at most [BoxContainer.MAX_BYTES]), so a large or hostile folder can't fill the memory.
+     */
+    class Candidate(val run: Long, private val loader: () -> ByteArray?) {
+        constructor(run: Long, bytes: ByteArray) : this(run, { bytes })
+        fun load(): ByteArray? = runCatching { loader() }.getOrNull()?.takeIf { it.size <= BoxContainer.MAX_BYTES }
+    }
 
     /**
-     * Every container that could be restored, each file once: the ones [pointers] name (the game backups kept on this phone),
-     * the phone's copies and every copy in the folder. A damaged file still counts here; [prepareBest] skips it.
+     * Every container that could be restored: the ones [pointers] name (the game backups kept on this phone), the phone's
+     * copies and every copy in the folder. Only names are listed here; nothing is read yet. A damaged file still counts
+     * here; [prepareBest] skips it, and counts the same bytes under two names once.
      */
     fun candidates(pointers: List<BoxPointer>, folder: DocStore?, isTestApp: Boolean): List<Candidate> {
         val found = mutableListOf<Candidate>()
-        pointers.distinct().forEach { p -> find(p, folder, isTestApp)?.let { found += Candidate(p.run, it) } }
-        copiesDir.listFiles().orEmpty().forEach { f -> BoxContainer.parseName(f.name)?.let { n -> runCatching { found += Candidate(n.second, f.readBytes()) } } }
+        pointers.distinct().forEach { p -> found += Candidate(p.run) { find(p, folder, isTestApp) } }
+        copiesDir.listFiles().orEmpty().forEach { f ->
+            BoxContainer.parseName(f.name)?.let { n -> found += Candidate(n.second) { f.takeIf { it.length() <= BoxContainer.MAX_BYTES }?.readBytes() } }
+        }
         val sub = runCatching { folder?.subfolder(folderName(isTestApp), create = false) }.getOrNull()
         if (sub != null) runCatching { sub.list() }.getOrDefault(emptyList()).forEach { d ->
             val n = BoxContainer.parseName(d.name) ?: return@forEach
-            runCatching { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }.getOrNull()?.let { found += Candidate(n.second, it) }
+            found += Candidate(n.second) { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }
         }
-        // The same bytes under two names count once per run, so a renamed duplicate can't hide the correctly named file.
-        return found.sortedByDescending { it.run }.distinctBy { it.run to BoxCrypto.sha256Hex(it.bytes) }
+        return found.sortedByDescending { it.run }
     }
 
     /**
@@ -701,23 +729,36 @@ class BoxEngine(
         var newer = false
         var damage: Prep.Failed? = null
         var codeFail: Prep.Failed? = null
-        val readable = mutableListOf<Pair<BoxContainer.Header, ByteArray>>()
-        for (c in candidates) when (val r = BoxContainer.read(c.bytes)) {
-            is BoxContainer.Read.Ok -> if (r.parts.header.run == c.run) readable += r.parts.header to c.bytes else damage = damage ?: fail("BOX-E30")
-            is BoxContainer.Read.Newer -> newer = true
-            is BoxContainer.Read.Damaged -> damage = damage ?: fail("BOX-E30")
+        // First pass, one file at a time: only the header, the file's hash and how to read it again are kept.
+        class Seen(val header: BoxContainer.Header, val sha: String, val c: Candidate)
+        val readable = mutableListOf<Seen>()
+        val seenFiles = HashSet<Pair<Long, String>>()
+        for (c in candidates) {
+            val bytes = c.load() ?: continue // not there any more, unreadable or over the size limit: skipped as before
+            val sha = BoxCrypto.sha256Hex(bytes)
+            // The same bytes under two names count once per run, so a renamed duplicate can't hide the correctly named file.
+            if (!seenFiles.add(c.run to sha)) continue
+            when (val r = BoxContainer.read(bytes)) {
+                is BoxContainer.Read.Ok -> if (r.parts.header.run == c.run) readable += Seen(r.parts.header, sha, c) else damage = damage ?: fail("BOX-E30")
+                is BoxContainer.Read.Newer -> newer = true
+                is BoxContainer.Read.Damaged -> damage = damage ?: fail("BOX-E30")
+            }
         }
-        val byBox = readable.groupBy { it.first.boxId }
+        val byBox = readable.groupBy { it.header.boxId }
         val order = byBox.keys.sortedWith(compareBy<String>({ it != own }, { preferBoxes.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
-            { -byBox.getValue(it).maxOf { h -> h.first.run } }))
+            { -byBox.getValue(it).maxOf { h -> h.header.run } }))
         for (box in order) {
             // Closeout F03: when the newest copy needs another key (a newer code, or a rotation that never finished), the
             // newest copy under a DIFFERENT key may open; the result then says a newer copy needs a newer code. Copies under
             // a key that already failed are never tried again.
             val failedKeys = mutableSetOf<String>()
             var newerRun: Long? = null
-            for ((h, b) in byBox.getValue(box).sortedByDescending { it.first.run }) {
+            for (seen in byBox.getValue(box).sortedByDescending { it.header.run }) {
+                val h = seen.header
                 if (h.keyId in failedKeys) continue
+                // Read again (one file in memory at a time); a file that changed since the first pass counts as damaged.
+                val b = seen.c.load()?.takeIf { BoxCrypto.sha256Hex(it) == seen.sha }
+                if (b == null) { damage = damage ?: fail("BOX-E30"); continue }
                 when (val r = prepare(b, typedCode)) {
                     is Prep.Ready -> {
                         if (newerRun != null && !allowOlderKey) return Prep.Failed(BoxResult(false, "BOX-E44",

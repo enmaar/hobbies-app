@@ -97,6 +97,7 @@ fun HomeScreen(
     onOpenItem: (Long) -> Unit,
     onAdd: (Moment) -> Unit,
     onHomeSettings: () -> Unit = {},
+    onHabits: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -104,6 +105,7 @@ fun HomeScreen(
     val settings by repo.prefs.flow.collectAsState(initial = Settings())
     val items = snap?.items ?: emptyList()
     val rpg by ctx.rpgStore.state.collectAsState()
+    val showHabits = habitsOnHome()
 
     // B14: tell the Continue bar which moment card is at the top of Home, so it can step aside instead of repeating it.
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -125,6 +127,8 @@ fun HomeScreen(
     ) {
         item { Header(snap, settings) }
         item { WhatNowButton { state.showWhatNow = true } }
+        // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
+        if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
         // B13: the order of Settings › Home & moments. Smart: the moment that fits right now first, then your order;
         // Your order: exactly as set. Hidden moments are left out here (their titles stay in Library and search).
         // (A running timer shows in the Continue bar at the bottom.)
