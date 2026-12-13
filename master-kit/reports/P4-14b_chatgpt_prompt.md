@@ -1,5 +1,5 @@
 Review P4-14b (favourite hobby +20 % and the Cozy switch; backup format 15) for Hobbies v1.1.
-- Repository: enmaar/hobbies-app. Branch: claude/project-thread-otv9xx (from integration fea7634), PR #31. Final code: 48fe738 = Hobbies Test 381; later commits are docs only.
+- Repository: enmaar/hobbies-app. Branch: claude/project-thread-otv9xx (from integration fea7634), PR #31. Final code: 48fe738 = Hobbies Test 381; later commits are docs only (Hobbies Test 382 = same app code).
 - Report: master-kit/reports/P4-14b.md. Owner-approved design (D158): master-kit/reports/P4-14b_design.md. Owner choices: D157. Deferred items: master-kit/DEFERRED.md (section "P4-14b").
 - Why you review it: RISKY under D144 (new backup format 15 and new fields in the saved hero, which is also synced as one cloud row), so rule 19 asks for one external review. No spending, no server change.
 - The code diff is attached (app code first, tests and scripts in a second part).
