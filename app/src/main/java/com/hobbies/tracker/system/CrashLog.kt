@@ -45,10 +45,10 @@ object CrashLog {
      * B05a: keys, tokens and e-mail addresses never reach the file (it is shown in Settings and sent with the status).
      */
     /**
-     * P4-12b + P4-15 (D161): the private box, private habits (prayer) and their screens. A trace or place naming any of
-     * them becomes the fixed marker: no frame, value, time, place or date from them reaches this file.
+     * P4-12b + P4-15 (D161) + P4-16 (D162): the private box, private habits (prayer, gym) and their screens. A trace or
+     * place naming any of them becomes the fixed marker: no frame, value, time, place or date from them reaches this file.
      */
-    private val PRIVATE = Regex("privatebox|habit|prayer|RecoveryCodeHost|SecureCode", RegexOption.IGNORE_CASE)
+    private val PRIVATE = Regex("privatebox|habit|prayer|fitness|RecoveryCodeHost|SecureCode", RegexOption.IGNORE_CASE)
 
     internal fun entryText(head: String, where: String, trace: String): String {
         val text = if (PRIVATE.containsMatchIn(trace) || PRIVATE.containsMatchIn(where))

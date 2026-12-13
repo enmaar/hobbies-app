@@ -142,7 +142,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level
     LaunchedEffect(shownLevel, hero.level) {
         if (shownLevel > hero.level) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.hobbies.tracker.habit.Habits.recordLevels(ctx, com.hobbies.tracker.habit.HeroDisplay.privateLevels(hero.level, shownLevel))
+            com.hobbies.tracker.habit.Habits.recordLevels(ctx, hero.level, hero.xp, Rpg::xpFor)
         }
     }
 

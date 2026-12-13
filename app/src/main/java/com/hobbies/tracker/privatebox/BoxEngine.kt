@@ -693,6 +693,9 @@ class BoxEngine(
         intentFile.delete()
         BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy." +
             (if (adopt != null) " The recovery code you typed is now the one in use." else "") +
+            // P4-16 (DEFERRED "P4-15a closeout" S11, owner card): say so when the copy's code was NOT made the one in use.
+            (if (on && adopt == null && p.header.keyId != newKey) " This phone keeps using its current recovery code. If you made a " +
+                "new code on another phone, tap \"Make a new recovery code\" here so every copy opens with one code." else "") +
             (if (p.skippedNewer) " A newer copy made by a newer version of Hobbies was skipped: update the app to restore that one." else "") +
             (p.newerNeedsOtherCode?.let { " A newer copy (backup run $it) needs a different recovery code." } ?: ""))
     }
