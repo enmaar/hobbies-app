@@ -33,6 +33,7 @@ import java.io.File
 object P402Hooks {
     private const val EXACT_FILE = "test_exact_restore.json"
     private const val EXACT_GEN = "test_exact_restore.gen"
+    private const val EXACT_MARK = "test_exact_restore.mark"
     private const val LEGACY_DB = "p402-legacy-v2.db"
 
     private suspend fun readAll(c: Context): Quad {
@@ -65,7 +66,7 @@ object P402Hooks {
         // Closeout F03: never compare with an older capture. Whatever was captured before is removed first; only a capture
         // made inside THIS restore (same restore generation, written completely) can be used by [settled].
         val file = File(c.filesDir, EXACT_FILE)
-        file.delete(); File(c.filesDir, EXACT_GEN).delete()
+        file.delete(); File(c.filesDir, EXACT_GEN).delete(); File(c.filesDir, EXACT_MARK).delete()
         var captured = false
         val r = Backups.restore(c, data) {
             val q = readAll(c)
@@ -85,6 +86,11 @@ object P402Hooks {
                 BackupFormat.make(q.items, q.logs, q.hero, q.settings, true, "p4-02-exact", System.currentTimeMillis(),
                     q.ui?.let { mapOf(BackupFormat.EXTRA_UI to kotlinx.serialization.json.Json.parseToJsonElement(it)) } ?: emptyMap())))
             check(tmp.renameTo(file)) { "exact capture not saved" }
+            // DEFERRED P4-07 r2 A-N3 / B-N4 (P4-17a): the restore mark exactly as the restore wrote it (time and reason), read
+            // inside the guard before anything can use it, so the settled check can compare the checkpoint with it.
+            val mark = c.rpgStore.restoreMark()
+            out.append("EXACT_MARK=").append(mark?.let { "${it.first} ${it.second}" } ?: "none").append('\n')
+            File(c.filesDir, EXACT_MARK).writeText(mark?.let { "${it.first} ${it.second}" } ?: "none")
             File(c.filesDir, EXACT_GEN).writeText(RestoreGuard.generation.toString())
             captured = true
         }
@@ -172,7 +178,9 @@ object P402Hooks {
         val exactHero = exact?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
         val exactSettings = exact?.settings
         val capturedAt = f.lastModified()
-        f.delete(); g.delete() // one capture is used once
+        val mk = File(c.filesDir, EXACT_MARK)
+        val capturedMark = runCatching { mk.readText().trim() }.getOrNull()
+        f.delete(); g.delete(); mk.delete() // one capture is used once
         if (exact == null || exactHero == null || exactSettings == null) { out.append("SETTLED_OK=false:exact capture unreadable\n"); return }
         // Closeout F01: the expected settled save comes only from the exact capture and the rules' inputs read before the
         // clean-up (recaps still waiting, read-only, the screen's motion level), never from the state after it.
@@ -198,6 +206,14 @@ object P402Hooks {
                 (if (markBefore == null) liveCp.at >= capturedAt - 60_000 && liveCp.at <= System.currentTimeMillis()
                  else markBefore.first == liveCp.at && markBefore.second == liveCp.why)).append('\n')
             out.append("SETTLED_CP_MARK_SEEN=").append(markBefore != null).append('\n')
+            // DEFERRED P4-07 r2 A-N3 / B-N4 (P4-17a), asserted by smoke.sh: a file with a hero is imported with a restore
+            // mark, and the new checkpoint carries exactly that mark's time and reason (whoever made the first change).
+            out.append("SETTLED_CP_FROM_RESTORE_MARK=").append(when {
+                exact.rpg == null -> "no-hero-in-file"
+                capturedMark == null || capturedMark == "none" -> "false:no mark captured"
+                capturedMark == "${liveCp!!.at} ${liveCp.why}" -> "true"
+                else -> "false:checkpoint ${liveCp.at} ${liveCp.why} vs mark $capturedMark"
+            }).append('\n')
             out.append("SETTLED_CP_ENTRIES=").append(c.rpgStore.state.value.ledger.entries.size).append('\n')
         }
         // P4-03 (D101, "the switch wins"): after a restore the app settles the moment switch (a switched-off moment's

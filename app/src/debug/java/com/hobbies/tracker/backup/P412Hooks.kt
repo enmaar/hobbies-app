@@ -134,6 +134,14 @@ object P412Hooks {
                     Backups.testCheckpoint = { step -> if (step == at) { Backups.testCheckpoint = null; Runtime.getRuntime().halt(9) } }
                     line("CRASH_AT", at)
                 }
+                cmd == "save_is_backup" -> {
+                    // DEFERRED closeout B-5 (P4-17a): the phone's titles and history are exactly the newest folder backup's
+                    // (the one the restore used), not only "different from the phone's old save".
+                    val nb = newestBackup(app)?.let { BackupCheck.inspect(it.readText(), true) as? Inspection.Ok }
+                    val s = AndroidSaveStores(app)
+                    line("SAVE_IS_BACKUP", nb != null && BackupFormat.fingerprint(s.readItems(), s.readLogs(), null, null) ==
+                        BackupFormat.fingerprint(nb.data.items, nb.data.logs, null, null))
+                }
                 cmd == "compare" -> {
                     var ok = 0; var bad = 0
                     lib.rows().filter { it.state == DownloadState.READY }.forEach { v ->
