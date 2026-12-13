@@ -10,6 +10,7 @@ signing or release). Review: two internal reviewers (D110); no ChatGPT review (n
 |---|---|
 | `.github/workflows/smoke.yml` | A FULL run (`[smoke]` without `[smoke-only:…]`, or a manual run) starts three emulator jobs side by side (matrix `shard: 1, 2, 3`, `fail-fast: false`); a targeted run stays one job (`shard: 0`). Each job gets `SMOKE_SHARD`; logs are uploaded per shard. New job "Full run result (all shards)" is green only when every shard of that commit is green. |
 | `scripts/smoke-select.sh` | Shard lists `SMOKE_SHARD_1..3`; `smoke_shard_of` (a section named in no list runs in the last shard, so a new batch's section is never lost); `smoke_shard_check` (lists name only real sections, each once); `smoke_runs` (quiet) and `smoke_want` (logs which shard runs a skipped section). Self-test: union of the three shards = exactly every section, in order; no section twice or missing; P4-02's counted sections share a shard; shard/targeted mistakes stop the run. |
+| `scripts/smoke.sh` (run fixes) | The first sharded full run (§Run) found stale checks no targeted run reaches: 12 "backup is the current format" checks still expected **13** (the app writes 15 since P4-14b). They now compare with the app's own `BackupFormat.CURRENT` (read from the source at the start of the run; P4-14b's own check still pins 15). The B25 release scenario on the older build is no longer started a second time when its first answer is late (`hook_late`): on Hobbies Test 228 the retry ran it twice over itself, and the release update check then read the wrong titles. |
 | `scripts/smoke.sh` | Log line `SMOKE MODE: FULL (shard n/3): core set + sections …`. Shard 1 always starts its update test from **Hobbies Test 228** (Phase 3) and FAILS if that build can't be downloaded (never a quiet "not run"). "Core +1" runs in every job that doesn't run B03b (targeted runs as before, shards 2 and 3). |
 | Docs | RELEASE_GATE item 2 (what counts as a FULL run), TESTING.md, root CLAUDE.md rule 22 (one clause), DEFERRED (33-minute row Done), EXECUTION_ORDER, DEVELOPMENT_LOG. |
 
@@ -40,4 +41,7 @@ and the 45-minute job limit stay; each shard uses about two-thirds of it.
 3 × 30 min ≈ 90 runner-minutes (the same as one long job would need), plus one minute for the result job.
 
 ## Run
-(pending)
+| Run | Commit | Result |
+|---|---|---|
+| 49157727053 | `6120445` | All 3 shards stopped at the selector self-test: CI sets `SMOKE_SHARD`, and the self-test's targeted-run checks ran sharded. Fixed in `78e07c9` (the self-test starts unsharded). |
+| 49157903748 | `78e07c9` | Shard 3 **green** (script 20:22–20:40, 0 failures). Shard 2: 2 failures, shard 1: 13 failures, all in the test script, none in the app: 12 stale "format 13" checks (P4-03, P4-07, B03b, B18–B25, B04b) and 3 release-update checks from 228 after the doubled B25 scenario (all other 228 → now update checks passed: P4-07 first-ledger checkpoint, release file v1 → v3, data kept). Shard script times: 1 ≈ 22 min (from 228), 2 ≈ 18 min, 3 ≈ 18 min. |
