@@ -256,6 +256,19 @@ use of the private box and adds new ID schemes and record kinds in the encrypted
 2 internal reviewers at high effort, **one ChatGPT review** (rule 19: IDs and save content), a targeted emulator run, an
 owner phone test, and it runs alone (no parallel batch touching persistence or sync, rule 18).
 
+### 5.1 Mandatory activation requirements from the P4-12b ChatGPT closeout (owner, 2026-12-13 15:04 UTC, F05)
+P4-15 is the first feature that switches the box on in the real app, so these must be done and tested in P4-15a before
+that switch exists (added to the acceptance rows 6 and 10):
+- **Recovery code screen fully protected:** the code is shown only on a full-screen, `FLAG_SECURE` screen (no
+  screenshot, screen recording, recents thumbnail, clipboard, autofill or accessibility text), and setup is confirmed by
+  typing **two code groups** back before the box is used.
+- **Bounded-memory candidate processing:** looking for and checking box containers (restore candidates, pruning, "new
+  phone" recovery) reads them with a fixed size limit and one candidate at a time, so a large or hostile folder can't
+  exhaust memory.
+- Every record and claim P4-15 writes must also pass the box's restore validation (same checks on write and on restore).
+- The P4-12b closeout fixes (F01 key-file replacement, F02 pruning, F03 rotation recovery, F04 start-up recovery) must be
+  in the merged P4-12b that P4-15 builds on.
+
 ## 6. Order and dependencies
 - Build after **P4-12b accepted and merged**. Before the build: the XP simulation and its numbers card.
 - P4-16 (fitness) after P4-15a. P4-15b (reminders) after P4-15a with its own short design and the C09 permission.
