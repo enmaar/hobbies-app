@@ -1,0 +1,88 @@
+package com.hobbies.tracker.backup
+
+import android.content.Context
+import com.hobbies.tracker.habit.HabitIds
+import com.hobbies.tracker.habit.Habits
+import com.hobbies.tracker.prayer.PrayerHabit
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpgStore
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * P4-15 (D161), Hobbies Test only. Prayer through the real habit store on the real private box (switch the box on with
+ * test_p412b first). A PUBLIC sample place only. KEY=value lines; never prints settings, places, times or dates.
+ * Commands, comma-separated, in order:
+ *   setup            : prayer on, all five prayers, a public sample place, the standard method.
+ *   mark:<d>:<slot>  : marks <slot> on the date <d> days before today (the hook skips the window check; the app doesn't).
+ *   unmark:<d>:<slot>: unmarks it.
+ *   delete           : "Delete prayer data" (safety copy first).
+ *   capture          : remembers the box generation now, like a screen that decided an action (closeout F01).
+ *   markcaptured:<d>:<slot>, deletecaptured : that action, run later with the remembered generation.
+ *   leakcheck        : no habit event id or record kind in any backed-up or shared place (backups, settings, databases,
+ *                      crash files, the hero file).
+ *   get              : always printed last.
+ */
+object P415Hooks {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var captured = -1L
+
+    private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+    suspend fun step(c: Context, arg: String, out: StringBuilder) {
+        fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+        val app = c.applicationContext
+        val today = LocalDate.now()
+        fun heroHash() = sha(json.encodeToString(RpgState.serializer(), app.rpgStore.state.value.copy(pending = emptyList())))
+        // The saved hero (what the phone writes, syncs and backs up) before and after this call's prayer commands.
+        line("HERO_HASH_BEFORE", heroHash())
+        Habits.refresh(app)
+        for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+            when {
+                cmd == "setup" -> {
+                    val s = PrayerHabit.Settings(on = true).withSetup(PrayerHabit.Setup(lat = 51.5, lng = -0.1), today)
+                    line("SETUP", Habits.savePrayer(app, s, Habits.view.value.gen).code)
+                }
+                cmd.startsWith("mark:") || cmd.startsWith("unmark:") -> {
+                    val p = cmd.split(':')
+                    val d = today.minusDays(p.getOrNull(1)?.toLongOrNull() ?: 0)
+                    val slot = p.getOrNull(2).orEmpty()
+                    val r = if (p[0] == "mark") Habits.markPrayer(app, d, slot, ZoneId.systemDefault(), today, enforce = false, gen = Habits.view.value.gen) else Habits.unmarkPrayer(app, d, slot, enforce = false, gen = Habits.view.value.gen)
+                    line(if (p[0] == "mark") "MARK" else "UNMARK", r.code)
+                }
+                cmd == "delete" -> line("DELETE", Habits.deletePrayer(app, Habits.view.value.gen).code)
+                cmd == "capture" -> { Habits.refresh(app); captured = Habits.view.value.gen; line("CAPTURED", captured >= 0) }
+                cmd.startsWith("markcaptured:") -> {
+                    val p = cmd.split(':')
+                    val d = today.minusDays(p.getOrNull(1)?.toLongOrNull() ?: 0)
+                    line("MARK_CAPTURED", Habits.markPrayer(app, d, p.getOrNull(2).orEmpty(), ZoneId.systemDefault(), today, enforce = false, gen = captured).code)
+                }
+                cmd == "deletecaptured" -> line("DELETE_CAPTURED", Habits.deletePrayer(app, captured).code)
+                cmd == "leakcheck" -> {
+                    val roots = listOf(Backups.dir(app), File(app.filesDir.parentFile, "shared_prefs"), File(app.filesDir.parentFile, "databases"), app.filesDir)
+                    val needles = listOf("habit:prayer", HabitIds.KIND_MARK, HabitIds.KIND_SETTINGS, "\"asrFactor\"")
+                    var leaks = 0
+                    roots.forEach { r -> r.walkTopDown().filter { it.isFile && it.length() < 50L * 1024 * 1024 && !it.path.contains("/no_backup/") }.forEach { f ->
+                        val t = runCatching { String(f.readBytes(), Charsets.ISO_8859_1) }.getOrDefault("")
+                        if (needles.any { t.contains(it) }) { leaks++; line("LEAK_FILE", f.name) }
+                    } }
+                    line("LEAKS", leaks)
+                }
+                cmd == "get" -> {}
+                else -> line("UNKNOWN", cmd)
+            }
+        }
+        Habits.refresh(app)
+        val v = Habits.view.value
+        line("PRAYER_ON", Habits.prayer(v).on)
+        line("PRIVATE_XP", v.privateXp)
+        line("LIVE_MARKS", v.live(PrayerHabit.ID).size)
+        line("MARK_CLAIMS", v.claims.keys.count { HabitIds.parse(it) != null })
+        line("MILESTONES", v.unlocked(PrayerHabit.ID).size)
+        line("GEN", v.gen)
+        line("HERO_HASH", heroHash())
+    }
+}

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ColorLens
@@ -123,7 +124,9 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     PICTURES("pictures", "Picture library", Icons.Outlined.Palette, Color(0xFF9BE38B)),
     GEN_QUEUE("genqueue", "Generation queue", Icons.Outlined.Palette, Color(0xFFE3C58B)),
     WORKSHOP("workshop", "AI Workshop", Icons.Outlined.AutoAwesome, C.Violet),
-    PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF));
+    PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF)),
+    /** P4-15 (D161): private habits (prayer), kept only in the private box. */
+    HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -189,6 +192,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
                 },
                 SettingsPage.APPEARANCE to appearanceSummary(s.ui),
                 SettingsPage.HOME to homeSummary(s.ui),
+                SettingsPage.HABITS to "Private habits, only on this phone",
                 SettingsPage.GOALS to "${s.dailyGoal} moments a day · streak freeze ${if (s.streakFreeze) "on" else "off"} · weekly recap ${if (s.weeklyRecap) "on" else "off"}",
             ),
             "Moments" to listOf(
@@ -230,7 +234,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
 @SuppressLint("MissingPermission")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit, onReleases: () -> Unit = {}) {
+fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit, onReleases: () -> Unit = {}, onHabits: () -> Unit = {}) {
     val ctx = LocalContext.current
     val repo = ctx.repo
     val s by repo.prefs.flow.collectAsState(initial = Settings())
@@ -340,7 +344,8 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.PICTURES -> if (BuildConfig.IS_TEST) pictureLibraryItems() else Unit  // P4-11: never drawn in the real app
                 SettingsPage.GEN_QUEUE -> if (BuildConfig.IS_TEST) generationQueueItems() else Unit  // P4-13a: never drawn in the real app
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
-                SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b: never drawn in the real app (yet)
+                SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b test page: never drawn in the real app
+                SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
             }
         }
     }

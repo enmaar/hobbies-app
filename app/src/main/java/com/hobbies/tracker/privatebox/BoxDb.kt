@@ -41,6 +41,12 @@ interface BoxDao {
     @Query("DELETE FROM private_claim") suspend fun clearClaims()
     @Query("DELETE FROM box_meta") suspend fun clearMeta()
 
+    /** P4-15: one transaction; claims keep IGNORE (a paid event id is never replaced). */
+    @Transaction
+    suspend fun apply(records: List<RecordRow>, claims: List<ClaimRow>) {
+        putRecords(records); claims.forEach { addClaim(it) }
+    }
+
     /** One transaction: the records, claims and settings become exactly [records], [claims] and [meta]. */
     @Transaction
     suspend fun replaceAll(records: List<RecordRow>, claims: List<ClaimRow>, meta: List<MetaRow>) {
@@ -71,6 +77,10 @@ class RoomBoxRows(private val dao: BoxDao) : BoxRows {
     override suspend fun setMeta(values: Map<String, String>) = dao.putMeta(values.map { MetaRow(it.key, it.value) })
     override suspend fun putRecord(r: PrivateRecord) = dao.putRecord(RecordRow(r.id, r.kind, r.createdAt, r.updatedAt, r.deleted, r.body))
     override suspend fun addClaim(c: PrivateClaim): Boolean = dao.addClaim(ClaimRow(c.eventId, c.at, c.amount, c.note)) != -1L
+    override suspend fun apply(records: List<PrivateRecord>, claims: List<PrivateClaim>) = dao.apply(
+        records.map { RecordRow(it.id, it.kind, it.createdAt, it.updatedAt, it.deleted, it.body) },
+        claims.map { ClaimRow(it.eventId, it.at, it.amount, it.note) },
+    )
     override suspend fun replaceAll(content: BoxContent, meta: Map<String, String>) = dao.replaceAll(
         content.records.map { RecordRow(it.id, it.kind, it.createdAt, it.updatedAt, it.deleted, it.body) },
         content.claims.map { ClaimRow(it.eventId, it.at, it.amount, it.note) },
