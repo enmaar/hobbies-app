@@ -111,9 +111,10 @@ class RpgStore(private val context: Context) {
     suspend fun setCozy(on: Boolean): MarkResult = mark { st, now -> Stable.withCozy(st, on, now) }
 
     /**
-     * One mark, written safely: before the hero's first mark ever, a checked safety copy of everything (fail closed: no
-     * copy, no change). Then one reward round that first books every minute already logged at the rate valid until now,
-     * and adds the mark in the same locked save, so minutes from before a pick never get the new rate.
+     * One mark, written safely ([MarkFlow]): before the hero's first mark ever, a checked safety copy of everything (fail
+     * closed: no copy, no change). Then, with progress paused, one reward round that first books every minute already
+     * logged at the rate valid until now and adds the mark in the same locked save, so minutes from before a pick never
+     * get the new rate. The whole mark is bound to the restore generation it started on.
      */
     private suspend fun mark(f: (RpgState, Long) -> RpgState): MarkResult {
         val r = MarkFlow.run(
@@ -144,6 +145,8 @@ class RpgStore(private val context: Context) {
         // No rewards are worked out while a backup is being restored (B02b).
         if (com.hobbies.tracker.backup.RestoreGuard.active) return false
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
+        // P4-14b closeout F01: a mark's round runs only on the save the mark started on (checked again in the locked save).
+        if (expectGen != null && restoreGen != expectGen) return false
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()

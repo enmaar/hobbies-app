@@ -22,6 +22,9 @@ import java.io.File
  *   readonly:on|off : the hero is shown read-only (another phone writes it), as after a profile recovery.
  *   copycheck      : the newest before-p414b safety copy: its hero (taken BEFORE the first mark) has no marks.
  *   backupfile:<name> : reads files/backups/<name> through the real check: its format and whether it carries the hero's marks.
+ *   look:next      : RpgStore.changeClass to the next class (a look mark once the hero is set up).
+ *   restorefile:<name> : restores files/backups/<name> through the real Backups.restore and compares the hero's three
+ *                    mark lists (and class) with the file's, exactly (ChatGPT closeout F05).
  *   get            : the hero's marks, rates, missed days, streak and books (always printed last).
  */
 object P414bHooks {
@@ -78,6 +81,24 @@ object P414bHooks {
                     line("BACKUP_HAS_MARKS", h != null && h.stable.favs.isNotEmpty() && h.stable.modes.isNotEmpty())
                     line("OLDER_APP_REFUSES", runCatching { BackupCheck.inspect(f.readText(), true, current = 14) is Inspection.Problem }.getOrDefault(false))
                 }
+                cmd == "look:next" -> {
+                    val cur = store.state.value.cls
+                    val next = com.hobbies.tracker.rpg.HeroClass.entries.let { e -> e[((cur?.ordinal ?: -1) + 1) % e.size] }
+                    line("LOOK_RESULT", store.changeClass(next))
+                }
+                cmd.startsWith("restorefile:") -> {
+                    val f = File(File(app.filesDir, "backups"), cmd.removePrefix("restorefile:"))
+                    val d = (runCatching { Backups.inspectFile(f) }.getOrNull() as? Inspection.Ok)?.data
+                    val h = d?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
+                    line("RESTORE_FILE_FORMAT", d?.version)
+                    line("RESTORE_FILE_MARKS", h?.let { "${it.stable.favs.size}/${it.stable.looks.size}/${it.stable.modes.size}" })
+                    if (d == null || h == null) { line("RESTORE_RESULT", "no file"); continue }
+                    line("RESTORE_RESULT", Backups.restore(app, d).javaClass.simpleName)
+                    val cur = store.state.value
+                    line("RESTORED_MARKS_EXACT", cur.stable.favs == h.stable.favs && cur.stable.looks == h.stable.looks && cur.stable.modes == h.stable.modes)
+                    line("RESTORED_CLASS_EXACT", cur.heroClass == h.heroClass)
+                    line("RESTORED_HERO_EXACT", json.encodeToString(RpgState.serializer(), cur) == json.encodeToString(RpgState.serializer(), h))
+                }
                 cmd != "get" -> line("UNKNOWN", cmd)
             }
         }
@@ -88,6 +109,7 @@ object P414bHooks {
         line("FAV_CLASS", st.stable.favs.lastOrNull()?.cls)
         line("COZY", Stable.cozyNow(st))
         line("MODES", st.stable.modes.size)
+        line("LOOKS", st.stable.looks.size)
         line("SAFETY_COPIES", File(app.filesDir, "backups").listFiles()?.count { it.name.startsWith("before-${RpgStore.SAFETY_TAG}-") } ?: 0)
         if (st.cls != null) {
             val h = store.hero(st)

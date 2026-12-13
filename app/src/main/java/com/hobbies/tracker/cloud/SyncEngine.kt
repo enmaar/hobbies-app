@@ -749,7 +749,11 @@ class SyncEngine(
             if (diff.isNotEmpty()) writes += write("prefs", "main", "merge", JsonObject(prefsBase + diff), prefsBase)
         }
         var heroWrite: JsonObject? = null
-        if (!state.heroElsewhere && local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint()) {
+        // P4-14b closeout F03: the fingerprint is taken BEFORE the hero is read for sending, and only that one is recorded
+        // when the server confirms. A change made after it (a mark during the upload) then still differs: it stays waiting
+        // and the next sync sends it. (A change between the two reads is sent now and once more later: harmless.)
+        var heroSentFp = 0
+        if (!state.heroElsewhere && local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint().also { heroSentFp = it }) {
             local.heroCloud()?.let { h -> heroWrite = buildJsonObject { put("kind", "rpg"); put("id", "hero"); put("mode", "replace"); put("base_rev", state.revs["rpg:hero"]?.let { JsonPrimitive(it) } ?: JsonNull); put("data", h) } }
         }
         if (sendStatus) local.status()?.let { writes += write("status", "phone", "put", it as? JsonObject ?: JsonObject(emptyMap()), null) }
@@ -781,7 +785,7 @@ class SyncEngine(
         }
         if (heldBack.isNotEmpty()) setAside(heldBack)
         send(logWrites)?.let { return it }
-        heroWrite?.let { pushHero(it) }
+        heroWrite?.let { pushHero(it, heroSentFp) }
         return null
     }
 
@@ -819,19 +823,19 @@ class SyncEngine(
         save(state.copy(heroElsewhere = true, heroGen = null, hashes = hashes, revs = revs, notes = notes.takeLast(10)))
     }
 
-    private suspend fun pushHero(w: JsonObject, attempt: Int = 0) {
+    private suspend fun pushHero(w: JsonObject, sentFp: Int, attempt: Int = 0) {
         val res = remote.write(JsonArray(listOf(w)), true, null, null, state.epoch, device, heroGen = state.heroGen)
         when (str(res, "status")) {
             "applied" -> {
                 val r = results(res).first()
-                save(state.copy(revs = state.revs + ("rpg:hero" to r.rev), hashes = state.hashes + ("rpg:hero" to local.heroFingerprint())))
+                save(state.copy(revs = state.revs + ("rpg:hero" to r.rev), hashes = state.hashes + ("rpg:hero" to sentFp)))
             }
             "not_writer" -> heroLost()
             "conflict" -> {
                 // Only this phone may write the hero (the server checks), so the newer row is its own earlier write whose
                 // answer got lost, or one from before there was a writer: this phone's hero is sent again over it.
                 val cur = results(res).firstOrNull()
-                if (attempt < 2 && cur != null) pushHero(buildJsonObject { w.forEach { (k, v) -> put(k, if (k == "base_rev") JsonPrimitive(cur.rev) else v) } }, attempt + 1)
+                if (attempt < 2 && cur != null) pushHero(buildJsonObject { w.forEach { (k, v) -> put(k, if (k == "base_rev") JsonPrimitive(cur.rev) else v) } }, sentFp, attempt + 1)
             }
             "invalid" -> save(state.copy(notes = (state.notes + "The hero couldn't be sent (refused).").takeLast(10)))
             else -> throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")

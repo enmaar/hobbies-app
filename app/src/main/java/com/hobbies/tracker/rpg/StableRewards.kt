@@ -323,7 +323,10 @@ object Stable {
         val last = s.zones.lastOrNull()
         if (last != null && last.zone == zone.id) return st
         // A new zone counts from now (never earlier, so a settled day can't move). Marks stay in time order.
-        val at = max(now, last?.from ?: 0)
+        // P4-14b closeout F02: and only after every favourite, look and Cozy mark (the phone clock may have been set back
+        // since one was stamped), so no mark's game day is read in the new zone and no settled day is forgiven or revived.
+        val lastMark = maxOf(s.favs.lastOrNull()?.at ?: Long.MIN_VALUE, s.looks.lastOrNull()?.at ?: Long.MIN_VALUE, s.modes.lastOrNull()?.at ?: Long.MIN_VALUE)
+        val at = maxOf(now, last?.from ?: 0, if (lastMark == Long.MIN_VALUE) Long.MIN_VALUE else lastMark + 1)
         return st.copy(stable = s.copy(zones = s.zones + com.hobbies.tracker.data.ZoneMark(at, zone.id)))
     }
 

@@ -2814,6 +2814,8 @@ adb shell am force-stop $PKG; sleep 2
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p414b get); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p414b get); }
 p414b "favourite and Cozy survive a restart" "$(val "$r" FAV)/$(val "$r" COZY)" "DECK/true"
+r=$(hook --es test_p414b look:next); echo "$r" | grep -E "^(LOOK|LOOKS)"
+p414b "a class change is a look mark" "$(val "$r" LOOK_RESULT)/$(val "$r" LOOKS)" "DONE/1"
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -3
 p414bnewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 r=$(hook --es test_p414b "backupfile:$p414bnewest"); echo "$r" | grep -E "^(BACKUP_|OLDER_)"
@@ -2822,6 +2824,13 @@ p414b "the backup carries the marks exactly" "$(val "$r" BACKUP_HAS_MARKS)/$(val
 p414b "an older app (format 14) refuses it" "$(val "$r" OLDER_APP_REFUSES)" "true"
 r=$(hook --es test_p414b cozy:off)
 p414b "Cozy switched off again" "$(val "$r" COZY_RESULT)/$(val "$r" COZY)/$(val "$r" MODES)" "DONE/false/2"
+# ChatGPT closeout F05: the format-15 backup (all three mark lists) restored through the real restore, compared exactly.
+r=$(hook --es test_p414b "restorefile:$p414bnewest"); echo "$r" | grep -E "^(RESTORE|RESTORED|FAVS|LOOKS|MODES|COZY|BOOKS)"
+p414b "the restored file is format 15 with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "15/1/1/1"
+p414b "format-15 restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
+p414b "the restored hero has exactly the file's marks and class" "$(val "$r" RESTORED_MARKS_EXACT)/$(val "$r" RESTORED_CLASS_EXACT)" "true/true"
+p414b "the restored hero is exactly the file's hero" "$(val "$r" RESTORED_HERO_EXACT)" "true"
+p414b "after the restore: Cozy on again, one favourite, one look" "$(val "$r" COZY)/$(val "$r" FAVS)/$(val "$r" LOOKS)/$(val "$r" MODES)" "true/1/1/1"
 p414b "books balance at the end" "$(val "$r" BOOKS)" "true"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/goals > /dev/null; sleep 4
 dump_ui p414b-goals > /dev/null

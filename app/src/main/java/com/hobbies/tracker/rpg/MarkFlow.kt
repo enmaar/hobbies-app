@@ -26,12 +26,22 @@ internal object MarkFlow {
         onCopyFailed: (Throwable) -> Unit = {},
     ): RpgStore.MarkResult {
         if (!allowed()) return RpgStore.MarkResult.BLOCKED
+        // ChatGPT closeout F01: the whole mark belongs to the save it started on. The restore generation is taken first;
+        // a restore finishing at any later step (after the safety copy, before or during the round) makes the round
+        // refuse, at its start and again inside its locked save, so the mark never lands on a restored hero.
+        val gen = generation() ?: return RpgStore.MarkResult.BLOCKED
         if (!hasMarks()) {
             val copy = runCatching { safetyCopy() }
             if (copy.isFailure) { runCatching { onCopyFailed(copy.exceptionOrNull()!!) }; return RpgStore.MarkResult.NO_BACKUP }
         }
         var ran = false
-        val ok = round(null) { st -> ran = true; apply(st) }
-        return if (ok && ran) RpgStore.MarkResult.DONE else RpgStore.MarkResult.FAILED
+        // ChatGPT closeout F04: no +1 (or other progress change) can land between the round's history read and its save,
+        // so every minute logged before the mark is booked at the old rate and every later one at the new rate.
+        val ok = progressPaused { generation() == gen && round(gen) { st -> ran = true; apply(st) } }
+        return when {
+            ok && ran -> RpgStore.MarkResult.DONE
+            generation() != gen -> RpgStore.MarkResult.BLOCKED
+            else -> RpgStore.MarkResult.FAILED
+        }
     }
 }
