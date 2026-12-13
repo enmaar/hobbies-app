@@ -460,6 +460,8 @@ class BoxEngine(
         // because opening the copy with the code just proved that key.
         val known = keys.read().entry(p.header.keyId)
         val renew = known != null && keyOf(known) == null
+        // A renewed key must be the very key this phone recorded (same recovery part), checked before anything is written.
+        if (renew && BoxCrypto.sha256Hex(p.parts.wrapR) != known!!.wrapRSha) return BoxResult.fail("BOX-E21")
         if (on) {
             val e = keys.read().entry(m[KEY_ID]!!)!!
             val k = keyOf(e) ?: p.k.takeIf { e.keyId == p.header.keyId }
@@ -471,10 +473,7 @@ class BoxEngine(
         checkpoint("restore-intent")
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
-        else if (renew) {
-            if (BoxCrypto.sha256Hex(p.parts.wrapR) != known.wrapRSha) return BoxResult.fail("BOX-E21").also { intentFile.delete() }
-            rewrapLocal(known, p.k)
-        }
+        else if (renew) rewrapLocal(known, p.k)
         checkpoint("restore-keys")
         val name = BoxContainer.name(p.header.boxId, p.header.run)
         val newMeta = buildMap {
@@ -540,7 +539,8 @@ class BoxEngine(
             val n = BoxContainer.parseName(d.name) ?: return@forEach
             runCatching { sub.readBytes(d.id, BoxContainer.MAX_BYTES) }.getOrNull()?.let { found += Candidate(n.second, it) }
         }
-        return found.sortedByDescending { it.run }.distinctBy { BoxCrypto.sha256Hex(it.bytes) }
+        // The same bytes under two names count once per run, so a renamed duplicate can't hide the correctly named file.
+        return found.sortedByDescending { it.run }.distinctBy { it.run to BoxCrypto.sha256Hex(it.bytes) }
     }
 
     /**

@@ -388,6 +388,11 @@ class PrivateBoxEngineTest {
         sub.docs[id] = BoxContainer.name(old.boxId, 99999999) to sub.docs.getValue(id).second
         val r = Phone("b").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), n.formatted) } as BoxEngine.Prep.Ready
         assertEquals(newest.run, r.prepared.header.run)
+        // A copy of the newest file under a higher-run name doesn't hide the real one.
+        sub.create(BoxContainer.name(newest.boxId, 88888888)).also { d -> sub.write(d.id, sub.docs.values.first { it.first == newest.name }.second) }
+        val rd = Phone("b2").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), n.formatted) } as BoxEngine.Prep.Ready
+        assertEquals(newest.run, rd.prepared.header.run)
+        sub.docs.entries.removeIf { it.value.first == BoxContainer.name(newest.boxId, 88888888) }
         // A newer-format copy is skipped, and the result says so.
         val text = String(sub.docs.values.first { it.first == newest.name }.second, Charsets.ISO_8859_1)
         val at = text.indexOf("\"fmt\":1")
