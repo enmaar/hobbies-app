@@ -20,6 +20,16 @@ interface BoxRows {
     suspend fun addClaim(c: PrivateClaim): Boolean
     /** One transaction: records, claims and settings become exactly [content] and [meta]. */
     suspend fun replaceAll(content: BoxContent, meta: Map<String, String>)
+    /**
+     * P4-15: one transaction that puts [records] (replacing by id) and adds [claims] (an existing event id is never
+     * replaced). Both happen or neither does.
+     */
+    suspend fun apply(records: List<PrivateRecord>, claims: List<PrivateClaim>)
+}
+
+/** P4-15: what one private change writes (records replace by id; claims are only ever added). */
+data class BoxChange(val records: List<PrivateRecord> = emptyList(), val claims: List<PrivateClaim> = emptyList()) {
+    val isEmpty get() = records.isEmpty() && claims.isEmpty()
 }
 
 /** What the game backup carries about the box (`extras.privateBox`): which container, nothing about its contents. */
@@ -61,6 +71,8 @@ object BoxMessages {
         "BOX-E41" -> "No private box copy was found."
         "BOX-E44" -> "The newest private box copy needs a different recovery code. Your code only opens an older copy. Nothing was changed."
         "BOX-E43" -> "That private record isn't valid. Nothing was saved."
+        "BOX-E45" -> "The private box is full. Nothing was saved. Delete old private data first."
+        "BOX-E46" -> "The private box was just restored or emptied, so that tap wasn't saved. Look again and tap once more."
         "BOX-E42" -> "A private box copy already exists. Restore it with your recovery code first, or choose \"Start a new box anyway\"."
         else -> "Something went wrong with the private box. Nothing was changed."
     }
@@ -103,6 +115,8 @@ class BoxEngine(
         const val FOLDER_USED = "folderUsed"
         /** A plain notice for the owner from start-up recovery (shown on the private box page). */
         const val NOTICE = "notice"
+        /** P4-15: goes up with every restore commit and every "empty": a change decided before one of those is refused. */
+        const val GEN = "gen"
         const val LOG_KEEP = 40
         const val PHONE_COPIES_KEEP = 3
         const val SAFETY_KEEP = 3
@@ -261,7 +275,49 @@ class BoxEngine(
         if (!isOn(rows.meta())) return BoxResult.fail("BOX-OFF")
         if (blocked()) return BoxResult.fail("BOX-E40")
         if (BoxContents.recordProblem(r) != null) return BoxResult.fail("BOX-E43")
+        if (tooBig(rows.content(), BoxChange(listOf(r)))) return BoxResult.fail("BOX-E45")
         rows.putRecord(r); BoxResult.ok("saved")
+    }
+
+    /** P4-15 (activation precondition 5): the box's total size after [ch] would pass [BoxContents.MAX_TOTAL]. */
+    private fun tooBig(c: BoxContent, ch: BoxChange): Boolean {
+        val ids = ch.records.map { it.id }.toSet()
+        val have = c.claims.map { it.eventId }.toSet()
+        val after = BoxContent(c.records.filter { it.id !in ids } + ch.records, c.claims + ch.claims.filter { it.eventId !in have })
+        return BoxContents.encode(after).size > BoxContents.MAX_TOTAL
+    }
+
+    /** P4-15: what the habit screens read: the box's records and claims and its generation ([GEN]). */
+    data class Snapshot(val content: BoxContent, val gen: Long)
+
+    /** P4-15: the box as it is now, or null when it is off. */
+    suspend fun read(): Snapshot? = lock.withLock {
+        val m = rows.meta()
+        if (isOn(m)) Snapshot(rows.content(), genOf(m)) else null
+    }
+
+    private fun genOf(m: Map<String, String>) = m[GEN]?.toLongOrNull() ?: 0L
+    private fun nextGen(m: Map<String, String>) = GEN to (genOf(m) + 1).toString()
+
+    /**
+     * P4-15: one private change decided and written under the box lock. [decide] sees the box exactly as it is and returns
+     * what to write, or null for "nothing to do". [expectGen]: the generation the screen read ([read]); null = don't check.
+     * Every record and claim is checked first (BOX-E43), the total size too (BOX-E45); then ONE transaction writes them.
+     */
+    suspend fun change(expectGen: Long?, decide: (BoxContent) -> BoxChange?): BoxResult = lock.withLock {
+        val m = rows.meta()
+        if (!isOn(m)) return BoxResult.fail("BOX-OFF")
+        if (blocked()) return BoxResult.fail("BOX-E40")
+        // A tap that started before a restore or an "empty" committed is dropped (like P4-14b's MarkGuard).
+        if (expectGen != null && expectGen != genOf(m)) return BoxResult.fail("BOX-E46")
+        val current = rows.content()
+        val ch = decide(current) ?: return BoxResult.ok("nothing to change")
+        if (ch.isEmpty) return BoxResult.ok("nothing to change")
+        if (ch.records.any { BoxContents.recordProblem(it) != null } || ch.claims.any { BoxContents.claimProblem(it) != null }) return BoxResult.fail("BOX-E43")
+        if (ch.records.map { it.id }.toSet().size != ch.records.size || ch.claims.map { it.eventId }.toSet().size != ch.claims.size) return BoxResult.fail("BOX-E43")
+        if (tooBig(current, ch)) return BoxResult.fail("BOX-E45")
+        runCatching { rows.apply(ch.records, ch.claims) }.getOrElse { return BoxResult.fail("BOX-E10") }
+        BoxResult.ok("saved")
     }
 
     suspend fun addClaim(c: PrivateClaim): Boolean = lock.withLock {
@@ -440,6 +496,17 @@ class BoxEngine(
      * "Empty the private box": an encrypted safety copy first, then no records. Claims stay (a reward that was paid is never
      * paid again, rule 5), and so do the keys.
      */
+    /** P4-15: an encrypted safety copy of the box as it is now (before "Delete prayer data" and similar). */
+    suspend fun safetyCopy(): BoxResult = lock.withLock {
+        val m = rows.meta()
+        if (!isOn(m)) return BoxResult.fail("BOX-OFF")
+        if (blocked()) return BoxResult.fail("BOX-E40")
+        val e = keys.read().entry(m[KEY_ID]!!)!!
+        val k = keyOf(e) ?: return BoxResult.fail("BOX-E20")
+        runCatching { writeSafety(m, rows.content(), k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
+        BoxResult.ok("safety copy kept")
+    }
+
     suspend fun empty(): BoxResult = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
@@ -447,7 +514,7 @@ class BoxEngine(
         val e = keys.read().entry(m[KEY_ID]!!)!!
         val k = keyOf(e) ?: return BoxResult.fail("BOX-E20")
         runCatching { writeSafety(m, rows.content(), k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
-        rows.replaceAll(BoxContent(claims = rows.content().claims), m)
+        rows.replaceAll(BoxContent(claims = rows.content().claims), m + nextGen(m))
         BoxResult.ok("The private box is empty. A safety copy of what was in it is kept on this phone.")
     }
 
@@ -534,6 +601,7 @@ class BoxEngine(
             put(KEY_ID, if (on) m[KEY_ID]!! else p.header.keyId)
             put(RUN, maxOf(m[RUN]?.toLongOrNull() ?: 0, p.header.run).toString())
             put(REGISTRY, json.encodeToString(registrySer, registryOf(m) + (name to p.header.keyId)))
+            nextGen(m).let { put(it.first, it.second) }
             if (!on) put(POINTER, json.encodeToString(BoxPointer.serializer(),
                 BoxPointer(p.header.boxId, p.header.keyId, p.header.run, BoxCrypto.sha256Hex(p.parts.prefix + p.parts.sealed))))
         }

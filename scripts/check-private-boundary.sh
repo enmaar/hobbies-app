@@ -4,6 +4,9 @@
 #   1. Only allowlisted files may name the package com.hobbies.tracker.privatebox.
 #   2. web/ and supabase/ never name it (the box never leaves the phone except as an encrypted .hbox copy).
 #   3. The privatebox package itself uses no network, no Android Log and no CrashLog (errors go only to private/errors.txt).
+#   4. P4-15 (D161): the habit and prayer packages (private habits) follow the same rules: only allowlisted files name
+#      them, web/ and supabase/ never do, they use no network, sync, cloud, generation, Log or CrashLog, and the hero,
+#      sync, widget and generation code never imports them or the box.
 #   scripts/check-private-boundary.sh            check the repository
 #   scripts/check-private-boundary.sh --self-test  a planted bad file must fail, the clean tree must pass
 set -u
@@ -13,7 +16,16 @@ allow='^app/src/main/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
 ^app/src/main/java/com/hobbies/tracker/ui/screens/(BackupSection|PrivateBoxPage)\.kt$
 ^app/src/debug/java/com/hobbies/tracker/backup/(P412bHooks|TestHooks)\.kt$
-^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$'
+^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
+^app/src/main/java/com/hobbies/tracker/habit/[A-Za-z]+\.kt$
+^app/src/test/java/com/hobbies/tracker/habit/[A-Za-z]+\.kt$'
+# Who may name the habit and prayer packages (P4-15): those packages, their screens, the Hero screen's XP bar (display only),
+# the app start-up repair, and the Hobbies Test hooks.
+allow_habit='^app/src/main/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z]+\.kt$
+^app/src/test/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z]+\.kt$
+^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
+^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|Hero|SettingsRoutes)\.kt$
+^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|TestHooks)\.kt$'
 check() {
   local root=$1 bad=0 f
   cd "$root" || { echo "cannot enter $root"; return 1; }
@@ -23,14 +35,27 @@ check() {
       echo "$f: names com.hobbies.tracker.privatebox but is not on the allowlist"; bad=1
     fi
   done < <(grep -rlE 'tracker\.privatebox' --include='*.kt' --include='*.kts' --include='*.java' app/src 2>/dev/null | sort)
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if ! grep -qE -f <(printf '%s\n' "$allow_habit") <<<"$f"; then
+      echo "$f: names com.hobbies.tracker.habit/prayer but is not on the allowlist"; bad=1
+    fi
+  done < <(grep -rlE 'tracker\.(habit|prayer)\b' --include='*.kt' --include='*.kts' --include='*.java' app/src 2>/dev/null | sort)
   if [ -d web ] || [ -d supabase ]; then
-    while IFS= read -r f; do echo "$f: web/supabase must not know the private box"; bad=1
-    done < <(grep -rliE 'privatebox|\.hbox|hobbies-private' web supabase 2>/dev/null)
+    while IFS= read -r f; do echo "$f: web/supabase must not know the private box or private habits"; bad=1
+    done < <(grep -rliE 'privatebox|\.hbox|hobbies-private|tracker\.habit|tracker\.prayer|habit\.mark' web supabase 2>/dev/null)
   fi
-  local pkg=app/src/main/java/com/hobbies/tracker/privatebox
-  if [ ! -d "$pkg" ]; then echo "$pkg: missing (fail closed)"; return 1; fi
-  while IFS= read -r f; do echo "$f"; echo "  -> no network, Log or CrashLog inside the private box package"; bad=1
-  done < <(grep -nE 'java\.net\.|okhttp|ktor|HttpURLConnection|supabase|com\.hobbies\.tracker\.(cloud|sync)\.|android\.util\.Log|\bLog\.[dewiv]\(|CrashLog|printStackTrace|println\(' "$pkg"/*.kt | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*)')
+  # The hero, sync, cloud, widget and generation code never reads private habits or the box (D161 option R).
+  while IFS= read -r f; do echo "$f: hero/sync/widget/generation code must not import private habits or the box"; bad=1
+  done < <(grep -lE 'tracker\.(habit|prayer|privatebox)\b' app/src/main/java/com/hobbies/tracker/rpg/*.kt \
+      app/src/main/java/com/hobbies/tracker/sync/*.kt app/src/main/java/com/hobbies/tracker/cloud/*.kt \
+      app/src/main/java/com/hobbies/tracker/widget/*.kt app/src/main/java/com/hobbies/tracker/generation/*.kt 2>/dev/null)
+  local pkg
+  for pkg in app/src/main/java/com/hobbies/tracker/privatebox app/src/main/java/com/hobbies/tracker/habit app/src/main/java/com/hobbies/tracker/prayer; do
+    if [ ! -d "$pkg" ]; then echo "$pkg: missing (fail closed)"; return 1; fi
+    while IFS= read -r f; do echo "$f"; echo "  -> no network, sync, generation, Log or CrashLog inside $pkg"; bad=1
+    done < <(grep -nE 'java\.net\.|okhttp|ktor|HttpURLConnection|supabase|com\.hobbies\.tracker\.(cloud|sync|generation)\.|android\.util\.Log|\bLog\.[dewiv]\(|CrashLog|printStackTrace|println\(' "$pkg"/*.kt | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*)')
+  done
   return $bad
 }
 if [ "${1:-}" = "--self-test" ]; then
@@ -43,6 +68,16 @@ if [ "${1:-}" = "--self-test" ]; then
   rm "$tmp/app/src/main/java/com/hobbies/tracker/ui/Leak.kt"
   echo 'fun x() { android.util.Log.d("a", "b") }' > "$tmp/app/src/main/java/com/hobbies/tracker/privatebox/Planted.kt"
   if check "$tmp" >/dev/null; then echo "self-test: planted Log NOT caught"; exit 1; fi
+  rm "$tmp/app/src/main/java/com/hobbies/tracker/privatebox/Planted.kt"
+  echo 'import com.hobbies.tracker.habit.HabitView' > "$tmp/app/src/main/java/com/hobbies/tracker/ui/Leak2.kt"
+  if check "$tmp" >/dev/null; then echo "self-test: planted habit import NOT caught"; exit 1; fi
+  rm "$tmp/app/src/main/java/com/hobbies/tracker/ui/Leak2.kt"
+  mkdir -p "$tmp/app/src/main/java/com/hobbies/tracker/rpg"
+  echo 'import com.hobbies.tracker.prayer.PrayerHabit' > "$tmp/app/src/main/java/com/hobbies/tracker/rpg/Leak3.kt"
+  if check "$tmp" >/dev/null; then echo "self-test: planted prayer import in rpg NOT caught"; exit 1; fi
+  rm "$tmp/app/src/main/java/com/hobbies/tracker/rpg/Leak3.kt"
+  echo 'fun y() { println("x") }' > "$tmp/app/src/main/java/com/hobbies/tracker/prayer/Planted.kt"
+  if check "$tmp" >/dev/null; then echo "self-test: planted println in prayer NOT caught"; exit 1; fi
   echo "self-test ok"; exit 0
 fi
-check "$here" && echo "private box boundary ok"
+check "$here" && echo "private box and habit boundary ok"

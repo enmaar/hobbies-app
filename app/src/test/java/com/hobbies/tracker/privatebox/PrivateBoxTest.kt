@@ -30,6 +30,13 @@ class MemRows : BoxRows {
     override suspend fun setMeta(values: Map<String, String>) { meta.putAll(values) }
     override suspend fun putRecord(r: PrivateRecord) { records[r.id] = r }
     override suspend fun addClaim(c: PrivateClaim): Boolean = if (c.eventId in claims) false else { claims[c.eventId] = c; true }
+    /** Fails before writing anything when [failNextApply] is set (Room's transaction rolls back the same way). */
+    var failNextApply = false
+    override suspend fun apply(records: List<PrivateRecord>, claims: List<PrivateClaim>) {
+        if (failNextApply) { failNextApply = false; error("simulated failure") }
+        records.forEach { this.records[it.id] = it }
+        claims.forEach { if (it.eventId !in this.claims) this.claims[it.eventId] = it }
+    }
     override suspend fun replaceAll(content: BoxContent, meta: Map<String, String>) {
         records = LinkedHashMap(content.records.associateBy { it.id }); claims = LinkedHashMap(content.claims.associateBy { it.eventId })
         this.meta = LinkedHashMap(meta)
