@@ -199,13 +199,13 @@ object FitnessApp {
      * in Hobbies Test the saved real gym spots are deleted too (C09).
      */
     suspend fun cleanup(c: Context, testSpots: Boolean) {
-        val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: view()
+        if (!PrivateBox.isOn(c)) return
+        val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: return
         val s = v.settings
-        (s.spots.map { it.id } + v.presence.keys).distinct().forEach { removeAlert(c, it); cancelAlarm(c, it) }
-        v.presence.keys.forEach { id -> run(c) { it.presence(id, null, today()) } }
-        if (testSpots || (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil)) {
-            run(c) { it.editSettings(null, today()) { x -> x.copy(auto = false, testUntil = null, spots = emptyList()) } }
-        }
+        val wipe = testSpots || (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil)
+        val ids = PrivateBox.guarded(c, emptyList<String>()) { FitnessDetect.cleanup(store(c), v, wipe, today()).second }
+        ids.forEach { removeAlert(c, it); cancelAlarm(c, it) }
+        Habits.refresh(c)
     }
 
     /** (Re)registers one proximity alert per spot while detection is allowed; otherwise removes them (and cleans up). */
@@ -270,34 +270,21 @@ object FitnessApp {
     /** One detection event for [spotId] ([kind] = enter | exit | alarm), decided by [Presence] on a fresh reading. */
     suspend fun onEvent(c: Context, spotId: String, kind: String): String = detectLock.withLock {
         if (!PrivateBox.isOn(c)) { removeAlert(c, spotId); cancelAlarm(c, spotId); return "off" }
-        // Decided on the box as it is now (review B F5), never on an older screen snapshot.
-        val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: return "error"
-        val s = v.settings
-        if (!autoActive(c, s)) { removeAlert(c, spotId); cancelAlarm(c, spotId); rearm(c); return "inactive" }
-        val spot = s.spots.firstOrNull { it.id == spotId } ?: run {
-            run(c) { it.presence(spotId, null, today()) }; removeAlert(c, spotId); cancelAlarm(c, spotId); return "nospot"
-        }
-        val now = clock()
-        val old = v.presence[spotId]
-        fun read(f: Fix?) = f?.let { Presence.reading(spot, it.lat, it.lng, it.accuracy, it.mock) }
-        val next = when (kind) {
-            "enter" -> Presence.onEnter(old, spotId, now, zone().id)
-            "exit" -> Presence.onExit(old, now, read(readOnce(c)))
-            else -> Presence.onAlarm(old, now, read(readOnce(c)))
-        }
-        when (next) {
-            is Presence.Next.Count -> {
-                // The visit's own day and the "today" used for the edit rule are the stay's game day (never moved by a late alarm).
-                val p = old!!
-                val r = run(c) { it.visit(next.day, "auto", p.zone, p.enteredAt + Presence.STAY_MS, maxOf(next.day, today()), null, reconcileToday = today()) }
-                run(c) { it.presence(spotId, null, today()) }
-                cancelAlarm(c, spotId)
-                "count:${r.code}"
+        val o = PrivateBox.guarded(c, FitnessDetect.Outcome("error")) {
+            FitnessDetect.event(store(c), spotId, kind, clock, ::today, zone().id, { s, now -> autoActive(c, s, now) }) { spot ->
+                readOnce(c)?.let { Presence.reading(spot, it.lat, it.lng, it.accuracy, it.mock) }
             }
-            is Presence.Next.Wait -> { run(c) { it.presence(spotId, next.body, today()) }; setAlarm(c, spotId, next.at); "wait" }
-            Presence.Next.Close -> { run(c) { it.presence(spotId, null, today()) }; cancelAlarm(c, spotId); "close" }
-            Presence.Next.Ignore -> "ignore"
         }
+        Habits.refresh(c)
+        FitnessStage.set(view().stage)
+        if (o.removeAlert) removeAlert(c, spotId)
+        when (val a = o.alarm) {
+            is FitnessDetect.Alarm.Set -> setAlarm(c, spotId, a.at)
+            FitnessDetect.Alarm.Cancel -> cancelAlarm(c, spotId)
+            null -> {}
+        }
+        if (o.code == "inactive") rearm(c)
+        o.code
     }
 
     /**
