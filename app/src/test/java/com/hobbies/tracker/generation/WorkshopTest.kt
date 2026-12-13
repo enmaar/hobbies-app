@@ -203,13 +203,62 @@ class WorkshopTest {
         assertEquals(list.size, Workshop.view(list, null).otherSave)
     }
 
+    @Test fun `round 1 B-1 - a job refused on its first answer reads Couldn't be made, never two tries`() = runBlocking {
+        val refusing = object : GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String {
+                val b = (GenWire.parseJobBatch(jobBatch) as GenWire.Parsed.Ok).value
+                return GenWire.resultBatch(b.jobs.map { GenResult(it.jobId, it.logicalKey, GenAnswer.REFUSED, "refused", false, null, null, null) })
+            }
+        }
+        val q2 = queue(refusing)
+        q2.plan(GenRequest("hero", "lab.unapproved", "ent_test:x", route = "mock-hero"))
+        q2.runOnce()
+        val j = job("lab.unapproved")
+        assertEquals(GenState.PERMANENT_FAILURE, j.state); assertEquals(1, j.attempt)
+        val line = Workshop.view(jobs.all(), history).lines.single()
+        assertEquals("Couldn't be made", line.status); assertEquals(Workshop.Section.NEEDS_YOU, line.section)
+        assertFalse(line.status.contains("two"))
+    }
+
+    @Test fun `round 1 B-2 and B-6 - requests that differ only in identity version each get a line, cancelled is quiet`() {
+        val a = j("hero", GenState.READY, target = "same")
+        val b = j("hero", GenState.PLANNED, target = "same").copy(identityVersion = 2)   // the target version is not part of the request (D154)
+        val c = j("boss", GenState.CANCELLED_UNRELEASED, target = "gone")
+        val v = Workshop.view(listOf(a, b, c), history)
+        assertEquals(3, v.lines.size)
+        assertEquals(1, v.section(Workshop.Section.ON_ITS_WAY).size); assertEquals(1, v.section(Workshop.Section.READY).size)
+        assertTrue(v.section(Workshop.Section.CANCELLED).single().canTryAgain)
+        assertEquals("1 ready · 1 on its way", v.summary)
+    }
+
+    @Test fun `round 1 A-4 - the STALE revive keeps the owner's mark`() = runBlocking {
+        val h0 = history
+        q.plan(req("companion"))
+        val c = job("lab.companion")
+        q.setOwnerFirst(c.jobId, true)
+        history = GenKeys.historyId(9L, 9L); q.runOnce()
+        assertEquals(GenState.STALE_DEPENDENCY, job("lab.companion").state)
+        history = h0
+        assertTrue(q.plan(req("companion")) is GenQueue.Planned.Existing)
+        val back = job("lab.companion")
+        assertEquals(GenState.PLANNED, back.state); assertEquals(c.jobId, back.jobId); assertEquals(GenRules.OWNER_FIRST, back.priority)
+    }
+
+    @Test fun `round 1 A-5 and A-6 - Check now without a queue does nothing, the wire only translates the owner's mark`() {
+        assertEquals("Not available here.", Workshop.checkMessage(null))
+        assertEquals("Checked.", Workshop.checkMessage(GenQueue.Run()))
+        assertTrue(Workshop.checkMessage(GenQueue.Run(unreachable = true)).contains("Nothing is lost"))
+        assertEquals(0, GenRules.wirePriority(GenRules.OWNER_FIRST))
+        assertEquals(2, GenRules.wirePriority(2)); assertEquals(12, GenRules.wirePriority(12))
+    }
+
     @Test fun `the Workshop page exists only where the queue does`() {
         assertEquals("workshop", SettingsRoutes.pageKey("workshop", isTest = true, workshopOn = true))
         assertNull(SettingsRoutes.pageKey("workshop", isTest = true, workshopOn = false))
-        assertNull(SettingsRoutes.pageKey("workshop", isTest = false))
+        assertNull(SettingsRoutes.pageKey("workshop", isTest = false, workshopOn = false))
         assertEquals("workshop", SettingsRoutes.pageKey("workshop", isTest = false, workshopOn = true))
-        assertTrue(SettingsRoutes.allowedRoute("settings/workshop", isTest = true))
-        assertFalse(SettingsRoutes.allowedRoute("settings/workshop", isTest = false))
+        assertTrue(SettingsRoutes.allowedRoute("settings/workshop", isTest = true, workshopOn = true))
+        assertFalse(SettingsRoutes.allowedRoute("settings/workshop", isTest = false, workshopOn = false))
         assertFalse(SettingsRoutes.allowedRoute("settings/workshop", isTest = true, workshopOn = false))
     }
 }

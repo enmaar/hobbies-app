@@ -13,10 +13,10 @@ object SettingsRoutes {
      * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =
      * `Generation.enabled`, Hobbies Test today); the gateway card switches it on for the real app, never a side effect.
      */
-    fun pageKey(key: String?, isTest: Boolean, workshopOn: Boolean = isTest): String? =
+    fun pageKey(key: String?, isTest: Boolean, workshopOn: Boolean): String? =
         key?.takeIf { it in keys && (isTest || it !in testOnly) && (workshopOn || it != "workshop") }
 
     /** True for "settings" and every allowed "settings/<key>" route; used for open_route deep links. */
-    fun allowedRoute(route: String, isTest: Boolean, workshopOn: Boolean = isTest): Boolean =
+    fun allowedRoute(route: String, isTest: Boolean, workshopOn: Boolean): Boolean =
         route == "settings" || (route.startsWith("settings/") && pageKey(route.removePrefix("settings/"), isTest, workshopOn) != null)
 }

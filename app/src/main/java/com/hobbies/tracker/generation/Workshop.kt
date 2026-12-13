@@ -9,7 +9,8 @@ package com.hobbies.tracker.generation
  * before its reward is earned or revealed shows only as "New picture".
  */
 object Workshop {
-    enum class Section { NEEDS_YOU, ON_ITS_WAY, READY }
+    /** CANCELLED is quiet: the owner chose it, so it doesn't count as "needs you" (review B-6). */
+    enum class Section { NEEDS_YOU, ON_ITS_WAY, READY, CANCELLED }
 
     data class Line(
         val jobId: String,
@@ -38,6 +39,14 @@ object Workshop {
         }
     }
 
+    /** The words after "Check now" (null run = there is no queue here). */
+    fun checkMessage(r: GenQueue.Run?): String = when {
+        r == null -> "Not available here."
+        r.unreachable -> "The art service can't be reached. Nothing is lost; it asks again later."
+        r.rejected != null -> "The art service's answer wasn't accepted. Nothing is lost; it asks again later."
+        else -> "Checked."
+    }
+
     fun label(category: String): String = when (category) {
         "hero" -> "Hero picture"
         "boss" -> "Boss victory picture"
@@ -53,14 +62,16 @@ object Workshop {
         GenState.OFFLINE_WAIT -> "Waiting: the art service is offline"
         GenState.NEEDS_REVIEW -> "Waiting for an answer"
         GenState.RETRYABLE_FAILURE -> "Didn't work; one more try is on its way"
-        GenState.PERMANENT_FAILURE -> "Didn't work after two tries"
+        // Also a refusal on the first answer or a picture the library refused: no "two tries" claim (review B-1).
+        GenState.PERMANENT_FAILURE -> "Couldn't be made"
         GenState.CANCELLED_UNRELEASED -> "Cancelled"
         GenState.STALE_DEPENDENCY -> "From another save"
     }
 
     fun sectionOf(s: GenState): Section = when (s) {
         GenState.READY -> Section.READY
-        GenState.PERMANENT_FAILURE, GenState.CANCELLED_UNRELEASED -> Section.NEEDS_YOU
+        GenState.PERMANENT_FAILURE -> Section.NEEDS_YOU
+        GenState.CANCELLED_UNRELEASED -> Section.CANCELLED
         else -> Section.ON_ITS_WAY
     }
 
@@ -70,8 +81,9 @@ object Workshop {
      */
     fun view(jobs: List<GenJob>, history: String?): View {
         val mine = jobs.filter { history != null && it.history == history && it.state != GenState.STALE_DEPENDENCY }
-        // One line per picture: after the owner's "Try again" only the newest request (highest ordinal) is shown.
-        val newest = mine.groupBy { Triple(it.category, it.targetAsset, it.entitlementRef) }.values.map { g -> g.maxBy { it.ordinal } }
+        // One line per request: after the owner's "Try again" only the newest ordinal of the SAME request (everything in its
+        // request key but the ordinal: target, entitlement, save, identity/canon versions, profile) is shown (review B-2).
+        val newest = mine.groupBy { it.requestKey.substringBeforeLast('#') }.values.map { g -> g.maxBy { it.ordinal } }
         val lines = newest.sortedWith(GenRules.ORDER).map { j ->
             val waiting = !j.state.final && j.state !in GenQueue.DELIVERED_STEPS
             Line(

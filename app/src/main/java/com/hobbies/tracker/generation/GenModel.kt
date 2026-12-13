@@ -185,7 +185,8 @@ object GenRules {
      */
     const val OWNER_FIRST = -1
 
-    fun wirePriority(p: Int): Int = p.coerceIn(0, 9)
+    /** Only the owner's mark is translated; any other value goes as it is, so the strict batch check still refuses a bad one. */
+    fun wirePriority(p: Int): Int = if (p == OWNER_FIRST) 0 else p
 
     val ORDER: Comparator<GenJob> = compareBy<GenJob>({ it.priority }, { it.createdAt }, { it.jobId })
 

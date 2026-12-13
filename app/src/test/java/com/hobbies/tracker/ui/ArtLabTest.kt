@@ -12,17 +12,17 @@ import java.io.File
 /** P4-10 Art lab: Hobbies Test-only route, picture names, boss stages, sprite frames, and the files really exist. */
 class ArtLabTest {
     @Test fun artLabOnlyInHobbiesTest() {
-        assertEquals("artlab", SettingsRoutes.pageKey("artlab", isTest = true))
-        assertNull(SettingsRoutes.pageKey("artlab", isTest = false))
-        assertTrue(SettingsRoutes.allowedRoute("settings/artlab", isTest = true))
-        assertFalse(SettingsRoutes.allowedRoute("settings/artlab", isTest = false))
+        assertEquals("artlab", SettingsRoutes.pageKey("artlab", isTest = true, workshopOn = true))
+        assertNull(SettingsRoutes.pageKey("artlab", isTest = false, workshopOn = false))
+        assertTrue(SettingsRoutes.allowedRoute("settings/artlab", isTest = true, workshopOn = true))
+        assertFalse(SettingsRoutes.allowedRoute("settings/artlab", isTest = false, workshopOn = false))
     }
 
     @Test fun generationQueueOnlyInHobbiesTest() {
         // P4-13a review B-F4: the real app never opens the Generation queue page.
-        assertEquals("genqueue", SettingsRoutes.pageKey("genqueue", isTest = true))
-        assertNull(SettingsRoutes.pageKey("genqueue", isTest = false))
-        assertFalse(SettingsRoutes.allowedRoute("settings/genqueue", isTest = false))
+        assertEquals("genqueue", SettingsRoutes.pageKey("genqueue", isTest = true, workshopOn = true))
+        assertNull(SettingsRoutes.pageKey("genqueue", isTest = false, workshopOn = false))
+        assertFalse(SettingsRoutes.allowedRoute("settings/genqueue", isTest = false, workshopOn = false))
     }
 
     @Test fun eighteenPicturesPerRunAndUnknownNamesRefused() {

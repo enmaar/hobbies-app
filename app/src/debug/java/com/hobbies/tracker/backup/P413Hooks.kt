@@ -37,7 +37,8 @@ import java.security.MessageDigest
  *   first:<target> / normal:<target> : P4-13b (D160) the owner's "Do this first" / "Back to normal order" on the newest
  *                       job for that target: PRIORITY=DONE|REFUSED|NONE, PRIORITY_KEYS_SAME=true|false (job id + keys unchanged).
  *   workshop          : P4-13b the AI Workshop page as data: WS_SUMMARY, WS_LINES (label/status/first, fixed texts only, in
- *                       page order), WS_OTHER_SAVE and WS_LEAK (true if any text holds a target, entitlement, job ID or key).
+ *                       page order), WS_OTHER_SAVE and WS_LEAK (true if any text holds a target, entitlement, job ID or key);
+ *                       WS_PAGE_SHOWN / WS_PAGE_LINES: the real page was composed and how many job lines it drew.
  *   get               : counts (always printed last).
  */
 object P413Hooks {
@@ -146,6 +147,8 @@ object P413Hooks {
                     val secrets = jobs.flatMap { listOf(it.targetAsset, it.entitlementRef, it.jobId, it.logicalKey, it.requestKey) }
                     val texts = v.lines.flatMap { listOf(it.label, it.status, it.spoken) } + v.summary
                     line("WS_LEAK", texts.any { t -> secrets.any { s -> t.contains(s) } })
+                    line("WS_PAGE_SHOWN", com.hobbies.tracker.ui.screens.WorkshopState.shown)
+                    line("WS_PAGE_LINES", com.hobbies.tracker.ui.screens.WorkshopState.linesDrawn)
                 }
                 cmd == "get" -> Unit
                 else -> line("UNKNOWN_COMMAND", cmd)
