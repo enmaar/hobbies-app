@@ -11,7 +11,7 @@ permissions:
 jobs:
   smoke:
     # Runs when asked: a commit message containing [smoke], or "Run workflow" by hand. Unit tests and the
-    # build checks still run on every push (build.yml). Run it at the end of a batch and after risky data changes.
+    # build checks run on every push in build.yml (not repeated here; read both runs). Run it at the end of a batch and after risky data changes.
     # D145 (owner 2026-12-09): a batch normally runs a TARGETED check: "[smoke][smoke-only:P4-07,B17]" = the core set
     # (install, update over the previous build, startup, +1, backup/restore round trip) + only the named sections.
     # Without [smoke-only:...] (and for a manual run) every section runs: required at each phase end and in the
@@ -56,15 +56,13 @@ jobs:
       - name: Test server dependencies (B04b isolated test server)
         run: cd supabase/tests && npm install --no-save --no-audit --no-fund pg@8.13.1 > /dev/null
 
-      - name: Unit tests and debug APK
-        env:
-          # B04b: the phone's sync engine against the throwaway database of this job (never the live project).
-          HOBBIES_TEST_PG: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=throwaway-test-only
+      # Owner 2026-12-12 (thread "Tune Claude rules to the 10 findings"): only the debug APK here. The unit tests (with
+      # the throwaway database) already run on the same push in build.yml, and a batch needs both runs green (rule 15).
+      - name: Debug APK
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew testDebugUnitTest assembleDebug 2>&1 | tee build.log || { echo "===== ERRORS ====="; grep -E "^e: |error:|What went wrong|FAILED|Exception" -A3 build.log | head -120; exit 1; }
-          python3 scripts/test-count.py
+          ./gradlew assembleDebug 2>&1 | tee build.log || { echo "===== ERRORS ====="; grep -E "^e: |error:|What went wrong|FAILED|Exception" -A3 build.log | head -120; exit 1; }
 
       - name: Database schema is saved in the repo
         # Room writes the schema of every database version to app/schemas. If it changed or is missing,
