@@ -155,7 +155,10 @@ private fun PrayerDayCard(date: LocalDate, current: LocalDate, now: Long, zone: 
                 Text("${PrayerHabit.LABELS[slot]} unmarked.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextAction("Undo", {
                     undo = null
-                    scope.launch { withContext(Dispatchers.IO) { Habits.markPrayer(ctx, date, slot, zone, current) } }
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { Habits.markPrayer(ctx, date, slot, zone, current, gen = v.gen) }
+                        msg = if (r.ok) null else r.message
+                    }
                 })
             }
         }

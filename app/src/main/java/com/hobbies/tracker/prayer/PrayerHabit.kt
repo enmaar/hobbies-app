@@ -101,6 +101,7 @@ object PrayerHabit {
     /** The tracked prayers' windows on [date], in the order of the day (null when there are no times). */
     fun plan(s: Setup, date: LocalDate): DayPlan? {
         val t = times(s, date) ?: return null
+        val nextFajr by lazy { times(s, date.plusDays(1))?.of("fajr") ?: (t.of("fajr") + DAY_MS) }
         val w = LinkedHashMap<String, Window>()
         for (p in s.tracked) {
             val g = s.groups.first { p in it }
@@ -108,7 +109,7 @@ object PrayerHabit {
             val close = if (g.size > 1) g.maxOf { t.of(END.getValue(it)) } else t.of(END.getValue(p))
             // Near the high-latitude limits (or with large offsets) an end can fall on or before its start: never leave an empty
             // or inverted window, keep it open until the next day's dawn (at least one hour).
-            w[p] = Window(open, if (close > open) close else maxOf(t.of("fajr") + DAY_MS, open + HOUR_MS))
+            w[p] = Window(open, if (close > open) close else maxOf(nextFajr, open + HOUR_MS))
         }
         return DayPlan(date, w)
     }
