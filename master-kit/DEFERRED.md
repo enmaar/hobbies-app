@@ -362,7 +362,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-15a review A F9 | Concurrent `Habits.refresh()` can publish an older snapshot after a newer one (display only; claims decided under the lock) | P4-16 | Open |
 | P4-15a review A F12 | Tapping Track prayer creates `noBackupFilesDir/private/` before the code is confirmed (isOn stays false, no key or pointer) | P4-17 | Open |
 | P4-15a review A F12 / B F10 | Total size limit 8 MiB (about 25,000 marks, ~14 years of 5 a day, sooner with P4-16): writes are refused (E45, nothing lost) and "Delete prayer data" frees little (tombstones + claims stay); restore is not size-limited, so a restored box above 8 MiB refuses later writes. Needs compaction or a higher limit | P5 / P7 | Open |
-| P4-15a review A F12 | L4 key rule holds only when no backup runs between the older-copy restore and the newest-copy restore (a backup in between keeps the old key current; nothing lost) | P4-17 | Open |
+| P4-15a review A F12 | L4 key rule holds only when no backup runs between the older-copy restore and the newest-copy restore (a backup in between keeps the old key current; nothing lost) | P4-17 | Done in the P4-15a closeout (ChatGPT F03: pending key, `aBackupBetweenRestoresNeverKeepsTheOldKey`) |
 | P4-15a review B F11 | In UTC+13/+14 zones the prayer date follows the solar date of the saved place (one day behind the civil date); ids stay consistent | P4-17 | Open |
 | P4-15a round 2 B N2 | A combined Maghrib+Isha group closes at Isha's start when Isha is at or after midnight | P4-17 | Open |
 | P4-15a round 2 A new 2 | Near 65° with extreme opt-in offsets the "open + 1 h" fallback can leave Today on yesterday for up to an hour after Fajr | P4-17 | Open |
@@ -370,3 +370,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-15a review B Info | Prayer time reference is the PrayTimes 2.3.2 algorithm (Makkah Isha patched), not institution timetables; southern latitudes in the table only to −34°; duplicate KDoc in `system/CrashLog.kt`; redundant Json warning in two tests | P4-17 | Open |
 | P4-15a review A F3 / B F5 | No device evidence for "Use my location once" on API 26–30 (code: network provider only, exceptions = no location) | owner phone test | Open |
 
+## P4-15a closeout (ChatGPT F01–F04 internal verification), 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| ChatGPT F05 (non-blocking) | Reconcile milestone claims missed while a write was refused or the box was off | P4-16 | Open |
+| ChatGPT F06 (non-blocking) | Write down the habit id grammar (`habit:<habit>:<date>:<slot>`, milestone and level ids) as a checked contract | P4-16 | Open |
+| Closeout final check B M1 / A S2 (KNOWN LIMIT, owner decision 2026-12-13 20:27 UTC) | A phone on the new recovery code that is given the OLD code while another phone keeps making newer backups under that old code can take the old code back (through the "newer run" rule). Nothing is lost; the next backup opens with the code then in use; "Make a new recovery code" settles it. Pinned by `knownLimitAnOldCodeWithNewerRunsLosesNothing`. Real fix: key age (key creation order) in the container header, a format change | P4-16 | Open |
+| Closeout final check A S1 / B S10–S11 | Pruning hides a key's first copy, so the "which code is newer" checks (pending key, typed-code adoption) can only use the copies still left; after pruning a typed new code may not become current on a phone still on the old code (B S11), or an old key can look newer (S10). Nothing lost; a rotation recovers. Same fix: key age in the header. Add a message when a typed code is not made current | P4-16 | Open |
+| Closeout verification A R2 / P3 | A phone whose current key is unknown to the newest copies (three keys over time) needs "Make a new recovery code" to settle (fails closed with E44, nothing restored) | P4-16 | Open |
