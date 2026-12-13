@@ -305,10 +305,18 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P4-14b ChatGPT closeout (F01–F05) internal verification, 2026-12-13
 | Source | Finding | Target | Status |
 |---|---|---|---|
-| P4-14b closeout verification (A2, B2) | `SyncEngine.adopt()` after "Replace my online profile" or "Recover from online" records the hero fingerprint after the network round trip, so a mark made during that action counts as sent until the hero next changes (older than P4-14b; nothing is lost on the phone). Fix: take the fingerprint inside the same `local.exclusive` as the staged rows / the replace | next sync change | Open |
-| P4-14b closeout verification (A3) | Recovering from the online profile does not raise the restore generation, so a mark already in flight can land on the recovered hero (serialised by the progress lock; a recover safety copy exists) | next sync change | Open (info) |
+| P4-14b closeout verification (A2, B2) — FIXED in 3e1dbbb (ChatGPT F03-R) | `SyncEngine.adopt()` after "Replace my online profile" or "Recover from online" records the hero fingerprint after the network round trip, so a mark made during that action counts as sent until the hero next changes (older than P4-14b; nothing is lost on the phone). Fix: take the fingerprint inside the same `local.exclusive` as the staged rows / the replace | next sync change | Open |
+| P4-14b closeout verification (A3) — FIXED in 3e1dbbb (ChatGPT F01-R) | Recovering from the online profile does not raise the restore generation, so a mark already in flight can land on the recovered hero (serialised by the progress lock; a recover safety copy exists) | next sync change | Open (info) |
 | P4-14b closeout verification (A4) | `ProgressOps.kt` lock-order comment says rewards are updated after the lock is released; a mark's round now runs inside it (order progress → hero file, as restore) | next change to ProgressOps | Open (info) |
 | P4-14b closeout verification (B3, A5) | `MarkFlowTest` drives a model of `RpgStore.process` (the real wiring is read, not run); F02 tests compare with the values before the zone change, not fixed numbers | none (accepted) | Open (info) |
 | P4-14b closeout verification (B4) | The `restorefile:` device hook reads the hero after the restore guard is released; a reward round started in that gap could make `RESTORED_HERO_EXACT` flaky (read inside `beforeRelease` if it ever does) | if it flakes | Open (info) |
 | P4-14b closeout verification (B a) | The new zone-mark floor uses the marks, not the ledger, freeze or quest-day moments that `markTime` uses (B03b behaviour, not needed for Cozy days) | next day-rule change | Open (info) |
+
+## P4-14b ChatGPT re-review (F01-R, F03-R) internal verification, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b re-review verification (A2, B2) | After `recoverOnline` no hero fingerprint is recorded until the next sync sends the hero; if another phone takes the hero in that gap, `heroLost` keeps an unneeded "hero-not-sent" copy and a misleading note (nothing lost); each recovery is followed by one identical hero rewrite. Fix: `replaceHero` returns the fingerprint of the exact hero written (under HeroBook's lock) and `adopt` records it | next sync change | Open |
+| P4-14b re-review verification (A1) | `heroLost` and the read-only replace call `MarkGuard.heroReplaced()` before HeroBook's lock: a mark already inside its locked save can land on the old hero just before it is overwritten (user sees DONE for a gone mark; the recovered hero is unaffected). Fix: bump inside `HeroBook.replaceFromCloud`'s lock | next sync change | Open (info) |
+| P4-14b re-review verification (A3) | `MarkGuard` counter is a volatile `++` (not atomic); syncs run one at a time. Fix: `AtomicLong` | next change to MarkGuard | Open (info) |
+| P4-14b re-review verification (B3) | F01-R tests drive a model of `RpgStore.process`, not `RpgStore` (real wiring read in code) | none (accepted) | Open (info) |
 
