@@ -652,10 +652,11 @@ class BoxEngine(
         // (its key is newer than any older key), and nothing changes while a rotation is still being settled.
         val switchKey = on && p.header.keyId != m[KEY_ID] && p.header.keyId !in retired && !rotationFile.exists() && (
             (p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
-                (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE)) &&
-                // Final verification B M1: and the copy's key started after the current key (a newer run alone can be
-                // another phone still backing up under an OLD code).
-                (p.keyFirstRun[p.header.keyId] ?: Long.MAX_VALUE) > (p.keyFirstRun[m[KEY_ID]!!] ?: 0)) ||
+                (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE))) ||
+            // (No "first copy" check here: after normal pruning it can't tell an old code from a new one and broke the L4
+            // path (final verification A S1). Known limit, owner 2026-12-13 (DEFERRED "P4-15a closeout"): a phone on the new
+            // code that is given the OLD code while another phone keeps backing up under it can take the old code back. Real
+            // fix = key age in the container header, P4-16.)
             // Closeout F03: key authority doesn't depend on backup runs. The key of the newer copy the owner skipped with
             // "Restore the older copy" (recorded only when that key's first copy came after the restored key's first copy)
             // becomes current as soon as the owner proves it (restoring a copy under it, or typing its code with a restore:

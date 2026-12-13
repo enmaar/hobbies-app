@@ -240,22 +240,47 @@ class P415CloseoutTest {
         assertTrue(d.restoreLatest(folder, n2.formatted).ok)
     }
 
-    // Final verification B M1: a phone on the new code never takes the old code through the "newer run" rule either, also
-    // when the phone with the old code keeps making newer backups.
-    @Test fun aNewerRunUnderTheOldCodeNeverTakesOver() = runBlocking {
+    // Final verification A S1 (regression): the L4 path after normal pruning. Phone C stays on the old code and keeps making
+    // backups; A moves to the new code and its normal pruning removes the copy from before the new code. When C then restores
+    // the newest copy with the new code, the new code is the one in use, and another new phone opens later backups with it.
+    @Test fun theNewestCopyWithTheNewCodeWinsAfterPruning() = runBlocking {
+        val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(PrivateRecord(BoxContents.newRecordId(), "test.marker", 1, 1, false, "{\"m\":1}"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok) // run 1, old code
+        val c = Phone("c")
+        assertTrue(c.restoreLatest(folder, n1.formatted).ok)
+        val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
+        assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4], 5 to n2.groups[5]), folder, true).ok) // run 2, new code
+        assertTrue(c.engine.writeCopies(folder, true).ok) // run 3, C still on the old code
+        a.engine.prune(folder, emptySet(), true, emptySet())
+        assertTrue(a.engine.writeCopies(folder, true).ok) // run 4, new code
+        val r = c.restoreLatest(folder, n2.formatted)
+        assertTrue(r.message, r.ok)
+        assertEquals(n2.keyId, c.engine.status().keyId)
+        assertTrue(c.engine.writeCopies(folder, true).ok)
+        assertTrue(Phone("d").restoreLatest(folder, n2.formatted).ok)
+    }
+
+    // Final verification B M1 = KNOWN LIMIT (owner decision 2026-12-13, DEFERRED "P4-15a closeout", fix with key age in the
+    // container header in P4-16). A phone on the new code that is given the OLD code, while another phone keeps making newer
+    // backups under that old code, can take the old code back. What must still hold: the first restore of an older copy
+    // never switches the key, nothing is ever lost, and a new phone with the code now in use opens the next backup.
+    @Test fun knownLimitAnOldCodeWithNewerRunsLosesNothing() = runBlocking {
         val (folder, n1, n2) = rotated()
         val b = Phone("b")
         assertTrue(b.restoreLatest(folder, n1.formatted, older = true).ok)
         assertTrue(b.engine.writeCopies(folder, true).ok)
-        val c = Phone("c")
-        assertTrue(c.restoreLatest(folder, n2.formatted, older = true).ok)
-        c.restoreLatest(folder, n1.formatted)
-        assertEquals(n2.keyId, c.engine.status().keyId)
         val c2 = Phone("c2")
         assertTrue(c2.restoreLatest(folder, n2.formatted, older = true).ok)
+        assertEquals(n2.keyId, c2.engine.status().keyId)
+        val before = c2.rows.content().records.count { !it.deleted }
         assertTrue(c2.engine.writeCopies(folder, true).ok)
         assertTrue(b.engine.writeCopies(folder, true).ok)
-        c2.restoreLatest(folder, n1.formatted)
-        assertEquals(n2.keyId, c2.engine.status().keyId)
+        val r = c2.restoreLatest(folder, n1.formatted)
+        assertTrue(r.message, r.ok)
+        assertEquals(before, c2.rows.content().records.count { !it.deleted })
+        val inUse = c2.engine.status().keyId
+        assertTrue(c2.engine.writeCopies(folder, true).ok)
+        assertTrue(Phone("d").restoreLatest(folder, if (inUse == n1.keyId) n1.formatted else n2.formatted).ok)
     }
 }
