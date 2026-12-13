@@ -1,6 +1,6 @@
 # P4-17a (part): full emulator run in three shards (D164)
 
-**Status:** built early, READY FOR REVIEW. Authorized by the owner 2026-12-13 20:03 UTC ("Yes", thread "Build the 3-part
+**Status:** built early; technically ACCEPTED 2026-12-13 (D110: reviewers A 9.4 / B 9.3, fix list applied); full run 49161869445 green; PR #37 waits for the owner's fold-in. Authorized by the owner 2026-12-13 20:03 UTC ("Yes", thread "Build the 3-part
 full test run"), as the tooling part of P4-17a under D164 (plan `reports/P4-17_prep.md` §5). The C06 slice and P4-17b
 stay NOT AUTHORIZED. **Risk: LOW-RISK** (D144: CI and test script only, no app code, no backup format, migration,
 signing or release). Review: two internal reviewers (D110); no ChatGPT review (no sync, IDs or save format).
