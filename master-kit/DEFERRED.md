@@ -388,7 +388,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Round 2 B N1 / A F7 | After a box restore the restored spots get alerts at once, but alerts of spots that existed only in the replaced box stay registered until they first fire; they then remove themselves ("nospot"), no visit is counted | P4-17 | Open (harmless leftover registration) |
 | Round 2 B N2 | Delete reads the spot ids for alert removal from the screen snapshot, not a fresh box read (ids are stable; a missed alert removes itself on its first event) | P4-17 | Open |
 | Round 2 A N2 | `runCatching` around the restore follow-up also swallows a coroutine cancellation (harmless there) | P4-17 | Open |
-| Design V6 / G09 | Automatic stay detection in Hobbies Test only runs while the owner's 14-day test switch is on; real-world reliability (Doze, OEM battery savers, indoor GPS) is proven only by the owner phone test, not by the emulator | Phone test | Open |
+| Design V6 / G09 | Automatic stay detection in Hobbies Test only runs while the owner's 14-day test switch is on; real-world reliability (Doze, OEM battery savers, indoor GPS) is proven only by the owner phone test, not by the emulator | Release (owner 2026-12-13 23:14 UTC: at-the-gym steps 4-7 on Hobbies Test deferred until the app is finished; remind the owner then; not a P4-17 blocker) | Open |
 
 ## P4-16 ChatGPT closeout (F01–F04 internal verification), 2026-12-13
 | Finding | What | Target | Status |
