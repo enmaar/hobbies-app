@@ -1,6 +1,6 @@
 # P5-01 design: story canon and media spoiler boundaries (early, paper only)
 
-**Status:** DESIGN (read-only, paper). Owner GO for an early design on 2026-12-13 23:15 UTC ("Yes start both", project chat),
+**Status:** DESIGN APPROVED 2026-12-13 23:43–23:45 UTC (D170–D173, §6). DESIGN (read-only, paper). Owner GO for an early design on 2026-12-13 23:15 UTC ("Yes start both", project chat),
 recorded in `EXECUTION_ORDER.md`. No code, fixtures, builds, tests or spending. The **build waits** until Phase 4 is signed
 off (P4-17 accepted, C06 slice passing) and needs its own owner GO.
 **Branch:** `claude/project-thread-o9bzbx` from `integration` `9fd3a78`.
@@ -75,10 +75,10 @@ goes back.
   (that would leak how far ahead the story is).
 - **Undo / replay of the same real action** (C05 frozen outcome): an unlocked chapter stays unlocked. An `owed`
   entitlement whose trigger is undone before any chapter was bound is simply withdrawn (nothing was shown).
-- **Wrong completion** (the owner marks a title finished by mistake and corrects it; C05 "approved compensation with
-  audit history"): proposal, owner card 3: the chapter moves to an archive section "unlocked by mistake" (still readable
-  there, never deleted), later nodes may not depend on it, and when the real finish happens the same chapter returns
-  (no second chapter, no second cost). Alternative: keep it and fix forward. Final activation rules with G16.
+- **Wrong completion** (the owner marks a title finished by mistake and corrects it): **D172** — the unlocked chapter
+  stays where it is and later chapters smooth it over (fix forward). The real-world correction follows the existing
+  reward rules (C05 audit history); the entitlement stays unlocked once, so a later real finish brings no second chapter
+  or cost. Final activation detail with G16.
 
 ### 3.3 The unlock rule (deterministic, no AI)
 
@@ -140,8 +140,8 @@ counts only.
   Only one branch is prepared ahead at a time.
 - **Preparation horizon.** Today the queue only makes things for earned entitlements (`PREPARATION_HORIZON = 0`,
   `generation/GenModel.kt`), so with no change a chapter is written only after it is earned (a short wait). Preparing
-  ahead means paying for content before it is earned: a G07/G10 money decision, owner card 2 gives the direction only;
-  the real change is P6-01's, with its own cost card. P5-01 keeps the horizon at 0. When it is raised: the planner must
+  ahead means paying for content before it is earned: a G07/G10 money decision. **D171** sets the direction: text and
+  pictures ahead for the next chapter of each story (one branch); the real change is P6-01's, with its own cost card. P5-01 keeps the horizon at 0. When it is raised: the planner must
   re-plan its open requests on start-up (DEFERRED P4-13a B-4) and every unearned job shows only as "New picture"
   (DEFERRED P4-13b design check).
 
@@ -216,22 +216,19 @@ no owner data, no AI request, €0.
 7. Legacy save (B40-T01): zero automatic entitlements, prologue only; duplicate claim → one entitlement.
 8. Backup format round trip exact (owed, locked, unlocked, choices, revisions, `storyFrom`); restore preview counts only;
    older app refuses the new format.
-9. Revision keeps the old version readable and marked; fix-forward leaves the old chapter untouched; wrong-completion
-   path per owner card 3.
+9. Revision keeps the old version readable and marked; fix-forward leaves the old chapter untouched; a corrected wrong
+   finish keeps its chapter unlocked and a later real finish creates no second entitlement (D172).
 10. I03 and I09 producer tests; draft format has no reward/entitlement/unlock/choice fields.
 
-## 6. The owner's choices (cards)
+## 6. The owner's choices (answered 2026-12-13)
 
-1. **Approve the story rails** (G14 schema/spoiler stage): the canon store and its records, the spoiler wall, the
-   correction policy (fix forward; marked revision only with your OK), `storyFrom` + prologue (no story for the past),
-   no online story sync, and a new backup format at build time.
-2. **Preparing chapters ahead (direction only; the money decision is P6-01's):** (a) write after you earn it, short wait
-   *(recommended for now: no money spent on chapters you may never reach)*; (b) text ahead, pictures after earning;
-   (c) text and pictures ahead for the next chapter of each story.
-3. **A finish marked by mistake:** (a) the chapter moves to a "by mistake" archive and comes back when you really finish
-   *(recommended)*; (b) keep it as it is and let the story fix it forward.
-4. **Story for big non-title achievements** (level-up, a full gym week, long streaks; G14 preliminary cadence): (a) a
-   short scene for big ones only *(recommended)*; (b) nothing, only titles drive the story; (c) a full chapter each.
+1. **Story rails: approved as proposed** (23:43 UTC) = **D170**: canon store and records, spoiler wall, correction policy
+   (fix forward; marked revision only with the owner's OK), `storyFrom` + prologue, no online story sync, new backup
+   format at build.
+2. **Preparing ahead: text and pictures ahead** for the next chapter of each story (23:44 UTC) = **D171**, direction only;
+   P5-01 keeps the horizon at 0, the money decision is P6-01's.
+3. **A finish marked by mistake: keep it, story fixes forward** (23:45 UTC) = **D172**.
+4. **Big non-title achievements: a short scene for big ones** (23:45 UTC) = **D173**.
 
 Deferred to P6, not asked now: whether you approve chapters before reading them (P6-02 G14 step) and how often the story
 asks you to choose (P6-01 literary plan); the rails support every answer.
