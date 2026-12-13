@@ -195,7 +195,9 @@ object Backups {
         com.hobbies.tracker.privatebox.PrivateBox.writeCopies(c, boxFolder)
         val r = backupGameLocked(c)
         // Only with a box: an app without one never decodes its backups for this.
-        if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c)) com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, localBoxNames(c))
+        // Closeout F02: the copies the folder's own game backups point to are roots too (null: not all readable = prune nothing).
+        if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c))
+            com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, localBoxNames(c), if (boxFolder == null) emptySet() else BoxRoots.inFolder(boxFolder))
         return r
     }
 

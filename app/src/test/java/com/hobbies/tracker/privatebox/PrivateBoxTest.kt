@@ -406,15 +406,18 @@ class PrivateBoxEngineTest {
         assertTrue(c.engine.commit(r2.prepared).message.contains("newer version"))
     }
 
-    @Test fun anOldCodeNeverQuietlyPicksAnOlderCopy() = runBlocking {
+    @Test fun anOldCodeOpensOnlyAnOlderCopyAndSaysSo() = runBlocking {
         val a = Phone("a"); val n1 = on(a); add(a, "M")
         val folder = MemFolder()
         a.engine.writeCopies(folder, true)
         val n2 = a.engine.beginRotation(a.engine.status().boxId!!)
         assertTrue(a.engine.finishRotation(n2, mapOf(4 to n2.groups[4], 5 to n2.groups[5]), folder, true).ok)
         val b = Phone("b")
-        // The newest copy needs the new code: the old code stops there (it doesn't fall back to the old key's copy).
-        assertEquals("BOX-E36", (b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Failed).result.code)
+        // The newest copy needs the new code. The old code opens only the older copy under the old key, and the result says
+        // that a newer copy needs another code (closeout F03: the old code stays usable after an unfinished rotation).
+        val old = b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n1.formatted) as BoxEngine.Prep.Ready
+        assertEquals(n1.keyId, old.prepared.header.keyId)
+        assertNotNull(old.prepared.newerNeedsOtherCode)
         assertTrue(b.engine.prepareBest(b.engine.candidates(emptyList(), folder, true), n2.formatted) is BoxEngine.Prep.Ready)
     }
 

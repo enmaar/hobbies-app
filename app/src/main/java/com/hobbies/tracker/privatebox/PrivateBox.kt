@@ -75,13 +75,13 @@ object PrivateBox {
     suspend fun pointer(c: Context): BoxPointer? = if (!isOn(c)) null else guarded(c, null) { engine(c).pointerForSnapshot() }
 
     /** After a backup: old copies nobody needs (see [BoxEngine.prune]). Never throws. */
-    suspend fun prune(c: Context, folder: DocStore?, localNames: Set<String>) {
-        if (isOn(c)) guarded(c, Unit) { engine(c).prune(folder, localNames, isTest) }
+    suspend fun prune(c: Context, folder: DocStore?, localNames: Set<String>, externalRoots: Set<String>?) {
+        if (isOn(c)) guarded(c, Unit) { engine(c).prune(folder, localNames, isTest, externalRoots) }
     }
 
     /** On start, before anything uses the box: settles an interrupted box restore. */
     suspend fun recoverOnStart(c: Context): BoxResult? =
-        if (!File(dir(c), "restore.intent").exists()) null else guarded(c, BoxResult.fail("BOX-E40")) { engine(c).recoverOnStart() }
+        if (!File(dir(c), "restore.intent").exists() && !File(dir(c), "rotation.intent").exists()) null else guarded(c, BoxResult.fail("BOX-E40")) { engine(c).recoverOnStart() }
 
     // ------------------------------------------------------------------ restore
 

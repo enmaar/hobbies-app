@@ -59,11 +59,27 @@ object BoxContents {
     }
 
     /** Every record id must look like `prv_<32 hex>` and appear once; every claim id once. Returns the problem or null. */
+    /** The same checks for a record being written and a record being restored (closeout F05). */
+    fun recordProblem(r: PrivateRecord): String? = when {
+        !ID.matches(r.id) -> "a record id is not valid"
+        !KIND.matches(r.kind) -> "a record kind is not valid"
+        r.body.toByteArray().size > MAX_BODY -> "a record is too big"
+        r.createdAt < 0 || r.updatedAt < 0 -> "a record has an impossible time"
+        else -> null
+    }
+
+    fun claimProblem(c: PrivateClaim): String? = when {
+        c.eventId.isBlank() -> "a claim has no id"
+        c.eventId.length > MAX_EVENT_ID -> "a claim id is too long"
+        c.amount < 0 || c.at < 0 -> "a claim has an impossible value"
+        else -> null
+    }
+
     fun problem(c: BoxContent): String? {
-        if (c.records.any { !ID.matches(it.id) }) return "a record id is not valid"
+        c.records.firstNotNullOfOrNull { recordProblem(it) }?.let { return it }
+        c.claims.firstNotNullOfOrNull { claimProblem(it) }?.let { return it }
         if (c.records.map { it.id }.toSet().size != c.records.size) return "a record id appears twice"
         if (c.claims.map { it.eventId }.toSet().size != c.claims.size) return "a claim appears twice"
-        if (c.claims.any { it.eventId.isBlank() }) return "a claim has no id"
         return null
     }
 
@@ -71,6 +87,7 @@ object BoxContents {
     /** Limits shared by writing and restoring (closeout F05 seam). */
     const val MAX_BODY = 64 * 1024
     const val MAX_EVENT_ID = 200
+    val KIND = Regex("^[a-z][a-z0-9._-]{0,63}$")
     fun newRecordId() = "prv_" + BoxCrypto.newId(16)
     internal val recordList = ListSerializer(PrivateRecord.serializer())
 }

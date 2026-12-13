@@ -23,7 +23,8 @@ import java.io.File
  *   combined:<right|wrong> : the newest daily backup, game AND box (the box copy is opened before the game commits).
  *   forgetkey        : forgets only this phone's Keystore key (the box files stay): a Keystore reset.
  *   foldercut        : cuts the newest container in the stand-in folder in half (the phone copy stays).
- *   crash_at:<step>  : the next box restore kills the app at that step (restore-safety, restore-intent, restore-keys, restore-committed).
+ *   crash_at:<step>  : the next box restore or new code kills the app at that step (restore-safety, restore-intent, restore-keys,
+ *                      restore-committed, rotate-key-added, rotate-copy-written, rotate-activated).
  *   recover          : PrivateBox.recoverOnStart (what the app does on start).
  *   free:<bytes|off> : pretend free space.
  *   leakcheck        : no marker, record id or key in any backed-up or shared place; the box lives under no_backup.
@@ -133,6 +134,7 @@ object P412bHooks {
         line("KEY_READABLE", st?.keyReadable == true)
         line("OLD_KEYS", st?.oldKeys ?: 0)
         line("COPY_ERROR", st?.copyError ?: "none")
+        line("BLOCKED", st?.blocked == true)
         line("BOX_HASH", boxHash(app))
     }
 

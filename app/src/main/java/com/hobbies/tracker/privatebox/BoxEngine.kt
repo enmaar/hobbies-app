@@ -57,8 +57,9 @@ object BoxMessages {
         "BOX-E37" -> "That private box copy is damaged. Nothing was changed."
         "BOX-E38" -> "There isn't enough free space to restore the private box. Nothing was changed."
         "BOX-E39" -> "The restored private box didn't match its copy, so the box was put back as it was."
-        "BOX-E40" -> "An interrupted private box restore couldn't be checked yet. It is checked again next time."
+        "BOX-E40" -> "An interrupted private box restore couldn't be checked. Private box changes are paused; restore the private box again (a safety copy is kept)."
         "BOX-E41" -> "No private box copy was found."
+        "BOX-E43" -> "That private record isn't valid. Nothing was saved."
         "BOX-E42" -> "A private box copy already exists. Restore it with your recovery code first, or choose \"Start a new box anyway\"."
         else -> "Something went wrong with the private box. Nothing was changed."
     }
@@ -85,6 +86,10 @@ class BoxEngine(
     val copiesDir get() = File(root, "copies")
     val safetyDir get() = File(root, "safety")
     val intentFile get() = File(root, "restore.intent")
+    val rotationFile get() = File(root, "rotation.intent")
+
+    /** Closeout F04: an interrupted restore that start-up couldn't settle pauses every private write until a restore. */
+    private fun blocked() = intentFile.exists()
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val names = ListSerializer(String.serializer())
@@ -103,14 +108,15 @@ class BoxEngine(
     // ------------------------------------------------------------------ state
 
     data class Status(val on: Boolean, val boxId: String?, val keyId: String?, val records: Int, val claims: Int,
-                      val run: Long, val keyReadable: Boolean, val oldKeys: Int, val copyError: String?, val pointer: BoxPointer?)
+                      val run: Long, val keyReadable: Boolean, val oldKeys: Int, val copyError: String?, val pointer: BoxPointer?,
+                      val blocked: Boolean = false)
 
     suspend fun status(): Status = lock.withLock {
         val m = rows.meta()
         val c = rows.content()
         val on = isOn(m)
         Status(on, m[BOX_ID], m[KEY_ID], c.records.count { !it.deleted }, c.claims.size, m[RUN]?.toLongOrNull() ?: 0,
-            on && currentK(m) != null, keys.read().entries.count { it.keyId != m[KEY_ID] }, m[COPY_ERROR]?.takeIf { it.isNotBlank() }, pointerOf(m))
+            on && currentK(m) != null, keys.read().entries.count { it.keyId != m[KEY_ID] }, m[COPY_ERROR]?.takeIf { it.isNotBlank() }, pointerOf(m), blocked())
     }
 
     /** SHA-256 of the box's records and claims (tests and the Hobbies Test hooks compare it). */
@@ -145,7 +151,8 @@ class BoxEngine(
 
     /** The groups the owner typed back must match (positions 0-based); then the wrap is opened with the code itself. */
     private fun confirms(n: NewKey, typed: Map<Int, String>): Boolean {
-        if (typed.isEmpty()) return false
+        // Closeout F05: at least two of the eight code groups (the check group never counts).
+        if (typed.size < 2 || typed.keys.any { it !in 0 until 8 }) return false
         val g = n.groups
         if (typed.any { (i, s) -> i !in g.indices || g[i] != s.trim().uppercase() }) return false
         val r = RecoveryCode.recoveryKey(n.secret, n.boxId)
@@ -180,17 +187,38 @@ class BoxEngine(
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
         if (m[BOX_ID] != n.boxId || !confirms(n, typed)) return BoxResult.fail("BOX-E01")
+        if (blocked()) return BoxResult.fail("BOX-E40")
         val oldK = currentK(m) ?: return BoxResult.fail("BOX-E20")
+        // Closeout F03: the rotation is committed only when the new key becomes current. Until then a marker says which key
+        // is new; an interrupted rotation is rolled back at start-up (the old code stays the one that opens the box).
+        BoxFiles.writeAtomic(rotationFile, json.encodeToString(Rotation.serializer(), Rotation(n.keyId, m[KEY_ID]!!, clock())).toByteArray())
         keys.add(entryFor(n))
         checkpoint("rotate-key-added")
         val written = writeOne(m, n.keyId, n.k, n.wrapR, folder, isTestApp, requireFolder = true)
-        if (!written.ok) return written.result
+        if (!written.ok) { rollbackRotation(n.keyId); return written.result }
         // The new copy must open with the code the owner just saw (not only with the phone's key).
         val back = BoxContainer.read(written.bytes!!) as? BoxContainer.Read.Ok
-        if (back == null || BoxContainer.keyFromCode(back.parts, n.secret)?.contentEquals(n.k) != true) return BoxResult.fail("BOX-E22")
-        reencryptSafety(oldK, n)
+        if (back == null || BoxContainer.keyFromCode(back.parts, n.secret)?.contentEquals(n.k) != true) { rollbackRotation(n.keyId); return BoxResult.fail("BOX-E22") }
+        checkpoint("rotate-copy-written")
         rows.setMeta(mapOf(KEY_ID to n.keyId) + written.meta)
+        checkpoint("rotate-activated")
+        reencryptSafety(oldK, n.k, n.wrapR, n.boxId, n.keyId)
+        rotationFile.delete()
         BoxResult.ok("New recovery code saved. Older private box copies still need your old code until they are cleaned up.")
+    }
+
+    @Serializable
+    data class Rotation(val newKeyId: String, val oldKeyId: String, val at: Long)
+
+    /** An unfinished rotation goes back: the new key's phone copies, registry entries and key entry go; the old key stays. */
+    private suspend fun rollbackRotation(newKeyId: String) {
+        copiesDir.listFiles().orEmpty().filter { f ->
+            (runCatching { BoxContainer.read(f.readBytes()) }.getOrNull() as? BoxContainer.Read.Ok)?.parts?.header?.keyId == newKeyId
+        }.forEach { it.delete() }
+        val registry = registryOf(rows.meta()).filterValues { it != newKeyId }
+        rows.setMeta(mapOf(REGISTRY to json.encodeToString(registrySer, registry)))
+        keys.remove(setOf(newKeyId))
+        rotationFile.delete()
     }
 
     /** "Check my code": opens the current key's recovery wrap with the typed code. */
@@ -220,11 +248,14 @@ class BoxEngine(
 
     suspend fun putRecord(r: PrivateRecord): BoxResult = lock.withLock {
         if (!isOn(rows.meta())) return BoxResult.fail("BOX-OFF")
-        require(BoxContents.ID.matches(r.id))
+        if (blocked()) return BoxResult.fail("BOX-E40")
+        if (BoxContents.recordProblem(r) != null) return BoxResult.fail("BOX-E43")
         rows.putRecord(r); BoxResult.ok("saved")
     }
 
-    suspend fun addClaim(c: PrivateClaim): Boolean = lock.withLock { isOn(rows.meta()) && rows.addClaim(c) }
+    suspend fun addClaim(c: PrivateClaim): Boolean = lock.withLock {
+        isOn(rows.meta()) && !blocked() && BoxContents.claimProblem(c) == null && rows.addClaim(c)
+    }
 
     // ------------------------------------------------------------------ copies (every backup run)
 
@@ -289,6 +320,7 @@ class BoxEngine(
     suspend fun writeCopies(folder: DocStore?, isTestApp: Boolean): BoxResult = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
+        if (blocked()) return failCopy("BOX-E40")
         val e = keys.read().entry(m[KEY_ID]!!)!!
         val k = keyOf(e) ?: return failCopy("BOX-E20")
         val wrapR = B64.d(e.wrapR)
@@ -316,39 +348,42 @@ class BoxEngine(
     }
 
     /**
-     * Removes copies nobody needs any more. Kept: every container a recorded pointer names (the last [LOG_KEEP] backups),
-     * every one a backup kept on this phone names ([localNames]), the current pointer, the newest under the current key, and the
-     * newest [PHONE_COPIES_KEEP] on the phone. Folder copies only when the folder's listing is complete, and only files this
-     * box registered (another box's or an unknown key's files are never touched). Old keys go when no kept copy needs them.
+     * Removes copies nobody needs any more. Kept: every container a recorded pointer names (the last [LOG_KEEP] distinct
+     * ones), every one a game backup kept on this phone ([localNames]) or in the backup folder ([externalRoots]) names, the
+     * current pointer, the newest under the current key, and the newest [PHONE_COPIES_KEEP] on the phone. When the folder's
+     * game backups couldn't all be read ([externalRoots] null), nothing is removed (closeout F02). Folder copies only when
+     * the folder's listing is complete, and only files this box registered. A registry entry (and so its key) goes only
+     * when its file is gone from the phone and is known to be gone from the folder: a failed or uncertain delete keeps it.
      */
     suspend fun prune(folder: DocStore?, localNames: Set<String>, isTestApp: Boolean, externalRoots: Set<String>? = emptySet()) = lock.withLock {
         val m = rows.meta()
-        if (!isOn(m)) return
+        if (!isOn(m) || blocked() || externalRoots == null) return
         val registry = registryOf(m).toMutableMap()
         // The newest copy under the CURRENT key always stays. Older keys' copies stay only while a kept backup names them
         // (otherwise an old key could never go, and a leaked old code would keep opening something).
         val newestCurrent = registry.entries.filter { it.value == m[KEY_ID] }.maxByOrNull { BoxContainer.parseName(it.key)?.second ?: -1 }?.key
-        val keep = logOf(m).toSet() + localNames + listOfNotNull(pointerOf(m)?.name, newestCurrent)
+        val keep = logOf(m).toSet() + localNames + externalRoots + listOfNotNull(pointerOf(m)?.name, newestCurrent)
         val phone = copiesDir.listFiles().orEmpty().filter { BoxContainer.parseName(it.name) != null }
             .sortedByDescending { BoxContainer.parseName(it.name)!!.second }
         val phoneKeep = phone.take(PHONE_COPIES_KEEP).map { it.name }.toSet()
         phone.filter { it.name in registry && it.name !in keep && it.name !in phoneKeep }.forEach { it.delete() }
-        var folderSettled = folder == null
+        // Names known to be absent from the folder (null: the folder's state isn't known, so nothing is assumed gone).
+        var goneFromFolder: (String) -> Boolean = { false }
         if (folder != null) runCatching {
             val sub = folder.subfolder(folderName(isTestApp), create = false)
-            if (sub == null) folderSettled = true
+            if (sub == null) goneFromFolder = { true }
             else {
                 val docs = sub.listComplete()
                 if (docs != null) {
-                    docs.filter { it.name in registry && it.name !in keep }.forEach { d -> runCatching { sub.delete(d.id) } }
-                    folderSettled = true
+                    val stillThere = docs.filter { it.name in registry }.filter { d ->
+                        d.name in keep || runCatching { sub.delete(d.id) }.isFailure
+                    }.map { it.name }.toSet()
+                    goneFromFolder = { it !in stillThere }
                 }
             }
         }
-        if (folderSettled) {
-            val onPhone = copiesDir.listFiles().orEmpty().map { it.name }.toSet()
-            registry.keys.filter { it !in keep && it !in onPhone }.toList().forEach { registry.remove(it) }
-        }
+        val onPhone = copiesDir.listFiles().orEmpty().map { it.name }.toSet()
+        registry.keys.filter { it !in keep && it !in onPhone && goneFromFolder(it) }.toList().forEach { registry.remove(it) }
         rows.setMeta(mapOf(REGISTRY to json.encodeToString(registrySer, registry)))
         val needed = registry.values.toSet() + safetyKeyIds() + setOfNotNull(m[KEY_ID])
         keys.remove(keys.read().entries.map { it.keyId }.filter { it !in needed }.toSet())
@@ -369,13 +404,14 @@ class BoxEngine(
         safetyDir.listFiles().orEmpty().sortedByDescending { it.name }.drop(SAFETY_KEEP).forEach { it.delete() }
     }
 
-    private fun reencryptSafety(oldK: ByteArray, n: NewKey) {
+    private fun reencryptSafety(oldK: ByteArray?, newK: ByteArray, wrapR: ByteArray, boxId: String, keyId: String) {
         safetyDir.listFiles().orEmpty().forEach { f ->
             runCatching {
                 val p = (BoxContainer.read(f.readBytes()) as BoxContainer.Read.Ok).parts
-                val k = keys.read().entry(p.header.keyId)?.let(::keyOf) ?: oldK
+                if (p.header.keyId == keyId) return@runCatching
+                val k = keys.read().entry(p.header.keyId)?.let(::keyOf) ?: oldK ?: return@runCatching
                 val c = BoxContainer.content(p, k) ?: return@runCatching
-                BoxFiles.writeAtomic(f, BoxContainer.build(c, n.k, n.wrapR, env, n.boxId, n.keyId, p.header.run))
+                BoxFiles.writeAtomic(f, BoxContainer.build(c, newK, wrapR, env, boxId, keyId, p.header.run))
             }
         }
     }
@@ -393,6 +429,7 @@ class BoxEngine(
     suspend fun empty(): BoxResult = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
+        if (blocked()) return BoxResult.fail("BOX-E40")
         val e = keys.read().entry(m[KEY_ID]!!)!!
         val k = keyOf(e) ?: return BoxResult.fail("BOX-E20")
         runCatching { writeSafety(m, rows.content(), k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
@@ -407,6 +444,8 @@ class BoxEngine(
                                         internal val k: ByteArray, val content: BoxContent, val bytes: Int) {
         /** [prepareBest] skipped a copy made by a newer app version (the result says so). */
         var skippedNewer = false
+        /** [prepareBest] restored an older copy because the newest one (this run) needs another recovery code. */
+        var newerNeedsOtherCode: Long? = null
     }
 
     sealed interface Prep {
@@ -440,7 +479,7 @@ class BoxEngine(
     }
 
     @Serializable
-    data class Intent(val expected: String, val keyId: String, val at: Long)
+    data class Intent(val expected: String, val keyId: String, val at: Long, val before: String = "")
 
     /**
      * Commits a prepared restore: free space checked, an encrypted safety copy of the current box, the intent marker
@@ -469,7 +508,7 @@ class BoxEngine(
             else runCatching { writeSafety(m, current, k, e) }.getOrElse { return BoxResult.fail("BOX-E10") }
         }
         checkpoint("restore-safety")
-        BoxFiles.writeAtomic(intentFile, json.encodeToString(Intent.serializer(), Intent(expected, p.header.keyId, clock())).toByteArray())
+        BoxFiles.writeAtomic(intentFile, json.encodeToString(Intent.serializer(), Intent(expected, p.header.keyId, clock(), BoxContents.hash(current))).toByteArray())
         checkpoint("restore-intent")
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
@@ -493,20 +532,39 @@ class BoxEngine(
         }
         intentFile.delete()
         BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy." +
-            if (p.skippedNewer) " A newer copy made by a newer version of Hobbies was skipped: update the app to restore that one." else "")
+            (if (p.skippedNewer) " A newer copy made by a newer version of Hobbies was skipped: update the app to restore that one." else "") +
+            (p.newerNeedsOtherCode?.let { " A newer copy (backup run $it) needs a different recovery code." } ?: ""))
     }
 
     /**
-     * On start, before anything opens the box for use: an interrupted restore is settled. The one transaction either
-     * happened (the box matches the expected hash: finished) or didn't (the box is exactly as before: nothing to undo).
+     * On start, before anything uses the box. (1) An interrupted rotation: finished when the new key had become current
+     * (safety copies re-encrypted), otherwise rolled back (closeout F03). (2) An interrupted restore: the one transaction
+     * either happened (the box matches the target hash) or didn't (it matches the hash from before); when neither can be
+     * shown, or the marker can't be read, the marker and the safety copy stay and private writes are paused (BOX-E40) until
+     * a restore (closeout F04).
      */
     suspend fun recoverOnStart(): BoxResult? = lock.withLock {
-        if (!intentFile.exists()) return null
+        var result: BoxResult? = null
+        if (rotationFile.exists()) {
+            val r = runCatching { json.decodeFromString(Rotation.serializer(), rotationFile.readText()) }.getOrNull()
+            val m = rows.meta()
+            if (r != null && m[KEY_ID] == r.newKeyId) {
+                val ne = keys.read().entry(r.newKeyId)
+                val nk = ne?.let(::keyOf)
+                if (ne != null && nk != null) reencryptSafety(keys.read().entry(r.oldKeyId)?.let(::keyOf), nk, B64.d(ne.wrapR), ne.boxId, ne.keyId)
+                rotationFile.delete()
+                result = BoxResult.ok("An interrupted new recovery code was finished: the new code is the one to keep.")
+            } else if (r != null) {
+                rollbackRotation(r.newKeyId)
+                result = BoxResult.ok("An interrupted new recovery code was not saved: your previous code still opens the private box.")
+            } else rotationFile.delete() // unreadable: the current key in the box's settings decides; an extra key goes at pruning
+        }
+        if (!intentFile.exists()) return result
         val intent = runCatching { json.decodeFromString(Intent.serializer(), intentFile.readText()) }.getOrNull()
         val hash = runCatching { BoxContents.hash(rows.content()) }.getOrElse { return BoxResult.fail("BOX-E40") }
-        intentFile.delete()
-        if (intent != null && hash == intent.expected) BoxResult.ok("An interrupted private box restore was finished and checked.")
-        else BoxResult.ok("An interrupted private box restore didn't happen; the box is as it was before.")
+        if (intent != null && hash == intent.expected) { intentFile.delete(); return BoxResult.ok("An interrupted private box restore was finished and checked.") }
+        if (intent != null && intent.before.isNotEmpty() && hash == intent.before) { intentFile.delete(); return BoxResult.ok("An interrupted private box restore didn't happen; the box is as it was before.") }
+        BoxResult.fail("BOX-E40")
     }
 
     // ------------------------------------------------------------------ finding copies
@@ -567,12 +625,18 @@ class BoxEngine(
         val order = byBox.keys.sortedWith(compareBy<String>({ it != own }, { preferBoxes.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
             { -byBox.getValue(it).maxOf { h -> h.first.run } }))
         for (box in order) {
-            for ((_, b) in byBox.getValue(box).sortedByDescending { it.first.run }) {
+            // Closeout F03: when the newest copy needs another key (a newer code, or a rotation that never finished), the
+            // newest copy under a DIFFERENT key may open; the result then says a newer copy needs a newer code. Copies under
+            // a key that already failed are never tried again.
+            val failedKeys = mutableSetOf<String>()
+            var newerRun: Long? = null
+            for ((h, b) in byBox.getValue(box).sortedByDescending { it.first.run }) {
+                if (h.keyId in failedKeys) continue
                 when (val r = prepare(b, typedCode)) {
-                    is Prep.Ready -> { r.prepared.skippedNewer = newer; return r }
+                    is Prep.Ready -> { r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; return r }
                     is Prep.Failed -> when (r.result.code) {
                         "BOX-E35" -> return r
-                        "BOX-E34", "BOX-E36" -> { codeFail = codeFail ?: r; break }
+                        "BOX-E34", "BOX-E36" -> { codeFail = codeFail ?: r; failedKeys += h.keyId; if (newerRun == null) newerRun = h.run }
                         else -> damage = damage ?: r
                     }
                 }

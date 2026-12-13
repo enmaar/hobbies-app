@@ -72,8 +72,13 @@ object B64 {
 
 /** Durable small-file writes for the box (temporary file, fsync, rename). */
 object BoxFiles {
-    /** Moves the finished temporary file over the target (unit tests inject a failure here). */
-    @Volatile internal var mover: (File, File) -> Boolean = { from, to -> from.renameTo(to) }
+    /**
+     * Moves the finished temporary file over the target in one atomic step (the target is either the old or the new file,
+     * never missing). Unit tests inject a failure here.
+     */
+    @Volatile internal var mover: (File, File) -> Boolean = { from, to ->
+        java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING); true
+    }
 
     fun writeAtomic(target: File, bytes: ByteArray) {
         target.parentFile?.mkdirs()
@@ -82,9 +87,8 @@ object BoxFiles {
             java.io.FileOutputStream(tmp).use { it.write(bytes); it.flush(); it.fd.sync() }
             if (!tmp.readBytes().contentEquals(bytes)) error("BOX-E11")
         } catch (e: Exception) { tmp.delete(); throw e }
-        if (!mover(tmp, target)) {
-            target.delete()
-            if (!mover(tmp, target)) error("BOX-E11")
-        }
+        // Closeout F01: the old target is never deleted first; if the move fails, the last good file stays as it was.
+        val moved = try { mover(tmp, target) } catch (e: Exception) { false }
+        if (!moved) { tmp.delete(); error("BOX-E11") }
     }
 }

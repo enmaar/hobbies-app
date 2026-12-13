@@ -108,6 +108,7 @@ fun LazyListScope.privateBoxItems() {
                     (if (!st.keyReadable) " · this phone can't open its key: type your code in Check my code" else ""),
                 color = C.Text,
             )
+            if (st?.blocked == true) Note(com.hobbies.tracker.privatebox.BoxMessages.text("BOX-E40"), color = C.Amber)
             st?.copyError?.let { Note("Last copy failed: " + com.hobbies.tracker.privatebox.BoxMessages.text(it), color = C.Amber) }
             PrivateBoxLabState.message?.let { Note(it, color = C.Muted) }
         }

@@ -2831,6 +2831,14 @@ p412b_crash() {
 }
 p412b_crash restore-intent "$h2"
 p412b_crash restore-committed "$h1"
+# Closeout F03: a new recovery code cut off before it became current. After the restart the previous code still opens the
+# box, the half-made key is gone and no rotation marker is left.
+timeout 30 adb shell am broadcast -n $PKG/com.hobbies.tracker.backup.TestHookReceiver --es test_p412b "crash_at:rotate-copy-written,rotate" > /dev/null
+sleep 3; adb shell am force-stop $PKG; sleep 2
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
+r=$(hook --es test_p412b "checkcode:right"); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p412b "checkcode:right"); }
+p412b "a new code cut off before it became current: the previous code still works" "$(val "$r" CHECK_CODE)/$(val "$r" OLD_KEYS)/$(val "$r" BOX_HASH)/$(val "$r" BLOCKED)" "OK/0/$h1/false"
+p412b "a new code cut off: no rotation marker left" "$(adb shell "run-as $PKG sh -c 'ls no_backup/private/rotation.intent 2>/dev/null'" | tr -d '\r' | wc -l | tr -d ' ')" "0"
 r=$(hook --es test_p412b "rotate,checkcode:right"); echo "$r" | grep -E "^(ROTATE|CHECK|OLD)"
 p412b "a new recovery code: the new code opens the box" "$(val "$r" ROTATE_RESULT)/$(val "$r" CHECK_CODE)" "OK/OK"
 r=$(hook --es test_p412b "checkcode:old"); p412b "the old code no longer opens the current key" "$(val "$r" CHECK_CODE)" "BOX-E36"
