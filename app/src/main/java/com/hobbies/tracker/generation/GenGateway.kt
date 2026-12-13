@@ -149,7 +149,9 @@ class MockGenGateway(
     override suspend fun ask(jobBatch: String): String = synchronized(lock) {
         if (st.unreachable) throw IOException("gateway unreachable (test)")
         val b = with(GenWire) { parseJobBatch(jobBatch).okOrNull() } ?: throw IOException("refused: malformed job batch")
-        val out = b.jobs.sortedWith(GenRules.ORDER).map { answer(b, it) }
+        // Like finance/product.mjs runBatch: a stable sort by priority only; the phone already sent the batch in its own
+        // order (GenRules.ORDER, the owner's "Do this first" included, D160).
+        val out = b.jobs.sortedBy { it.priority }.map { answer(b, it) }
         GenWire.resultBatch(out)
     }
 

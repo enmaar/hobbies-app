@@ -34,6 +34,10 @@ import java.security.MessageDigest
  *   libfp             : fingerprints of the picture library (every row's metadata, SHA-256 and state, every owner ref):
  *                       of the copy the smoke test took of the OLDER build's library.db (files/p413-libv1/) and of the
  *                       live database after the update (external review F08: the v1 -> v2 migration moved nothing).
+ *   first:<target> / normal:<target> : P4-13b (D160) the owner's "Do this first" / "Back to normal order" on the newest
+ *                       job for that target: PRIORITY=DONE|REFUSED|NONE, PRIORITY_KEYS_SAME=true|false (job id + keys unchanged).
+ *   workshop          : P4-13b the AI Workshop page as data: WS_SUMMARY, WS_LINES (label/status/first, fixed texts only, in
+ *                       page order), WS_OTHER_SAVE and WS_LEAK (true if any text holds a target, entitlement, job ID or key).
  *   get               : counts (always printed last).
  */
 object P413Hooks {
@@ -125,6 +129,23 @@ object P413Hooks {
                     val live = Libraries.database(app).openHelper.readableDatabase
                     val v = lines(live.query(VERSIONS_Q)); val r = lines(live.query(REFS_Q))
                     line("LIB_FP_NOW", fingerprint(v, r)); line("LIB_FP_NOW_ROWS", v.size); line("LIB_FP_NOW_REFS", r.size)
+                }
+                cmd.startsWith("first:") || cmd.startsWith("normal:") -> {
+                    val j = newest(q, cmd.substringAfter(':'))
+                    val r = j?.let { q.setOwnerFirst(it.jobId, cmd.startsWith("first:")) }
+                    line("PRIORITY", when (r) { is GenQueue.PriorityResult.Done -> "DONE"; is GenQueue.PriorityResult.Refused -> "REFUSED"; null -> "NONE" })
+                    val after = j?.let { q.jobs().firstOrNull { x -> x.jobId == it.jobId } }
+                    line("PRIORITY_KEYS_SAME", after != null && after.logicalKey == j.logicalKey && after.requestKey == j.requestKey)
+                }
+                cmd == "workshop" -> {
+                    val jobs = q.jobs()
+                    val v = com.hobbies.tracker.generation.Workshop.view(jobs, Generation.history(app))
+                    line("WS_SUMMARY", v.summary)
+                    line("WS_LINES", v.lines.joinToString("|") { "${it.label}/${it.status}/${if (it.ownerFirst) "first" else "-"}" })
+                    line("WS_OTHER_SAVE", v.otherSave)
+                    val secrets = jobs.flatMap { listOf(it.targetAsset, it.entitlementRef, it.jobId, it.logicalKey, it.requestKey) }
+                    val texts = v.lines.flatMap { listOf(it.label, it.status, it.spoken) } + v.summary
+                    line("WS_LEAK", texts.any { t -> secrets.any { s -> t.contains(s) } })
                 }
                 cmd == "get" -> Unit
                 else -> line("UNKNOWN_COMMAND", cmd)

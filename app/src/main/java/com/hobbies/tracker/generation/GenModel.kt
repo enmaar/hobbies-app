@@ -120,6 +120,11 @@ data class GenRequest(
     val category: String, val targetAsset: String, val entitlementRef: String, val identityVersion: Int = 1,
     val canonVersion: Int = 1, val profile: String = "std", val privacy: GenPrivacy = GenPrivacy.ORDINARY,
     val route: String, val targetVersion: Int = 1, val ordinal: Int = 1,
+    /**
+     * P4-13b (D160): null = the category's class ([GenRules.priorityOf]); [GenRules.OWNER_FIRST] = the owner's "Do this
+     * first" (only the owner's re-queue of a marked job passes it). Not part of any key.
+     */
+    val priority: Int? = null,
 )
 
 object GenKeys {
@@ -173,6 +178,15 @@ object GenRules {
      */
     fun priorityOf(category: String): Int = when (category) { "hero" -> 0; "boss" -> 1; "companion" -> 2; else -> 3 }
 
+    /**
+     * P4-13b (D160): the owner's "Do this first" ahead of every class (stored in the job's priority column). Wire format 1
+     * only knows 0..9, so a batch carries it as 0 ([wirePriority]); the batch goes out in [ORDER] and the gateway's sort by
+     * priority is stable, so the marked job still runs first. Not part of any key, never sent to the journal.
+     */
+    const val OWNER_FIRST = -1
+
+    fun wirePriority(p: Int): Int = p.coerceIn(0, 9)
+
     val ORDER: Comparator<GenJob> = compareBy<GenJob>({ it.priority }, { it.createdAt }, { it.jobId })
 
     fun newJobId(): String = Ids.minted("job")
@@ -187,6 +201,7 @@ object GenRules {
         !ROUTE.matches(r.route) -> "bad route"
         r.identityVersion !in 0..999_999 || r.canonVersion !in 0..999_999 -> "bad version"
         r.ordinal !in 1..999_999 || r.targetVersion !in 1..1_000_000 -> "bad ordinal or target version"
+        r.priority != null && r.priority != OWNER_FIRST && r.priority != priorityOf(r.category) -> "bad priority"
         else -> null
     }
 

@@ -6,13 +6,17 @@ package com.hobbies.tracker.ui.screens
  * whether it comes from the menu, a deep link (open_route) or the back stack.
  */
 object SettingsRoutes {
-    val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about", "design", "artlab", "pictures", "genqueue")
+    val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about", "design", "artlab", "pictures", "genqueue", "workshop")
     private val testOnly = setOf("design", "artlab", "pictures", "genqueue")
 
-    fun pageKey(key: String?, isTest: Boolean): String? =
-        key?.takeIf { it in keys && (isTest || it !in testOnly) }
+    /**
+     * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =
+     * `Generation.enabled`, Hobbies Test today); the gateway card switches it on for the real app, never a side effect.
+     */
+    fun pageKey(key: String?, isTest: Boolean, workshopOn: Boolean = isTest): String? =
+        key?.takeIf { it in keys && (isTest || it !in testOnly) && (workshopOn || it != "workshop") }
 
     /** True for "settings" and every allowed "settings/<key>" route; used for open_route deep links. */
-    fun allowedRoute(route: String, isTest: Boolean): Boolean =
-        route == "settings" || (route.startsWith("settings/") && pageKey(route.removePrefix("settings/"), isTest) != null)
+    fun allowedRoute(route: String, isTest: Boolean, workshopOn: Boolean = isTest): Boolean =
+        route == "settings" || (route.startsWith("settings/") && pageKey(route.removePrefix("settings/"), isTest, workshopOn) != null)
 }
