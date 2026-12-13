@@ -1,6 +1,6 @@
 # P4-15b design: optional prayer reminders
 
-Status: **PROPOSED** (owner card pending; reserves **D166**). Short design, as D161 asked for P4-15b.
+Status: **APPROVED** = **D166** (owner card 2026-12-13 23:19 UTC, "Discreet + on time (recommended)": §2 discreet wording, §3 exact alarms). Short design, as D161 asked for P4-15b.
 **Authorization record (C01):** owner "Yes start both" (project chat, 2026-12-13 23:15 UTC) to the coordinator's
 suggestion "Prayer reminders (P4-15b) … can be built now"; parallel beside P4-17a (sharding tooling) and P5-01 (design
 only) under D99 (max three, no shared persistence contract changed by two batches at once). Branch
