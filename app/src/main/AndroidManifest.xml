@@ -19,6 +19,11 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- B16: the optional short buzz on a level-up or boss kill (Settings › Appearance). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- P4-15b (D166): prayer reminders on the minute. USE_EXACT_ALARM is granted at install on Android 13+ (side-loaded app);
+         SCHEDULE_EXACT_ALARM covers Android 12 and 12L, where it is granted by default. Without them reminders fall back to an
+         inexact alarm. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Optional, granted once from a computer: lets "Pause for banking" turn the blocker back on by itself. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
@@ -228,6 +233,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- P4-15b (D166): the prayer reminder alarm (only the app's own PendingIntents reach it). -->
+        <receiver android:name=".prayer.PrayerReminderReceiver" android:exported="false" />
 
         <receiver android:name=".system.BootReceiver" android:exported="true">
             <intent-filter>

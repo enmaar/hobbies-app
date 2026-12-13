@@ -65,6 +65,8 @@ object PrayerHabit {
         val showOnHome: Boolean = false,
         /** The phone-only hero scene effect shown (an unlocked one), or null. */
         val cosmetic: String? = null,
+        /** P4-15b (D166): optional reminders (off by default; an older box without them reads as off). */
+        val reminders: PrayerReminders.Settings = PrayerReminders.Settings(),
     ) {
         /** The prayers tracked on [date] (from the history; empty before the first setup). */
         fun trackedOn(date: LocalDate): Set<String> =

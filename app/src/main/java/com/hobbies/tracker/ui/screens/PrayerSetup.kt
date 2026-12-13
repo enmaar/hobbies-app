@@ -355,6 +355,9 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
         if (s.on) {
             Gap()
             SwitchRow("Show on Home", "A small \"Habits\" card with the next open salat", s.showOnHome) { save(s.copy(showOnHome = it)) }
+            Gap()
+            PrayerRemindersSection(s) { save(it) }
+            Gap()
             SecondaryButton("Open prayer", onOpenHabits)
         }
         if (boxOn && v.settings.containsKey(PrayerHabit.ID)) TextAction("Delete prayer data", { confirmDelete = true }, danger = true)
@@ -397,5 +400,7 @@ private fun groupsFor(tracked: List<String>, s: PrayerHabit.Setup,
  */
 internal suspend fun afterPrivateBoxChange(ctx: android.content.Context) {
     runCatching { Habits.refresh(ctx); com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) }
+    // P4-15b (D166): a restored or deleted box moves the prayer reminder alarm with it.
+    runCatching { com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(ctx) }
 }
 
