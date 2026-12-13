@@ -346,18 +346,18 @@ Reviewer A 8.6 BLOCK, reviewer B 8.5 BLOCK (no data-loss, restore or signing ris
   a public README, Play date from the listing.
 - **Owner input after round 1:** automatic stay detection added as the main way (§3.2 V6, C09 for the test build).
 
-**Round 2 (corrective, on `5cc7159`):** reviewer A 9.0 ACCEPT WITH MINOR FOLLOW-UP, reviewer B 8.8 BLOCK (no
+**Round 2 (corrective, on `5cc7159`):** reviewer A 8.8 BLOCK, reviewer B 9.0 ACCEPT WITH MINOR FOLLOW-UP (no
 double pay or retro grant left; gaps in the new automatic detection). Applied:
-- **Missed or late exit could count a pass-by** (both): every count needs a fresh confirming reading; stay measured to
+- **Missed or late exit could count a pass-by**: every count needs a fresh confirming reading; stay measured to
   the last confirmed in-circle reading; pending-exit time for the jitter rule; acceptance row 5 (§3.2).
-- **Re-arming after reboot/update; stale presence** (both): `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`, mutable intent,
+- **Re-arming after reboot/update; stale presence**: `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`, mutable intent,
   4-hour expiry, day rule for stays crossing 04:00 (§3.2).
-- **Real gym spot in Hobbies Test vs "synthetic only"** (B): real spot only in Test's own box during the C09 window,
+- **Real gym spot in Hobbies Test vs "synthetic only"**: real spot only in Test's own box during the C09 window,
   deleted at cleanup, never in hook output or reports (§3.2, §3.7).
-- **Delete-data effect and tombstone bodies** (both): stated on the dialog and the card; residual in §8.
-- **Weeks becoming final with the app open** (B): reconcile on the game-day change (§3.2).
-- **Week-state edges** (both): weeks before the first switch-on excluded; `off` = off at the week's start (no mid-week
+- **Delete-data effect and tombstone bodies**: stated on the dialog and the card; residual in §8.
+- **Weeks becoming final with the app open**: reconcile on the game-day change (§3.2).
+- **Week-state edges**: weeks before the first switch-on excluded; `off` = off at the week's start (no mid-week
   bypass, no harsh mid-week re-enable); uncapped forward pause stated on the card; first-week stamp kept as a claim so
   an older box restore can't reset it; rest cap year and met-week rule (§3.1).
-- **Gate for the C09 test** (A): G09 named. **Play services** (both): owner approval. **Permission flow per API level and
-  approximate-only** (A). **Stable spot ids** (B), which also serve the owner's 17:15 request to add other gyms later.
+- **Gate for the C09 test**: G09 named. **Play services**: owner approval. **Permission flow per API level and
+  approximate-only**. **Stable spot ids**, which also serve the owner's 17:15 request to add other gyms later.
