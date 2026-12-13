@@ -206,7 +206,8 @@ object FitnessApp {
         if (!PrivateBox.isOn(c)) return
         val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: return
         val s = v.settings
-        val wipe = testSpots || (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil)
+        // Review N1: decided on this fresh read only: the kill switch wipes while it is still off, the test window only once it ended.
+        val wipe = (testSpots && !s.auto) || (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil)
         val ids = PrivateBox.guarded(c, emptyList<String>()) { FitnessDetect.cleanup(store(c), v, wipe, today()).second }
         ids.forEach { removeAlert(c, it); cancelAlarm(c, it) }
         Habits.refresh(c)
@@ -222,7 +223,7 @@ object FitnessApp {
         val s = v.settings
         if (!autoActive(c, s)) {
             s.spots.forEach { removeAlert(c, it.id); cancelAlarm(c, it.id) }
-            if (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil) cleanupLocked(c, testSpots = true)
+            if (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil) cleanupLocked(c, testSpots = false)
             return
         }
         // Review F2: in Hobbies Test the system drops the alerts by itself when the 14-day window ends.
@@ -299,7 +300,8 @@ object FitnessApp {
             FitnessDetect.Alarm.Cancel -> cancelAlarm(c, spotId)
             null -> {}
         }
-        if (o.code == "inactive") rearm(c)
+        // Review N2: "stale" can mean detection was no longer allowed at the write: re-arm decides on the box as it is now.
+        if (o.code == "inactive" || o.code == "stale") rearm(c)
         o.code
     }
 

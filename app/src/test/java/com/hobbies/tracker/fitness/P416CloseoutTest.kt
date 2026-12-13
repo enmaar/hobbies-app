@@ -182,9 +182,10 @@ class P416CloseoutTest {
 
     @Test fun backInsideAfterTheExitGraceRestartsTheStay() {
         val t0 = 1_000_000_000L
-        val stay = PresenceBody(spot.id, t0, "UTC", pendingExit = t0 + 20 * 60_000L)
+        val stay = PresenceBody(spot.id, t0, "UTC", pendingExit = t0 + 26 * 60_000L)
         val at = stay.pendingExit!! + Presence.JITTER_MS + 60_000L // past the grace, and past the stay time from t0
         val next = Presence.onAlarm(stay, at, inside)
+        assertTrue(at >= t0 + Presence.STAY_MS) // the old rule would count here, from t0
         assertFalse("never counted from the original entrance", next is Presence.Next.Count)
         assertTrue(next is Presence.Next.Wait)
         val w = next as Presence.Next.Wait
