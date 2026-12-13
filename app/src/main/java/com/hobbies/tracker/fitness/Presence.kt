@@ -67,7 +67,9 @@ object Presence {
     fun onAlarm(old: PresenceBody?, now: Long, r: Reading?): Next {
         old ?: return Next.Ignore
         if (now - old.enteredAt > EXPIRY_MS) return Next.Close
-        if (old.pendingExit != null && now - old.pendingExit >= JITTER_MS && r?.confirmsInside != true) return Next.Close
+        // Closeout F04: after the exit grace the stay can't be shown to be continuous: inside again = a NEW stay from now.
+        if (old.pendingExit != null && now - old.pendingExit >= JITTER_MS)
+            return if (r?.confirmsInside == true) Next.Wait(PresenceBody(old.spot, now, old.zone), now + STAY_MS) else Next.Close
         if (r == null || (!r.confirmsInside && !r.confirmsOutside)) return Next.Wait(old, minOf(now + RETRY_MS, old.enteredAt + EXPIRY_MS))
         if (r.confirmsOutside) return Next.Close
         // A confirmed reading inside: counts once the stay reached its time (measured to THIS reading, never to a callback).

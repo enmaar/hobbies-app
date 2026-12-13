@@ -26,25 +26,29 @@ object FitnessDetect {
         val s = v.settings
         if (!autoOk(s, now())) return Outcome("inactive", Alarm.Cancel, removeAlert = true)
         val spot = s.spots.firstOrNull { it.id == spotId } ?: run {
-            store.presence(spotId, null, today())
+            if (v.presence[spotId] != null) store.detect(spotId, v, Presence.Next.Close, { true }, today(), today(), requireSpot = false)
             return Outcome("nospot", Alarm.Cancel, removeAlert = true)
         }
         val old = v.presence[spotId]
+        // The reading is taken here, with no box lock held; the write below checks the box is still as read (closeout F01).
         val next = when (kind) {
             "enter" -> Presence.onEnter(old, spotId, now(), zone)
             "exit" -> Presence.onExit(old, now(), read(spot))
             else -> Presence.onAlarm(old, now(), read(spot))
         }
+        if (next == Presence.Next.Ignore) return Outcome("ignore")
+        val day = (next as? Presence.Next.Count)?.day
+        val r = store.detect(spotId, v, next, { autoOk(it, now()) }, visitToday = day?.let { maxOf(it, today()) } ?: today(), today = today())
+        if (!r.ok) {
+            // Something newer decided (restore, switch, removed spot, newer stay): it handles its own alarms and alerts.
+            if (r.code == FitnessStore.STALE || r.code == "BOX-E46" || r.code == "BOX-OFF") return Outcome("stale")
+            // The write failed: the stay is kept (nothing used up) and checked again soon (closeout F03).
+            return Outcome("retry:${r.code}", Alarm.Set(now() + Presence.RETRY_MS))
+        }
         return when (next) {
-            is Presence.Next.Count -> {
-                val p = old!!
-                val r = store.visit(next.day, "auto", p.zone, p.enteredAt + Presence.STAY_MS, maxOf(next.day, today()), null, reconcileToday = today())
-                store.presence(spotId, null, today())
-                Outcome("count:${r.code}", Alarm.Cancel)
-            }
-            is Presence.Next.Wait -> { store.presence(spotId, next.body, today()); Outcome("wait", Alarm.Set(next.at)) }
-            Presence.Next.Close -> { store.presence(spotId, null, today()); Outcome("close", Alarm.Cancel) }
-            Presence.Next.Ignore -> Outcome("ignore")
+            is Presence.Next.Count -> Outcome("count:${r.code}", Alarm.Cancel)
+            is Presence.Next.Wait -> Outcome("wait", Alarm.Set(next.at))
+            else -> Outcome("close", Alarm.Cancel)
         }
     }
 
@@ -54,10 +58,8 @@ object FitnessDetect {
      * alarms the caller removes (empty = nothing was cleaned).
      */
     suspend fun cleanup(store: FitnessStore, seen: FitnessView, wipe: Boolean, today: LocalDate): Pair<BoxResult, List<String>> {
-        val ids = (seen.settings.spots.map { it.id } + seen.presence.keys).distinct()
-        seen.presence.keys.forEach { store.presence(it, null, today) }
-        val r = if (wipe) store.editSettings(null, today) { x -> x.copy(auto = false, testUntil = null, spots = emptyList()) }
-            else BoxResult.ok("closed")
-        return r to ids
+        val r = store.endDetection(seen, wipe, today)
+        // Only a cleanup that holds on the box as it is now removes alerts (closeout F02: never those of a restored box).
+        return r to (if (r.ok) (seen.settings.spots.map { it.id } + seen.presence.keys).distinct() else emptyList())
     }
 }

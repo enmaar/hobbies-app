@@ -44,6 +44,8 @@ object FitnessApp {
     data class Fix(val lat: Double, val lng: Double, val accuracy: Float, val mock: Boolean)
 
     private val detectLock = Mutex()
+    /** Closeout F02: a cleanup's write and the alerts it removes, and a re-arm's read and the alerts it adds, never interleave. */
+    private val armLock = Mutex()
 
     private fun store(c: Context) = FitnessStore(PrivateBox.engine(c), clock)
     fun zone(): ZoneId = ZoneId.systemDefault()
@@ -109,7 +111,7 @@ object FitnessApp {
     suspend fun removeSpot(c: Context, id: String, gen: Long): BoxResult {
         val r = edit(c, gen) { s -> s.copy(spots = s.spots.filter { it.id != id }) }
         // Review F1: the system alert for the removed spot goes too (Android keeps no removed place).
-        if (r.ok) { run(c) { it.presence(id, null, today()) }; removeAlert(c, id); cancelAlarm(c, id) }
+        if (r.ok) { closeStay(c, id); removeAlert(c, id); cancelAlarm(c, id) }
         return r
     }
 
@@ -198,7 +200,9 @@ object FitnessApp {
      * Kill switch, 14-day auto-off (Hobbies Test) or permission gone: alerts and alarms removed, open stay records deleted;
      * in Hobbies Test the saved real gym spots are deleted too (C09).
      */
-    suspend fun cleanup(c: Context, testSpots: Boolean) {
+    suspend fun cleanup(c: Context, testSpots: Boolean) = armLock.withLock { cleanupLocked(c, testSpots) }
+
+    private suspend fun cleanupLocked(c: Context, testSpots: Boolean) {
         if (!PrivateBox.isOn(c)) return
         val v = PrivateBox.guarded(c, null) { store(c).fresh(today()) } ?: return
         val s = v.settings
@@ -209,14 +213,16 @@ object FitnessApp {
     }
 
     /** (Re)registers one proximity alert per spot while detection is allowed; otherwise removes them (and cleans up). */
-    suspend fun rearm(c: Context) {
+    suspend fun rearm(c: Context) = armLock.withLock { rearmLocked(c) }
+
+    private suspend fun rearmLocked(c: Context) {
         if (!PrivateBox.isOn(c)) return
         Habits.refresh(c)
         val v = view()
         val s = v.settings
         if (!autoActive(c, s)) {
             s.spots.forEach { removeAlert(c, it.id); cancelAlarm(c, it.id) }
-            if (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil) cleanup(c, testSpots = true)
+            if (BuildConfig.IS_TEST && s.testUntil != null && clock() >= s.testUntil) cleanupLocked(c, testSpots = true)
             return
         }
         // Review F2: in Hobbies Test the system drops the alerts by itself when the 14-day window ends.
@@ -224,9 +230,19 @@ object FitnessApp {
         s.spots.forEach { addAlert(c, it, expires) }
         // Open stays are resumed (their alarm again) or closed when their spot is gone.
         v.presence.forEach { (id, p) ->
-            if (s.spots.none { it.id == id }) run(c) { it.presence(id, null, today()) }
+            if (s.spots.none { it.id == id }) closeStay(c, id)
             else setAlarm(c, id, maxOf(clock() + 60_000L, p.enteredAt + Presence.STAY_MS))
         }
+    }
+
+    /** Ends the stay record of a spot that is no longer saved, only on the box as just read (closeout F01). */
+    private suspend fun closeStay(c: Context, spotId: String) {
+        PrivateBox.guarded(c, Unit) {
+            val v = store(c).fresh(today()) ?: return@guarded
+            if (v.presence[spotId] != null && v.settings.spots.none { it.id == spotId })
+                store(c).detect(spotId, v, Presence.Next.Close, { true }, today(), today(), requireSpot = false)
+        }
+        Habits.refresh(c)
     }
 
     private fun proximityIntent(c: Context, spotId: String, create: Boolean): PendingIntent? {

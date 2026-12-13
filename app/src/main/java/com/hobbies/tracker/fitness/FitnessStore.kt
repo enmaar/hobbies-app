@@ -58,6 +58,8 @@ data class FitnessView(
     val visits: Map<LocalDate, String>,
     val rests: Set<LocalDate>,
     val presence: Map<String, PresenceBody>,
+    /** The box generation this view was read at (closeout F01/F02: a decision made on it is written only if it still holds). */
+    val gen: Long = 0,
 ) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
@@ -87,7 +89,7 @@ data class FitnessView(
             val first = firstOn(v.claims)
             val res = FitnessRules.evaluate(FitnessRules.Input(visits.keys, rests, s.switches, first, today), rates)
             val claimed = v.claims.mapValues { it.value.amount }
-            return FitnessView(s, first, res, FitnessRules.countedXp(res, claimed), FitnessRules.stage(v.claims.keys, res), visits, rests, presence)
+            return FitnessView(s, first, res, FitnessRules.countedXp(res, claimed), FitnessRules.stage(v.claims.keys, res), visits, rests, presence, v.gen)
         }
     }
 }
@@ -251,6 +253,69 @@ class FitnessStore(private val box: BoxEngine, private val clock: () -> Long = {
         }
     }
 
+    /**
+     * Closeout F01/F03: applies one detection decision [next] for [spot], decided on [seen] plus a location reading taken
+     * WITHOUT the box lock, only if the box is still as it was seen: the same generation (no restore or delete), the same
+     * detection session (switch and test window unchanged, [autoOk] still true), the spot still saved (unless
+     * [requireSpot] is false: closing the stay of a removed spot) and the same stay record. A count writes the visit AND ends
+     * its stay in this one transaction, so a failed write uses nothing up and an undone visit is never counted again.
+     */
+    suspend fun detect(spot: String, seen: FitnessView, next: Presence.Next, autoOk: (FitnessSettings) -> Boolean,
+                       visitToday: LocalDate, today: LocalDate, requireSpot: Boolean = true): BoxResult {
+        val now = clock()
+        var refused: String? = null
+        val r = change(seen.gen, today) { c ->
+            val fv = FitnessView.of(HabitView.of(c, 0), today, rates)
+            val s = fv.settings
+            val sameSession = s.auto == seen.settings.auto && s.testUntil == seen.settings.testUntil
+            if (requireSpot && (!sameSession || !autoOk(s) || s.spots.none { it.id == spot })) { refused = STALE; return@change null }
+            if (fv.presence[spot] != seen.presence[spot]) { refused = STALE; return@change null }
+            val rid = HabitIds.recordId(FitnessIds.presenceKey(spot))
+            val old = c.records.firstOrNull { it.id == rid }
+            val end = old?.takeIf { !(it.deleted && it.body == "{}") }?.copy(deleted = true, updatedAt = now, body = "{}")
+            when (next) {
+                is Presence.Next.Count -> {
+                    val p = seen.presence[spot] ?: run { refused = STALE; return@change null }
+                    val recs = ArrayList<PrivateRecord>()
+                    val vid = HabitIds.recordId(FitnessIds.visit(next.day))
+                    val oldVisit = c.records.firstOrNull { it.id == vid }
+                    // The visit (unless one is live or the day can't be changed any more); the stay ends either way.
+                    if (s.on && FitnessRules.canEditVisit(next.day, visitToday, fv.firstOn) && (oldVisit == null || oldVisit.deleted)) {
+                        val body = json.encodeToString(MarkBody.serializer(),
+                            MarkBody(FitnessIds.HABIT, next.day.toString(), FitnessIds.SLOT, p.enteredAt + Presence.STAY_MS, p.zone, "auto"))
+                        recs += PrivateRecord(vid, HabitIds.KIND_MARK, oldVisit?.createdAt ?: now, now, false, body)
+                    }
+                    end?.let { recs += it }
+                    recs.ifEmpty { null }
+                }
+                is Presence.Next.Wait -> listOf(PrivateRecord(rid, FitnessIds.KIND_PRESENCE, old?.createdAt ?: now, now, false,
+                    json.encodeToString(PresenceBody.serializer(), next.body)))
+                Presence.Next.Close -> end?.let { listOf(it) }
+                Presence.Next.Ignore -> null
+            }
+        }
+        return refused?.let { BoxResult(false, it, FitnessMessages.text(it)) } ?: r
+    }
+
+    /**
+     * Closeout F02: the detection cleanup decided on [seen]: every open stay record ends and, with [wipe], automatic
+     * detection is switched off and the gym spots are removed (Hobbies Test, C09). Written only if the box is still as seen:
+     * the same generation (a restore wins) and the same session (a test window switched on meanwhile is never ended).
+     */
+    suspend fun endDetection(seen: FitnessView, wipe: Boolean, today: LocalDate): BoxResult {
+        val now = clock()
+        var refused: String? = null
+        val r = change(seen.gen, today) { c ->
+            val s = settingsOf(c)
+            if (s.auto != seen.settings.auto || s.testUntil != seen.settings.testUntil) { refused = STALE; return@change null }
+            val recs = c.records.filter { it.kind == FitnessIds.KIND_PRESENCE && !(it.deleted && it.body == "{}") }
+                .map { it.copy(deleted = true, updatedAt = now, body = "{}") }.toMutableList()
+            if (wipe && (s.auto || s.testUntil != null || s.spots.isNotEmpty())) recs += settingsRecord(c, s.copy(auto = false, testUntil = null, spots = emptyList()), now)
+            recs.ifEmpty { null }
+        }
+        return refused?.let { BoxResult(false, it, FitnessMessages.text(it)) } ?: r
+    }
+
     /** Records private level cards [levels] that aren't recorded yet (shown once). */
     suspend fun levels(levels: Collection<Int>, today: LocalDate): BoxResult =
         change(null, today, extraClaims = { c -> levels.map { PrivateClaim(FitnessIds.level(it), clock(), 0) }.filter { l -> c.claims.none { it.eventId == l.eventId } } }) { null }
@@ -260,6 +325,11 @@ class FitnessStore(private val box: BoxEngine, private val clock: () -> Long = {
      * its gym spots) becomes a tombstone with an empty body. Claims stay (rule 5): stages and milestones stay unlocked, and
      * fitness XP leaves the Hero bar because no visit is live any more.
      */
+    companion object {
+        /** The box changed between the decision and its write (restore, switch, spot, newer stay): nothing written. */
+        const val STALE = "FIT-STALE"
+    }
+
     suspend fun delete(gen: Long?): BoxResult {
         val now = clock()
         return box.changeWithSafetyCopy(gen) { c ->
@@ -280,6 +350,7 @@ object FitnessMessages {
         "FIT-E02" -> "A rest week can only be set for this week or last week (until Wednesday)."
         "FIT-E03" -> "You've used all ${FitnessRules.REST_CAP} rest weeks this year."
         "FIT-E04" -> "Couldn't confirm the place."
+        FitnessStore.STALE -> "Something changed meanwhile; nothing was written."
         "FIT-E05" -> "You can save up to ${FitnessSettings.MAX_SPOTS} gym spots."
         "FIT-E06" -> "This reading isn't precise enough (needs 30 m or better). Try again near a window."
         else -> code
