@@ -65,6 +65,11 @@ interface SaveStores {
      * kept), so no backup ever says it carries bytes that aren't there.
      */
     suspend fun checkPictureFiles() {}
+    /**
+     * P4-12b (D159): the private box pointer this snapshot carries (null: no box, or no verified copy yet). Read once per
+     * snapshot; the box records each one, so its pruning keeps the copies kept backups point to.
+     */
+    suspend fun readPrivatePointer(): com.hobbies.tracker.privatebox.BoxPointer? = null
 }
 
 /**
@@ -183,7 +188,7 @@ class RestoreEngine(
             val b = readAll()
             if (a.fp == b.fp) return BackupFormat.make(b.items, b.logs, b.hero, b.settings, isTestApp, appVersion, clock(),
                 BackupFormat.dayRuleExtras(b.dayRuleAt) + BackupFormat.opsExtras(stores.readOps()) + BackupFormat.uiExtras(b.ui) +
-                    BackupFormat.libraryExtras(b.library))
+                    BackupFormat.libraryExtras(b.library) + BackupFormat.privateBoxExtras(stores.readPrivatePointer()))
             if (attempt < SNAPSHOT_TRIES - 1) kotlinx.coroutines.delay(150L * (attempt + 1))
         }
         throw IllegalStateException("Your save kept changing while the backup was being made. Try again in a moment.")

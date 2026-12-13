@@ -174,6 +174,20 @@ object BackupFormat {
         return com.hobbies.tracker.pictures.PictureManifest.decode(e)
     }
 
+    /**
+     * P4-12b (D159): which encrypted private box copy belongs with this save, in `extras.privateBox` (no format bump, like
+     * [EXTRA_UI]: an older app keeps `extras` as it is, so the seal matches, and it simply restores the game only, which is
+     * the default anyway). Only {boxId, keyId, run, sha256}: nothing about the box's contents, size or dates.
+     */
+    const val EXTRA_PRIVATE_BOX = "privateBox"
+
+    fun privateBoxExtras(p: com.hobbies.tracker.privatebox.BoxPointer?): Map<String, JsonElement> =
+        if (p == null) emptyMap() else mapOf(EXTRA_PRIVATE_BOX to canon.encodeToJsonElement(com.hobbies.tracker.privatebox.BoxPointer.serializer(), p))
+
+    /** The box pointer a backup carries, or null (none, or unreadable: a damaged pointer only means "no box part"). */
+    fun privateBoxOf(d: BackupData): com.hobbies.tracker.privatebox.BoxPointer? =
+        d.extras[EXTRA_PRIVATE_BOX]?.let { runCatching { json.decodeFromJsonElement(com.hobbies.tracker.privatebox.BoxPointer.serializer(), it) }.getOrNull() }
+
     fun seal(d: BackupData): BackupData = d.copy(checksum = checksumOf(d))
 
     fun checksumOf(d: BackupData): String = sha256(canon.encodeToString(BackupData.serializer(), d.copy(checksum = null)))

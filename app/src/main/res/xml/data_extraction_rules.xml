@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- P4-12b (D159): the private box lives in noBackupFilesDir/private/ (box.db, keys, copies, safety copies), which
+         Android never backs up or transfers. No rule here may include the "root" domain or no_backup/ (a unit test checks). -->
     <cloud-backup>
         <include domain="database" path="."/>
         <include domain="file" path="datastore/"/>

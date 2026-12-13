@@ -185,6 +185,23 @@ fun BackupSection(state: AppState, s: Settings) {
             Spacer(Modifier.height(8.dp))
             Where("On this phone", sum.phone, s.lastBackupAt, s.backupError)
             Where("In your backup folder", sum.folder, s.lastFolderBackupAt, s.folderError)
+            // P4-12b (D159): the private box's own line (only when a box is on; it never changes the game backup's health).
+            if (com.hobbies.tracker.privatebox.PrivateBox.isOn(ctx)) {
+                var boxLine by remember { mutableStateOf<Pair<String, Color>?>(null) }
+                LaunchedEffect(reload, s.lastBackupAt) {
+                    boxLine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.hobbies.tracker.privatebox.PrivateBox.guarded(ctx, null) {
+                            val st = com.hobbies.tracker.privatebox.PrivateBox.engine(ctx).status()
+                            when {
+                                st.copyError != null -> ("Private box copy failed: " + com.hobbies.tracker.privatebox.BoxMessages.text(st.copyError)) to C.Amber
+                                st.pointer != null -> "Private box: an encrypted copy was checked with the last backup" to Ok
+                                else -> "Private box: no checked copy yet" to C.Amber
+                            }
+                        }
+                    }
+                }
+                boxLine?.let { (t, tint) -> Text(t, color = tint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+            }
 
             Spacer(Modifier.height(12.dp))
             // Ticks only when the newest copy on the phone was written and checked recently.
@@ -288,6 +305,10 @@ fun BackupSection(state: AppState, s: Settings) {
         // P4-12a review round 1: where the backup's picture files are (on this phone, in the backup folder, or missing).
         var pictureWhere by remember(p) { mutableStateOf<String?>(null) }
         LaunchedEffect(p) { pictureWhere = Backups.pictureAvailability(ctx, p.ok.data) }
+        // P4-12b (D159): the backup's private box part. Default: game only; the combined choice is explicit.
+        val boxOffer = remember(p) { com.hobbies.tracker.backup.BoxRestore.offer(ctx, p.ok.data) }
+        var alsoBox by remember(p) { mutableStateOf(false) }
+        var boxCode by remember(p) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Restore this backup?") },
@@ -313,6 +334,16 @@ fun BackupSection(state: AppState, s: Settings) {
                         else -> "$n (${pv.pictureFiles ?: 0} files, checked before anything changes)"
                     })
                     pictureWhere?.let { Fact("Picture files", it) }
+                    boxOffer?.let { o ->
+                        Fact("Private box", o.line)
+                        if (o.canCombine) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Checkbox(checked = alsoBox, onCheckedChange = { alsoBox = it })
+                                Text("Also restore the private box", color = C.Text, fontSize = 13.sp)
+                            }
+                            if (alsoBox) com.hobbies.tracker.ui.components.Field(boxCode, { boxCode = it }, "Recovery code (only if this phone lacks the key)", secret = true)
+                        }
+                    }
                     if (p.ok.warnings.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         p.ok.warnings.forEach { Text("⚠ $it", color = C.Amber, fontSize = 12.sp) }
@@ -329,12 +360,31 @@ fun BackupSection(state: AppState, s: Settings) {
             confirmButton = {
                 TextButton(onClick = {
                     val data = p.ok.data
+                    val withBox = alsoBox && boxOffer?.pointer != null
+                    val pointer = boxOffer?.pointer
+                    val code = boxCode
                     pending = null
                     scope.launch {
                         busy = "Restoring…"
+                        // P4-12b: with the private box, its copy is opened and checked BEFORE the game restore commits.
+                        val prep = if (withBox) com.hobbies.tracker.backup.BoxRestore.prepare(ctx, pointer!!, code) else null
+                        if (prep is com.hobbies.tracker.privatebox.BoxEngine.Prep.Failed) {
+                            result = "Nothing was changed. Private box: ${prep.result.message}"
+                            busy = null; reload++
+                            return@launch
+                        }
                         val r = runCatching { Backups.restore(ctx, data) }
                             .getOrElse { com.hobbies.tracker.backup.RestoreResult.NotStarted(Backups.friendly(it)) }
-                        result = Backups.describe(r)
+                        val boxLine = when {
+                            prep is com.hobbies.tracker.privatebox.BoxEngine.Prep.Ready && r is com.hobbies.tracker.backup.RestoreResult.Restored ->
+                                com.hobbies.tracker.backup.BoxRestore.commit(ctx, prep.prepared).let { b ->
+                                    if (b.ok) " ${b.message}" else " Only the game was restored. Private box: ${b.message}"
+                                }
+                            prep != null -> " The private box was not touched."
+                            boxOffer != null -> " The private box on this phone was not changed (game only)."
+                            else -> ""
+                        }
+                        result = Backups.describe(r) + boxLine
                         busy = null; reload++
                     }
                 }) { Text("Restore", color = C.Rose) }
