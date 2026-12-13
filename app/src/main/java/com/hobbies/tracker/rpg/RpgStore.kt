@@ -29,6 +29,10 @@ class RpgStore(private val context: Context) {
          */
         const val FREEZE_READY = Stable.FREEZE_READY
         const val SAVE_FAILED = "Couldn't save. Nothing was spent."
+        /** P4-14b: the safety copy written before the hero's first favourite, look or Cozy mark. */
+        const val SAFETY_TAG = "p414b"
+        /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
+        internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -86,9 +90,50 @@ class RpgStore(private val context: Context) {
     // ------------------------------------------------------------------ setup
 
     /** Makes the hero. Past progress is counted, so the hero starts at a fitting level with the loot already earned. */
-    suspend fun create(cls: HeroClass, name: String) {
+    suspend fun create(cls: HeroClass, name: String, favourite: Moment? = null) {
         update { it.copy(heroClass = cls.name, name = name.trim().ifBlank { "Hero" }, startedAt = if (it.startedAt > 0) it.startedAt else System.currentTimeMillis(), seed = if (it.seed != 0L) it.seed else System.nanoTime()) }
-        runCatching { process(firstTime = true) }.onFailure { com.hobbies.tracker.system.CrashLog.error(context, "first rewards", it) }
+        // P4-14b: the first round books the past progress at the class rule (as before) and finishes the hero's set-up;
+        // the favourite is written at the end of that same round, so the set-up can never erase it. (A brand-new hero has
+        // nothing to protect yet, so no safety copy is made here.)
+        val then: ((RpgState) -> RpgState)? = favourite?.let { m -> { st -> Stable.withFavourite(st, m, System.currentTimeMillis()) } }
+        runCatching { process(firstTime = true, then = then) }.onFailure { com.hobbies.tracker.system.CrashLog.error(context, "first rewards", it) }
+    }
+
+    // ------------------------------------------------------------------ P4-14b: favourite hobby, look and Cozy (D157, D158)
+
+    enum class MarkResult { DONE, BLOCKED, NO_BACKUP, FAILED }
+
+    /** Hobbies Test only (P414bHooks): the next safety copy fails, to prove the fail-closed path on a device. */
+    @Volatile internal var failNextCopyForTest = false
+
+    /** True while the favourite picker and the Cozy switch can be used (not during a restore or on a read-only hero). */
+    fun canMark(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && Stable.canMark(_state.value)
+
+    suspend fun setFavourite(m: Moment): MarkResult = mark { st, now -> Stable.withFavourite(st, m, now) }
+    suspend fun setCozy(on: Boolean): MarkResult = mark { st, now -> Stable.withCozy(st, on, now) }
+
+    /**
+     * One mark, written safely ([MarkFlow]): before the hero's first mark ever, a checked safety copy of everything (fail
+     * closed: no copy, no change). Then, with progress paused, one reward round that first books every minute already
+     * logged at the rate valid until now and adds the mark in the same locked save, so minutes from before a pick never
+     * get the new rate. The whole mark is bound to the restore generation it started on.
+     */
+    private suspend fun mark(f: (RpgState, Long) -> RpgState): MarkResult {
+        val r = MarkFlow.run(
+            allowed = ::canMark,
+            generation = { markGuard.current() },
+            hasMarks = { _state.value.stable.let { it.favs.isNotEmpty() || it.looks.isNotEmpty() || it.modes.isNotEmpty() } },
+            safetyCopy = {
+                if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+                com.hobbies.tracker.backup.Backups.safetyCopy(context, SAFETY_TAG)
+            },
+            progressPaused = { block -> context.repo.withProgressPaused { block() } },
+            round = { gen, then -> process(expectGen = gen, then = then) },
+            apply = { st -> if (Stable.canMark(st)) f(st, System.currentTimeMillis()) else st },
+            onCopyFailed = { CrashLog.error(context, "P4-14b safety copy", it) },
+        )
+        WidgetUpdater.update(context)
+        return r
     }
 
     // ------------------------------------------------------------------ rewards
@@ -98,10 +143,12 @@ class RpgStore(private val context: Context) {
      * when the round's result is on disk (or there was nothing to pay); false when it couldn't run or its save failed, so
      * a Boss defeated recap waiting on it is not opened (it is tried again later).
      */
-    suspend fun process(firstTime: Boolean = false): Boolean {
+    suspend fun process(firstTime: Boolean = false, then: ((RpgState) -> RpgState)? = null, expectGen: MarkGuard.Token? = null): Boolean {
         // No rewards are worked out while a backup is being restored (B02b).
         if (com.hobbies.tracker.backup.RestoreGuard.active) return false
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
+        // P4-14b closeout F01: a mark's round runs only on the save the mark started on (checked again in the locked save).
+        if (expectGen != null && (restoreGen != expectGen.restore || !markGuard.still(expectGen))) return false
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
@@ -128,12 +175,15 @@ class RpgStore(private val context: Context) {
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
             if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) { stale = true; return@update start }
+            // P4-14b closeout F01-R: a mark's round saves nothing once its save is gone (restore, or the hero replaced online).
+            if (expectGen != null && !markGuard.still(expectGen)) { stale = true; return@update start }
             // B03a: the hero comes back migrated (once) and with its stable inputs brought up to date; that is saved too.
             val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, protect = book.paidAfter(readTick))
             // P4-07 closeout (finding 5): an event id is paid (and celebrated) once, also if it came twice.
             val events = events0.distinctBy { it.id }
             val base = hero.state
-            if (events.isEmpty() && hero.level == base.lastLevel) return@update base
+            // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
+            if (events.isEmpty() && hero.level == base.lastLevel) return@update then?.invoke(base) ?: base
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
             }
@@ -185,7 +235,8 @@ class RpgStore(private val context: Context) {
             }
             // Tagged recap rewards are kept apart from the 12-moment cap, so a recap never loses its rewards.
             val keptTagged = st.pending.filter { it.item != null }
-            st.copy(lastLevel = hero.level, pending = keptTagged + tagged + (st.pending.filter { it.item == null } + moments).takeLast(12))
+            val done = st.copy(lastLevel = hero.level, pending = keptTagged + tagged + (st.pending.filter { it.item == null } + moments).takeLast(12))
+            then?.invoke(done) ?: done
         }
         // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
         if (!commit.ok || stale) return false
@@ -392,13 +443,19 @@ class RpgStore(private val context: Context) {
 
     suspend fun setTitle(id: String?) { update { it.copy(title = id) }; WidgetUpdater.update(context) }
     suspend fun rename(name: String) { update { it.copy(name = name.trim().ifBlank { "Hero" }) }; WidgetUpdater.update(context) }
-    suspend fun changeClass(cls: HeroClass) { update { it.copy(heroClass = cls.name) }; WidgetUpdater.update(context) }
+    /**
+     * A new look (class). P4-14b: on a set-up hero it is recorded in the class history and goes through [mark] (the class
+     * rule still decides the XP until a favourite is picked, so pending minutes are booked first).
+     */
+    suspend fun changeClass(cls: HeroClass): MarkResult {
+        if (!Stable.canMark(_state.value)) { update { it.copy(heroClass = cls.name) }; WidgetUpdater.update(context); return MarkResult.DONE }
+        return mark { st, now -> Stable.withLook(st, cls, now) }
+    }
 
     // ------------------------------------------------------------------ online profile
 
     /** The saved state plus a short summary that the web version and Claude can read. */
-    suspend fun cloudJson(): JsonElement {
-        val st = _state.value
+    suspend fun cloudJson(st: RpgState = _state.value): JsonElement {
         // P4-07 (D141): the ledger is phone only; the online hero row never carries it.
         val base = json.encodeToJsonElement(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList())) as JsonObject
         if (st.cls == null) return base
@@ -441,9 +498,10 @@ class RpgStore(private val context: Context) {
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
+        // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
         // first; if that fails, nothing is replaced.
-        val ok = book.replaceFromCloud(normalize(decoded, "recovery"))
+        val ok = markGuard.replacing { book.replaceFromCloud(normalize(decoded, "recovery")) }
         if (ok) WidgetUpdater.update(context)
         return ok
     }
@@ -468,7 +526,10 @@ class RpgStore(private val context: Context) {
     /** The full saved state for a backup file (pending celebrations included). */
     fun backupJson(): JsonElement = json.encodeToJsonElement(RpgState.serializer(), _state.value)
 
-    fun fingerprintSource(): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(_state.value).copy(pending = emptyList()))
+    fun fingerprintSource(st: RpgState = _state.value): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList()))
+
+    /** P4-14b re-review F03-R: the hero row and its fingerprint from ONE read of the hero (what is sent = what is acknowledged). */
+    suspend fun cloudExact(): Pair<JsonElement, Int> { val st = _state.value; return cloudJson(st) to fingerprintSource(st).hashCode() }
 
     /** P4-07: the read-only line for Settings › Backup & recovery ("Reward records: N · books balance"), or null. */
     fun ledgerSummary(): String? = Ledger.summary(_state.value)

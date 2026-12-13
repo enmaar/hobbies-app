@@ -82,8 +82,8 @@ class Repository(
      */
     private fun withSavedDays(s: Snapshot, hero: com.hobbies.tracker.rpg.RpgState?, dayRuleAt: Long): Snapshot {
         if (hero?.cls == null) return s.copy(dayClock = Snapshot.herolessClock(dayRuleAt))
-        val (clock, saved) = runCatching { com.hobbies.tracker.rpg.Rpg.streakInputs(s, hero, s.freeze) }.getOrNull() ?: return s
-        return s.copy(dayClock = clock, savedDays = saved)
+        // P4-14b: also the hero's Cozy days, counted like break days (D157).
+        return runCatching { com.hobbies.tracker.rpg.Rpg.streakView(s, hero, s.freeze) }.getOrNull() ?: s
     }
 
     private val undoJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
