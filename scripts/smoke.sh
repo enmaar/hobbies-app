@@ -2813,8 +2813,12 @@ r=$(hook --es test_p412b get); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p41
 p412b "the box survives a restart" "$(val "$r" BOX_ON)/$(val "$r" BOX_HASH)" "true/$h1"
 r=$(hook --es test_p412b gamerestore); echo "$r" | grep -E "^(GAME|BOX_UN)"
 p412b "a game-only restore leaves the box exactly as it was" "$(val "$r" GAME_RESTORE)/$(val "$r" BOX_UNCHANGED)" "Restored/true"
-r=$(hook --es test_p412b "combined:wrong"); echo "$r" | grep -E "^(COMBINED|GAME_UN)"
-p412b "game + box with a wrong code: refused before anything changes" "$(val "$r" COMBINED)/$(val "$r" GAME_UNCHANGED)" "box-refused:BOX-E36/true"
+# A phone that still knows the box key never needs the code, so the wrong-code case runs on a "new phone".
+r=$(hook --es test_p412b get); rec_before=$(val "$r" RECORDS)
+r=$(hook --es test_p412b "newphone,combined:wrong"); echo "$r" | grep -E "^(COMBINED|GAME_UN|BOX_ON)"
+p412b "game + box with a wrong code on a new phone: refused before anything changes" "$(val "$r" COMBINED)/$(val "$r" GAME_UNCHANGED)/$(val "$r" BOX_ON)" "box-refused:BOX-E36/true/false"
+r=$(hook --es test_p412b "combined:right"); echo "$r" | grep -E "^(COMBINED|BOX_ON|RECORDS)"
+p412b "game + box with the right code on a new phone: both restored" "$(val "$r" COMBINED_GAME)/$(val "$r" COMBINED)/$(val "$r" BOX_ON)/$(val "$r" RECORDS)" "Restored/OK/true/$rec_before"
 r=$(hook --es test_p412b "add:2"); h2=$(val "$r" BOX_HASH)
 # Crash at a box restore step: the app is killed there; on the next start the box is settled (before or after, never mixed).
 p412b_crash() {
