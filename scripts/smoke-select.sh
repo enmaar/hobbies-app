@@ -100,6 +100,8 @@ smoke_shard_sections() { local s; for s in $(smoke_sections); do smoke_runs "$s"
 smoke_self_test() {
   local fails=0
   t() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAILED self-test: $1 (got '$2', expected '$3')"; fails=$((fails + 1)); fi; }
+  # The checks below set their own shard; the job's SMOKE_SHARD (CI sets 1..3) is put back at the end.
+  local job_shard=${SMOKE_SHARD:-0}; SMOKE_SHARD=0
   t "smoke.sh has selectable sections" "$([ "$(smoke_sections | wc -l)" -ge 20 ] && echo yes)" "yes"
   t "the core sections are never selectable" "$(smoke_sections | grep -c -E '^(Hero|No|First|B02b)$')" "0"
   smoke_select "P4-07 fixes [smoke]"; t "no list = full run" "$SMOKE_MODE" "full"
@@ -113,7 +115,7 @@ smoke_self_test() {
   smoke_select "x [smoke-only:]" > /dev/null; t "an empty list stops the run" "$?" "2"
   smoke_select "docs: [smoke-only:<sections>] [smoke]" > /dev/null; t "a placeholder in the message stops the run (CI run 48417377623)" "$?" "2"
   # D164: the three shards of a full run.
-  local saved=${SMOKE_SHARD:-0} sec n hits union="" missing="" twice="" grp
+  local sec n hits union="" missing="" twice="" grp
   smoke_shard_check > /dev/null; t "the shard lists name only real sections, each once" "$?" "0"
   for sec in $(smoke_sections); do
     hits=0
@@ -146,7 +148,7 @@ smoke_self_test() {
   local keep=$SMOKE_SHARD_2; SMOKE_SHARD_2="$keep P4-7"; SMOKE_SHARD=2; smoke_select "x [smoke]" > /dev/null
   t "a shard list with an unknown name stops" "$?" "2"
   SMOKE_SHARD_2="$keep B17"; smoke_shard_check > /dev/null; t "a section named in two shards stops" "$?" "2"
-  SMOKE_SHARD_2=$keep; SMOKE_SHARD=$saved; smoke_select "" > /dev/null
+  SMOKE_SHARD_2=$keep; SMOKE_SHARD=$job_shard; smoke_select "" > /dev/null
   echo "smoke-select self-test failures: $fails"
   return $fails
 }
