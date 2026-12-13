@@ -32,7 +32,27 @@ object HabitIds {
         return "prv_" + d.joinToString("") { "%02x".format(it) }.take(32)
     }
 
+    private const val H = "[a-z][a-z0-9_-]{0,31}"
+    private const val D = "\\d{4}-\\d{2}-\\d{2}"
     private val EVENT = Regex("^habit:([a-z][a-z0-9_-]{0,31}):(\\d{4}-\\d{2}-\\d{2}):([a-z][a-z0-9_-]{0,31})$")
+
+    /**
+     * ChatGPT F06 (P4-16): the WHOLE private id grammar as one checked contract. Every claim event id and record key the
+     * habit features make matches exactly ONE of these shapes (`HabitIdGrammarTest`), so no id of one kind can ever be read
+     * as another. `<h>` = habit id, `<d>` = ISO date (a game day or, for weeks, its Monday), `<s>` = slot key.
+     */
+    val GRAMMAR: List<Pair<String, Regex>> = listOf(
+        "mark (prayer salat, gym visit): habit:<h>:<d>:<s>" to EVENT,
+        "settings: habit:<h>:settings" to Regex("^habit:$H:settings$"),
+        "milestone: habit:<h>:milestone:<id> (fitness: v1:<id>)" to Regex("^habit:$H:milestone:[a-z0-9:_-]{1,40}$"),
+        "private level card: habit:<h>:level:<n>" to Regex("^habit:$H:level:[1-9][0-9]{0,4}$"),
+        "gym training bonus: habit:fitness:<d>:visit:train" to Regex("^habit:fitness:$D:visit:train$"),
+        "gym week claim: habit:fitness:week:<monday>:(bonus3|met)" to Regex("^habit:fitness:week:$D:(bonus3|met)$"),
+        "strength stage: habit:fitness:muscle:v<k>:<n>" to Regex("^habit:fitness:muscle:v[0-9]+:[1-9]$"),
+        "first switch-on: habit:fitness:firston" to Regex("^habit:fitness:firston$"),
+        "gym rest week (record key): habit:fitness:rest:<monday>" to Regex("^habit:fitness:rest:$D$"),
+        "gym stay (record key): habit:fitness:presence:<spot id>" to Regex("^habit:fitness:presence:spot_[0-9a-z]{1,32}$"),
+    )
 
     /** The parts of an event id, or null when it isn't one. */
     fun parse(eventId: String): Triple<String, LocalDate, String>? = EVENT.matchEntire(eventId)?.let { m ->
@@ -42,7 +62,11 @@ object HabitIds {
 
 /** What a mark record holds (its body in the box). */
 @Serializable
-data class MarkBody(val habit: String, val date: String, val slot: String, val at: Long, val zone: String)
+data class MarkBody(
+    val habit: String, val date: String, val slot: String, val at: Long, val zone: String,
+    /** P4-16: how a gym visit was recorded (`auto`, `checked`, `tap`); absent (never written) for prayer marks. */
+    val method: String? = null,
+)
 
 /** When a slot can be marked on its date (UTC ms). */
 data class Window(val open: Long, val close: Long)

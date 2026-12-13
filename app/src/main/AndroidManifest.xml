@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- P4-15 (D161): "Use my location once" for prayer times (approximate only, asked on that tap, never in the background). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- P4-16 (D162): gym visits. Precise location for the one-tap check and "Save this spot"; background location only
+         while the owner switches automatic stay detection on (kill switch; Hobbies Test: 14-day window). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- B16: the optional short buzz on a level-up or boss kill (Settings › Appearance). -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -213,6 +217,15 @@
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
                 <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- P4-16: proximity alerts and stay alarms (only the system's PendingIntents reach it). -->
+        <receiver android:name=".fitness.FitnessReceiver" android:exported="false" />
+        <receiver android:name=".fitness.FitnessBootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

@@ -220,8 +220,20 @@ class P415CloseoutTest {
         assertTrue(b.engine.writeCopies(folder, true).ok)
         a.restoreLatest(folder, n2.formatted)
         a.restoreLatest(folder, n2.formatted, older = true)
-        a.restoreLatest(folder, n1.formatted)
+        val r = a.restoreLatest(folder, n1.formatted)
         assertEquals(n2.keyId, a.engine.status().keyId)
+        // P4-16 (DEFERRED S11): when a copy under another code is restored but its code is NOT made the one in use, the
+        // owner is told so (and how to settle it).
+        assertTrue(r.message, r.ok && r.message.contains("keeps using its current recovery code"))
+    }
+
+    // P4-16 (S11 message): restoring a copy under the code in use adds no "keeps using" note.
+    @Test fun aRestoreUnderTheCodeInUseSaysNothingExtra() = runBlocking {
+        val a = Phone("s11"); val n1 = a.on(); a.engine.putRecord(PrivateRecord(BoxContents.newRecordId(), "test.marker", 1, 1, false, "{\"m\":1}"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val r = a.restoreLatest(folder, n1.formatted)
+        assertTrue(r.message, r.ok && !r.message.contains("keeps using"))
     }
 
     // Final verification A R1: the required path still works after phone B's normal pruning removed the old key's first copy.

@@ -21,11 +21,29 @@ data class HabitView(
     val claims: Map<String, PrivateClaim>,
     /** The box generation this view was read at (passed back with a change, see [BoxEngine.change]). */
     val gen: Long,
+    /** P4-16: live records of other habit kinds (rest weeks, stay records), read by the habit that owns the kind. */
+    val extra: List<PrivateRecord> = emptyList(),
+    /** P4-16: the method of each mark that has one (gym visits), by event id. */
+    val methods: Map<String, String> = emptyMap(),
 ) {
     fun live(habit: String): List<Mark> = marks.values.filter { it.habit == habit && it.live }
 
-    /** Private XP = the sum of the claims whose mark is live (D161 §3.4). Unmarked or deleted marks stop counting. */
-    val privateXp: Long get() = marks.values.filter { it.live }.sumOf { claims[it.eventId]?.amount ?: 0L }
+    /**
+     * Private XP = the sum of the claims whose mark is live (D161 §3.4); unmarked or deleted marks stop counting. Gym
+     * visits (P4-16) follow their own rule: a visit, training-bonus or 3rd-visit claim counts while its condition holds
+     * ([com.hobbies.tracker.fitness.FitnessView]).
+     */
+    val privateXp: Long get() = privateXp(com.hobbies.tracker.fitness.FitnessView.today())
+
+    fun privateXp(today: LocalDate): Long =
+        marks.values.filter { it.live && it.habit != com.hobbies.tracker.fitness.FitnessIds.HABIT }.sumOf { claims[it.eventId]?.amount ?: 0L } +
+            com.hobbies.tracker.fitness.FitnessView.of(this, today).xp
+
+    /** Prayer-only private XP (P4-16: which habit a private level card belongs to). */
+    fun privateXpWithout(habit: String, today: LocalDate): Long =
+        if (habit == com.hobbies.tracker.fitness.FitnessIds.HABIT)
+            marks.values.filter { it.live && it.habit != habit }.sumOf { claims[it.eventId]?.amount ?: 0L }
+        else privateXp(today)
 
     fun unlocked(habit: String): Set<String> {
         val prefix = HabitIds.milestoneId(habit, "")
@@ -44,6 +62,8 @@ data class HabitView(
         fun of(c: BoxContent, gen: Long): HabitView {
             val marks = LinkedHashMap<String, Mark>()
             val settings = LinkedHashMap<String, String>()
+            val extra = ArrayList<PrivateRecord>()
+            val methods = HashMap<String, String>()
             for (r in c.records) when (r.kind) {
                 HabitIds.KIND_MARK -> {
                     val b = runCatching { json.decodeFromString(MarkBody.serializer(), r.body) }.getOrNull() ?: continue
@@ -52,14 +72,16 @@ data class HabitView(
                     // A record only counts when its id is the one derived from its own event (never a stray or edited record).
                     if (HabitIds.recordId(id) != r.id) continue
                     marks[id] = Mark(id, b.habit, date, b.slot, b.at, !r.deleted)
+                    b.method?.let { methods[id] = it }
                 }
                 HabitIds.KIND_SETTINGS -> {
                     val habit = runCatching { json.decodeFromString(SettingsBody.serializer(), r.body) }.getOrNull()?.habit ?: continue
                     if (r.deleted || HabitIds.recordId(HabitIds.settingsKey(habit)) != r.id) continue
                     settings[habit] = r.body
                 }
+                else -> if (!r.deleted && r.kind.startsWith("habit.")) extra += r
             }
-            return HabitView(marks, settings, c.claims.associateBy { it.eventId }, gen)
+            return HabitView(marks, settings, c.claims.associateBy { it.eventId }, gen, extra, methods)
         }
     }
 }
@@ -73,7 +95,7 @@ internal data class SettingsBody(val habit: String)
  * under the box lock on the box as it is, checked, and written in one transaction. Nothing here logs, syncs or sends.
  */
 class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = { System.currentTimeMillis() }) {
-    private val json = Json { encodeDefaults = true }
+    private val json = Json { encodeDefaults = true; explicitNulls = false }
 
     suspend fun view(): HabitView? = box.read()?.let { HabitView.of(it.content, it.gen) }
 

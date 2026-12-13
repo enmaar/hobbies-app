@@ -52,7 +52,7 @@ class P415NonInterferenceTest {
     @Before fun setUp() { tmp = Files.createTempDirectory("p415-ni").toFile(); oldZone = TimeZone.getDefault(); TimeZone.setDefault(TimeZone.getTimeZone("UTC")) }
     @After fun tearDown() { tmp.deleteRecursively(); TimeZone.setDefault(oldZone) }
 
-    private enum class Mode { OFF, ON_EMPTY, ON_MANY }
+    private enum class Mode { OFF, ON_EMPTY, ON_MANY, ON_FITNESS }
 
     private class Run(val outputs: List<String>, val privateXp: Long, val shownLevels: List<Int>)
 
@@ -62,11 +62,24 @@ class P415NonInterferenceTest {
         var pnow = t0
         val engine = BoxEngine(MemRows(), File(tmp, mode.name).apply { mkdirs() }, FakeWrapper(), "test", clock = { pnow }, freeBytes = { 10L shl 30 })
         val store = BoxHabitStore(engine) { pnow }
+        val gym = com.hobbies.tracker.fitness.FitnessStore(engine, { pnow })
         if (mode != Mode.OFF) {
             val n = engine.beginSetup()
             assertTrue(engine.finishSetup(n, mapOf(0 to n.groups[0], 5 to n.groups[5])).ok)
-            val s = PrayerHabit.Settings(on = true).withSetup(PrayerHabit.Setup(lat = 51.5, lng = -0.1), LocalDate.of(2026, 1, 1))
+            val s = PrayerHabit.Settings(on = mode != Mode.ON_FITNESS).withSetup(PrayerHabit.Setup(lat = 51.5, lng = -0.1), LocalDate.of(2026, 1, 1))
             assertTrue(store.saveSettings(PrayerHabit.ID, Json { encodeDefaults = true }.encodeToString(PrayerHabit.Settings.serializer(), s), null).ok)
+        }
+        if (mode == Mode.ON_FITNESS) {
+            // P4-16 (D162 §3.6, the fourth run): gym on since 8 weeks before the hobby history, 2-3 visits a week (automatic,
+            // checked and tapped), a missed week, so stages and milestones unlock during the run.
+            val start = LocalDate.of(2025, 11, 3)
+            assertTrue(gym.setOn(true, start, null).ok)
+            for (w in 0 until 8) {
+                val mon = start.plusDays(w * 7L)
+                if (w == 5) continue // a missed week
+                val days = listOf(mon, mon.plusDays(3)) + (if (w % 2 == 0) listOf(mon.plusDays(5)) else emptyList())
+                for (d in days) assertTrue(gym.visit(d, listOf("auto", "checked", "tap")[d.dayOfMonth % 3], "UTC", pnow, d, null).ok)
+            }
         }
         var items = listOf(
             Item(1, "Test Manga", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, totalChapters = 500, addedAt = t0),
@@ -96,6 +109,15 @@ class P415NonInterferenceTest {
                 val st = HabitStats.of(v.live(PrayerHabit.ID), { PrayerHabit.PRAYERS.toSet() }, date)
                 store.record(PrayerHabit.ID, HabitStats.reached(st).map { it.id }, emptyList())
             }
+            if (mode == Mode.ON_FITNESS) {
+                pnow = now + (k % 11) * 60_000L
+                val date = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+                if (k % 2 == 0) gym.visit(date, if (k % 4 == 0) "auto" else "tap", "UTC", pnow, date, null)
+                if (k % 9 == 0) gym.unvisit(date, date, null)
+                if (k % 17 == 0) gym.rest(com.hobbies.tracker.fitness.FitnessRules.monday(date), true, date, null)
+                if (k % 5 == 0) gym.reconcile(date)
+                if (k % 20 == 0) { gym.setOn(false, date, null); gym.setOn(true, date, null) }
+            }
             val (h, ev) = RewardRound.prepare(hero, Snapshot(items, logs), emptySet(), true, now)
             val paid = RewardRound.pay(h.state, ev, now, false) { _, _ -> null }
             hero = paid.state.copy(lastLevel = h.level)
@@ -114,11 +136,19 @@ class P415NonInterferenceTest {
             }
             out += "crash:" + CrashLog.entryText("2026 · v1", "hero screen", "java.lang.IllegalStateException: x\n\tat com.hobbies.tracker.rpg.Rpg.hero(RpgEngine.kt:1)")
             // What the Hero SCREEN shows (allowed to differ): the combined bar.
-            privateXp = store.view()?.privateXp ?: 0L
+            val today = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+            privateXp = store.view()?.privateXp(today) ?: 0L
             val bar = HeroDisplay.combined(screen.xp, privateXp.toInt(), Rpg::xpFor)
             shown += bar.level
             if (mode == Mode.ON_MANY && bar.level > screen.level) store.record(PrayerHabit.ID, emptyList(), HeroDisplay.privateLevels(screen.level, bar.level).toList())
+            if (mode == Mode.ON_FITNESS && bar.level > screen.level) gym.levels(HeroDisplay.privateLevels(screen.level, bar.level).toList(), today)
             now += 5 * hour
+        }
+        if (mode == Mode.ON_FITNESS) {
+            val end = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+            val fv = com.hobbies.tracker.fitness.FitnessView.of(store.view()!!, end)
+            assertTrue("a strength stage unlocked during the run", fv.stage >= 1)
+            assertTrue(store.view()!!.unlocked(com.hobbies.tracker.fitness.FitnessIds.HABIT).isNotEmpty())
         }
         Run(out, privateXp, shown)
     }
@@ -127,11 +157,17 @@ class P415NonInterferenceTest {
         val off = run(Mode.OFF)
         val empty = run(Mode.ON_EMPTY)
         val many = run(Mode.ON_MANY)
+        val gym = run(Mode.ON_FITNESS)
         assertEquals(off.outputs.size, many.outputs.size)
+        assertEquals(off.outputs.size, gym.outputs.size)
         off.outputs.indices.forEach { i ->
             assertEquals("step $i (prayer on, no marks)", off.outputs[i], empty.outputs[i])
             assertEquals("step $i (prayer on, many marks)", off.outputs[i], many.outputs[i])
+            assertEquals("step $i (gym on: visits, unmarks, rest, off/on, stages)", off.outputs[i], gym.outputs[i])
         }
+        // P4-16: the gym part really was there (stage and milestones unlocked) and showed on the Hero screen only.
+        assertTrue(gym.privateXp > 0)
+        assertTrue(gym.shownLevels.zip(off.shownLevels).any { (a, b) -> a > b })
         // The private part really was there and really showed on the Hero screen only.
         assertTrue(many.privateXp > 0)
         assertEquals(0L, empty.privateXp)

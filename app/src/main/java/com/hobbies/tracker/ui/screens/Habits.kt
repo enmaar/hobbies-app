@@ -80,11 +80,14 @@ fun HabitsScreen(onBack: () -> Unit, onSettings: () -> Unit) {
         while (true) { delay(30_000); now = System.currentTimeMillis() }
     }
     val s = Habits.prayer(v)
+    val gymOn = com.hobbies.tracker.fitness.FitnessView.settings(v).on
     PageScaffold("Habits", onBack) {
+        // P4-16: the gym cards, while fitness is on (own file, same private rules).
+        if (gymOn) item(key = "gym") { FitnessHubCards() }
         if (!s.on || PrayerHabit.problem(s.setup) != null) {
             item {
                 HCard {
-                    CardTitle("Prayer", "Switch it on in Settings › Habits.")
+                    CardTitle(if (gymOn) "More habits" else "Habits", "Switch prayer or gym visits on in Settings › Habits.")
                     PrimaryButton("Open Habits settings", onSettings)
                 }
             }
@@ -249,7 +252,8 @@ fun habitsOnHome(): Boolean {
     val v by Habits.view.collectAsState()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Habits.refresh(ctx) } }
     val s = Habits.prayer(v)
-    return s.on && s.showOnHome && PrayerHabit.problem(s.setup) == null
+    val f = com.hobbies.tracker.fitness.FitnessView.settings(v)
+    return (s.on && s.showOnHome && PrayerHabit.problem(s.setup) == null) || (f.on && f.showOnHome)
 }
 
 /** The optional Home card ("Show on Home", stored in the box): the next open salat, nothing else. */
@@ -257,14 +261,17 @@ fun habitsOnHome(): Boolean {
 fun HabitsHomeCard(onOpen: () -> Unit) {
     val v by Habits.view.collectAsState()
     val s = Habits.prayer(v)
-    if (!s.on || !s.showOnHome || PrayerHabit.problem(s.setup) != null) return
+    val gym = FitnessHomeLine()
+    val prayerShown = s.on && s.showOnHome && PrayerHabit.problem(s.setup) == null
+    if (!prayerShown && gym == null) return
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
-    val date = PrayerHabit.prayerDate(s.setup, now, zone)
-    val plan = PrayerHabit.plan(s.setup, date) ?: return
-    val open = plan.windows.entries.firstOrNull { now >= it.value.open && now < it.value.close && v.marks[com.hobbies.tracker.habit.HabitIds.eventId(PrayerHabit.ID, date, it.key)]?.live != true }
+    val open = if (!prayerShown) null else {
+        val date = PrayerHabit.prayerDate(s.setup, now, zone)
+        PrayerHabit.plan(s.setup, date)?.windows?.entries?.firstOrNull { now >= it.value.open && now < it.value.close && v.marks[com.hobbies.tracker.habit.HabitIds.eventId(PrayerHabit.ID, date, it.key)]?.live != true }
+    }
     HCard(Modifier.clickable(role = Role.Button, onClick = onOpen)) {
-        CardTitle("Habits", open?.let { "${PrayerHabit.LABELS[it.key]} is open" } ?: "Open your habits")
+        CardTitle("Habits", listOfNotNull(open?.let { "${PrayerHabit.LABELS[it.key]} is open" }, gym).joinToString(" · ").ifBlank { "Open your habits" })
     }
 }
 

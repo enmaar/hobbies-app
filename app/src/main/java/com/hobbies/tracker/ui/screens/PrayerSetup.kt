@@ -212,6 +212,7 @@ fun LazyListScope.habitSettingsItems(onOpenHabits: () -> Unit) {
     }
     item { PrivateBoxCard() }
     item { PrayerCard(onOpenHabits) }
+    item { FitnessSettingsCard(onOpenHabits) }
 }
 
 @Composable
@@ -318,6 +319,8 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
                 SecureCode.start(PrivateBox.engine(ctx).beginSetup(), rotating = false, startNew = startNew) { c -> Habits.savePrayer(c, next, -1) } // the box was just switched on by this same action
             }
         }
+        // P4-16 (owner phone test of P4-15a): why the switch can't go on yet, right under it.
+        if (!s.on && problem != null) Note(problem + if (problem == "Set your place first.") " Use \"Use my location once\" or type it below." else "", color = C.Amber)
         Text("Prayers to track", color = C.Text)
         PrayerHabit.PRAYERS.forEach { p ->
             val tracked = p in draft.tracked
@@ -347,7 +350,7 @@ private fun PrayerCard(onOpenHabits: () -> Unit) {
                 onMinus = { draft = draft.copy(offsets = (draft.offsets + (k to (m - 1).coerceAtLeast(-30))).filterValues { it != 0 }) },
                 onPlus = { draft = draft.copy(offsets = (draft.offsets + (k to (m + 1).coerceAtMost(30))).filterValues { it != 0 }) })
         }
-        problem?.let { Note(it, color = C.Amber) }
+        if (s.on) problem?.let { Note(it, color = C.Amber) }
         if (s.on) PrimaryButton("Save prayer settings", { if (problem == null) save(s.withSetup(withPlace, today)) }, enabled = problem == null && withPlace != s.setup)
         if (s.on) {
             Gap()

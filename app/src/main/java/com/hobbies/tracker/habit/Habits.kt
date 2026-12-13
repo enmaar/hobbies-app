@@ -37,11 +37,17 @@ object Habits {
         _view.value = PrivateBox.guarded(c, HabitView.EMPTY) { store(c).view() ?: HabitView.EMPTY }
     }
 
-    /** On start (after the box's own recovery): pays a live mark that lost its claim, then reads the box. */
+    /**
+     * On start (after the box's own recovery), on the game-day change and after a box restore: pays a live mark that lost
+     * its claim, then (ChatGPT F05, P4-16) records milestones missed while a write was refused or the box was off, and lets
+     * fitness write the claims its records ask for (weeks becoming final, stages).
+     */
     suspend fun onStart(c: Context) {
         if (!PrivateBox.isOn(c)) return
         PrivateBox.guarded(c, null) { store(c).repair { if (it == PrayerHabit.ID) PrayerHabit.XP else null } }
         refresh(c)
+        PrivateBox.guarded(c, Unit) { recordMilestones(c, PrayerHabit.prayerDate(prayer().setup, System.currentTimeMillis(), ZoneId.systemDefault())) }
+        PrivateBox.guarded(c, Unit) { com.hobbies.tracker.fitness.FitnessApp.reconcile(c) }
     }
 
     fun prayer(v: HabitView = view.value): PrayerHabit.Settings =
@@ -49,7 +55,7 @@ object Habits {
             ?: PrayerHabit.Settings()
 
     /** True when a habit is switched on (the Hero tab shows its "Habits" tile). */
-    fun anyOn(v: HabitView = view.value) = prayer(v).on
+    fun anyOn(v: HabitView = view.value) = prayer(v).on || com.hobbies.tracker.fitness.FitnessView.settings(v).on
 
     private suspend fun run(c: Context, block: suspend (BoxHabitStore) -> BoxResult): BoxResult {
         // P4-12b dormancy: with no box nothing is opened or created here (switching on goes through the recovery code).
@@ -100,16 +106,29 @@ object Habits {
     private suspend fun recordMilestones(c: Context, today: LocalDate) {
         val v = view.value
         val s = prayer(v)
+        if (!s.on && v.live(PrayerHabit.ID).isEmpty()) return
         val stats = HabitStats.of(v.live(PrayerHabit.ID), s::trackedOn, today)
         val new = HabitStats.reached(stats).map { it.id }.filter { it !in v.unlocked(PrayerHabit.ID) }
         if (new.isNotEmpty()) run(c) { it.record(PrayerHabit.ID, new, emptyList()) }
     }
 
-    /** The Hero screen: levels the combined bar reached that have no private level card yet get one (shown once). */
-    suspend fun recordLevels(c: Context, levels: IntRange) {
-        val have = view.value.levelCards(PrayerHabit.ID).toSet()
-        val new = levels.filter { it !in have }
-        if (new.isNotEmpty()) run(c) { it.record(PrayerHabit.ID, emptyList(), new) }
+    /**
+     * The Hero screen: levels the combined bar reached that have no private level card yet get one (shown once). P4-16: a
+     * level reached with prayer XP alone is a prayer card; a level only gym XP on top reaches is a fitness card, so gym XP
+     * never shows a prayer card (and the other way round). A level that already has a card under either habit is skipped.
+     */
+    suspend fun recordLevels(c: Context, heroLevel: Int, heroXp: Int, xpFor: (Int) -> Int) {
+        val v = view.value
+        val today = com.hobbies.tracker.fitness.FitnessView.today()
+        val prayerXp = v.privateXpWithout(com.hobbies.tracker.fitness.FitnessIds.HABIT, today).coerceIn(0, 1_000_000_000L).toInt()
+        val allXp = v.privateXp(today).coerceIn(0, 1_000_000_000L).toInt()
+        val prayerLevel = if (prayerXp > 0) HeroDisplay.combined(heroXp, prayerXp, xpFor).level else heroLevel
+        val allLevel = if (allXp > 0) HeroDisplay.combined(heroXp, allXp, xpFor).level else heroLevel
+        val have = (v.levelCards(PrayerHabit.ID) + v.levelCards(com.hobbies.tracker.fitness.FitnessIds.HABIT)).toSet()
+        val forPrayer = HeroDisplay.privateLevels(heroLevel, minOf(prayerLevel, allLevel)).filter { it !in have }
+        val forGym = HeroDisplay.privateLevels(maxOf(heroLevel, prayerLevel), allLevel).filter { it !in have }
+        if (forPrayer.isNotEmpty()) run(c) { it.record(PrayerHabit.ID, emptyList(), forPrayer) }
+        if (forGym.isNotEmpty()) com.hobbies.tracker.fitness.FitnessApp.levels(c, forGym)
     }
 
     /** "Delete prayer data": a safety copy first, then every prayer record becomes an empty tombstone (claims stay). */

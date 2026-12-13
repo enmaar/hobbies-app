@@ -1,0 +1,220 @@
+{
+ "_note": "P4-16 synthetic 20-week gym history (no real person, place or routine). Week 0 = first-ever switch-on; DST change in week 1 (America/New_York). Rates: 40 / +25 % / +100.",
+ "firstOn": "2027-03-01",
+ "today": "2027-07-15",
+ "switches": [
+  {
+   "day": "2027-03-01",
+   "on": true
+  }
+ ],
+ "visits": [
+  {
+   "day": "2027-03-01",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-08",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-10",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-15",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-17",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-22",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-24",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-29",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-03-31",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-04-02",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-04-05",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-04-19",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-04-21",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-04-26",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-04-28",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-03",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-05",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-17",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-19",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-24",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-26",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-05-31",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-02",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-07",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-09",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-14",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-16",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-21",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-23",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-28",
+   "method": "tap",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-06-30",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-07-05",
+   "method": "auto",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-07-07",
+   "method": "checked",
+   "zone": "America/New_York"
+  },
+  {
+   "day": "2027-07-12",
+   "method": "checked",
+   "zone": "America/New_York"
+  }
+ ],
+ "unmarked": [
+  "2027-06-19"
+ ],
+ "rests": [
+  "2027-04-12"
+ ],
+ "expect": {
+  "states": [
+   "FIRST",
+   "MET",
+   "MET",
+   "MET",
+   "MET",
+   "MISSED",
+   "REST",
+   "MET",
+   "MET",
+   "MET",
+   "MISSED",
+   "MET",
+   "MET",
+   "MET",
+   "MET",
+   "MET",
+   "MET",
+   "MET",
+   "MET",
+   "RUNNING"
+  ],
+  "streak": 8,
+  "finalMet": 15,
+  "stage": 2,
+  "liveVisits": 34,
+  "trainClaims": 27,
+  "bonus3": 1,
+  "xp": 1730
+ }
+}
