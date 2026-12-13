@@ -150,7 +150,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 |---|---|---|---|
 | P4-07 closeout A-F4 | The restore mark acts only while the hero hash matches; a sticker clean-up of the restored hero before its first change makes the mark stop applying, so old untagged celebrations may show once more (no money) | rethink | Open |
 | P4-07 closeout B-F4 | `normalize` is clock-dependent in the debug hook's `differsFromFile` (can falsely report "hero differs" for legacy stickers); app unaffected | rethink | Open (debug only) |
-| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14b (D155: P4-14a changes no app code) | Open (info) |
+| P4-07 closeout B-F6 | `goldEarned` undercounts in some correction paths (statistic only, not a balance) | P4-14b (D155: P4-14a changes no app code); P4-14b found no path undercounting today (only historical values and the clamp at 0), owner decision card open 2026-12-13 | Open (info) |
 | P4-07 closeout B-F7 | Restore marks written by Hobbies Test 277 (old format) are ignored (same harmless outcome as A-F4); the connector `add_item` single-timestamp change needs an owner deploy OK (D85) | first release deploy (D85) | Open |
 | P4-07 closeout r2 A-N2 / B-N1 | A recap closed in read-only mode leaves its tagged reward queued; when this phone becomes the writer again, the boss reward or a folded level-up can show once more as a standalone moment (no money) | rethink | Open |
 | P4-07 closeout r2 A-N4 / B-N2 | A damaged current-version ledger without a checkpoint is never folded; each write may add a drift entry (grows without limit; nothing paid; "nocheckpoint" issue visible) | rethink | Open |
@@ -285,8 +285,19 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-13a final closeout, verification A (test runs) | The finance suites share the cluster-wide fin_* roles: don't run two suites at once on one Postgres cluster (CI runs them one after another) | always | Open (info) |
 | P4-14a | Sticker sets completed stay 0 in a simulated year: packs hold only common-very rare stickers, every set needs epic+ ones (bosses, raids, lucky surprises only) | P5 sticker work (owner taste) | Open (info) |
 | P4-14a | Simulation is slow (every round reads the whole history); runs were cut to 4 per profile | next simulation | Open (info) |
-| P4-14a review round 1 (A4/B4) | Not simulated: Challenge variant, replay profile, synthetic legacy high-level fixture, near-set-completion profile, "saves for next home" and freeze-buying spending styles | P4-14b re-check run | Open |
-| P4-14a review round 1 (A1/B3) | Runs per profile 4 (design: 200); spread is rough | P4-14b re-check run (bigger, targeted) | Open |
-| P4-14a review round 2 (B5/b, c) | §5 "XP Adventure is behind Cozy" is mostly the Flame streak difference (missed-day XP is returned by day 365); "missed days" is the total, not days still owed; XP lost and won back over the year is not measured | P4-14b re-check run | Open (info) |
+| P4-14a review round 1 (A4/B4) | Not simulated: Challenge variant, replay profile, synthetic legacy high-level fixture, near-set-completion profile, "saves for next home" and freeze-buying spending styles | next simulation change (P4-14b re-check ran only favourite + Cozy, 2 seeds) | Open |
+| P4-14a review round 1 (A1/B3) | Runs per profile 4 (design: 200); spread is rough | next simulation change (P4-14b re-check had 2 seeds per row, local run) | Open |
+| P4-14a review round 2 (B5/b, c) | §5 "XP Adventure is behind Cozy" is mostly the Flame streak difference (missed-day XP is returned by day 365); "missed days" is the total, not days still owed; XP lost and won back over the year is not measured | next simulation change (not covered by the P4-14b re-check) | Open (info) |
 | P4-14a review round 2 (B8/e) | The tamper test proves the balance, sticker and perk checks; not yet duplicatePaid, overPaid/unclaimed, home/level/gear | next simulation change | Open (info) |
 | P4-14a review round 2 (A) | "Favourite" = most XP before the class bonus (≈ most played); the ÷1.2 assumes no class change inside a run; §4 "refund" column = reward-sticker refunds (label) | next simulation change | Open (info) |
+
+## P4-14b (favourite hobby + Cozy switch, D157/D158) internal reviews, 2026-12-13
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P4-14b review round 2 (A F-a) | Re-check simulation: 2 seeds per row (design: about 4), local run (~1 h), no CI log of record | next simulation change | Open (info) |
+| P4-14b review round 2 (A F-b, B N4) | Not executed: Kobo favourite while Kobo is switched off; controls blocked during a running restore; device asserts of Cozy effects and the FavouriteCard (unit tests cover the rules) | owner phone test / next emulator-touching batch | Open (info) |
+| P4-14b review round 2 (A F-c) | A reward or freeze recorded while the clock was set forward moves the mark floor forward (safe direction: withholds protection, never forgives a settled day) | none (residual risk in report) | Open (info) |
+| P4-14b review round 2 (A F-d, B N3) | `markTime` turns the newest quest day into a time with the system zone; after a move west the floor can lie hours in the future (safe direction); the zone test builds the mark by hand | next day-rule change | Open (info) |
+| P4-14b review round 2 (A F-e) | `changeClass` has no UI caller (pre-existing); `mergeRemote` can keep a remote `heroClass` that differs from the newest `looks` mark (no production caller today); `failNextCopyForTest` is a test flag in main code (debug hooks only) | next hero-look batch | Open (info) |
+| P4-14b review round 2 (A F-e, B N2) | Favourite and Cozy controls follow `RestoreGuard.flow` (restore running), the store checks `active` (restore unfinished): after an interrupted restore the controls look usable and answer BLOCKED with a note | next UI polish | Open (info) |
+| P4-14b review round 2 (B N5) | Simulation report doesn't explain why "freezes owned" ends equal in Adventure and Cozy (freeze switch is on in the simulator) | next simulation change | Open (info) |
