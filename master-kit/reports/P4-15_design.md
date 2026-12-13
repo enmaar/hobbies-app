@@ -266,6 +266,12 @@ that switch exists (added to the acceptance rows 6 and 10):
   phone" recovery) reads them with a fixed size limit and one candidate at a time, so a large or hostile folder can't
   exhaust memory.
 - Every record and claim P4-15 writes must also pass the box's restore validation (same checks on write and on restore).
+- Also from the P4-12b closeout (`DEFERRED.md` "P4-12b closeout", PR #33): the real UI shows start-up recovery results,
+  the rotation-rollback notice and the BOX-E40 pause; the key choice after an older-copy restore is settled (restoring an
+  older copy and later the newest must not keep the old key as current); a total size limit for the box; and the explicit
+  "Restore the older copy" choice (BOX-E44, allowOlderKey) is shown in the real restore flow. P4-15 writes use the box's
+  `recordProblem` / `claimProblem` checks (BOX-E43). Combined restores are game first, then the box under its lock (not
+  atomic): prayer marks racing a box restore are dropped by the generation check (§3.1).
 - The P4-12b closeout fixes (F01 key-file replacement, F02 pruning, F03 rotation recovery, F04 start-up recovery) must be
   in the merged P4-12b that P4-15 builds on.
 
