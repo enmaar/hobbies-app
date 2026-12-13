@@ -536,11 +536,13 @@ private fun CozySwitch() {
     val readOnly by ctx.rpgStore.readOnly.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
-    val usable = !readOnly && !com.hobbies.tracker.backup.RestoreGuard.active && com.hobbies.tracker.rpg.Stable.canMark(st)
+    val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
+    val usable = !readOnly && !restoring && com.hobbies.tracker.rpg.Stable.canMark(st)
     val why = when {
         st.cls == null -> "Make your hero first."
         readOnly -> "Your hero lives on another phone; switch it there."
-        !usable -> "Not available right now."
+        restoring -> "A backup is being restored; try again in a moment."
+        !usable -> "Your hero is still being set up; try again in a moment."
         else -> null
     }
     SwitchRow(
@@ -551,8 +553,11 @@ private fun CozySwitch() {
     ) { on ->
         busy = true
         ctx.appScope.launch {
-            note = markNote(ctx.rpgStore.setCozy(on))
-            busy = false
+            try { note = markNote(ctx.rpgStore.setCozy(on)) }
+            catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                com.hobbies.tracker.system.CrashLog.error(ctx, "cozy switch", e); note = markNote(com.hobbies.tracker.rpg.RpgStore.MarkResult.FAILED)
+            } finally { busy = false }
         }
     }
 }

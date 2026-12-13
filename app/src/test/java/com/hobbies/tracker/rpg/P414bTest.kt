@@ -241,7 +241,7 @@ class P414bTest {
         // The phone clock set back 10 days: the new mark is stamped at the latest earlier mark, never before it.
         val last = s.st.stable.modes.last().at
         s.now = t0 - 10 * day; s.cozy(false)
-        assertEquals(last, s.st.stable.modes.last().at)
+        assertTrue("never before the last mark (here: today's settled round)", s.st.stable.modes.last().at >= last && s.st.stable.modes.last().at >= s.date(t0).atTime(4, 0).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli())
         s.now = t0; s.process()
         assertTrue("the settled cozy days stay forgiven", s.hero().missedDays.none { it.isBefore(s.date(last)) })
     }
@@ -254,6 +254,57 @@ class P414bTest {
         s.now = t0; s.process()
         // Game day of 02:00 is the day before: 5 days ago is cozy too.
         assertTrue(s.hero().missedDays.isEmpty())
+    }
+
+    @Test fun ac5_clockSetBack_beforeAnyMark_cantForgiveSettledDays() {
+        // Review round 1 (A-F3 / B-B4): no marks yet, quiet days 5..1 ago settled as missed by today's round.
+        val s = quietSim(freezeOn = false)
+        s.now = t0; s.process()
+        val missed = s.hero().missedDays
+        assertEquals(5, missed.size)
+        // The phone clock set back 5 days, then Cozy switched on for the first time.
+        s.now = t0 - 5 * day; s.cozy(true)
+        assertTrue("stamped no earlier than today's settled round", s.st.stable.modes.single().at >= s.date(t0).atTime(4, 0).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli())
+        s.now = t0 + hour; s.process()
+        assertEquals("the settled misses stay", missed, s.hero().missedDays)
+        // Off, clock back, on again: still nothing earlier is forgiven.
+        s.cozy(false); s.now = t0 - 3 * day; s.cozy(true); s.now = t0 + 2 * hour; s.process()
+        assertEquals(missed, s.hero().missedDays)
+    }
+
+    @Test fun ac5_cozyDayFollowsAZoneChange() {
+        // Moved to Auckland (UTC+13) on day D at 12:00 UTC; Cozy on at 20:00 UTC = 09:00 next day in Auckland.
+        val st = fresh("MONK").st
+        val d = t0 - 3 * day
+        val clock = com.hobbies.tracker.data.DayClock(listOf(com.hobbies.tracker.data.ZoneMark(0, "UTC"), com.hobbies.tracker.data.ZoneMark(d, "Pacific/Auckland")), 0, ZoneId.of("UTC"))
+        val on = st.copy(stable = st.stable.copy(modes = listOf(ModeMark(d + 8 * hour, true))))
+        val days = Stable.cozyDays(on, clock.gameDay(t0 - 10 * day), clock.gameDay(t0), clock::gameDay)
+        val dayD = java.time.Instant.ofEpochMilli(d).atZone(ZoneId.of("UTC")).toLocalDate()
+        assertFalse("day D (UTC) is not cozy", dayD in days)
+        assertTrue("the Auckland day of the switch is cozy", dayD.plusDays(1) in days)
+    }
+
+    @Test fun ac3_koboFavourite_onlyKoboGetsTheBonus() {
+        val s = fresh("MONK")
+        s.favourite(Moment.KOBO)
+        Moment.entries.forEach { m -> assertEquals("$m", if (m == Moment.KOBO) 1.2 else 1.0, Stable.rate(m, s.st, 0), 1e-12) }
+        val before = s.xpOf(1); s.plus(1); assertEquals("manga at x1.0", before + 6.0, s.xpOf(1), 1e-9)
+    }
+
+    @Test fun ac8_sync_theHeroRowCarriesTheMarks_andAMergeKeepsTheLocalOnes() {
+        val s = fresh("MONK")
+        s.favourite(Moment.DECK); s.cozy(true)
+        // The online hero row is the hero JSON without the ledger (RpgStore.cloudJson -> Ledger.forCloud).
+        val row = json.encodeToString(RpgState.serializer(), Ledger.forCloud(s.st))
+        val back = json.decodeFromString(RpgState.serializer(), row)
+        assertEquals(s.st.stable.favs, back.stable.favs); assertEquals(s.st.stable.modes, back.stable.modes)
+        // An older own upload (no marks) arriving later never wipes the phone's marks.
+        val older = s.st.copy(stable = s.st.stable.copy(favs = emptyList(), modes = emptyList()))
+        val merged = RewardRound.mergeRemote(s.st, older)
+        assertEquals(s.st.stable.favs, merged.stable.favs); assertEquals(s.st.stable.modes, merged.stable.modes)
+        // Recovering an older online hero (no marks) on a phone: Adventure and the class rule, as before.
+        val rec = json.decodeFromString(RpgState.serializer(), json.encodeToString(RpgState.serializer(), older))
+        assertFalse(Stable.cozyNow(rec)); assertNull(Stable.favourite(rec))
     }
 
     // ------------------------------------------------------------------ AC 6: backups

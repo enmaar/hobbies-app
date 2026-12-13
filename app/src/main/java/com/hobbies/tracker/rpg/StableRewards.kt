@@ -387,12 +387,21 @@ object Stable {
     fun cozyNow(st: RpgState): Boolean = st.stable.modes.lastOrNull()?.cozy == true
 
     /**
-     * When a new mark is stamped: never before any earlier mark or zone mark, so setting the phone clock back can't make
-     * a switch count for days that were already settled.
+     * When a new mark is stamped: never before a moment the hero has already seen, so setting the phone clock back can't
+     * make a switch count for days that were already settled (review round 1, A-F3 / B-B4). The floor is the latest of:
+     * every earlier mark, zone mark, freeze, ledger entry and checkpoint, the set-up and day-rule moments, and the start
+     * of the newest game day a reward round has fixed quests for (that round settled every day before it).
      */
-    fun markTime(s: StableRewards, now: Long): Long = maxOf(
-        now, s.favs.lastOrNull()?.at ?: 0L, s.looks.lastOrNull()?.at ?: 0L, s.modes.lastOrNull()?.at ?: 0L, s.zones.lastOrNull()?.from ?: 0L,
-    )
+    fun markTime(st: RpgState, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val s = st.stable
+        val questDay = s.quests.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.maxOrNull()
+        val questStart = questDay?.atTime(DayRules.RESET_HOUR, 0)?.atZone(zone)?.toInstant()?.toEpochMilli() ?: 0L
+        return maxOf(
+            maxOf(now, s.favs.lastOrNull()?.at ?: 0L, s.looks.lastOrNull()?.at ?: 0L, s.modes.lastOrNull()?.at ?: 0L, s.zones.lastOrNull()?.from ?: 0L),
+            maxOf(s.tokens.maxOfOrNull { it.at } ?: 0L, st.ledger.entries.maxOfOrNull { it.at } ?: 0L, st.ledger.cp?.at ?: 0L, s.from, s.dayRuleAt),
+            questStart,
+        )
+    }
 
     /** True while marks may be written: a hero with a class that finished its one-time B03a set-up. */
     fun canMark(st: RpgState): Boolean = st.cls != null && st.stable.version >= VERSION
@@ -400,19 +409,19 @@ object Stable {
     fun withFavourite(st: RpgState, m: Moment, now: Long): RpgState {
         if (!canMark(st) || favourite(st) == m) return st
         val s = st.stable
-        return st.copy(stable = s.copy(favs = (s.favs + FavMark(markTime(s, now), m.name, st.heroClass)).takeLast(MARKS_KEEP)))
+        return st.copy(stable = s.copy(favs = (s.favs + FavMark(markTime(st, now), m.name, st.heroClass)).takeLast(MARKS_KEEP)))
     }
 
     fun withLook(st: RpgState, cls: HeroClass, now: Long): RpgState {
         if (!canMark(st) || st.heroClass == cls.name) return st
         val s = st.stable
-        return st.copy(heroClass = cls.name, stable = s.copy(looks = (s.looks + LookMark(markTime(s, now), cls.name)).takeLast(MARKS_KEEP)))
+        return st.copy(heroClass = cls.name, stable = s.copy(looks = (s.looks + LookMark(markTime(st, now), cls.name)).takeLast(MARKS_KEEP)))
     }
 
     fun withCozy(st: RpgState, on: Boolean, now: Long): RpgState {
         if (!canMark(st) || cozyNow(st) == on) return st
         val s = st.stable
-        return st.copy(stable = s.copy(modes = s.modes + ModeMark(markTime(s, now), on)))
+        return st.copy(stable = s.copy(modes = s.modes + ModeMark(markTime(st, now), on)))
     }
 
     /**

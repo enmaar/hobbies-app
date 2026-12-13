@@ -18,6 +18,9 @@ import java.io.File
  *                    update; the rates are the class rule.
  *   fav:<MOMENT>   : RpgStore.setFavourite (as the Hero screen's picker).
  *   cozy:on|off    : RpgStore.setCozy (as the Settings switch).
+ *   fault:copy     : the next safety copy fails (proves fail closed: no mark, nothing changed).
+ *   readonly:on|off : the hero is shown read-only (another phone writes it), as after a profile recovery.
+ *   copycheck      : the newest before-p414b safety copy: its hero (taken BEFORE the first mark) has no marks.
  *   backupfile:<name> : reads files/backups/<name> through the real check: its format and whether it carries the hero's marks.
  *   get            : the hero's marks, rates, missed days, streak and books (always printed last).
  */
@@ -54,6 +57,16 @@ object P414bHooks {
                     line("FAV_RESULT", if (m == null) "unknown" else store.setFavourite(m))
                 }
                 cmd.startsWith("cozy:") -> line("COZY_RESULT", store.setCozy(cmd.removePrefix("cozy:") == "on"))
+                cmd == "fault:copy" -> { store.failNextCopyForTest = true; line("FAULT_COPY", "armed") }
+                cmd.startsWith("readonly:") -> { store.setReadOnly(cmd.removePrefix("readonly:") == "on"); line("READONLY", store.readOnly.value) }
+                cmd == "copycheck" -> {
+                    val f = File(app.filesDir, "backups").listFiles()?.filter { it.name.startsWith("before-${RpgStore.SAFETY_TAG}-") }?.maxByOrNull { it.name }
+                    val d = f?.let { runCatching { BackupFormat.decode(it.readText()) }.getOrNull() }
+                    val h = d?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
+                    line("COPY_FOUND", f != null)
+                    line("COPY_HAS_HERO", h?.cls != null)
+                    line("COPY_HAS_NO_MARKS", h != null && h.stable.favs.isEmpty() && h.stable.looks.isEmpty() && h.stable.modes.isEmpty())
+                }
                 cmd.startsWith("backupfile:") -> {
                     val f = File(File(app.filesDir, "backups"), cmd.removePrefix("backupfile:"))
                     val i = runCatching { BackupCheck.inspect(f.readText(), true) }.getOrNull()

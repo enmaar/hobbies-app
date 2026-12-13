@@ -563,8 +563,9 @@ private fun FavouriteCard(st: com.hobbies.tracker.rpg.RpgState, prefs: Settings,
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
-    val restoring = com.hobbies.tracker.backup.RestoreGuard.active
-    val canChange = !readOnly && !restoring && com.hobbies.tracker.rpg.Stable.canMark(st) && !busy
+    val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
+    val setUp = com.hobbies.tracker.rpg.Stable.canMark(st)
+    val canChange = !readOnly && !restoring && setUp && !busy
     Section("Favourite hobby") {
         when {
             fav != null -> Text("${fav.emoji} ${fav.label} earns +20% XP. Your ${st.cls?.label ?: "class"} is your look and title.", color = C.Text, fontSize = 14.sp)
@@ -576,8 +577,10 @@ private fun FavouriteCard(st: com.hobbies.tracker.rpg.RpgState, prefs: Settings,
         when {
             readOnly -> Text("Your hero lives on another phone; change it there.", color = C.Faint, fontSize = 12.sp)
             restoring -> Text("A backup is being restored. Try again in a moment.", color = C.Faint, fontSize = 12.sp)
+            !setUp -> Text("Your hero is still being set up. Try again in a moment.", color = C.Faint, fontSize = 12.sp)
         }
-        if (open || !picked) {
+        // Review round 1 (B7): the chips are only shown while a pick can really be saved (never a silent dead tap).
+        if ((open || !picked) && (canChange || busy)) {
             com.hobbies.tracker.ui.components.ChoiceRow(
                 title = if (picked) "Change favourite" else "Favourite hobby",
                 hint = "Counts from the moment you pick it. XP you already earned stays.",
@@ -589,10 +592,14 @@ private fun FavouriteCard(st: com.hobbies.tracker.rpg.RpgState, prefs: Settings,
                 if (m == fav) { open = false; return@ChoiceRow }
                 busy = true
                 ctx.appScope.launch {
-                    val r = ctx.rpgStore.setFavourite(m)
-                    note = markNote(r)
-                    busy = false
-                    if (r == com.hobbies.tracker.rpg.RpgStore.MarkResult.DONE) open = false
+                    try {
+                        val r = ctx.rpgStore.setFavourite(m)
+                        note = markNote(r)
+                        if (r == com.hobbies.tracker.rpg.RpgStore.MarkResult.DONE) open = false
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        CrashLog.error(ctx, "favourite hobby", e); note = markNote(com.hobbies.tracker.rpg.RpgStore.MarkResult.FAILED)
+                    } finally { busy = false }
                 }
             }
         } else if (canChange) {

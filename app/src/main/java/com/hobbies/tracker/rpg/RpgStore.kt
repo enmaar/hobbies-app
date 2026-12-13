@@ -101,6 +101,9 @@ class RpgStore(private val context: Context) {
 
     enum class MarkResult { DONE, BLOCKED, NO_BACKUP, FAILED }
 
+    /** Hobbies Test only (P414bHooks): the next safety copy fails, to prove the fail-closed path on a device. */
+    @Volatile internal var failNextCopyForTest = false
+
     /** True while the favourite picker and the Cozy switch can be used (not during a restore or on a read-only hero). */
     fun canMark(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && Stable.canMark(_state.value)
 
@@ -116,7 +119,10 @@ class RpgStore(private val context: Context) {
         if (!canMark()) return MarkResult.BLOCKED
         val s0 = _state.value.stable
         if (s0.favs.isEmpty() && s0.looks.isEmpty() && s0.modes.isEmpty()) {
-            val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, SAFETY_TAG) }
+            val copy = runCatching {
+                if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+                com.hobbies.tracker.backup.Backups.safetyCopy(context, SAFETY_TAG)
+            }
             if (copy.isFailure) {
                 runCatching { CrashLog.error(context, "P4-14b safety copy", copy.exceptionOrNull()!!) }
                 return MarkResult.NO_BACKUP
