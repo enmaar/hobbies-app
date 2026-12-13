@@ -16,6 +16,9 @@ source "$(dirname "$0")/smoke-select.sh"
 smoke_select "${HEAD_MSG:-}" || exit 2
 if [ "$SMOKE_MODE" = targeted ]; then
   echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)"
+elif [ "$SMOKE_SHARD" != 0 ]; then
+  # D164: one of the three shards of a FULL run on this commit; the full run is all shards green on the same commit.
+  echo "SMOKE MODE: FULL (shard $SMOKE_SHARD/$SMOKE_SHARDS): core set + sections $(smoke_shard_sections)"
 else
   echo "SMOKE MODE: FULL (every section)"
 fi
@@ -31,6 +34,11 @@ traces() {
   echo "===== Threads of the app during: $1 ====="
   grep -A25 -E '^"(main|DefaultDispatcher|.*IO)' "smoke/$1-traces.txt" 2>/dev/null | head -200
 }
+# P4-17a (D164 full run): the backup format the app writes now, from the app's own constant, so the "current format"
+# checks of older sections never go stale again (they said 13 after P4-12a/P4-14b made it 14/15). P4-14b still pins 15.
+BACKUP_FORMAT_NOW=$(grep -o 'const val CURRENT = [0-9]*' app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt | grep -o '[0-9]*$')
+[ -z "$BACKUP_FORMAT_NOW" ] && { echo "FAILED: BackupFormat.CURRENT not found"; exit 2; }
+echo "Backup format the app writes now: $BACKUP_FORMAT_NOW"
 adb root
 sleep 3
 adb wait-for-device
@@ -52,6 +60,18 @@ hook() {
   [ -z "$r" ] && { echo "No answer from the test hook ($*)" >&2; traces "hook-timeout" >&2; }
   echo "$r"
 }
+# hook_late <seconds>: the answer of a hook that timed out but is still running (the result file is written when it
+# ends). For scenarios that must never run twice (P4-17a, run 49157903748: on Hobbies Test 228 the retry of test_b25 ran
+# the release scenario a second time over the first, so the update check found the wrong titles).
+hook_late() {
+  local r="" i
+  for i in $(seq 1 $(( $1 / 3 ))); do
+    r=$(adb shell "run-as $PKG cat files/test_hook_result.txt 2>/dev/null" | tr -d '\r')
+    [ -n "$r" ] && break
+    sleep 3
+  done
+  echo "$r"
+}
 
 # 0. B02a: update test. Install the previous Hobbies Test build (from an earlier, separate CI run), put
 #    data in it, then install this build over it. It only works if both have the same test signing key,
@@ -59,6 +79,12 @@ hook() {
 mkdir -p smoke/prev
 prev_tag=$(printf '%s' "${HEAD_MSG:-}" | grep -o 'smoke-from:hobbies-test-[0-9]*' | head -1 | cut -d: -f2)
 [ -n "$prev_tag" ] && echo "Update test starts from the build named in the commit message: $prev_tag"
+# D164: in a sharded full run, shard 1 always starts from the Phase 3 build (direct Phase 3 -> 4 update, C08).
+baseline_run=no
+if [ "$SMOKE_MODE" = full ] && [ "$SMOKE_SHARD" = "$SMOKE_BASELINE_SHARD" ]; then
+  prev_tag=$SMOKE_BASELINE_TAG; baseline_run=yes
+  echo "Update test starts from the Phase 3 build $prev_tag (D164, shard $SMOKE_SHARD)"
+fi
 [ -z "$prev_tag" ] && prev_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\")][0].tag_name" 2>/dev/null)
 if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir smoke/prev 2>/dev/null; then
   echo "Update test: from $prev_tag to this build"
@@ -90,7 +116,7 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     # P4-05 closeout: the previous build's own release scenario (B25, since build 228) leaves a populated release file
     # (switches, links, a snooze, announced ids, a queued release) that this build must migrate on the update below.
     if [ "${prev_tag#hobbies-test-}" -ge 228 ] 2>/dev/null; then
-      r=$(hook --es test_b25 run); [ -z "$r" ] && { sleep 10; r=$(hook --es test_b25 run); }
+      r=$(hook --es test_b25 run); [ -z "$r" ] && { echo "B25 scenario still running on $prev_tag: waiting for its own answer"; r=$(hook_late 120); }
       echo "B25 scenario on $prev_tag: $(echo "$r" | grep -E '^(NOTIFIED|QUEUED_IDS|ERROR)=' | tr '\n' ' ')"
       # P4-07 (run 48338160164): when both hook answers time out, the scenario is still writing; keep the file only once
       # two reads 10 s apart agree (at most about a minute), so the update check compares the scenario's final state.
@@ -289,6 +315,10 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
     fi
   fi
   adb shell pm uninstall $PKG > /dev/null
+elif [ "$baseline_run" = yes ]; then
+  # Required evidence for the phase end: a missing Phase 3 build must never turn into a quiet "not run".
+  echo "FAILED: update test from the Phase 3 build $prev_tag (D164): its Hobbies-Test.apk could not be downloaded"
+  crashes=$((crashes + 1))
 else
   echo "NOT RUN: update test (no earlier hobbies-test-* build from another commit yet)"
 fi
@@ -656,9 +686,10 @@ expect "online-profile hold still on after a restart" "$(val "$r" HOLD)" "true"
 r=$(hook --es test_restore_file ../databases/hobbies.db); echo "$r"
 expect "test hook refuses paths" "$(val "$r" RESTORE)" "Refused: not a plain file name"
 
-# D145 core (4) in a targeted run: a +1 through the same path as the +1 button. (A full run checks it in B03b and later.)
-if [ "$SMOKE_MODE" = targeted ]; then
-  step "Core +1 (targeted run)"
+# D145 core (4): a +1 through the same path as the +1 button, in every job that does not run B03b (which checks it in a
+# full run): a targeted run, and the shards of a sharded full run without B03b (D164).
+if ! smoke_runs B03b; then
+  step "Core +1 ($SMOKE_MODE run$([ "$SMOKE_SHARD" != 0 ] && echo ", shard $SMOKE_SHARD"))"
   core_fail=0
   r0=$(hook --es test_plus_one 1); echo "$r0"
   r=$(hook --es test_plus_one 1); echo "$r"
@@ -744,7 +775,7 @@ r=$(hook --es test_backup_now 1); echo "$r"
 b03b "backup after the switch-over" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 # The file is pretty-printed ("version": 8 since B18 (Someday shelf, favourites); 7 was B17, 6 was B04b).
-b03b "the new backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b03b "the new backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b03b.json'"
 r=$(hook --es test_restore_file b03b.json); echo "$r"
 b03b "the new backup restores" "$(val "$r" RESTORE)" "Restored"
@@ -974,7 +1005,7 @@ b18 "search finds the test titles in all moments (Car, Big screen, Kobo)" "$(val
 r=$(hook --es test_backup_now 1); echo "$r"
 b18 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b18 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b18 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b18 "the backup holds the Someday shelf" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q '"shelf": "SOMEDAY"' && echo yes || echo no)" "yes"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b18.json'"
 r=$(hook --es test_restore_file b18.json); echo "$r"
@@ -1160,7 +1191,7 @@ r=$(hook --es test_backup_checked 1); echo "$r"
 checked_backup b19 "$r"
 fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b19 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b19 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b19.json'"
 before=$(hook --es test_b19 state)
 fpb=$(fp)
@@ -1225,12 +1256,12 @@ else
   b20 "the title page shows Length & pace" "not found" "1"
 fi
 adb shell input keyevent BACK; sleep 2
-# Core (D32): backup (format 13 since P4-07, with the length) and restore round trip, then a +1.
+# Core (D32): backup (the current format, BackupFormat.CURRENT, with the length) and restore round trip, then a +1.
 r=$(hook --es test_backup_checked 1); echo "$r"
 checked_backup b20 "$r"
 fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b20 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b20 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b20 "the backup holds the length" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'manual' && echo yes || echo no)" "yes"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b20.json'"
 before=$(hook --es test_b20 state); echo "$before"
@@ -1327,12 +1358,12 @@ b21 "a second reread the same day is refused" "$(val "$r" SAME_DAY)" "TODAY"
 b21 "a correction is no new run and withdraws the finish" "$(val "$r" CORRECTION)" "1/true"
 b21 "a deleted title keeps its history" "$(val "$r" DELETED_HISTORY)" "true"
 b21 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
-# Core (D32): backup (format 13 since P4-07, with the runs) and restore round trip, then a +1.
+# Core (D32): backup (the current format, BackupFormat.CURRENT, with the runs) and restore round trip, then a +1.
 r=$(hook --es test_backup_checked 1); echo "$r"; b21_bk="$r"
 checked_backup b21 "$r"
 fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b21 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b21 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b21 "the backup holds the history" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'B21 note' && echo yes || echo no)" "yes"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b21.json'"
 before=$(hook --es test_b21 state); echo "$before"
@@ -1375,7 +1406,7 @@ if smoke_want "B22"; then
 step "B22 tags, mood and adaptive What now"
 # 8g. B22 (D74-D77): the database update from the previous build (v6 -> v7) is the core update step above. Through the
 #     real repository and settings (Hobbies Test hook): tags saved on a title (own tag, a removed tag), the mood and time
-#     ranking, the night window, the car, the Library tag filter and the opt-out; then a backup (format 13 since P4-07, with the tags)
+#     ranking, the night window, the car, the Library tag filter and the opt-out; then a backup (the current format, BackupFormat.CURRENT, with the tags)
 #     and restore round trip, and a +1.
 b22_fail=0
 r=$(hook --es test_b22 run); echo "$r"
@@ -1391,11 +1422,11 @@ b22 "switched off: exactly the old suggestion" "$(val "$r" OFF_IS_OLD)" "true"
 b22 "the switch is synced as its own field" "$(val "$r" OFF_SYNCED)" "false"
 b22 "switched back on" "$(val "$r" SMART_BACK_ON)" "true"
 b22 "one current pick per moment" "$(val "$r" ONE_PICK_PER_MOMENT)" "true"
-# Core (D32): backup (format 13 since P4-07, with the tags) and restore round trip, then a +1.
+# Core (D32): backup (the current format, BackupFormat.CURRENT, with the tags) and restore round trip, then a +1.
 r=$(hook --es test_backup_now 1); echo "$r"
 b22 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b22 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b22 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b22 "the backup holds the tags" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'cozy,my own tag' && echo yes || echo no)" "yes"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b22.json'"
 before=$(hook --es test_b22 state); echo "$before"
@@ -1443,7 +1474,7 @@ b23 "the history file is on the phone" "$(adb shell "run-as $PKG cat files/scrol
 r=$(hook --es test_backup_now 1); echo "$r"
 b23 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b23 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b23 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b23 "the pop-up history is NOT in the backup" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q "$cid" && echo yes || echo no)" "no"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b23.json'"
 before=$(hook --es test_b23 state); echo "$before"
@@ -1486,7 +1517,7 @@ b24 "the goal file is on the phone" "$(adb shell "run-as $PKG cat files/week_goa
 r=$(hook --es test_backup_now 1); echo "$r"
 b24 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b24 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b24 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b24 "the weekly goal is NOT in the backup" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q '"setAt"' && echo yes || echo no)" "no"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b24.json'"
 before=$(hook --es test_b24 state); echo "$before"
@@ -1548,7 +1579,7 @@ b25 "releases.json is on the phone" "$(adb shell "run-as $PKG cat files/releases
 r=$(hook --es test_backup_now 1); echo "$r"
 b25 "core: backup" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-b25 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+b25 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 b25 "release state is NOT in the backup" "$(adb shell "run-as $PKG cat files/backups/$newest" | grep -q 'anilist:9001' && echo yes || echo no)" "no"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b25.json'"
 before=$(hook --es test_b25 state); echo "$before"
@@ -1598,7 +1629,7 @@ p403 "on: no log, gold or claimed reward changed" "$(val "$r" ON_NO_REWARD_CHANG
 r=$(hook --es test_backup_now 1); echo "$r"
 p403 "core: backup with Kobo off" "$(val "$r" BACKUP)" "ok"
 newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-p403 "the backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+p403 "the backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
 adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/p403.json'"
 before=$(hook --es test_p403 state); echo "$before"
 r=$(hook --es test_restore_file p403.json); echo "$r"
@@ -1872,7 +1903,7 @@ crashes=$((crashes + p405_fail))
 fi
 if smoke_want "P4-07"; then
 step "P4-07 reward ledger"
-# P4-07 (D139-D143): every reward and spend is an entry, the books balance after a +1, shop spends, a backup (format 13)
+# P4-07 (D139-D143): every reward and spend is an entry, the books balance after a +1, shop spends, a backup (current format)
 # and its exact restore; the ledger never goes to the cloud; Settings > Backup shows the one-line summary.
 p407_fail=0
 r=$(hook --es test_p407 run); [ -z "$r" ] && { sleep 10; r=$(hook --es test_p407 state); }; echo "$r"
@@ -1889,7 +1920,7 @@ p407 "a pack was opened" "$(val "$r" PACK)" "true"
 p407 "the opened pack is a spend entry" "$(val "$r" PACK_ENTRY)" "true"
 p407 "books balance after the shop" "$(val "$r" SHOP_BOOKS)" "true"
 p407 "backup made" "$(val "$r" BACKUP)" "true"
-p407 "backup is format 13" "$(val "$r" BACKUP_FORMAT)" "13"
+p407 "backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(val "$r" BACKUP_FORMAT)" "$BACKUP_FORMAT_NOW"
 p407 "backup carries the same ledger" "$(val "$r" BACKUP_LEDGER_EQUAL)" "true"
 p407 "restore done" "$(val "$r" RESTORE)" "Restored"
 p407 "restore brings the ledger back exactly" "$(val "$r" RESTORE_LEDGER_EQUAL)" "true"
@@ -2129,7 +2160,7 @@ else
   checked_backup b04b "$r"
   fpfile=$(val "$r" BACKUP_FILE_FINGERPRINT); fpsrc=$(val "$r" SOURCE_FINGERPRINT)
   newest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-  b04b "the new backup is the current format (13 since P4-07)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "13"
+  b04b "the new backup is the current format ($BACKUP_FORMAT_NOW, BackupFormat.CURRENT)" "$(adb shell "run-as $PKG head -c 200 files/backups/$newest" | tr -d ' \r' | grep -o '"version":[0-9]*' | head -1 | cut -d: -f2)" "$BACKUP_FORMAT_NOW"
   adb shell "run-as $PKG sh -c 'cp files/backups/$newest files/b04b.json'"
   r=$(hook --es test_restore_file b04b.json); echo "$r"
   b04b "core: restore" "$(val "$r" RESTORE)" "Restored"

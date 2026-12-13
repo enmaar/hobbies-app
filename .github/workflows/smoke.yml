@@ -16,7 +16,16 @@ jobs:
     # (install, update over the previous build, startup, +1, backup/restore round trip) + only the named sections.
     # Without [smoke-only:...] (and for a manual run) every section runs: required at each phase end and in the
     # Ultimate Bug Check (master-kit/RELEASE_GATE.md, master-kit/TESTING.md).
+    # D164 (owner 2026-12-13): a FULL run is three shards side by side on the same commit (one emulator job each, the core
+    # set + a third of the sections; scripts/smoke-select.sh lists them and its self-test proves every section runs exactly
+    # once). Shard 1 starts its update test from Hobbies Test 228 (Phase 3). A targeted run stays one job (shard 0).
+    # The FULL run counts only when all three shards are green on one commit ("Full run result" below).
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[smoke]')
+    name: smoke (${{ matrix.shard == 0 && 'targeted' || format('shard {0} of 3', matrix.shard) }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(contains(github.event.head_commit.message, '[smoke-only:') && '[0]' || '[1, 2, 3]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # B04b: a THROWAWAY database for Hobbies Test's isolated test server (made-up user, synthetic data). Never the live project.
@@ -40,6 +49,7 @@ jobs:
       - name: Smoke section selector
         env:
           HEAD_MSG: ${{ github.event.head_commit.message }}
+          SMOKE_SHARD: ${{ matrix.shard }}
         run: bash scripts/smoke-select.sh --self-test && bash scripts/smoke-select.sh
 
       - uses: actions/setup-java@v4
@@ -99,6 +109,7 @@ jobs:
           # B05a: "[smoke-from:hobbies-test-NNN]" in the commit message picks the build the update test starts from
           # (for example the build the owner has installed). Without it: the newest test build of another commit.
           HEAD_MSG: ${{ github.event.head_commit.message }}
+          SMOKE_SHARD: ${{ matrix.shard }}
           PGHOST: localhost
           PGPORT: 5432
           PGUSER: postgres
@@ -107,7 +118,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-logs
+          name: smoke-logs${{ matrix.shard != 0 && format('-shard-{0}', matrix.shard) || '' }}
           path: |
             smoke/
             app/build/reports/tests/
+
+  # D164: one line of evidence for a sharded FULL run: green only when every shard on this commit is green.
+  full-run:
+    name: Full run result (all shards)
+    needs: smoke
+    if: always() && needs.smoke.result != 'skipped' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[smoke-only:'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All shards green on one commit
+        env:
+          RESULT: ${{ needs.smoke.result }}
+        run: |
+          echo "FULL run (3 shards) on $GITHUB_SHA: $RESULT"
+          [ "$RESULT" = success ]
