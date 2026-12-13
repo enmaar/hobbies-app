@@ -117,7 +117,7 @@ P7-04..06); a readable private export (P7-08); any server, Supabase, web or conn
   raids, surprises, first-win, combos, golden day, moment stats or What now; not a moment and not a log.
 
 ### 3.4 Private rewards (C05 row "Fitness / prayer": habit event, private provenance)
-- **Private XP per salat:** proposed **5** (the same as 5 minutes of hobby time), to be **simulated before the build**
+- **Private XP per salat: 8** (owner numbers card 2026-12-13 15:58 UTC after `reports/P4-15_simulation.md`; D161 amendment). First proposal was 5 (the same as 5 minutes of hobby time), to be **simulated before the build**
   with the P4-14a tools on the same profiles (busy week, ordinary, high volume) and given to the owner as 2–3 rates on a
   numbers card (A1/G12, B26-T04 style). Flat: no class, favourite, perk or streak multiplier; no gold, loot, surprise or
   sticker.

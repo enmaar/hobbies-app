@@ -71,3 +71,5 @@ Milestones (counted, never reset; 4 salats a day): 10 salats ~day 3, 100 ~day 25
   about 30 %, at 8 XP more than half. A "very small" reward (owner's answer A1) fits **3** best.
 - Reproduce: `HOBBIES_SIM_15=1 HOBBIES_SIM_RUNS=2 ./gradlew testDebugUnitTest --tests '*P415PrayerSimTest*'` (off by
   default; about 25 minutes locally). Integrity of the hobby side is covered by the P4-14a checks (unchanged code).
+
+**Owner choice:** 8 XP per salat (numbers card 2026-12-13 15:58 UTC, D161 amendment).
