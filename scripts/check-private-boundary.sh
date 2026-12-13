@@ -17,12 +17,12 @@ allow='^app/src/main/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/ui/screens/(BackupSection|PrivateBoxPage|PrayerSetup)\.kt$
 ^app/src/debug/java/com/hobbies/tracker/backup/(P412bHooks|TestHooks)\.kt$
 ^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z0-9]+\.kt$
-^app/src/main/java/com/hobbies/tracker/habit/[A-Za-z]+\.kt$
-^app/src/test/java/com/hobbies/tracker/habit/[A-Za-z]+\.kt$'
+^app/src/main/java/com/hobbies/tracker/habit/[A-Za-z0-9]+\.kt$
+^app/src/test/java/com/hobbies/tracker/habit/[A-Za-z0-9]+\.kt$'
 # Who may name the habit and prayer packages (P4-15): those packages, their screens, the Hero screen's XP bar (display only),
 # the app start-up repair, and the Hobbies Test hooks.
-allow_habit='^app/src/main/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z]+\.kt$
-^app/src/test/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z]+\.kt$
+allow_habit='^app/src/main/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z0-9]+\.kt$
+^app/src/test/java/com/hobbies/tracker/(habit|prayer)/[A-Za-z0-9]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
 ^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|Hero)\.kt$
 ^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|TestHooks)\.kt$'
