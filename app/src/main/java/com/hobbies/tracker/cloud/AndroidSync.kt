@@ -67,6 +67,8 @@ class AndroidLocalSave(
     override suspend fun heroCloud(): JsonElement? = runCatching { rpg().cloudJson() }
         .onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero sync", it) }.getOrNull()
     override fun heroFingerprint(): Int = rpg().fingerprintSource().hashCode()
+    override suspend fun heroCloudExact(): Pair<JsonElement, Int>? = runCatching { rpg().cloudExact() }
+        .onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero sync", it) }.getOrNull()
     override fun heroReadable(e: JsonElement): Boolean = rpg().canRead(e)
     override suspend fun replaceHero(e: JsonElement): Boolean = rpg().replaceFromCloud(e)
     override fun setHeroReadOnly(readOnly: Boolean) = rpg().setReadOnly(readOnly)

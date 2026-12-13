@@ -161,7 +161,7 @@ class PictureBackupTest {
         val p = Phone("a")
         p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(32, 32, 2), w = 32, h = 32); p.own("card.c", png(64, 48, 3), ready = false)
         val d = p.engine().snapshot()
-        assertEquals(14, d.version)
+        assertEquals(15, d.version) // P4-14b: 15 (marks); the manifest is unchanged
         val lib = BackupFormat.libraryOf(d)!!
         assertEquals(listOf("card.c", "hero.a", "world.b"), lib.map { it.assetId })
         assertEquals(listOf("PENDING", "BYTES", "BYTES"), lib.map { it.need })
@@ -214,10 +214,10 @@ class PictureBackupTest {
         assertTrue(BackupCheck.inspect(with(extra), true) is Inspection.Problem)
     }
 
-    @Test fun format15_is_refused() = runBlocking {
+    @Test fun format16_is_refused() = runBlocking { // P4-14b: 15 is today's format, so the next one is refused
         val p = Phone("a")
         val d = p.engine().snapshot()
-        val r = BackupCheck.inspect(BackupFormat.encode(BackupFormat.seal(d.copy(version = 15, checksum = null))), true)
+        val r = BackupCheck.inspect(BackupFormat.encode(BackupFormat.seal(d.copy(version = 16, checksum = null))), true)
         assertTrue(r is Inspection.Problem && r.reason.contains("newer version"))
     }
 

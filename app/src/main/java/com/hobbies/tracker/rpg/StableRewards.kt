@@ -86,7 +86,31 @@ data class StableRewards(
      * that surprise pays that much less, so a surprise is never worth more than once. Kept for [UndoShort.KEEP_MS].
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val undoShort: Map<String, UndoShort> = emptyMap(),
+    /**
+     * P4-14b (D157, D158): every favourite-hobby pick, oldest first, with the class the hero had then (the class ->
+     * favourite mapping record, G11). Empty = no favourite yet: the class bonus applies, exactly as before.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val favs: List<FavMark> = emptyList(),
+    /** P4-14b: every class (look) change from P4-14b on, oldest first (class history, D155). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val looks: List<LookMark> = emptyList(),
+    /**
+     * P4-14b (D157): every Cozy on/off switch, oldest first. Never trimmed: the day walk reads it from the hero's first day,
+     * so dropping a mark would bring old penalties back. Empty = Adventure since the start.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val modes: List<ModeMark> = emptyList(),
 )
+
+/** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */
+@Serializable
+data class FavMark(val at: Long, val moment: String, val cls: String? = null)
+
+/** P4-14b: a class (look) change. */
+@Serializable
+data class LookMark(val at: Long, val cls: String)
+
+/** P4-14b: Cozy switched on ([cozy] true) or off. */
+@Serializable
+data class ModeMark(val at: Long, val cozy: Boolean)
 
 /** P4-07 closeout: the part of a surprise its Undo could not take back ([at] = when). */
 @Serializable
@@ -299,7 +323,10 @@ object Stable {
         val last = s.zones.lastOrNull()
         if (last != null && last.zone == zone.id) return st
         // A new zone counts from now (never earlier, so a settled day can't move). Marks stay in time order.
-        val at = max(now, last?.from ?: 0)
+        // P4-14b closeout F02: and only after every favourite, look and Cozy mark (the phone clock may have been set back
+        // since one was stamped), so no mark's game day is read in the new zone and no settled day is forgiven or revived.
+        val lastMark = maxOf(s.favs.lastOrNull()?.at ?: Long.MIN_VALUE, s.looks.lastOrNull()?.at ?: Long.MIN_VALUE, s.modes.lastOrNull()?.at ?: Long.MIN_VALUE)
+        val at = maxOf(now, last?.from ?: 0, if (lastMark == Long.MIN_VALUE) Long.MIN_VALUE else lastMark + 1)
         return st.copy(stable = s.copy(zones = s.zones + com.hobbies.tracker.data.ZoneMark(at, zone.id)))
     }
 
@@ -336,11 +363,91 @@ object Stable {
         return tr.frozenMin + Rpg.legacyMinutes(i, inRun)
     }
 
-    /** XP per minute right now: class bonus for the class's moments, then Scholar and (on a 3+ day streak) Flame Keeper. */
+    /**
+     * XP per minute right now: +20 % for the favourite hobby (P4-14b, D157) or, while none was ever picked, for the
+     * class's moments (as before); then Scholar and (on a 3+ day streak) Flame Keeper.
+     */
     fun rate(m: Moment, st: RpgState, streak: Int): Double {
-        val cls = st.cls
-        val classBonus = if (cls != null && m in cls.bonusMoments) 1.2 else 1.0
-        return classBonus * (1 + 0.05 * st.perk(Perk.SCHOLAR) + (if (streak >= 3) 0.05 * st.perk(Perk.FLAME) else 0.0))
+        val bonus = if (st.stable.favs.isNotEmpty()) {
+            if (favourite(st) == m) FAVOURITE_BONUS else 1.0
+        } else {
+            val cls = st.cls
+            if (cls != null && m in cls.bonusMoments) FAVOURITE_BONUS else 1.0
+        }
+        return bonus * (1 + 0.05 * st.perk(Perk.SCHOLAR) + (if (streak >= 3) 0.05 * st.perk(Perk.FLAME) else 0.0))
+    }
+
+    // ------------------------------------------------------------------ P4-14b: favourite hobby and Cozy (D157, D158)
+
+    const val FAVOURITE_BONUS = 1.2
+    /** Favourite picks and class changes kept (only the last one drives a rule). [StableRewards.modes] is never trimmed. */
+    const val MARKS_KEEP = 200
+
+    /** The favourite hobby now (the last pick), or null: none picked yet, or a name this version doesn't know. */
+    fun favourite(st: RpgState): Moment? = st.stable.favs.lastOrNull()?.let { f -> Moment.entries.firstOrNull { it.name == f.moment } }
+
+    /** True when Cozy is on now. */
+    fun cozyNow(st: RpgState): Boolean = st.stable.modes.lastOrNull()?.cozy == true
+
+    /**
+     * When a new mark is stamped: never before a moment the hero has already seen, so setting the phone clock back can't
+     * make a switch count for days that were already settled (review round 1, A-F3 / B-B4). The floor is the latest of:
+     * every earlier mark, zone mark, freeze, ledger entry and checkpoint, the set-up and day-rule moments, and the start
+     * of the newest game day a reward round has fixed quests for (that round settled every day before it).
+     */
+    fun markTime(st: RpgState, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val s = st.stable
+        val questDay = s.quests.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.maxOrNull()
+        val questStart = questDay?.atTime(DayRules.RESET_HOUR, 0)?.atZone(zone)?.toInstant()?.toEpochMilli() ?: 0L
+        return maxOf(
+            maxOf(now, s.favs.lastOrNull()?.at ?: 0L, s.looks.lastOrNull()?.at ?: 0L, s.modes.lastOrNull()?.at ?: 0L, s.zones.lastOrNull()?.from ?: 0L),
+            maxOf(s.tokens.maxOfOrNull { it.at } ?: 0L, st.ledger.entries.maxOfOrNull { it.at } ?: 0L, st.ledger.cp?.at ?: 0L, s.from, s.dayRuleAt),
+            questStart,
+        )
+    }
+
+    /** True while marks may be written: a hero with a class that finished its one-time B03a set-up. */
+    fun canMark(st: RpgState): Boolean = st.cls != null && st.stable.version >= VERSION
+
+    fun withFavourite(st: RpgState, m: Moment, now: Long): RpgState {
+        if (!canMark(st) || favourite(st) == m) return st
+        val s = st.stable
+        return st.copy(stable = s.copy(favs = (s.favs + FavMark(markTime(st, now), m.name, st.heroClass)).takeLast(MARKS_KEEP)))
+    }
+
+    fun withLook(st: RpgState, cls: HeroClass, now: Long): RpgState {
+        if (!canMark(st) || st.heroClass == cls.name) return st
+        val s = st.stable
+        return st.copy(heroClass = cls.name, stable = s.copy(looks = (s.looks + LookMark(markTime(st, now), cls.name)).takeLast(MARKS_KEEP)))
+    }
+
+    fun withCozy(st: RpgState, on: Boolean, now: Long): RpgState {
+        if (!canMark(st) || cozyNow(st) == on) return st
+        val s = st.stable
+        return st.copy(stable = s.copy(modes = s.modes + ModeMark(markTime(st, now), on)))
+    }
+
+    /**
+     * The game days from [start] to [today] on which Cozy was on at some moment (D157 break-day rule: such a day without
+     * hobby time loses nothing, uses no freeze and keeps the streak). Switching on counts from that game day; switching
+     * off counts from the next one. Pure: the same marks always give the same days.
+     */
+    fun cozyDays(st: RpgState, start: LocalDate, today: LocalDate, dayOf: (Long) -> LocalDate): Set<LocalDate> {
+        val marks = st.stable.modes
+        if (marks.isEmpty() || today.isBefore(start)) return emptySet()
+        val out = HashSet<LocalDate>()
+        fun add(a: LocalDate, b: LocalDate) {
+            var d = maxOf(a, start)
+            val end = minOf(b, today)
+            while (!d.isAfter(end)) { out += d; d = d.plusDays(1) }
+        }
+        var onFrom: LocalDate? = null
+        for (m in marks) {
+            if (m.cozy) { if (onFrom == null) onFrom = dayOf(m.at) }
+            else onFrom?.let { add(it, dayOf(m.at)); onFrom = null }
+        }
+        onFrom?.let { add(it, today) }
+        return out
     }
 
     fun advanceXp(book: Map<String, ItemXp>, credited: Map<String, Pair<Moment, Double>>, st: RpgState, streak: Int): Map<String, ItemXp> {
@@ -441,6 +548,8 @@ object Stable {
             quests = quests, tiers = tiers, surpriseFloor = floor,
             surpriseDays = openDays.mapValues { SurpriseDay(count = it.value) },
             sinceChest = sinceChest, migration = note,
+            // P4-14b: marks are only written on a migrated hero, but a mark must never be erased by this set-up.
+            favs = st.stable.favs, looks = st.stable.looks, modes = st.stable.modes,
         )
         return st.copy(stable = s)
     }

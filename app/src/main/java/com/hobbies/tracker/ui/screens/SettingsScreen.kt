@@ -94,6 +94,8 @@ import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.Space
 import com.hobbies.tracker.ui.theme.accent
 import kotlinx.coroutines.launch
+import com.hobbies.tracker.appScope
+import com.hobbies.tracker.rpgStore
 
 private data class BtDevice(val name: String, val address: String)
 
@@ -250,6 +252,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             onMinus = { scope.launch { repo.prefs.setGoal(s.dailyGoal - 1) } }, onPlus = { scope.launch { repo.prefs.setGoal(s.dailyGoal + 1) } })
                         CardDivider()
                         SwitchRow("Streak freeze ❄️", "One missed day a week won't break your streak.", s.streakFreeze) { scope.launch { repo.prefs.setStreakFreeze(it) } }
+                        CozySwitch()
                         SwitchRow("Weekly recap 🗓️", "Sunday at 19:00: your week, best moment, highlights and an optional small goal. Silent at night and while driving.", s.weeklyRecap) { scope.launch { repo.prefs.setWeeklyRecap(it) } }
                     }
                 }
@@ -520,4 +523,41 @@ internal fun Row2(title: String, subtitle: String?, trailing: @Composable () -> 
 @Composable
 internal fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     SwitchRow(title, subtitle, checked, onChange = onChange)
+}
+
+/**
+ * P4-14b (D157, D158): Adventure is the default; Cozy makes quiet days work like break days (no HP or XP lost, no freeze
+ * used, the streak keeps going), from today on. Switching it off counts from tomorrow. Nothing earlier changes.
+ */
+@Composable
+private fun CozySwitch() {
+    val ctx = LocalContext.current
+    val st by ctx.rpgStore.state.collectAsState()
+    val readOnly by ctx.rpgStore.readOnly.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
+    val usable = !readOnly && !restoring && com.hobbies.tracker.rpg.Stable.canMark(st)
+    val why = when {
+        st.cls == null -> "Make your hero first."
+        readOnly -> "Your hero lives on another phone; switch it there."
+        restoring -> "A backup is being restored; try again in a moment."
+        !usable -> "Your hero is still being set up; try again in a moment."
+        else -> null
+    }
+    SwitchRow(
+        "Cozy mode 🍵",
+        listOfNotNull("Quiet days cost no HP or XP, use no freeze and keep your streak. Counts from today; off again from tomorrow.", why, note).joinToString(" "),
+        com.hobbies.tracker.rpg.Stable.cozyNow(st),
+        enabled = usable && !busy,
+    ) { on ->
+        busy = true
+        ctx.appScope.launch {
+            try { note = markNote(ctx.rpgStore.setCozy(on)) }
+            catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                com.hobbies.tracker.system.CrashLog.error(ctx, "cozy switch", e); note = markNote(com.hobbies.tracker.rpg.RpgStore.MarkResult.FAILED)
+            } finally { busy = false }
+        }
+    }
 }

@@ -79,6 +79,8 @@ class LegacyRestoreMatrixTest {
             "v12 (relabelled current contents)" to relabel(current, 12),
             // P4-12a: format 13 (ledger) is now an older format too; 14 (pictures) is made by today's code.
             "v13 (relabelled current contents)" to relabel(current, 13),
+            // P4-14b: format 14 (pictures) is now an older format too; 15 (favourite / look / Cozy marks) is today's.
+            "v14 (relabelled current contents)" to relabel(current, 14),
             CUR to BackupFormat.encode(current),
         )
     }
@@ -102,7 +104,7 @@ class LegacyRestoreMatrixTest {
             assertFalse("$name: no restore notes left", File(dir, RestoreEngine.JOURNAL).exists())
         }
         assertEquals((1..BackupFormat.CURRENT).toSet(), seen)
-        assertEquals(14, BackupFormat.CURRENT) // P4-12a: 14 (pictures)
+        assertEquals(15, BackupFormat.CURRENT) // P4-12a: 14 (pictures); P4-14b: 15 (marks)
         // Committed fixtures were read as they are (never resealed or rewritten).
         assertEquals(FixtureManifest.expected(), FixtureManifest.actual())
     }

@@ -72,9 +72,14 @@ import java.security.MessageDigest
  *   store, and copies in the backup folder's picture subfolder. A format-13 app would ignore the section (and a restore
  *   would keep pictures the save no longer has, or lose the ones it has), so the version goes up and those apps refuse
  *   the file. v1–v13 files still restore exactly; they leave the phone's current pictures as they are.
+ * - v15 (P4-14b, D157/D158, owner-approved 2026-12-13): the same layout; the hero may carry `stable.favs` (favourite-hobby
+ *   picks), `stable.looks` (class changes) and `stable.modes` (Cozy switches). A format-14 app would drop them without a
+ *   word (the favourite's +20 % and the forgiven Cozy days would be lost), so the version goes up and those apps refuse
+ *   the file. v1–v14 files still restore exactly (their seal is unchanged: empty lists are not written) and mean no
+ *   favourite and Adventure.
  */
 object BackupFormat {
-    const val CURRENT = 14
+    const val CURRENT = 15
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
