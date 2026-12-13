@@ -14,6 +14,6 @@ Please check:
 5. Sync: does the hero row carry the marks, and can an older online hero or an older upload wipe them?
 6. Tests: any vacuous unit or device checks? Static versus executed evidence. Is anything deferred that should block?
 
-Open point the owner decides separately: B-F6 (a statistic, goldEarned) is not fixed in this batch (AC 9).
+B-F6 (a statistic, goldEarned) is not fixed in this batch: the owner moved it to later (AC 9, D158 amendment).
 
 Apply D73 and the v1.1 safeguard: no acceptance with an open data-loss, corruption, update, restore, signing, privacy or security failure. Give a score, findings by severity, and one of: accept / accept with fixes / closeout.
