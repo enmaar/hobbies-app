@@ -652,7 +652,10 @@ class BoxEngine(
         // (its key is newer than any older key), and nothing changes while a rotation is still being settled.
         val switchKey = on && p.header.keyId != m[KEY_ID] && p.header.keyId !in retired && !rotationFile.exists() && (
             (p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
-                (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE))) ||
+                (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE)) &&
+                // Final verification B M1: and the copy's key started after the current key (a newer run alone can be
+                // another phone still backing up under an OLD code).
+                (p.keyFirstRun[p.header.keyId] ?: Long.MAX_VALUE) > (p.keyFirstRun[m[KEY_ID]!!] ?: 0)) ||
             // Closeout F03: key authority doesn't depend on backup runs. The key of the newer copy the owner skipped with
             // "Restore the older copy" (recorded only when that key's first copy came after the restored key's first copy)
             // becomes current as soon as the owner proves it (restoring a copy under it, or typing its code with a restore:
@@ -778,9 +781,8 @@ class BoxEngine(
         val m = rows.meta()
         val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() && it !in retiredOf(m) } ?: return null
         if (typedCode == null || pending == chosenKey) return null
-        // Only a key whose first copy came after the current key's first copy (never an older one).
-        val current = m[KEY_ID] ?: return null
-        if ((firstRun[pending] ?: 0) <= (firstRun[current] ?: Long.MAX_VALUE)) return null
+        // The pending key was checked as newer when it was recorded (its first copy after the restored key's first copy);
+        // not checked again here, because pruning can remove the old key's first copy later (final verification A R1).
         val secret = (RecoveryCode.parse(typedCode) as? RecoveryCode.Parsed.Ok)?.secret ?: return null
         val s = seen.filter { it.first.keyId == pending }.maxByOrNull { it.first.run } ?: return null
         val b = s.third.load()?.takeIf { BoxCrypto.sha256Hex(it) == s.second } ?: return null

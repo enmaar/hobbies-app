@@ -223,4 +223,39 @@ class P415CloseoutTest {
         a.restoreLatest(folder, n1.formatted)
         assertEquals(n2.keyId, a.engine.status().keyId)
     }
+
+    // Final verification A R1: the required path still works after phone B's normal pruning removed the old key's first copy.
+    @Test fun theNewCodeIsStillAdoptedAfterPruning() = runBlocking {
+        val (folder, n1, n2) = rotated()
+        val b = Phone("b")
+        assertTrue(b.restoreLatest(folder, n1.formatted, older = true).ok)
+        assertEquals(n2.keyId, b.rows.meta()[BoxEngine.PENDING_KEY])
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        b.engine.prune(folder, emptySet(), true, emptySet())
+        val r = b.restoreLatest(folder, n2.formatted)
+        assertTrue(r.message, r.ok)
+        assertEquals(n2.keyId, b.engine.status().keyId)
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        val d = Phone("d")
+        assertTrue(d.restoreLatest(folder, n2.formatted).ok)
+    }
+
+    // Final verification B M1: a phone on the new code never takes the old code through the "newer run" rule either, also
+    // when the phone with the old code keeps making newer backups.
+    @Test fun aNewerRunUnderTheOldCodeNeverTakesOver() = runBlocking {
+        val (folder, n1, n2) = rotated()
+        val b = Phone("b")
+        assertTrue(b.restoreLatest(folder, n1.formatted, older = true).ok)
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        val c = Phone("c")
+        assertTrue(c.restoreLatest(folder, n2.formatted, older = true).ok)
+        c.restoreLatest(folder, n1.formatted)
+        assertEquals(n2.keyId, c.engine.status().keyId)
+        val c2 = Phone("c2")
+        assertTrue(c2.restoreLatest(folder, n2.formatted, older = true).ok)
+        assertTrue(c2.engine.writeCopies(folder, true).ok)
+        assertTrue(b.engine.writeCopies(folder, true).ok)
+        c2.restoreLatest(folder, n1.formatted)
+        assertEquals(n2.keyId, c2.engine.status().keyId)
+    }
 }
