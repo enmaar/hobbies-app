@@ -107,8 +107,8 @@ object P406Hooks {
                 line("FLOORS_CLEARED", floor(app, "items") == null && floor(app, "logs") == null)
                 line("CLAIM_KINDS", "${ci > 0}/${cl > 0}")
                 line("CF_RESTORE", Backups.restore(app, data).javaClass.simpleName)
-                line("CF_ITEMS_OK", (floor(app, "items") ?: -1L) >= ci)
-                line("CF_LOGS_OK", (floor(app, "logs") ?: -1L) >= cl)
+                line("CF_ITEMS_OK", ci == 0L || (floor(app, "items") ?: -1L) >= ci)
+                line("CF_LOGS_OK", cl == 0L || (floor(app, "logs") ?: -1L) >= cl)
                 // Without this closeout a restore never set a floor (they were only set up by the next new number).
                 line("CF_SET_AT_RESTORE", (ci == 0L || floor(app, "items") != null) && (cl == 0L || floor(app, "logs") != null) && (ci > 0 || cl > 0))
             }

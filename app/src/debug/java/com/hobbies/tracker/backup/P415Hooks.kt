@@ -27,7 +27,8 @@ import java.time.ZoneId
  *   leakcheck        : no habit event id or record kind in any backed-up or shared place (backups, settings, databases,
  *                      crash files, the hero file).
  *   channels         : P4 safety closeout: a hash per public channel (the online-profile sync's outgoing rows, the status
- *                      row, the widget's data, the queued AI jobs every AI request is built from) and whether any of them holds a
+ *                      row, the widget's data, the queued AI jobs every AI request is built from; on Hobbies Test the AI
+ *                      queue is normally empty, so that channel is only checked to stay empty and free of needles) and whether any of them holds a
  *                      private needle (CHANNEL_LEAKS). Equal hashes before and after prayer marks = no interference.
  *   plant / unplant  : the NEGATIVE CONTROL: writes a private-looking needle into a public setting (the AniList user name,
  *                      sent by sync, shown in the status and read by the widget) and puts the saved value back.

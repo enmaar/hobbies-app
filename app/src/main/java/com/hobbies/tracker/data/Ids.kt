@@ -145,9 +145,10 @@ object Ids {
         return if (top + 1 < PHONE_END) top else null
     }
 
-    /** Reward-id kinds whose second part is a title number (D125 spellings, kept exactly: `kill:7`, `drop:7:r2:1`, `boss:7`). */
+    /** Reward-id kinds whose second part is a title number (D125 spellings, kept exactly: `kill:7`, `drop:7:r2:1`; `boss:` is a
+     *  next-reward key today, included only in case it is ever claimed). */
     private val ITEM_CLAIMS = setOf("kill", "drop", "boss")
-    /** Reward-id kinds whose second part is a session number (`s:12`, `chest:12`, `crit:12`, `lucky:12`). */
+    /** Reward-id kinds whose second part is a session number (`chest:12`, `crit:12`, `lucky:12`; `s:` is a seed key today). */
     private val LOG_CLAIMS = setOf("s", "chest", "crit", "lucky")
 
     /**

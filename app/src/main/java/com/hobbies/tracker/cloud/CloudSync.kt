@@ -188,7 +188,8 @@ class CloudSync(
 
     /**
      * Hobbies Test only (P4 safety closeout, private-data non-interference): everything the online-profile sync reads from
-     * this phone to send (titles and sessions as online rows, the shared settings, the online hero form), from the same
+     * this phone to send (titles and sessions as online rows, the shared settings, the online hero form, the waiting
+     * operations), from the same
      * [LocalSave] the sync engine uses. The status is checked separately ([statusTextForTest]).
      */
     suspend fun outgoingForTest(): String = if (!BuildConfig.IS_TEST) "" else buildString {
@@ -196,6 +197,8 @@ class CloudSync(
         local.logs().sortedBy { it.id }.forEach { append(CloudRows.log(it)).append('\n') }
         append(local.prefs()).append('\n')
         append(local.heroCloud()).append('\n')
+        // The operations waiting to be sent (each +1 and edit goes out from here).
+        local.outbox().sortedBy { it.seq }.forEach { append(it).append('\n') }
     }
 
     // ------------------------------------------------------------------ the sync itself

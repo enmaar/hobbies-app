@@ -460,6 +460,10 @@ object Backups {
                         val needed = runCatching { BackupFormat.libraryOf(data) }.getOrNull()?.isNotEmpty() == true
                         // Closeout F02: the save gate before the library pause, the same order a backup takes them in.
                         saveGate.locked { withPicturesPaused(c, needed) { engine(c).restore(data, beforeRelease) } }
+                            // P4 safety closeout (DEFERRED "P4-06 extra check"): the backup has no number floor, so new titles
+                            // and sessions continue above every number the restored hero was already paid for. Raised here,
+                            // still inside the restore guard (no +1 or new title can take a number first). Never fails it.
+                            .also { if (it is RestoreResult.Restored) raiseFloorsFromClaims(c) }
                     }
                 }
             }
@@ -473,9 +477,6 @@ object Backups {
         // P4-05 (D123): release memory (phone-only, not in backups) follows the restored titles: memory under a title
         // number that now holds another save's title is dropped. Never fails the restore.
         if (r is RestoreResult.Restored) reconcileReleases(c)
-        // P4 safety closeout (DEFERRED "P4-06 extra check"): the backup has no number floor, so new titles and sessions
-        // continue above every number the restored hero was already paid for. Only ever raised; never fails the restore.
-        if (r is RestoreResult.Restored) raiseFloorsFromClaims(c)
         WidgetUpdater.update(c)
         r
     }
@@ -500,7 +501,8 @@ object Backups {
             c.cloud.drained {
                 com.hobbies.tracker.sync.Sync.drained {
                     c.repo.awaitEditsDone(30_000) // at start there are hardly any; recovery goes ahead regardless
-                    c.repo.withProgressPaused { saveGate.locked { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } } }
+                    c.repo.withProgressPaused { saveGate.locked { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } }
+                        .also { if (it is RestoreResult.Restored) raiseFloorsFromClaims(c) } }
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }
