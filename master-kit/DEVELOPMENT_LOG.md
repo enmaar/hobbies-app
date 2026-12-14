@@ -156,3 +156,4 @@ Date | batch | commit/version | changes | tests/evidence | owner approval | deci
 - 2026-12-14: P4-SAFE technically accepted: full sharded emulator run 49350149259 green on `b6bd9f7` (Hobbies Test 436); PR #49 waits for the owner's merge.
 - 2026-12-14: PR #49 merged (P4-SAFE integrated). **Phase 4 signed off** by the owner 18:24 UTC. Audit item 7 (folded-ledger hash set) goes into P5-02b; Phase 5 builds each need their own owner GO.
 - 2026-12-14: P5-01 build (story canon + spoiler rails, RISKY, backup format 16): story.db, finish-only triggers, spoiler wall, restore-engine integration; internal round 1 8.4 / 8.2, fixes applied (`reports/P5-01.md`).
+- 2026-12-14: P5-01 ACCEPTED (ChatGPT 8.8 closeout F01/V01/V02, internal 9.3, emulator green, owner phone test on Hobbies Test 441 passed 21:44 UTC); PR #51 waits for the owner's merge.
