@@ -1,6 +1,6 @@
 # P5-02 design: next reward bar, personal goals, adaptive quests and raids, game master (early, paper only)
 
-**Status:** DESIGN (read-only, paper). Owner GO for an early design on 2026-12-13 23:47 UTC ("Start", project thread, to the
+**Status:** DESIGN APPROVED 2026-12-14 00:03–00:04 UTC (D177–D181, §6). DESIGN (read-only, paper). Owner GO for an early design on 2026-12-13 23:47 UTC ("Start", project thread, to the
 coordinator's offer "planning the next Phase 5 batch (P5-02) early. That's a plan only"), recorded in `EXECUTION_ORDER.md`.
 No code, fixtures, builds, tests or spending. The **build waits** until Phase 4 is signed off (P4-17 accepted, C06 slice
 passing), P5-01 is built and accepted, and needs its own owner GO.
@@ -14,7 +14,7 @@ AM-02 applies to any paid game-master request). **Inherited cases:** B28-T01, B2
 `specs/NARRATIVE_AND_WORLD.md`, `DECISIONS_AND_GATES.md`, `TESTING_AND_ACCEPTANCE.md`, `TRACEABILITY.md`,
 `ROADMAP_REVISED.md`, `registers/ORIGINAL_BATCH_CROSSWALK.md`, `registers/ORIGINAL_ACCEPTANCE_CASES.md`,
 `registers/INTEGRATION_ACTIVATION.md`. Nothing from the kit is copied here; this file names its rules by ID.
-**D-numbers:** D177–D183 reserved for this design (D170–D176 = P5-01); assigned only on owner approval.
+**D-numbers:** D177–D181 assigned (§6); D182–D183 stay reserved for P5-02 follow-ups (D170–D176 = P5-01).
 
 ## 1. Goal in one paragraph
 
@@ -177,9 +177,9 @@ owner confirms it there; the GM never creates choices or branches, D170/D171). N
 
 - Quests, raids and goals pay no story; story entitlements stay P5-01's (event refs only). O23 here = the GM may name
   visible story facts, and the bar shows the owed-chapter count.
-- D173 "short scene for big ones": proposed P5-02 triggers = a cleared weekly raid and a finished measured personal goal
-  (each its own entitlement ref, P5-01 `sent:` kinds); level-ups stay out (too frequent). Exact list confirmed with the
-  P6-01 literary plan; nothing written before P5-01 is built.
+- D173 "short scene for big ones": P5-02 adds two candidate triggers, a cleared weekly raid and a finished measured
+  personal goal (each its own entitlement ref, P5-01 `sent:` kinds), beside D173's own examples (level-ups, a full gym
+  week, long streaks). Which of them count as "big" is P6-01's literary plan; nothing is written before P5-01 is built.
 
 ### 3.7 Save, sync, IDs
 
@@ -240,17 +240,17 @@ it is asked on its own card line (card 1), not assumed.
 9. Backup round trip exact; older app refuses; safety copy before switch-over; web/cloud unchanged and read-only.
 10. All six inherited cases reported one by one with their evidence.
 
-## 6. The owner's choices (cards)
+## 6. The owner's choices (answered 2026-12-14)
 
-1. **Approve these rails** (saved assignments with a switch-over, adaptive sizes and rewards as candidates for a later
-   numbers card with today's sizes and pay until then, replace/skip/busy day without penalty, one paying quest per hobby
-   a day, no forced variety in daily quests, the new "personal goal" reward class, the a/b/c split **including the
-   reclassification of P5-02a and P5-02c to LOW-RISK**).
-2. **Where the next reward bar shows:** Hero only / Hero + a Home switch, off by default (recommended) / Hero and Home on.
-3. **The weekly raid's "different hobbies" rule:** keep 3 / adapt to the hobbies you have going, max 3 (recommended) /
-   drop it (time only).
-4. **Do personal goals give rewards:** none / measured goals once, custom goals none (recommended) / all goals.
-5. **Game master:** local templates now, AI later behind the budget (recommended) / none until Phase 6 / AI now.
+1. **Rails: approved as proposed** (00:03 UTC) = **D177**, including the split and the reclassification of P5-02a and
+   P5-02c to LOW-RISK (P5-02b stays RISKY).
+2. **Next reward bar: Hero, plus a Home switch that is off by default** (00:03 UTC) = **D178**.
+3. **Weekly raid: adapt to your hobbies, at most 3** (00:03 UTC) = **D179**.
+4. **Personal goals: measured goals pay once, custom goals pay nothing** (00:03 UTC) = **D180**.
+5. **Game master: local now, AI later** (00:04 UTC) = **D181**.
+
+Still open for the build: the owner numbers card (adaptive sizes, tier rewards, goal amounts, minimum and cap) after
+the simulations.
 
 ## 7. Risks and open points
 
