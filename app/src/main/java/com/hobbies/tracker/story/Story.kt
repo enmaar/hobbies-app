@@ -25,23 +25,29 @@ object Story {
     }
 
     /** The spoiler wall. Nothing locked passes: no prepared node, no future fact version, no prepared count. */
-    suspend fun visibleStory(c: Context): StoryView = StoryRules.view(if (exists(c)) lock.withLock { store(c).read() } else StoryState())
+    suspend fun visibleStory(c: Context): StoryView = fixedCodes { StoryRules.view(if (exists(c)) lock.withLock { store(c).read() } else StoryState()) }
 
     /** The prologue: titles finished before the story began (legends; they earn nothing). */
     suspend fun prologue(c: Context): List<Legend> = if (!exists(c)) emptyList()
-        else StoryRules.prologue(c.rpgStore.state.value, lock.withLock { store(c).read() }.storyFrom)
+        else fixedCodes { StoryRules.prologue(c.rpgStore.state.value, lock.withLock { store(c).read() }.storyFrom) }
 
     /**
      * Start-up and after every hero change: entitlements for new triggers, then unlocks (C03 order). A phone without a
      * story does nothing. Never during a restore (the caller checks the restore guard).
      */
-    suspend fun reconcile(c: Context): List<UnlockRecord> {
-        if (!exists(c)) return emptyList()
+    suspend fun reconcile(c: Context): List<UnlockRecord> = fixedCodes {
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        if (!exists(c) || guard.active) return@fixedCodes emptyList()
+        // Read the hero and titles of THIS save: a restore that starts after this point bumps the generation, and the
+        // result is then dropped inside the lock (a restore replaces the canon under the same lock), so chapters owed
+        // by the save before a restore never land in the restored story.
+        val gen = guard.generation
         val hero = c.rpgStore.state.value
         val seen = c.repo.allItemsOnce().mapNotNull { i ->
             StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) }
         }
-        return lock.withLock {
+        lock.withLock {
+            if (guard.active || guard.generation != gen) return@withLock emptyList()
             val st = store(c)
             val old = st.read()
             val (new, events) = StoryRules.reconcile(old, StoryRules.triggers(hero), seen, System.currentTimeMillis())
@@ -50,20 +56,24 @@ object Story {
         }
     }
 
+    /** Errors leave the story package as fixed codes only (a database or decoder message could quote story text). */
+    private inline fun <T> fixedCodes(block: () -> T): T = try { block() } catch (e: StoryError) { throw e }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("io") }
+
     /** Changes the canon through one rule function, checked by [StoryRules.transitionProblem] in the same transaction. */
-    internal suspend fun update(c: Context, f: (StoryState) -> StoryState): StoryState = lock.withLock {
+    internal suspend fun update(c: Context, f: (StoryState) -> StoryState): StoryState = fixedCodes { lock.withLock {
         val st = store(c)
         val new = f(st.read()).sorted()
         st.write(new)
         new
-    }
+    } }
 
     /** The Hobbies backup's copy of the whole canon (locked parts too: the backup is the owner's own exact save). */
-    suspend fun readForBackup(c: Context): StoryState = if (exists(c)) lock.withLock { store(c).read() } else StoryState()
+    suspend fun readForBackup(c: Context): StoryState = fixedCodes { if (exists(c)) lock.withLock { store(c).read() } else StoryState() }
 
     /** An exact restore. A phone without a story and an empty canon to restore: nothing is created. */
     suspend fun replaceForRestore(c: Context, s: StoryState) {
         if (s.isEmpty && !exists(c)) return
-        lock.withLock { store(c).replaceForRestore(s) }
+        fixedCodes { lock.withLock { store(c).replaceForRestore(s) } }
     }
 }

@@ -41,16 +41,22 @@ class StoryTest {
 
     private fun finish(itemId: Long, run: Int, at: Long, withdrawn: Boolean = false) =
         CompletionRecord(id = "$itemId:$at", itemId = itemId, run = run, title = "Test $itemId", type = MediaType.MANGA, moment = Moment.QUICK, finishedAt = at, withdrawn = withdrawn)
-    private fun hero(finishes: List<CompletionRecord> = emptyList(), ledger: List<LedgerEntry> = emptyList()) = RpgState(
+    /** A hero (finishes only: the real trigger source in P5-01) plus synthetic main-arc panel triggers for the rails. */
+    private data class H(val rpg: RpgState, val extra: List<Trigger>)
+    private fun rpg(finishes: List<CompletionRecord>, ledger: List<LedgerEntry> = emptyList()) = RpgState(
         stable = StableRewards(runs = finishes.groupBy { it.itemId.toString() }.mapValues { (_, r) -> TitleRuns(run = r.maxOf { it.run }, records = r) }),
         ledger = RewardLedger(version = 1, seq = ledger.size.toLong(), entries = ledger),
     )
-    private fun kill(seq: Long, ref: String, at: Long) = LedgerEntry(seq, ref, Ledger.VICTORY, at)
-    private fun undo(seq: Long, ref: String, at: Long) = LedgerEntry(seq, "undo:$ref", Ledger.CORRECTION, at, link = ref)
+    private fun hero(finishes: List<CompletionRecord> = emptyList(), ledger: List<Trigger> = emptyList()) =
+        H(rpg(finishes), ledger.groupBy { it.entId }.map { (_, g) -> g.first().copy(at = g.minOf { it.at }, live = g.all { it.live }) })
+    /** A synthetic victory trigger (main arc, panels); [undo] = the same trigger taken back. */
+    private fun kill(@Suppress("UNUSED_PARAMETER") seq: Long, ref: String, at: Long) = Trigger("victory", listOf(ref.removePrefix("kill:")), StoryRules.MAIN, StoryRules.PANELS, at, true)
+    private fun undo(seq: Long, ref: String, at: Long) = kill(seq, ref, at).copy(live = false)
     private val frontierAll = titles.map { Frontier(it, 1, 50.0) }
 
-    private fun rec(s: StoryState, h: RpgState, seen: List<Frontier> = frontierAll, now: Long = t0 + 10_000) =
-        StoryRules.reconcile(s, StoryRules.triggers(h), seen, now)
+    private fun rec(s: StoryState, h: H, seen: List<Frontier> = frontierAll, now: Long = t0 + 10_000) =
+        StoryRules.reconcile(s, (StoryRules.triggers(h.rpg) + h.extra).sortedWith(compareBy({ it.at }, { it.entId })), seen, now)
+    private fun rec(s: StoryState, h: RpgState) = rec(s, H(h, emptyList()))
     private fun leak(x: Any) = x.toString().contains(SyntheticWorld.LOCKED_MARK)
 
     // ------------------------------------------------------------------ AC1 golden canon, both directions, chronology
@@ -189,7 +195,7 @@ class StoryTest {
 
     @Test fun `one entitlement and one unlock per trigger under retries, duplicates, undo and restarts`() {
         val k = kill(1, "kill:a", t0 + 1)
-        val h = hero(ledger = listOf(k, k.copy(seq = 2)))
+        val h = H(RpgState(), listOf(k, k))
         val (a, ev) = rec(world(), h)
         assertEquals(1, ev.size); assertEquals(1, a.ents.size); assertEquals(1, a.unlocks.size)
         // Retry and restart (rows round trip) change nothing.
@@ -226,10 +232,10 @@ class StoryTest {
 
     @Test fun `story actions leave the hero untouched`() {
         val h = hero(listOf(finish(9001, 1, t0 + 1)), listOf(kill(1, "kill:a", t0 + 2)))
-        val before = BackupFormat.json.encodeToString(RpgState.serializer(), h)
+        val before = BackupFormat.json.encodeToString(RpgState.serializer(), h.rpg)
         val s = rec(world(), h).first
         StoryRules.view(s); StoryRules.choose(s, w.CHOICE, "ford", t0)
-        assertEquals(before, BackupFormat.json.encodeToString(RpgState.serializer(), h))
+        assertEquals(before, BackupFormat.json.encodeToString(RpgState.serializer(), h.rpg))
         // The rules only read the hero: no function in the story package takes an RpgState and returns one.
         val returnsHero = listOf(StoryRules::class.java, Story::class.java).flatMap { it.declaredMethods.toList() }.filter { it.returnType == RpgState::class.java }
         assertTrue(returnsHero.isEmpty())
@@ -242,7 +248,7 @@ class StoryTest {
         val h = hero(old, listOf(kill(1, "kill:old", t0 - 3000)))
         val s = rec(world(), h).first
         assertTrue(s.ents.isEmpty()); assertTrue(s.unlocks.isEmpty())
-        assertEquals(listOf(9001L, 9002L), StoryRules.prologue(h, s.storyFrom).map { it.itemId })
+        assertEquals(listOf(9001L, 9002L), StoryRules.prologue(h.rpg, s.storyFrom).map { it.itemId })
         val dup = hero(old + finish(9003, 1, t0 + 1) + finish(9003, 1, t0 + 2))
         assertEquals(1, rec(s, dup).first.ents.size)
         // Story off: nothing at all.
@@ -299,14 +305,14 @@ class StoryTest {
     @Test fun `older backup empties the story but keeps its switch-on moment so owed chapters come back`() = runBlocking {
         val h = hero(listOf(finish(9001, 1, t0 + 1)))
         val s = rec(world(), h).first
-        val phone = Phone(s, h)
-        val v15 = BackupFormat.seal(RestoreEngine(Phone(hero = h), tmp(), true, "t").snapshot().copy(version = 15))
+        val phone = Phone(s, h.rpg)
+        val v15 = BackupFormat.seal(RestoreEngine(Phone(hero = h.rpg), tmp(), true, "t").snapshot().copy(version = 15))
         assertTrue(RestoreEngine(phone, tmp(), true, "t").restore(v15) is RestoreResult.Restored)
         assertEquals(StoryState(storyFrom = s.storyFrom), phone.story)
         val rebuilt = rec(phone.story, phone.hero).first
         assertEquals(1, StoryRules.view(rebuilt).owed)
         // A format-16 save whose story was never switched on means: no story.
-        val none = RestoreEngine(Phone(hero = h), tmp(), true, "t").snapshot()
+        val none = RestoreEngine(Phone(hero = h.rpg), tmp(), true, "t").snapshot()
         assertFalse(none.extras.containsKey(BackupFormat.EXTRA_STORY))
         assertTrue(RestoreEngine(phone, tmp(), true, "t").restore(none) is RestoreResult.Restored)
         assertEquals(StoryState(), phone.story)
@@ -337,13 +343,36 @@ class StoryTest {
         val u = ev.single()
         assertEquals(s.unlocks.single(), u)
         assertEquals(w.M1, u.node); assertEquals(t0 + 77, u.at); assertEquals(s.canon, u.canon)
-        assertTrue(u.id.startsWith("unlock:victory:v"))
+        assertEquals("unlock:victory:a", u.id)
         // I03: dependencies and the media frontier a node relies on are stored with the node.
         assertEquals(listOf(w.M1), s.node(w.M2)!!.deps)
         assertEquals(MediaNeed(9001, 1, 10.0), s.node(w.T1)!!.media)
         val names = (0 until StoryDraft.serializer().descriptor.elementsCount).map { StoryDraft.serializer().descriptor.getElementName(it).lowercase() } +
             (0 until DraftFact.serializer().descriptor.elementsCount).map { DraftFact.serializer().descriptor.getElementName(it).lowercase() }
         for (bad in listOf("xp", "gold", "item", "activity", "ent", "unlock", "choice", "reward", "claim")) assertTrue(bad, names.none { it.contains(bad) })
+    }
+
+    @Test fun `a real finish earns one chapter, not a second one for its boss kill`() {
+        // The finish pays its boss `kill:` reward into the ledger (class VICTORY): still one trigger, one entitlement.
+        val h = rpg(listOf(finish(9001, 1, t0 + 1)), listOf(LedgerEntry(1, com.hobbies.tracker.rpg.Runs.killId(9001, 1), Ledger.VICTORY, t0 + 1)))
+        assertEquals(listOf("sent:finish:9001:1"), StoryRules.triggers(h).map { it.entId })
+        assertEquals(1, rec(world(), h).first.ents.size)
+    }
+
+    @Test fun `a branch change also cancels nodes that need a fact only the cancelled branch introduces`() {
+        var s = rec(world(), hero(listOf(finish(9001, 1, t0 + 1)), listOf(kill(1, "kill:a", t0 + 2), kill(2, "kill:b", t0 + 3)))).first
+        val gate = com.hobbies.tracker.data.Ids.minted(StoryRules.FACT)
+        val x = com.hobbies.tracker.data.Ids.minted(StoryRules.NODE)
+        s = StoryRules.addFact(s, gate, "place", "Synthetic gate.", w.M3A, StoryRules.CANON)
+        s = StoryRules.plan(s, Node(x, StoryRules.MAIN, 9, "PANELS", StoryRules.PANELS, StoryRules.PLANNED, 1, facts = listOf(gate)))
+        val (_, cancelled) = StoryRules.choose(s, w.CHOICE, "ford", t0 + 9)
+        assertTrue(x in cancelled)
+    }
+
+    @Test fun `a damaged story row stops with a fixed code, never the row's text`() {
+        val (rows, meta) = StoryRows.of(world())
+        val bad = rows.map { if (it.kind == "node") it.copy(json = it.json.replace("\"position\":", "\"position\":\"${SyntheticWorld.LOCKED_MARK}\"," )) else it }
+        try { StoryRows.read(bad, meta); fail() } catch (e: StoryError) { assertEquals("db:unreadable", e.message); assertFalse(leak(e.stackTraceToString())) }
     }
 
     @Test fun `story kinds are registered D128 ids`() {

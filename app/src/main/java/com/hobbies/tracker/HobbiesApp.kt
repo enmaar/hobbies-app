@@ -112,7 +112,8 @@ class HobbiesApp : Application() {
         // at start-up and after every hero change, owed chapters for new triggers, then unlocks. Never during a restore.
         scope.launch {
             startupDone.await()
-            kotlinx.coroutines.flow.combine(rpg.state, com.hobbies.tracker.backup.RestoreGuard.running) { st, running -> Triple(st.claimed.size, st.ledger.seq, st.stable.runs.hashCode()) to running }
+            kotlinx.coroutines.flow.combine(rpg.state, repo.allItems, com.hobbies.tracker.backup.RestoreGuard.running) { st, items, running ->
+                listOf(st.claimed.size.toLong(), st.ledger.seq, st.stable.runs.hashCode().toLong(), items.hashCode().toLong()) to running }
                 .distinctUntilChanged()
                 .collect { (_, running) ->
                     if (!running && com.hobbies.tracker.story.Story.exists(this@HobbiesApp))

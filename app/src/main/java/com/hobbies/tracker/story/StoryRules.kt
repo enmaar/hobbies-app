@@ -3,9 +3,7 @@ package com.hobbies.tracker.story
 import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
-import com.hobbies.tracker.rpg.Ledger
 import com.hobbies.tracker.rpg.RpgState
-import java.security.MessageDigest
 
 /** What the spoiler wall lets out: unlocked nodes, the visible version of each fact, the owed count. Nothing locked. */
 data class StoryView(
@@ -49,10 +47,11 @@ object StoryRules {
     // ---------------------------------------------------------------- triggers (from recorded rewards only, C05)
 
     /**
-     * The story triggers in the hero: every completion record (a true finish; one per title run, so a finish marked by
-     * mistake and later made real is the same trigger, D172) and every encounter victory in the audit ledger (taken back
-     * only by a correction linked to it). Private habit milestones are not triggers (G09: they stay in the private box).
-     * A trigger that is no longer seen (a folded ledger entry) is never treated as undone.
+     * The story triggers in the hero. In P5-01 only a true finish: every completion record, one trigger per title run (a
+     * finish marked by mistake and later made real is the same trigger, D172). A finish also pays its boss `kill:` reward,
+     * so kills are NOT separate triggers (that would earn two chapters for one finish). Encounter victories, checkpoints,
+     * boss stages and big achievements (D173) become triggers with the batches that produce them; private habit
+     * milestones never do (G09: they stay in the private box).
      */
     fun triggers(hero: RpgState): List<Trigger> {
         val out = mutableListOf<Trigger>()
@@ -65,11 +64,6 @@ object StoryRules {
                 out += Trigger("finish", listOf(itemId, run), titleArc(itemId), CHAPTER, at, live.isNotEmpty())
             }
         }
-        val entries = hero.ledger.entries
-        val takenBack = entries.filter { it.cls == Ledger.CORRECTION }.mapNotNull { it.link }.toSet()
-        entries.filter { it.cls == Ledger.VICTORY }.distinctBy { it.ref }.forEach { e ->
-            out += Trigger("victory", listOf("v" + hex16(e.ref)), MAIN, PANELS, e.at, e.ref !in takenBack)
-        }
         return out.sortedWith(compareBy({ it.at }, { it.entId }))
     }
 
@@ -79,7 +73,7 @@ object StoryRules {
             .map { Legend(it.itemId, it.run, it.title, it.finishedAt) }.sortedWith(compareBy({ it.finishedAt }, { it.itemId }))
 
     /**
-     * The logged position of a title in its own units (chapter, %, season×10000+episode, or a game's % else hours), or null
+     * The logged position of a title in its own units (chapter, %, or season×10000+episode), or null
      * when nothing was logged. Only the owner's logged progress: never provider metadata (lengths, episode lists).
      */
     fun position(i: Item): Double? = when (i.type) {
@@ -87,7 +81,8 @@ object StoryRules {
         MediaType.EBOOK -> i.percent.takeIf { it > 0 }?.toDouble()
         // Season and episode as the owner logged them (season × 10000 + episode): no provider episode lists needed.
         MediaType.ANIME, MediaType.SERIES -> if (i.episode > 0 && i.season >= 1) (i.season * 10000L + i.episode).toDouble() else null
-        MediaType.GAME -> if (i.percent > 0) i.percent.toDouble() else i.hoursPlayed.takeIf { it > 0 }
+        // Percent only: hours are another unit and can't share one frontier with it.
+        MediaType.GAME -> i.percent.takeIf { it > 0 }?.toDouble()
     }
 
     // ---------------------------------------------------------------- reconcile (start-up and after hero changes)
@@ -260,7 +255,10 @@ object StoryRules {
         var grew = true
         while (grew) {
             grew = false
-            s.nodes.filter { it.id !in cancel && it.state in setOf(PLANNED, PREPARED) && it.deps.any { d -> d in cancel } }.forEach { cancel += it.id; grew = true }
+            // A fact whose every version comes from a cancelled node will never be visible: nodes needing it go too.
+            val deadFacts = s.facts.filter { f -> f.versions.all { it.by in cancel } }.map { it.id }.toSet()
+            s.nodes.filter { it.id !in cancel && it.state in setOf(PLANNED, PREPARED) && (it.deps.any { d -> d in cancel } || it.facts.any { f -> f in deadFacts }) }
+                .forEach { cancel += it.id; grew = true }
         }
         val out = s.copy(
             choices = s.choices.map { if (it.id == choiceId) it.copy(pick = option, pickedAt = now) else it },
@@ -355,6 +353,4 @@ object StoryRules {
     }
 
     fun isMinted(id: String, kind: String) = id.startsWith(kind + "_") && Ids.isNewKindId(id)
-
-    private fun hex16(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
 }

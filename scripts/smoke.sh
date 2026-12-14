@@ -3254,7 +3254,7 @@ if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; 
 r=$(hook --es test_p501 "on,seed"); echo "$r" | grep -E "^(SEEDED|DB|ACTIVE|ENTS|VISIBLE|LEAK)="
 p501 "switched on and seeded: nothing shown before anything is earned" "$(val "$r" SEEDED)/$(val "$r" DB)/$(val "$r" ACTIVE)/$(val "$r" ENTS)/$(val "$r" VISIBLE)/$(val "$r" LEAK)" "true/true/true/0/0/0"
 r=$(hook --es test_p501 finish); echo "$r" | grep -E "^(FINISHED|ENTS|OWED|UNLOCKED|VISIBLE|FP|LEAK)="
-p501 "one real finish = exactly one chapter, owed or unlocked" "$(val "$r" FINISHED)/$(val "$r" ENTS)/$(( $(val "$r" OWED) + $(val "$r" UNLOCKED) ))" "ok/1/1"
+p501 "one real finish = exactly one chapter, owed or unlocked" "$(val "$r" FINISHED)/$(val "$r" ENTS)/$(val "$r" OWED)+$(val "$r" UNLOCKED)" "ok/1/$([ "$(val "$r" UNLOCKED)" = 1 ] && echo 0+1 || echo 1+0)"
 p501 "nothing locked passes the wall" "$(val "$r" LEAK)" "0"
 fp1=$(val "$r" FP)
 r=$(hook --es test_p501 "reconcile,reconcile")
@@ -3264,6 +3264,8 @@ r=$(hook --es test_p501 get)
 p501 "the canon survives a restart" "$(val "$r" FP)" "$fp1"
 r=$(hook --es test_p501 backup); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_STORY)="
 p501 "the backup is format 16 and carries the story exactly" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_STORY)" "ok/16/$fp1"
+r=$(hook --es test_p501 touch)
+p501 "the canon changed after the backup (so the restore check means something)" "$([ -n "$(val "$r" FP)" ] && [ "$(val "$r" FP)" != "$fp1" ] && echo yes || echo no)" "yes"
 r=$(hook --es test_p501 restore); echo "$r" | grep -E "^(RESTORE|FP|ENTS|LEAK)="
 p501 "the real restore engine brings it back exactly" "$(val "$r" RESTORE)/$(val "$r" FP)/$(val "$r" ENTS)/$(val "$r" LEAK)" "Restored/$fp1/1/0"
 check p501

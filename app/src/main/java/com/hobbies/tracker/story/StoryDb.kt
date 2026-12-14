@@ -62,7 +62,10 @@ internal object StoryRows {
             rows("frontier", s.frontiers, Frontier.serializer()) { it.key }
         ) to listOf(StoryMetaRow("version", s.version.toString()), StoryMetaRow("storyFrom", s.storyFrom.toString()), StoryMetaRow("canon", s.canon.toString()))
 
-    fun read(rows: List<StoryRow>, meta: List<StoryMetaRow>): StoryState {
+    /** A damaged row stops with a fixed code: a decoder's own message would quote the row (story text) into error texts. */
+    fun read(rows: List<StoryRow>, meta: List<StoryMetaRow>): StoryState = try { readUnchecked(rows, meta) } catch (e: StoryError) { throw e } catch (e: Exception) { throw StoryError("db:unreadable") }
+
+    private fun readUnchecked(rows: List<StoryRow>, meta: List<StoryMetaRow>): StoryState {
         if (rows.isEmpty() && meta.isEmpty()) return StoryState()
         val m = meta.associate { it.key to it.value }
         fun <T> list(kind: String, ser: KSerializer<T>) = rows.filter { it.kind == kind }.map { json.decodeFromString(ser, it.json) }

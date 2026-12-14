@@ -6,8 +6,8 @@ import java.security.MessageDigest
 
 /**
  * P5-01 (D170): the story canon in a backup's `extras.story` section (backup format 16). Pure, unit-tested.
- * Strict: the section must be exactly the canonical spelling this code writes (an unknown field, a quoted number, a
- * wrong order or a missing default refuses the whole backup before anything changes), and it must pass [StoryRules.problem].
+ * Strict: the section must be exactly the canonical spelling this code writes (an unknown field, a quoted number, lists
+ * out of id order or a missing default refuses the whole backup before anything changes), and it must pass [StoryRules.problem].
  */
 object StoryBackup {
     private val canon = Json { encodeDefaults = true; explicitNulls = true }
@@ -28,9 +28,8 @@ object StoryBackup {
     }
 
     /** Counts only, for the restore preview (never a title, node or fact text). */
-    data class Counts(val unlocked: Int, val owed: Int, val prepared: Int)
+    data class Counts(val unlocked: Int, val owed: Int)
     fun counts(s: StoryState) = Counts(
         s.ents.count { it.state == StoryRules.UNLOCKED }, s.ents.count { it.state == StoryRules.OWED || it.state == StoryRules.BOUND },
-        s.nodes.count { it.state == StoryRules.PREPARED || it.state == StoryRules.PLANNED },
     )
 }

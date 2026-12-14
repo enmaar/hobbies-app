@@ -17,6 +17,7 @@ import java.io.File
  *   finish      finish the first going title through the real repository, then the reward round and the story reconcile
  *   reconcile   the start-up reconcile again
  *   backup      a real backup now: FILE_VERSION, FILE_STORY (the section's fingerprint, or none)
+ *   touch       changes the canon (a frontier for a made-up title), so a restore must really bring the backup back
  *   restore     restores the newest backup file through the real restore engine: RESTORE=<result>
  *   get (always last): DB (story.db exists), ACTIVE, ENTS, OWED, UNLOCKED, VISIBLE (unlocked nodes), FP (the canon's
  *   fingerprint, 16 chars), LEAK (the locked marker found in what the wall shows or in the crash log: must be 0)
@@ -42,6 +43,7 @@ object P501Hooks {
                 Story.reconcile(app)
             }
             "reconcile" -> Story.reconcile(app)
+            "touch" -> Story.update(app) { StoryRules.raiseFrontiers(it, listOf(com.hobbies.tracker.story.Frontier(999_999_999L, 1, 1.0))) }
             "backup" -> {
                 line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed")
                 val i = newest()?.let { Backups.inspectFile(it) } as? Inspection.Ok

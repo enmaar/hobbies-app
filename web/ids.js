@@ -54,7 +54,7 @@ export function newWebId() {
 
 // P4-09b (D136, P4-09a design §3): apr / fint / fatt / frec are the financial journal's minted ids. They live only in
 // the separate journal database, never in sync rows; registered here so no other record ever reuses the names.
-export const KINDS = ["run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec"];
+export const KINDS = ["run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec", "arc", "sent", "snd", "fact", "choice", "unlock"];
 const PART = /^[a-z0-9-]{1,64}$/;
 const MINTED = /^([a-z]{2,4})_([0-9a-f]{32})$/;
 
