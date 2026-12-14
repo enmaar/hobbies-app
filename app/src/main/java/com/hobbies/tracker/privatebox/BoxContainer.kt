@@ -1,5 +1,7 @@
 package com.hobbies.tracker.privatebox
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
@@ -15,6 +17,9 @@ import java.nio.ByteBuffer
  *   `HBOX-R|boxId|keyId|env`, so the same verified wrap is reused in every container of that key.
  * - Content: u32 length + canonical JSON + zero padding, to the next power of two with a 64 KiB minimum, so the size
  *   says very little about how many records changed.
+ * - P4-17c (D168): the header may also carry [Header.keyGen], the key's generation (1, 2, 3 … per box; "made after"). It is
+ *   written only when not 0, so a copy of a key without an age is byte-for-byte as before, and every reader of format 1
+ *   ignores fields it doesn't know (older builds open new copies and ignore the age).
  */
 object BoxContainer {
     const val FORMAT = 1
@@ -24,8 +29,11 @@ object BoxContainer {
     const val MAX_BYTES = 32L * 1024 * 1024
     const val EXT = ".hbox"
 
+    @OptIn(ExperimentalSerializationApi::class)
     @Serializable
-    data class Header(val fmt: Int, val env: String, val boxId: String, val keyId: String, val run: Long, val padded: Int)
+    data class Header(val fmt: Int, val env: String, val boxId: String, val keyId: String, val run: Long, val padded: Int,
+                      /** P4-17c: the key's generation; 0 = unknown (a copy made before P4-17c, or a key without an age). */
+                      @EncodeDefault(EncodeDefault.Mode.NEVER) val keyGen: Long = 0)
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }
 
@@ -47,11 +55,11 @@ object BoxContainer {
     /** (box id prefix, run) of one of our container names, or null. */
     fun parseName(name: String): Pair<String, Long>? = NAME.matchEntire(name)?.let { it.groupValues[1] to it.groupValues[2].toLong() }
 
-    fun build(content: BoxContent, k: ByteArray, wrapR: ByteArray, env: String, boxId: String, keyId: String, run: Long): ByteArray {
+    fun build(content: BoxContent, k: ByteArray, wrapR: ByteArray, env: String, boxId: String, keyId: String, run: Long, keyGen: Long = 0): ByteArray {
         val plain = BoxContents.encode(content)
         val padded = paddedSize(plain.size)
         val body = ByteBuffer.allocate(padded).putInt(plain.size).put(plain).array() // the rest stays zero
-        val header = json.encodeToString(Header.serializer(), Header(FORMAT, env, boxId, keyId, run, padded)).toByteArray()
+        val header = json.encodeToString(Header.serializer(), Header(FORMAT, env, boxId, keyId, run, padded, keyGen)).toByteArray()
         require(header.size < 65536 && wrapR.size < 65536)
         val prefix = ByteBuffer.allocate(4 + 2 + header.size + 2 + wrapR.size)
             .put(MAGIC.toByteArray()).putShort(header.size.toShort()).put(header).putShort(wrapR.size.toShort()).put(wrapR).array()

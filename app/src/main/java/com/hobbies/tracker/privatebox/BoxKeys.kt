@@ -14,11 +14,13 @@ import java.util.Base64
  *   so a damaged wrap is noticed at once, not when the phone is lost.
  * Entries are only ever added (setup, rotation, a restore onto a new phone) and removed when no kept copy needs them; which
  * key is current lives in the box database (it changes in the same transaction as a restore).
+ * P4-17c (D168): [Entry.keyGen] is the key's generation (0 = unknown). Fixed once learnt: only a 0 is ever filled in.
  */
 @Serializable
 data class KeyFile(val entries: List<Entry> = emptyList()) {
     @Serializable
-    data class Entry(val boxId: String, val keyId: String, val local: String, val wrapR: String, val wrapRSha: String, val createdAt: Long)
+    data class Entry(val boxId: String, val keyId: String, val local: String, val wrapR: String, val wrapRSha: String, val createdAt: Long,
+                     val keyGen: Long = 0)
 
     fun entry(keyId: String) = entries.firstOrNull { it.keyId == keyId }
 }
@@ -56,6 +58,15 @@ class KeyStoreFile(private val file: File) {
         val cur = read()
         if (cur.entry(keyId) == null) error("BOX-E10")
         write(cur.copy(entries = cur.entries.map { if (it.keyId == keyId) it.copy(local = local) else it }))
+    }
+
+    /** P4-17c: fills in a key's generation when it is still unknown (0); a known generation never changes. */
+    fun learnGen(keyId: String, keyGen: Long) {
+        if (keyGen <= 0) return
+        val cur = read()
+        val e = cur.entry(keyId) ?: return
+        if (e.keyGen != 0L) return
+        write(cur.copy(entries = cur.entries.map { if (it.keyId == keyId) it.copy(keyGen = keyGen) else it }))
     }
 
     fun remove(keyIds: Set<String>) {

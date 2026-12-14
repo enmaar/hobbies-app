@@ -70,12 +70,18 @@ object P412bHooks {
                     line("DAILY_HAS_POINTER", p != null)
                     line("FOLDER_HAS_COPY", p != null && File(File(folder(app).dir, BoxEngine.folderName(true)), p.name).isFile)
                     line("PHONE_HAS_COPY", p != null && File(PrivateBox.engine(app).copiesDir, p.name).isFile)
+                    // P4-17c (D168): the key age in the newest folder copy's plain header (0 = none).
+                    line("FOLDER_KEY_GEN", File(folder(app).dir, BoxEngine.folderName(true)).listFiles().orEmpty()
+                        .filter { com.hobbies.tracker.privatebox.BoxContainer.parseName(it.name) != null }.maxByOrNull { it.name }
+                        ?.let { (com.hobbies.tracker.privatebox.BoxContainer.read(it.readBytes()) as? com.hobbies.tracker.privatebox.BoxContainer.Read.Ok)?.parts?.header?.keyGen } ?: "none")
                 }
                 cmd == "newphone" -> line("NEWPHONE", PrivateBox.simulateNewPhone(app))
                 // Only this phone's Keystore key goes (a Keystore reset); the box files stay.
                 cmd == "forgetkey" -> line("FORGOT_KEY", runCatching { com.hobbies.tracker.privatebox.KeystoreWrapper("hobbies.test.box.v1").forget() }.isSuccess)
-                cmd.startsWith("restoreolder:") -> line("RESTORE_CODE", BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restoreolder:")), allowOlderKey = true).code)
-                cmd.startsWith("restore:") -> line("RESTORE_CODE", BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restore:"))).code)
+                cmd.startsWith("restoreolder:") -> BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restoreolder:")), allowOlderKey = true).let { rr ->
+                    line("RESTORE_CODE", rr.code); line("RESTORE_KEEPS_CODE", rr.message.contains("keeps using its current recovery code")) }
+                cmd.startsWith("restore:") -> BoxRestore.restoreLatest(app, code(app, cmd.removePrefix("restore:"))).let { rr ->
+                    line("RESTORE_CODE", rr.code); line("RESTORE_KEEPS_CODE", rr.message.contains("keeps using its current recovery code")) }
                 cmd.startsWith("checkcode:") -> line("CHECK_CODE", PrivateBox.engine(app).checkCode(code(app, cmd.removePrefix("checkcode:")).orEmpty()).code)
                 cmd == "rotate" -> {
                     val e = PrivateBox.engine(app)
@@ -136,6 +142,8 @@ object P412bHooks {
         line("OLD_KEYS", st?.oldKeys ?: 0)
         line("COPY_ERROR", st?.copyError ?: "none")
         line("BLOCKED", st?.blocked == true)
+        line("KEY_GEN", st?.keyGen ?: 0)
+        line("MAX_KEY_GEN", st?.maxKeyGen ?: 0)
         line("BOX_HASH", boxHash(app))
     }
 

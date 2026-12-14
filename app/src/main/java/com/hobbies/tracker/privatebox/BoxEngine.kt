@@ -93,6 +93,11 @@ class BoxEngine(
     private val freeBytes: () -> Long = { root.usableSpace },
     /** Unit tests and Hobbies Test hooks: called at each step so a crash can be simulated there. */
     private val checkpoint: (String) -> Unit = {},
+    /**
+     * P4-17c (D168): key ages on. false only in unit tests, to behave exactly like a build before P4-17c (no key age written,
+     * learnt or used), so every earlier test keeps an "old copies (age 0)" version.
+     */
+    private val keyAges: Boolean = true,
 ) {
     val lock = Mutex()
     val keys = KeyStoreFile(File(root, "key.json"))
@@ -121,6 +126,14 @@ class BoxEngine(
         const val PENDING_KEY = "pendingKey"
         /** Closeout F03 (verification N1/N2): keys this phone used as its current key and then left (comma-separated). */
         const val RETIRED_KEYS = "retiredKeys"
+        /**
+         * P4-17c (D168): the highest key generation this phone has seen for its box (from its own setup and rotations, also
+         * rolled-back ones, and from the label of every copy a restore opens: ChatGPT closeout F01). Never goes down, so one phone never hands out the
+         * same generation twice. Not the unrelated [GEN] counter.
+         */
+        const val MAX_KEY_GEN = "maxKeyGenSeen"
+        /** P4-17c: key ages above this are ignored (a real box makes a handful of codes in its life). */
+        const val MAX_SANE_KEY_GEN = 1L shl 31
         const val LOG_KEEP = 40
         const val PHONE_COPIES_KEEP = 3
         const val SAFETY_KEEP = 3
@@ -132,7 +145,9 @@ class BoxEngine(
 
     data class Status(val on: Boolean, val boxId: String?, val keyId: String?, val records: Int, val claims: Int,
                       val run: Long, val keyReadable: Boolean, val oldKeys: Int, val copyError: String?, val pointer: BoxPointer?,
-                      val blocked: Boolean = false, val notice: String? = null)
+                      val blocked: Boolean = false, val notice: String? = null,
+                      /** P4-17c: the current key's generation (0 = unknown) and the highest generation seen. */
+                      val keyGen: Long = 0, val maxKeyGen: Long = 0)
 
     suspend fun status(): Status = lock.withLock {
         val m = rows.meta()
@@ -140,7 +155,7 @@ class BoxEngine(
         val on = isOn(m)
         Status(on, m[BOX_ID], m[KEY_ID], c.records.count { !it.deleted }, c.claims.size, m[RUN]?.toLongOrNull() ?: 0,
             on && currentK(m) != null, keys.read().entries.count { it.keyId != m[KEY_ID] }, m[COPY_ERROR]?.takeIf { it.isNotBlank() }, pointerOf(m), blocked(),
-            m[NOTICE]?.takeIf { it.isNotBlank() })
+            m[NOTICE]?.takeIf { it.isNotBlank() }, m[KEY_ID]?.let { keys.read().entry(it) }?.keyGen ?: 0, maxGenOf(m))
     }
 
     /** SHA-256 of the box's records and claims (tests and the Hobbies Test hooks compare it). */
@@ -154,12 +169,34 @@ class BoxEngine(
     private fun keyOf(e: KeyFile.Entry): ByteArray? =
         runCatching { wrapper.unwrap(B64.d(e.local), localAad(e.boxId, e.keyId)) }.getOrNull()?.takeIf { it.size == BoxCrypto.KEY_BYTES }
 
+    // ------------------------------------------------------------------ key ages (P4-17c, D168)
+
+    /**
+     * A generation as this build uses it: 0 (unknown) when key ages are off or the value is outside 1..[MAX_SANE_KEY_GEN].
+     * Copy labels are read before anything is decrypted, so a planted file could carry any number; such an age is ignored
+     * (the copy itself still restores), and the counter can never overflow or go down (review A F1).
+     */
+    private fun ageOf(g: Long) = if (keyAges && g in 1..MAX_SANE_KEY_GEN) g else 0L
+    private fun maxGenOf(m: Map<String, String>) = ageOf(m[MAX_KEY_GEN]?.toLongOrNull() ?: 0L)
+
+    /**
+     * The generation a new recovery code gets: one more than anything this phone has seen (verified) or handed out for its box.
+     * ChatGPT closeout F01: once the ages are used up the new code gets NO age (0, the earlier rules), never a repeated one.
+     */
+    private fun nextKeyGen(m: Map<String, String>): Long {
+        if (!keyAges) return 0L
+        val top = maxOf(maxGenOf(m), keys.read().entries.filter { it.boxId == m[BOX_ID] }.maxOfOrNull { ageOf(it.keyGen) } ?: 0L)
+        return if (top >= MAX_SANE_KEY_GEN) 0L else top + 1
+    }
+
     private fun currentK(m: Map<String, String>): ByteArray? = m[KEY_ID]?.let { keys.read().entry(it) }?.let(::keyOf)
 
     // ------------------------------------------------------------------ setup and rotation
 
     /** A new key and code, not saved yet: the owner sees [groups] once and types two of them back ([finishSetup]). */
     class NewKey internal constructor(val boxId: String, val keyId: String, internal val k: ByteArray, internal val secret: ByteArray, internal val wrapR: ByteArray) {
+        /** P4-17c: the generation it gets when it is saved (set by [finishSetup] / [finishRotation]). */
+        var keyGen: Long = 0; internal set
         val groups: List<String> get() = RecoveryCode.groups(secret)
         val formatted: String get() = RecoveryCode.format(secret)
     }
@@ -184,7 +221,7 @@ class BoxEngine(
     }
 
     private fun entryFor(n: NewKey) = KeyFile.Entry(n.boxId, n.keyId, B64.e(wrapper.wrap(n.k, localAad(n.boxId, n.keyId))),
-        B64.e(n.wrapR), BoxCrypto.sha256Hex(n.wrapR), clock())
+        B64.e(n.wrapR), BoxCrypto.sha256Hex(n.wrapR), clock(), n.keyGen)
 
     /**
      * [earlierCopy]: a backup on this phone or the backup folder already has a private box copy. Then a new box is only made
@@ -195,8 +232,11 @@ class BoxEngine(
         if (isOn(m)) return BoxResult.fail("BOX-ON")
         if (earlierCopy && !startNewAnyway) return BoxResult.fail("BOX-E42")
         if (!confirms(n, typed)) return BoxResult.fail("BOX-E01")
+        // P4-17c: a new box starts at generation 1 (key ages are per box).
+        n.keyGen = if (keyAges) 1L else 0L
         keys.add(entryFor(n))
-        rows.setMeta(mapOf(BOX_ID to n.boxId, KEY_ID to n.keyId, RUN to (m[RUN] ?: "0"), PENDING_KEY to ""))
+        rows.setMeta(mapOf(BOX_ID to n.boxId, KEY_ID to n.keyId, RUN to (m[RUN] ?: "0"), PENDING_KEY to "") +
+            (if (keyAges) mapOf(MAX_KEY_GEN to "1") else emptyMap()))
         BoxResult.ok("The private box is on.")
     }
 
@@ -213,12 +253,16 @@ class BoxEngine(
         if (m[BOX_ID] != n.boxId || !confirms(n, typed)) return BoxResult.fail("BOX-E01")
         if (blocked()) return BoxResult.fail("BOX-E40")
         val oldK = currentK(m) ?: return BoxResult.fail("BOX-E20")
+        // P4-17c: the new code's generation is handed out (and remembered) before anything else, so a rotation that is later
+        // rolled back still used it up and the next one never repeats it.
+        n.keyGen = nextKeyGen(m)
+        if (keyAges) rows.setMeta(mapOf(MAX_KEY_GEN to maxOf(maxGenOf(m), n.keyGen).toString()))
         // Closeout F03: the rotation is committed only when the new key becomes current. Until then a marker says which key
         // is new; an interrupted rotation is rolled back at start-up (the old code stays the one that opens the box).
         BoxFiles.writeAtomic(rotationFile, json.encodeToString(Rotation.serializer(), Rotation(n.keyId, m[KEY_ID]!!, clock())).toByteArray())
         keys.add(entryFor(n))
         checkpoint("rotate-key-added")
-        val written = writeOne(m, n.keyId, n.k, n.wrapR, folder, isTestApp, requireFolder = true)
+        val written = writeOne(m, n.keyId, n.k, n.wrapR, folder, isTestApp, requireFolder = true, keyGen = n.keyGen)
         if (!written.ok) { rollbackRotation(n.keyId); return written.result }
         // The new copy must open with the code the owner just saw (not only with the phone's key).
         val back = BoxContainer.read(written.bytes!!) as? BoxContainer.Read.Ok
@@ -226,7 +270,7 @@ class BoxEngine(
         checkpoint("rotate-copy-written")
         rows.setMeta(mapOf(KEY_ID to n.keyId, NOTICE to "", PENDING_KEY to "", RETIRED_KEYS to (retiredOf(m) + m[KEY_ID]!!).joinToString(",")) + written.meta)
         checkpoint("rotate-activated")
-        reencryptSafety(oldK, n.k, n.wrapR, n.boxId, n.keyId)
+        reencryptSafety(oldK, n.k, n.wrapR, n.boxId, n.keyId, n.keyGen)
         rotationFile.delete()
         BoxResult.ok("New recovery code saved. Older private box copies still need your old code until they are cleaned up.")
     }
@@ -354,7 +398,7 @@ class BoxEngine(
      * is written, synced, read back and opened; then the folder copy (a new document, read back by its id, compared byte for
      * byte). Returns the meta to set (registry, pointer) without setting it.
      */
-    private suspend fun writeOne(m: Map<String, String>, keyId: String, k: ByteArray, wrapR: ByteArray, folder: DocStore?, isTestApp: Boolean, requireFolder: Boolean): Written {
+    private suspend fun writeOne(m: Map<String, String>, keyId: String, k: ByteArray, wrapR: ByteArray, folder: DocStore?, isTestApp: Boolean, requireFolder: Boolean, keyGen: Long): Written {
         val boxId = m[BOX_ID]!!
         // Names never repeat: after a restore of an older copy (or on a new phone) the run moves past every copy of this
         // box already on the phone or in the folder, so pruning (by name) and finding (by name) never mix two files up.
@@ -365,7 +409,7 @@ class BoxEngine(
         val run = maxOf(m[RUN]?.toLongOrNull() ?: 0, highest) + 1
         rows.setMeta(mapOf(RUN to run.toString()))
         val content = rows.content()
-        val bytes = BoxContainer.build(content, k, wrapR, env, boxId, keyId, run)
+        val bytes = BoxContainer.build(content, k, wrapR, env, boxId, keyId, run, ageOf(keyGen))
         val name = BoxContainer.name(boxId, run)
         val expected = BoxContents.hash(content)
         fun opens(b: ByteArray) = (BoxContainer.read(b) as? BoxContainer.Read.Ok)?.let { BoxContainer.content(it.parts, k) }?.let { BoxContents.hash(it) == expected } == true
@@ -414,7 +458,7 @@ class BoxEngine(
         val k = keyOf(e) ?: return failCopy("BOX-E20")
         val wrapR = B64.d(e.wrapR)
         if (BoxCrypto.sha256Hex(wrapR) != e.wrapRSha) return failCopy("BOX-E21")
-        val w = writeOne(m, e.keyId, k, wrapR, folder, isTestApp, requireFolder = false)
+        val w = writeOne(m, e.keyId, k, wrapR, folder, isTestApp, requireFolder = false, keyGen = e.keyGen)
         if (w.result.ok) rows.setMeta(w.meta)
         else if (w.bytes == null) rows.setMeta(mapOf(COPY_ERROR to w.result.code))
         w.result
@@ -487,7 +531,7 @@ class BoxEngine(
     }.toSet()
 
     private suspend fun writeSafety(m: Map<String, String>, content: BoxContent, k: ByteArray, e: KeyFile.Entry) {
-        val bytes = BoxContainer.build(content, k, B64.d(e.wrapR), env, e.boxId, e.keyId, m[RUN]?.toLongOrNull() ?: 0)
+        val bytes = BoxContainer.build(content, k, B64.d(e.wrapR), env, e.boxId, e.keyId, m[RUN]?.toLongOrNull() ?: 0, ageOf(e.keyGen))
         val f = File(safetyDir, "safety-${clock()}${BoxContainer.EXT}")
         BoxFiles.writeAtomic(f, bytes)
         val back = (BoxContainer.read(f.readBytes()) as? BoxContainer.Read.Ok)?.let { BoxContainer.content(it.parts, k) }
@@ -495,14 +539,14 @@ class BoxEngine(
         safetyDir.listFiles().orEmpty().sortedByDescending { it.name }.drop(SAFETY_KEEP).forEach { it.delete() }
     }
 
-    private fun reencryptSafety(oldK: ByteArray?, newK: ByteArray, wrapR: ByteArray, boxId: String, keyId: String) {
+    private fun reencryptSafety(oldK: ByteArray?, newK: ByteArray, wrapR: ByteArray, boxId: String, keyId: String, keyGen: Long) {
         safetyDir.listFiles().orEmpty().forEach { f ->
             runCatching {
                 val p = (BoxContainer.read(f.readBytes()) as BoxContainer.Read.Ok).parts
                 if (p.header.keyId == keyId) return@runCatching
                 val k = keys.read().entry(p.header.keyId)?.let(::keyOf) ?: oldK ?: return@runCatching
                 val c = BoxContainer.content(p, k) ?: return@runCatching
-                BoxFiles.writeAtomic(f, BoxContainer.build(c, newK, wrapR, env, boxId, keyId, p.header.run))
+                BoxFiles.writeAtomic(f, BoxContainer.build(c, newK, wrapR, env, boxId, keyId, p.header.run, ageOf(keyGen)))
             }
         }
     }
@@ -564,9 +608,11 @@ class BoxEngine(
         internal var adopt: Adopt? = null
         /** The earliest backup run seen for each key of this box (a key's first copy comes after every copy of the keys before it). */
         internal var keyFirstRun: Map<String, Long> = emptyMap()
+        /** P4-17c: the generation each key of this box carries in its copies' headers (only keys with one). */
+        internal var keyGens: Map<String, Long> = emptyMap()
     }
 
-    internal class Adopt(val boxId: String, val keyId: String, val k: ByteArray, val wrapR: ByteArray)
+    internal class Adopt(val boxId: String, val keyId: String, val k: ByteArray, val wrapR: ByteArray, val keyGen: Long = 0)
 
     sealed interface Prep {
         data class Ready(val prepared: Prepared) : Prep
@@ -635,14 +681,32 @@ class BoxEngine(
         checkpoint("restore-safety")
         BoxFiles.writeAtomic(intentFile, json.encodeToString(Intent.serializer(), Intent(expected, p.header.keyId, clock(), BoxContents.hash(current))).toByteArray())
         checkpoint("restore-intent")
+        // P4-17c (D168): key ages. The copy's key keeps the generation this phone already learnt for it (fixed once learnt);
+        // otherwise the header's. A header that disagrees with a learnt generation never moves the key (the data still restores).
+        val hdrGen = ageOf(p.header.keyGen)
+        val knownGen = ageOf(known?.keyGen ?: 0)
+        val copyGen = if (knownGen > 0) knownGen else hdrGen
+        val genConflict = knownGen > 0 && hdrGen > 0 && knownGen != hdrGen
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
-            B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock()))
+            B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock(), hdrGen))
         else if (renew) rewrapLocal(known, p.k)
+        if (known != null && knownGen == 0L && hdrGen > 0) keys.learnGen(p.header.keyId, hdrGen)
+        // ChatGPT closeout F02: the current key's age is read only AFTER the verified copy above taught it (the copy may be
+        // under the current key), so switching and adopting both compare against the authenticated age.
+        val curGen = if (on) ageOf(keys.read().entry(m[KEY_ID]!!)?.keyGen ?: 0) else 0L
         val retired = if (on) retiredOf(m) else emptySet()
         val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() && on && it !in retired }
-        val adopt = p.adopt?.takeIf { it.keyId == pending && it.boxId == p.header.boxId && it.keyId != p.header.keyId && !rotationFile.exists() }
+        // P4-17c: the same age rules as for switching: a learnt age is fixed (a disagreeing label never adopts), and with both
+        // ages known the pending key is adopted only when it is the newer code. An unknown age keeps the earlier rule.
+        val adoptKnown = p.adopt?.let { a -> ageOf(keys.read().entry(a.keyId)?.keyGen ?: 0) } ?: 0L
+        val adoptHdr = ageOf(p.adopt?.keyGen ?: 0)
+        val adoptGen = if (adoptKnown > 0) adoptKnown else adoptHdr
+        val adoptConflict = adoptKnown > 0 && adoptHdr > 0 && adoptKnown != adoptHdr
+        val adopt = p.adopt?.takeIf { it.keyId == pending && it.boxId == p.header.boxId && it.keyId != p.header.keyId && !rotationFile.exists() &&
+            !adoptConflict && (curGen == 0L || adoptGen == 0L || adoptGen > curGen) }
         if (adopt != null && keys.read().entry(adopt.keyId) == null) keys.add(KeyFile.Entry(adopt.boxId, adopt.keyId,
-            B64.e(wrapper.wrap(adopt.k, localAad(adopt.boxId, adopt.keyId))), B64.e(adopt.wrapR), BoxCrypto.sha256Hex(adopt.wrapR), clock()))
+            B64.e(wrapper.wrap(adopt.k, localAad(adopt.boxId, adopt.keyId))), B64.e(adopt.wrapR), BoxCrypto.sha256Hex(adopt.wrapR), clock(), adoptGen))
+        else if (adopt != null && adoptGen > 0) keys.learnGen(adopt.keyId, adoptGen)
         checkpoint("restore-keys")
         val name = BoxContainer.name(p.header.boxId, p.header.run)
         // P4-15 activation precondition (P4-12b closeout verifier A L4): the phone's current key stays its own, EXCEPT when
@@ -650,22 +714,28 @@ class BoxEngine(
         // current one (or only now). Then the copy's key becomes current, so restoring an older copy with an old code and
         // later the newest copy with the new code leaves the NEW code in use. A rotation made on this phone is never undone
         // (its key is newer than any older key), and nothing changes while a rotation is still being settled.
-        val switchKey = on && p.header.keyId != m[KEY_ID] && p.header.keyId !in retired && !rotationFile.exists() && (
-            (p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
+        // P4-17c (D168): when the ages of both codes are known, the age alone decides: the copy's code becomes the one in use
+        // only when it is NEWER (a higher generation); older or equal never replaces it, whatever the backup runs say. When
+        // either age is unknown (copies and keys from before P4-17c), the rules below apply exactly as before.
+        val aged = curGen > 0 && copyGen > 0
+        val switchKey = on && p.header.keyId != m[KEY_ID] && p.header.keyId !in retired && !rotationFile.exists() && !genConflict && (
+            if (aged) copyGen > curGen else ((p.header.run > (m[RUN]?.toLongOrNull() ?: 0) &&
                 (known == null || known.createdAt > (keys.read().entry(m[KEY_ID]!!)?.createdAt ?: Long.MAX_VALUE))) ||
             // (No "first copy" check here: after normal pruning it can't tell an old code from a new one and broke the L4
             // path (final verification A S1). Known limit, owner 2026-12-13 (DEFERRED "P4-15a closeout"): a phone on the new
-            // code that is given the OLD code while another phone keeps backing up under it can take the old code back. Real
-            // fix = key age in the container header, P4-16.)
+            // code that is given the OLD code while another phone keeps backing up under it can take the old code back. Fixed
+            // for codes with a known age by P4-17c (the age rule above); this rule is only used when an age is unknown.)
             // Closeout F03: key authority doesn't depend on backup runs. The key of the newer copy the owner skipped with
             // "Restore the older copy" (recorded only when that key's first copy came after the restored key's first copy)
             // becomes current as soon as the owner proves it (restoring a copy under it, or typing its code with a restore:
             // [Prepared.adopt]), whatever backups ran since. A key this phone already left (rotated away from, or replaced) never
             // comes back (verification N1/N2).
-            p.header.keyId == pending)
+            p.header.keyId == pending))
         val newKey = adopt?.keyId ?: if (on && !switchKey) m[KEY_ID]!! else p.header.keyId
+        val newKeyGen = ageOf(keys.read().entry(newKey)?.keyGen ?: 0)
         val newerKey = p.newerKeyId?.takeIf { k -> k != newKey && k !in retired &&
-            (p.keyFirstRun[k] ?: 0) > (p.keyFirstRun[newKey] ?: Long.MAX_VALUE) }
+            ageOf(p.keyGens[k] ?: 0).let { g -> if (g > 0 && newKeyGen > 0) g > newKeyGen else
+                (p.keyFirstRun[k] ?: 0) > (p.keyFirstRun[newKey] ?: Long.MAX_VALUE) } }
         val newPending = when {
             newKey == pending -> ""
             p.newerNeedsOtherCode != null && newerKey != null -> newerKey
@@ -680,6 +750,9 @@ class BoxEngine(
             put(RUN, maxOf(m[RUN]?.toLongOrNull() ?: 0, p.header.run).toString())
             put(REGISTRY, json.encodeToString(registrySer, registryOf(m) + (name to p.header.keyId)))
             nextGen(m).let { put(it.first, it.second) }
+            // Only verified ages raise the counter: the restored copy's own label and the adopted copy's (both opened).
+            if (keyAges) put(MAX_KEY_GEN, listOf(if (m[BOX_ID] == p.header.boxId) maxGenOf(m) else 0L, hdrGen,
+                if (adopt != null) adoptHdr else 0L).max().toString())
             if (!on) put(POINTER, json.encodeToString(BoxPointer.serializer(),
                 BoxPointer(p.header.boxId, p.header.keyId, p.header.run, BoxCrypto.sha256Hex(p.parts.prefix + p.parts.sealed))))
         }
@@ -693,6 +766,9 @@ class BoxEngine(
         intentFile.delete()
         BoxResult.ok("Private box restored ✓ ${p.content.records.count { !it.deleted }} records from backup run ${p.header.run}, checked against the copy." +
             (if (adopt != null) " The recovery code you typed is now the one in use." else "") +
+            // P4-17c: a lagging phone is told plainly when another phone's newer code replaced the one it used.
+            (if (on && adopt == null && aged && newKey == p.header.keyId && newKey != m[KEY_ID]) " Another phone made a newer recovery " +
+                "code; that code is now the one in use. The code this phone used before no longer opens new copies." else "") +
             // P4-16 (DEFERRED "P4-15a closeout" S11, owner card): say so when the copy's code was NOT made the one in use.
             (if (on && adopt == null && p.header.keyId != newKey) " This phone keeps using its current recovery code. If you made a " +
                 "new code on another phone, tap \"Make a new recovery code\" here so every copy opens with one code." else "") +
@@ -715,7 +791,7 @@ class BoxEngine(
             if (r != null && m[KEY_ID] == r.newKeyId) {
                 val ne = keys.read().entry(r.newKeyId)
                 val nk = ne?.let(::keyOf)
-                if (ne != null && nk != null) reencryptSafety(keys.read().entry(r.oldKeyId)?.let(::keyOf), nk, B64.d(ne.wrapR), ne.boxId, ne.keyId)
+                if (ne != null && nk != null) reencryptSafety(keys.read().entry(r.oldKeyId)?.let(::keyOf), nk, B64.d(ne.wrapR), ne.boxId, ne.keyId, ne.keyGen)
                 rotationFile.delete()
                 result = BoxResult.ok("An interrupted new recovery code was finished: the new code is the one to keep.")
             } else if (r != null) {
@@ -794,7 +870,7 @@ class BoxEngine(
         if (parts.header.env != env) return null
         val k = BoxContainer.keyFromCode(parts, secret) ?: return null
         if (BoxContainer.content(parts, k) == null) return null
-        return Adopt(parts.header.boxId, parts.header.keyId, k, parts.wrapR)
+        return Adopt(parts.header.boxId, parts.header.keyId, k, parts.wrapR, parts.header.keyGen)
     }
 
     /**
@@ -830,6 +906,8 @@ class BoxEngine(
             }
         }
         val byBox = readable.groupBy { it.header.boxId }
+        // ChatGPT closeout F01: labels read here are NOT verified yet (nothing decrypted), so they never raise the counter;
+        // only the ages of copies a restore actually opens do (in [commit]).
         val order = byBox.keys.sortedWith(compareBy<String>({ it != own }, { preferBoxes.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
             { -byBox.getValue(it).maxOf { h -> h.header.run } }))
         for (box in order) {
@@ -853,6 +931,8 @@ class BoxEngine(
                         r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; r.prepared.newerKeyId = newerKeyId
                         val firstRun = byBox.getValue(box).groupBy { it.header.keyId }.mapValues { (_, l) -> l.minOf { it.header.run } }
                         r.prepared.keyFirstRun = firstRun
+                        r.prepared.keyGens = byBox.getValue(box).filter { ageOf(it.header.keyGen) > 0 }.groupBy { it.header.keyId }
+                            .mapValues { (_, l) -> l.maxOf { it.header.keyGen } }
                         r.prepared.adopt = adoptPending(byBox.getValue(box).map { Triple(it.header, it.sha, it.c) }, r.prepared.header.keyId, typedCode, firstRun)
                         return r
                     }

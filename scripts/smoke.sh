@@ -2876,6 +2876,8 @@ p412b "a new code cut off before it became current: the previous code still work
 p412b "a new code cut off: no rotation marker left" "$(adb shell "run-as $PKG sh -c 'ls no_backup/private/rotation.intent 2>/dev/null'" | tr -d '\r' | wc -l | tr -d ' ')" "0"
 r=$(hook --es test_p412b "rotate,checkcode:right"); echo "$r" | grep -E "^(ROTATE|CHECK|OLD)"
 p412b "a new recovery code: the new code opens the box" "$(val "$r" ROTATE_RESULT)/$(val "$r" CHECK_CODE)" "OK/OK"
+# P4-17c (D168): setup was generation 1; the cut-off code above used generation 2 up, so the new code is generation 3.
+p412b "key age: the new code is generation 3 (the cut-off code's 2 is never reused)" "$(val "$r" KEY_GEN)/$(val "$r" MAX_KEY_GEN)" "3/3"
 r=$(hook --es test_p412b "checkcode:old"); p412b "the old code no longer opens the current key" "$(val "$r" CHECK_CODE)" "BOX-E36"
 p412b "the old key is kept for older copies" "$(val "$r" OLD_KEYS)" "1"
 r=$(hook --es test_p412b "backup,free:1000,restore:right,free:off"); echo "$r" | grep -E "^(BACKUP|RESTORE|FREE)"
@@ -2888,6 +2890,19 @@ p412b "the code renews the phone key and copies work again" "$(val "$r" CHECK_CO
 # The newest folder copy is cut off: on a new phone the next valid copy (same key, older run) is restored instead.
 r=$(hook --es test_p412b "foldercut,newphone,restore:right"); echo "$r" | grep -E "^(FOLDER_CUT|RESTORE|BOX_ON)"
 p412b "a cut-off newest copy is skipped on a new phone" "$(val "$r" RESTORE_CODE)/$(val "$r" BOX_ON)/$(val "$r" BOX_HASH)" "OK/true/$h1"
+# P4-17c (D168) key age: the new phone learnt generation 3 from the copy. Then a "phone" on the OLD code (generation 1)
+# makes newer backups; a phone on the new code that restores them gets the newest data and keeps the new code.
+p412b "key age: a new phone learns the copy's generation" "$(val "$r" KEY_GEN)/$(val "$r" MAX_KEY_GEN)" "3/3"
+r=$(hook --es test_p412b "newphone,restoreolder:old"); echo "$r" | grep -E "^(RESTORE|KEY_GEN|MAX_KEY)"
+p412b "key age: a phone given only the old code restores an older copy, generation 1 (unopened newer labels don't count)" "$(val "$r" RESTORE_CODE)/$(val "$r" KEY_GEN)/$(val "$r" MAX_KEY_GEN)" "OK/1/1"
+r=$(hook --es test_p412b "add:1,backup"); echo "$r" | grep -E "^(BACKUP|FOLDER_KEY|COPY)"; h3=$(val "$r" BOX_HASH)
+p412b "key age: its newer backup carries generation 1" "$(val "$r" BACKUP)/$(val "$r" FOLDER_KEY_GEN)/$(val "$r" COPY_ERROR)" "ok/1/none"
+r=$(hook --es test_p412b "newphone,restore:right"); echo "$r" | grep -E "^(RESTORE|BOX_ON)"
+p412b "key age: the newest copy needs the old code, so the new code alone still gets BOX-E44" "$(val "$r" RESTORE_CODE)/$(val "$r" BOX_ON)" "BOX-E44/false"
+r=$(hook --es test_p412b "restoreolder:right"); echo "$r" | grep -E "^(RESTORE|KEY_GEN)"
+p412b "key age: the new code restores its copy (generation 3)" "$(val "$r" RESTORE_CODE)/$(val "$r" KEY_GEN)" "OK/3"
+r=$(hook --es test_p412b "restore:old,checkcode:right"); echo "$r" | grep -E "^(RESTORE|KEY_GEN|CHECK)"
+p412b "key age: the old code's newer copy restores the newest data and the new code stays in use" "$(val "$r" RESTORE_CODE)/$(val "$r" BOX_HASH)/$(val "$r" KEY_GEN)/$(val "$r" CHECK_CODE)/$(val "$r" RESTORE_KEEPS_CODE)" "OK/$h3/3/OK/true"
 hook --es test_p412b reset > /dev/null
 check p412b
 echo "P4-12b device checks failed: $p412b_fail"

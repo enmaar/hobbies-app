@@ -19,13 +19,20 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
 
 /** P4-15a ChatGPT closeout (8.6): F01 captured generation, F02 delete under one lock, F03 key authority, F04 size invariant. */
-class P415CloseoutTest {
+@RunWith(Parameterized::class)
+class P415CloseoutTest(private val ages: Boolean) {
+    companion object {
+        /** P4-17c (D168): every test runs as before (key ages off = a build before P4-17c, age-0 copies) and with key ages. */
+        @JvmStatic @Parameterized.Parameters(name = "keyAges={0}") fun ages() = listOf(false, true)
+    }
     private lateinit var tmp: File
     private val now = AtomicLong(1_000_000L)
     private val d = LocalDate.of(2026, 3, 10)
@@ -35,7 +42,7 @@ class P415CloseoutTest {
 
     inner class Phone(name: String) {
         val rows = MemRows()
-        val engine = BoxEngine(rows, File(tmp, name).apply { mkdirs() }, FakeWrapper(), "test", clock = { now.incrementAndGet() }, freeBytes = { 10L shl 30 })
+        val engine = BoxEngine(rows, File(tmp, name).apply { mkdirs() }, FakeWrapper(), "test", clock = { now.incrementAndGet() }, freeBytes = { 10L shl 30 }, keyAges = ages)
         val store = BoxHabitStore(engine) { now.incrementAndGet() }
         fun on(): BoxEngine.NewKey = runBlocking {
             val n = engine.beginSetup()

@@ -7,18 +7,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.io.File
 import java.nio.file.Files
 
 /** P4-15 activation preconditions on the P4-12b box (DEFERRED "P4-12b closeout"). */
-class P415BoxTest {
+@RunWith(Parameterized::class)
+class P415BoxTest(private val ages: Boolean) {
+    companion object {
+        /** P4-17c (D168): every test runs as before (key ages off = a build before P4-17c, age-0 copies) and with key ages. */
+        @JvmStatic @Parameterized.Parameters(name = "keyAges={0}") fun ages() = listOf(false, true)
+    }
     private lateinit var tmp: File
     @Before fun setUp() { tmp = Files.createTempDirectory("p415-box").toFile() }
     @After fun tearDown() { tmp.deleteRecursively() }
 
     inner class Phone(name: String) {
         val rows = MemRows()
-        val engine = BoxEngine(rows, File(tmp, name).apply { mkdirs() }, FakeWrapper(), "test", freeBytes = { 10L shl 30 })
+        val engine = BoxEngine(rows, File(tmp, name).apply { mkdirs() }, FakeWrapper(), "test", freeBytes = { 10L shl 30 }, keyAges = ages)
     }
 
     private fun on(p: Phone): BoxEngine.NewKey = runBlocking {
