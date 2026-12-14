@@ -375,6 +375,73 @@ class StoryTest {
         try { StoryRows.read(bad, meta); fail() } catch (e: StoryError) { assertEquals("db:unreadable", e.message); assertFalse(leak(e.stackTraceToString())) }
     }
 
+    // ------------------------------------------------------------------ ChatGPT closeout F01 / V02
+
+    @Test fun `F01 ids must be the canonical ones and entitlement, node and unlock stay one to one`() {
+        val s = rec(world(), hero(listOf(finish(9001, 1, t0 + 1)), listOf(kill(1, "kill:a", t0 + 2)))).first
+        assertNull(StoryRules.problem(s))
+        val t1Ent = s.ents.single { it.node == w.T1 }
+        val bad = mapOf(
+            // an arc whose id doesn't match its title
+            "arc" to s.copy(arcs = s.arcs.map { if (it.itemId == 9001L) it.copy(itemId = 9002) else it }),
+            // a choice whose id isn't derived from its node
+            "choice" to s.copy(choices = s.choices.map { it.copy(node = w.M2) }),
+            // a finish entitlement on another title's arc
+            "ent" to s.copy(ents = s.ents.map { if (it.id == t1Ent.id) it.copy(arc = StoryRules.titleArc(9002), node = it.node) else it }),
+            // an unlock record whose id doesn't match its entitlement
+            "unlock" to s.copy(unlocks = s.unlocks.map { if (it.ent == t1Ent.id) it.copy(id = "unlock:finish:9001:2") else it }.sortedBy { it.id }),
+            // an unlocked node without its unlock record (and entitlement)
+            "orphan-unlocked-node" to s.copy(nodes = s.nodes.map { if (it.id == w.T2) it.copy(state = StoryRules.UNLOCKED) else it }),
+            // two entitlements bound to one node
+            "double-bound" to s.copy(ents = (s.ents + Entitlement("sent:finish:9002:1", "finish", StoryRules.titleArc(9002), StoryRules.CHAPTER, t0 + 5, StoryRules.BOUND, w.T2) +
+                Entitlement("sent:finish:9002:2", "finish", StoryRules.titleArc(9002), StoryRules.CHAPTER, t0 + 6, StoryRules.BOUND, w.T2)).sortedBy { it.id }),
+        )
+        for ((name, b) in bad) {
+            assertNotNull(name, StoryRules.problem(b.sorted()))
+            // normal persistence refuses it ...
+            assertNotNull(name, StoryRules.transitionProblem(s, b.sorted()))
+            // ... and so does backup decoding
+            try { StoryBackup.decode(StoryBackup.encode(b.sorted())); fail(name) } catch (e: StoryError) { assertTrue(name, e.code.startsWith("backup:")) }
+        }
+    }
+
+    @Test fun `V02 a restore killed after the story was replaced comes back exactly on the next start`() = runBlocking {
+        val h = hero(listOf(finish(9001, 1, t0 + 1)))
+        val mine = rec(world(), h).first
+        val phone = Phone(mine, h.rpg)
+        val items0 = phone.items; val hero0 = phone.hero
+        val other = BackupFormat.seal(RestoreEngine(Phone(StoryRules.activate(StoryState(), t0 - 9)), tmp(), true, "t").snapshot())
+        val dir = tmp()
+        try {
+            RestoreEngine(phone, dir, true, "t", checkpoint = { if (it == "stores-written") throw Kill() }).restore(other)
+            fail("the kill must end the restore")
+        } catch (e: Kill) { }
+        // The story was already replaced when the app died.
+        assertEquals(StoryRules.activate(StoryState(), t0 - 9), phone.story)
+        val r = RestoreEngine(phone, dir, true, "t").recoverIfNeeded()
+        assertTrue("$r", r is RestoreResult.RolledBack)
+        assertEquals(StoryBackup.fingerprint(mine), StoryBackup.fingerprint(phone.story))
+        assertEquals(items0, phone.items)
+        assertEquals(BackupFormat.json.encodeToString(RpgState.serializer(), hero0), BackupFormat.json.encodeToString(RpgState.serializer(), phone.hero))
+        assertNull(RestoreEngine(phone, dir, true, "t").recoverIfNeeded())
+    }
+
+    @Test fun `V02 a restore failing after the story was replaced rolls story, titles and hero back exactly`() = runBlocking {
+        val h = hero(listOf(finish(9001, 1, t0 + 1)))
+        val mine = rec(world(), h).first
+        val phone = Phone(mine, h.rpg)
+        val items0 = phone.items; val hero0 = phone.hero
+        val other = BackupFormat.seal(RestoreEngine(Phone(), tmp(), true, "t").snapshot())
+        var once = true
+        val r = RestoreEngine(phone, tmp(), true, "t", checkpoint = { if (it == "stores-written" && once) { once = false; throw IllegalStateException("disk") } }).restore(other)
+        assertTrue("$r", r is RestoreResult.RolledBack)
+        assertEquals(StoryBackup.fingerprint(mine), StoryBackup.fingerprint(phone.story))
+        assertEquals(items0, phone.items)
+        assertEquals(BackupFormat.json.encodeToString(RpgState.serializer(), hero0), BackupFormat.json.encodeToString(RpgState.serializer(), phone.hero))
+    }
+
+    private class Kill : Error("killed")
+
     @Test fun `story kinds are registered D128 ids`() {
         val s = world()
         assertTrue(s.nodes.all { StoryRules.isMinted(it.id, "snd") })

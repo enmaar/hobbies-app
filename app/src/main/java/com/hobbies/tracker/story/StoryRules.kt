@@ -168,7 +168,7 @@ object StoryRules {
         val e = s.ent(entId) ?: throw StoryError("unlock:no-ent")
         val n = s.node(nodeId) ?: throw StoryError("unlock:no-node")
         unlockProblem(s, e, n, now)?.let { throw StoryError("unlock:$it") }
-        val unlockId = Ids.derived(UNLOCK, *e.id.removePrefix("$ENT:").split(':').map { it.toLongOrNull() ?: it }.toTypedArray())
+        val unlockId = unlockIdOf(e.id)
         val chosen = n.route?.choice
         return s.copy(
             nodes = s.nodes.map { if (it.id == n.id) it.copy(state = UNLOCKED, canon = s.canon) else it },
@@ -323,12 +323,21 @@ object StoryRules {
             dup(s.choices.map { it.id }) || dup(s.unlocks.map { it.id }) || dup(s.frontiers.map { it.key })) return "duplicate"
         if (!s.active && (s.ents.isNotEmpty() || s.unlocks.isNotEmpty())) return "inactive-with-ents"
         val arcs = s.arcs.map { it.id }.toSet()
-        if (s.arcs.any { !Ids.isNewKindId(it.id) || !it.id.startsWith("$ARC:") }) return "arc-id"
+        if (s.arcs.any { a -> a.id != (if (a.itemId == null) MAIN else if (a.itemId > 0) titleArc(a.itemId) else "") }) return "arc-id"
         for (e in s.ents) {
             if (!Ids.isNewKindId(e.id) || !e.id.startsWith("$ENT:") || e.state !in ENT_STATES || e.cls !in CLASSES || e.arc !in arcs) return "ent"
             if ((e.state == BOUND || e.state == UNLOCKED) != (e.node != null)) return "ent-node"
             if (e.node != null && s.node(e.node) == null) return "ent-node"
             if (e.state == UNLOCKED && s.unlocks.count { it.ent == e.id } != 1) return "ent-unlock"
+            entIdProblem(e)?.let { return it }
+        }
+        // One node serves at most one entitlement (bound or unlocked), and every unlocked node has exactly its one record.
+        val claimedNodes = s.ents.filter { it.state == BOUND || it.state == UNLOCKED }.mapNotNull { it.node }
+        if (claimedNodes.size != claimedNodes.toSet().size) return "node-two-ents"
+        for (e in s.ents.filter { it.state == BOUND }) if (s.node(e.node!!)?.state != PREPARED) return "ent-bound-node"
+        for (n in s.nodes.filter { unlocked(it) }) {
+            val u = s.unlocks.filter { it.node == n.id }
+            if (u.size != 1 || s.ent(u.single().ent)?.node != n.id) return "node-unlock"
         }
         for (n in s.nodes) {
             if (!isMinted(n.id, NODE) || n.arc !in arcs || n.state !in NODE_STATES || n.kind !in NODE_KINDS || n.cls !in CLASSES) return "node"
@@ -342,14 +351,29 @@ object StoryRules {
             if (f.versions.map { it.v } != (1..f.versions.size).toList() || f.versions.any { it.vis !in VIS || s.node(it.by) == null }) return "fact-version"
         }
         for (c in s.choices) {
-            if (!Ids.isNewKindId(c.id) || !c.id.startsWith("$CHOICE:") || s.node(c.node) == null || c.options.size < 2) return "choice"
+            if (s.node(c.node) == null || c.id != Ids.derived(CHOICE, c.node.removePrefix("${NODE}_")) || c.options.size < 2 || c.options.distinct() != c.options) return "choice"
             if (c.pick != null && c.pick !in c.options || (c.pick == null) != (c.pickedAt == null) || (c.locked && c.pick == null)) return "choice-pick"
         }
         for (u in s.unlocks) {
             val e = s.ent(u.ent) ?: return "unlock-ent"
-            if (!Ids.isNewKindId(u.id) || !u.id.startsWith("$UNLOCK:") || e.state != UNLOCKED || e.node != u.node || s.node(u.node)?.let { unlocked(it) } != true) return "unlock"
+            if (u.id != unlockIdOf(u.ent) || e.state != UNLOCKED || e.node != u.node || s.node(u.node)?.let { unlocked(it) } != true) return "unlock"
         }
         if (s.unlocks.map { it.node }.toSet().size != s.unlocks.size) return "unlock-node-twice"
+        return null
+    }
+
+    /** The unlock record id of an entitlement: the same parts under `unlock:` (one per entitlement, D128 derived). */
+    fun unlockIdOf(entId: String): String = Ids.derived(UNLOCK, *entId.removePrefix("$ENT:").split(':').map { it.toLongOrNull() ?: it }.toTypedArray())
+
+    /** Why an entitlement id doesn't match its own fields (null when it does); finish ids are checked part by part. */
+    private fun entIdProblem(e: Entitlement): String? {
+        val parts = e.id.removePrefix("$ENT:").split(':')
+        if (parts.size < 2 || parts[0] != e.trigger) return "ent-id"
+        if (e.trigger == "finish") {
+            val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull()
+            if (parts.size != 3 || item == null || item <= 0 || run == null || run < 1) return "ent-id"
+            if (e.arc != titleArc(item) || e.cls != CHAPTER) return "ent-finish"
+        }
         return null
     }
 
