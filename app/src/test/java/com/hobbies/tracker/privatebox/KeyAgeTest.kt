@@ -158,9 +158,34 @@ class KeyAgeTest {
             assertEquals(n2.keyId, a.keyId()); assertEquals(2L, a.gen())
             assertTrue(r.message, r.message.contains("keeps using its current recovery code"))
         }
-        // Today's (age-less) build in the same place could take the old code back: that was the known limit.
         assertTrue(a.engine.writeCopies(folder, true).ok)
         assertTrue(Phone("d").restoreLatest(folder, n2.formatted).ok)
+        // Control (review A F4): the same last step on a phone with the earlier rules (ages off) takes the old code back.
+        val a0ff = Phone("aoff", ages = false)
+        assertTrue(a0ff.restoreLatest(folder, n2.formatted, older = true).ok)
+        assertEquals(n2.keyId, a0ff.keyId())
+        b.engine.putRecord(rec("late")); assertTrue(b.engine.writeCopies(folder, true).ok)
+        assertTrue(a0ff.restoreLatest(folder, n1.formatted).ok)
+        assertEquals(n1.keyId, a0ff.keyId())
+    }
+
+    // Review A F1: a planted label with an absurd age (it is read before anything is decrypted) never makes the counter
+    // overflow or go down; new codes keep getting real, rising generations.
+    @Test fun absurdAgesInLabelsAreIgnored() = runBlocking {
+        val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(rec("A"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val sub = folder.subfolder(BoxEngine.folderName(true), create = true)!!
+        listOf(Long.MAX_VALUE to 90L, -5L to 91L).forEach { (g, run) ->
+            val fake = BoxContainer.build(BoxContent(listOf(rec("X"))), BoxCrypto.random(32), BoxCrypto.random(60), "test", n1.boxId,
+                BoxCrypto.newId(16), run, keyGen = g)
+            sub.write(sub.create(BoxContainer.name(n1.boxId, run)).id, fake)
+        }
+        a.engine.prepareBest(a.engine.candidates(emptyList(), folder, true), n1.formatted, allowOlderKey = true)
+        assertEquals(1L, a.maxGen())
+        val g2 = a.rotate(folder).keyGen; val g3 = a.rotate(folder).keyGen
+        assertEquals(2L, g2); assertEquals(3L, g3); assertEquals(3L, a.maxGen())
+        assertEquals(3L, header(newest(folder)).keyGen)
     }
 
     // AC3 gap 2: a phone on generation 1 whose own runs are higher restores a generation-2 copy with the new code: the new

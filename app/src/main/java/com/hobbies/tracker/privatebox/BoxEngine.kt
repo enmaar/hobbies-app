@@ -132,6 +132,8 @@ class BoxEngine(
          * same generation twice. Not the unrelated [GEN] counter.
          */
         const val MAX_KEY_GEN = "maxKeyGenSeen"
+        /** P4-17c: key ages above this are ignored (a real box makes a handful of codes in its life). */
+        const val MAX_SANE_KEY_GEN = 1L shl 31
         const val LOG_KEEP = 40
         const val PHONE_COPIES_KEEP = 3
         const val SAFETY_KEEP = 3
@@ -169,13 +171,18 @@ class BoxEngine(
 
     // ------------------------------------------------------------------ key ages (P4-17c, D168)
 
-    /** A generation as this build uses it: 0 (unknown) everywhere when key ages are off. */
-    private fun ageOf(g: Long) = if (keyAges) g.coerceAtLeast(0) else 0L
-    private fun maxGenOf(m: Map<String, String>) = m[MAX_KEY_GEN]?.toLongOrNull() ?: 0L
+    /**
+     * A generation as this build uses it: 0 (unknown) when key ages are off or the value is outside 1..[MAX_SANE_KEY_GEN].
+     * Copy labels are read before anything is decrypted, so a planted file could carry any number; such an age is ignored
+     * (the copy itself still restores), and the counter can never overflow or go down (review A F1).
+     */
+    private fun ageOf(g: Long) = if (keyAges && g in 1..MAX_SANE_KEY_GEN) g else 0L
+    private fun maxGenOf(m: Map<String, String>) = ageOf(m[MAX_KEY_GEN]?.toLongOrNull() ?: 0L)
 
     /** The generation a new recovery code gets: one more than anything this phone has seen or handed out for its box. */
     private fun nextKeyGen(m: Map<String, String>): Long = if (!keyAges) 0L else
-        maxOf(maxGenOf(m), keys.read().entries.filter { it.boxId == m[BOX_ID] }.maxOfOrNull { it.keyGen } ?: 0L) + 1
+        (maxOf(maxGenOf(m), keys.read().entries.filter { it.boxId == m[BOX_ID] }.maxOfOrNull { ageOf(it.keyGen) } ?: 0L) + 1)
+            .coerceAtMost(MAX_SANE_KEY_GEN)
 
     private fun currentK(m: Map<String, String>): ByteArray? = m[KEY_ID]?.let { keys.read().entry(it) }?.let(::keyOf)
 
@@ -244,7 +251,7 @@ class BoxEngine(
         // P4-17c: the new code's generation is handed out (and remembered) before anything else, so a rotation that is later
         // rolled back still used it up and the next one never repeats it.
         n.keyGen = nextKeyGen(m)
-        if (keyAges) rows.setMeta(mapOf(MAX_KEY_GEN to n.keyGen.toString()))
+        if (keyAges) rows.setMeta(mapOf(MAX_KEY_GEN to maxOf(maxGenOf(m), n.keyGen).toString()))
         // Closeout F03: the rotation is committed only when the new key becomes current. Until then a marker says which key
         // is new; an interrupted rotation is rolled back at start-up (the old code stays the one that opens the box).
         BoxFiles.writeAtomic(rotationFile, json.encodeToString(Rotation.serializer(), Rotation(n.keyId, m[KEY_ID]!!, clock())).toByteArray())
@@ -889,7 +896,7 @@ class BoxEngine(
         val byBox = readable.groupBy { it.header.boxId }
         // P4-17c: every generation in this box's copy headers is remembered (never lowered), so a new code made here later
         // is newer than every code already in the folder, even when this restore is cancelled.
-        if (keyAges && own != null) byBox[own]?.maxOfOrNull { it.header.keyGen }?.let { top ->
+        if (keyAges && own != null) byBox[own]?.maxOfOrNull { ageOf(it.header.keyGen) }?.let { top ->
             lock.withLock { val m = rows.meta(); if (m[BOX_ID] == own && top > maxGenOf(m)) rows.setMeta(mapOf(MAX_KEY_GEN to top.toString())) }
         }
         val order = byBox.keys.sortedWith(compareBy<String>({ it != own }, { preferBoxes.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
@@ -915,7 +922,7 @@ class BoxEngine(
                         r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; r.prepared.newerKeyId = newerKeyId
                         val firstRun = byBox.getValue(box).groupBy { it.header.keyId }.mapValues { (_, l) -> l.minOf { it.header.run } }
                         r.prepared.keyFirstRun = firstRun
-                        r.prepared.keyGens = byBox.getValue(box).filter { it.header.keyGen > 0 }.groupBy { it.header.keyId }
+                        r.prepared.keyGens = byBox.getValue(box).filter { ageOf(it.header.keyGen) > 0 }.groupBy { it.header.keyId }
                             .mapValues { (_, l) -> l.maxOf { it.header.keyGen } }
                         r.prepared.adopt = adoptPending(byBox.getValue(box).map { Triple(it.header, it.sha, it.c) }, r.prepared.header.keyId, typedCode, firstRun)
                         return r
