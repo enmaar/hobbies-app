@@ -245,6 +245,7 @@ object TestHooks {
                 if (p416 != null) P416Hooks.step(app, p416, out)
                 if (p417 != null) P417Hooks.step(app, p417, out)
                 if (p415b != null) P415bHooks.step(app, p415b, out)
+                if (p502a != null) P502aHooks.step(app, p502a, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")
