@@ -29,6 +29,8 @@ object Notifier {
     const val CH_SYNC = "sync"
     /** B25 (D87): the one daily digest of new episodes, chapters and wishlist games. */
     const val CH_RELEASES = "releases"
+    /** P4-15b (D166): reminders the owner switched on (prayer). A neutral name: it never says what the reminder is for. */
+    const val CH_PERSONAL = "personal"
 
     const val ID_CAR = 10
     const val ID_BEDTIME = 11
@@ -38,6 +40,7 @@ object Notifier {
     const val ID_SYNC = 15
     const val ID_WEEKLY = 1900
     const val ID_RELEASES = 1950
+    const val ID_PERSONAL = 1960
 
     fun createChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -49,6 +52,7 @@ object Notifier {
                 NotificationChannel(CH_TIMER, "Session timer", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CH_ACH, "Achievements & milestones", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_SYNC, "App links", NotificationManager.IMPORTANCE_LOW).apply { description = "When a link to Steam, PlayStation, Trakt or AniList needs attention" },
+                NotificationChannel(CH_PERSONAL, "Personal reminders", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Reminders you switched on yourself"; lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET },
                 NotificationChannel(CH_RELEASES, "New releases", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "At most once a day: new episodes, chapters and wishlist games (never at night or while driving)" },
             )
         )
@@ -61,6 +65,36 @@ object Notifier {
     private fun post(c: Context, id: Int, n: android.app.Notification) {
         if (!canPost(c)) return
         try { NotificationManagerCompat.from(c).notify(id, n) } catch (_: SecurityException) {}
+    }
+
+    /**
+     * P4-15b (D166): the discreet reminder ([title]/[text] are the caller's neutral words). Its text never names what it is for (no prayer, time or count); hidden on the lock
+     * screen, never mirrored to a watch; disappears by itself when the time ends ([timeoutMs]). [silent]: quiet hours or
+     * driving (rule 10). Tap opens the private Habits screen. Returns true when it was handed to Android.
+     */
+    fun personalReminder(c: Context, title: String, text: String, silent: Boolean, timeoutMs: Long): Boolean {
+        // Review A F9: the app's notifications or this channel switched off in Android = not shown.
+        if (!canPost(c) || !NotificationManagerCompat.from(c).areNotificationsEnabled()) return false
+        val ch = c.getSystemService(NotificationManager::class.java).getNotificationChannel(CH_PERSONAL)
+        if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val open = Intent(c, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_ROUTE, "habits")
+        }
+        val b = NotificationCompat.Builder(c, CH_PERSONAL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(PendingIntent.getActivity(c, 1960, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+            .setSilent(silent)
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setShowWhen(false)
+            .setTimeoutAfter(timeoutMs.coerceAtLeast(60_000L))
+        post(c, ID_PERSONAL, b.build())
+        return true
     }
 
     fun cancel(c: Context, id: Int) = NotificationManagerCompat.from(c).cancel(id)

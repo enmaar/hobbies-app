@@ -8,6 +8,8 @@
 #      them, web/ and supabase/ never do, they use no network, sync, cloud, generation, Log or CrashLog, and the hero,
 #      sync, widget and generation code never imports them or the box.
 #   5. P4-16 (D162): the fitness package (gym visits, spots, stay records) follows the same rules as habit/prayer.
+#   6. P4-15b (D166): the prayer reminder alarm (prayer/PrayerReminderAlarms.kt) and its settings screen are allowlisted;
+#      the shared Notifier never names the private packages (it gets only the neutral words).
 #   scripts/check-private-boundary.sh            check the repository
 #   scripts/check-private-boundary.sh --self-test  a planted bad file must fail, the clean tree must pass
 set -u
@@ -17,6 +19,7 @@ allow='^app/src/main/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
 ^app/src/main/java/com/hobbies/tracker/ui/screens/(BackupSection|PrivateBoxPage|PrayerSetup|FitnessUi)\.kt$
 ^app/src/main/java/com/hobbies/tracker/fitness/[A-Za-z0-9]+\.kt$
+^app/src/main/java/com/hobbies/tracker/prayer/PrayerReminderAlarms\.kt$
 ^app/src/test/java/com/hobbies/tracker/fitness/[A-Za-z0-9]+\.kt$
 ^app/src/debug/java/com/hobbies/tracker/backup/(P412bHooks|TestHooks)\.kt$
 ^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z0-9]+\.kt$
@@ -29,8 +32,8 @@ allow_habit='^app/src/main/java/com/hobbies/tracker/(habit|prayer|fitness)/[A-Za
 ^app/src/test/java/com/hobbies/tracker/rpg/sim/P416FitnessSimTest\.kt$
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
 ^app/src/main/java/com/hobbies/tracker/system/Receivers\.kt$
-^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|Hero|FitnessUi)\.kt$
-^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|P416Hooks|TestHooks)\.kt$'
+^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|PrayerRemindersUi|Hero|FitnessUi)\.kt$
+^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|P415bHooks|P416Hooks|TestHooks)\.kt$'
 check() {
   local root=$1 bad=0 f
   cd "$root" || { echo "cannot enter $root"; return 1; }
@@ -61,7 +64,7 @@ check() {
       app/src/main/java/com/hobbies/tracker/rpg/*.kt app/src/main/java/com/hobbies/tracker/sync/*.kt app/src/main/java/com/hobbies/tracker/cloud/*.kt \
       app/src/main/java/com/hobbies/tracker/widget/*.kt app/src/main/java/com/hobbies/tracker/generation/*.kt 2>/dev/null)
   # The private habit screens themselves log nothing and use no network (the box's own rule, extended to its screens).
-  for f in app/src/main/java/com/hobbies/tracker/ui/screens/Habits.kt app/src/main/java/com/hobbies/tracker/ui/screens/PrayerSetup.kt app/src/main/java/com/hobbies/tracker/ui/screens/FitnessUi.kt; do
+  for f in app/src/main/java/com/hobbies/tracker/ui/screens/Habits.kt app/src/main/java/com/hobbies/tracker/ui/screens/PrayerSetup.kt app/src/main/java/com/hobbies/tracker/ui/screens/PrayerRemindersUi.kt app/src/main/java/com/hobbies/tracker/ui/screens/FitnessUi.kt; do
     [ -f "$f" ] || continue
     while IFS= read -r l; do echo "$f:$l"; echo "  -> no network, Log or CrashLog in the private habit screens"; bad=1
     done < <(grep -nE 'java\.net\.|okhttp|ktor|HttpURLConnection|supabase|android\.util\.Log|\bLog\.[dewiv]\(|CrashLog|printStackTrace|println\(' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)')

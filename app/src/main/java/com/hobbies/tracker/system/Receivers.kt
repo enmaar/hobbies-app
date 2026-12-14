@@ -140,6 +140,9 @@ class BootReceiver : BroadcastReceiver() {
             runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.process() }
             com.hobbies.tracker.widget.WidgetUpdater.update(context)
         }
+        // P4-15b (D166): the next prayer reminder after a reboot, an app update or a time / zone change. Safe in Hobbies Test:
+        // nothing is scheduled there unless the owner's 14-day test switch is on.
+        runCatching { com.hobbies.tracker.habit.Habits.refresh(context); com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(context) }
         val s = context.repo.prefs.get()
         if (s.timerItemId > 0) context.repo.get(s.timerItemId)?.let { Notifier.timer(context, it, s.timerStart) }
     }
@@ -157,6 +160,8 @@ class MidnightReceiver : BroadcastReceiver() {
                 Midnight.schedule(context)
                 // P4-16 (D162 §3.2 finality tick): weeks that became final unlock their claims without waiting for a tap.
                 runCatching { com.hobbies.tracker.fitness.FitnessApp.onDayChange(context) }
+                // P4-15b review A F4: a daily safety net, so a failed re-arm never stops prayer reminders for long.
+                runCatching { com.hobbies.tracker.habit.Habits.refresh(context); com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(context) }
             }
         }
     }
