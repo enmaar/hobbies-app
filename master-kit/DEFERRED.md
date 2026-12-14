@@ -485,3 +485,6 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P5-02b review A-F5 | After the switch-over the week before the switch-over week is never judged again: a late or offline log for it arriving after the update's first round can no longer clear that raid (design §3.2) | rethink | Open (accepted by design) |
 | P5-02b review A-F8 | The ledger checkpoint's `foldedIds` grows by about 19 bytes per folded reward id (same order as `claimed`) | rethink | Open |
 | P5-02b review B-F4 note | After an in-app restore of a pre-switch backup in the same app run, the switch-over is stamped again without a new safety copy (the restore made its own) | rethink | Open (accepted) |
+| P5-02b review r2 B-N1 | A quest paid and then undone still shows Skip; tapping it only says "Couldn't skip" (nothing changes) | numbers follow-up | Open |
+| P5-02b review r2 A-N4 | A +1 landing in the same instant as a Swap tap can make a just-finished quest look unlocked; at worst that one quest's pay is lost, never paid twice | rethink | Open |
+| P5-02b review r2 A-N3 | The device check builds today's saved day through the test hook; the reward round's own first assignment is proved by unit tests only (the emulator can't wait for 04:00) | rethink | Open (accepted) |

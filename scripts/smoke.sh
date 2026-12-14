@@ -3333,6 +3333,7 @@ p502b "swap/skip change no gold; the ledger stays clean" "$(val "$r" GOLD)/$(val
 p502b "a swap is saved whenever one is offered" "$(val "$r" CAN_SWAP)/$(val "$r" SWAP)/$(val "$r" SWAPPED)" "$([ "$(val "$r" CAN_SWAP)" = true ] && echo true/true/1 || echo false/none/0)"
 p502b "a skip hides an open quest whenever one is open" "$(val "$r" CAN_SKIP)/$(val "$r" SKIP)/$(val "$r" SKIPPED)" "$([ "$(val "$r" CAN_SKIP)" = true ] && echo true/true/1 || echo false/none/0)"
 p502b "the device run had a quest to skip (proves the skip path)" "$(val "$r" CAN_SKIP)" "true"
+a=$(val "$r" ASSIGNED_TODAY)   # after the swap: the replaced slot stays in the record, plus its replacement
 r=$(hook --es test_p502b "goal"); echo "$r" | grep -E "^(GOAL|GOALS)="
 p502b "two goals added through the store" "$(val "$r" GOAL)/$(val "$r" GOALS)" "true/2"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
