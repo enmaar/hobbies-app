@@ -461,4 +461,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Review A 7 / B 6 | No unit test proves that `AndroidLocalSave.exclusive` takes the save gate (the B04b device run exercises it); while a backup checks picture files under the gate, a sync waits holding the progress lock, so a +1 can wait that long (delay only, no deadlock) | P7-09 performance pass | Open (info) |
 | Review A 5 | E47 relies on the pointer order by run (`PrivateBox.prepareBest`); see "P4-12b final check (A L3/L4)" L4 | with L4 | Open (info) |
 | Review B 7 | A new gym spot id is checked against current spots only, not old stay records (2^48 ids) | none | Open (info) |
+| ChatGPT closeout verifier A 1 / B 1 | The device fixture's +1 goes to the lowest active title from earlier sections (could find none), and its "new numbers above" lines can pass without the fix when the table counter is already higher (the "floors set at restore" line is the discriminating one) | next smoke tidy-up | Open (low) |
+| ChatGPT closeout verifier A 4 | Saves restored by an older app version are not reconciled at start-up (floors raised only by restores from now on) | P7-12 rehearsal check | Open (low) |
+| ChatGPT closeout verifier A 5 / B F03 | `newestBackupBox` counts "before-restore" safety copies too, so right after a game restore from another box E47 may warn about the right code (a warning only, the owner can choose); its file scan has no own test | P7-09 | Open (low) |
 

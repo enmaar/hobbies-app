@@ -16,7 +16,7 @@
 ## Evidence (executed)
 - Local `./gradlew testDebugUnitTest` on `02273de`: **1359 tests, 0 failures, 0 skipped**. New tests: `IdsTest.claimedFloorsReadOnlyTitleAndSessionNumbers`, `PrivateBoxTest.aCodeForAnotherBoxThanTheBackupsPointToWarnsFirst`, the newer-format + wrong code message test, and `HabitIdGrammarTest.theBoxRefusesAClaimOutsideTheGrammarAtWriteTime`.
 - `check-private-boundary.sh` ok, `check-test-hooks.sh` ok, `ids-check.mjs` 288 PASS, `test_hooks.py` 97/97.
-- Targeted emulator run `[smoke-only:P4-SAFE,B04a,B19,B20,B21,B04b,P4-02,P4-12b,P4-15]`. These are the core set, the new section, the sync sections that replace and recover the whole profile, and the box and prayer sections. Results: see §Runs.
+- Emulator: a targeted run `[smoke-only:P4-SAFE,B04a,B19,B20,B21,B04b,P4-02,P4-12b,P4-15]` (run 49341275232) was **not valid**: B19–B21 and B04b need the hero and titles that B17/B18 set up earlier in shard 1, so they failed on "no hero", and the job hit its 45-minute limit before P4-12b, P4-15 and P4-SAFE. Because the sync sections only run inside shard 1, the evidence of record is the **full sharded run** (`[smoke]`, D164) on the final code; see the PR checks.
 
 ## Reviews (D110)
 - Round 1: A **8.8**, B **8.8**. No data-loss, restore, signing or privacy risk. Fix list: a smoke floor check that failed when a hero had no claims of one kind; floors raised inside the restore guard and after start-up recovery; the outbox added to the sync channel; the AI channel recorded honestly.
@@ -30,6 +30,13 @@
 ## Owner phone test
 None needed (D165). Nothing here depends on real-world values, look and feel, Drive or permissions, and the emulator run covers it.
 
-## Runs
-- Code `a6b20c3`: build + smoke (superseded).
-- Final `02273de`: see the PR.
+
+## ChatGPT implementation review → closeout (2026-12-14)
+ChatGPT **8.0, closeout required** on `02273de`. Fixed in `53f4eab`:
+- **F01:** the number floors are now raised inside `RestoreEngine`, after the restored save is checked and **before** the journal is marked committed (`SaveStores.raiseIdFloors`). A failing floor write rolls the restore back. `BackupRestoreTest.p4safe_floorsAreRaisedBeforeTheCommitAndAFailureRollsBack` covers four cases: the journal is still open at the raise, an injected failure, a kill before the commit, and a kill after the commit.
+- **F02:** both remaining hero replacements now run inside `LocalSave.exclusive`, so under the save gate: the page apply when another phone writes the hero, and `heroLost()`. The page's hero sits in the same hold as its titles and sessions. Regression: the test fake counts hero replacements made outside the hold, and `SyncEngineDbTest` b04b_30_32_33 and closeout6 assert 0. These run with Postgres in CI; locally they skip without `HOBBIES_TEST_PG`. A verifier ran them on Postgres: they fail when either fix is reverted.
+- **F03:** the expected box for BOX-E47 is now `BoxRestore.newestBackupBox`: the box that the newest checked game backup points to, by the backups' own creation time. Runs of different boxes are never compared. When it is unknown or a tie, there is no warning. The test gives the old box more runs.
+- **F04:** `IdsTest` checks each spelling on its own, including through `Runs.killId`/`dropId`. The device fixture (`claimfloors`) restores the save with reward ids for a title and a session that don't exist. It then checks that the floors are set at the restore and that a new title and a new session get numbers above them, and puts the original save back.
+
+Verifiers on `53f4eab`: **9.2 / 9.1**, accepted once the emulator run is green. Unit tests: 1360, 0 failures. Mutation checks by a verifier: reverting each fix makes its test fail.
+Minor leftovers are in DEFERRED "P4 safety closeout follow-ups". No more ChatGPT round is planned unless the owner wants one.
