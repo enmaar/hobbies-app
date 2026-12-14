@@ -408,3 +408,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Source | Finding | Target | Status |
 |---|---|---|---|
 | P5-02 design check M8 | "Finish N titles of a series" personal goal needs a series field that items don't have (Room migration); left out of P5-02 | later batch with a series field (P6/P7 or owner ask) | Open |
+
+## P4-15b (optional prayer reminders, D166) internal reviews, 2026-12-13
+| Source | Finding | Target | Status |
+|--------|---------|--------|--------|
+| Review A F2 / B F2 (rest) | "Already shown" and "armed" are kept in memory only: after a process death a clock set back inside an open time can show a reminder again, and a late alarm replaced by a cold-start re-arm skips its reminder (no guilt either way) | P7-02 | Open |
+| Review A F10 | A restore from the Hobbies Test-only private box lab page doesn't call `afterPrivateBoxChange` (reminders and gym alerts re-arm at the next app start) | P4-17 | Open |
+| Review A F5 / B F6 | Re-arm at app start, reboot / app update, time or zone change and the midnight safety net, the exact-alarm fallback branch and Doze are code review + owner phone test, not emulator-executed | P4-17 | Open |
+| Review B F9 | Two quick reminder taps before the screen refreshes can lose the first one (the existing PrayerCard stale-copy pattern) | P4-17 | Open |

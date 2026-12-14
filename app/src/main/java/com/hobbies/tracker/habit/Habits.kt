@@ -49,6 +49,8 @@ object Habits {
         PrivateBox.guarded(c, Unit) { recordMilestones(c, PrayerHabit.prayerDate(prayer().setup, System.currentTimeMillis(), ZoneId.systemDefault())) }
         // P4-16 review F2/F7: claims, then the gym alerts again (or the Hobbies Test cleanup once its window ended).
         PrivateBox.guarded(c, Unit) { com.hobbies.tracker.fitness.FitnessApp.onDayChange(c) }
+        // P4-15b (D166): the next prayer reminder (or none).
+        PrivateBox.guarded(c, Unit) { com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(c) }
     }
 
     fun prayer(v: HabitView = view.value): PrayerHabit.Settings =
@@ -63,6 +65,8 @@ object Habits {
         if (!PrivateBox.isOn(c)) return BoxResult.fail("BOX-OFF")
         val r = PrivateBox.guarded(c, BoxResult.fail("BOX-E99")) { block(store(c)) }
         refresh(c)
+        // P4-15b (D166): the reminder alarm follows every habit change (a marked prayer's shown reminder goes away).
+        PrivateBox.guarded(c, Unit) { com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(c) }
         return r
     }
 
