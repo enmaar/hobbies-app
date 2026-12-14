@@ -473,3 +473,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Frontier sampled on hero/title changes, not per log entry (safe side).
 - Wall script is a text fence (aliases or `with(Story)` could pass); Kotlin `internal` can't fence packages in one module. Revisit if story UI grows.
 - P5-01 closeout lows: `unlockIdOf` on a crafted negative id part fails closed with a generic code; `ent-bound-node` / trigger-mismatch refusals have no dedicated test.
+
+## P5-02c (local game master), review lows
+- The visible story is re-read when the hero changes, not on every story change: a choice picked in the story may still read "waiting" until the next hero refresh. Key it on a story-change signal when the story UI lands.
+- The story rows appear one frame after the line (Room read); reserve space if it shows on the phone.
+- The AI game master (P6-04) must pass the same `GameMaster.validate`, banned words included.

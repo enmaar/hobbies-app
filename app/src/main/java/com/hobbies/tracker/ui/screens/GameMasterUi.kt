@@ -38,7 +38,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun GameMasterLine(hero: Hero) {
     val ctx = LocalContext.current
-    val p by ctx.repo.prefs.flow.collectAsState(initial = Settings())
+    // Nothing until the real settings are read (no flash while switched off or driving).
+    val prefs by ctx.repo.prefs.flow.collectAsState(initial = null)
+    val p = prefs ?: return
     if (!p.gameMaster) return
     // The visible story only (P5-01 wall); re-read when the hero changes. A failed read keeps the last view (never a crash).
     val story by produceState<StoryView?>(null, hero.asOf) {
@@ -49,11 +51,14 @@ fun GameMasterLine(hero: Hero) {
         runCatching { GameMaster.shown(GameMaster.input(hero, story, calm)) }.onFailure { CrashLog.error(ctx, "game master", it) }.getOrNull()
     } ?: return
     val focus = shown.focusId?.let { id -> hero.quests.firstOrNull { it.id == id } }
-    Column(Modifier.padding(bottom = 8.dp).semantics(mergeDescendants = true) { contentDescription = "Game master: " + shown.line }) {
+    val lines = listOfNotNull(
+        focus?.let { "Maybe today: " + it.text },
+        shown.fact?.let { "From your story: $it" },
+        shown.choice?.let { "A story choice is waiting: " + it.options.joinToString(" or ") },
+    )
+    Column(Modifier.padding(bottom = 8.dp).semantics(mergeDescendants = true) { contentDescription = (listOf("Game master: " + shown.line) + lines).joinToString(". ") }) {
         Text("🧙 " + shown.line, color = C.Muted, fontSize = 13.sp, fontStyle = FontStyle.Italic)
-        if (focus != null) Text("Maybe today: " + focus.text, color = C.Faint, fontSize = 12.sp)
-        if (shown.fact != null) Text("From your story: " + shown.fact, color = C.Faint, fontSize = 12.sp)
-        if (shown.choice != null) Text("A story choice is waiting: " + shown.choice.options.joinToString(" or "), color = C.Faint, fontSize = 12.sp)
+        lines.forEach { Text(it, color = C.Faint, fontSize = 12.sp) }
     }
 }
 
