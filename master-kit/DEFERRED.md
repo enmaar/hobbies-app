@@ -471,3 +471,4 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Restore screen: show the story counts (`BackupPreview.storyUnlocked/storyOwed`) and, for an older-format backup, how many chapters go back to owed. With the first story UI.
 - More triggers (encounter victory, checkpoints, boss stages, big achievements D173) arrive with their producing batches; private habit milestones never (G09).
 - Frontier sampled on hero/title changes, not per log entry (safe side).
+- Wall script is a text fence (aliases or `with(Story)` could pass); Kotlin `internal` can't fence packages in one module. Revisit if story UI grows.

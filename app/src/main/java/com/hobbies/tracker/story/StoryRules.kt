@@ -256,7 +256,8 @@ object StoryRules {
         while (grew) {
             grew = false
             // A fact whose every version comes from a cancelled node will never be visible: nodes needing it go too.
-            val deadFacts = s.facts.filter { f -> f.versions.all { it.by in cancel } }.map { it.id }.toSet()
+            val gone = cancel + s.nodes.filter { it.state == CANCELLED }.map { it.id }
+            val deadFacts = s.facts.filter { f -> f.versions.all { it.by in gone } }.map { it.id }.toSet()
             s.nodes.filter { it.id !in cancel && it.state in setOf(PLANNED, PREPARED) && (it.deps.any { d -> d in cancel } || it.facts.any { f -> f in deadFacts }) }
                 .forEach { cancel += it.id; grew = true }
         }

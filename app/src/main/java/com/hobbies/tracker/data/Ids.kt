@@ -67,8 +67,8 @@ object Ids {
     /** The kinds of new records that get text ids (registered before use; a new kind is a recorded decision). */
     // P4-09b (D136): apr / fint / fatt / frec are the financial journal's minted ids (separate journal database only,
     // never in sync rows or saves); registered so no other record reuses the names.
-    // P5-01 (D170): the story canon's kinds (story.db and the Hobbies backup only, never synced, so the web and Claude
-    // lists don't carry them): arc / sent / choice / unlock derived, snd (story node) / fact minted.
+    // P5-01 (D170): the story canon's kinds (story.db and the Hobbies backup only, never synced; the web and Claude
+    // lists carry them too, so no other record reuses the names): arc / sent / choice / unlock derived, snd (story node) / fact minted.
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
         "arc", "sent", "snd", "fact", "choice", "unlock")
 

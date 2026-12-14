@@ -37,11 +37,13 @@ object Story {
      */
     suspend fun reconcile(c: Context): List<UnlockRecord> = fixedCodes {
         val guard = com.hobbies.tracker.backup.RestoreGuard
-        if (!exists(c) || guard.active) return@fixedCodes emptyList()
+        if (!exists(c)) return@fixedCodes emptyList()
         // Read the hero and titles of THIS save: a restore that starts after this point bumps the generation, and the
         // result is then dropped inside the lock (a restore replaces the canon under the same lock), so chapters owed
         // by the save before a restore never land in the restored story.
+        // Generation first, then the guard (the RestoreEpoch order): a restore starting between them is still caught.
         val gen = guard.generation
+        if (guard.active) return@fixedCodes emptyList()
         val hero = c.rpgStore.state.value
         val seen = c.repo.allItemsOnce().mapNotNull { i ->
             StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) }
@@ -62,6 +64,7 @@ object Story {
 
     /** Changes the canon through one rule function, checked by [StoryRules.transitionProblem] in the same transaction. */
     internal suspend fun update(c: Context, f: (StoryState) -> StoryState): StoryState = fixedCodes { lock.withLock {
+        if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
         val st = store(c)
         val new = f(st.read()).sorted()
         st.write(new)
