@@ -132,7 +132,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     // The tiles come back into view, so you see where you are.
     androidx.activity.compose.BackHandler(enabled = tab != HeroSection.OVERVIEW) {
         sectionKey = HeroSection.OVERVIEW.key
-        scope.launch { list.scrollToItem(if (heroReadOnly) 2 else 1) }
+        // P5-02a: the next reward bar sits right below the hero card, so the tiles are one row further down.
+        scope.launch { list.scrollToItem(if (heroReadOnly) 3 else 2) }
     }
 
     // Private XP shows only while a private habit is on: switching prayer off hides it (the data is kept, D161 review fix).
@@ -159,7 +160,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val onBreak = prefs.pausedSince.isNotEmpty()
     // Where the chosen part starts in the list: hero card, optional read-only note, then either the break card (on a
     // break) or the break link (after the tiles), and the tiles. Always 3 items, plus the read-only note.
-    val contentIndex = 3 + (if (heroReadOnly) 1 else 0)
+    // P5-02a: plus the next reward bar below the hero card (an item even when it draws nothing).
+    val contentIndex = 4 + (if (heroReadOnly) 1 else 0)
     // A deep link ("hero/stickers") opens that part once and brings it into view, like tapping its tile.
     // (Two steps: clearing the request restarts the first effect, so the scroll runs in its own effect.)
     var jumps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -182,6 +184,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic) }
+        // P5-02a (D178): the next reward bar, a read-only line on Hero (Home only behind a Settings switch).
+        item(key = "hero-next") { NextRewardBar(hero, prefs, readOnly = heroReadOnly) }
         if (heroReadOnly) item(key = "hero-readonly") {
             // B04b: another phone is the hero's writer (you recovered your profile there).
             Text("Your hero lives on another phone now. Here it is shown as it is online; rewards, the shop and gear happen on that phone.", color = C.Muted, fontSize = 12.sp)

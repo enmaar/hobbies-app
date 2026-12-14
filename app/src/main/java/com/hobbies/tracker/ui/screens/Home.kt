@@ -127,6 +127,8 @@ fun HomeScreen(
     ) {
         item { Header(snap, settings) }
         item { WhatNowButton { state.showWhatNow = true } }
+        // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
+        if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
         // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
         if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
         // B13: the order of Settings › Home & moments. Smart: the moment that fits right now first, then your order;
