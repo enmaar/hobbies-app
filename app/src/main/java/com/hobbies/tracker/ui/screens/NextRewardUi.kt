@@ -49,13 +49,13 @@ import kotlinx.coroutines.launch
  * driving (B28-T03): muted colours only.
  */
 @Composable
-fun NextRewardBar(hero: Hero, prefs: Settings, modifier: Modifier = Modifier) {
+fun NextRewardBar(hero: Hero, prefs: Settings, modifier: Modifier = Modifier, readOnly: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val all = remember(hero) { runCatching { NextReward.candidates(hero) }.onFailure { CrashLog.error(ctx, "next reward", it) }.getOrDefault(emptyList()) }
+    val all = remember(hero, readOnly) { runCatching { NextReward.candidates(hero, readOnly) }.onFailure { CrashLog.error(ctx, "next reward", it) }.getOrDefault(emptyList()) }
     val reward = prefs.reward
     val shown = NextReward.pick(all, reward.pinned) ?: return
-    val calm = Motion.nightOrDriving(prefs)
+    val look = NextReward.look(Motion.nightOrDriving(prefs))
     var open by rememberSaveable { mutableStateOf(false) }
     fun pin(key: String?) { scope.launch { ctx.repo.prefs.updateReward { it.copy(pin = key ?: "") } } }
     HCard(modifier) {
@@ -68,7 +68,7 @@ fun NextRewardBar(hero: Hero, prefs: Settings, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("Next reward" + if (reward.pinned == shown.key) " · pinned" else "", color = C.Muted, fontSize = 11.sp)
-                Text(shown.line, color = if (calm) C.Muted else C.Text, fontWeight = if (calm) FontWeight.Normal else FontWeight.SemiBold, fontSize = 14.sp)
+                Text(shown.line, color = if (look.muted) C.Muted else C.Text, fontWeight = if (look.bold) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
             }
             Text(if (open) "▴" else "▾", color = C.Muted, fontSize = 14.sp)
         }
@@ -79,7 +79,9 @@ fun NextRewardBar(hero: Hero, prefs: Settings, modifier: Modifier = Modifier) {
                     Text(c.emoji, fontSize = 14.sp)
                     Spacer(Modifier.width(8.dp))
                     Text(c.line, color = if (c.confidence == NextReward.Confidence.UNKNOWN) C.Faint else C.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    if (reward.pinned == c.key) TextAction("Unpin", { pin(null) }) else TextAction("Pin", { pin(c.key) })
+                    androidx.compose.foundation.layout.Box(Modifier.semantics { contentDescription = (if (reward.pinned == c.key) "Unpin: " else "Pin: ") + c.line }) {
+                        if (reward.pinned == c.key) TextAction("Unpin", { pin(null) }) else TextAction("Pin", { pin(c.key) })
+                    }
                 }
             }
             Note("A view only: rewards are paid by the game as before. \"About\" numbers come from a looked-up length; with no known length there is no number.")
@@ -93,13 +95,14 @@ fun NextRewardHome(settings: Settings) {
     if (!settings.reward.onHome) return
     val ctx = LocalContext.current
     val st by ctx.rpgStore.state.collectAsState()
+    val readOnly by ctx.rpgStore.readOnly.collectAsState()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val s = snap ?: return
     if (st.cls == null) return
     val hero = remember(st, s, settings.unlocked, settings.streakFreeze) {
         runCatching { Rpg.hero(s, st, settings.unlocked, settings.streakFreeze) }.onFailure { CrashLog.error(ctx, "next reward home", it) }.getOrNull()
     } ?: return
-    NextRewardBar(hero, settings)
+    NextRewardBar(hero, settings, readOnly = readOnly)
 }
 
 /** P5-02a: the Settings card with the Home switch (and a way to clear the pin). */

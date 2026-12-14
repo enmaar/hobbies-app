@@ -43,12 +43,16 @@ object NextReward {
         val source: String? = null,
         /** Extra measure for the raid ("1 more hobby"). */
         val extra: String? = null,
+        /** UNKNOWN only: true when the length is known but the number can't be trusted right now (a safety fallback). */
+        val unsure: Boolean = false,
+        /** B04b: another phone keeps the hero; this phone pays nothing and has no Shop. */
+        val readOnly: Boolean = false,
     ) {
         /** The one line, e.g. "120 XP to Level 13 · new armor". Neutral words only (B28-T01/T03). */
         val line: String get() = when (confidence) {
-            Confidence.REACHED -> "$reward: reached, paid on the next reward round"
-            Confidence.AFFORD -> "$reward: enough gold, buy it in the Shop when you like"
-            Confidence.UNKNOWN -> "$reward: length not known, so no number"
+            Confidence.REACHED -> if (readOnly) "$reward: reached, paid on the phone that keeps your hero" else "$reward: reached, paid on the next reward round"
+            Confidence.AFFORD -> if (readOnly) "$reward: enough gold" else "$reward: enough gold, buy it in the Shop when you like"
+            Confidence.UNKNOWN -> if (unsure) "$reward: no reliable number right now" else "$reward: length not known, so no number"
             Confidence.EXACT -> "${amount()} to $reward" + (extra?.let { " and $it" } ?: "")
             Confidence.ABOUT -> "About ${amount()} to $reward" + (source?.let { " ($it)" } ?: "")
         }
@@ -64,6 +68,7 @@ object NextReward {
     const val UNIT_EP = "episodes"
     const val UNIT_PCT = "%"
     const val UNIT_QUESTS = "quests"
+    const val UNIT_HOBBIES = "hobbies"
 
     /** "1 h 10 min", "3 chapters", "1 episode", "12 %", "40 XP". Whole numbers only, rounded up. */
     fun fmt(v: Double, unit: String): String {
@@ -74,6 +79,7 @@ object NextReward {
             UNIT_CH -> if (n == 1L) "1 chapter" else "$n chapters"
             UNIT_EP -> if (n == 1L) "1 episode" else "$n episodes"
             UNIT_QUESTS -> if (n == 1L) "1 quest" else "$n quests"
+            UNIT_HOBBIES -> if (n == 1L) "1 hobby" else "$n hobbies"
             UNIT_GEAR -> if (n == 1L) "1 gear piece" else "$n gear pieces"
             else -> "$n $unit"
         }
@@ -83,7 +89,7 @@ object NextReward {
     internal fun ceilUp(v: Double): Long = ceil(max(0.0, v) - 1e-9).toLong()
 
     /** Every candidate for this hero, in a fixed order (level, gear, home, quests, raid, bosses). */
-    fun candidates(h: Hero): List<Candidate> = buildList {
+    fun candidates(h: Hero, readOnly: Boolean = false): List<Candidate> = buildList {
         val claimed = h.state.claimed
         // Level (and the armor step every 3 levels). D30: a correction gap is made up first, so it is part of "left".
         val next = h.level + 1
@@ -136,9 +142,9 @@ object NextReward {
         }
         // Boss loot: units to the next 10 % on each current title (first runs only; see [bossLoot]).
         h.bosses.filter { it.fighting && it.item.status == Status.ACTIVE }.forEach { b ->
-            bossLoot(b, h.state.stable.bosses[Runs.key(b.item.id, b.run)])?.let { add(it) }
+            bossLoot(b, h.state.stable.bosses[Runs.key(b.item.id, b.run)], claimed)?.let { add(it) }
         }
-    }
+    }.map { if (readOnly) it.copy(readOnly = true) else it }
 
     /** The candidate the bar shows: the pinned one while it exists, else the exact one with the smallest share left. */
     fun pick(all: List<Candidate>, pinned: String?): Candidate? =
@@ -152,7 +158,7 @@ object NextReward {
         "manga", "manga5" -> UNIT_CH
         "episode" -> UNIT_EP
         "kobo" -> UNIT_PCT
-        "two" -> "hobbies"
+        "two" -> UNIT_HOBBIES
         else -> UNIT_MIN // listen, deck, big, hour
     }
 
@@ -161,28 +167,35 @@ object NextReward {
     /**
      * Units to the next 10 % loot drop of [b], found by asking the boss rule itself ([Rpg.boss] with the run's own
      * anchors) how far the title must move, so the answer is the inverse of the real damage rule, never the raw fraction.
-     * Replays (run 2+) pay only for logged progress (B21 caps): not shown here yet (DEFERRED P5-02a-1). Returns null when
-     * there is no further 10 % drop (the 90 % drop is the last; the rest is the kill when finished).
+     * Each drop id (`drop:<item>:<n>`) pays once: after an undo or a lowered correction the bar targets the next drop
+     * that is NOT claimed yet, never one that was already paid (no fake near miss). Replays (run 2+) pay only for logged
+     * progress (B21 caps): shown without a number for now (DEFERRED "P5-02a replay bosses"). Returns null when no 10 %
+     * drop is left to pay (the 90 % drop is the last; the rest is the kill when finished).
      */
-    internal fun bossLoot(b: Boss, run: BossRun?): Candidate? {
-        if (b.run > 1 || b.drops >= 9) return null
+    internal fun bossLoot(b: Boss, run: BossRun?, claimed: Set<String> = emptySet()): Candidate? {
+        val n = ((b.drops + 1)..9).firstOrNull { Runs.dropId(b.item.id, b.run, it) !in claimed } ?: return null
         val i = b.item
         val kind = Rpg.parts(i).kind
         val unit = unitOf(i, kind)
-        val reward = "${(b.drops + 1) * 10} % loot from ${Rpg.shortTitle(i.title)}"
+        val reward = "${n * 10} % loot from ${Rpg.shortTitle(i.title)}"
         val key = "boss:${i.id}"
+        if (b.run > 1) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
         val (conf, source) = confidenceOf(i, kind)
         if (conf == Confidence.UNKNOWN) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null)
         fun dropsAt(k: Int): Int = Rpg.boss(advance(i, kind, k), null, run).drops
         // Safety: the same rule must give today's drops at k = 0, or we don't trust the search (no number).
-        if (dropsAt(0) != b.drops) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null)
+        if (dropsAt(0) != b.drops) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
         val limit = limitOf(i, kind)
-        if (limit <= 0 || dropsAt(limit) <= b.drops) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null)
+        if (limit <= 0 || dropsAt(limit) < n) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
         var lo = 1; var hi = limit
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (dropsAt(mid) > b.drops) hi = mid else lo = mid + 1 }
-        val stepShare = ((b.drops + 1) / 10.0 - b.fraction).coerceIn(0.0, 0.1) / 0.1
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (dropsAt(mid) >= n) hi = mid else lo = mid + 1 }
+        val stepShare = ((n / 10.0 - b.fraction) / (n / 10.0 - b.drops / 10.0)).coerceIn(0.0, 1.0)
         return Candidate(key, "👹", reward, lo.toDouble(), unit, conf, if (conf == Confidence.EXACT) stepShare else null, source)
     }
+
+    /** B28-T03: how the bar looks. Calm (night, quiet hours, driving) = muted and not bold. Never animated in any mode. */
+    data class Look(val muted: Boolean, val bold: Boolean, val animated: Boolean = false)
+    fun look(calm: Boolean): Look = Look(muted = calm, bold = !calm)
 
     /** Exact when the boss is sized by the title's own counts or your own length; "about" for a looked-up game length. */
     internal fun confidenceOf(i: Item, kind: String): Pair<Confidence, String?> = when {

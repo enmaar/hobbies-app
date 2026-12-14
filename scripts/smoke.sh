@@ -3099,7 +3099,8 @@ dump_ui p502a-home-on > /dev/null
 p502a "Home shows the bar after the switch" "$(grep -c 'Next reward' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -2
 p502anewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
-p502a "the bar's choices are not in the game backup" "$(adb shell "run-as $PKG grep -c reward_bar files/backups/$p502anewest" | tr -d '\r')" "0"
+# The choices would show up as "onHome" (the switch) if they ever leaked into the backed-up settings or UI extra.
+p502a "the bar's choices are not in the game backup" "$(adb shell "run-as $PKG grep -c -e onHome -e reward_bar files/backups/$p502anewest" | tr -d '\r')" "0"
 r=$(hook --es test_p502a "home:off,pin:")
 p502a "switched off and unpinned again" "$(val "$r" HOME_ON)/$(val "$r" PIN)" "false/none"
 check p502a

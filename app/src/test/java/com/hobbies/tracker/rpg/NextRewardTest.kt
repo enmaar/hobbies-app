@@ -72,15 +72,16 @@ class NextRewardTest {
         // A run anchored after a length change: at 40 chapters the damage was 0.5, the rest is spread over 40 more.
         val run = BossRun(maxHp = 1000, kind = "ch", den = 120.0, p = 40.0, anchored = true, p0 = 40.0, d0 = 0.5, rest = 40.0)
         val st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 5 * day, seed = 7L)
-        val h0 = hero(listOf(item(2, MediaType.MANGA, Moment.QUICK) { it.copy(chapter = 40, totalChapters = 80) }), st)
+        val h0 = hero(listOf(item(2, MediaType.MANGA, Moment.QUICK) { it.copy(chapter = 40, totalChapters = 100) }), st)
         val h = h0.copy(state = h0.state.copy(stable = h0.state.stable.copy(bosses = mapOf("2" to run))),
             bosses = h0.bosses.map { Rpg.boss(it.item, null, run) })
         val c = boss(h, 2)!!
         assertEquals(Confidence.EXACT, c.confidence)
-        // 0.5 -> 0.6 needs 0.1 of the remaining 0.5 over 40 chapters = 8 chapters (the raw fraction 40/80 would say 8 too
-        // at a different point; check against the rule itself).
+        // 0.5 -> 0.6 needs 0.1 of the remaining 0.5 over 40 chapters = 8 chapters. The raw fraction (40 of 100 = 40 %)
+        // would say 20 chapters to the 60 % mark: the bar must follow the run's anchors, not the title's raw fraction.
         assertExactInverse(h, 2)
         assertEquals(8.0, c.left!!, 0.0)
+        assertEquals("60 % loot from Title 2", c.reward)
     }
 
     @Test fun seriesAcrossSeasonsIsExact() {
@@ -122,12 +123,45 @@ class NextRewardTest {
         assertExactInverse(h, 6)
     }
 
-    @Test fun replaysAndTheLastDropAreNotShown() {
+    @Test fun replaysShowNoNumberAndTheLastDropEndsTheList() {
         val h = hero(listOf(item(7, MediaType.MANGA, Moment.QUICK) { it.copy(chapter = 95, totalChapters = 100) }))
         assertNull("after the 90 % drop only the kill is left", boss(h, 7))
         val h2 = hero(listOf(item(8, MediaType.MANGA, Moment.QUICK) { it.copy(chapter = 5, totalChapters = 100) }))
         val replay = h2.copy(bosses = h2.bosses.map { it.copy(run = 2) })
-        assertNull(boss(replay, 8))
+        val c = boss(replay, 8)!!
+        assertEquals(Confidence.UNKNOWN, c.confidence)
+        assertNull(c.left)
+        assertTrue(c.line, c.line.endsWith("no reliable number right now"))
+    }
+
+    @Test fun anAlreadyPaidDropIsNeverTheTarget() {
+        // 30/100 was logged (drop 3 paid), then undone to 29: the 30 % drop can't pay again, so the bar aims at 40 %.
+        val st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 5 * day, seed = 7L, claimed = setOf("drop:1:1", "drop:1:2", "drop:1:3"))
+        val h = hero(listOf(item(1, MediaType.MANGA, Moment.QUICK) { it.copy(chapter = 29, totalChapters = 100) }), st)
+        val c = boss(h, 1)!!
+        assertEquals("40 % loot from Title 1", c.reward)
+        assertEquals(11.0, c.left!!, 0.0)
+        val b = h.bosses.first { it.item.id == 1L }
+        val kind = Rpg.parts(b.item).kind
+        assertTrue(Rpg.boss(NextReward.advance(b.item, kind, 11), null, null).drops >= 4)
+        assertTrue(Rpg.boss(NextReward.advance(b.item, kind, 10), null, null).drops < 4)
+        val all = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 5 * day, seed = 7L, claimed = (1..9).map { "drop:1:$it" }.toSet())
+        assertNull("every drop paid: no boss line", boss(hero(listOf(item(1, MediaType.MANGA, Moment.QUICK) { it.copy(chapter = 29, totalChapters = 100) }), all), 1))
+    }
+
+    @Test fun readOnlyHeroNeverPromisesAPaymentOrTheShopHere() {
+        val h0 = hero(emptyList())
+        val h = h0.copy(state = h0.state.copy(gold = 500), quests = listOf(Quest("quest:2026-11-30:manga", "Read 3", "📖", 3.0, 3.0)))
+        val all = NextReward.candidates(h, readOnly = true)
+        assertEquals("Quest: Read 3: reached, paid on the phone that keeps your hero", all.first { it.key == "quest:manga" }.line)
+        assertFalse(all.first { it.key == "home" }.line.contains("Shop"))
+    }
+
+    @Test fun calmLookIsMutedAndNothingEverMoves() {
+        assertEquals(NextReward.Look(muted = true, bold = false, animated = false), NextReward.look(calm = true))
+        assertEquals(NextReward.Look(muted = false, bold = true, animated = false), NextReward.look(calm = false))
+        assertEquals("1 hobby", NextReward.fmt(1.0, NextReward.UNIT_HOBBIES))
+        assertEquals("2 hobbies", NextReward.fmt(2.0, NextReward.UNIT_HOBBIES))
     }
 
     @Test fun levelIncludesTheCorrectionGapAndArmorStep() {

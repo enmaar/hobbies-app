@@ -185,7 +185,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     ) {
         item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic) }
         // P5-02a (D178): the next reward bar, a read-only line on Hero (Home only behind a Settings switch).
-        item(key = "hero-next") { NextRewardBar(hero, prefs) }
+        item(key = "hero-next") { NextRewardBar(hero, prefs, readOnly = heroReadOnly) }
         if (heroReadOnly) item(key = "hero-readonly") {
             // B04b: another phone is the hero's writer (you recovered your profile there).
             Text("Your hero lives on another phone now. Here it is shown as it is online; rewards, the shop and gear happen on that phone.", color = C.Muted, fontSize = 12.sp)
