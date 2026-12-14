@@ -99,6 +99,38 @@ class StableRewardsBackupTest {
         assertFalse(BackupCheck.inspect(tampered, true) is Inspection.Ok)
     }
 
+    /** P5-02b closeout: an exact format-17 backup and restore with every new field filled in (all states and flags). */
+    @Test fun p502b_format17_everyNewFieldRestoresExactly() = runBlocking {
+        val src = played()
+        val h = src.hero
+        val cp = h.ledger.cp ?: com.hobbies.tracker.rpg.LedgerCheckpoint(at = t0, why = "update")
+        val slots = listOf(
+            com.hobbies.tracker.rpg.QuestSlot("manga", "adventure", 3.0, "QUICK", state = "replaced"),
+            com.hobbies.tracker.rpg.QuestSlot("deck", "adventure", 60.0, "DECK", state = "skipped"),
+            com.hobbies.tracker.rpg.QuestSlot("manga5", "epic", 5.0, "QUICK", since = t0 + 7, swap = true),
+        )
+        val goal = com.hobbies.tracker.rpg.PersonalGoal("goal_" + "a".repeat(32), "time", name = "x", item = 1, moment = "QUICK", amount = 90.0,
+            period = "week", due = "2026-12-31", created = t0, version = 2, vfrom = t0 + 1, state = "paused", doneAt = 0, pinned = true)
+        src.hero = h.copy(
+            stable = h.stable.copy(
+                assign = mapOf("2026-12-01" to com.hobbies.tracker.rpg.DayAssign(slots = slots), "2026-12-02" to com.hobbies.tracker.rpg.DayAssign(slots = slots.take(1), closed = true)),
+                raids = mapOf("2026-11-30" to com.hobbies.tracker.rpg.WeekAssign(moments = 1), "2026-12-07" to com.hobbies.tracker.rpg.WeekAssign(closed = true)),
+                questsFrom = "2026-12-01", raidsFrom = "2026-12-07", questFloor = "2026-11-28", goals = listOf(goal),
+            ),
+            ledger = h.ledger.copy(cp = cp.copy(foldedIds = listOf("0123456789abcdef", "fedcba9876543210:2").sorted())),
+        )
+        val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
+        val ok = BackupCheck.inspect(text, true) as Inspection.Ok
+        assertEquals(17, ok.data.version)
+        assertEquals(src.hero, BackupFormat.decodeHero(ok.data.rpg!!))
+        val target = Stores(emptyList(), emptyList(), RpgState(heroClass = "KNIGHT", gold = 5))
+        assertTrue(engine(target).restore(ok.data) is RestoreResult.Restored)
+        assertEquals(src.hero, target.hero)
+        assertEquals(src.fp(), target.fp())
+        // A format-16 app refuses the file before anything changes.
+        assertFalse(BackupCheck.inspect(text, true, current = 16) is Inspection.Ok)
+    }
+
     @Test fun t18_olderBackupsWithoutTheNewDataStillRestoreAndMigrateOnce() = runBlocking {
         val src = played()
         // What build 101 wrote: the same hero without "stable" (an older app doesn't know the field).

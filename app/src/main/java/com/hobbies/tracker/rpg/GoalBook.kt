@@ -119,12 +119,14 @@ object GoalBook {
      * Keeps the goals honest on each reward round: a measured once-goal that reached its target is marked done (once;
      * never undone), and an open goal whose title was deleted is skipped (a done one stays done; ids never re-keyed).
      */
-    fun settle(goals: List<PersonalGoal>, items: List<Item>, logs: List<LogEntry>, today: LocalDate, now: Long, dayOf: (Long) -> LocalDate): List<PersonalGoal> {
+    fun settle(goals: List<PersonalGoal>, items: List<Item>, logs: List<LogEntry>, today: LocalDate, now: Long, dayOf: (Long) -> LocalDate, readAt: Long = 0): List<PersonalGoal> {
         if (goals.isEmpty()) return goals
         val ids = items.map { it.id }.toSet()
         val out = goals.map { g ->
             when {
                 g.state != ACTIVE && g.state != PAUSED -> g
+                // Closeout F03: a goal made or changed after the history was read is not judged by that older copy.
+                readAt > 0 && maxOf(g.created, g.vfrom) >= readAt -> g
                 g.item != null && g.item !in ids -> g.copy(state = SKIPPED, pinned = false)
                 g.state == ACTIVE && g.kind != CUSTOM && g.period == ONCE -> {
                     val (p, t) = progress(g, logs, today, dayOf)

@@ -113,6 +113,9 @@ object QuestBook {
      */
     fun fix(s: StableRewards, start: LocalDate, today: LocalDate, eligible: Set<Moment>, fav: Moment?, claimed: Set<String>): StableRewards {
         val from = Stable.openQuestFrom(s, start, today)
+        // Closeout F01: once switched, the open window's first day is saved and only moves forward (a clock set back
+        // reopens nothing: days before it pay nothing more, and their weeks are never planned again).
+        val floor = if (switched(s) && Stable.dayKey(from) != s.questFloor) Stable.dayKey(from) else s.questFloor
         val a = s.assign.filterKeys { k -> parse(k)?.let { !it.isBefore(from) } ?: false }.toMutableMap()
         var d = from
         while (!d.isAfter(today)) {
@@ -126,7 +129,7 @@ object QuestBook {
             }
             d = d.plusDays(1)
         }
-        var out = if (a == s.assign) s else s.copy(assign = a)
+        var out = if (a == s.assign && floor == s.questFloor) s else s.copy(assign = a, questFloor = floor)
         // Raids from the switch-over week on.
         val raidsFrom = parse(s.raidsFrom)
         if (raidsFrom != null) {
@@ -174,13 +177,24 @@ object QuestBook {
         done + claimed.filter { it.startsWith("quest:$d:") }.map { it.removePrefix("quest:$d:") }
 
     /** The rewards a saved day pays (each once by id; today's gold rules until the numbers card). */
-    fun events(d: LocalDate, a: DayAssign, logs: List<LogEntry>, dayOf: (Long) -> LocalDate, g: (Int) -> Int): List<RpgEvent> {
+    fun events(d: LocalDate, a: DayAssign, logs: List<LogEntry>, dayOf: (Long) -> LocalDate, claimed: Set<String> = emptySet(), g: (Int) -> Int): List<RpgEvent> {
         if (closed(a)) return emptyList()
         val qs = quests(d, a, logs, emptyMap(), dayOf).filter { it.state == OPEN }
-        val out = qs.filter { it.done }.map { RpgEvent(it.id, "quest", g(25), 0, "daily", "Quest done: ${it.text}") }.toMutableList()
-        if (bonusPossible(a) && qs.isNotEmpty() && qs.all { it.done }) out += RpgEvent("questall:$d", "questall", g(50), 1, null, "All daily quests done")
+        // Closeout F02: a day pays at most [DAY_QUESTS] quests whatever the saved record says: quest claims of this day
+        // that came from elsewhere (joined online, an older backup) use up the room first. Claims are never removed.
+        val paid = claimed.filter { it.startsWith("quest:$d:") }.toSet()
+        val room = (DAY_QUESTS - paid.size).coerceAtLeast(0)
+        val done = qs.filter { it.done }
+        val out = (done.filter { it.id in paid } + done.filter { it.id !in paid }.take(room))
+            .map { RpgEvent(it.id, "quest", g(25), 0, "daily", "Quest done: ${it.text}") }.toMutableList()
+        // The bonus only when every quest of the saved day is done AND paid through this record (never on joined claims).
+        val all = qs.isNotEmpty() && qs.all { it.done } && paid.all { p -> qs.any { it.id == p } } && qs.size <= DAY_QUESTS
+        if (bonusPossible(a) && all) out += RpgEvent("questall:$d", "questall", g(50), 1, null, "All daily quests done")
         return out
     }
+
+    /** Closeout F02: the most quests one game day pays (plus one all-quests bonus, paid once by its id). */
+    const val DAY_QUESTS = 3
 
     /** The raid of the week starting [monday] under its saved targets. */
     fun raid(monday: LocalDate, w: WeekAssign, logs: List<LogEntry>, dayOf: (Long) -> LocalDate): Raid {

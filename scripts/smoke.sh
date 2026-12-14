@@ -3343,6 +3343,11 @@ r=$(hook --es test_p502b "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|F
 p502b "backup format 17 holds the saved quests, raids and goals; a format-16 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/17/true/true"
 r=$(hook --es test_p502b "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|GOALS|AUDIT)="
 p502b "restore brings them back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" GOALS)/$(val "$r" AUDIT)" "Restored/true/2/true"
+# Closeout F04: an older (unswitched) backup restored in the same app run needs its OWN checked safety copy to switch.
+r=$(hook --es test_p502b "unswitch-hero,backup,restore,fault:copy,round"); echo "$r" | grep -E "^(RESTORE|ROUND|SWITCHED)="
+p502b "a restored unswitched hero never switches without its own copy" "$(val "$r" RESTORE)/$(val "$r" SWITCHED)" "Restored/false"
+r=$(hook --es test_p502b "round"); echo "$r" | grep -E "^(ROUND|SWITCHED|AUDIT)="
+p502b "with its own copy it switches; the ledger stays clean" "$(val "$r" SWITCHED)/$(val "$r" AUDIT)" "true/true"
 check p502b
 echo "P5-02b device checks failed: $p502b_fail"
 crashes=$((crashes + p502b_fail))

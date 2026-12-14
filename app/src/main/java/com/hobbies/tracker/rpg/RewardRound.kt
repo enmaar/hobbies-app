@@ -32,10 +32,14 @@ object RewardRound {
         // P4-07 (D143): replay runs of audiobooks that start from now on count the book position (rule 5: from a moment on;
         // set once, on the migrated stable data; this round's bosses still used the old rule).
         if (stable.speedFrom == 0L) stable = stable.copy(speedFrom = now)
-        val hero = h.copy(state = h.state.copy(stable = stable))
+        val hero0 = h.copy(state = h.state.copy(stable = stable))
         // P5-02b review F2: this round's rewards are worked out BEFORE the switch-over stamp (still the old rules), so the
         // switching round judges last week's raid as before; the stamp only changes the next game day and RPG week.
-        val events = Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
+        val all = Rpg.events(hero0, snap).filter { it.id !in hero0.state.claimed }
+        // Closeout F05: a payment folded into the ledger's checkpoint whose claim was lost is claimed again, not repaid.
+        val reclaimed = Ledger.reclaimFolded(hero0.state, all.map { it.id })
+        val hero = if (reclaimed === hero0.state) hero0 else hero0.copy(state = reclaimed)
+        val events = all.filter { it.id !in reclaimed.claimed }
         // P5-02b (D182, D183): new quest rules from the next game day, new raid rules from the next RPG week (set once),
         // counted from the markTime floor (review F3), so a clock set back can't land the stamp on a day or week already
         // judged.
@@ -49,7 +53,7 @@ object RewardRound {
     /** Pays [events] once each onto [base]. [roll] draws the sticker of a pull (null in tests without stickers). */
     fun pay(start: RpgState, events: List<RpgEvent>, now: Long, firstTime: Boolean, roll: (pull: String, eventId: String) -> Sticker?): Payout {
         // P4-07 (D139): every paid event is one ledger entry with its exact change, in this same hero write.
-        val base = Ledger.reconcileClaims(Ledger.ensure(start, now, "update"))
+        val base = Ledger.reclaimFolded(Ledger.reconcileClaims(Ledger.ensure(start, now, "update")), events.map { it.id })
         // P4-07 closeout (finding 5): a repeated event id (or one already claimed) is paid once at most.
         val once = events.distinctBy { it.id }.filter { it.id !in base.claimed }
         var book = base

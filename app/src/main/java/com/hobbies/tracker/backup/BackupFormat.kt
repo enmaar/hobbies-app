@@ -85,7 +85,8 @@ import java.security.MessageDigest
  *   back to empty (only its switch-on moment stays) and owed chapters are rebuilt from the restored hero's triggers.
  * - v17 (P5-02b, D182/D183, owner GO 2026-12-14): the same layout; the hero may carry `stable.assign` / `stable.raids`
  *   (saved daily quests and weekly raids), `stable.questsFrom` / `stable.raidsFrom` (the switch-over) and `stable.goals`
- *   (personal goals, ids `goal_<32 hex>`), and the ledger checkpoint `foldedIds`. A format-16 app would drop them without
+ *   (personal goals, ids `goal_<32 hex>`), `stable.questFloor` (the first open quest day, never moved back; closeout F01),
+ *   and the ledger checkpoint `foldedIds` (`hash` = paid once net, `hash:n` = any other net count; closeout F05). A format-16 app would drop them without
  *   a word (saved days re-judged by the old rules, goals lost), so the version goes up and those apps refuse the file.
  *   v1–v16 files still restore exactly (empty fields are not written); they mean "not switched yet": the next reward
  *   round switches again from the next day, and days with claims but no record are rebuilt from the claims and closed.

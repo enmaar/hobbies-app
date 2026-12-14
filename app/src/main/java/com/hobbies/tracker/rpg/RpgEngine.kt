@@ -492,7 +492,7 @@ object Rpg {
             sr = QuestBook.fix(sr, start, today, active, Stable.favourite(st1), st1.claimed)
             sr = Stable.fixQuests(sr, start, today, active)
             sr = Stable.fixGolden(sr, st1.seed, today, active)
-            sr = sr.copy(goals = GoalBook.settle(sr.goals, items, logs, today, now, gameDay))
+            sr = sr.copy(goals = GoalBook.settle(sr.goals, items, logs, today, now, gameDay, snap.readAt))
         }
         val todayAssign = if (stable) sr.assign[Stable.dayKey(today)] else null
         val quests = when {
@@ -658,7 +658,7 @@ object Rpg {
                 val keys = sr.quests[Stable.dayKey(d)]
                 val saved = sr.assign[Stable.dayKey(d)]
                 // P5-02b: a saved day pays from its saved slots only (closed days pay nothing more).
-                if (saved != null) out += QuestBook.events(d, saved, snap.logs, clock::gameDay, ::g)
+                if (saved != null) out += QuestBook.events(d, saved, snap.logs, clock::gameDay, st.claimed, ::g)
                 else if (keys != null) {
                     val qs = questsFor(d, snap.logs, keys, dayOf = clock::gameDay)
                     qs.filter { it.done }.forEach { out += RpgEvent(it.id, "quest", g(25), 0, "daily", "Quest done: ${it.text}") }

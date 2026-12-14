@@ -199,8 +199,8 @@ object Ledger {
     /** Net payments per reward id among the entries kept (payments minus corrections). */
     fun net(st: RpgState): Map<String, Int> {
         val out = mutableMapOf<String, Int>()
-        // P5-02b (audit item 7): payments folded into the checkpoint that still stand, by hash.
-        val folded = st.ledger.cp?.foldedIds?.toHashSet() ?: emptySet()
+        // P5-02b (audit item 7): payments folded into the checkpoint that still stand, by hash, with their net count.
+        val folded = foldedNet(st.ledger.cp?.foldedIds.orEmpty())
         val foldedFix = mutableMapOf<String, Int>()
         for (e in st.ledger.entries) {
             if (isPayment(e)) out[e.ref] = (out[e.ref] ?: 0) + 1
@@ -213,9 +213,37 @@ object Ledger {
             }
         }
         if (folded.isNotEmpty()) for (ref in out.keys + foldedFix.keys) {
-            if (idHash(ref) in folded) out[ref] = (out[ref] ?: 0) + 1 - (foldedFix[ref] ?: 0)
+            val n = folded[idHash(ref)] ?: continue
+            out[ref] = (out[ref] ?: 0) + n - (foldedFix[ref] ?: 0)
         }
         return out
+    }
+
+    /**
+     * P5-02b closeout F05: the folded-id entries as hash -> net count. "h" = paid once net (every entry written before
+     * the closeout), "h:n" = any other count (paid twice, or corrected below zero), so repeated folds keep the exact count.
+     */
+    internal fun foldedNet(ids: List<String>): Map<String, Int> = ids.associate { v ->
+        val i = v.indexOf(':')
+        if (i < 0) v to 1 else v.substring(0, i) to (v.substring(i + 1).toIntOrNull() ?: 1)
+    }
+
+    /**
+     * P5-02b closeout F05: rewards whose payment was folded and still stands (net once or more) but whose claim is gone
+     * are claimed again and noted, before anything is paid, so they are never paid a second time. A folded payment that
+     * was corrected (net zero) is not touched: earning it again stays allowed.
+     */
+    fun reclaimFolded(st: RpgState, ids: Collection<String>): RpgState {
+        val cp = st.ledger.cp ?: return st
+        if (cp.foldedIds.isEmpty()) return st
+        val todo = ids.filter { it !in st.claimed }.distinct()
+        if (todo.isEmpty()) return st
+        val n = net(st)
+        val folded = foldedNet(cp.foldedIds)
+        val found = todo.filter { id -> (n[id] ?: folded[idHash(id)] ?: 0) >= 1 }
+        if (found.isEmpty()) return st
+        val notes = found.map { "unclaimed:$it" }.filter { it !in st.ledger.issues }
+        return st.copy(claimed = st.claimed + found, ledger = st.ledger.copy(issues = (st.ledger.issues + notes).takeLast(ISSUES_KEEP)))
     }
 
     private fun isPayment(e: LedgerEntry) = e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")
@@ -305,17 +333,18 @@ object Ledger {
      * earlier folded one) still stand net once or more is in it; one corrected back to zero leaves it.
      */
     internal fun foldIds(before: List<String>, out: List<LedgerEntry>): List<String> {
-        val bn = mutableMapOf<String, Int>()
+        // Closeout F05: exact net counts per id (the earlier folded count plus this batch); a correction counts only
+        // against a payment known here (in the batch or folded before), as in [net].
+        val m = foldedNet(before).toMutableMap()
+        val seen = HashSet<String>()
         for (e in out) {
-            if (isPayment(e)) bn[e.ref] = (bn[e.ref] ?: 0) + 1
-            if (e.cls == CORRECTION && e.link != null) bn[e.link] = (bn[e.link] ?: 0) - 1
+            if (isPayment(e)) { val h = idHash(e.ref); m[h] = (m[h] ?: 0) + 1; seen += h }
+            if (e.cls == CORRECTION && e.link != null) {
+                val h = idHash(e.link)
+                if (h in m || h in seen) m[h] = (m[h] ?: 0) - 1
+            }
         }
-        val set = before.toMutableSet()
-        for ((ref, n) in bn) {
-            val h = idHash(ref)
-            if (n + (if (h in set) 1 else 0) >= 1) set += h else set -= h
-        }
-        return set.sorted()
+        return m.filterValues { it != 0 }.map { (h, n) -> if (n == 1) h else "$h:$n" }.sorted()
     }
 
     /** D141: the hero as the online profile gets it (no ledger: phone only). */

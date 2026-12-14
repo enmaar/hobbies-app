@@ -418,4 +418,109 @@ class P502bTest {
         assertEquals(listOf(Ledger.idHash("b")), set)
         assertEquals(emptyList<String>(), Ledger.foldIds(set, listOf(entry(4, "fix:b", Ledger.CORRECTION, link = "b"))))
     }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (8.5): F01-F05, failing first
+
+    @Test fun f01_clockSetBackAfterPruning_neverRecreatesASkippedDay() {
+        val s = sim(manga(), game(), show())
+        s.days(1); s.process()
+        val d1 = s.gameDay()
+        s.st = s.st.copy(stable = QuestBook.skip(s.st.stable, d1, "episode", emptySet())!!)
+        s.log(3); s.process()
+        assertFalse(s.paid.contains("quest:$d1:episode"))
+        s.days(40); s.process()
+        assertNull("pruned after the 35-day window", s.st.stable.assign[Stable.dayKey(d1)])
+        // The clock goes back 10 days: the skipped day is inside the window again.
+        s.now -= 10 * day; s.process()
+        assertFalse("a skipped quest never pays", s.paid.contains("quest:$d1:episode"))
+        assertFalse(s.paid.contains("questall:$d1"))
+        assertNull(s.st.stable.assign[Stable.dayKey(d1)])
+    }
+
+    @Test fun f01_clockSetBackAfterPruning_neverRewritesAnUnpaidRaidWeek() {
+        val s = sim(manga())
+        s.days(7); s.process()
+        val w = "2026-12-07"
+        assertEquals(1, s.st.stable.raids[w]!!.moments)
+        s.items += game(); s.items += show()
+        s.days(50); s.process()
+        assertNull("pruned after 6 weeks", s.st.stable.raids[w])
+        s.now -= 20 * day; s.process()
+        val back = s.st.stable.raids[w]
+        assertTrue("an unpaid week is never re-planned with today's hobbies", back == null || back.moments == 1)
+    }
+
+    @Test fun f02_joinedClaims_dayStillPaysAtMostThreeQuests() {
+        val s = sim(manga(), game(), show())
+        s.days(1); s.process()
+        val d = s.gameDay()
+        assertTrue(s.assign()!!.slots.none { it.key in setOf("big", "listen", "kobo") })
+        // Claims joined from elsewhere for three other quests of the same day: the day's 3 quests are already paid.
+        s.st = s.st.copy(claimed = s.st.claimed + "quest:$d:big" + "quest:$d:listen" + "quest:$d:kobo")
+        repeat(3) { s.log(1) }; s.log(3); s.log(2, minutes = 120); s.process()
+        assertTrue(s.paid.none { it.startsWith("quest:$d:") || it == "questall:$d" })
+        // Two joined claims leave room for exactly one more.
+        val t = sim(manga(), game(), show())
+        t.days(1); t.process()
+        val e = t.gameDay()
+        t.st = t.st.copy(claimed = t.st.claimed + "quest:$e:big" + "quest:$e:listen")
+        repeat(3) { t.log(1) }; t.log(3); t.log(2, minutes = 120); t.process()
+        assertEquals(1, t.paid.count { it.startsWith("quest:$e:") })
+        assertFalse(t.paid.contains("questall:$e"))
+    }
+
+    @Test fun f03_staleSnapshot_neverSkipsAGoalMadeAfterTheRead() {
+        val s = sim(manga())
+        val readAt = s.now
+        val stale = s.snap().copy(readAt = readAt)            // read before the new title and its goal existed
+        s.now += 5_000
+        s.items += game(9)
+        val g = GoalBook.create(GoalBook.FINISH, "", s.items.last(), null, 0.0, GoalBook.ONCE, null, s.now, emptyList())!!
+        s.st = s.st.copy(stable = s.st.stable.copy(goals = listOf(g)))
+        val h = Rpg.hero(stale, s.st, emptySet(), true, s.now)
+        assertEquals(GoalBook.ACTIVE, h.state.stable.goals.single().state)
+        // A read made after the goal still skips it when its title is really gone.
+        val fresh = s.snap().copy(items = s.items.filter { it.id != 9L }, readAt = s.now + 1)
+        assertEquals(GoalBook.SKIPPED, Rpg.hero(fresh, s.st, emptySet(), true, s.now + 1).state.stable.goals.single().state)
+    }
+
+    @Test fun f05_doublePaymentFolded_keepsItsCount_correctionAndRepayAreJudgedRight() {
+        val k1 = "quest:2026-01-01:k1"
+        val first = listOf(entry(1, k1), entry(2, k1)) + (3..Ledger.FOLD_AT + 1).map { entry(it.toLong(), "quest:2026-01-01:k$it") }
+        var st = Ledger.fold(ledgerState(first))
+        assertTrue(st.ledger.cp!!.foldedIds.contains(Ledger.idHash(k1) + ":2"))
+        // One correction leaves it paid once net: fine.
+        st = Ledger.post(st, "fix:k1", Ledger.CORRECTION, 1, Bal(gold = -25, earned = -25), link = k1)
+        assertTrue(Ledger.audit(st).overPaid.isEmpty())
+        // Paid again: twice net, caught.
+        st = Ledger.post(st, k1, Ledger.QUEST, 1, Bal(gold = 25, earned = 25))
+        assertEquals(listOf(k1), Ledger.audit(st).overPaid)
+    }
+
+    @Test fun f05_repeatedFolds_keepExceptionalCounts() {
+        val k1 = "quest:2026-01-01:k1"
+        val first = listOf(entry(1, k1), entry(2, k1)) + (3..Ledger.FOLD_AT + 1).map { entry(it.toLong(), "quest:2026-01-01:k$it") }
+        var st = Ledger.fold(ledgerState(first))
+        val more = (1..Ledger.FOLD_N).map { entry(10_000L + it, "quest:2026-02-01:m$it") }
+        st = st.copy(ledger = st.ledger.copy(entries = st.ledger.entries + more), gold = st.gold + 25 * more.size, goldEarned = st.goldEarned + 25 * more.size)
+        st = Ledger.fold(st)
+        assertTrue(st.ledger.cp!!.foldedIds.contains(Ledger.idHash(k1) + ":2"))
+        assertTrue(st.ledger.cp!!.foldedIds.contains(Ledger.idHash("quest:2026-01-01:k${Ledger.FOLD_N + 1}")))
+    }
+
+    @Test fun f05_foldedPaymentWithALostClaim_isNeverPaidAgain_butACorrectedOneCanBeReEarned() {
+        val k1 = "quest:2026-01-01:k1"
+        val first = (1..Ledger.FOLD_AT + 1).map { entry(it.toLong(), "quest:2026-01-01:k$it") }
+        val folded = Ledger.fold(ledgerState(first))
+        val lost = folded.copy(claimed = folded.claimed - k1)
+        val ev = listOf(RpgEvent(k1, "quest", 25, 0, "daily", "Quest done"))
+        val p = RewardRound.pay(lost, ev, 99, false) { _, _ -> null }
+        assertEquals(lost.gold, p.state.gold)
+        assertTrue(k1 in p.state.claimed)
+        assertTrue(p.state.ledger.issues.contains("unclaimed:$k1"))
+        // Corrected (taken back, claim gone): earning it again is legitimate.
+        val fixed = Ledger.post(lost, "fix:k1", Ledger.CORRECTION, 1, Bal(gold = -25, earned = -25), link = k1).let { it.copy(gold = it.gold - 25, goldEarned = it.goldEarned - 25) }
+        val q = RewardRound.pay(fixed, ev, 99, false) { _, _ -> null }
+        assertEquals(fixed.gold + 25, q.state.gold)
+    }
 }
