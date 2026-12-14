@@ -1,6 +1,6 @@
 # P5-03 design: first win, combos, streak tiers and the reward vault (early, paper only)
 
-**Status:** DESIGN (read-only, paper). Owner "Yes" 2026-12-14 22:39 UTC in the project thread to the coordinator's offer
+**Status:** DESIGN APPROVED 2026-12-14 22:50 UTC (D184–D188, §6). DESIGN (read-only, paper). Owner "Yes" 2026-12-14 22:39 UTC in the project thread to the coordinator's offer
 "Want me to start the P5-03 plan now, while these two finish?" (P5-02b PR #54, P5-02c PR #53 still open). No code,
 fixtures, builds, tests or spending. The **build waits** until P5-02b and P5-02c are accepted and merged, and needs its
 own owner GO.
@@ -177,6 +177,8 @@ off**. (03b's vault can activate on its own: it pays nothing.)
    while driving (no sound, no tap) — only after the P6-03 physical-safety proof. → D187.
 5. **At bedtime (quiet hours, separate open question):** (A) same as the car: saved, shown in the morning
    (recommended, today's behaviour); (B) a small still card, no sound or buzz. → D188.
+
+**Owner answers (2026-12-14 22:50 UTC):** 1 "Approve as proposed" = D184; 2 "On, quiet, never nudges" = D185; 3 "3 / 7 / 30 days" = D186; 4 "Wait in the vault" = D187; 5 "Wait until morning" = D188.
 
 D189–D190 stay reserved for build follow-ups. The numbers card (pay amounts) comes at build time, after simulations.
 
