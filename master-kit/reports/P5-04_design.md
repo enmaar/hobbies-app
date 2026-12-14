@@ -14,6 +14,7 @@ the P4-16 fitness strength stages; stays PENDING, §3.6).
 `specs/AUDIT_CORRECTIVE_CONTRACTS.md`, `specs/ART_DIRECTION_BIBLE.md`, `specs/PROGRESSION_AND_FEATURES.md`,
 `DECISIONS_AND_GATES.md`, `registers/ORIGINAL_BATCH_CROSSWALK.md`, `registers/ORIGINAL_ACCEPTANCE_CASES.md`,
 `registers/INTEGRATION_ACTIVATION.md`. Nothing from the kit is copied here; this file names its rules by ID.
+**Design check:** 1 independent reviewer (7.4/10, 10 findings); all taken (§8).
 **D-numbers:** D191–D197 reserved for P5-04 (D182–D183 = P5-02b, D184–D190 = P5-03).
 
 ## 1. Goal in one paragraph
@@ -88,15 +89,28 @@ A new field in `RpgState`, `identity: HeroIdentity` (encoded only when used, lik
   reference silently; preserve prior version gallery").
 - The **active identity** = the newest APPROVED version whose sheet pictures are READY in the library. No active
   identity = class look as today.
+- `spec` (structured, per version, ART bible "Identity reference records"): proportions and height scale, palette and
+  materials, clothing / equipment base, expression, age look (adult) and maturity, allowed and prohibited deviations,
+  sprite scale / pivot / transparency for the scene figure, portrait and card crop rules, canon and spoiler frontier
+  (P5-01 `canonVersion`), licence / provenance, and the versioned prompt-template id. Pictures alone never define the hero.
 - A changed description later = a **new version** (v2) with its own sheet; v1 stays and can be shown again.
-- Choosing what the Hero screen shows reuses `stable.looks`: a new look value `identity:<hid>@<v>` next to the class
-  names. An older app version reads it as an unknown name and shows the class art (unknown names never break the hero).
-  Changing the look never changes `heroClass`, the favourite hobby or any number.
+- **What the Hero screen shows** is a separate pointer `identity.shown` (`null` = the class look, as today; else
+  `<v>`). Switching it is display only: it never changes `heroClass`, `stable.looks` (which stays the pure class history,
+  D155 / G11 provenance), the favourite hobby or any number, and it runs **no** mark flow or reward round (no
+  `markTime` / zone move). Switching back to the Monk = `shown = null`, so the same-class no-op of `withLook` can't trap
+  the owner. It needs no class: a hero without a class (`canMark` false) can still be created and shown.
+- **Older app versions** never see the field (the new backup format is refused by older readers; the phone is the only
+  writer and can't be downgraded in place); if they ever did, they would ignore it and show the class art, since
+  `heroClass` is unchanged.
 - **Nothing enters the ledger and no claim is made:** creating, approving or switching a hero pays nothing (no retro
   grant). XP / gold / gear / perks are byte-for-byte the same before and after (B27-T01 fixtures).
-- **Online row:** see card D194. Default: the free text (description, personality, relationship) stays on the phone and
-  in backups; the online row gets only `name`, the identity `id`, the active `v` and "custom hero" (stripped like
-  `Ledger.forCloud`). Pictures never go online (P4-11 rule).
+- **Online row:** see card D194. Default: the free text (description, personality, relationship, spec) stays on the
+  phone and in backups; the online row gets only `name`, the identity `id`, the shown `v` and "custom hero" (stripped
+  like `Ledger.forCloud`). Pictures never go online (P4-11 rule).
+- **Cloud replace never wipes it** (design-check F1): `SyncEngine` replaces the phone's hero with the online row on
+  profile recovery / "hero elsewhere", and `RewardRound.mergeRemote` takes unlisted fields from remote. Both keep the
+  **local** identity when the online `id` matches (or the online row has none), exactly like `HeroBook.keepLedger`, with
+  a checked copy first; a different online `id` is shown to the owner, never silently taken. AC 5b.
 - **Backups:** the identity is part of the hero file, so it is in every backup; the sheet pictures go through the P4-12
   picture backup. This adds a field the old reader doesn't know, so it is a **new backup format** (next free number at
   build time; P5-02b and P5-03 take the next ones) with the usual older-format refusal and automatic backup before the
@@ -122,9 +136,17 @@ and the old Monk weapon pictures stay with the Monk look.
 - **Cancel** before any paid job: the draft becomes CANCELLED, nothing else changes. Cancel after jobs were sent: the
   money already reserved / spent stays in the journal (a game restore never rewinds spending, rule 14); pictures that
   arrive later are kept as owned candidates of the cancelled version (never deleted), not shown.
-- **Restore** of an older save: the identity record comes back as it was in that save; library pictures are matched by
-  asset id + SHA-256, so an approved hero comes back exactly. A restore can never create a second `hid_` (the id is in
-  the save; a save without one starts fresh only on the owner's tap).
+- **Restore** of a save that has the identity: it comes back as it was; library pictures are matched by asset id +
+  SHA-256, so an approved hero comes back exactly.
+- **Restore of an OLDER save made before the hero existed** (design-check F2): the restored save has no `hid_`, and the
+  library rows follow the restored manifest. So a restore must not mean "make and pay again". The phone keeps a small
+  **identity anchor** outside the game save (like the money journal, a game restore never rewinds it): `hid`, approved
+  versions, sheet SHA-256s, pack manifest. After such a restore the Hero screen offers **"Bring back your hero"**, which
+  re-attaches the identity from the anchor and the stored pictures (or the re-imported pack) with the **same `hid`**; a
+  new `hid` is minted only if the owner explicitly taps "Make a new hero". On the paid side the lab journal also
+  deduplicates by `hid` + version + slot, so a re-run of the same version never pays again. AC 2b.
+- **Attempts:** a job may be charged up to twice (D154: two paid tries per job, `t<attempt>` in the key). The guarantee is
+  "the same logical job never starts a third paid try and never becomes a second job"; not "exactly one charge".
 - **Offline / pictures missing / BROKEN:** the class look (Monk) is shown with a small "your hero's pictures are on their
   way" note on the Hero screen only; never an empty scene.
 - **Model or style switch later:** no silent regeneration; approved pictures stay forever; a new look = a new version on
@@ -134,23 +156,33 @@ and the old Monk weapon pictures stay with the Monk look.
 
 Today only the `lab` workflow can make paid pictures. Two routes:
 
-- **A, lab route now (recommended):** the phone keeps the draft; the owner presses one `lab` run (like P4-10) with the
-  draft exported as a small text file (not committed; workflow input only); the run makes the candidates (then, in a
-  second run, the sheet) through the same gateway and journal; the owner imports the result pack on the phone (file
-  picker), and the library checks every SHA-256 against the pack's manifest. No remote download to the phone, so F04 is
-  not triggered; no live Supabase change. Extra taps for the owner, but nothing new on the server.
+- **A, lab route now (recommended):** the phone keeps the draft and exports it **age-encrypted** (never as a plain
+  workflow input, design-check F4: this repository is public, so workflow inputs, logs and artifacts are readable by
+  others); the owner starts one `lab` run (like P4-10) with that file; the run decrypts it only inside the job, makes the
+  candidates (a second run makes the sheet) through the same gateway and journal, scans its own log for description text
+  (fails if found), and uploads the result pack **encrypted** to a key only the phone holds. The owner imports the pack
+  on the phone; the app first copies it into app-private staging (so a slow Drive-backed file is never read under the
+  library lock), decrypts it and checks every SHA-256 against the pack's manifest. No remote download to the phone, so
+  F04 is not triggered; no live Supabase change. Needs the owner's approval of the `openai-flare-medium` route (today
+  `approved: false`) with re-read prices. More taps for the owner, nothing new on the server.
 - **B, in-app route:** the phone sends the job to a server gateway (new Supabase function holding the key, live
   journal), and downloads the result. Smooth, but it needs a live Supabase change (rule 8), the F04 fix, an approved
   OpenAI route and its own RISKY batch first. It will be needed anyway for bosses, companions and cards (P5-07, P5-08,
   P5-12), so the recommendation is to plan it as its own batch before P5-07 and let P5-04 use route A.
 
-Either way: nothing paid before an owner-approved **G07 envelope card** for P5-04b with re-read prices. Proposed ceiling
+Either way: nothing paid before an owner-approved **G07 envelope card** for P5-04b with re-read prices. Proposed size
 (for that card, not approved here): 4 candidates + 6 sheet pictures, at most 2 "try again" rounds of candidates and 1
-sheet retry → at most 24 images, about €1 at the D151 price, envelope **€3** from CREATION.
+sheet retry → at most 24 jobs, up to 48 paid tries (D154). Sheet requests carry the chosen portrait as an image input,
+so they cost more than D151's text-only price. Expected spend about €1–2; proposed envelope **€5** from CREATION; the
+gateway reserves each request's worst case before sending, so the envelope can never be passed.
+
+**What leaves the phone:** only the description and the spec text (and, for the sheet, the chosen candidate picture) go
+to OpenAI through the gateway; never personality / relationship, names of the owner, hobby titles or any other data
+(hobbies-privacy-guard, FQ05).
 
 ### 3.6 Fitness strength stages (I02)
 
-P5-04 does **not** consume I02. The muscular evolution is visual evolution and belongs to P5-05 (it needs the sheet
+P5-04 does **not** consume I02 (a disposition for the owner on card 1, D191). The muscular evolution is visual evolution and belongs to P5-05 (it needs the sheet
 first). P5-04 only proves the sheet can be the base for it (body proportions recorded in the sheet). I02 stays PENDING;
 strength stages keep counting privately (P4-16, D162), nothing is granted twice or back-dated.
 
@@ -172,7 +204,12 @@ strength stages keep counting privately (P4-16, D162), nothing is granted twice 
 | Part | What | Risk (D144) | Review | Owner |
 |---|---|---|---|---|
 | **P5-04a** | identity record, creator screens, look switch, mock pictures in Hobbies Test, legacy fixtures, cancel / retry / restore, new backup format, online row strip | **RISKY** (new backup format) | 2 internal + **ChatGPT** (save format) | phone test |
-| **P5-04b** | G07 envelope card → real candidates + sheet via route A (or B) → VDES-03 taste approval → activation | **LOW-RISK** code (pack import) but **paid**; reclassify if route B | 2 internal | envelope card, taste card, short phone test |
+| **P5-04b** | G07 envelope card → real candidates + sheet via route A (or B) → VDES-03 taste approval → activation | **LOW-RISK** code (pack import) but **paid**; reclassify if route B | 2 internal + **ChatGPT** (it writes identity versions and imports asset ids into the save, rule 19) | envelope card, taste card, short phone test |
+
+**Before any P5-04a code: a VDES-03 creator-layout card** (G06; kit "creator UI alternatives", design-check F6): three
+free mock layouts of the same creator, made in code with existing art (character-centric, scene-centric,
+progression-centric), shown to the owner as pictures; the owner picks or combines one (D195). The flow in §3.1 is the
+content every layout must hold, not the chosen look.
 
 Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two at once, rule 18).
 
@@ -183,11 +220,17 @@ Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two a
    gold, gear tiers, home, perks, claims, ledger, favourite and class title are equal; old looks still selectable;
    Monk art and fallback still shown when chosen or when pictures are missing.
 2. One `hid_` per save forever: create → cancel → create again, restore mid-creation, reinstall + restore, double tap:
-   never two ids; same logical key → same job, no second journal intent.
+   never two ids; same logical key → same job, no second journal intent, at most two paid tries (D154).
+2b. Approve hero → restore a save from before the hero → "Bring back your hero" re-attaches the same `hid` and sheet from
+   the anchor; no new job, no new journal intent; a new `hid` only after "Make a new hero".
+2c. Switch shown hero → Monk → hero: `heroClass`, `stable.looks`, `markTime`, XP, gold unchanged; no reward round.
 3. Version history: v1 approved → v2 made → v1 still in the gallery and selectable; approved pictures never deleted.
 4. Older app reads a save with an identity look → shows the class art, no crash; older backup format refused cleanly
    by the old reader rule; new reader restores old formats.
 5. Online row has no free text (default D194) and no picture; web / connector show name + "custom hero".
+5b. Profile recovery / cloud replace / `mergeRemote` with a stripped online row keeps the local identity byte-for-byte
+   (B04b-style read-back fixture); a different online `id` is shown, not taken.
+5c. Route A: the lab log and artifacts contain no description text in clear (log scan + encrypted pack test).
 6. Offline / missing / BROKEN picture → class look + note; never empty; no picture ever fetched in the car, at bedtime
    or by a widget.
 7. Creator hidden in car / bedtime / quiet hours; no notification; TalkBack labels and large text checked.
@@ -199,12 +242,13 @@ Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two a
 
 | Card | Question | Recommended | D |
 |---|---|---|---|
-| 1 | Approve the P5-04 plan and split (04a RISKY, 04b paid)? | Approve as proposed | D191 |
+| 1 | Approve the P5-04 plan and split (04a RISKY, 04b paid), incl. the new `hid_` ID kind (D128 registry) and moving the I02 muscle look to P5-05? | Approve as proposed | D191 |
 | 2 | How are the hero pictures made? | Lab route now, in-app later (own batch before P5-07) | D192 |
 | 3 | What may the creator use as a reference? | Words + app art only (no personal photos) | D193 |
 | 4 | Who may read the hero's description and personality? | Phone only; online just name + "custom hero" | D194 |
 
-D195–D197 stay reserved for P5-04 (envelope card, VDES-03 taste card, activation).
+D195 = VDES-03 creator-layout card (before P5-04a code); D196–D197 reserved (G07 envelope card, sheet taste approval /
+activation in P5-04b).
 
 ## 7. Traceability (C11 / A15)
 
@@ -223,8 +267,16 @@ D195–D197 stay reserved for P5-04 (envelope card, VDES-03 taste card, activati
 | B44 ascension / aura | not in scope (P6-11) |
 | A23, Idea-A4 | universal hero + visible evolution base (§1, §3.3); evolution P5-05 |
 | FQ08 H1 | §3.1 step 2 |
-| G06 VDES-03, G11 | P5-04b taste card; class mapping already D157 |
+| Prove: creator UI alternatives | VDES-03 layout card D195 before P5-04a code (§4) |
+| G06 VDES-03, G11 | layout card D195 + P5-04b taste card; class mapping already D157 |
 
 ## 8. Design check
 
-To be filled after one independent design-check reviewer.
+One independent reviewer (fresh context, read the code and the kit files): **7.4 / 10**, 10 findings, **all taken** into
+this version: F1 cloud replace / `mergeRemote` keep the local identity (§3.2, AC 5b); F2 identity anchor + "Bring back
+your hero" after an older-save restore (§3.4, AC 2b); F3 separate `identity.shown` pointer instead of `stable.looks`
+(§3.2, AC 2c); F4 route A encrypted in and out, log scan, staging copy, route approval (§3.5, AC 5c); F5 structured
+`spec` block (§3.2); F6 VDES-03 creator-layout card before code (§4, D195); F7 attempts and envelope maths (§3.4, §3.5);
+F8 ChatGPT review for P5-04b, `hid_` kind on card 1 (§4, §6); F9 I02 disposition on card 1, classless hero (§3.2, §3.6);
+F10 cards with real alternatives and "what leaves the phone" (§3.5, §6). Per rule 25 no second review of the paper
+design; the builds get their own reviewers.
