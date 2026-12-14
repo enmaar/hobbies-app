@@ -22,6 +22,10 @@ owner accepted them as known limits on 2026-12-13 and P4-16 added a clear messag
   never-decreasing number kept in the box settings (an existing meta row, no new column, no Room change). It is raised
   from every copy header a restore reads (`prepareBest`, `commit`) and from every generation handed out at a rotation,
   also when that rotation is later rolled back, so one phone can never hand out the same generation twice.
+  **Amended by the ChatGPT closeout (F01, 2026-12-14):** only copies a restore actually OPENS raise it (the restored copy and
+  an adopted one); labels that were only listed, never decrypted, don't. Once the ages are used up a new code gets no age
+  (0, the earlier rules), never a repeated one. Effect: a phone's next code is newer than every code it has opened, not every
+  label it has seen; nothing is lost (the run still picks the data) and no switch is silent.
 - Every copy written from now on carries `keyGen` in its plain header (the last field; left out when 0). The header is
   already in the copy's authenticated data. `writeSafety` and `reencryptSafety` pass it too.
 - The phone's key list (`key.json`, never in a backup) stores `keyGen` per key (named `keyGen` everywhere: the box

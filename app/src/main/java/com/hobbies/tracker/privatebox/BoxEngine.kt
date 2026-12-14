@@ -128,7 +128,7 @@ class BoxEngine(
         const val RETIRED_KEYS = "retiredKeys"
         /**
          * P4-17c (D168): the highest key generation this phone has seen for its box (from its own setup and rotations, also
-         * rolled-back ones, and from every copy header a restore reads). Never goes down, so one phone never hands out the
+         * rolled-back ones, and from the label of every copy a restore opens: ChatGPT closeout F01). Never goes down, so one phone never hands out the
          * same generation twice. Not the unrelated [GEN] counter.
          */
         const val MAX_KEY_GEN = "maxKeyGenSeen"

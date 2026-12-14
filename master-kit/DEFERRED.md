@@ -446,4 +446,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Review B F7 | No mixed test of two phones that each made their first aged code from an age-0 key (both generation 1, a tie) | P4-17b triage | Open |
 | Review A F2 | When this phone holds the higher code, the P4-16 restore note still suggests "Make a new recovery code here"; wording is the owner's | P4-17b (owner wording) | Open |
 | Review A F3 | The pending-key marker compares label ages, not the learnt one (Adopt re-checks with the learnt age) | P4-17b triage | Open |
+| ChatGPT closeout F03 | A key's age could also be learnt from another verified copy of the same key (now only from the restored/adopted copy) | P4-17b triage | Open |
+| Closeout verifier A 3 | A rejected older pending code keeps its pending marker; a later copy of it WITHOUT an age falls back to the earlier `keyId == pending` rule | P4-17b triage | Open |
+| Closeout verifier B 3 | When both an adoption and a switch to a newer key qualify, the adoption wins (adopt is checked against the current age only); self-corrects at the next restore of the newer key's copy. Same before the closeout | P4-17b triage | Open |
 
