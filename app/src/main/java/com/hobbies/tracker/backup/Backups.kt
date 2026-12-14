@@ -115,8 +115,12 @@ object Backups {
     fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) },
         checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) }, gate = saveGate)
 
-    /** Closeout F02: restores, recoveries and every backup's snapshot meet here (see [SaveGate]). */
-    private val saveGate = SaveGate()
+    /**
+     * Closeout F02: restores, recoveries and every backup's snapshot meet here (see [SaveGate]). P4 safety closeout (DEFERRED
+     * "closeout B-7"): every write of the online-profile sync ([com.hobbies.tracker.cloud.AndroidLocalSave.exclusive],
+     * the whole-profile replace and recovery included) runs inside it too, so a backup never catches a half-replaced save.
+     */
+    internal val saveGate = SaveGate()
 
     /** The restore preview's line about the backup's pictures (see [PictureRestore.availability]); null when it needs none. */
     suspend fun pictureAvailability(c: Context, data: BackupData): String? = withContext(Dispatchers.IO) {
@@ -469,8 +473,20 @@ object Backups {
         // P4-05 (D123): release memory (phone-only, not in backups) follows the restored titles: memory under a title
         // number that now holds another save's title is dropped. Never fails the restore.
         if (r is RestoreResult.Restored) reconcileReleases(c)
+        // P4 safety closeout (DEFERRED "P4-06 extra check"): the backup has no number floor, so new titles and sessions
+        // continue above every number the restored hero was already paid for. Only ever raised; never fails the restore.
+        if (r is RestoreResult.Restored) raiseFloorsFromClaims(c)
         WidgetUpdater.update(c)
         r
+    }
+
+    /** P4 safety closeout: raises the phone's number floors past the title/session numbers in the hero's claimed ids. */
+    internal suspend fun raiseFloorsFromClaims(c: Context) {
+        runCatching {
+            val (items, logs) = com.hobbies.tracker.data.Ids.claimedFloors(c.rpgStore.state.value.claimed)
+            if (items > 0) c.repo.raisePhoneFloor("items", items)
+            if (logs > 0) c.repo.raisePhoneFloor("logs", logs)
+        }.onFailure { com.hobbies.tracker.system.CrashLog.error(c, "restore floors", it) }
     }
 
     /** On app start: finishes an interrupted restore by putting the safety copy back. */

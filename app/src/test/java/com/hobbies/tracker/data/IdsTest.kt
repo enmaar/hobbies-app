@@ -158,4 +158,14 @@ class IdsTest {
         assertEquals(Ids.WEB_NEW_START, Ids.webNumber(object : java.util.Random() { override fun nextLong() = 0L }))
         assertEquals(Ids.MAX_SAFE, Ids.webNumber(object : java.util.Random() { override fun nextLong() = -1L }))
     }
+
+    /** P4 safety closeout (DEFERRED "P4-06 extra check"): the floors a restore raises from the hero's claimed reward ids. */
+    @Test fun claimedFloorsReadOnlyTitleAndSessionNumbers() {
+        val claimed = setOf("kill:7", "drop:12:1", "drop:31:r2:4", "boss:9", "s:40", "chest:55", "crit:3", "lucky:41",
+            "level:900", "quest:2027-01-04:pages", "ach:999", "size:77", "undo:88:1", "drop:0123:1", "kill:${Ids.PHONE_END + 5}",
+            "habit:prayer:2027-01-04:fajr", "chest:", "s")
+        assertEquals(31L to 55L, Ids.claimedFloors(claimed))
+        assertEquals(0L to 0L, Ids.claimedFloors(emptySet()))
+        assertEquals(0L to 0L, Ids.claimedFloors(setOf("kill:${Ids.PHONE_END}", "s:abc", "level:5")))
+    }
 }

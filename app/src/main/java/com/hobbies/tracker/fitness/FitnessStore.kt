@@ -131,7 +131,7 @@ class FitnessStore(private val box: BoxEngine, private val clock: () -> Long = {
     private suspend fun change(gen: Long?, today: LocalDate, extraClaims: (BoxContent) -> List<PrivateClaim> = { emptyList() },
                                records: (BoxContent) -> List<PrivateRecord>?): BoxResult {
         val now = clock()
-        return box.change(gen) { c ->
+        return box.change(gen, HabitIds::isValid) { c ->
             val recs = records(c) ?: emptyList()
             val withRecs = overlay(c, recs)
             val extra = extraClaims(withRecs).filter { e -> withRecs.claims.none { it.eventId == e.eventId } }
@@ -332,7 +332,7 @@ class FitnessStore(private val box: BoxEngine, private val clock: () -> Long = {
 
     suspend fun delete(gen: Long?): BoxResult {
         val now = clock()
-        return box.changeWithSafetyCopy(gen) { c ->
+        return box.changeWithSafetyCopy(gen, HabitIds::isValid) { c ->
             val v = HabitView.of(c, 0)
             val ids = v.marks.values.filter { it.habit == FitnessIds.HABIT }.map { HabitIds.recordId(it.eventId) }.toSet() +
                 HabitIds.recordId(FitnessIds.settingsKey)

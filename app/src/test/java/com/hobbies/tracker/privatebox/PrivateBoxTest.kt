@@ -393,6 +393,32 @@ class PrivateBoxEngineTest(private val ages: Boolean) {
         assertEquals("BOX-E36", (Phone("e").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), RecoveryCode.format(RecoveryCode.newSecret())) } as BoxEngine.Prep.Failed).result.code)
     }
 
+    /** P4 safety closeout (DEFERRED "P4-12b final check" B L2): an old box's code is not restored over the backups' box without a choice. */
+    @Test fun aCodeForAnotherBoxThanTheBackupsPointToWarnsFirst() = runBlocking {
+        val folder = MemFolder()
+        val a = Phone("a"); val na = on(a); add(a, "A")
+        repeat(3) { a.engine.writeCopies(folder, true) }
+        val b = Phone("b"); val nb = b.engine.beginSetup()
+        assertTrue(b.engine.finishSetup(nb, mapOf(1 to nb.groups[1], 2 to nb.groups[2]), earlierCopy = true, startNewAnyway = true).ok)
+        add(b, "B", 2)
+        repeat(2) { b.engine.writeCopies(folder, true) }
+        // The newest game backups point to box B; the owner types box A's (old) code on a new phone.
+        val pointTo = listOf(nb.boxId)
+        val c = Phone("c")
+        val warned = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), na.formatted, pointTo) as BoxEngine.Prep.Failed
+        assertEquals("BOX-E47", warned.result.code)
+        assertFalse(c.engine.status().on)
+        // The owner's explicit choice restores box A; the right code for box B needs no choice.
+        val chosen = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), na.formatted, pointTo, allowOlderKey = true) as BoxEngine.Prep.Ready
+        assertEquals(na.boxId, chosen.prepared.header.boxId)
+        val right = Phone("d").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), nb.formatted, pointTo) } as BoxEngine.Prep.Ready
+        assertEquals(nb.boxId, right.prepared.header.boxId)
+        // No pointer known (no game backup on this phone): unchanged, the code's box opens.
+        assertTrue(Phone("e").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), na.formatted) } is BoxEngine.Prep.Ready)
+        // This phone's own box is never "another box".
+        assertTrue(a.engine.prepareBest(a.engine.candidates(emptyList(), folder, true), null, pointTo) is BoxEngine.Prep.Ready)
+    }
+
     @Test fun aRenamedOldCopyNeverWinsAndANewerFormatIsReported() = runBlocking {
         val a = Phone("a"); val n = on(a); add(a, "M")
         val folder = MemFolder()
@@ -418,6 +444,10 @@ class PrivateBoxEngineTest(private val ages: Boolean) {
         val r2 = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), n.formatted) as BoxEngine.Prep.Ready
         assertEquals(old.run, r2.prepared.header.run)
         assertTrue(c.engine.commit(r2.prepared).message.contains("newer version"))
+        // P4 safety closeout (B N2): a wrong code with a newer-format copy present says both.
+        val wrong = Phone("w").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), RecoveryCode.format(RecoveryCode.newSecret())) } as BoxEngine.Prep.Failed
+        assertEquals("BOX-E36", wrong.result.code)
+        assertTrue(wrong.result.message.contains("newer version"))
     }
 
     @Test fun anOldCodeOpensOnlyAnOlderCopyAndSaysSo() = runBlocking {

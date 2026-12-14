@@ -186,6 +186,18 @@ class CloudSync(
     /** Hobbies Test only (B05a emulator check): the exact status the phone would send online. */
     suspend fun statusTextForTest(): String = if (BuildConfig.IS_TEST) statusJson().toString() else ""
 
+    /**
+     * Hobbies Test only (P4 safety closeout, private-data non-interference): everything the online-profile sync reads from
+     * this phone to send (titles and sessions as online rows, the shared settings, the online hero form), from the same
+     * [LocalSave] the sync engine uses. The status is checked separately ([statusTextForTest]).
+     */
+    suspend fun outgoingForTest(): String = if (!BuildConfig.IS_TEST) "" else buildString {
+        local.items().sortedBy { it.id }.forEach { append(CloudRows.item(it)).append('\n') }
+        local.logs().sortedBy { it.id }.forEach { append(CloudRows.log(it)).append('\n') }
+        append(local.prefs()).append('\n')
+        append(local.heroCloud()).append('\n')
+    }
+
     // ------------------------------------------------------------------ the sync itself
 
     @Volatile private var failures = 0

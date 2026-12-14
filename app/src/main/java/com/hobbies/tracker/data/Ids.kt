@@ -145,6 +145,27 @@ object Ids {
         return if (top + 1 < PHONE_END) top else null
     }
 
+    /** Reward-id kinds whose second part is a title number (D125 spellings, kept exactly: `kill:7`, `drop:7:r2:1`, `boss:7`). */
+    private val ITEM_CLAIMS = setOf("kill", "drop", "boss")
+    /** Reward-id kinds whose second part is a session number (`s:12`, `chest:12`, `crit:12`, `lucky:12`). */
+    private val LOG_CLAIMS = setOf("s", "chest", "crit", "lucky")
+
+    /**
+     * P4 safety closeout (DEFERRED "P4-06 extra check"): the highest phone-band title and session numbers named by the
+     * hero's claimed reward ids. A backup does not carry the phone's number floor, so after a restore the floors are raised
+     * past these: a new title or session can never get a number an old reward was already paid for. Ids of other kinds,
+     * web-band numbers and anything that isn't a canonical number are ignored. (items, logs), 0 when none.
+     */
+    fun claimedFloors(claimed: Collection<String>): Pair<Long, Long> {
+        var items = 0L; var logs = 0L
+        for (id in claimed) {
+            val kind = id.substringBefore(':', "")
+            val n = number(id.substringAfter(':', "").substringBefore(':'))?.takeIf { it < PHONE_END } ?: continue
+            if (kind in ITEM_CLAIMS) items = maxOf(items, n) else if (kind in LOG_CLAIMS) logs = maxOf(logs, n)
+        }
+        return items to logs
+    }
+
     /** The highest phone-band number among sync keys of [kind] ("item" or "log", e.g. "log:7"; tombstones included), or 0. */
     fun maxPhoneKey(keys: Collection<String>, kind: String): Long =
         keys.asSequence().filter { it.startsWith("$kind:") }

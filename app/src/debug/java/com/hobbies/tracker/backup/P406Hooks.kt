@@ -5,6 +5,7 @@ import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
 
 /**
  * P4-06 (D126, review round 1), Hobbies Test only: on the real Room database, a new title and a new session made after
@@ -95,6 +96,21 @@ object P406Hooks {
                 line("NEW_LOG_ABOVE_SEEN", log != null && log > (st?.second ?: Long.MAX_VALUE))
                 line("NEW_LOG_BAND", log?.let { Ids.band(it)?.name })
                 line("ITEM_FLOOR_AFTER_IS_NEW", floor(app, "items") == item)
+            }
+            "claimfloors" -> {
+                // P4 safety closeout (DEFERRED "P4-06 extra check"): like a fresh install, the phone has no number floors;
+                // a restore of the current save must set them at once past every title/session number the hero was paid for.
+                val data = Backups.build(app)
+                val (ci, cl) = Ids.claimedFloors(app.rpgStore.state.value.claimed)
+                dbOf(app).openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence WHERE name IN (?, ?)",
+                    arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs"))
+                line("FLOORS_CLEARED", floor(app, "items") == null && floor(app, "logs") == null)
+                line("CLAIM_KINDS", "${ci > 0}/${cl > 0}")
+                line("CF_RESTORE", Backups.restore(app, data).javaClass.simpleName)
+                line("CF_ITEMS_OK", (floor(app, "items") ?: -1L) >= ci)
+                line("CF_LOGS_OK", (floor(app, "logs") ?: -1L) >= cl)
+                // Without this closeout a restore never set a floor (they were only set up by the next new number).
+                line("CF_SET_AT_RESTORE", (ci == 0L || floor(app, "items") != null) && (cl == 0L || floor(app, "logs") != null) && (ci > 0 || cl > 0))
             }
             else -> line("P406", "unknown step")
         }

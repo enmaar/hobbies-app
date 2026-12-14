@@ -54,6 +54,13 @@ object HabitIds {
         "gym stay (record key): habit:fitness:presence:<spot id>" to Regex("^habit:fitness:presence:spot_[0-9a-z]{1,32}$"),
     )
 
+    /**
+     * P4 safety closeout (ChatGPT F06): the grammar enforced at write time. A claim id the habit features write must match
+     * exactly one shape of [GRAMMAR]; the habit and gym stores pass this to every box change, so a malformed or ambiguous id
+     * is refused (BOX-E43) instead of being saved.
+     */
+    fun isValid(id: String): Boolean = id.length <= 200 && GRAMMAR.count { it.second.matches(id) } == 1
+
     /** The parts of an event id, or null when it isn't one. */
     fun parse(eventId: String): Triple<String, LocalDate, String>? = EVENT.matchEntire(eventId)?.let { m ->
         runCatching { Triple(m.groupValues[1], LocalDate.parse(m.groupValues[2]), m.groupValues[3]) }.getOrNull()
