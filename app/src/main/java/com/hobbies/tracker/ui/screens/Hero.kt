@@ -717,6 +717,7 @@ private fun BossCard(b: Boss) {
 private fun QuestsCard(h: Hero) = Column {
     val ctx = LocalContext.current
     Section("Daily quests") {
+        GameMasterLine(h)
         Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. Each gives 25 gold and a sticker (common to very rare). All three: +50 gold.", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         h.quests.forEach { q ->
