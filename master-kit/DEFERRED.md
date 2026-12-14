@@ -408,3 +408,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Source | Finding | Target | Status |
 |---|---|---|---|
 | P5-02 design check M8 | "Finish N titles of a series" personal goal needs a series field that items don't have (Room migration); left out of P5-02 | later batch with a series field (P6/P7 or owner ask) | Open |
+
+## P5-02a (next reward bar, D178) internal reviews, 2026-12-14
+| Finding | What | Target | Status |
+|---|---|---|---|
+| Review A F2 / B round 2 F2 | Replay bosses (run 2+) are shown without a number ("no reliable number right now"): a number needs the B21 replay caps that count only logged progress in the run (design §3.1). | P5-02b or later | Open |
+| Round 2 A 1 | A replay of a title with an unknown length says "no reliable number right now" instead of "length not known" (the replay check comes first). Wording only. | P5-02b | Open |
+| Round 2 A 3 | After an undo, an unpaid drop at or below the current drop count is not hinted on the bar (the next reward round pays it; nothing is promised wrongly). | later polish | Open |
+| Review A F6 | The new item below the hero card moves Hero's tiles one row down; full-suite Hero checks that read the tiles should be watched at the phase-end full run. | P4-17b / phase-end run | Open |
+| Review B F6 | Calm mode is read when the bar is drawn (quiet hours are not reactive): it changes at the next redraw or the minute tick. Colour only; wording is always neutral. | none (accepted) | Open |

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -252,8 +253,10 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 
 /** A light text action inside a row ("Change", "Allow"). [danger] makes it rose for things that remove or stop. */
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, enabled: Boolean = true, danger: Boolean = false) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = Dim.touch)) {
+fun TextAction(text: String, onClick: () -> Unit, enabled: Boolean = true, danger: Boolean = false, description: String? = null) {
+    // P5-02a: [description] gives a screen reader the row's context ("Pin: 40 XP to Level 13") on the button itself.
+    val m = Modifier.heightIn(min = Dim.touch).let { if (description != null) it.semantics { contentDescription = description } else it }
+    TextButton(onClick = onClick, enabled = enabled, modifier = m) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = if (!enabled) C.Faint else if (danger) C.Rose else C.Violet)
     }
 }

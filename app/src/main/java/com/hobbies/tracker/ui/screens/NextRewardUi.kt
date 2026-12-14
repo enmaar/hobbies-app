@@ -79,9 +79,8 @@ fun NextRewardBar(hero: Hero, prefs: Settings, modifier: Modifier = Modifier, re
                     Text(c.emoji, fontSize = 14.sp)
                     Spacer(Modifier.width(8.dp))
                     Text(c.line, color = if (c.confidence == NextReward.Confidence.UNKNOWN) C.Faint else C.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    androidx.compose.foundation.layout.Box(Modifier.semantics { contentDescription = (if (reward.pinned == c.key) "Unpin: " else "Pin: ") + c.line }) {
-                        if (reward.pinned == c.key) TextAction("Unpin", { pin(null) }) else TextAction("Pin", { pin(c.key) })
-                    }
+                    if (reward.pinned == c.key) TextAction("Unpin", { pin(null) }, description = "Unpin: " + c.line)
+                    else TextAction("Pin", { pin(c.key) }, description = "Pin: " + c.line)
                 }
             }
             Note("A view only: rewards are paid by the game as before. \"About\" numbers come from a looked-up length; with no known length there is no number.")
