@@ -2894,7 +2894,7 @@ p412b "a cut-off newest copy is skipped on a new phone" "$(val "$r" RESTORE_CODE
 # makes newer backups; a phone on the new code that restores them gets the newest data and keeps the new code.
 p412b "key age: a new phone learns the copy's generation" "$(val "$r" KEY_GEN)/$(val "$r" MAX_KEY_GEN)" "3/3"
 r=$(hook --es test_p412b "newphone,restoreolder:old"); echo "$r" | grep -E "^(RESTORE|KEY_GEN|MAX_KEY)"
-p412b "key age: a phone given only the old code restores an older copy, generation 1, and remembers 3 was seen" "$(val "$r" RESTORE_CODE)/$(val "$r" KEY_GEN)/$(val "$r" MAX_KEY_GEN)" "OK/1/3"
+p412b "key age: a phone given only the old code restores an older copy, generation 1 (unopened newer labels don't count)" "$(val "$r" RESTORE_CODE)/$(val "$r" KEY_GEN)/$(val "$r" MAX_KEY_GEN)" "OK/1/1"
 r=$(hook --es test_p412b "add:1,backup"); echo "$r" | grep -E "^(BACKUP|FOLDER_KEY|COPY)"; h3=$(val "$r" BOX_HASH)
 p412b "key age: its newer backup carries generation 1" "$(val "$r" BACKUP)/$(val "$r" FOLDER_KEY_GEN)/$(val "$r" COPY_ERROR)" "ok/1/none"
 r=$(hook --es test_p412b "newphone,restore:right"); echo "$r" | grep -E "^(RESTORE|BOX_ON)"

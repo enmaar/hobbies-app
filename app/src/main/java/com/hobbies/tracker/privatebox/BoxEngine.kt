@@ -179,10 +179,15 @@ class BoxEngine(
     private fun ageOf(g: Long) = if (keyAges && g in 1..MAX_SANE_KEY_GEN) g else 0L
     private fun maxGenOf(m: Map<String, String>) = ageOf(m[MAX_KEY_GEN]?.toLongOrNull() ?: 0L)
 
-    /** The generation a new recovery code gets: one more than anything this phone has seen or handed out for its box. */
-    private fun nextKeyGen(m: Map<String, String>): Long = if (!keyAges) 0L else
-        (maxOf(maxGenOf(m), keys.read().entries.filter { it.boxId == m[BOX_ID] }.maxOfOrNull { ageOf(it.keyGen) } ?: 0L) + 1)
-            .coerceAtMost(MAX_SANE_KEY_GEN)
+    /**
+     * The generation a new recovery code gets: one more than anything this phone has seen (verified) or handed out for its box.
+     * ChatGPT closeout F01: once the ages are used up the new code gets NO age (0, the earlier rules), never a repeated one.
+     */
+    private fun nextKeyGen(m: Map<String, String>): Long {
+        if (!keyAges) return 0L
+        val top = maxOf(maxGenOf(m), keys.read().entries.filter { it.boxId == m[BOX_ID] }.maxOfOrNull { ageOf(it.keyGen) } ?: 0L)
+        return if (top >= MAX_SANE_KEY_GEN) 0L else top + 1
+    }
 
     private fun currentK(m: Map<String, String>): ByteArray? = m[KEY_ID]?.let { keys.read().entry(it) }?.let(::keyOf)
 
@@ -682,17 +687,23 @@ class BoxEngine(
         val knownGen = ageOf(known?.keyGen ?: 0)
         val copyGen = if (knownGen > 0) knownGen else hdrGen
         val genConflict = knownGen > 0 && hdrGen > 0 && knownGen != hdrGen
-        val curGen = if (on) ageOf(keys.read().entry(m[KEY_ID]!!)?.keyGen ?: 0) else 0L
         if (known == null) keys.add(KeyFile.Entry(p.header.boxId, p.header.keyId,
             B64.e(wrapper.wrap(p.k, localAad(p.header.boxId, p.header.keyId))), B64.e(p.parts.wrapR), BoxCrypto.sha256Hex(p.parts.wrapR), clock(), hdrGen))
         else if (renew) rewrapLocal(known, p.k)
         if (known != null && knownGen == 0L && hdrGen > 0) keys.learnGen(p.header.keyId, hdrGen)
+        // ChatGPT closeout F02: the current key's age is read only AFTER the verified copy above taught it (the copy may be
+        // under the current key), so switching and adopting both compare against the authenticated age.
+        val curGen = if (on) ageOf(keys.read().entry(m[KEY_ID]!!)?.keyGen ?: 0) else 0L
         val retired = if (on) retiredOf(m) else emptySet()
         val pending = m[PENDING_KEY]?.takeIf { it.isNotBlank() && on && it !in retired }
-        // P4-17c: with both ages known, a pending key is adopted only when it is the newer code.
-        val adoptGen = p.adopt?.let { a -> keys.read().entry(a.keyId)?.keyGen?.let(::ageOf)?.takeIf { it > 0 } ?: ageOf(a.keyGen) } ?: 0L
+        // P4-17c: the same age rules as for switching: a learnt age is fixed (a disagreeing label never adopts), and with both
+        // ages known the pending key is adopted only when it is the newer code. An unknown age keeps the earlier rule.
+        val adoptKnown = p.adopt?.let { a -> ageOf(keys.read().entry(a.keyId)?.keyGen ?: 0) } ?: 0L
+        val adoptHdr = ageOf(p.adopt?.keyGen ?: 0)
+        val adoptGen = if (adoptKnown > 0) adoptKnown else adoptHdr
+        val adoptConflict = adoptKnown > 0 && adoptHdr > 0 && adoptKnown != adoptHdr
         val adopt = p.adopt?.takeIf { it.keyId == pending && it.boxId == p.header.boxId && it.keyId != p.header.keyId && !rotationFile.exists() &&
-            (curGen == 0L || adoptGen == 0L || adoptGen > curGen) }
+            !adoptConflict && (curGen == 0L || adoptGen == 0L || adoptGen > curGen) }
         if (adopt != null && keys.read().entry(adopt.keyId) == null) keys.add(KeyFile.Entry(adopt.boxId, adopt.keyId,
             B64.e(wrapper.wrap(adopt.k, localAad(adopt.boxId, adopt.keyId))), B64.e(adopt.wrapR), BoxCrypto.sha256Hex(adopt.wrapR), clock(), adoptGen))
         else if (adopt != null && adoptGen > 0) keys.learnGen(adopt.keyId, adoptGen)
@@ -739,8 +750,9 @@ class BoxEngine(
             put(RUN, maxOf(m[RUN]?.toLongOrNull() ?: 0, p.header.run).toString())
             put(REGISTRY, json.encodeToString(registrySer, registryOf(m) + (name to p.header.keyId)))
             nextGen(m).let { put(it.first, it.second) }
-            if (keyAges) put(MAX_KEY_GEN, (listOf(if (m[BOX_ID] == p.header.boxId) maxGenOf(m) else 0L, hdrGen, adoptGen) +
-                p.keyGens.values.map(::ageOf)).max().toString())
+            // Only verified ages raise the counter: the restored copy's own label and the adopted copy's (both opened).
+            if (keyAges) put(MAX_KEY_GEN, listOf(if (m[BOX_ID] == p.header.boxId) maxGenOf(m) else 0L, hdrGen,
+                if (adopt != null) adoptHdr else 0L).max().toString())
             if (!on) put(POINTER, json.encodeToString(BoxPointer.serializer(),
                 BoxPointer(p.header.boxId, p.header.keyId, p.header.run, BoxCrypto.sha256Hex(p.parts.prefix + p.parts.sealed))))
         }
@@ -894,11 +906,8 @@ class BoxEngine(
             }
         }
         val byBox = readable.groupBy { it.header.boxId }
-        // P4-17c: every generation in this box's copy headers is remembered (never lowered), so a new code made here later
-        // is newer than every code already in the folder, even when this restore is cancelled.
-        if (keyAges && own != null) byBox[own]?.maxOfOrNull { ageOf(it.header.keyGen) }?.let { top ->
-            lock.withLock { val m = rows.meta(); if (m[BOX_ID] == own && top > maxGenOf(m)) rows.setMeta(mapOf(MAX_KEY_GEN to top.toString())) }
-        }
+        // ChatGPT closeout F01: labels read here are NOT verified yet (nothing decrypted), so they never raise the counter;
+        // only the ages of copies a restore actually opens do (in [commit]).
         val order = byBox.keys.sortedWith(compareBy<String>({ it != own }, { preferBoxes.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
             { -byBox.getValue(it).maxOf { h -> h.header.run } }))
         for (box in order) {
