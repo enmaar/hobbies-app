@@ -402,3 +402,9 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Closeout B L5 | "count:OK" is reported when only the stay ended (a visit was already live or the day is no longer editable) | P4-17 | Open |
 | Closeout test gap | Permission loss during the reading and FitnessApp's alarm/alert calls are covered by code review and the emulator hooks, not by unit tests | P4-17 | Open |
 
+
+### P5-02 early design (2026-12-13)
+
+| Source | Finding | Target | Status |
+|---|---|---|---|
+| P5-02 design check M8 | "Finish N titles of a series" personal goal needs a series field that items don't have (Room migration); left out of P5-02 | later batch with a series field (P6/P7 or owner ask) | Open |
