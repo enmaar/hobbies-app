@@ -719,6 +719,7 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
     val scope = rememberCoroutineScope()
     val readOnly by ctx.rpgStore.readOnly.collectAsState()
     Section("Daily quests") {
+        GameMasterLine(h)
         Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. Each gives 25 gold and a sticker (common to very rare). All three: +50 gold." +
             (if (h.quests.any { it.tier.isNotEmpty() } && h.quests.size < 3) " (The +50 needs three quests; days with fewer hobbies have none.)" else "") +
             if (h.quests.any { it.tier.isNotEmpty() }) " You can swap a quest once or skip it; nothing is lost." else "", color = C.Muted, fontSize = 12.sp)

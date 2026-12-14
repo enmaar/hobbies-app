@@ -488,3 +488,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P5-02b review r2 B-N1 | A quest paid and then undone still shows Skip; tapping it only says "Couldn't skip" (nothing changes) | numbers follow-up | Open |
 | P5-02b review r2 A-N4 | A +1 landing in the same instant as a Swap tap can make a just-finished quest look unlocked; at worst that one quest's pay is lost, never paid twice | rethink | Open |
 | P5-02b review r2 A-N3 | The device check builds today's saved day through the test hook; the reward round's own first assignment is proved by unit tests only (the emulator can't wait for 04:00) | rethink | Open (accepted) |
+
+## P5-02c (local game master), review lows
+- The visible story is re-read when the hero changes, not on every story change: a choice picked in the story may still read "waiting" until the next hero refresh. Key it on a story-change signal when the story UI lands.
+- The story rows appear one frame after the line (Room read); reserve space if it shows on the phone.
+- The AI game master (P6-04) must pass the same `GameMaster.validate`, banned words included.

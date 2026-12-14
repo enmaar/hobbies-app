@@ -69,6 +69,7 @@ import java.io.File
  *   P5-01 (D170): test_p501 <commands> (the story rails: on, seed, finish, reconcile, backup, restore, get; see P501Hooks)
  *   P5-02b (D182): test_p502b <commands> (saved quests and raids, switch-over copy, swap/skip, goals, format 17; see P502bHooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
+ *   P5-02c (D181): test_p502c <commands> (the local game master on the real hero: gm:on|off, get; see P502cHooks)
  *   P4-16 (D162): test_p416 <commands> (gym visits, rest weeks, the one-tap check and automatic stays on a synthetic sample spot; see P416Hooks)
  *   P4-14b (D158): test_p414b <commands> (favourite hobby, Cozy, safety copy, backup format 15; see P414bHooks)
  *   P4-13a (D154): test_p413 <commands> (generation queue on the free mock: plan, run, script:..., offline:..., cancel:..., get; see P413Hooks)
@@ -151,13 +152,15 @@ object TestHooks {
         val p502a = intent.getStringExtra("test_p502a")
         // P5-02b (D182): saved quests, raids and goals on the device (see P502bHooks).
         val p502b = intent.getStringExtra("test_p502b")
+        // P5-02c (D181): the local game master on the real hero (see P502cHooks).
+        val p502c = intent.getStringExtra("test_p502c")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p501 == null && p502a == null && p502b == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p501 == null && p502a == null && p502b == null && p502c == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -254,6 +257,7 @@ object TestHooks {
                 if (p501 != null) P501Hooks.step(app, p501, out)
                 if (p502a != null) P502aHooks.step(app, p502a, out)
                 if (p502b != null) P502bHooks.step(app, p502b, out)
+                if (p502c != null) P502cHooks.step(app, p502c, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

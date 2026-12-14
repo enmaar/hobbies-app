@@ -86,6 +86,7 @@ fun LazyListScope.homeItems() {
     item { KoboSwitchCard() }
     item { BarCard() }
     item { RewardBarCard() }
+    item { GameMasterCard() }
 }
 
 /** B14: the Continue bar: where it shows and how big. These choices stay on this phone (not in backups or sync). */
