@@ -94,7 +94,7 @@ internal fun GoalsCard(h: Hero, state: AppState) = Column {
         AlertDialog(onDismissRequest = { editing = null }, containerColor = C.Surface,
             title = { Text("Change the target") },
             text = { Column {
-                Field(text, { text = it.filter { c -> c.isDigit() }.take(5) }, unitWord(g, items))
+                Field(text, { text = it.filter { c -> c.isDigit() }.take(if (g.kind == GoalBook.TIME) 3 else 5) }, unitWord(g, items))
                 Text("Raising it keeps your progress. Lowering it starts the count again from now.", color = C.Muted, fontSize = 12.sp)
             } },
             confirmButton = { TextButton(onClick = {
@@ -157,7 +157,7 @@ private fun AddGoalDialog(titles: List<Item>, onDismiss: () -> Unit, onAdd: (Str
                 else ChoiceRow("Title", null, list.map { it.title.take(28) }, pick.coerceAtMost(list.size - 1)) { pick = it }
             }
             if (k == GoalBook.AMOUNT || k == GoalBook.TIME) {
-                Field(amount, { amount = it.filter { c -> c.isDigit() }.take(5) }, if (k == GoalBook.TIME) "Hours" else unitOf(list.getOrNull(pick)?.type).replaceFirstChar { it.uppercase() })
+                Field(amount, { amount = it.filter { c -> c.isDigit() }.take(if (k == GoalBook.TIME) 3 else 5) }, if (k == GoalBook.TIME) "Hours (up to 999)" else unitOf(list.getOrNull(pick)?.type).replaceFirstChar { it.uppercase() })
             }
             if (k == GoalBook.TIME) ChoiceRow("How often", null, listOf("Once", "Every week"), weekly) { weekly = it }
             if (k == GoalBook.CUSTOM) Field(name, { name = it.take(80) }, "Your goal")

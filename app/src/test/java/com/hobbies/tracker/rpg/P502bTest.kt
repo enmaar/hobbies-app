@@ -123,14 +123,24 @@ class P502bTest {
         assertEquals(a, s.assign())
     }
 
-    @Test fun oneHobbyDay_oneQuest_paysTodaysPayOnce() {
+    @Test fun oneHobbyDay_oneQuest_paysTodaysPayOnce_bonusStillNeedsThree() {
         val s = sim(manga())
         s.days(1); s.process()
         assertEquals(listOf("manga"), s.assign()!!.slots.map { it.key })
         val gold = s.st.gold
         repeat(3) { s.log(1) }; s.process(); s.process()
-        assertEquals(listOf("quest:2026-12-01:manga", "questall:2026-12-01"), s.paid.filter { it.contains("2026-12-01") })
-        assertEquals(gold + 25 + 50, s.st.gold)
+        // D182: the all-quests bonus needs three quests until the numbers card (never cheaper than today).
+        assertEquals(listOf("quest:2026-12-01:manga"), s.paid.filter { it.contains("2026-12-01") })
+        assertEquals(gold + 25, s.st.gold)
+        assertFalse(s.hero().questBonusOpen)
+    }
+
+    @Test fun threeHobbyDay_bonusPaysOnce() {
+        val s = sim(manga(), game(), show())
+        s.days(1); s.process()
+        repeat(5) { s.log(1) }; s.log(2, minutes = 60); s.log(3, minutes = 24); s.process(); s.process()
+        assertEquals(1, s.paid.count { it == "questall:2026-12-01" })
+        assertEquals(4, s.paid.count { it.contains("2026-12-01") })
     }
 
     @Test fun emptyDay_noQuests_noClaims() {
@@ -146,7 +156,7 @@ class P502bTest {
         val s = sim(manga(), game())
         s.days(1); s.process()
         s.log(2, units = 1.0, minutes = 600); s.process()
-        assertTrue(s.paid.filter { it.startsWith("quest:2026-12-01") }.size <= 1)
+        assertEquals(listOf("quest:2026-12-01:deck"), s.paid.filter { it.startsWith("quest:2026-12-01") })
     }
 
     @Test fun lateLog_countsForItsOwnGameDay_once() {
@@ -159,6 +169,10 @@ class P502bTest {
         s.process(); s.process()
         assertEquals(1, s.paid.count { it == "quest:2026-12-01:manga" })
         assertEquals(0, s.paid.count { it == "quest:2026-12-02:manga" })
+        // 04:01 the same morning counts for Wednesday.
+        repeat(3) { s.log(1, at = at + 2 * 60_000) }
+        s.process()
+        assertEquals(1, s.paid.count { it == "quest:2026-12-02:manga" })
     }
 
     // ------------------------------------------------------------------ replace / skip
@@ -207,6 +221,52 @@ class P502bTest {
         s.log(2, minutes = 120); s.process()
         assertFalse(s.paid.contains("quest:$today:$other"))
         assertFalse(s.paid.contains("questall:$today"))
+    }
+
+    @Test fun paidQuest_staysLockedAfterItsLogsAreUndone() {
+        val s = sim(manga(), game(), show())
+        s.days(1); s.process()
+        val today = s.gameDay()
+        repeat(3) { s.log(1) }; s.process()
+        assertTrue(s.paid.contains("quest:$today:manga"))
+        s.logs.removeAll { it.itemId == 1L }                  // undone
+        s.process()
+        assertFalse(s.hero().quests.first { it.key == "manga" }.canReplace)
+        val locked = QuestBook.lockedKeys(today, emptySet(), s.st.claimed)
+        assertNull(QuestBook.replace(s.st.stable, today, "manga", setOf(Moment.QUICK, Moment.DECK, Moment.BEDTIME), locked, s.now))
+        assertNull(QuestBook.skip(s.st.stable, today, "manga", locked))
+    }
+
+    @Test fun switchingRound_stillJudgesLastWeeksRaid() {
+        val s = Sim(listOf(manga(), game(), show()), hero().copy(startedAt = t0 - 10 * day)).also { it.process(firstTime = true, switchOk = false) }
+        val at = t0 - 5 * day                                  // week of 2026-11-23, arriving before the update's first round
+        s.log(1, minutes = 200, at = at); s.log(2, minutes = 200, at = at); s.log(3, minutes = 200, at = at)
+        s.process(switchOk = true)
+        assertTrue(s.paid.contains("raid:2026-11-23"))
+        assertTrue(QuestBook.switched(s.st.stable))
+    }
+
+    @Test fun switchOver_clockSetBack_neverLandsOnASettledDayOrWeek() {
+        val s = Sim(listOf(manga()), hero()).also { it.process(firstTime = true, switchOk = false) }
+        s.days(5); s.process(switchOk = false)                 // Saturday 2026-12-05 settled
+        s.now = t0                                             // clock set back to Monday
+        s.process(switchOk = true)
+        assertEquals("2026-12-06", s.st.stable.questsFrom)
+        assertEquals("2026-12-07", s.st.stable.raidsFrom)
+    }
+
+    @Test fun thirtyFiveOpenDays_withATwoQuest_switchOver_thenAZoneChange_nothingRepaidNothingRewritten() {
+        val s = Sim(listOf(manga(), game(), show()), hero().copy(startedAt = t0 - 40 * day), now = t0 - 36 * day).also { it.process(firstTime = true, switchOk = false) }
+        repeat(36) { s.days(1); repeat(5) { s.log(1) }; s.log(2, minutes = 70); s.log(3, minutes = 24); s.process(switchOk = false) }
+        assertTrue("a day with the old two-hobby quest exists", s.st.stable.quests.values.any { "two" in it })
+        val oldQuests = s.st.stable.quests
+        s.process(switchOk = true)
+        val from = s.st.stable.questsFrom
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+        s.days(2); repeat(5) { s.log(1) }; s.process(); s.process()
+        oldQuests.filterKeys { it < from && it in s.st.stable.quests }.forEach { (k, v) -> assertEquals(k, v, s.st.stable.quests[k]) }
+        assertEquals("no reward id paid twice", s.paid.size, s.paid.toSet().size)
+        assertTrue(Ledger.audit(s.st).overPaid.isEmpty())
     }
 
     // ------------------------------------------------------------------ closed days

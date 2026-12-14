@@ -160,8 +160,18 @@ object QuestBook {
         }
     }
 
-    /** True when the all-quests bonus can still be earned on this day (no slot skipped, day not closed). */
-    fun bonusPossible(a: DayAssign): Boolean = !closed(a) && a.slots.none { it.state == SKIPPED } && a.slots.any { it.state == OPEN }
+    /**
+     * True when the all-quests bonus can still be earned on this day: not closed, no slot skipped, and (D182, until the
+     * owner's numbers card) three quests to do, as today, so a day with fewer hobbies never makes the bonus cheaper.
+     */
+    fun bonusPossible(a: DayAssign): Boolean = !closed(a) && a.slots.none { it.state == SKIPPED } && a.slots.count { it.state == OPEN } >= BONUS_QUESTS
+
+    /** D182: the all-quests bonus needs three quests (today's rule) until the numbers card. */
+    const val BONUS_QUESTS = 3
+
+    /** Keys of [d] that are done or already paid (review F1: a paid quest stays locked even if its logs are undone). */
+    fun lockedKeys(d: LocalDate, done: Set<String>, claimed: Set<String>): Set<String> =
+        done + claimed.filter { it.startsWith("quest:$d:") }.map { it.removePrefix("quest:$d:") }
 
     /** The rewards a saved day pays (each once by id; today's gold rules until the numbers card). */
     fun events(d: LocalDate, a: DayAssign, logs: List<LogEntry>, dayOf: (Long) -> LocalDate, g: (Int) -> Int): List<RpgEvent> {

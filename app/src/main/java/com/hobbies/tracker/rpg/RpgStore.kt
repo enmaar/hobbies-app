@@ -154,16 +154,21 @@ class RpgStore(private val context: Context) {
         val prefs = repo.prefs.get()
         val snap = repo.snapshotNow().let { it.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(it.items, prefs.ui.offMoments)) }
         var ok = false
+        val gen = markGuard.current()
         val c = book.update { st ->
-            if (!Stable.canMark(st)) return@update st
+            if (!Stable.canMark(st) || com.hobbies.tracker.backup.RestoreGuard.active || (gen == null || !markGuard.still(gen))) return@update st
             val now = System.currentTimeMillis()
+            // Review F1/F4: only today's saved slots change. The hero is worked out only to know which quests are done;
+            // nothing else it computes (surprise rolls, XP book, bosses) is saved here: that is the reward round's job.
             val h = Rpg.hero(snap, st, prefs.unlocked, prefs.streakFreeze, now)
             val today = h.clock.gameDay(now)
-            val done = h.quests.filter { it.done }.map { it.key }.toSet()
+            val day = Stable.dayKey(today)
+            if (st.stable.assign[day] == null) return@update st
+            val locked = QuestBook.lockedKeys(today, h.quests.filter { it.done }.map { it.key }.toSet(), st.claimed)
             val active = snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet()
-            val sr = h.state.stable
-            val n = if (replace) QuestBook.replace(sr, today, key, active, done, now) else QuestBook.skip(sr, today, key, done)
-            if (n == null) st else { ok = true; st.copy(stable = n) }
+            val n = if (replace) QuestBook.replace(st.stable, today, key, active, locked, now) else QuestBook.skip(st.stable, today, key, locked)
+            val a = n?.assign?.get(day)
+            if (a == null) st else { ok = true; st.copy(stable = st.stable.copy(assign = st.stable.assign + (day to a))) }
         }
         WidgetUpdater.update(context)
         return ok && c.outcome == HeroBook.Outcome.SAVED

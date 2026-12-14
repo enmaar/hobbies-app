@@ -255,6 +255,8 @@ object BackupFormat {
             xp = stable.xp.toSortedMap(), quests = stable.quests.toSortedMap(), golden = stable.golden.toSortedMap(),
             tiers = stable.tiers.toSortedMap(), surpriseDays = stable.surpriseDays.toSortedMap(),
             bosses = stable.bosses.toSortedMap(), runs = stable.runs.toSortedMap(),
+            // P5-02b review F5: the saved quest days and raid weeks get a fixed order too.
+            assign = stable.assign.toSortedMap(), raids = stable.raids.toSortedMap(),
         ),
     )
 }

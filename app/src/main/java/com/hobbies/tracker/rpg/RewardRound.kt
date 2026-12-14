@@ -32,10 +32,16 @@ object RewardRound {
         // P4-07 (D143): replay runs of audiobooks that start from now on count the book position (rule 5: from a moment on;
         // set once, on the migrated stable data; this round's bosses still used the old rule).
         if (stable.speedFrom == 0L) stable = stable.copy(speedFrom = now)
-        // P5-02b (D182): new quest rules from the next game day, new raid rules from the next RPG week (set once).
-        if (switchOk) stable = QuestBook.switchOver(stable, h.clock.gameDay(now))
         val hero = h.copy(state = h.state.copy(stable = stable))
-        return hero to Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
+        // P5-02b review F2: this round's rewards are worked out BEFORE the switch-over stamp (still the old rules), so the
+        // switching round judges last week's raid as before; the stamp only changes the next game day and RPG week.
+        val events = Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
+        // P5-02b (D182, D183): new quest rules from the next game day, new raid rules from the next RPG week (set once),
+        // counted from the markTime floor (review F3), so a clock set back can't land the stamp on a day or week already
+        // judged.
+        if (!switchOk) return hero to events
+        val floor = h.clock.gameDay(Stable.markTime(hero.state, now, zone))
+        return hero.copy(state = hero.state.copy(stable = QuestBook.switchOver(stable, floor))) to events
     }
 
     class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>, val refunds: Map<String, Int> = emptyMap())

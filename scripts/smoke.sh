@@ -3324,13 +3324,15 @@ r=$(hook --es test_p502b "unswitch,fault:copy,round"); echo "$r" | grep -E "^(RO
 p502b "no safety copy = no switch-over (fail closed)" "$(val "$r" SWITCHED)" "false"
 r=$(hook --es test_p502b "round"); echo "$r" | grep -E "^(ROUND|SWITCHED|QFROM_OK|SAFETY|ASSIGNED_TODAY)="
 p502b "with the safety copy: switched, from the next game day, today not on the new rules yet" "$(val "$r" SWITCHED)/$(val "$r" SAFETY)/$(val "$r" QFROM_OK)/$(val "$r" ASSIGNED_TODAY)" "true/true/true/none"
-r=$(hook --es test_p502b "pull"); echo "$r" | grep -E "^(ASSIGNED_TODAY|QUESTS|ACTIVE|GOLD|AUDIT)="
-a=$(val "$r" ASSIGNED_TODAY); n=$(val "$r" ACTIVE)
-p502b "a saved day: at most 3 quests, never more than the hobbies going" "$([ "$a" != none ] && [ "$a" -le 3 ] && echo ok || echo bad)" "ok"
+r=$(hook --es test_p502b "pull"); echo "$r" | grep -E "^(ASSIGNED_TODAY|CLOSED|HOBBIES|QUESTS|GOLD|AUDIT)="
+a=$(val "$r" ASSIGNED_TODAY); n=$(val "$r" HOBBIES)
+p502b "a saved, open day: one quest per hobby going, at most 3" "$(val "$r" CLOSED)/$a" "false/$([ "$n" -gt 3 ] && echo 3 || echo "$n")"
 g0=$(val "$r" GOLD)
-r=$(hook --es test_p502b "swap,skip"); echo "$r" | grep -E "^(SWAP|SKIP|SKIPPED|SWAPPED|GOLD|AUDIT)="
+r=$(hook --es test_p502b "swap,skip"); echo "$r" | grep -E "^(CAN_SWAP|CAN_SKIP|SWAP|SKIP|SKIPPED|SWAPPED|GOLD|AUDIT)="
 p502b "swap/skip change no gold; the ledger stays clean" "$(val "$r" GOLD)/$(val "$r" AUDIT)" "$g0/true"
-p502b "a skip hides a quest" "$([ "$(val "$r" SKIP)" = none ] || [ "$(val "$r" SKIPPED)" -ge 1 ] && echo ok || echo bad)" "ok"
+p502b "a swap is saved whenever one is offered" "$(val "$r" CAN_SWAP)/$(val "$r" SWAP)/$(val "$r" SWAPPED)" "$([ "$(val "$r" CAN_SWAP)" = true ] && echo true/true/1 || echo false/none/0)"
+p502b "a skip hides an open quest whenever one is open" "$(val "$r" CAN_SKIP)/$(val "$r" SKIP)/$(val "$r" SKIPPED)" "$([ "$(val "$r" CAN_SKIP)" = true ] && echo true/true/1 || echo false/none/0)"
+p502b "the device run had a quest to skip (proves the skip path)" "$(val "$r" CAN_SKIP)" "true"
 r=$(hook --es test_p502b "goal"); echo "$r" | grep -E "^(GOAL|GOALS)="
 p502b "two goals added through the store" "$(val "$r" GOAL)/$(val "$r" GOALS)" "true/2"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6

@@ -150,7 +150,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val all = Stickers.all
     val counts = HeroCounts(
         bossesAlive = hero.bosses.count { it.fighting },
-        questsDone = hero.quests.count { it.done },
+        questsDone = hero.quests.count { it.done && !it.skipped },
         questsTotal = hero.quests.count { !it.skipped },
         stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 },
         stickersTotal = all.size,
@@ -720,12 +720,13 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
     val readOnly by ctx.rpgStore.readOnly.collectAsState()
     Section("Daily quests") {
         Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. Each gives 25 gold and a sticker (common to very rare). All three: +50 gold." +
+            (if (h.quests.any { it.tier.isNotEmpty() } && h.quests.size < 3) " (The +50 needs three quests; days with fewer hobbies have none.)" else "") +
             if (h.quests.any { it.tier.isNotEmpty() }) " You can swap a quest once or skip it; nothing is lost." else "", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         if (h.quests.isEmpty()) Text("No quests today: start a title in one of your moments to get some tomorrow.", color = C.Faint, fontSize = 13.sp)
         h.quests.forEach { q ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (q.done) "✅" else q.emoji, fontSize = 20.sp)
+                Text(if (q.done && !q.skipped) "✅" else q.emoji, fontSize = 20.sp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(q.text, color = if (q.done || q.skipped) C.Faint else C.Text)

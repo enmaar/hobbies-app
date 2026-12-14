@@ -498,7 +498,8 @@ object Rpg {
         val quests = when {
             todayAssign != null -> QuestBook.quests(today, todayAssign, logs, titlesNow, gameDay).map { q ->
                 val slot = todayAssign.slots.firstOrNull { it.key == q.key && it.state == QuestBook.OPEN }
-                if (slot != null && !slot.swap && !q.done && q.state == QuestBook.OPEN && QuestBook.candidate(today, todayAssign, slot, active) != null) q.copy(canReplace = true) else q
+                // Review F1: a quest already paid stays locked, even if its logs were undone.
+                if (slot != null && !slot.swap && !q.done && "quest:$today:${q.key}" !in st1.claimed && q.state == QuestBook.OPEN && QuestBook.candidate(today, todayAssign, slot, active) != null) q.copy(canReplace = true) else q
             }
             stable -> questsFor(today, logs, sr.quests[Stable.dayKey(today)] ?: questKeys(today, active), titlesNow, gameDay)
             else -> quests(today, logs, active, titlesNow, gameDay)

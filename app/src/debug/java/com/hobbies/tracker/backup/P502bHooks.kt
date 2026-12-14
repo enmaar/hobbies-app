@@ -45,17 +45,31 @@ object P502bHooks {
             "fault:copy" -> store.failNextCopyForTest = true
             "round" -> line("ROUND", store.process())
             "pull" -> {
+                // Test only: today becomes a fresh saved day (as the next game day would), whatever the core set already
+                // logged; a quest the core set already paid stays claimed, so it is locked and can't pay twice.
                 val h = store.hero()
                 val today = h.clock.gameDay(System.currentTimeMillis())
+                val going = app.repo.activeNow().filter { it.status == Status.ACTIVE }.map { it.moment }.toSet()
                 store.updateForTest { st ->
                     if (!QuestBook.switched(st.stable)) st
-                    else st.copy(stable = st.stable.copy(questsFrom = Stable.dayKey(today), quests = st.stable.quests - Stable.dayKey(today)))
+                    else st.copy(stable = st.stable.copy(questsFrom = Stable.dayKey(today), quests = st.stable.quests - Stable.dayKey(today),
+                        assign = st.stable.assign + (Stable.dayKey(today) to QuestBook.assignDay(today, going, Stable.favourite(st)))))
                 }
                 line("ROUND", store.process())
             }
-            "swap" -> line("SWAP", store.hero().quests.firstOrNull { it.canReplace }?.let { store.questAction(it.key, replace = true) } ?: "none")
-            "skip" -> line("SKIP", store.hero().quests.firstOrNull { !it.done && it.state == QuestBook.OPEN && !it.canReplace }
-                ?.let { store.questAction(it.key, replace = false) } ?: store.hero().quests.firstOrNull { !it.done && it.state == QuestBook.OPEN }?.let { store.questAction(it.key, replace = false) } ?: "none")
+            "swap" -> {
+                val q = store.hero().quests.firstOrNull { it.canReplace }
+                line("CAN_SWAP", q != null)
+                line("SWAP", q?.let { store.questAction(it.key, replace = true) } ?: "none")
+            }
+            "skip" -> {
+                val h = store.hero()
+                val today = h.clock.gameDay(System.currentTimeMillis())
+                val claimed = store.state.value.claimed
+                val q = h.quests.filter { !it.done && it.state == QuestBook.OPEN && "quest:$today:${it.key}" !in claimed }.let { l -> l.firstOrNull { !it.canReplace } ?: l.firstOrNull() }
+                line("CAN_SKIP", q != null)
+                line("SKIP", q?.let { store.questAction(it.key, replace = false) } ?: "none")
+            }
             "goal" -> {
                 val now = System.currentTimeMillis()
                 val item = app.repo.activeNow().minByOrNull { it.id }
@@ -89,6 +103,9 @@ object P502bHooks {
         line("SWITCHED", QuestBook.switched(st.stable))
         line("QFROM_OK", st.stable.questsFrom.isEmpty() || st.stable.questsFrom == Stable.dayKey(today) || st.stable.questsFrom == Stable.dayKey(today.plusDays(1)))
         line("ASSIGNED_TODAY", a?.slots?.size ?: "none")
+        line("CLOSED", a?.let { QuestBook.closed(it) } ?: "none")
+        // Distinct hobbies going (moments with an active pick that can get a quest), for "at most one quest per hobby".
+        line("HOBBIES", app.repo.activeNow().filter { it.status == Status.ACTIVE }.map { it.moment }.toSet().count { it in QuestBook.KEYS })
         line("QUESTS", h.quests.size)
         line("SKIPPED", h.quests.count { it.skipped })
         line("SWAPPED", a?.slots?.count { it.swap } ?: 0)
