@@ -17,6 +17,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.io.File
 import java.nio.file.Files
 
@@ -160,7 +162,12 @@ class PrivateBoxCryptoTest {
     }
 }
 
-class PrivateBoxEngineTest {
+@RunWith(Parameterized::class)
+class PrivateBoxEngineTest(private val ages: Boolean) {
+    companion object {
+        /** P4-17c (D168): every test runs as before (key ages off = a build before P4-17c, age-0 copies) and with key ages. */
+        @JvmStatic @Parameterized.Parameters(name = "keyAges={0}") fun ages() = listOf(false, true)
+    }
     private lateinit var tmp: File
     private var free = 10L shl 30
     private var crashAt: String? = null
@@ -172,7 +179,7 @@ class PrivateBoxEngineTest {
         val rows = MemRows()
         val wrapper = FakeWrapper()
         val root = File(tmp, name).apply { mkdirs() }
-        val engine = BoxEngine(rows, root, wrapper, env, freeBytes = { free },
+        val engine = BoxEngine(rows, root, wrapper, env, freeBytes = { free }, keyAges = ages,
             checkpoint = { s -> if (s == crashAt) { crashAt = null; throw IllegalStateException("crash at $s") } })
     }
 
@@ -581,7 +588,12 @@ class PrivateBoxCrashLogTest {
 }
 
 /** P4-12b ChatGPT closeout (F01–F05): written failing first. */
-class PrivateBoxCloseoutTest {
+@RunWith(Parameterized::class)
+class PrivateBoxCloseoutTest(private val ages: Boolean) {
+    companion object {
+        /** P4-17c (D168): every test runs as before (key ages off = a build before P4-17c, age-0 copies) and with key ages. */
+        @JvmStatic @Parameterized.Parameters(name = "keyAges={0}") fun ages() = listOf(false, true)
+    }
     private lateinit var tmp: File
     private var crashAt: String? = null
 
@@ -592,7 +604,7 @@ class PrivateBoxCloseoutTest {
         val rows = MemRows()
         val wrapper = FakeWrapper()
         val root = File(tmp, name).apply { mkdirs() }
-        val engine = BoxEngine(rows, root, wrapper, "test", freeBytes = { 10L shl 30 },
+        val engine = BoxEngine(rows, root, wrapper, "test", freeBytes = { 10L shl 30 }, keyAges = ages,
             checkpoint = { s -> if (s == crashAt) { crashAt = null; throw IllegalStateException("crash at $s") } })
     }
 
