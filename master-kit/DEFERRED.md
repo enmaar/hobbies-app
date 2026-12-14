@@ -472,3 +472,4 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - More triggers (encounter victory, checkpoints, boss stages, big achievements D173) arrive with their producing batches; private habit milestones never (G09).
 - Frontier sampled on hero/title changes, not per log entry (safe side).
 - Wall script is a text fence (aliases or `with(Story)` could pass); Kotlin `internal` can't fence packages in one module. Revisit if story UI grows.
+- P5-01 closeout lows: `unlockIdOf` on a crafted negative id part fails closed with a generic code; `ent-bound-node` / trigger-mismatch refusals have no dedicated test.
