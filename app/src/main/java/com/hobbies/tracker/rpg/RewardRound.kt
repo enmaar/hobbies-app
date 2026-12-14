@@ -8,7 +8,11 @@ import com.hobbies.tracker.data.Snapshot
  */
 object RewardRound {
     /** The hero for [now] (migrated once and with its stable inputs up to date) and the rewards not paid yet. */
-    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), protect: Set<String> = emptySet()): Pair<Hero, List<RpgEvent>> {
+    /**
+     * [switchOk] (P5-02b, D182): this round may stamp the switch-over to saved quests and raids (the phone passes true
+     * only after its safety copy for it succeeded; fail closed: no copy, the old rules simply go on).
+     */
+    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), protect: Set<String> = emptySet(), switchOk: Boolean = false): Pair<Hero, List<RpgEvent>> {
         // P4-07 (D141): the ledger's checkpoint is the hero exactly as this round found it (once; nothing else changes).
         var st0 = Ledger.ensure(start, now, "update")
         // Final verification 3: a reward the ledger shows as paid but whose claim is missing is claimed again (and noted)
@@ -28,6 +32,8 @@ object RewardRound {
         // P4-07 (D143): replay runs of audiobooks that start from now on count the book position (rule 5: from a moment on;
         // set once, on the migrated stable data; this round's bosses still used the old rule).
         if (stable.speedFrom == 0L) stable = stable.copy(speedFrom = now)
+        // P5-02b (D182): new quest rules from the next game day, new raid rules from the next RPG week (set once).
+        if (switchOk) stable = QuestBook.switchOver(stable, h.clock.gameDay(now))
         val hero = h.copy(state = h.state.copy(stable = stable))
         return hero to Rpg.events(hero, snap).filter { it.id !in hero.state.claimed }
     }
