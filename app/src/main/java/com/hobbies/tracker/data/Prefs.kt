@@ -91,6 +91,8 @@ data class Settings(
     val ui: UiPrefs = UiPrefs(),
     /** B14: the Continue bar's own choices. On this phone only: not backed up, not synced. */
     val bar: BarPrefs = BarPrefs(),
+    /** P5-02a (D178): the next reward bar's choices (Home switch, pin). On this phone only: not backed up, not synced. */
+    val reward: RewardBarPrefs = RewardBarPrefs(),
 ) {
     companion object {
         const val DEFAULT_LISTEN = "com.acmeandroid.listen"
@@ -157,6 +159,7 @@ class Prefs(private val context: Context) {
         /** B12: [UiPrefs] as one JSON text (defaults left out). */
         val ui = stringPreferencesKey("ui_prefs")
         val bar = stringPreferencesKey("continue_bar")
+        val reward = stringPreferencesKey("reward_bar")
         fun sync(source: String) = stringPreferencesKey("sync_$source")
         fun widgetMoment(id: Int) = stringPreferencesKey("widget_moment_$id")
     }
@@ -221,6 +224,7 @@ class Prefs(private val context: Context) {
         widgetTick = this[K.widgetTick] ?: 0,
         ui = UiPrefs.decode(this[K.ui]),
         bar = BarPrefs.decode(this[K.bar]),
+        reward = RewardBarPrefs.decode(this[K.reward]),
     )
 
     suspend fun setCar(address: String?, name: String?) = context.store.edit {
@@ -320,6 +324,9 @@ class Prefs(private val context: Context) {
     /** B12: the stored text as is (for the backup and its check). */
     /** B14: the Continue bar's choices (this phone only). */
     suspend fun updateBar(change: (BarPrefs) -> BarPrefs) = context.store.edit { it[K.bar] = BarPrefs.encode(change(BarPrefs.decode(it[K.bar]))) }
+
+    /** P5-02a: the next reward bar's choices (this phone only). */
+    suspend fun updateReward(change: (RewardBarPrefs) -> RewardBarPrefs) = context.store.edit { it[K.reward] = RewardBarPrefs.encode(change(RewardBarPrefs.decode(it[K.reward]))) }
 
     suspend fun uiText(): String = UiPrefs.encode(get().ui)
 
