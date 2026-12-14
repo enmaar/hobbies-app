@@ -89,6 +89,10 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
 
     // P4-12b (D159): the private box pointer (a phone without a box: none, nothing is opened).
     override suspend fun readPrivatePointer() = com.hobbies.tracker.privatebox.PrivateBox.pointer(c)
+
+    // P5-01 (D170): the story canon (a phone that never switched the story on has no story.db, and gets none).
+    override suspend fun readStory() = com.hobbies.tracker.story.Story.readForBackup(c)
+    override suspend fun replaceStory(s: com.hobbies.tracker.story.StoryState) = com.hobbies.tracker.story.Story.replaceForRestore(c, s)
 }
 
 /** One backup you can go back to, kept on the phone. */

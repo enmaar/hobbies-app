@@ -53,6 +53,9 @@ jobs:
       - name: Hobbies Test hook guard
         run: bash scripts/check-test-hooks.sh --self-test && bash scripts/check-test-hooks.sh
 
+      - name: Story spoiler wall (P5-01, D170) - only the story package opens story.db
+        run: bash scripts/check-story-wall.sh --self-test && bash scripts/check-story-wall.sh
+
       # P4-12b (D159, G09): only a known set of files may use the private box; no network or logging inside it.
       - name: Private box boundary
         run: bash scripts/check-private-boundary.sh --self-test && bash scripts/check-private-boundary.sh

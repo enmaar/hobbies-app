@@ -1,0 +1,381 @@
+package com.hobbies.tracker.story
+
+import com.hobbies.tracker.data.Ids
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.rpg.RpgState
+
+/** What the spoiler wall lets out: unlocked nodes, the visible version of each fact, the owed count. Nothing locked. */
+data class StoryView(
+    val active: Boolean,
+    val nodes: List<VisibleNode>,
+    val facts: List<VisibleFact>,
+    val choices: List<VisibleChoice>,
+    /** Chapters earned but not written yet. Counts only OWED/BOUND entitlements, never prepared nodes. */
+    val owed: Int,
+)
+data class VisibleNode(val id: String, val arc: String, val position: Int, val kind: String, val text: String, val assets: List<String>, val revised: Boolean, val older: List<Revision>)
+data class VisibleFact(val id: String, val kind: String, val text: String, val v: Int)
+data class VisibleChoice(val id: String, val node: String, val options: List<String>, val pick: String?, val locked: Boolean)
+
+/** A title finished before the story began: a legend of the hero's past in the prologue. Grants nothing. */
+data class Legend(val itemId: Long, val run: Int, val title: String, val finishedAt: Long)
+
+/**
+ * P5-01 (D170–D173): the deterministic story rules. No AI, no rewards: nothing here changes the hero, XP, gold or items.
+ */
+object StoryRules {
+    // D128 kinds (registered in Ids.KINDS).
+    const val ARC = "arc"; const val ENT = "sent"; const val NODE = "snd"; const val FACT = "fact"; const val CHOICE = "choice"; const val UNLOCK = "unlock"
+
+    const val OWED = "OWED"; const val BOUND = "BOUND"; const val UNLOCKED = "UNLOCKED"; const val WITHDRAWN = "WITHDRAWN"
+    const val PLANNED = "PLANNED"; const val PREPARED = "PREPARED"; const val REVISED = "REVISED"; const val CANCELLED = "CANCELLED"
+    val ENT_STATES = setOf(OWED, BOUND, UNLOCKED, WITHDRAWN)
+    val NODE_STATES = setOf(PLANNED, PREPARED, UNLOCKED, REVISED, CANCELLED)
+    val NODE_KINDS = setOf("CHAPTER", "SCENE", "PANELS")
+    /** Entitlement classes: a true finish earns a chapter, an encounter victory a short panel sequence, a big achievement a scene (D173). */
+    const val CHAPTER = "chapter"; const val PANELS = "panels"; const val SCENE = "scene"
+    val CLASSES = setOf(CHAPTER, PANELS, SCENE)
+    const val CANON = "canon"; const val BELIEF = "belief"; const val DRAFT = "draft"
+    val VIS = setOf(CANON, BELIEF, DRAFT)
+    val FACT_KINDS = setOf("character", "place", "faction", "magic", "artifact", "mystery", "event")
+    const val MAIN = "arc:main"
+
+    fun unlocked(n: Node) = n.state == UNLOCKED || n.state == REVISED
+    fun titleArc(itemId: Long) = Ids.derived(ARC, "t$itemId")
+
+    // ---------------------------------------------------------------- triggers (from recorded rewards only, C05)
+
+    /**
+     * The story triggers in the hero. In P5-01 only a true finish: every completion record, one trigger per title run (a
+     * finish marked by mistake and later made real is the same trigger, D172). A finish also pays its boss `kill:` reward,
+     * so kills are NOT separate triggers (that would earn two chapters for one finish). Encounter victories, checkpoints,
+     * boss stages and big achievements (D173) become triggers with the batches that produce them; private habit
+     * milestones never do (G09: they stay in the private box).
+     */
+    fun triggers(hero: RpgState): List<Trigger> {
+        val out = mutableListOf<Trigger>()
+        for ((key, runs) in hero.stable.runs) {
+            val itemId = key.toLongOrNull()?.takeIf { it > 0 } ?: continue
+            runs.records.groupBy { it.run }.forEach { (run, recs) ->
+                if (run < 1) return@forEach
+                val live = recs.filter { !it.withdrawn }
+                val at = (live.ifEmpty { recs }).minOf { it.finishedAt }
+                out += Trigger("finish", listOf(itemId, run), titleArc(itemId), CHAPTER, at, live.isNotEmpty())
+            }
+        }
+        return out.sortedWith(compareBy({ it.at }, { it.entId }))
+    }
+
+    /** The legends of the prologue: completions before [storyFrom] (unknown dates never count as after). */
+    fun prologue(hero: RpgState, storyFrom: Long): List<Legend> = if (storyFrom <= 0) emptyList() else
+        hero.stable.runs.values.flatMap { it.records }.filter { !it.withdrawn && it.finishedAt < storyFrom }
+            .map { Legend(it.itemId, it.run, it.title, it.finishedAt) }.sortedWith(compareBy({ it.finishedAt }, { it.itemId }))
+
+    /**
+     * The logged position of a title in its own units (chapter, %, or season×10000+episode), or null
+     * when nothing was logged. Only the owner's logged progress: never provider metadata (lengths, episode lists).
+     */
+    fun position(i: Item): Double? = when (i.type) {
+        MediaType.MANGA, MediaType.AUDIOBOOK -> i.chapter.takeIf { it > 0 }?.toDouble()
+        MediaType.EBOOK -> i.percent.takeIf { it > 0 }?.toDouble()
+        // Season and episode as the owner logged them (season × 10000 + episode): no provider episode lists needed.
+        MediaType.ANIME, MediaType.SERIES -> if (i.episode > 0 && i.season >= 1) (i.season * 10000L + i.episode).toDouble() else null
+        // Percent only: hours are another unit and can't share one frontier with it.
+        MediaType.GAME -> i.percent.takeIf { it > 0 }?.toDouble()
+    }
+
+    // ---------------------------------------------------------------- reconcile (start-up and after hero changes)
+
+    /**
+     * Brings the canon in line with the recorded triggers (C03 order: the hero claim exists → entitlement → unlock;
+     * never the other way). Idempotent. Off (no storyFrom) = no change. [seen] = positions logged now (raises frontiers only).
+     */
+    fun reconcile(s0: StoryState, triggers: List<Trigger>, seen: List<Frontier>, now: Long): Pair<StoryState, List<UnlockRecord>> {
+        if (!s0.active) return s0 to emptyList()
+        var s = raiseFrontiers(s0, seen)
+        for (t in triggers) {
+            if (t.at < s.storyFrom) continue
+            val e = s.ent(t.entId)
+            s = when {
+                e == null && t.live -> ensureArc(s, t.arc).let { it.copy(ents = it.ents + Entitlement(t.entId, t.kind, t.arc, t.cls, t.at, OWED)) }
+                e != null && e.state == WITHDRAWN && t.live -> replaceEnt(s, e.copy(state = OWED, node = null))
+                e != null && (e.state == OWED || e.state == BOUND) && !t.live -> replaceEnt(s, e.copy(state = WITHDRAWN, node = null))
+                else -> s
+            }
+        }
+        // Oldest entitlement first; repeated until nothing more unlocks (an unlock can open a node another one waits for).
+        val events = mutableListOf<UnlockRecord>()
+        do {
+            val before = events.size
+            for (e in s.ents.filter { it.state == OWED || it.state == BOUND }.sortedWith(compareBy({ it.at }, { it.id }))) {
+                val cur = s.ent(e.id)!!
+                val candidate = cur.node?.let { s.node(it) }?.takeIf { it.state == PREPARED } ?: nextNode(s, cur) ?: continue
+                if (unlockProblem(s, cur, candidate, now) == null) {
+                    s = unlock(s, cur.id, candidate.id, now)
+                    events += s.unlocks.first { it.ent == cur.id }
+                } else if (cur.node != candidate.id) s = replaceEnt(s, cur.copy(state = BOUND, node = candidate.id))
+            }
+        } while (events.size > before)
+        return s.sorted() to events
+    }
+
+    /** The first prepared node of the entitlement's arc and class, in story order, that no other entitlement waits for. */
+    private fun nextNode(s: StoryState, e: Entitlement): Node? {
+        val taken = s.ents.filter { it.id != e.id && it.state == BOUND }.mapNotNull { it.node }.toSet()
+        return s.nodes.filter { it.arc == e.arc && it.cls == e.cls && it.state == PREPARED && it.id !in taken && routeOpen(s, it) }
+            .minWithOrNull(compareBy({ it.position }, { it.id }))
+    }
+
+    private fun routeOpen(s: StoryState, n: Node): Boolean = n.route?.let { r -> s.choice(r.choice)?.pick.let { it == null || it == r.option } } ?: true
+
+    fun raiseFrontiers(s: StoryState, seen: List<Frontier>): StoryState {
+        if (seen.isEmpty()) return s
+        val m = s.frontiers.associateBy { it.key }.toMutableMap()
+        for (f in seen) { if (f.itemId <= 0 || f.run < 1 || f.pos.isNaN() || f.pos <= 0) continue
+            val old = m[f.key]; if (old == null || f.pos > old.pos) m[f.key] = f }
+        return s.copy(frontiers = m.values.sortedBy { it.key })
+    }
+
+    // ---------------------------------------------------------------- unlock (deterministic)
+
+    /** Why [n] can't fulfil [e] now (a fixed code), or null when every rule holds. */
+    fun unlockProblem(s: StoryState, e: Entitlement, n: Node, now: Long): String? {
+        if (!s.active) return "off"
+        if (e.state != OWED && e.state != BOUND) return "ent-state"
+        if (e.state == BOUND && e.node != n.id) return "ent-bound-elsewhere"
+        if (e.at < s.storyFrom) return "before-story"
+        if (s.unlocks.any { it.ent == e.id }) return "ent-already-unlocked"
+        if (n.state != PREPARED) return "node-state"
+        if (n.arc != e.arc || n.cls != e.cls) return "node-class"
+        if (n.deps.any { d -> s.node(d)?.let { unlocked(it) } != true }) return "deps"
+        if (n.facts.any { f -> visibleFact(s, f) == null }) return "facts"
+        n.route?.let { r -> if (s.choice(r.choice)?.pick != r.option) return "choice" }
+        n.media?.let { m -> val f = s.frontier(m.itemId, m.run); if (f == null || m.pos > f) return "media" }
+        if (n.canon != s.canon) validationProblem(s, n)?.let { return it }
+        return null
+    }
+
+    /** The validator a prepared node passes again when the canon moved on (references still exist and are not cancelled). */
+    fun validationProblem(s: StoryState, n: Node): String? {
+        if (n.deps.any { d -> s.node(d).let { it == null || it.state == CANCELLED } }) return "deps-gone"
+        if (n.facts.any { f -> s.facts.none { it.id == f } }) return "facts-gone"
+        n.route?.let { r -> val c = s.choice(r.choice) ?: return "choice-gone"; if (r.option !in c.options) return "choice-gone" }
+        return null
+    }
+
+    fun unlock(s: StoryState, entId: String, nodeId: String, now: Long): StoryState {
+        val e = s.ent(entId) ?: throw StoryError("unlock:no-ent")
+        val n = s.node(nodeId) ?: throw StoryError("unlock:no-node")
+        unlockProblem(s, e, n, now)?.let { throw StoryError("unlock:$it") }
+        val unlockId = unlockIdOf(e.id)
+        val chosen = n.route?.choice
+        return s.copy(
+            nodes = s.nodes.map { if (it.id == n.id) it.copy(state = UNLOCKED, canon = s.canon) else it },
+            ents = s.ents.map { if (it.id == e.id) it.copy(state = UNLOCKED, node = n.id) else it },
+            unlocks = s.unlocks + UnlockRecord(unlockId, e.id, n.id, now, s.canon),
+            choices = s.choices.map { if (it.id == chosen) it.copy(locked = true) else it },
+        ).sorted()
+    }
+
+    // ---------------------------------------------------------------- the spoiler wall's view
+
+    /** The newest version of a fact whose introducing node is unlocked (canon or a character's belief; never a draft). */
+    fun visibleFact(s: StoryState, factId: String): FactVersion? = s.facts.firstOrNull { it.id == factId }?.versions
+        ?.filter { v -> v.vis != DRAFT && s.node(v.by)?.let { unlocked(it) } == true }?.maxByOrNull { it.v }
+
+    fun view(s: StoryState): StoryView = StoryView(
+        active = s.active,
+        nodes = s.nodes.filter { unlocked(it) }.sortedWith(compareBy({ it.arc }, { it.position }, { it.id }))
+            .map { VisibleNode(it.id, it.arc, it.position, it.kind, it.text, it.assets, it.revisions.isNotEmpty(), it.revisions) },
+        facts = s.facts.mapNotNull { f -> visibleFact(s, f.id)?.let { VisibleFact(f.id, f.kind, it.text, it.v) } },
+        choices = s.choices.filter { c -> s.node(c.node)?.let { unlocked(it) } == true }.map { VisibleChoice(it.id, it.node, it.options, it.pick, it.locked) },
+        owed = s.ents.count { it.state == OWED || it.state == BOUND },
+    )
+
+    // ---------------------------------------------------------------- planning, choices, corrections
+
+    fun activate(s: StoryState, now: Long): StoryState = if (s.active) s else s.copy(storyFrom = now)
+
+    fun ensureArc(s: StoryState, id: String): StoryState = if (s.arcs.any { it.id == id }) s else
+        s.copy(arcs = (s.arcs + Arc(id, id.removePrefix("$ARC:t").toLongOrNull().takeIf { id != MAIN })).sortedBy { it.id })
+
+    /** A new node (PLANNED or PREPARED) with a fresh minted id; a cancelled node's id is never reused (its row stays). */
+    fun plan(s: StoryState, n: Node): StoryState {
+        if (!isMinted(n.id, NODE) || s.node(n.id) != null) throw StoryError("plan:id")
+        if (n.state != PLANNED && n.state != PREPARED) throw StoryError("plan:state")
+        if (n.kind !in NODE_KINDS || n.cls !in CLASSES || n.position < 0) throw StoryError("plan:kind")
+        if (s.arcs.none { it.id == n.arc }) throw StoryError("plan:arc")
+        if (n.revisions.isNotEmpty() || n.version != 1) throw StoryError("plan:version")
+        val c = n.copy(canon = s.canon)
+        validationProblem(s, c)?.let { throw StoryError("plan:$it") }
+        return s.copy(nodes = s.nodes + c).sorted()
+    }
+
+    /** Writes or fixes a locked node freely (nobody has read it): new canon version (§3.6). */
+    fun prepare(s: StoryState, nodeId: String, text: String, assets: List<String>): StoryState {
+        val n = s.node(nodeId) ?: throw StoryError("prepare:no-node")
+        if (n.state != PLANNED && n.state != PREPARED) throw StoryError("prepare:state")
+        val canon = s.canon + 1
+        return s.copy(canon = canon, nodes = s.nodes.map { if (it.id == nodeId) it.copy(state = PREPARED, text = text, assets = assets, canon = canon) else it })
+    }
+
+    /** A new version of a fact, introduced by a node nobody has read yet (so visible canon never changes behind the reader). */
+    fun addFact(s: StoryState, factId: String, kind: String, text: String, by: String, vis: String): StoryState {
+        if (!isMinted(factId, FACT) || kind !in FACT_KINDS || vis !in VIS) throw StoryError("fact:bad")
+        val n = s.node(by) ?: throw StoryError("fact:no-node")
+        if (n.state != PLANNED && n.state != PREPARED) throw StoryError("fact:node-state")
+        val old = s.facts.firstOrNull { it.id == factId }
+        if (old != null && old.kind != kind) throw StoryError("fact:kind")
+        val f = Fact(factId, kind, (old?.versions.orEmpty() + FactVersion((old?.versions?.maxOf { it.v } ?: 0) + 1, text, by, vis)))
+        return s.copy(canon = s.canon + 1, facts = (s.facts.filter { it.id != factId } + f).sortedBy { it.id })
+    }
+
+    fun addChoice(s: StoryState, nodeId: String, options: List<String>): StoryState {
+        if (s.node(nodeId) == null || options.size < 2 || options.distinct() != options) throw StoryError("choice:bad")
+        val id = Ids.derived(CHOICE, nodeId.removePrefix("${NODE}_"))
+        if (s.choice(id) != null) throw StoryError("choice:exists")
+        return s.copy(choices = (s.choices + Choice(id, nodeId, options)).sortedBy { it.id })
+    }
+
+    /**
+     * The owner's confirmed pick (FQ09). Allowed once its question was shown (asking node unlocked) and until a node that
+     * depends on it unlocks. Cancels only PLANNED/PREPARED nodes of the other options and everything depending on them;
+     * unlocked chapters, entitlements and unlock records are never touched. Returns the cancelled node ids (their queued
+     * jobs are cancelled through the generation queue by the caller; money spent stays spent, C02).
+     */
+    fun choose(s: StoryState, choiceId: String, option: String, now: Long): Pair<StoryState, List<String>> {
+        val c = s.choice(choiceId) ?: throw StoryError("choose:no-choice")
+        if (c.locked) throw StoryError("choose:locked")
+        if (option !in c.options) throw StoryError("choose:option")
+        if (s.node(c.node)?.let { unlocked(it) } != true) throw StoryError("choose:not-shown")
+        if (c.pick == option) return s to emptyList()
+        val cancel = mutableSetOf<String>()
+        s.nodes.filter { it.route?.choice == choiceId && it.route.option != option && it.state in setOf(PLANNED, PREPARED) }.forEach { cancel += it.id }
+        var grew = true
+        while (grew) {
+            grew = false
+            // A fact whose every version comes from a cancelled node will never be visible: nodes needing it go too.
+            val gone = cancel + s.nodes.filter { it.state == CANCELLED }.map { it.id }
+            val deadFacts = s.facts.filter { f -> f.versions.all { it.by in gone } }.map { it.id }.toSet()
+            s.nodes.filter { it.id !in cancel && it.state in setOf(PLANNED, PREPARED) && (it.deps.any { d -> d in cancel } || it.facts.any { f -> f in deadFacts }) }
+                .forEach { cancel += it.id; grew = true }
+        }
+        val out = s.copy(
+            choices = s.choices.map { if (it.id == choiceId) it.copy(pick = option, pickedAt = now) else it },
+            nodes = s.nodes.map { if (it.id in cancel) it.copy(state = CANCELLED) else it },
+            ents = s.ents.map { if (it.state == BOUND && it.node in cancel) it.copy(state = OWED, node = null) else it },
+        ).sorted()
+        return out to cancel.sorted()
+    }
+
+    /** A marked revision of an unlocked node: only with the owner's OK; the old text stays readable (D170). */
+    fun revise(s: StoryState, nodeId: String, text: String, assets: List<String>, note: String, ownerOk: Boolean, now: Long): StoryState {
+        if (!ownerOk) throw StoryError("revise:needs-owner")
+        val n = s.node(nodeId) ?: throw StoryError("revise:no-node")
+        if (!unlocked(n)) throw StoryError("revise:locked-node")
+        if (note.isBlank()) throw StoryError("revise:note")
+        val r = n.copy(state = REVISED, text = text, assets = assets, version = n.version + 1,
+            revisions = n.revisions + Revision(n.version, n.text, n.assets, note, now))
+        return s.copy(nodes = s.nodes.map { if (it.id == nodeId) r else it })
+    }
+
+    private fun replaceEnt(s: StoryState, e: Entitlement) = s.copy(ents = s.ents.map { if (it.id == e.id) e else it })
+
+    // ---------------------------------------------------------------- safety checks
+
+    /**
+     * Why going from [old] to [new] would break the canon's promises, or null. Every normal write passes it (a restore
+     * replaces the canon exactly and does not): nothing is removed, an unlocked node stays unlocked and its text only
+     * changes with a kept revision, an unlocked entitlement and every unlock record stay, storyFrom is set once, frontiers
+     * only rise, a locked choice keeps its pick.
+     */
+    fun transitionProblem(old: StoryState, new: StoryState): String? {
+        if (old.active && new.storyFrom != old.storyFrom) return "storyFrom"
+        if (new.canon < old.canon) return "canon"
+        if (!new.arcs.map { it.id }.containsAll(old.arcs.map { it.id })) return "arc-removed"
+        for (e in old.ents) { val n = new.ent(e.id) ?: return "ent-removed"; if (e.state == UNLOCKED && n != e) return "ent-unlocked-changed" }
+        for (n in old.nodes) {
+            val m = new.node(n.id) ?: return "node-removed"
+            if (unlocked(n)) {
+                if (!unlocked(m)) return "node-relocked"
+                if (m.version < n.version) return "node-version"
+                if (m.version == n.version && m != n) return "node-changed"
+                if (m.version > n.version && m.revisions.take(n.revisions.size) != n.revisions) return "node-history"
+            }
+            if (n.state == CANCELLED && m.state != CANCELLED) return "node-uncancelled"
+        }
+        if (!new.facts.map { it.id }.containsAll(old.facts.map { it.id })) return "fact-removed"
+        for (f in old.facts) if (new.facts.first { it.id == f.id }.versions.take(f.versions.size) != f.versions) return "fact-history"
+        for (c in old.choices) { val d = new.choice(c.id) ?: return "choice-removed"; if (c.locked && d != c) return "choice-locked" }
+        if (!new.unlocks.containsAll(old.unlocks)) return "unlock-removed"
+        for (f in old.frontiers) if ((new.frontier(f.itemId, f.run) ?: -1.0) < f.pos) return "frontier-lowered"
+        return problem(new)
+    }
+
+    /** Why a canon is invalid on its own (a backup section or a write), or null. */
+    fun problem(s: StoryState): String? {
+        if (s.version != 1) return "version"
+        if (s.storyFrom < 0 || s.canon < 1) return "header"
+        if (s != s.sorted()) return "order"
+        fun dup(ids: List<String>) = ids.size != ids.toSet().size
+        if (dup(s.arcs.map { it.id }) || dup(s.ents.map { it.id }) || dup(s.nodes.map { it.id }) || dup(s.facts.map { it.id }) ||
+            dup(s.choices.map { it.id }) || dup(s.unlocks.map { it.id }) || dup(s.frontiers.map { it.key })) return "duplicate"
+        if (!s.active && (s.ents.isNotEmpty() || s.unlocks.isNotEmpty())) return "inactive-with-ents"
+        val arcs = s.arcs.map { it.id }.toSet()
+        if (s.arcs.any { a -> a.id != (if (a.itemId == null) MAIN else if (a.itemId > 0) titleArc(a.itemId) else "") }) return "arc-id"
+        for (e in s.ents) {
+            if (!Ids.isNewKindId(e.id) || !e.id.startsWith("$ENT:") || e.state !in ENT_STATES || e.cls !in CLASSES || e.arc !in arcs) return "ent"
+            if ((e.state == BOUND || e.state == UNLOCKED) != (e.node != null)) return "ent-node"
+            if (e.node != null && s.node(e.node) == null) return "ent-node"
+            if (e.state == UNLOCKED && s.unlocks.count { it.ent == e.id } != 1) return "ent-unlock"
+            entIdProblem(e)?.let { return it }
+        }
+        // One node serves at most one entitlement (bound or unlocked), and every unlocked node has exactly its one record.
+        val claimedNodes = s.ents.filter { it.state == BOUND || it.state == UNLOCKED }.mapNotNull { it.node }
+        if (claimedNodes.size != claimedNodes.toSet().size) return "node-two-ents"
+        for (e in s.ents.filter { it.state == BOUND }) if (s.node(e.node!!)?.state != PREPARED) return "ent-bound-node"
+        for (n in s.nodes.filter { unlocked(it) }) {
+            val u = s.unlocks.filter { it.node == n.id }
+            if (u.size != 1 || s.ent(u.single().ent)?.node != n.id) return "node-unlock"
+        }
+        for (n in s.nodes) {
+            if (!isMinted(n.id, NODE) || n.arc !in arcs || n.state !in NODE_STATES || n.kind !in NODE_KINDS || n.cls !in CLASSES) return "node"
+            if (n.canon < 1 || n.canon > s.canon || n.version != n.revisions.size + 1 || (n.state == REVISED) != n.revisions.isNotEmpty()) return "node-version"
+            if (n.deps.any { s.node(it) == null } || n.facts.any { f -> s.facts.none { it.id == f } }) return "node-ref"
+            n.route?.let { r -> if (s.choice(r.choice)?.options?.contains(r.option) != true) return "node-route" }
+            if (n.media != null && (n.media.itemId <= 0 || n.media.run < 1)) return "node-media"
+        }
+        for (f in s.facts) {
+            if (!isMinted(f.id, FACT) || f.kind !in FACT_KINDS || f.versions.isEmpty()) return "fact"
+            if (f.versions.map { it.v } != (1..f.versions.size).toList() || f.versions.any { it.vis !in VIS || s.node(it.by) == null }) return "fact-version"
+        }
+        for (c in s.choices) {
+            if (s.node(c.node) == null || c.id != Ids.derived(CHOICE, c.node.removePrefix("${NODE}_")) || c.options.size < 2 || c.options.distinct() != c.options) return "choice"
+            if (c.pick != null && c.pick !in c.options || (c.pick == null) != (c.pickedAt == null) || (c.locked && c.pick == null)) return "choice-pick"
+        }
+        for (u in s.unlocks) {
+            val e = s.ent(u.ent) ?: return "unlock-ent"
+            if (u.id != unlockIdOf(u.ent) || e.state != UNLOCKED || e.node != u.node || s.node(u.node)?.let { unlocked(it) } != true) return "unlock"
+        }
+        if (s.unlocks.map { it.node }.toSet().size != s.unlocks.size) return "unlock-node-twice"
+        return null
+    }
+
+    /** The unlock record id of an entitlement: the same parts under `unlock:` (one per entitlement, D128 derived). */
+    fun unlockIdOf(entId: String): String = Ids.derived(UNLOCK, *entId.removePrefix("$ENT:").split(':').map { it.toLongOrNull() ?: it }.toTypedArray())
+
+    /** Why an entitlement id doesn't match its own fields (null when it does); finish ids are checked part by part. */
+    private fun entIdProblem(e: Entitlement): String? {
+        val parts = e.id.removePrefix("$ENT:").split(':')
+        if (parts.size < 2 || parts[0] != e.trigger) return "ent-id"
+        if (e.trigger == "finish") {
+            val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull()
+            if (parts.size != 3 || item == null || item <= 0 || run == null || run < 1) return "ent-id"
+            if (e.arc != titleArc(item) || e.cls != CHAPTER) return "ent-finish"
+        }
+        return null
+    }
+
+    fun isMinted(id: String, kind: String) = id.startsWith(kind + "_") && Ids.isNewKindId(id)
+}

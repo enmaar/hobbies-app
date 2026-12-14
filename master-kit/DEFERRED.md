@@ -465,3 +465,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | ChatGPT closeout verifier A 4 | Saves restored by an older app version are not reconciled at start-up (floors raised only by restores from now on) | P7-12 rehearsal check | Open (low) |
 | ChatGPT closeout verifier A 5 / B F03 | `newestBackupBox` counts "before-restore" safety copies too, so right after a game restore from another box E47 may warn about the right code (a warning only, the owner can choose); its file scan has no own test | P7-09 | Open (low) |
 
+
+## P5-01 (story rails) build, 2026-12-14
+- Branch change: cancelling the queued generation jobs of cancelled nodes through the P4-13 queue (no story jobs exist while the horizon is 0; `StoryRules.choose` returns the ids). Wire with P6-01.
+- Restore screen: show the story counts (`BackupPreview.storyUnlocked/storyOwed`) and, for an older-format backup, how many chapters go back to owed. With the first story UI.
+- More triggers (encounter victory, checkpoints, boss stages, big achievements D173) arrive with their producing batches; private habit milestones never (G09).
+- Frontier sampled on hero/title changes, not per log entry (safe side).
+- Wall script is a text fence (aliases or `with(Story)` could pass); Kotlin `internal` can't fence packages in one module. Revisit if story UI grows.
+- P5-01 closeout lows: `unlockIdOf` on a crafted negative id part fails closed with a generic code; `ent-bound-node` / trigger-mismatch refusals have no dedicated test.

@@ -77,9 +77,15 @@ import java.security.MessageDigest
  *   word (the favourite's +20 % and the forgiven Cozy days would be lost), so the version goes up and those apps refuse
  *   the file. v1–v14 files still restore exactly (their seal is unchanged: empty lists are not written) and mean no
  *   favourite and Adventure.
+ * - v16 (P5-01, D170, owner-approved 2026-12-13): the same layout; `extras.story` holds the story canon (see
+ *   [com.hobbies.tracker.story.StoryBackup]): arcs, owed and unlocked chapters, locked and unlocked nodes, facts, choices,
+ *   unlock records, media frontiers and `storyFrom`. A save whose story was never switched on writes no section (= no
+ *   story). A format-15 app would ignore the section (and a restore would keep a story the save doesn't have), so the
+ *   version goes up and those apps refuse the file. v1–v15 files still restore exactly; they hold no story: the story goes
+ *   back to empty (only its switch-on moment stays) and owed chapters are rebuilt from the restored hero's triggers.
  */
 object BackupFormat {
-    const val CURRENT = 15
+    const val CURRENT = 16
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -172,6 +178,24 @@ object BackupFormat {
         if (d.version < LIBRARY_SINCE) return null
         val e = d.extras[EXTRA_LIBRARY] ?: return emptyList()
         return com.hobbies.tracker.pictures.PictureManifest.decode(e)
+    }
+
+    /** P5-01 (D170): the story canon in `extras.story` (format 16 and newer). */
+    const val EXTRA_STORY = "story"
+    const val STORY_SINCE = 16
+
+    fun storyExtras(s: com.hobbies.tracker.story.StoryState): Map<String, JsonElement> =
+        if (s.isEmpty) emptyMap() else mapOf(EXTRA_STORY to com.hobbies.tracker.story.StoryBackup.encode(s))
+
+    /**
+     * The story a backup holds: null for a backup made before format 16 (it knows nothing about the story); the empty
+     * canon for a format-16 save without a section. Throws when the section is damaged ([BackupCheck.inspect] refuses
+     * such a file before anything changes).
+     */
+    fun storyOf(d: BackupData): com.hobbies.tracker.story.StoryState? {
+        if (d.version < STORY_SINCE) return null
+        val e = d.extras[EXTRA_STORY] ?: return com.hobbies.tracker.story.StoryState()
+        return com.hobbies.tracker.story.StoryBackup.decode(e)
     }
 
     /**
@@ -326,6 +350,9 @@ data class BackupPreview(
     val pictures: Int? = null,
     /** P4-12a: how many of them need their files (the rest are pending downloads). */
     val pictureFiles: Int? = null,
+    /** P5-01: story chapters unlocked / owed in the save, counts only (null = a backup from before format 16, no story). */
+    val storyUnlocked: Int? = null,
+    val storyOwed: Int? = null,
 )
 
 sealed interface Inspection {
@@ -393,6 +420,10 @@ object BackupCheck {
         if (pictures != null) com.hobbies.tracker.pictures.PictureManifest.problem(pictures)?.let {
             return Inspection.Problem("The pictures list in this backup is damaged: $it.")
         }
+        // P5-01 (D170): the story canon must be exact and valid, or nothing is restored.
+        val story = try { BackupFormat.storyOf(data) } catch (e: Exception) {
+            return Inspection.Problem("The story in this backup is damaged.")
+        }
         if (data.items.isEmpty() && data.logs.isEmpty()) warnings += "This backup has no titles and no history."
         if (data.version < 2 || data.rpg == null) warnings += "This backup has no hero. Your current hero stays as it is."
         if (data.settings == null) warnings += "This backup has no settings or achievements. Your current ones stay as they are."
@@ -412,6 +443,8 @@ object BackupCheck {
             verified = verified,
             pictures = pictures?.size,
             pictureFiles = pictures?.let { com.hobbies.tracker.pictures.PictureManifest.neededFiles(it).size },
+            storyUnlocked = story?.let { com.hobbies.tracker.story.StoryBackup.counts(it).unlocked },
+            storyOwed = story?.let { com.hobbies.tracker.story.StoryBackup.counts(it).owed },
         )
         return Inspection.Ok(data, preview, warnings)
     }
