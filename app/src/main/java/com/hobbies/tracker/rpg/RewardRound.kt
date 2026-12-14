@@ -87,7 +87,7 @@ object RewardRound {
             s?.let { st -> stickers[st.id] = (stickers[st.id] ?: 0) + 1 }
             if (Surprises.isSurprise(e.id) && !firstTime) {
                 gifts[e.id] = SurpriseGift(now, gold = e.gold + refund, shards = e.shards, freezes = e.freezes, sticker = s?.id, day = e.day, pity = e.pity,
-                    held = cut, heldShards = e0.shards - e1.shards)
+                    held = cut, heldShards = e0.shards - e1.shards, log = e.log, need = DayWins.need(e.id))
             }
             if (refund > 0) refunds[e.id] = refund
             val d = Bal(gold = e.gold + refund, earned = e.gold + refund, shards = e.shards, freezes = e.freezes, stickers = s?.let { mapOf(it.id to 1) } ?: emptyMap())

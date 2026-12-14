@@ -113,6 +113,8 @@ data class RpgEvent(
     val id: String, val kind: String, val gold: Int, val shards: Int, val pull: String?, val label: String, val tier: Int = 1, val freezes: Int = 0,
     /** Surprises only: the game day they count for, and whether a chest was a guaranteed (pity) one. */
     val day: String? = null, val pity: Boolean = false,
+    /** P5-03a: the log that paid a first win or combo (Undo finds it here, not by parsing a day-keyed id). */
+    val log: Long? = null,
 )
 
 object Rpg {
@@ -517,7 +519,7 @@ object Rpg {
             val (sr2, ev) = Stable.rollSurprises(
                 fresh, st1.copy(stable = sr), today, active, gameDay,
                 tierOf = { tiers[it] ?: sr.tiers[it.toString()] ?: 1 }, titleOf = { titles[it] ?: "your boss" }, gold = { (it * goldMult).roundToInt() },
-                liveIds = logs.map { it.id }.toSet(), claimed = st1.claimed,
+                liveIds = logs.map { it.id }.toSet(), claimed = st1.claimed, off = snap.offMoments,
             )
             sr = sr2; surprises = ev
         }

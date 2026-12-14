@@ -222,7 +222,7 @@ class RpgStore(private val context: Context) {
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
         val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return false
-        val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off))
+        val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off)
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
         runCatching { inbox?.reconcile(snap.items) }
@@ -330,6 +330,9 @@ class RpgStore(private val context: Context) {
             else -> "+${e.gold} gold"
         }
         return when (e.kind) {
+            // P5-03a: quiet lines (no nudge, D185); at night or in the car they wait like every surprise (D187, D188).
+            DayWins.FIRST -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "First win of the day!", what) to "First win · $what"
+            DayWins.COMBO -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, e.label, what) to "${e.label} · $what"
             "crit" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("boss_kill", 0xFFFF5A7A, "Critical hit!", "${e.label.removePrefix("Critical hit on ")} · $what") to "Critical hit · $what"
             "lucky" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("level_up", s?.rarity?.color ?: 0xFF50A0FF, "Lucky find!", what) to "Lucky find · $what"
             else -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "Mystery chest!", what) to "Mystery chest · $what"

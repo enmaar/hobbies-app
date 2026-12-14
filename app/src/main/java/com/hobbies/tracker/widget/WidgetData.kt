@@ -46,6 +46,8 @@ data class WidgetState(
     fun item(m: Moment) = if (m in settings.ui.offMoments) null else active.firstOrNull { it.moment == m && !it.setAside }
     /** Show the widget Undo button for 12 seconds after a +1. */
     val undoVisible: Boolean get() = settings.undoJson != null && System.currentTimeMillis() - settings.undoAt < 12_000
+    /** P5-03a (I12 producer, D186): the streak tier {tier, days, version 1}; widgets show it from P7-07 on. */
+    val streakTier: com.hobbies.tracker.rpg.DayWins.StreakTier get() = com.hobbies.tracker.rpg.DayWins.tier(snap.currentStreak)
 }
 
 /** The widget's mood changes with the time of day. */

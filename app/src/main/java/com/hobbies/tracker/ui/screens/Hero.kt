@@ -485,7 +485,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("🔥 ${h.streak} day streak", color = C.Muted, fontSize = 12.sp)
+                        Text("🔥 ${h.streak} day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(h.streak)}", color = C.Muted, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
