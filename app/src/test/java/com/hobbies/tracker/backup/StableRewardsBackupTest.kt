@@ -115,7 +115,7 @@ class StableRewardsBackupTest {
             stable = h.stable.copy(
                 assign = mapOf("2026-12-01" to com.hobbies.tracker.rpg.DayAssign(slots = slots), "2026-12-02" to com.hobbies.tracker.rpg.DayAssign(slots = slots.take(1), closed = true)),
                 raids = mapOf("2026-11-30" to com.hobbies.tracker.rpg.WeekAssign(moments = 1), "2026-12-07" to com.hobbies.tracker.rpg.WeekAssign(closed = true)),
-                questsFrom = "2026-12-01", raidsFrom = "2026-12-07", questFloor = "2026-11-28", goals = listOf(goal),
+                questsFrom = "2026-12-01", raidsFrom = "2026-12-07", questFloor = "2026-11-28", raidFloor = "2026-11-23", goals = listOf(goal),
             ),
             ledger = h.ledger.copy(cp = cp.copy(foldedIds = listOf("0123456789abcdef", "fedcba9876543210:2").sorted())),
         )

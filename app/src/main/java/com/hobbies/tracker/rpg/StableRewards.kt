@@ -113,10 +113,12 @@ data class StableRewards(
     /** P5-02b (D180): the owner's personal goals (ids `goal_<32 hex>`, D128 kind `goal`). Never hard-deleted. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val goals: List<PersonalGoal> = emptyList(),
     /**
-     * P5-02b closeout F01: the first game day still open for quests, never moved back (ISO day; "" = none yet). The 35-day
-     * window can only close days: a clock set back can't reopen a day whose saved record was already dropped.
+     * P5-02b closeout F01: the day after the newest saved quest day dropped from the 35-day window, never moved back (ISO
+     * day; "" = none yet): a clock set back can't reopen a day whose saved record was already dropped.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val questFloor: String = "",
+    /** P5-02b closeout F01: the same for raid weeks (the Monday after the newest dropped week; never moved back). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val raidFloor: String = "",
 )
 
 /** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */

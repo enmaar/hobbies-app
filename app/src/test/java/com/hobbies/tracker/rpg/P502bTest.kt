@@ -523,4 +523,20 @@ class P502bTest {
         val q = RewardRound.pay(fixed, ev, 99, false) { _, _ -> null }
         assertEquals(fixed.gold + 25, q.state.gold)
     }
+
+    @Test fun n1_clockSetFarForwardThenCorrected_onlyTheDroppedDaysStayClosed() {
+        val s = sim(manga(), game(), show())
+        s.days(1); s.process()
+        val real = s.now
+        s.now += 400 * day; s.process()                     // the clock jumps a year ahead for one round
+        s.now = real + day; s.process()                      // corrected: the next real day
+        val d = s.gameDay()
+        assertNotNull("the next day is planned again", s.assign())
+        repeat(3) { s.log(1) }; s.log(3); s.log(2, minutes = 120); s.process()
+        assertEquals(3, s.paid.count { it.startsWith("quest:$d:") })
+        assertTrue(s.paid.contains("questall:$d"))
+        // The first raid week after the switch-over is still planned and judged.
+        s.now = real + 6 * day; s.process()
+        assertNotNull(s.st.stable.raids["2026-12-07"])
+    }
 }

@@ -40,11 +40,11 @@ object P502bHooks {
         fun fp(s: com.hobbies.tracker.rpg.StableRewards) = listOf(s.questsFrom, s.raidsFrom, s.assign, s.raids, s.goals).hashCode()
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "unswitch" -> {
-                store.updateForTest { st -> st.copy(stable = st.stable.copy(questsFrom = "", raidsFrom = "", assign = emptyMap(), raids = emptyMap(), questFloor = "")) }
+                store.updateForTest { st -> st.copy(stable = st.stable.copy(questsFrom = "", raidsFrom = "", assign = emptyMap(), raids = emptyMap(), questFloor = "", raidFloor = "")) }
                 store.switchCopyFor = null
             }
             // Closeout F04: the hero only (the switch-over copy made in this run stays recorded), to make an unswitched backup.
-            "unswitch-hero" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(questsFrom = "", raidsFrom = "", assign = emptyMap(), raids = emptyMap(), questFloor = "")) }
+            "unswitch-hero" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(questsFrom = "", raidsFrom = "", assign = emptyMap(), raids = emptyMap(), questFloor = "", raidFloor = "")) }
             "fault:copy" -> store.failNextCopyForTest = true
             "round" -> line("ROUND", store.process())
             "pull" -> {

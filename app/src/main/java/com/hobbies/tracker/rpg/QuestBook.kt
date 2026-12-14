@@ -113,9 +113,12 @@ object QuestBook {
      */
     fun fix(s: StableRewards, start: LocalDate, today: LocalDate, eligible: Set<Moment>, fav: Moment?, claimed: Set<String>): StableRewards {
         val from = Stable.openQuestFrom(s, start, today)
-        // Closeout F01: once switched, the open window's first day is saved and only moves forward (a clock set back
-        // reopens nothing: days before it pay nothing more, and their weeks are never planned again).
-        val floor = if (switched(s) && Stable.dayKey(from) != s.questFloor) Stable.dayKey(from) else s.questFloor
+        // Closeout F01 (+ final verification N1): a saved day dropped from the window is never planned again: the floor
+        // moves just past the newest dropped record and never back, so a clock set back can't reopen it. It moves only
+        // past records really dropped (not to the window's edge), so a clock set far FORWARD by mistake and corrected
+        // costs at most the days whose records it dropped (today), never the days after.
+        val dropped = s.assign.keys.mapNotNull { parse(it) }.filter { it.isBefore(from) }.maxOrNull()
+        val floor = listOfNotNull(parse(s.questFloor), dropped?.plusDays(1)).maxOrNull()?.let { Stable.dayKey(it) } ?: s.questFloor
         val a = s.assign.filterKeys { k -> parse(k)?.let { !it.isBefore(from) } ?: false }.toMutableMap()
         var d = from
         while (!d.isAfter(today)) {
@@ -135,14 +138,18 @@ object QuestBook {
         if (raidsFrom != null) {
             val keepFrom = DayRules.weekStart(today).minusWeeks(RAID_KEEP_WEEKS)
             val r = s.raids.filterKeys { k -> parse(k)?.let { !it.isBefore(keepFrom) } ?: false }.toMutableMap()
-            var w = maxOf(raidsFrom, DayRules.weekStart(from))
+            // Closeout F01: the same for weeks: a dropped week is never planned again with today's hobbies.
+            val droppedWeek = s.raids.keys.mapNotNull { parse(it) }.filter { it.isBefore(keepFrom) }.maxOrNull()
+            val raidFloor = listOfNotNull(parse(s.raidFloor), droppedWeek?.plusWeeks(1)).maxOrNull()
+            var w = listOfNotNull(raidsFrom, DayRules.weekStart(from), raidFloor).max()
             val now = DayRules.weekStart(today)
             while (!w.isAfter(now)) {
                 val k = Stable.dayKey(w)
                 if (k !in r) r[k] = if ("raid:$w" in claimed) WeekAssign(closed = true) else WeekAssign(moments = eligible.count { it in KEYS }.coerceIn(1, 3))
                 w = w.plusWeeks(1)
             }
-            if (r != s.raids) out = out.copy(raids = r)
+            val rf = raidFloor?.let { Stable.dayKey(it) } ?: s.raidFloor
+            if (r != s.raids || rf != s.raidFloor) out = out.copy(raids = r, raidFloor = rf)
         }
         return out
     }
