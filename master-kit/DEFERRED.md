@@ -155,11 +155,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-07 closeout r2 A-N2 / B-N1 | A recap closed in read-only mode leaves its tagged reward queued; when this phone becomes the writer again, the boss reward or a folded level-up can show once more as a standalone moment (no money) | rethink | Open |
 | P4-07 closeout r2 A-N4 / B-N2 | A damaged current-version ledger without a checkpoint is never folded; each write may add a drift entry (grows without limit; nothing paid; "nocheckpoint" issue visible) | rethink | Open |
 | P4-07 closeout r2 B-N3 | The stale-round guard uses the wall clock; a clock step backwards between rounds could let a stale round take back a surprise (the next round pays it again from the same frozen roll). A per-process sequence would remove it | rethink | Open |
-| P4-07 closeout r2 A-N3 / B-N4 | `SETTLED_CP_MARK_SEEN` is printed but not asserted by smoke.sh where a mark is expected | next emulator-touching batch | Open |
+| P4-07 closeout r2 A-N3 / B-N4 | `SETTLED_CP_MARK_SEEN` is printed but not asserted by smoke.sh where a mark is expected | next emulator-touching batch | Done in P4-17a (the restore mark is captured inside the restore guard; smoke asserts `SETTLED_CP_FROM_RESTORE_MARK=true`: the checkpoint carries exactly that mark) |
 | P4-07 final review B-F3 / A-F5 | If both the restore-mark delete and its void overwrite fail and the app restarts before the next save, the mark can act once on a byte-identical hero (old celebrations may go; logged; no money) | rethink | Open (accepted) |
 | P4-07 final review B-F4 | The Undo window (`now - gift.at`, 10 min) still uses the wall clock; after an Undo racing a paying round, the surprise is only taken back if another round runs inside the window (pre-existing) | rethink | Open |
 | P4-07 final review B-F2 / A-F3 | Profile recovery is not one atomic step (hero file and settings store are outside the database transaction); a failure after the hero swap now pauses syncing for a recovery with the backup kept | rethink | Open |
-| P4-07 final review B-F6 | The emulator's "no new celebration delivered" count goes by title (the full-JSON comparison covers the rest) | next emulator-touching batch | Open (info) |
+| P4-07 final review B-F6 | The emulator's "no new celebration delivered" count goes by title (the full-JSON comparison covers the rest) | next emulator-touching batch | Done in P4-17a (hand-overs kept as whole moments; the count compares moments, allowing only what the older hero was already waiting to show) |
 | P4-07 final runs 48393266207 / 48401588088 | The emulator script's 33-minute limit was hit twice on a slow emulator (the last ~24 checks didn't run; they passed in run 48385081613 on the same app code); raise `timeout 33m` / job `timeout-minutes` or trim waits | next emulator-touching batch | Done (P4-17a tooling, D164: the full run is three parallel shards of about 21 minutes each, inside the 33-minute limit) |
 | P4-17a review B-F1 | In a sharded full run, shards 2 and 3 start their update test from the newest Hobbies Test of *another commit*, which may be another branch's build (run 49161869445: 408 from P4-15a). Shard 1's fixed 228 start is unaffected. Pin to the newest `integration` build, or log the source branch | P4-17b | Open |
 | P4-10m review round 1 (B-F4 / A-F5) | While the landed weapon is held in place after the fly-in (under a second) it does not follow the living scene's breathing (the overlay only redraws when the flight value changes) | the batch that switches the living scene on in the real app | Open |
@@ -252,7 +252,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | closeout A-N5 | A `reveal` queued during a restore runs on the restored rows afterwards (no restore-generation check); reveal has no caller yet | first reveal UI (P5) | Open (info) |
 | closeout A-N6 | Real SAF `EXTRA_LOADING` / `EXTRA_ERROR`, a null cursor and a failed local listing are read-only proven (the emulator uses a file folder) | owner Drive test / P4-17 | Open (info) |
 | closeout B-1 | If the library's check itself throws (an I/O error while hashing or setting a file aside), every backup snapshot fails, and the button/daily path records no backup error text for it | next backup change | Open (low) |
-| closeout B-5 / B-6 | Smoke "killed after the commit" asserts "not the old save" (plus manifest), not equality with the backup's fingerprint; the "missing on this phone" error path of `ensure` has no direct test any more (the check before the snapshot catches it first) | P4-17 | Open (info) |
+| closeout B-5 / B-6 | Smoke "killed after the commit" asserts "not the old save" (plus manifest), not equality with the backup's fingerprint; the "missing on this phone" error path of `ensure` has no direct test any more (the check before the snapshot catches it first) | P4-17 | Done in P4-17a (B-5: smoke asserts `SAVE_IS_BACKUP=true` after "killed after the commit"; B-6: unit test `ensure_refuses_a_missing_or_damaged_phone_picture_and_reuses_a_good_copy`) |
 | closeout B-7 | Sync's whole-profile replace (`exclusive`) is not on the save gate (predates P4-12), so a backup during it could in theory mix states | P7 sync | Open (low) |
 
 
@@ -299,7 +299,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Source | Finding | Target | Status |
 |---|---|---|---|
 | P4-14b review round 2 (A F-a) | Re-check simulation: 2 seeds per row (design: about 4), local run (~1 h), no CI log of record | next simulation change | Open (info) |
-| P4-14b review round 2 (A F-b, B N4) | Not executed: Kobo favourite while Kobo is switched off; controls blocked during a running restore; device asserts of Cozy effects and the FavouriteCard (unit tests cover the rules) | owner phone test / next emulator-touching batch | Open (info) |
+| P4-14b review round 2 (A F-b, B N4) | Not executed: Kobo favourite while Kobo is switched off; controls blocked during a running restore; device asserts of Cozy effects and the FavouriteCard (unit tests cover the rules) | P4-17b combined owner phone test (re-targeted by P4-17a: device asserts need UI-level hooks, outside the C06 slice) | Open (info) |
 | P4-14b review round 2 (A F-c) | A reward or freeze recorded while the clock was set forward moves the mark floor forward (safe direction: withholds protection, never forgives a settled day) | none (residual risk in report) | Open (info) |
 | P4-14b review round 2 (A F-d, B N3) | `markTime` turns the newest quest day into a time with the system zone; after a move west the floor can lie hours in the future (safe direction); the zone test builds the mark by hand | next day-rule change | Open (info) |
 | P4-14b review round 2 (A F-e) | `changeClass` has no UI caller (pre-existing); `mergeRemote` can keep a remote `heroClass` that differs from the newest `looks` mark (no production caller today); `failNextCopyForTest` is a test flag in main code (debug hooks only) | next hero-look batch | Open (info) |
@@ -402,6 +402,16 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Closeout B L5 | "count:OK" is reported when only the stay ended (a visit was already live or the day is no longer editable) | P4-17 | Open |
 | Closeout test gap | Permission loss during the reading and FitnessApp's alarm/alert calls are covered by code review and the emulator hooks, not by unit tests | P4-17 | Open |
 
+## P4-16 owner real-world check (deferred by the owner), 2026-12-13
+| Finding | What | Target | Status |
+|---|---|---|---|
+| P4-16 owner phone steps 4–7 (Hobbies Test 415) | The real-world automatic-visit check was not done; the owner deferred it (2026-12-13) until the app is finished. Not passed; it no longer blocks P4-17b | when the app is finished (remind the owner) / Ultimate Bug Check | Open (deferred by owner) |
+
+## P4-17a (C06 vertical slice) internal reviews, 2026-12-13
+| Finding | What | Target | Status |
+|---|---|---|---|
+| Review A 3 / B info | "Offline display" in the slice is a local decode of the verified picture file (the same decode the picture page uses), not a screen render; the mock gateway runs inside the app, so turning the network off proves only that no network is needed to show it | first reveal / collection UI (Phase 5) | Open (info) |
+| Review B 6 | The reveal marker is per save: restoring a save from before the reveal re-registers the picture unrevealed, so it would be revealed again (it pays nothing). The rule (`SliceReveal`) lives in the debug source set; the Phase 5 reveal UI must reuse or move it and decide whether a re-reveal after such a restore is wanted | P5 reveal UI design | Open |
 
 ### P5-02 early design (2026-12-13)
 

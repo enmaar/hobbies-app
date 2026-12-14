@@ -181,6 +181,27 @@ class PictureBackupTest {
             "promptVersion", "jobRef", "createdAt", "spoiler", "revealed", "canonical", "refs", "need"), keys)
     }
 
+    /**
+     * DEFERRED closeout B-6 (P4-17a): [PictureCopies.ensure] itself, called directly, refuses a picture that is missing on
+     * this phone or damaged there (no copy left in the folder), and reuses a good copy the folder already has.
+     */
+    @Test fun ensure_refuses_a_missing_or_damaged_phone_picture_and_reuses_a_good_copy() {
+        val b = png(64, 48, 7)
+        val e = PictureEntry("a.b", 1, "k", sha(b), b.size.toLong(), "image/png", 64, 48, "test:a", createdAt = 1, refs = listOf("r"), need = "BYTES")
+        val folder = MemFolder()
+        val sub = folder.subfolder(PictureCopies.TEST_FOLDER, true)!!
+        val missing = runCatching { PictureCopies.ensure(sub, mapOf(e.sha256 to e)) { null } }.exceptionOrNull()
+        assertTrue("missing: ${missing?.message}", missing?.message?.contains("missing on this phone") == true)
+        val damaged = runCatching { PictureCopies.ensure(sub, mapOf(e.sha256 to e)) { b.copyOf().also { it[100] = (it[100] + 1).toByte() }.inputStream() } }.exceptionOrNull()
+        assertTrue("damaged: ${damaged?.message}", damaged?.message?.contains("damaged") == true)
+        assertEquals("nothing is left in the folder after a refusal", 0, sub.list().size)
+        val made = PictureCopies.ensure(sub, mapOf(e.sha256 to e)) { b.inputStream() }
+        assertEquals(1, sub.list().size)
+        // The copy is reused, even when the phone's own file has gone since.
+        assertEquals(made, PictureCopies.ensure(sub, mapOf(e.sha256 to e)) { null })
+        assertEquals(1, sub.list().size)
+    }
+
     @Test fun a_save_without_pictures_writes_no_section_and_old_seals_are_unchanged() = runBlocking {
         val p = Phone("a")
         val d = p.engine().snapshot()
