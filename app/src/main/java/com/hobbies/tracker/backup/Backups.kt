@@ -52,6 +52,11 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
     override suspend fun writeHero(s: RpgState) = c.rpgStore.replaceExact(s)
     override suspend fun writeHero(s: RpgState, imported: Boolean) = c.rpgStore.replaceExact(s, imported = imported)
     override suspend fun clearRestoreMark() = c.rpgStore.clearRestoreMark()
+    override suspend fun raiseIdFloors(claimed: Set<String>) {
+        val (items, logs) = com.hobbies.tracker.data.Ids.claimedFloors(claimed)
+        if (items > 0) c.repo.raisePhoneFloor("items", items)
+        if (logs > 0) c.repo.raisePhoneFloor("logs", logs)
+    }
     override suspend fun readDayRuleAt() = c.repo.prefs.get().dayRuleAt
     override suspend fun writeDayRuleAt(at: Long) { c.repo.prefs.setDayRuleAt(at) }
     override suspend fun readUi(): String? = c.repo.prefs.uiText()
@@ -460,10 +465,6 @@ object Backups {
                         val needed = runCatching { BackupFormat.libraryOf(data) }.getOrNull()?.isNotEmpty() == true
                         // Closeout F02: the save gate before the library pause, the same order a backup takes them in.
                         saveGate.locked { withPicturesPaused(c, needed) { engine(c).restore(data, beforeRelease) } }
-                            // P4 safety closeout (DEFERRED "P4-06 extra check"): the backup has no number floor, so new titles
-                            // and sessions continue above every number the restored hero was already paid for. Raised here,
-                            // still inside the restore guard (no +1 or new title can take a number first). Never fails it.
-                            .also { if (it is RestoreResult.Restored) raiseFloorsFromClaims(c) }
                     }
                 }
             }
@@ -481,15 +482,6 @@ object Backups {
         r
     }
 
-    /** P4 safety closeout: raises the phone's number floors past the title/session numbers in the hero's claimed ids. */
-    internal suspend fun raiseFloorsFromClaims(c: Context) {
-        runCatching {
-            val (items, logs) = com.hobbies.tracker.data.Ids.claimedFloors(c.rpgStore.state.value.claimed)
-            if (items > 0) c.repo.raisePhoneFloor("items", items)
-            if (logs > 0) c.repo.raisePhoneFloor("logs", logs)
-        }.onFailure { com.hobbies.tracker.system.CrashLog.error(c, "restore floors", it) }
-    }
-
     /** On app start: finishes an interrupted restore by putting the safety copy back. */
     suspend fun recoverOnStart(c: Context): RestoreResult? = withContext(Dispatchers.IO) {
         val e = engine(c)
@@ -501,8 +493,7 @@ object Backups {
             c.cloud.drained {
                 com.hobbies.tracker.sync.Sync.drained {
                     c.repo.awaitEditsDone(30_000) // at start there are hardly any; recovery goes ahead regardless
-                    c.repo.withProgressPaused { saveGate.locked { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } }
-                        .also { if (it is RestoreResult.Restored) raiseFloorsFromClaims(c) } }
+                    c.repo.withProgressPaused { saveGate.locked { withPicturesPaused(c, needed = false) { e.recoverIfNeeded() } } }
                 }
             }
         } finally { RestoreGuard.active = e.restoreInProgress(); RestoreGuard.running.value = false }

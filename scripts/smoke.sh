@@ -3286,11 +3286,9 @@ step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"
 #     setting and the same check must see it, then puts the setting back. Synthetic public sample place only.
 psafe_fail=0
 psafe() { if [ "$2" = "$3" ]; then echo "P4-SAFE ok: $1"; else echo "P4-SAFE FAILED: $1 (got '$2', expected '$3')"; psafe_fail=$((psafe_fail + 1)); fi; }
-r=$(hook --es test_p406 claimfloors); echo "$r" | grep -E "^(FLOORS_CLEARED|CLAIM_KINDS|CF_)"
-psafe "restore on a phone without floors: restored, floors past every claimed number" "$(val "$r" FLOORS_CLEARED)/$(val "$r" CF_RESTORE)/$(val "$r" CF_ITEMS_OK)/$(val "$r" CF_LOGS_OK)" "true/Restored/true/true"
-if [ "$(val "$r" CLAIM_KINDS)" != "false/false" ]; then
-  psafe "the floors were set by the restore itself (not by a later new number)" "$(val "$r" CF_SET_AT_RESTORE)" "true"
-else echo "P4-SAFE note: this hero has no title/session reward ids yet; the unit test covers the numbers"; fi
+r=$(hook --es test_p406 claimfloors); echo "$r" | grep -E "^(FLOORS_CLEARED|CF_)"
+psafe "fixture restore on a phone without floors (rewarded-then-deleted title and session)" "$(val "$r" FLOORS_CLEARED)/$(val "$r" CF_RESTORE)/$(val "$r" CF_SET_AT_RESTORE)" "true/Restored/true"
+psafe "a new title and a new session get numbers above the rewarded ones; original save back" "$(val "$r" CF_NEW_ITEM_ABOVE)/$(val "$r" CF_NEW_LOG_ABOVE)/$(val "$r" CF_BACK)" "true/true/Restored"
 r=$(hook --es test_p412b "reset,on"); psafe "the private box is on" "$(val "$r" BOX_ON)" "true"
 r=$(hook --es test_p415 "setup,channels"); a_sync=$(val "$r" CHANNEL_SYNC); a_status=$(val "$r" CHANNEL_STATUS); a_widget=$(val "$r" CHANNEL_WIDGET); a_ai=$(val "$r" CHANNEL_AI)
 psafe "before: no private needle in any public channel" "$(val "$r" CHANNEL_LEAKS)" "0"

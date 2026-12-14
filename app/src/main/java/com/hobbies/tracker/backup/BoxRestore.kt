@@ -44,6 +44,19 @@ object BoxRestore {
         .mapNotNull { f: File -> runCatching { BackupFormat.privateBoxOf(BackupFormat.decode(Backups.readLimited(f.inputStream()))) }.getOrNull() }
         .distinct()
 
+    /**
+     * ChatGPT P4-SAFE F03: the box the newest checked game backup on this phone points to (by the backups' own creation
+     * times), or null. Only this box may be restored without the BOX-E47 "another box" choice.
+     */
+    fun newestBackupBox(c: Context): String? = BoxEngine.newestBox(Backups.dir(c).listFiles().orEmpty()
+        .filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }
+        .mapNotNull { f: File ->
+            runCatching {
+                val ok = BackupCheck.inspect(Backups.readLimited(f.inputStream()), BuildConfig.IS_TEST) as? Inspection.Ok ?: return@runCatching null
+                ok.data.createdAt to BackupFormat.privateBoxOf(ok.data)
+            }.getOrNull()
+        })
+
     /** Before "Switch on": an earlier box exists (a local backup points to one, or the folder has a copy). */
     suspend fun hasEarlierCopy(c: Context): Boolean = withContext(Dispatchers.IO) {
         PrivateBox.hasEarlierCopy(c, localPointers(c), runCatching { Backups.chosenFolder(c) }.getOrNull())
@@ -56,7 +69,7 @@ object BoxRestore {
      */
     suspend fun restoreLatest(c: Context, code: String?, allowOlderKey: Boolean = false): BoxResult = withContext(Dispatchers.IO) {
         val folder = runCatching { Backups.chosenFolder(c) }.getOrNull()
-        val prep = PrivateBox.prepareBest(c, localPointers(c), folder, code?.takeIf { it.isNotBlank() }, allowOlderKey)
+        val prep = PrivateBox.prepareBest(c, localPointers(c), folder, code?.takeIf { it.isNotBlank() }, allowOlderKey, newestBackupBox(c))
         when (prep) {
             is BoxEngine.Prep.Failed -> prep.result
             is BoxEngine.Prep.Ready -> PrivateBox.commit(c, prep.prepared)

@@ -165,6 +165,15 @@ class IdsTest {
             "level:900", "quest:2027-01-04:pages", "ach:999", "size:77", "undo:88:1", "drop:0123:1", "kill:${Ids.PHONE_END + 5}",
             "habit:prayer:2027-01-04:fajr", "chest:", "s")
         assertEquals(31L to 55L, Ids.claimedFloors(claimed))
+        // ChatGPT P4-SAFE F04: every spelling on its own (the real producers: Runs.killId/dropId, Surprises chest/crit/lucky).
+        mapOf("kill:7" to (7L to 0L), "kill:8:r2" to (8L to 0L), "drop:9:3" to (9L to 0L), "drop:10:r3:2" to (10L to 0L),
+            "boss:11" to (11L to 0L), "chest:12" to (0L to 12L), "crit:13" to (0L to 13L), "lucky:14" to (0L to 14L), "s:15" to (0L to 15L),
+        ).forEach { (id, want) -> assertEquals(id, want, Ids.claimedFloors(setOf(id))) }
+        assertEquals(com.hobbies.tracker.rpg.Runs.killId(21, 1), "kill:21")
+        assertEquals(21L to 0L, Ids.claimedFloors(setOf(com.hobbies.tracker.rpg.Runs.killId(21, 1))))
+        assertEquals(22L to 0L, Ids.claimedFloors(setOf(com.hobbies.tracker.rpg.Runs.killId(22, 3))))
+        assertEquals(23L to 0L, Ids.claimedFloors(setOf(com.hobbies.tracker.rpg.Runs.dropId(23, 1, 4))))
+        assertEquals(24L to 0L, Ids.claimedFloors(setOf(com.hobbies.tracker.rpg.Runs.dropId(24, 2, 1))))
         assertEquals(0L to 0L, Ids.claimedFloors(emptySet()))
         assertEquals(0L to 0L, Ids.claimedFloors(setOf("kill:${Ids.PHONE_END}", "s:abc", "level:5")))
     }

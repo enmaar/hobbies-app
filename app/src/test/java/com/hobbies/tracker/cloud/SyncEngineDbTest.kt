@@ -143,6 +143,9 @@ class SyncEngineDbTest {
         assertEquals(Outcome.Done, a.sync())
         assertEquals(heroRevBefore, a.remote.row("rpg", "hero")!!.rev) // the old phone never writes the hero
         assertEquals("100", a.remote.row("rpg", "hero")!!.data.jsonObject["gold"]!!.jsonPrimitive.content)
+        // ChatGPT P4-SAFE F02: every hero replacement on both phones ran inside the exclusive hold (the save gate).
+        assertEquals(0, a.local.heroOutsideExclusive + b.local.heroOutsideExclusive)
+        assertTrue(a.local.heroReplaces + b.local.heroReplaces > 0)
     }
 
     @Test fun b04b_31_aPhoneWithItsOwnSaveIsNeverMergedIntoAPopulatedProfile() = runBlocking {
@@ -957,6 +960,9 @@ class SyncEngineDbTest {
         assertEquals("777", (a.remote.row("rpg", "hero")!!.data as JsonObject)["gold"]!!.jsonPrimitive.content)
         assertTrue(a.local.copies.keys.any { it.startsWith("hero-not-sent-") })
         assertTrue(a.local.copies.values.any { "\"gold\":5" in it })
+        // ChatGPT P4-SAFE F02: the hero was replaced (heroLost), and only ever inside the exclusive hold (the save gate).
+        assertTrue(a.local.heroReplaces > 0)
+        assertEquals(0, a.local.heroOutsideExclusive)
     }
 
     // ------------------------------------------------------------------------------------------------ B19 final closeout

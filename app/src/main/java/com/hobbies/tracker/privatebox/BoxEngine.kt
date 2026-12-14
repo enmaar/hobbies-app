@@ -115,6 +115,16 @@ class BoxEngine(
     private val registrySer = MapSerializer(String.serializer(), String.serializer())
 
     companion object {
+        /**
+         * ChatGPT P4-SAFE F03: the box the newest game backup points to, by the backups' own creation times (runs of
+         * different boxes are never compared). [backups] = (createdAt, pointer or null) of every readable, checked backup.
+         * Null when no backup carries a pointer, or the newest ones point to different boxes.
+         */
+        fun newestBox(backups: List<Pair<Long, BoxPointer?>>): String? {
+            val withPointer = backups.filter { it.second != null }
+            val top = withPointer.maxOfOrNull { it.first } ?: return null
+            return withPointer.filter { it.first == top }.map { it.second!!.boxId }.distinct().singleOrNull()
+        }
         const val BOX_ID = "boxId"; const val KEY_ID = "keyId"; const val RUN = "run"; const val POINTER = "pointer"
         const val LOG = "pointerLog"; const val REGISTRY = "registry"; const val COPY_ERROR = "copyError"
         /** "1" once a copy went to a backup folder: from then on a missing folder never counts as "nothing left there". */
@@ -890,10 +900,11 @@ class BoxEngine(
      * copy"); otherwise the answer is BOX-E44 with both runs named and nothing changes (closeout F03 + its review: an old
      * code, or a rotation that never finished, never restores older data without the owner saying so).
      * A copy made by a newer app version is skipped, and the result says so. P4 safety closeout (B L2): a box other than this
-     * phone's own and other than the one the newest game backup points to is only restored when the owner chose that too
+     * phone's own and other than [expectedBox] (the one the newest game backup points to) is only restored when the owner chose that too
      * ([allowOlderKey]); otherwise BOX-E47 and nothing changes.
      */
-    suspend fun prepareBest(candidates: List<Candidate>, typedCode: String?, preferBoxes: List<String> = emptyList(), allowOlderKey: Boolean = false): Prep {
+    suspend fun prepareBest(candidates: List<Candidate>, typedCode: String?, preferBoxes: List<String> = emptyList(), allowOlderKey: Boolean = false,
+                            expectedBox: String? = null): Prep {
         fun fail(code: String) = Prep.Failed(BoxResult.fail(code))
         val own = rows.meta()[BOX_ID]
         var newer = false
@@ -939,7 +950,9 @@ class BoxEngine(
                                 "(backup run ${h.run}). Nothing was changed. Choose \"Restore the older copy\" only if you no longer have the newer code."))
                         // P4 safety closeout (DEFERRED "P4-12b final check" B L2): the code opens another box than the one the
                         // newest game backups point to (not this phone's own box): nothing changes unless the owner chose it.
-                        if (!allowOlderKey && box != own && preferBoxes.isNotEmpty() && box != preferBoxes.first()) return fail("BOX-E47")
+                        // ChatGPT P4-SAFE F03: the expected box is the one the NEWEST game backup (by its own time) points to
+                        // ([newestBox]), never a run comparison across boxes; unknown = no warning.
+                        if (!allowOlderKey && expectedBox != null && box != own && box != expectedBox) return fail("BOX-E47")
                         r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; r.prepared.newerKeyId = newerKeyId
                         val firstRun = byBox.getValue(box).groupBy { it.header.keyId }.mapValues { (_, l) -> l.minOf { it.header.run } }
                         r.prepared.keyFirstRun = firstRun
