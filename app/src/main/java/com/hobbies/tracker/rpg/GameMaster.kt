@@ -48,7 +48,8 @@ object GameMaster {
         val seed = Math.floorMod(i.day.toEpochDay(), 997L).toInt()
         val open = i.quests.filter { !it.done }
         val focus = open.getOrNull(seed % open.size.coerceAtLeast(1))
-        val titles = i.titles.map { Rpg.shortTitle(it) }.filter { it.isNotBlank() }.distinct()
+        // A title that itself contains a reward word ("Gold Rush") would make the whole line fail [validate]: leave it out.
+        val titles = i.titles.map { Rpg.shortTitle(it) }.filter { it.isNotBlank() && !rewardWords.containsMatchIn(it) }.distinct()
         val line = if (open.isEmpty()) "All of today's quests are done. Rest well." else if (titles.isNotEmpty())
             withTitle[seed % withTitle.size].format(titles[seed % titles.size]) else plain[seed % plain.size]
         val v = i.story?.takeIf { it.active }

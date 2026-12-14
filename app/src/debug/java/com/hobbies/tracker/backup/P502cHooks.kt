@@ -15,7 +15,7 @@ import java.security.MessageDigest
  * P5-02c (D181), Hobbies Test only: the local game master on the real hero, quests and visible story. KEY=value lines;
  * never prints titles, quest texts or story text. Commands, comma-separated, in order:
  *   gm:on | gm:off : the Settings switch (this phone only).
- *   get (always printed last): GM_ON, SHOWN (yes/no, not calm), CALM_SILENT (calm input shows nothing), FOCUS_OK (the
+ *   get (always printed last): GM_ON, CALM_NOW (night, quiet hours or driving right now), SHOWN (yes/no, not calm), CALM_SILENT (calm input shows nothing), FOCUS_OK (the
  *   focus is one of today's open quests, or none), REWARD_WORDS (must be 0), BAD_KEY / BAD_FACT / BAD_CHOICE /
  *   BAD_WORDS (tampered proposals: each must be "rejected"), HERO_HASH_BEFORE / HERO_HASH, CLAIMS_BEFORE / CLAIMS
  *   (the game master computed 3 times must change neither).
@@ -36,6 +36,7 @@ object P502cHooks {
         }
         val prefs = app.repo.prefs.get()
         line("GM_ON", prefs.gameMaster)
+        line("CALM_NOW", com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs))
         val st = app.rpgStore.state.value
         if (st.cls == null) { line("SHOWN", "nohero"); return }
         val snap = app.repo.snapshot.first()

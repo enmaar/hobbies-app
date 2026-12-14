@@ -3320,19 +3320,19 @@ p502c_fail=0
 p502c() { if [ "$2" = "$3" ]; then echo "P5-02c ok: $1"; else echo "P5-02c FAILED: $1 (got '$2', expected '$3')"; p502c_fail=$((p502c_fail + 1)); fi; }
 r=$(hook --es test_p502c get)
 if [ "$(val "$r" SHOWN)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; r=$(hook --es test_p502c get); fi
-echo "$r" | grep -E "^(GM_ON|SHOWN|CALM_SILENT|FOCUS_OK|REWARD_WORDS|BAD_KEY|BAD_FACT|BAD_CHOICE|BAD_WORDS)="
+echo "$r" | grep -E "^(GM_ON|CALM_NOW|SHOWN|CALM_SILENT|FOCUS_OK|REWARD_WORDS|BAD_KEY|BAD_FACT|BAD_CHOICE|BAD_WORDS)="
 p502c "on by default" "$(val "$r" GM_ON)" "true"
+p502c "the game master has a line on the real hero" "$(val "$r" SHOWN)" "yes"
+p502ccalm=$(val "$r" CALM_NOW)
 p502c "silent in a calm moment; focus is an open quest; no reward words" "$(val "$r" CALM_SILENT)/$(val "$r" FOCUS_OK)/$(val "$r" REWARD_WORDS)" "true/true/0"
 p502c "tampered proposals rejected" "$(val "$r" BAD_KEY)/$(val "$r" BAD_FACT)/$(val "$r" BAD_CHOICE)/$(val "$r" BAD_WORDS)" "rejected/rejected/rejected/rejected"
 p502c "computing it never changes the saved hero or claims" "$(val "$r" HERO_HASH)/$(val "$r" CLAIMS)" "$(val "$r" HERO_HASH_BEFORE)/$(val "$r" CLAIMS_BEFORE)"
-p502cshown=$(val "$r" SHOWN)
-p502chour=$(adb shell date +%H | tr -d '\r')
-if [ "$p502cshown" = yes ] && [ "$((10#$p502chour))" -ge 5 ] && [ "$((10#$p502chour))" -lt 21 ]; then
-  timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
-  scroll_to "Daily quests" > /dev/null 2>&1
-  dump_ui p502c-hero > /dev/null
-  p502c "Hero shows the game master line" "$(grep -c 'Game master: ' smoke/p502c-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
-else echo "P5-02c: screen check skipped (shown=$p502cshown, device hour $p502chour: quiet hours or no quests)"; fi
+timeout 60 adb shell am start -W -n $ACT --es open_route hero/quests > /dev/null; sleep 6
+scroll_to "Daily quests" > /dev/null 2>&1
+dump_ui p502c-hero > /dev/null
+# Quiet hours (21:00-04:00 device time) or driving: the line must be absent; otherwise it must be there.
+if [ "$p502ccalm" = true ]; then p502c "calm right now: Hero has no game master line" "$(grep -c 'Game master: ' smoke/p502c-hero-ui.xml)" "0"
+else p502c "Hero shows the game master line" "$(grep -c 'Game master: ' smoke/p502c-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"; fi
 r=$(hook --es test_p502c "gm:off")
 p502c "switched off" "$(val "$r" GM_ON)" "false"
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -2

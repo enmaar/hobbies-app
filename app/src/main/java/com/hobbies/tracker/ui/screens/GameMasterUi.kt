@@ -27,6 +27,7 @@ import com.hobbies.tracker.ui.components.HCard
 import com.hobbies.tracker.ui.components.Note
 import com.hobbies.tracker.ui.fx.Motion
 import com.hobbies.tracker.ui.theme.C
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -37,16 +38,18 @@ import kotlinx.coroutines.launch
 @Composable
 fun GameMasterLine(hero: Hero) {
     val ctx = LocalContext.current
-    val prefs by ctx.repo.prefs.flow.collectAsState(initial = null)
-    val p = prefs ?: return
+    val p by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     if (!p.gameMaster) return
-    val story by produceState<StoryView?>(null, hero.asOf) { value = runCatching { Story.visibleStory(ctx) }.getOrNull() }
+    // The visible story only (P5-01 wall); re-read when the hero changes. A failed read keeps the last view (never a crash).
+    val story by produceState<StoryView?>(null, hero.asOf) {
+        try { value = Story.visibleStory(ctx) } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "game master story", e) }
+    }
     val calm = Motion.nightOrDriving(p)
     val shown = remember(hero, story, calm) {
         runCatching { GameMaster.shown(GameMaster.input(hero, story, calm)) }.onFailure { CrashLog.error(ctx, "game master", it) }.getOrNull()
     } ?: return
     val focus = shown.focusId?.let { id -> hero.quests.firstOrNull { it.id == id } }
-    Column(Modifier.padding(bottom = 8.dp).semantics { contentDescription = "Game master: " + shown.line }) {
+    Column(Modifier.padding(bottom = 8.dp).semantics(mergeDescendants = true) { contentDescription = "Game master: " + shown.line }) {
         Text("🧙 " + shown.line, color = C.Muted, fontSize = 13.sp, fontStyle = FontStyle.Italic)
         if (focus != null) Text("Maybe today: " + focus.text, color = C.Faint, fontSize = 12.sp)
         if (shown.fact != null) Text("From your story: " + shown.fact, color = C.Faint, fontSize = 12.sp)
