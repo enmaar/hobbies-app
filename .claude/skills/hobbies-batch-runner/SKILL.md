@@ -49,3 +49,9 @@ and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with 
 - Stop at READY FOR REVIEW / accepted. **Owner stops:** gates, spending/provider setup, taste choices, RISKY designs,
   new decisions, risk reclassification, phone tests, integration merges, phase completion, real-save access, any
   release. Open a PR into `integration`; the owner merges. `main` is never touched.
+- **D198 hands-off (rule 28):** docs-only PRs and LOW-RISK batches (both reviewers ≥ 9.0, no sync/IDs/save format,
+  green build + targeted emulator run on the head commit, branch up to date) get the `auto-merge` label and the body
+  lines `Risk: LOW-RISK` / `Sync/IDs/save format: no` / `Reviewers: a / b`; the workflow merges them. RISKY PRs wait
+  for the owner's evening merge. Small design cards: pick the recommended option, list it for the morning message;
+  money, privacy and taste cards still go to the owner. An approved plan is its own build GO once the batch before it
+  is merged. ChatGPT packs: one per 2–3 batches, before merge. Phone steps go into the daily evening test session.
