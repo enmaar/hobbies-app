@@ -55,3 +55,6 @@ and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with 
   for the owner's evening merge. Small design cards: pick the recommended option, list it for the morning message;
   money, privacy and taste cards still go to the owner. An approved plan is its own build GO once the batch before it
   is merged. ChatGPT packs: one per 2–3 batches, before merge. Phone steps go into the daily evening test session.
+- **D199 (rule 29):** up to 5 builds at once, stacking on unmerged branches allowed (update from `integration` and
+  re-check before merge); combine small same-screen batches; LOW-RISK = one internal review round (apply + verify
+  fixes, no second round). ChatGPT pack and phone test go in the same evening session.
