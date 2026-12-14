@@ -1,6 +1,6 @@
 # P5-04 design: the universal hero creator and identity reference sheets (early, paper only)
 
-**Status:** DESIGN (read-only, paper), waiting for owner cards (§6). Owner "Yes" 2026-12-14 23:02 UTC in the project
+**Status:** DESIGN APPROVED 2026-12-14 23:17 UTC (D191–D194, §6). DESIGN (read-only, paper). Owner "Yes" 2026-12-14 23:02 UTC in the project
 thread to the coordinator's offer "Say 'yes' if you want the P5-04 plan started meanwhile" (P5-02b PR #54 still open,
 P5-03 design approved D184–D188, PR #55 merged). No code, fixtures, builds, tests or spending. The **build waits** until
 P5-03 is accepted and merged (kit dependency), and needs its own owner GO.
@@ -246,6 +246,8 @@ Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two a
 | 2 | How are the hero pictures made? | Lab route now, in-app later (own batch before P5-07) | D192 |
 | 3 | What may the creator use as a reference? | Words + app art only (no personal photos) | D193 |
 | 4 | Who may read the hero's description and personality? | Phone only; online just name + "custom hero" | D194 |
+
+**Owner answers 2026-12-14 23:17 UTC: all four recommended options** ("Approve as proposed", "Lab route now, in-app later", "Words + app art only", "Phone only") = D191–D194.
 
 D195 = VDES-03 creator-layout card (before P5-04a code); D196–D197 reserved (G07 envelope card, sheet taste approval /
 activation in P5-04b).
