@@ -298,3 +298,7 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - P4-02 (2026-12-07) added strict synthetic hero read-back coverage over the isolated HTTP path (E-P402-02/03). That is test-path evidence only: the **B04b real-save blocker stays OPEN** until the isolated real-save replace check in the Ultimate Bug Check and the owner's approval.
 - [ ] **P4-02 carry-forward:** after a restore, verify on a device at Full motion that the night stash is handed over exactly once (expected state per `P402Expect`; the emulator run only covered the "kept" branch).
 - Still open and unchanged: B04b strict hero read-back (UNRESOLVED blocker), B19 phone retests, real Drive folder backup never verified on a phone, physical TalkBack / predictive Back / low-end / background-digest checks, D85 deploy order, full Ultimate Bug Check.
+
+## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)
+- At the gym, on the release-candidate test build: Settings › Habits › Fitness › Save this spot (I'm at the gym now); Automatic check on, location "Allow all the time"; train 30+ minutes without opening the app; the Gym card shows "Visit counted automatically" and the Hero XP bar rose by the visit XP (gold and gear unchanged). Remind the owner at release.
+
