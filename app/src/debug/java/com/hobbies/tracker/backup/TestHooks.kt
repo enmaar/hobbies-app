@@ -66,6 +66,7 @@ import java.io.File
  *   P4-15 (D161): test_p415 <commands> (prayer marks through the real habit store on the box; see P415Hooks)
  *   P4-17a (D164): test_p417 <commands> (the C06 vertical slice: +1, entitlement, picture job, offline view, backup/restore, reveal; see P417Hooks)
  *   P4-15b (D166): test_p415b <commands> (prayer reminders: alarm, discreet notification, test window; see P415bHooks)
+ *   P5-01 (D170): test_p501 <commands> (the story rails: on, seed, finish, reconcile, backup, restore, get; see P501Hooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P4-16 (D162): test_p416 <commands> (gym visits, rest weeks, the one-tap check and automatic stays on a synthetic sample spot; see P416Hooks)
  *   P4-14b (D158): test_p414b <commands> (favourite hobby, Cozy, safety copy, backup format 15; see P414bHooks)
@@ -143,6 +144,8 @@ object TestHooks {
         val p417 = intent.getStringExtra("test_p417")
         // P4-15b (D166): prayer reminders through the real alarm code and notification (see P415bHooks).
         val p415b = intent.getStringExtra("test_p415b")
+        // P5-01 (D170): the story rails on the device (see P501Hooks).
+        val p501 = intent.getStringExtra("test_p501")
         // P5-02a (D178): the next reward bar on the real hero and settings (see P502aHooks).
         val p502a = intent.getStringExtra("test_p502a")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
@@ -245,6 +248,7 @@ object TestHooks {
                 if (p416 != null) P416Hooks.step(app, p416, out)
                 if (p417 != null) P417Hooks.step(app, p417, out)
                 if (p415b != null) P415bHooks.step(app, p415b, out)
+                if (p501 != null) P501Hooks.step(app, p501, out)
                 if (p502a != null) P502aHooks.step(app, p502a, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }

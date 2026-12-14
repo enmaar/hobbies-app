@@ -75,6 +75,10 @@ interface SaveStores {
      * snapshot; the box records each one, so its pruning keeps the copies kept backups point to.
      */
     suspend fun readPrivatePointer(): com.hobbies.tracker.privatebox.BoxPointer? = null
+    /** P5-01 (D170): the story canon (empty when the story was never switched on). */
+    suspend fun readStory(): com.hobbies.tracker.story.StoryState = com.hobbies.tracker.story.StoryState()
+    /** P5-01: replaces the story canon exactly (one story.db transaction). */
+    suspend fun replaceStory(s: com.hobbies.tracker.story.StoryState) {}
 }
 
 /**
@@ -162,15 +166,16 @@ class RestoreEngine(
     private class Reading(
         val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings, val dayRuleAt: Long, val ui: String?,
         val library: List<com.hobbies.tracker.pictures.PictureEntry>,
+        val story: com.hobbies.tracker.story.StoryState,
     ) {
         val fp by lazy {
             BackupFormat.fingerprint(items, logs, hero, settings) + ":" + dayRuleAt + ":" + ui + ":" +
-                com.hobbies.tracker.pictures.PictureManifest.fingerprint(library)
+                com.hobbies.tracker.pictures.PictureManifest.fingerprint(library) + ":" + com.hobbies.tracker.story.StoryBackup.fingerprint(story)
         }
     }
 
     private suspend fun readAll() = Reading(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings(), stores.readDayRuleAt(),
-        stores.readUi(), stores.readLibrary())
+        stores.readUi(), stores.readLibrary(), stores.readStory())
 
     /**
      * Builds a sealed v3 backup of what's on the phone now. The three stores can't be read in one transaction, so
@@ -193,7 +198,8 @@ class RestoreEngine(
             val b = readAll()
             if (a.fp == b.fp) return BackupFormat.make(b.items, b.logs, b.hero, b.settings, isTestApp, appVersion, clock(),
                 BackupFormat.dayRuleExtras(b.dayRuleAt) + BackupFormat.opsExtras(stores.readOps()) + BackupFormat.uiExtras(b.ui) +
-                    BackupFormat.libraryExtras(b.library) + BackupFormat.privateBoxExtras(stores.readPrivatePointer()))
+                    BackupFormat.libraryExtras(b.library) + BackupFormat.privateBoxExtras(stores.readPrivatePointer()) +
+                    BackupFormat.storyExtras(b.story))
             if (attempt < SNAPSHOT_TRIES - 1) kotlinx.coroutines.delay(150L * (attempt + 1))
         }
         throw IllegalStateException("Your save kept changing while the backup was being made. Try again in a moment.")
@@ -214,6 +220,9 @@ class RestoreEngine(
         //    Missing files are copied in from the backup folder's picture copies; any problem stops here, nothing changed.
         val pictures = try { BackupFormat.libraryOf(data) } catch (e: Exception) {
             return RestoreResult.NotStarted("The pictures list in this backup is damaged, so nothing was changed.")
+        }
+        try { BackupFormat.storyOf(data) } catch (e: Exception) {
+            return RestoreResult.NotStarted("The story in this backup is damaged, so nothing was changed.")
         }
         if (pictures != null) {
             val problem = try { stores.preparePictures(pictures) } catch (e: Exception) { e.message ?: "error" }
@@ -319,12 +328,19 @@ class RestoreEngine(
         // phone's own picture rows always come back with it.
         val library = BackupFormat.libraryOf(data)
         if (library != null) stores.replaceLibrary(library)
+        // P5-01 (D170): the story canon, exactly. A backup from before format 16 holds no story: the story goes back to
+        // empty, keeping only the moment it was switched on, so owed chapters are rebuilt from the restored hero's
+        // triggers after it (Story.reconcile, after the restore). A rollback or recovery passes the safety copy (format 16).
+        val story = BackupFormat.storyOf(data) ?: com.hobbies.tracker.story.StoryState(storyFrom = stores.readStory().storyFrom)
+        stores.replaceStory(story)
         checkpoint("stores-written")
         val expected = BackupFormat.fingerprint(data.items, data.logs, hero, settings)
         val actual = BackupFormat.fingerprint(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings())
         if (expected != actual) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (dayRuleAt != null && stores.readDayRuleAt() != dayRuleAt) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (ui != null && stores.readUi() != ui) throw IllegalStateException("The restored save didn't match the backup when checked.")
+        if (com.hobbies.tracker.story.StoryBackup.fingerprint(stores.readStory()) != com.hobbies.tracker.story.StoryBackup.fingerprint(story))
+            throw IllegalStateException("The restored story didn't match the backup when checked.")
         if (library != null) {
             if (com.hobbies.tracker.pictures.PictureManifest.fingerprint(stores.readLibrary()) != com.hobbies.tracker.pictures.PictureManifest.fingerprint(library))
                 throw IllegalStateException("The restored pictures didn't match the backup when checked.")

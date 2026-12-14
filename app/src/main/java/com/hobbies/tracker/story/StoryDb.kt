@@ -1,0 +1,106 @@
+package com.hobbies.tracker.story
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
+
+/**
+ * P5-01 (D170): `story.db`, the story canon's own database (schema v1, exported in `app/schemas/`). Phone only: never
+ * synced, left out of Android's own backup and device transfer, carried only in the Hobbies backup. Everything here is
+ * `internal` to the story package: other code reads the story only through the spoiler wall ([Story.visibleStory]);
+ * `scripts/check-story-wall.sh` fails the build if another package names these classes.
+ *
+ * One row per record ([kind] + its id), holding the record's exact JSON; one meta row for the header. A write replaces
+ * the canon in one transaction after [StoryRules.transitionProblem] passed on the stored canon (nothing is ever lost or
+ * re-locked by a normal write); only an exact restore skips that check.
+ */
+@Entity(tableName = "story_records", primaryKeys = ["kind", "id"])
+internal data class StoryRow(val kind: String, val id: String, val json: String)
+
+@Entity(tableName = "story_meta")
+internal data class StoryMetaRow(@PrimaryKey val key: String, val value: String)
+
+@Dao
+internal abstract class StoryDao {
+    @Query("SELECT * FROM story_records ORDER BY kind, id") abstract suspend fun rows(): List<StoryRow>
+    @Query("SELECT * FROM story_meta ORDER BY `key`") abstract suspend fun meta(): List<StoryMetaRow>
+    @Query("DELETE FROM story_records") abstract suspend fun clearRows()
+    @Query("DELETE FROM story_meta") abstract suspend fun clearMeta()
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertRows(r: List<StoryRow>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertMeta(r: List<StoryMetaRow>)
+}
+
+@Database(entities = [StoryRow::class, StoryMetaRow::class], version = 1, exportSchema = true)
+internal abstract class StoryDatabase : RoomDatabase() {
+    abstract fun dao(): StoryDao
+
+    companion object {
+        const val NAME = "story.db"
+        fun build(c: Context): StoryDatabase = Room.databaseBuilder(c, StoryDatabase::class.java, NAME).build()
+    }
+}
+
+/** The canon as rows and back (pure; the round trip is unit-tested). */
+internal object StoryRows {
+    private val json = Json { encodeDefaults = true; explicitNulls = true }
+    private fun <T> rows(kind: String, list: List<T>, ser: KSerializer<T>, id: (T) -> String) = list.map { StoryRow(kind, id(it), json.encodeToString(ser, it)) }
+
+    fun of(s: StoryState): Pair<List<StoryRow>, List<StoryMetaRow>> = (
+        rows("arc", s.arcs, Arc.serializer()) { it.id } + rows("ent", s.ents, Entitlement.serializer()) { it.id } +
+            rows("node", s.nodes, Node.serializer()) { it.id } + rows("fact", s.facts, Fact.serializer()) { it.id } +
+            rows("choice", s.choices, Choice.serializer()) { it.id } + rows("unlock", s.unlocks, UnlockRecord.serializer()) { it.id } +
+            rows("frontier", s.frontiers, Frontier.serializer()) { it.key }
+        ) to listOf(StoryMetaRow("version", s.version.toString()), StoryMetaRow("storyFrom", s.storyFrom.toString()), StoryMetaRow("canon", s.canon.toString()))
+
+    fun read(rows: List<StoryRow>, meta: List<StoryMetaRow>): StoryState {
+        if (rows.isEmpty() && meta.isEmpty()) return StoryState()
+        val m = meta.associate { it.key to it.value }
+        fun <T> list(kind: String, ser: KSerializer<T>) = rows.filter { it.kind == kind }.map { json.decodeFromString(ser, it.json) }
+        return StoryState(
+            version = m["version"]?.toInt() ?: throw StoryError("db:meta"), storyFrom = m["storyFrom"]?.toLong() ?: throw StoryError("db:meta"),
+            canon = m["canon"]?.toInt() ?: throw StoryError("db:meta"),
+            arcs = list("arc", Arc.serializer()), ents = list("ent", Entitlement.serializer()), nodes = list("node", Node.serializer()),
+            facts = list("fact", Fact.serializer()), choices = list("choice", Choice.serializer()), unlocks = list("unlock", UnlockRecord.serializer()),
+            frontiers = list("frontier", Frontier.serializer()),
+        ).sorted()
+    }
+}
+
+/** Where the canon lives (Room on the phone, memory in tests). */
+internal interface StoryStore {
+    suspend fun read(): StoryState
+    /** Normal write: refused (nothing changes) unless [StoryRules.transitionProblem] passes against the stored canon. */
+    suspend fun write(new: StoryState)
+    /** Exact restore: replaces the canon as it is (validated by [StoryRules.problem] only). */
+    suspend fun replaceForRestore(s: StoryState)
+}
+
+internal class RoomStoryStore(private val db: StoryDatabase) : StoryStore {
+    private val dao = db.dao()
+    override suspend fun read(): StoryState = StoryRows.read(dao.rows(), dao.meta())
+    override suspend fun write(new: StoryState) = db.withTransaction {
+        val old = read()
+        StoryRules.transitionProblem(old, new.sorted())?.let { throw StoryError("write:$it") }
+        put(new)
+    }
+    override suspend fun replaceForRestore(s: StoryState) = db.withTransaction {
+        StoryRules.problem(s.sorted())?.let { throw StoryError("restore:$it") }
+        put(s)
+    }
+    private suspend fun put(s: StoryState) {
+        dao.clearRows(); dao.clearMeta()
+        if (s.isEmpty) return
+        val (rows, meta) = StoryRows.of(s.sorted())
+        dao.insertRows(rows); dao.insertMeta(meta)
+    }
+}

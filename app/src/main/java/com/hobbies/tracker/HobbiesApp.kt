@@ -108,6 +108,17 @@ class HobbiesApp : Application() {
             kotlinx.coroutines.flow.combine(repo.allItems, com.hobbies.tracker.backup.RestoreGuard.running) { _, running -> running }
                 .collect { running -> if (!running) runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(this@HobbiesApp) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "releases", e) } }
         }
+        // P5-01 (D170): only on a phone whose story was switched on (Hobbies Test only for now; the real app has no story.db):
+        // at start-up and after every hero change, owed chapters for new triggers, then unlocks. Never during a restore.
+        scope.launch {
+            startupDone.await()
+            kotlinx.coroutines.flow.combine(rpg.state, com.hobbies.tracker.backup.RestoreGuard.running) { st, running -> Triple(st.claimed.size, st.ledger.seq, st.stable.runs.hashCode()) to running }
+                .distinctUntilChanged()
+                .collect { (_, running) ->
+                    if (!running && com.hobbies.tracker.story.Story.exists(this@HobbiesApp))
+                        runCatching { com.hobbies.tracker.story.Story.reconcile(this@HobbiesApp) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "story", e) }
+                }
+        }
         // P4-03 (D101, "the switch wins"): whenever the library or the switch changes (here, a sync from the web or
         // Claude, a restore that just ended), a switched-off moment's pick and Up next are archived again and a switched-on
         // moment's archived titles come back. Idempotent: a settled save emits nothing to do.
