@@ -104,12 +104,13 @@ A new field in `RpgState`, `identity: HeroIdentity` (encoded only when used, lik
   `heroClass` is unchanged.
 - **Nothing enters the ledger and no claim is made:** creating, approving or switching a hero pays nothing (no retro
   grant). XP / gold / gear / perks are byte-for-byte the same before and after (B27-T01 fixtures).
-- **Online row:** see card D194. Default: the free text (description, personality, relationship, spec) stays on the
-  phone and in backups; the online row gets only `name`, the identity `id`, the shown `v` and "custom hero" (stripped
-  like `Ledger.forCloud`). Pictures never go online (P4-11 rule).
+- **Online row (D194, owner: "Also web and Claude"):** the identity record (description, personality, relationship,
+  spec, versions, sheet asset ids + SHA-256, no picture bytes) is part of the online hero row, so web and the Claude
+  connector can read it; they never write it (rule 6). Pictures never go online (P4-11 rule). The web reads it as text
+  only (no hero JSON round trip through JavaScript, rule 6).
 - **Cloud replace never wipes it** (design-check F1): `SyncEngine` replaces the phone's hero with the online row on
   profile recovery / "hero elsewhere", and `RewardRound.mergeRemote` takes unlisted fields from remote. Both keep the
-  **local** identity when the online `id` matches (or the online row has none), exactly like `HeroBook.keepLedger`, with
+  **local** identity when the online `id` matches (or the online row has none or an older version list), exactly like `HeroBook.keepLedger`, with
   a checked copy first; a different online `id` is shown to the owner, never silently taken. AC 5b.
 - **Backups:** the identity is part of the hero file, so it is in every backup; the sheet pictures go through the P4-12
   picture backup. This adds a field the old reader doesn't know, so it is a **new backup format** (next free number at
@@ -227,8 +228,9 @@ Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two a
 3. Version history: v1 approved → v2 made → v1 still in the gallery and selectable; approved pictures never deleted.
 4. Older app reads a save with an identity look → shows the class art, no crash; older backup format refused cleanly
    by the old reader rule; new reader restores old formats.
-5. Online row has no free text (default D194) and no picture; web / connector show name + "custom hero".
-5b. Profile recovery / cloud replace / `mergeRemote` with a stripped online row keeps the local identity byte-for-byte
+5. Online row carries the identity text (D194) and no picture; web / connector show the hero's name, description and
+   personality read-only.
+5b. Profile recovery / cloud replace / `mergeRemote` with an older or missing online identity keeps the local identity byte-for-byte
    (B04b-style read-back fixture); a different online `id` is shown, not taken.
 5c. Route A: the lab log and artifacts contain no description text in clear (log scan + encrypted pack test).
 6. Offline / missing / BROKEN picture → class look + note; never empty; no picture ever fetched in the car, at bedtime
@@ -245,9 +247,9 @@ Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two a
 | 1 | Approve the P5-04 plan and split (04a RISKY, 04b paid), incl. the new `hid_` ID kind (D128 registry) and moving the I02 muscle look to P5-05? | Approve as proposed | D191 |
 | 2 | How are the hero pictures made? | Lab route now, in-app later (own batch before P5-07) | D192 |
 | 3 | What may the creator use as a reference? | Words + app art only (no personal photos) | D193 |
-| 4 | Who may read the hero's description and personality? | Phone only; online just name + "custom hero" | D194 |
+| 4 | Who may read the hero's description and personality? | Phone only (recommended); owner chose **also web and Claude** | D194 |
 
-**Owner answers 2026-12-14 23:17 UTC: all four recommended options** ("Approve as proposed", "Lab route now, in-app later", "Words + app art only", "Phone only") = D191–D194.
+**Owner answers 2026-12-14 23:17 UTC:** "Approve as proposed", "Lab route now, in-app later", "Words + app art only" = D191–D193; card 4 first "Phone only", then changed by the owner (23:18 UTC, card asked again) to **"Also web and Claude"** = D194.
 
 D195 = VDES-03 creator-layout card (before P5-04a code); D196–D197 reserved (G07 envelope card, sheet taste approval /
 activation in P5-04b).
