@@ -3088,14 +3088,16 @@ p502a "computing the bar never changes the saved hero or claims" "$(val "$r" HER
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 dump_ui p502a-hero > /dev/null
 p502a "Hero shows the bar" "$(grep -c 'Next reward' smoke/p502a-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
-timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 5
+adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 dump_ui p502a-home-off > /dev/null
+p502a "a fresh start opens on Home (What now is there, the Hero tiles are not)" "$(grep -c 'What now' smoke/p502a-home-off-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-off-ui.xml)" "yes/0"
 p502a "Home has no bar while the switch is off" "$(grep -c 'Next reward' smoke/p502a-home-off-ui.xml)" "0"
 r=$(hook --es test_p502a "home:on,pin:level")
 p502a "switch on and pin the level: the bar shows it" "$(val "$r" HOME_ON)/$(val "$r" PIN)/$(val "$r" SHOWN)" "true/level/level"
 p502a "pinning never changes the saved hero" "$(val "$r" HERO_HASH)" "$(val "$r" HERO_HASH_BEFORE)"
-timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 5
+adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 dump_ui p502a-home-on > /dev/null
+p502a "again on Home" "$(grep -c 'What now' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-on-ui.xml)" "yes/0"
 p502a "Home shows the bar after the switch" "$(grep -c 'Next reward' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -2
 p502anewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
