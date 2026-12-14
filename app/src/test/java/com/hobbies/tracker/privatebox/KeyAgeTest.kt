@@ -300,15 +300,17 @@ class KeyAgeTest {
 
     // AC5 + design: every generation in the folder's headers is remembered when a restore reads them, so a new code made
     // here later is newer than all of them.
-    @Test fun headersSeenRaiseTheNextGeneration() = runBlocking {
+    @Test fun verifiedHeadersRaiseTheNextGeneration() = runBlocking {
         val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(rec("A"))
         val folder = MemFolder()
         assertTrue(a.engine.writeCopies(folder, true).ok)
         val b = Phone("b")
         assertTrue(b.restoreLatest(folder, n1.formatted).ok)
-        a.rotate(folder); a.rotate(folder); a.rotate(folder) // generation 4 in the folder
-        assertEquals("BOX-E44", b.restoreLatest(folder, n1.formatted).code) // nothing changes ...
-        assertEquals(4L, b.maxGen()) // ... but the age was seen
+        a.rotate(folder); a.rotate(folder); val n4 = a.rotate(folder) // generation 4 in the folder
+        assertEquals("BOX-E44", b.restoreLatest(folder, n1.formatted).code) // nothing changes, and labels that weren't
+        assertEquals(1L, b.maxGen()) // opened don't move the counter (ChatGPT closeout F01)
+        assertTrue(b.restoreLatest(folder, n4.formatted).ok) // a verified copy does
+        assertEquals(4L, b.maxGen()); assertEquals(4L, b.gen())
         val nb = b.rotate(folder)
         assertEquals(5L, nb.keyGen)
     }
@@ -325,5 +327,63 @@ class KeyAgeTest {
         val r = a.restoreLatest(folder, n1.formatted, older = true)
         assertTrue(r.message, r.ok)
         assertEquals(n2.keyId, a.keyId())
+    }
+
+    // ChatGPT closeout F01: an unverified label at the highest accepted age must not use the counter up: the next codes get
+    // distinct, rising generations, and the counter never moves on a label nothing decrypted.
+    @Test fun f01AnUnverifiedLabelAtTheMaximumNeverExhaustsTheCounter() = runBlocking {
+        val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(rec("A"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val sub = folder.subfolder(BoxEngine.folderName(true), create = true)!!
+        val fake = BoxContainer.build(BoxContent(listOf(rec("X"))), BoxCrypto.random(32), BoxCrypto.random(60), "test", n1.boxId,
+            BoxCrypto.newId(16), 90, keyGen = BoxEngine.MAX_SANE_KEY_GEN)
+        sub.write(sub.create(BoxContainer.name(n1.boxId, 90)).id, fake)
+        a.engine.prepareBest(a.engine.candidates(emptyList(), folder, true), n1.formatted, allowOlderKey = true)
+        assertEquals(1L, a.maxGen())
+        val g2 = a.rotate(folder).keyGen; val g3 = a.rotate(folder).keyGen
+        assertEquals(2L, g2); assertEquals(3L, g3)
+    }
+
+    // F01 boundary: even a verified copy (made with the key) at the highest accepted age never makes two codes share an age:
+    // once the ages are used up, new codes get no age (the earlier rules), never a repeated one.
+    @Test fun f01AtTheExactUpperBoundNoAgeIsEverReused() = runBlocking {
+        val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(rec("A"))
+        val folder = MemFolder()
+        val top = BoxContainer.build(BoxContent(listOf(rec("T"))), n1.k, n1.wrapR, "test", n1.boxId, n1.keyId, 40, keyGen = BoxEngine.MAX_SANE_KEY_GEN)
+        // The phone's own key restores it: its learnt age stays 1 (fixed), but the counter sees the verified maximum.
+        assertTrue(a.restoreFile(top, null).ok)
+        assertEquals(BoxEngine.MAX_SANE_KEY_GEN, a.maxGen())
+        val ages = listOf(a.rotate(folder).keyGen, a.rotate(folder).keyGen, a.rotate(folder).keyGen)
+        assertEquals(listOf(0L, 0L, 0L), ages)
+        assertEquals(BoxEngine.MAX_SANE_KEY_GEN, a.maxGen())
+    }
+
+    // ChatGPT closeout F02: a phone whose current key was saved without an age (an older build) learns that key's age from the
+    // copy it restores; the pending older code must then NOT be adopted over it.
+    @Test fun f02APendingOlderCodeIsNeverAdoptedOverACurrentKeyWhoseAgeIsLearntNow() = runBlocking {
+        val a = Phone("a"); val n1 = a.on(); a.engine.putRecord(rec("A"))
+        val folder = MemFolder()
+        assertTrue(a.engine.writeCopies(folder, true).ok)
+        val key1Copy = newest(folder)
+        val n2 = a.rotate(folder)
+        val key2Copy = newest(folder)
+        // Phone B, first on an older build (no ages): restores the code-2 copy, so its key list has code 2 with age 0.
+        val rows = MemRows(); val root = File(tmp, "b").apply { mkdirs() }; val w = FakeWrapper()
+        fun engine(ages: Boolean) = BoxEngine(rows, root, w, "test", clock = { now.incrementAndGet() }, freeBytes = { 10L shl 30 }, keyAges = ages)
+        val old = engine(false)
+        assertTrue((old.prepare(key2Copy, n2.formatted) as BoxEngine.Prep.Ready).let { old.commit(it.prepared) }.ok)
+        assertEquals(0L, old.keys.read().entry(n2.keyId)!!.keyGen)
+        rows.meta[BoxEngine.PENDING_KEY] = n1.keyId // an older code recorded as pending by the older build
+        // Updated: restoring with the OLD code typed. The newest copy (code 2) opens with the phone's key; code 1 is offered
+        // for adoption. Code 2's age (2) is learnt from that verified copy, so code 1 (age 1) must not become current.
+        val b = engine(true)
+        val r = when (val p = b.prepareBest(b.candidates(emptyList(), folder, true), n1.formatted)) {
+            is BoxEngine.Prep.Ready -> b.commit(p.prepared); is BoxEngine.Prep.Failed -> p.result }
+        assertTrue(r.message, r.ok)
+        assertEquals(n2.keyId, b.status().keyId)
+        assertEquals(2L, b.status().keyGen)
+        assertFalse(r.message, r.message.contains("now the one in use"))
+        assertNotNull(key1Copy)
     }
 }
