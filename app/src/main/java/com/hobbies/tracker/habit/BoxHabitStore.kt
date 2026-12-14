@@ -107,7 +107,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
         val now = clock()
         val id = HabitIds.eventId(habit, date, slot)
         val rid = HabitIds.recordId(id)
-        return box.change(gen) { c ->
+        return box.change(gen, HabitIds::isValid) { c ->
             val old = c.records.firstOrNull { it.id == rid }
             if (old != null && !old.deleted) return@change null
             val body = json.encodeToString(MarkBody.serializer(), MarkBody(habit, date.toString(), slot, now, zone))
@@ -120,7 +120,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
     /** Unmarks: the record becomes a tombstone (its body kept, so the date and slot stay known); the claim stays. */
     suspend fun unmark(habit: String, date: LocalDate, slot: String, gen: Long?): BoxResult {
         val rid = HabitIds.recordId(HabitIds.eventId(habit, date, slot))
-        return box.change(gen) { c ->
+        return box.change(gen, HabitIds::isValid) { c ->
             val old = c.records.firstOrNull { it.id == rid }?.takeIf { !it.deleted } ?: return@change null
             BoxChange(listOf(old.copy(deleted = true, updatedAt = clock())))
         }
@@ -132,7 +132,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
         val parsed = runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(SettingsBody.serializer(), body) }.getOrNull()
         if (parsed?.habit != habit) return BoxResult.fail("BOX-E43")
         val now = clock()
-        return box.change(gen) { c ->
+        return box.change(gen, HabitIds::isValid) { c ->
             val old = c.records.firstOrNull { it.id == rid }
             if (old != null && !old.deleted && old.body == body) return@change null
             BoxChange(listOf(PrivateRecord(rid, HabitIds.KIND_SETTINGS, old?.createdAt ?: now, now, false, body)))
@@ -147,7 +147,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
         val now = clock()
         val keys = ids.map { HabitIds.milestoneId(habit, it) } + levels.map { HabitIds.levelId(habit, it) }
         if (keys.isEmpty()) return BoxResult.ok("nothing to change")
-        return box.change(null) { c ->
+        return box.change(null, HabitIds::isValid) { c ->
             val have = c.claims.map { it.eventId }.toSet()
             BoxChange(claims = keys.filter { it !in have }.distinct().map { PrivateClaim(it, now, 0) })
         }
@@ -159,7 +159,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
      */
     suspend fun repair(xpFor: (String) -> Long?): BoxResult {
         val now = clock()
-        return box.change(null) { c ->
+        return box.change(null, HabitIds::isValid) { c ->
             val v = HabitView.of(c, 0)
             val have = v.claims.keys
             val add = v.marks.values.filter { it.live && it.eventId !in have }
@@ -177,7 +177,7 @@ class BoxHabitStore(private val box: BoxEngine, private val clock: () -> Long = 
         val now = clock()
         val settingsId = HabitIds.recordId(HabitIds.settingsKey(habit))
         // Closeout F02: safety copy, generation check and the delete under one hold of the box lock; the generation moves on.
-        return box.changeWithSafetyCopy(gen) { c ->
+        return box.changeWithSafetyCopy(gen, HabitIds::isValid) { c ->
             val v = HabitView.of(c, 0)
             val ids = v.marks.values.filter { it.habit == habit }.map { HabitIds.recordId(it.eventId) }.toSet() + settingsId
             val gone = c.records.filter { it.id in ids && !(it.deleted && it.body == "{}") }

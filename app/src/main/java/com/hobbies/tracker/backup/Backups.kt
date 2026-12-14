@@ -52,6 +52,11 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
     override suspend fun writeHero(s: RpgState) = c.rpgStore.replaceExact(s)
     override suspend fun writeHero(s: RpgState, imported: Boolean) = c.rpgStore.replaceExact(s, imported = imported)
     override suspend fun clearRestoreMark() = c.rpgStore.clearRestoreMark()
+    override suspend fun raiseIdFloors(claimed: Set<String>) {
+        val (items, logs) = com.hobbies.tracker.data.Ids.claimedFloors(claimed)
+        if (items > 0) c.repo.raisePhoneFloor("items", items)
+        if (logs > 0) c.repo.raisePhoneFloor("logs", logs)
+    }
     override suspend fun readDayRuleAt() = c.repo.prefs.get().dayRuleAt
     override suspend fun writeDayRuleAt(at: Long) { c.repo.prefs.setDayRuleAt(at) }
     override suspend fun readUi(): String? = c.repo.prefs.uiText()
@@ -115,8 +120,12 @@ object Backups {
     fun engine(c: Context) = RestoreEngine(AndroidSaveStores(c), dir(c), isTest, BuildConfig.VERSION_NAME, { c.rpgStore.normalize(it) },
         checkpoint = { step -> if (isTest) testCheckpoint?.invoke(step) }, gate = saveGate)
 
-    /** Closeout F02: restores, recoveries and every backup's snapshot meet here (see [SaveGate]). */
-    private val saveGate = SaveGate()
+    /**
+     * Closeout F02: restores, recoveries and every backup's snapshot meet here (see [SaveGate]). P4 safety closeout (DEFERRED
+     * "closeout B-7"): every write of the online-profile sync ([com.hobbies.tracker.cloud.AndroidLocalSave.exclusive],
+     * the whole-profile replace and recovery included) runs inside it too, so a backup never catches a half-replaced save.
+     */
+    internal val saveGate = SaveGate()
 
     /** The restore preview's line about the backup's pictures (see [PictureRestore.availability]); null when it needs none. */
     suspend fun pictureAvailability(c: Context, data: BackupData): String? = withContext(Dispatchers.IO) {

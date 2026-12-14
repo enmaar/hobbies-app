@@ -38,9 +38,14 @@ class AndroidLocalSave(
     private val statusJson: suspend () -> JsonElement?,
 ) : LocalSave {
 
-    /** Lock order: (cloud sync lock, held by the caller) → library edits paused → progress lock → one Room transaction. */
+    /**
+     * Lock order: (cloud sync lock, held by the caller) → library edits paused → progress lock → the save gate → one Room
+     * transaction. P4 safety closeout (DEFERRED "closeout B-7"): the save gate is the one every backup's snapshot and every
+     * restore takes (after the progress lock, as a restore does), so a backup waits until a sync write, the whole-profile
+     * replace included (titles, sessions, hero file and settings), has finished.
+     */
     override suspend fun <T> exclusive(block: suspend () -> T): T =
-        repo.edits.pause { repo.withProgressPaused { db.withTransaction { block() } } }
+        repo.edits.pause { repo.withProgressPaused { com.hobbies.tracker.backup.Backups.saveGate.locked { db.withTransaction { block() } } } }
 
     override suspend fun items(): List<Item> = db.items().allOnce()
     override suspend fun logs(): List<LogEntry> = db.logs().allOnce()

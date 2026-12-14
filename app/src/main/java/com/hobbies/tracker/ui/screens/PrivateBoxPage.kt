@@ -58,7 +58,7 @@ object PrivateBoxLabState {
     var earlier by mutableStateOf(false)
     /** The owner chose "Start a new box anyway" for the pending setup. */
     var startNew by mutableStateOf(false)
-    /** The last restore said BOX-E44: offer "Restore the older copy" (the owner's explicit choice). */
+    /** The last restore said BOX-E44 or BOX-E47 (another box): offer "Restore the older copy" (the owner's explicit choice). */
     var olderOffer by mutableStateOf(false)
     /** The two group positions (0-based) the owner must type back. */
     var ask by mutableStateOf(listOf(1, 6))
@@ -97,7 +97,7 @@ fun LazyListScope.privateBoxItems() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() } }
                 PrivateBoxLabState.message = r?.message
-                PrivateBoxLabState.olderOffer = r?.code == "BOX-E44"
+                PrivateBoxLabState.olderOffer = r?.code == "BOX-E44" || r?.code == "BOX-E47"
                 PrivateBoxLabState.refresh++
             }
         }
@@ -159,7 +159,7 @@ fun LazyListScope.privateBoxItems() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() } }
                 PrivateBoxLabState.message = r?.message
-                PrivateBoxLabState.olderOffer = r?.code == "BOX-E44"
+                PrivateBoxLabState.olderOffer = r?.code == "BOX-E44" || r?.code == "BOX-E47"
                 PrivateBoxLabState.refresh++
             }
         }

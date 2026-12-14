@@ -426,13 +426,15 @@ class SyncEngine(
                     else -> revs[key] = r.rev
                 }
             }
-        }
-        // The hero, outside the progress lock: replaced whole when another device is its writer, otherwise only noted.
-        for (r in heroRows.filter { it.id == "hero" && !it.deleted }) {
-            if (state.heroElsewhere) {
-                if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true } else bad += r.key
-            } else if (local.heroHasClass() && r.updatedBy != "phone") {
-                notes += "A hero change from ${r.updatedBy ?: "elsewhere"} was ignored: this phone keeps your hero."
+            // The hero: replaced whole when another device is its writer, otherwise only noted. ChatGPT P4-SAFE F02: in the
+            // same exclusive hold (and so the same save gate) as the page's titles and sessions, so a backup never sees the
+            // page applied without its hero.
+            for (r in heroRows.filter { it.id == "hero" && !it.deleted }) {
+                if (state.heroElsewhere) {
+                    if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true } else bad += r.key
+                } else if (local.heroHasClass() && r.updatedBy != "phone") {
+                    notes += "A hero change from ${r.updatedBy ?: "elsewhere"} was ignored: this phone keeps your hero."
+                }
             }
         }
         collision?.let { pause(it); return null }
@@ -822,7 +824,8 @@ class SyncEngine(
         } else notes += "Your hero now lives on another phone; this phone shows it but doesn't change it."
         val online = remote.get("rpg", "hero")
         val hashes = state.hashes.toMutableMap(); val revs = state.revs.toMutableMap()
-        if (online != null && !online.deleted && local.replaceHero(online.data)) {
+        // ChatGPT P4-SAFE F02: the hero is replaced under the same exclusive hold (save gate) as every other sync write.
+        if (online != null && !online.deleted && local.exclusive { local.replaceHero(online.data) }) {
             hashes["rpg:hero"] = local.heroFingerprint(); revs["rpg:hero"] = online.rev
             local.changedFromRemote()
         }

@@ -31,6 +31,11 @@ interface SaveStores {
     suspend fun writeHero(s: RpgState, imported: Boolean) = writeHero(s)
     /** P4-07 closeout: a rolled-back restore put the phone's own hero back, so no restore mark (D142) stays for it. */
     suspend fun clearRestoreMark() {}
+    /**
+     * P4 safety closeout (ChatGPT P4-SAFE F01): raise the phone's number floors past the title/session numbers in the
+     * restored hero's claimed reward ids. Runs BEFORE the restore is marked finished; a failure rolls the restore back.
+     */
+    suspend fun raiseIdFloors(claimed: Set<String>) {}
     /** B04a: the one-day-rule switch-over moment of a save without a hero (`Settings.dayRuleAt`, 0 = not set). */
     suspend fun readDayRuleAt(): Long = 0L
     suspend fun writeDayRuleAt(at: Long) {}
@@ -238,6 +243,10 @@ class RestoreEngine(
         // 3 + 4. Apply and check, then mark it finished before the notes are removed.
         return try {
             applyExactly(data, safety)
+            // ChatGPT P4-SAFE F01: the floors first (durable, only ever raised), so a kill after the commit point can never
+            // leave the restored hero without them; a failure here rolls the whole restore back.
+            stores.raiseIdFloors(stores.readHero().claimed)
+            checkpoint("floors-raised")
             LocalFiles.writeAtomic(journal, journalJson.encodeToString(Journal.serializer(), Journal(safetyName, started, committed = true)))
             checkpoint("committed")
             journal.delete()

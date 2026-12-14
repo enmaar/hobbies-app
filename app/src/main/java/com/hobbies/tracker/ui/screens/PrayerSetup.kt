@@ -228,7 +228,7 @@ private fun PrivateBoxCard() {
             val r = withContext(Dispatchers.IO) { PrivateBox.guarded(ctx, BoxResult.fail("BOX-E99")) { block() }.also { afterPrivateBoxChange(ctx) } }
             // An older copy under another key with no code typed: ask for the newest code first instead of offering the older copy.
             HabitSetupState.message = if (r?.code == "BOX-E44" && !typed) "Type your newest recovery code first, then tap Restore again." else r?.message
-            HabitSetupState.olderOffer = r?.code == "BOX-E44" && typed
+            HabitSetupState.olderOffer = (r?.code == "BOX-E44" && typed) || r?.code == "BOX-E47"
         }
     }
     HCard {

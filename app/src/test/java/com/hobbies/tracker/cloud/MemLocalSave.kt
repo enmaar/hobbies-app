@@ -35,7 +35,11 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     var remoteChanges = 0
     var reservedAbove = -1L
 
-    override suspend fun <T> exclusive(block: suspend () -> T): T = store.transaction { block() }
+    /** ChatGPT P4-SAFE F02: how deep inside [exclusive] the save is now, and hero replacements made outside it (must stay 0). */
+    private var depth = 0
+    var heroOutsideExclusive = 0
+    var heroReplaces = 0
+    override suspend fun <T> exclusive(block: suspend () -> T): T = store.transaction { depth++; try { block() } finally { depth-- } }
     override suspend fun items(): List<Item> = store.items.values.toList()
     override suspend fun logs(): List<LogEntry> = store.logs.values.toList()
     override suspend fun item(id: Long): Item? = store.items[id]
@@ -69,7 +73,7 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override fun heroReadable(e: JsonElement): Boolean = e is JsonObject
     /** P4-07 final verification 2: the phone's hero can't be replaced (its reward records copy fails, as in HeroBook). */
     var heroReplaceFails = false
-    override suspend fun replaceHero(e: JsonElement): Boolean { if (heroReplaceFails) return false; hero = JsonObject((e as JsonObject) - "summary"); return true }
+    override suspend fun replaceHero(e: JsonElement): Boolean { heroReplaces++; if (depth == 0) heroOutsideExclusive++; if (heroReplaceFails) return false; hero = JsonObject((e as JsonObject) - "summary"); return true }
     override fun setHeroReadOnly(readOnly: Boolean) { heroRO = readOnly }
     override suspend fun reserveIds(above: Long) { reservedAbove = above; store.reserve(SyncEngine.idBlock(above)) }
     /** Titles are made with explicit ids in these tests; sessions are numbered by [store] (see FakeProgressStore). */

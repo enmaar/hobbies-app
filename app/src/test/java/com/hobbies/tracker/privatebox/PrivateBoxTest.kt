@@ -393,6 +393,38 @@ class PrivateBoxEngineTest(private val ages: Boolean) {
         assertEquals("BOX-E36", (Phone("e").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), RecoveryCode.format(RecoveryCode.newSecret())) } as BoxEngine.Prep.Failed).result.code)
     }
 
+    /** P4 safety closeout (DEFERRED "P4-12b final check" B L2): an old box's code is not restored over the backups' box without a choice. */
+    @Test fun aCodeForAnotherBoxThanTheBackupsPointToWarnsFirst() = runBlocking {
+        val folder = MemFolder()
+        val a = Phone("a"); val na = on(a); add(a, "A")
+        repeat(6) { a.engine.writeCopies(folder, true) }
+        val b = Phone("b"); val nb = b.engine.beginSetup()
+        assertTrue(b.engine.finishSetup(nb, mapOf(1 to nb.groups[1], 2 to nb.groups[2]), earlierCopy = true, startNewAnyway = true).ok)
+        add(b, "B", 2)
+        repeat(2) { b.engine.writeCopies(folder, true) }
+        // The newest game backup points to box B; the owner types box A's (old) code on a new phone. ChatGPT P4-SAFE F03:
+        // box A has MORE runs than box B, so a run comparison would wrongly call A the newest; the backups' own times decide.
+        val pointTo = BoxEngine.newestBox(listOf(1_000L to a.engine.pointerForSnapshot(), 2_000L to b.engine.pointerForSnapshot(), 500L to null))
+        assertEquals(nb.boxId, pointTo)
+        val prefer = listOf(na.boxId, nb.boxId) // by run, as the pointers sort: A first
+        val c = Phone("c")
+        val warned = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), na.formatted, prefer, expectedBox = pointTo) as BoxEngine.Prep.Failed
+        assertEquals("BOX-E47", warned.result.code)
+        assertFalse(c.engine.status().on)
+        // The owner's explicit choice restores box A; the right code for box B needs no choice, even with A ranked first by run.
+        val chosen = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), na.formatted, prefer, allowOlderKey = true, expectedBox = pointTo) as BoxEngine.Prep.Ready
+        assertEquals(na.boxId, chosen.prepared.header.boxId)
+        val right = Phone("d").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), nb.formatted, prefer, expectedBox = pointTo) } as BoxEngine.Prep.Ready
+        assertEquals(nb.boxId, right.prepared.header.boxId)
+        // No backup pointer known: unchanged, the code's box opens.
+        assertTrue(Phone("e").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), na.formatted, prefer) } is BoxEngine.Prep.Ready)
+        // This phone's own box is never "another box".
+        assertTrue(a.engine.prepareBest(a.engine.candidates(emptyList(), folder, true), null, prefer, expectedBox = pointTo) is BoxEngine.Prep.Ready)
+        // Two newest backups at the same time pointing to different boxes: unknown, so no warning.
+        assertEquals(null, BoxEngine.newestBox(listOf(3_000L to a.engine.pointerForSnapshot(), 3_000L to b.engine.pointerForSnapshot())))
+        assertEquals(null, BoxEngine.newestBox(listOf(3_000L to null)))
+    }
+
     @Test fun aRenamedOldCopyNeverWinsAndANewerFormatIsReported() = runBlocking {
         val a = Phone("a"); val n = on(a); add(a, "M")
         val folder = MemFolder()
@@ -418,6 +450,10 @@ class PrivateBoxEngineTest(private val ages: Boolean) {
         val r2 = c.engine.prepareBest(c.engine.candidates(emptyList(), folder, true), n.formatted) as BoxEngine.Prep.Ready
         assertEquals(old.run, r2.prepared.header.run)
         assertTrue(c.engine.commit(r2.prepared).message.contains("newer version"))
+        // P4 safety closeout (B N2): a wrong code with a newer-format copy present says both.
+        val wrong = Phone("w").engine.let { it.prepareBest(it.candidates(emptyList(), folder, true), RecoveryCode.format(RecoveryCode.newSecret())) } as BoxEngine.Prep.Failed
+        assertEquals("BOX-E36", wrong.result.code)
+        assertTrue(wrong.result.message.contains("newer version"))
     }
 
     @Test fun anOldCodeOpensOnlyAnOlderCopyAndSaysSo() = runBlocking {

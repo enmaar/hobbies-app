@@ -5,6 +5,8 @@ import com.hobbies.tracker.habit.HabitIds
 import com.hobbies.tracker.habit.Habits
 import com.hobbies.tracker.prayer.PrayerHabit
 import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.cloud
+import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpgStore
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -24,11 +26,19 @@ import java.time.ZoneId
  *   markcaptured:<d>:<slot>, deletecaptured : that action, run later with the remembered generation.
  *   leakcheck        : no habit event id or record kind in any backed-up or shared place (backups, settings, databases,
  *                      crash files, the hero file).
+ *   channels         : P4 safety closeout: a hash per public channel (the online-profile sync's outgoing rows, the status
+ *                      row, the widget's data, the queued AI jobs every AI request is built from; on Hobbies Test the AI
+ *                      queue is normally empty, so that channel is only checked to stay empty and free of needles) and whether any of them holds a
+ *                      private needle (CHANNEL_LEAKS). Equal hashes before and after prayer marks = no interference.
+ *   plant / unplant  : the NEGATIVE CONTROL: writes a private-looking needle into a public setting (the AniList user name,
+ *                      sent by sync, shown in the status and read by the widget) and puts the saved value back.
  *   get              : always printed last.
  */
 object P415Hooks {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var captured = -1L
+    private var plantedOver: String? = null
+    private const val NEEDLE = "habit:prayer:control"
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
@@ -71,6 +81,22 @@ object P415Hooks {
                     } }
                     line("LEAKS", leaks)
                 }
+                cmd == "channels" -> {
+                    val sync = app.cloud.outgoingForTest()
+                    val status = app.cloud.statusTextForTest()
+                    val w = com.hobbies.tracker.widget.WidgetData.load(app)
+                    // The widget's data without pictures and the clock (both unrelated to private data).
+                    val widget = "${w.active}|${w.snap}|${w.settings}"
+                    val jobs = com.hobbies.tracker.generation.Generation.get(app)?.jobs().orEmpty()
+                    // Every AI request is built from these queued jobs only (GenWire.jobBatch), so their full contents stand for it.
+                    val ai = jobs.joinToString("\n") { it.toString() }
+                    val needles = listOf("habit:prayer", HabitIds.KIND_MARK, HabitIds.KIND_SETTINGS, "\"asrFactor\"", "privatebox", "prv_")
+                    listOf("SYNC" to sync, "STATUS" to status, "WIDGET" to widget, "AI" to ai).forEach { (k, t) -> line("CHANNEL_$k", sha(t)) }
+                    line("CHANNEL_LEAKS", listOf(sync, status, widget, ai).count { t -> needles.any { t.contains(it) } })
+                    line("CHANNEL_AI_JOBS", jobs.size)
+                }
+                cmd == "plant" -> { if (plantedOver == null) plantedOver = app.repo.prefs.get().anilistUser; app.repo.prefs.setAnilistUser(NEEDLE); line("PLANTED", true) }
+                cmd == "unplant" -> { plantedOver?.let { app.repo.prefs.setAnilistUser(it) }; plantedOver = null; line("PLANTED", false) }
                 cmd == "get" -> {}
                 else -> line("UNKNOWN", cmd)
             }

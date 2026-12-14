@@ -57,10 +57,10 @@ object BoxMessages {
         "BOX-E22" -> "The private box copy on this phone didn't pass its check."
         "BOX-E23" -> "The private box copy in your backup folder didn't pass its check."
         "BOX-E24" -> "Hobbies couldn't make the private box folder inside your backup folder."
-        "BOX-E30" -> "That file isn't a readable private box copy (damaged or cut off). Nothing was changed."
-        "BOX-E31" -> "That private box copy was made by a newer version of Hobbies. Update the app first. Nothing was changed."
+        "BOX-E30" -> "That private box copy can't be read: it is damaged, cut off or doesn't match its file name. If you have had more than one private box, it may also belong to another box. Nothing was changed."
+        "BOX-E31" -> "The private box copy that would fit was made by a newer version of Hobbies. Update the app first, then try again. Nothing was changed."
         "BOX-E32" -> "That private box copy belongs to the other app (Hobbies and Hobbies Test never share one). Nothing was changed."
-        "BOX-E33" -> "That copy belongs to a different private box than the one on this phone. Nothing was changed."
+        "BOX-E33" -> "That copy belongs to a different private box than the one on this phone (an older box, or one made on another phone). Nothing was changed."
         "BOX-E34" -> "This phone doesn't have the key for that copy. Type your recovery code."
         "BOX-E35" -> "That code has a typing mistake (the last group doesn't match). Check it and try again."
         "BOX-E36" -> "This code doesn't open this box. Nothing was changed."
@@ -73,6 +73,7 @@ object BoxMessages {
         "BOX-E43" -> "That private record isn't valid. Nothing was saved."
         "BOX-E45" -> "The private box is full. Nothing was saved. Delete old private data first."
         "BOX-E46" -> "The private box was just restored or emptied, so that tap wasn't saved. Look again and tap once more."
+        "BOX-E47" -> "Your code opens a different private box than the one your newest backups point to. Nothing was changed. Choose \"Restore the older copy\" only if that other box is the one you want."
         "BOX-E42" -> "A private box copy already exists. Restore it with your recovery code first, or choose \"Start a new box anyway\"."
         else -> "Something went wrong with the private box. Nothing was changed."
     }
@@ -114,6 +115,16 @@ class BoxEngine(
     private val registrySer = MapSerializer(String.serializer(), String.serializer())
 
     companion object {
+        /**
+         * ChatGPT P4-SAFE F03: the box the newest game backup points to, by the backups' own creation times (runs of
+         * different boxes are never compared). [backups] = (createdAt, pointer or null) of every readable, checked backup.
+         * Null when no backup carries a pointer, or the newest ones point to different boxes.
+         */
+        fun newestBox(backups: List<Pair<Long, BoxPointer?>>): String? {
+            val withPointer = backups.filter { it.second != null }
+            val top = withPointer.maxOfOrNull { it.first } ?: return null
+            return withPointer.filter { it.first == top }.map { it.second!!.boxId }.distinct().singleOrNull()
+        }
         const val BOX_ID = "boxId"; const val KEY_ID = "keyId"; const val RUN = "run"; const val POINTER = "pointer"
         const val LOG = "pointerLog"; const val REGISTRY = "registry"; const val COPY_ERROR = "copyError"
         /** "1" once a copy went to a backup folder: from then on a missing folder never counts as "nothing left there". */
@@ -353,16 +364,22 @@ class BoxEngine(
      * what to write, or null for "nothing to do". [expectGen]: the generation the screen read ([read]); null = don't check.
      * Every record and claim is checked first (BOX-E43), the total size too (BOX-E45); then ONE transaction writes them.
      */
-    suspend fun change(expectGen: Long?, decide: (BoxContent) -> BoxChange?): BoxResult = changeLocked(expectGen, false, decide)
+    suspend fun change(expectGen: Long?, claimOk: (String) -> Boolean = { true }, decide: (BoxContent) -> BoxChange?): BoxResult =
+        changeLocked(expectGen, false, claimOk, decide)
 
     /**
      * P4-15 closeout F02: like [change], but an encrypted safety copy of the box exactly as [decide] sees it is written first
      * and the generation moves on, all under ONE hold of the lock (used by "Delete prayer data"): nothing can land between
      * the copy and the change, and actions decided before it are refused afterwards (BOX-E46).
      */
-    suspend fun changeWithSafetyCopy(expectGen: Long?, decide: (BoxContent) -> BoxChange?): BoxResult = changeLocked(expectGen, true, decide)
+    suspend fun changeWithSafetyCopy(expectGen: Long?, claimOk: (String) -> Boolean = { true }, decide: (BoxContent) -> BoxChange?): BoxResult =
+        changeLocked(expectGen, true, claimOk, decide)
 
-    private suspend fun changeLocked(expectGen: Long?, safety: Boolean, decide: (BoxContent) -> BoxChange?): BoxResult = lock.withLock {
+    /**
+     * [claimOk] (P4 safety closeout, ChatGPT F06): the caller's id grammar, checked at write time for every new claim; a
+     * claim it refuses fails the whole change with BOX-E43 and nothing is written (the box itself knows no habit grammar).
+     */
+    private suspend fun changeLocked(expectGen: Long?, safety: Boolean, claimOk: (String) -> Boolean, decide: (BoxContent) -> BoxChange?): BoxResult = lock.withLock {
         val m = rows.meta()
         if (!isOn(m)) return BoxResult.fail("BOX-OFF")
         if (blocked()) return BoxResult.fail("BOX-E40")
@@ -371,7 +388,7 @@ class BoxEngine(
         val current = rows.content()
         val ch = decide(current) ?: return BoxResult.ok("nothing to change")
         if (ch.isEmpty) return BoxResult.ok("nothing to change")
-        if (ch.records.any { BoxContents.recordProblem(it) != null } || ch.claims.any { BoxContents.claimProblem(it) != null }) return BoxResult.fail("BOX-E43")
+        if (ch.records.any { BoxContents.recordProblem(it) != null } || ch.claims.any { BoxContents.claimProblem(it) != null || !claimOk(it.eventId) }) return BoxResult.fail("BOX-E43")
         if (ch.records.map { it.id }.toSet().size != ch.records.size || ch.claims.map { it.eventId }.toSet().size != ch.claims.size) return BoxResult.fail("BOX-E43")
         if (tooBig(current, ch)) return BoxResult.fail("BOX-E45")
         if (safety) {
@@ -882,9 +899,12 @@ class BoxEngine(
      * key, the newest copy the code DOES open is only used when the owner chose that ([allowOlderKey], "Restore the older
      * copy"); otherwise the answer is BOX-E44 with both runs named and nothing changes (closeout F03 + its review: an old
      * code, or a rotation that never finished, never restores older data without the owner saying so).
-     * A copy made by a newer app version is skipped, and the result says so.
+     * A copy made by a newer app version is skipped, and the result says so. P4 safety closeout (B L2): a box other than this
+     * phone's own and other than [expectedBox] (the one the newest game backup points to) is only restored when the owner chose that too
+     * ([allowOlderKey]); otherwise BOX-E47 and nothing changes.
      */
-    suspend fun prepareBest(candidates: List<Candidate>, typedCode: String?, preferBoxes: List<String> = emptyList(), allowOlderKey: Boolean = false): Prep {
+    suspend fun prepareBest(candidates: List<Candidate>, typedCode: String?, preferBoxes: List<String> = emptyList(), allowOlderKey: Boolean = false,
+                            expectedBox: String? = null): Prep {
         fun fail(code: String) = Prep.Failed(BoxResult.fail(code))
         val own = rows.meta()[BOX_ID]
         var newer = false
@@ -928,6 +948,11 @@ class BoxEngine(
                         if (newerRun != null && !allowOlderKey) return Prep.Failed(BoxResult(false, "BOX-E44",
                             "The newest private box copy (backup run $newerRun) needs a different recovery code. Your code opens an older copy " +
                                 "(backup run ${h.run}). Nothing was changed. Choose \"Restore the older copy\" only if you no longer have the newer code."))
+                        // P4 safety closeout (DEFERRED "P4-12b final check" B L2): the code opens another box than the one the
+                        // newest game backups point to (not this phone's own box): nothing changes unless the owner chose it.
+                        // ChatGPT P4-SAFE F03: the expected box is the one the NEWEST game backup (by its own time) points to
+                        // ([newestBox]), never a run comparison across boxes; unknown = no warning.
+                        if (!allowOlderKey && expectedBox != null && box != own && box != expectedBox) return fail("BOX-E47")
                         r.prepared.skippedNewer = newer; r.prepared.newerNeedsOtherCode = newerRun; r.prepared.newerKeyId = newerKeyId
                         val firstRun = byBox.getValue(box).groupBy { it.header.keyId }.mapValues { (_, l) -> l.minOf { it.header.run } }
                         r.prepared.keyFirstRun = firstRun
@@ -944,6 +969,9 @@ class BoxEngine(
                 }
             }
         }
+        // P4 safety closeout (B N2): a wrong code wins over a newer-format copy, but the answer then says both.
+        codeFail?.let { f -> if (newer) return Prep.Failed(f.result.copy(message = f.result.message +
+            " Some copies were made by a newer version of Hobbies: update the app first if your code should open one of them.")) }
         return codeFail ?: (if (newer) fail("BOX-E31") else null) ?: damage ?: fail("BOX-E41")
     }
 }

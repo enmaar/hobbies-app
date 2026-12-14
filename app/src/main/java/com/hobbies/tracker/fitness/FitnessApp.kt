@@ -99,9 +99,14 @@ object FitnessApp {
     suspend fun addSpot(c: Context, name: String, lat: Double, lng: Double, gen: Long): BoxResult {
         if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return BoxResult(false, "FIT-E07", "That place isn't valid.")
         if (view().settings.spots.size >= FitnessSettings.MAX_SPOTS) return BoxResult(false, "FIT-E05", FitnessMessages.text("FIT-E05"))
-        val id = "spot_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
-        val spot = Spot(id, name.trim().take(40).ifBlank { "Gym" }, FitnessSettings.round4(lat), FitnessSettings.round4(lng))
-        return edit(c, gen) { s -> if (s.spots.size >= FitnessSettings.MAX_SPOTS) null else s.copy(spots = s.spots + spot) }
+        // P4 safety closeout (ChatGPT F06): the random id is drawn inside the edit, against the spots saved right then, so
+        // a new spot never takes the id of one that is already there (and its stay record key stays its own).
+        fun newId() = "spot_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+        return edit(c, gen) { s ->
+            if (s.spots.size >= FitnessSettings.MAX_SPOTS) null
+            else s.copy(spots = s.spots + Spot(generateSequence(::newId).first { id -> s.spots.none { it.id == id } },
+                name.trim().take(40).ifBlank { "Gym" }, FitnessSettings.round4(lat), FitnessSettings.round4(lng)))
+        }
     }
 
     suspend fun renameSpot(c: Context, id: String, name: String, gen: Long): BoxResult =

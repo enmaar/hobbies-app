@@ -96,6 +96,35 @@ object P406Hooks {
                 line("NEW_LOG_BAND", log?.let { Ids.band(it)?.name })
                 line("ITEM_FLOOR_AFTER_IS_NEW", floor(app, "items") == item)
             }
+            "claimfloors" -> {
+                // P4 safety closeout (DEFERRED "P4-06 extra check"; ChatGPT P4-SAFE F04): a DETERMINISTIC fixture. The
+                // current save's hero gets reward ids for a title and a session number that no longer exist (rewarded,
+                // then deleted: kill:<X>, chest:<Y>, both above everything in the tables). Like a fresh install, the phone
+                // has no number floors. After restoring that save, a NEW title and a NEW session must get numbers above
+                // X and Y. The original save is restored at the end (the floors stay raised; they only ever rise).
+                val repo = app.repo
+                val original = Backups.build(app)
+                val x = (original.items.map { it.id }.filter { it < Ids.PHONE_END }.maxOrNull() ?: 0L) + 50
+                val y = (original.logs.map { it.id }.filter { it < Ids.PHONE_END }.maxOrNull() ?: 0L) + 40
+                val hero = original.rpg as? kotlinx.serialization.json.JsonObject
+                if (hero == null) { line("CF_FIXTURE", "nohero"); return }
+                val claimed = (hero["claimed"] as? kotlinx.serialization.json.JsonArray).orEmpty() +
+                    listOf(kotlinx.serialization.json.JsonPrimitive("kill:$x"), kotlinx.serialization.json.JsonPrimitive("chest:$y"))
+                val fixture = original.copy(rpg = kotlinx.serialization.json.JsonObject(hero + ("claimed" to kotlinx.serialization.json.JsonArray(claimed))))
+                dbOf(app).openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence WHERE name IN (?, ?)",
+                    arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs"))
+                line("FLOORS_CLEARED", floor(app, "items") == null && floor(app, "logs") == null)
+                line("CF_RESTORE", Backups.restore(app, fixture).javaClass.simpleName)
+                line("CF_SET_AT_RESTORE", (floor(app, "items") ?: -1L) >= x && (floor(app, "logs") ?: -1L) >= y)
+                val item = repo.add("P4-SAFE number check", MediaType.MANGA, Moment.QUICK, someday = true)
+                val active = repo.activeNow().minByOrNull { it.id }
+                val before = repo.allLogsOnce().map { it.id }.toSet()
+                if (active != null) repo.addProgress(active.id, 1.0)
+                val log = repo.allLogsOnce().map { it.id }.firstOrNull { it !in before }
+                line("CF_NEW_ITEM_ABOVE", item > x)
+                line("CF_NEW_LOG_ABOVE", log != null && log > y)
+                line("CF_BACK", Backups.restore(app, original).javaClass.simpleName)
+            }
             else -> line("P406", "unknown step")
         }
     }
