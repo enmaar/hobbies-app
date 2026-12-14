@@ -181,6 +181,8 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 
 8. **D145 (owner, 2026-12-09; amends D32).** Each batch/group ends with a TARGETED emulator run: core set (install, update over the previous build, startup, +1, backup/restore round trip) + only that batch's own `scripts/smoke.sh` sections (`[smoke-only:…]`). The FULL suite runs only at each phase end and in the Ultimate Bug Check.
 
+9. **D198 (owner, 2026-12-14): hands-off builds.** Docs-only PRs and LOW-RISK batches (both internal reviewers ≥ 9.0, no sync/IDs/save format, green unit tests and targeted emulator run) merge into `integration` automatically through a checked workflow; RISKY batches stay owner-merged. Claude picks the recommended option on small design cards (money, privacy and taste still go to the owner). An approved plan is its own build GO. ChatGPT reviews arrive as one pack per 2–3 batches, before those merge; one owner phone-test session per day.
+
 Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → Claude implements on a new branch, tests, writes the report, phone steps and a review prompt → owner phone test → ChatGPT review (score, defects, carry-forwards) → acceptance or one closeout → owner confirms → next batch. (After P4-03 acceptance, item 6 applies: internal reviewer subagents first, ChatGPT once per RISKY batch and at each phase end.)
 
 ## 8. How to update this file
