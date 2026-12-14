@@ -40,6 +40,8 @@ Source: `DECISIONS_AND_GATES.md` (sha256 `409425f3e4d1…`) (staged matrix is no
 
 G01 note: the P4-01 report and the documentation incorporation are separate stages of G01. **G01 stays OPEN** until P4-02 delivers its harness proof. Stage record (owner, 2026-12-07): stage 1 report ACCEPTED; stage 2 documentation incorporation ACCEPTED (review 9.6/10). G01 remains OPEN until the P4-02 proof is accepted. **Stage 3: P4-02 harness proof ACCEPTED 2026-12-07 (final review 9.6/10, Hobbies Test 231 `7cb744f`); G01 CLOSED by the owner.**
 
+Phase 4 stage record (P4 safety closeout, 2026-12-14; records only, closes nothing): the owner approved these Phase 4 stages, each gate stays **OPEN** until its later proof and the owner's explicit closing. G02: P4-03/P4-04 accepted. G03: P4-05 accepted. G04: P4-06 accepted (two-phone numbering revisit P7-04). G05: P4-07 accepted, P4-14a/b accepted (D155, D157, D158). G06: P4-08 provisional direction, P4-10 lab art (no final art approval). G07: stage 1 envelope D148 (P4-10), P4-09b verified by the owner 2026-12-13 (AC4), P4-13a extends the same journal; the provider-side OpenAI hard limit ($100 a month, enforced) is set by the owner 2026-12-14; the GitHub reviewer / non-admin token part is still open (DEFERRED "P4-09b closeout"). G08: D152/D153 designs, P4-11 and P4-12a accepted. G09: D159 (P4-12b) and D161 (P4-15) designs, P4-12b, P4-15a/b and P4-17c accepted. G13: D162 design, P4-16 integrated; the at-the-gym phone proof is deferred by the owner to the app finish. G14: P5-01 early design D170–D173 only. G18: D164 thresholds; the Phase 4 full run (P4-17b) green; the Phase 4 sign-off is the owner's.
+
 ## Final owner decisions FQ01–FQ15 and budget BUD-01
 
 | ID | Confirmed direction | Destinations |
