@@ -3815,19 +3815,20 @@ crashes=$((crashes + p505a_fail))
 fi
 if smoke_want "P5-06a"; then
 step "P5-06a encounters (D205-D208): rollout, catch-up win, new-season fight, frozen segment 1, format 22, Hobbies Test only"
-# Encounters ship switched off; the hook stamps encountersFrom (TEST ONLY). One made-up running series (3 aired episodes):
-# the rollout gives every non-Someday title a fight; catching up wins fight 1 (no FINISH, nothing paid in P5-06a); a new
+# Since P5-06b the reward round switches encounters on itself (after its safety copy); `reset` clears them (TEST ONLY).
+# One made-up running series (3 aired episodes): the rollout gives every non-Someday title a fight; catching up wins fight 1
+# (no FINISH; the D209 win is checked in the P5-06b section); a new
 # season opens fight 2 (own boss run and own drop ids) and freezes fight 1's drops; rounds are idempotent; backup format 22
 # (a format-21 app refuses it) brings the fights back exactly. Made-up words only.
 p506a_fail=0
 p506a() { if [ "$2" = "$3" ]; then echo "P5-06a ok: $1"; else echo "P5-06a FAILED: $1 (got '$2', expected '$3')"; p506a_fail=$((p506a_fail + 1)); fi; }
 # Rewards need a hero: a targeted run can reach this section without one (the reset round then puts it on the reward rules).
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
-r=$(hook --es test_p506a "reset,round"); p506a "shipped switched off: no fights after a round" "$(val "$r" ON)/$(val "$r" FIGHTS)" "false/none"
+r=$(hook --es test_p506a "reset,round"); p506a "switched on by the round (P5-06b), no fight for the series yet" "$(val "$r" ON)/$(val "$r" FIGHTS)" "true/none"
 r=$(hook --es test_p506a "on,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|DIAG|ROLLED|FIGHTS|STAGES|AUDIT)="
 p506a "switched on: every title has a fight, the new series' fight 1 is open with a stage plan" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" FIGHTS)/$(val "$r" STAGES)/$(val "$r" AUDIT)" "true/true/s1:ACTIVE:-/15/true"
 r=$(hook --es test_p506a "ep:3,catchup,round"); echo "$r" | grep -E "^(FIGHTS|ENC_CLAIMS)="
-p506a "catching up wins fight 1 and pays nothing yet" "$(val "$r" FIGHTS)/$(val "$r" ENC_CLAIMS)" "s1:WON:CATCH_UP/0"
+p506a "catching up wins fight 1 (paid once, P5-06b)" "$(val "$r" FIGHTS)/$(val "$r" WIN_PAID)" "s1:WON:CATCH_UP/1"
 r=$(hook --es test_p506a "again"); p506a "more rounds change nothing" "$(val "$r" SAME)" "true"
 # Review F1: the new season is seen while the series waits on the Caught up shelf (as in real life); fight 1 freezes at
 # the drops it had reached (at least 1 here), and after resuming exactly those are paid, never one past the cap.
@@ -3841,9 +3842,32 @@ r=$(hook --es test_p506a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|F
 p506a "backup format 22 holds the fights; a format-21 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p506a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ON|FIGHTS)="
 p506a "restore brings the fights back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ON)/$(val "$r" FIGHTS)" "Restored/true/true/s1:WON:CATCH_UP|s2:ACTIVE:-"
-r=$(hook --es test_p506a "reset,round"); p506a "switched off again for later sections" "$(val "$r" ON)/$(val "$r" AUDIT)" "false/true"
+r=$(hook --es test_p506a "reset,round"); p506a "cleaned up for later sections" "$(val "$r" FIGHTS)/$(val "$r" AUDIT)" "none/true"
 echo "P5-06a device checks failed: $p506a_fail"
 crashes=$((crashes + p506a_fail))
+fi
+if smoke_want "P5-06b"; then
+step "P5-06b boss fights switched on (D209): checked safety copy first (fail closed), a catch-up win pays once, survives backup/restore, Hobbies Test only"
+# The reward round stamps encountersFrom only after a checked safety copy; a refused copy leaves fights off. A made-up
+# running series caught up wins its fight: one enc:<id>:s1:win claim with its VICTORY ledger line, never twice, kept by a
+# backup + restore. Made-up words only.
+p506b_fail=0
+p506b() { if [ "$2" = "$3" ]; then echo "P5-06b ok: $1"; else echo "P5-06b FAILED: $1 (got '$2', expected '$3')"; p506b_fail=$((p506b_fail + 1)); fi; }
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p506a "reset,failcopy,round"); echo "$r" | grep -E "^(ON|DIAG|AUDIT)="
+p506b "a refused safety copy keeps fights off (fail closed)" "$(val "$r" ON)/$(val "$r" AUDIT)" "false/true"
+r=$(hook --es test_p506a "round"); echo "$r" | grep -E "^(ON|COPY|DIAG)="
+p506b "the next round makes the checked copy and switches fights on" "$(val "$r" ON)/$(val "$r" COPY)" "true/true"
+r=$(hook --es test_p506a "add,round,ep:3,catchup,round"); echo "$r" | grep -E "^(FIGHTS|WIN_PAID|WIN_LEDGER|AUDIT)="
+p506b "catching up wins the fight and pays it once (VICTORY line, ledger clean)" "$(val "$r" FIGHTS)/$(val "$r" WIN_PAID)/$(val "$r" WIN_LEDGER)/$(val "$r" AUDIT)" "s1:WON:CATCH_UP/1/1/true"
+r=$(hook --es test_p506a "again"); p506a_same=$(val "$r" SAME)
+p506b "more rounds pay nothing again" "$p506a_same/$(val "$r" WIN_PAID)/$(val "$r" WIN_LEDGER)" "true/1/1"
+r=$(hook --es test_p506a "backup,touch,restore"); echo "$r" | grep -E "^(BACKUP|RESTORE|RESTORED_SAME|WIN_PAID)="
+p506b "backup + restore keep the win and its claim exactly" "$(val "$r" BACKUP)/$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WIN_PAID)" "ok/Restored/true/1"
+r=$(hook --es test_p506a "round"); p506b "after the restore the win is not paid again" "$(val "$r" WIN_PAID)/$(val "$r" WIN_LEDGER)/$(val "$r" AUDIT)" "1/1/true"
+r=$(hook --es test_p506a "reset,round"); p506b "cleaned up for later sections" "$(val "$r" FIGHTS)/$(val "$r" AUDIT)" "none/true"
+echo "P5-06b device checks failed: $p506b_fail"
+crashes=$((crashes + p506b_fail))
 fi
 if smoke_want "P4-SAFE"; then
 step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"

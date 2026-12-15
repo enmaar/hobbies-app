@@ -145,7 +145,8 @@ class P506aTest {
         assertFalse(win.legacy)
         assertEquals(50.0, win.to)
         assertTrue("no FINISH and no kill", p.paid.none { it.kind == "kill" })
-        assertTrue("the win pays nothing until D209", p.st.claimed.none { it.startsWith("enc:") })
+        // P5-06b (D209): the win now pays once, like a boss kill of its size.
+        assertEquals(listOf("enc:1:s1:win"), p.st.claimed.filter { it.startsWith("enc:") })
         // More chapters, resumed: segment 1 keeps growing and paying its plain drop ids (no freeze for seasonless titles).
         p.set(m.copy(chapter = 50, totalChapters = 80, length = m.length!!.copy(chapters = 80))); p.later(); p.round()
         p.set(p.items[1]!!.copy(chapter = 80)); p.later(); p.round()

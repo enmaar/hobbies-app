@@ -1,0 +1,135 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.data.Ids
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LengthEstimate
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Shelf
+import com.hobbies.tracker.data.Snapshot
+import com.hobbies.tracker.data.Status
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
+import java.util.TimeZone
+
+/**
+ * P5-06b (D209 "Same as a boss kill"): boss fights switched on. The activation stamps `encountersFrom` once (only on a hero
+ * on the reward rules); a catch-up win pays like a boss kill of its size (100 gold × tier, 3 shards, a kill chest), once per
+ * `enc:…:win`, through the real reward round; legacy fights, finishes and anything before the stamp pay nothing.
+ * Made-up titles only.
+ */
+class P506bTest {
+    private var oldZone: TimeZone? = null
+    @Before fun utc() { oldZone = TimeZone.getDefault(); TimeZone.setDefault(TimeZone.getTimeZone("UTC")) }
+    @After fun back() { oldZone?.let { TimeZone.setDefault(it) } }
+
+    private val hour = 3_600_000L
+    private val day = 24 * hour
+    private val t0 = 1_796_040_000_000L // Monday 2026-11-30 12:00 UTC
+
+    private fun running(eps: List<Int>) = LengthEstimate(minutes = eps.sum() * 24, source = "tvmaze", confidence = "HIGH", at = t0, ongoing = true, episodes = eps)
+    private fun series(id: Long, ep: Int, eps: List<Int>, status: Status = Status.ACTIVE, shelf: String? = null) =
+        Item(id = id, title = "Made-up Show $id", type = MediaType.SERIES, moment = Moment.BEDTIME, status = status, season = 1, episode = ep, length = running(eps), shelf = shelf, addedAt = t0 - 30 * day)
+    private fun manga(id: Long, ch: Int, out: Int, status: Status = Status.ACTIVE, shelf: String? = null) =
+        Item(id = id, title = "Made-up Manga $id", type = MediaType.MANGA, moment = Moment.QUICK, status = status, chapter = ch,
+            length = LengthEstimate(minutes = out * 6, source = "anilist", confidence = "HIGH", at = t0, ongoing = true, chapters = out), shelf = shelf, addedAt = t0 - 30 * day)
+
+    inner class Phone(vararg start: Item) {
+        var now = t0
+        val items = start.associateBy { it.id }.toMutableMap()
+        var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 20 * day, seed = 4242L, gold = 500)
+        val paid = mutableListOf<RpgEvent>()
+        fun snap() = Snapshot(items.values.toList(), emptyList(), true, 0, emptySet(), asOf = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate())
+        fun round(): List<RpgEvent> {
+            val (h, ev) = RewardRound.prepare(st, snap(), emptySet(), true, now)
+            val base = h.state
+            if (ev.isEmpty() && h.level == base.lastLevel) { st = base; return ev }
+            st = RewardRound.pay(base, ev, now, false) { _, _ -> null }.state.copy(lastLevel = h.level)
+            paid += ev
+            return ev
+        }
+        /** As the store: a first round migrates the hero, then the activation stamps (its safety copy is the store's job). */
+        fun on() { if (st.stable.version == 0) round(); st = Encounters.activate(st, now) }
+        fun fights(id: Long) = st.stable.encounters[id.toString()].orEmpty().sortedWith(compareBy({ it.run }, { it.ord }))
+        fun set(i: Item) { items[i.id] = i }
+        fun later(h: Long = hour) { now += h }
+        fun wins() = paid.filter { it.kind == Encounters.WIN_KIND }
+    }
+
+    @Test fun activate_onlyOnTheRewardRules_stampedOnce_neverMoved() {
+        val fresh = RpgState(heroClass = "MONK", name = "Test")
+        assertSame("a hero still on stable version 0 is migrated first", fresh, Encounters.activate(fresh, t0))
+        val p = Phone(series(1, 2, listOf(3)))
+        p.on()
+        assertEquals(t0, p.st.stable.encountersFrom)
+        assertSame("never moved", p.st, Encounters.activate(p.st, t0 + day))
+        val noHero = p.st.copy(heroClass = null, stable = p.st.stable.copy(encountersFrom = 0))
+        assertSame("no hero, no switch", noHero, Encounters.activate(noHero, t0))
+    }
+
+    @Test fun catchUpWin_paysLikeABossKill_once_withVictoryLine() {
+        val m = manga(1, 45, 50).copy(totalChapters = 50)
+        val p = Phone(m); p.on(); p.round()
+        p.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        val w = p.wins().single()
+        val tier = p.fights(1).single().tier
+        assertEquals("enc:1:s1:win", w.id)
+        assertEquals(100 * tier, w.gold)
+        assertEquals(3, w.shards)
+        assertEquals("kill$tier", w.pull)
+        assertTrue(p.st.ledger.entries.any { it.ref == "enc:1:s1:win" && it.cls == Ledger.VICTORY })
+        assertTrue("no kill for a catch-up", p.paid.none { it.kind == "kill" })
+        // More rounds, another catch-up later, an older copy of the fights restored: never paid twice.
+        p.later(); p.round()
+        p.set(p.items[1]!!.copy(totalChapters = 60, length = m.length!!.copy(chapters = 60), status = Status.ACTIVE, shelf = null)); p.later(); p.round()
+        p.set(p.items[1]!!.copy(chapter = 60, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        p.st = p.st.copy(stable = p.st.stable.copy(encounters = emptyMap())); p.later(); p.round()
+        assertEquals(1, p.wins().size)
+        assertEquals(1, p.st.claimed.count { it.startsWith("enc:") })
+        assertTrue(Ledger.audit(p.st).let { it.ok && it.overPaid.isEmpty() })
+    }
+
+    @Test fun legacyCaughtUp_andFinish_payNoWin() {
+        val p = Phone(series(1, 3, listOf(3), Status.ON_HOLD, Shelf.CAUGHT_UP), manga(2, 10, 10, Status.FINISHED).copy(finishedAt = t0 - day))
+        p.on(); p.round(); p.later(); p.round()
+        assertTrue("already caught up at activation = a past fight", p.fights(1).single().legacy)
+        assertTrue(p.wins().isEmpty())
+        // A finite work finished after the activation pays today's kill, no win.
+        val g = Item(id = 3, title = "Made-up Game 3", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE, percent = 50, addedAt = t0 - 30 * day)
+        p.set(g); p.later(); p.round()
+        p.set(g.copy(percent = 100, status = Status.FINISHED, finishedAt = p.now)); p.later(); p.round()
+        assertTrue(p.wins().isEmpty())
+        assertEquals(1, p.paid.count { it.id == "kill:3" })
+    }
+
+    @Test fun clockSetBack_winDatedAtActivation_stillPaysOnce() {
+        val m = manga(1, 45, 50).copy(totalChapters = 50)
+        val p = Phone(m); p.on(); p.round()
+        p.now = p.st.stable.encountersFrom - 2 * day // the phone's clock goes back after the fight exists
+        p.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.round()
+        assertEquals(p.st.stable.encountersFrom, p.fights(1).single().wonAt)
+        assertEquals(listOf("enc:1:s1:win"), p.wins().map { it.id })
+    }
+
+    @Test fun newSeasonFight_hasItsOwnWin() {
+        val s = series(1, 2, listOf(3))
+        val p = Phone(s); p.on(); p.round()
+        p.set(s.copy(episode = 3, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        p.set(p.items[1]!!.copy(length = running(listOf(3, 4)), status = Status.ACTIVE, shelf = null)); p.later(); p.round()
+        p.set(p.items[1]!!.copy(episode = 7)); p.later(); p.round()
+        p.set(p.items[1]!!.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        assertEquals(listOf("enc:1:s1:win", "enc:1:s2:win"), p.wins().map { it.id })
+        p.later(); p.round()
+        assertEquals(2, p.wins().size)
+    }
+
+    @Test fun claimedFloors_countPaidWins() {
+        assertEquals(41L, Ids.claimedFloors(listOf("enc:41:s2:win", "kill:7")).first)
+    }
+}
