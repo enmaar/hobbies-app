@@ -51,7 +51,7 @@ object DayWins {
      */
     fun activate(s: StableRewards, today: java.time.LocalDate, zone: java.time.ZoneId): StableRewards {
         if (s.winsFrom > 0 || s.version < Stable.VERSION) return s
-        val at = today.plusDays(1).atTime(com.hobbies.tracker.data.DayRules.RESET_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+        val at = com.hobbies.tracker.data.DayRules.gameDayStart(today.plusDays(1), zone)
         return s.copy(winsFrom = at)
     }
 

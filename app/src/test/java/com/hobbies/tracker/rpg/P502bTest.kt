@@ -285,6 +285,7 @@ class P502bTest {
         assertTrue(a.closed)
         repeat(10) { s.log(1) }; s.process()
         assertTrue(s.paid.none { it.contains("2026-12-01") && !DayWins.isWin(it) })
+        assertEquals("only the first win activated by the switch-over (one hobby: no combo)", listOf("first:2026-12-01"), s.paid.filter { DayWins.isWin(it) })
     }
 
     @Test fun unknownSavedKey_closesTheDay() {

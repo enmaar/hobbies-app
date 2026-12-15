@@ -44,10 +44,11 @@ object RewardRound {
         // counted from the markTime floor (review F3), so a clock set back can't land the stamp on a day or week already
         // judged.
         if (!switchOk) return hero to events
-        val floor = h.clock.gameDay(Stable.markTime(hero.state, now, zone))
+        val markAt = Stable.markTime(hero.state, now, zone)
+        val floor = h.clock.gameDay(markAt)
         // P5-03a activation (D184, D291 numbers): first wins and combos count from the start (04:00) of the NEXT game day,
         // stamped once after the same checked safety copy (rule 5: from a moment on, never at install; this round pays none).
-        return hero.copy(state = hero.state.copy(stable = DayWins.activate(QuestBook.switchOver(stable, floor), floor, zone))) to events
+        return hero.copy(state = hero.state.copy(stable = DayWins.activate(QuestBook.switchOver(stable, floor), floor, h.clock.zoneAt(markAt)))) to events
     }
 
     class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>, val refunds: Map<String, Int> = emptyMap())

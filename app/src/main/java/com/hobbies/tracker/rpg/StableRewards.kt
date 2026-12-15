@@ -699,7 +699,8 @@ object Stable {
             val rolled = if (root != null) l.copy(id = root) else l
             // P5-03a (D184): the day's first win, while it is owed (not paid, or taken back by Undo). Frozen gold per id.
             val dk = dayKey(recDay)
-            val winsOn = DayWins.on(s, l.at)
+            // (A redo reuses its undone log's time, so a redo just after the activation stamp can't make the day before pay.)
+            val winsOn = DayWins.on(s, l.at) && DayWins.on(s, root?.let { rec.times[it] } ?: l.at)
             val firstId = DayWins.firstId(dk)
             val firstEv = if (winsOn && firstId !in claimed && firstId !in given)
                 DayWins.firstEvent(dk, rec.wins[firstId] ?: gold(DayWins.firstGold(st.seed, dk)), l.id) else null

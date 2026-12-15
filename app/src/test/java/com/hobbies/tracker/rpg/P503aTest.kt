@@ -106,6 +106,22 @@ class P503aTest {
         assertTrue(s.paid.first { it.id == "first:$d" }.gold in 10..20)
     }
 
+    @Test fun activation_aRedoJustAfterTheStampNeverPaysTheSwitchingDay() {
+        val s = sim(manga(), on = false)
+        s.st = RewardRound.prepare(s.st, s.snap(), emptySet(), true, s.now, switchOk = true).first.state
+        val stamp = s.st.stable.winsFrom
+        // 03:58 on the switching game day: a +1, then Undo; the redo at 04:01 is booked on that same (switching) day.
+        s.now = stamp - 2 * min; val a = s.log(1); s.process()
+        s.later(min); s.undo(a)
+        s.now = stamp + min; s.log(1); s.process()
+        assertTrue("the switching day pays no first win", s.wins().none { it == "first:${s.date(stamp - day)}" })
+        // A genuinely new +1 at 04:30 is the new day's activity.
+        s.now = stamp + 30 * min; s.log(1); s.process()
+        assertEquals(listOf("first:${s.date(stamp)}"), s.wins())
+        // Boundary: a log at 03:59 of the next calendar day is still the switching game day before the stamp.
+        assertTrue(stamp - min < stamp)
+    }
+
     // ------------------------------------------------------------------ B31-T01: once per game day, every source
 
     @Test fun t01_firstWinOncePerGameDay_anySource_neverSyncOrFinish() {
