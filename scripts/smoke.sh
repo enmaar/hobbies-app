@@ -3892,7 +3892,7 @@ if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r"
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
 # Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
-hero_route8a 3
+hero_route8a 3 hero/overview
 r=$(hook --es test_p508a "finish,round"); echo "$r" | grep -E "^(FINISH|MINE|WITH_HERO)="
 p508a "finished: the final form (4 of 4), its clip waiting, now in the sanctuary" "$(val "$r" FINISH)/$(val "$r" MINE | cut -d: -f1-2)" "ok/3:2"
 r=$(hook --es test_p508a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="

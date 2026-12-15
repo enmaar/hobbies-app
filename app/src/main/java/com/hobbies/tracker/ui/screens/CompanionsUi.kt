@@ -142,7 +142,6 @@ internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewa
             if (with.isEmpty() && sanctuary.isEmpty()) Text("No companions yet. Start a title and one joins you.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             if (with.isNotEmpty()) Text("With you (${with.size})", color = C.Text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         }
-        CompanionRenameDialog(state, readOnly)
     }
     with.forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = true) } }
     if (sanctuary.isNotEmpty()) item(key = "companions-sanctuary") {
@@ -183,6 +182,8 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
     val pending = Companions.pendingClips(c)
     val still = motion == MotionLevel.OFF
     val driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
+    // Review r2: the rename dialog lives with the row that opened it, so it shows even when the header is scrolled away.
+    if (CompanionRename.who?.first?.id == c.id) CompanionRenameDialog(state, readOnly)
     val night = com.hobbies.tracker.system.QuietHours.isQuiet()
     val canPlay = pending.isNotEmpty() && !readOnly && Companions.clipMayPlay(driving = driving, night = night, still = still)
     // Lively rows move; a sanctuary row stands still unless its evolution clip plays. Driving: still (D187).

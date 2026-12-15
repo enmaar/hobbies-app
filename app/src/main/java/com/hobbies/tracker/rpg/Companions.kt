@@ -234,18 +234,18 @@ object Companions {
     /** The companions with the hero, newest activity first (all reachable in the list; [ON_SCREEN] stand in the scene). */
     fun withHero(sr: StableRewards, items: List<Item>): List<Pair<CompanionRec, Item>> {
         val byId = items.associateBy { it.id }
-        return sr.companions.values.filter { drawable(it) }.mapNotNull { c -> byId[c.item]?.let { c to it } }
+        return sr.companions.values.filter { drawable(it) }.distinctBy { it.id }.mapNotNull { c -> byId[c.item]?.let { c to it } }
             .filter { (c, i) -> where(c, i) == Where.HERO }
             .sortedWith(compareByDescending<Pair<CompanionRec, Item>> { it.second.place == Place.NOW }.thenByDescending { it.second.lastActivityAt ?: 0L }.thenBy { it.first.item })
     }
 
     /** Review r1 A-F8: a record the painter can draw (an online copy is not checked like a backup); others are left out. */
-    fun drawable(c: CompanionRec): Boolean = c.forms == FORMS && c.form in 0 until FORMS
+    fun drawable(c: CompanionRec): Boolean = c.forms == FORMS && c.form in 0 until FORMS && c.id == id(c.item)
 
     /** The finished titles' companions (the sanctuary), newest finish first. */
     fun sanctuary(sr: StableRewards, items: List<Item>): List<Pair<CompanionRec, Item>> {
         val byId = items.associateBy { it.id }
-        return sr.companions.values.filter { drawable(it) }.mapNotNull { c -> byId[c.item]?.let { c to it } }
+        return sr.companions.values.filter { drawable(it) }.distinctBy { it.id }.mapNotNull { c -> byId[c.item]?.let { c to it } }
             .filter { (c, i) -> where(c, i) == Where.SANCTUARY }.sortedByDescending { it.second.finishedAt ?: 0L }
     }
 
