@@ -63,6 +63,15 @@ object WorkshopState {
     var view by mutableStateOf(Workshop.View(emptyList(), 0))
     var message by mutableStateOf<String?>(null)
     var refresh by mutableIntStateOf(0)
+    /** P5-PICa: the month's money read-out, and the month whose raise question the owner answered "Not now". */
+    var budget by mutableStateOf<com.hobbies.tracker.generation.GenBudget?>(null)
+    var raiseDismissed by mutableStateOf<String?>(null)
+    /** Closeout F06: "Not now" holds for the rest of that month, also after the app restarts (a small local setting). */
+    fun notNow(month: String) {
+        raiseDismissed = month
+        WorkshopApp.context?.getSharedPreferences("gen-workshop", android.content.Context.MODE_PRIVATE)?.edit()?.putString("raiseNotNow", month)?.apply()
+    }
+    fun notNowMonth(c: android.content.Context): String? = c.getSharedPreferences("gen-workshop", android.content.Context.MODE_PRIVATE).getString("raiseNotNow", null)
     /** For the smoke test (Hobbies Test hook): the page was composed, and how many job lines it listed (built, not all drawn). */
     @Volatile var shown = false
     @Volatile var linesDrawn = 0
@@ -108,14 +117,20 @@ fun LazyListScope.aiWorkshopItems() {
             withContext(Dispatchers.IO) {
                 val q = Generation.get(ctx)
                 WorkshopState.view = Workshop.view(q?.jobs().orEmpty(), Generation.history(ctx))
+                if (WorkshopState.raiseDismissed == null) WorkshopState.raiseDismissed = WorkshopState.notNowMonth(ctx)
+                WorkshopState.budget = q?.refreshBudget()
             }
         }
         SideEffect { WorkshopState.shown = true }
+        // P5-PICa (D306): only on this page the owner opened (never a pop-up elsewhere, so never in the car or at bedtime).
+        val b = WorkshopState.budget
+        if (b != null && Workshop.askRaise(b, WorkshopState.view) && WorkshopState.raiseDismissed != b.month) RaiseDialog(b, scope)
         HCard {
             Note("Personal pictures for what you earned. They arrive by themselves; logging never waits for them.")
             Note(WorkshopState.view.summary, color = C.Text)
             if (WorkshopState.view.otherSave > 0) Note("${WorkshopState.view.otherSave} set aside for another save.")
             if (Generation.history(ctx) == null) Note("Create your hero first: pictures belong to a save.", color = C.Amber)
+            Workshop.budgetNote(WorkshopState.budget)?.let { Note(it, color = C.Amber) }
             WorkshopState.message?.let { Note(it) }
             PrimaryButton("Check now", { act(scope) { q -> Workshop.checkMessage(q?.runOnce()) } }, Modifier.fillMaxWidth())
         }
@@ -131,6 +146,39 @@ fun LazyListScope.aiWorkshopItems() {
         item(key = "ws-$sec") { GroupLabel(title) }
         lines.forEach { line -> item(key = "ws-${line.jobId}") { WorkshopLine(line) } }
     }
+}
+
+/** "Allow up to EUR 12 / 15 / 20 this month?" One tap raises THIS month only; the gateway refuses a stale or other-month tap. */
+@Composable
+private fun RaiseDialog(b: com.hobbies.tracker.generation.GenBudget, scope: CoroutineScope) {
+    AlertDialog(
+        onDismissRequest = { WorkshopState.notNow(b.month) },
+        title = { Text("Allow more pictures this month?") },
+        text = {
+            Column {
+                Text(Workshop.raiseText(b))
+                b.offers.forEach { cents ->
+                    TextAction(Workshop.offerLabel(cents), {
+                        WorkshopState.raiseDismissed = b.month   // hidden while the answer comes
+                        act(scope) { q ->
+                            when (val r = q?.raise(cents, b.month)) {
+                                is com.hobbies.tracker.generation.GenRaise.Raised -> { WorkshopState.budget = r.budget; "Allowed. Waiting pictures go on." }
+                                // Closeout F06: a refused or failed tap changes nothing: the page shows the fresh read-out and
+                                // may ask again (a stale tap or a new month asks with the right numbers), never "allowed".
+                                is com.hobbies.tracker.generation.GenRaise.Refused -> {
+                                    WorkshopState.budget = r.budget ?: q.refreshBudget(); WorkshopState.raiseDismissed = null
+                                    "Not changed: ${r.why}."
+                                }
+                                null -> "Not available here."
+                            }
+                        }
+                    })
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextAction("Not now", { WorkshopState.notNow(b.month) }) },
+    )
 }
 
 /** A text action that a screen reader announces with its line's fixed label ("Cancel, Companion evolution"). */

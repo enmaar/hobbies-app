@@ -492,4 +492,216 @@ class GenQueueTest {
         assertEquals(GenState.READY, job("lab.hero").state)
         assertEquals(1, gw.state.sends)
     }
+
+    // ---- P5-PICa: ack after a backup copy, repair from the backup, never a paid try from missing bytes, in-app raise ----
+
+    private val backed = HashSet<String>()
+    private val acks = AckStore.Memory()
+    private var repairs = 0
+    /** Closeout F02: whether the (test) backup folder holds an exact copy right now. */
+    private var copyEvidence = true
+    private var repairWith: (suspend (String, Int) -> Boolean?) = { _, _ -> false }
+    private fun picQueue() = GenQueue(jobs, Lossy(gw), lib, "com.hobbies.tracker.test", { history }, now = { ++clock },
+        newJobId = { "job_" + "%032x".format(++n) }, backedUp = { it in backed }, acks = acks,
+        repair = { a, v, _ -> repairs++; repairWith(a, v) }, backupCopy = { sha, _ -> sha in backed && copyEvidence })
+
+    @Test fun `P5-PIC ack goes only after READY and a backup copy, the server copy then goes, asking again never re-sends`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); assertEquals(GenState.READY, j.state)
+        val sha = j.asset!!.sha256
+        assertEquals(0, q.runOnce().acked)                     // READY, but not yet in any backup: the server copy stays
+        assertTrue(persist.blobs.containsKey(sha))
+        backed += sha
+        assertEquals(1, q.runOnce().acked)
+        assertFalse(persist.blobs.containsKey(sha))             // gone from the server
+        assertTrue(acks.has(j.logicalKey))
+        assertEquals(0, q.runOnce().acked)                     // once
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `P5-PIC a picture lost on the phone after the ack comes back from the backup copy, with no paid try`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        val bytes = persist.blobs.getValue(sha).copyOf()
+        backed += sha; q.runOnce()
+        // The phone loses the file (the row turns BROKEN at the next check).
+        File(dir, "blobs/$sha").delete(); lib.recover()
+        repairWith = { a, v -> lib.adopt(com.hobbies.tracker.pictures.PictureEntry.of(lib.row(a, v)!!)) { ByteArrayInputStream(bytes) }; lib.fetch(a, v) is com.hobbies.tracker.pictures.Fetched.Ready }
+        q.runOnce()
+        assertEquals(1, repairs)
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(DownloadState.READY, lib.row(j.targetAsset, j.storedVersion!!)!!.state)
+        assertEquals(1, gw.state.sends)                         // nothing bought again
+    }
+
+    @Test fun `P5-PIC with no copy anywhere the picture is reported lost, never bought again by itself`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        backed += sha; q.runOnce()
+        File(dir, "blobs/$sha").delete(); lib.recover()
+        repeat(3) { q.runOnce() }
+        val lost = job("lab.hero")
+        assertEquals(GenState.PERMANENT_FAILURE, lost.state); assertEquals(GenQueue.LOST, lost.reason)
+        assertEquals(1, lost.attempt)                           // no second try was started
+        assertEquals(1, gw.state.sends)
+        val line = Workshop.view(jobs.all(), history).lines.single()
+        assertEquals(Workshop.LOST_TEXT, line.status); assertTrue(line.canTryAgain)   // only the owner's Try again buys it again
+    }
+
+    @Test fun `review B-2 a backup folder that can't be read now keeps the job waiting, never lost, and it is repaired later`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        val bytes = persist.blobs.getValue(sha).copyOf()
+        backed += sha; q.runOnce()
+        File(dir, "blobs/$sha").delete(); lib.recover()
+        repairWith = { _, _ -> null }                           // Drive offline
+        repeat(2) { q.runOnce() }
+        assertEquals(GenState.STORED, job("lab.hero").state)
+        assertTrue(repairs >= 2)                                // tried again on each pass
+        repairWith = { a, v -> lib.adopt(com.hobbies.tracker.pictures.PictureEntry.of(lib.row(a, v)!!)) { ByteArrayInputStream(bytes) }; lib.fetch(a, v) is com.hobbies.tracker.pictures.Fetched.Ready }
+        q.runOnce()
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `P5-PIC a full month waits, the raise question appears, stale, other-month and too big taps are refused, a tap lets it go`() = runBlocking {
+        var t = java.time.ZonedDateTime.of(2026, 12, 15, 20, 0, 0, 0, java.time.ZoneId.of("Europe/Brussels")).toInstant().toEpochMilli()
+        val g = MockGenGateway(persist, now = { t })
+        val q = GenQueue(jobs, g, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        g.setCeiling(150)   // a small month, so a few 4-cent mock pictures fill it (usable: 150 - the 100 margin)
+        repeat(18) { i -> q.plan(req(target = "lab.p$i", cat = "boss")) }
+        q.runOnce()
+        val waiting = jobs.all().count { it.state == GenState.DEFERRED_BUDGET }
+        assertTrue(waiting > 0)
+        val b = q.budget()!!
+        // The month counts as full only at its cap minus the margin; a picture waiting for the budget asks too (Workshop.askRaise).
+        assertTrue(Workshop.askRaise(b, Workshop.view(jobs.all(), history)))
+        assertEquals(listOf(1200L, 1500L, 2000L), b.offers)
+        assertNull(Workshop.budgetNote(b))   // under EUR 8: no notice line
+        assertEquals("This month's pictures: €8.40 of €10 used.", Workshop.budgetNote(GenBudget("2026-12", true, 1000, 840, 60, notice8 = true)))
+        assertFalse(Workshop.askRaise(GenBudget("2026-12", true, 2000, 1990, 0, askRaise = true, offers = emptyList()), Workshop.view(jobs.all(), history)))
+        // Review B-3: December's waiting pictures on 1 January (a fresh month with room) never ask for a raise.
+        assertFalse(Workshop.askRaise(GenBudget("2027-01", true, 1000, 0, 900, offers = listOf(1200L, 1500L, 2000L)), Workshop.view(jobs.all(), history)))
+        assertTrue(g.raise(2500, b.month, t) is GenRaise.Refused)
+        assertTrue(g.raise(1500, b.month, t - 11 * 60_000) is GenRaise.Refused)
+        assertTrue(g.raise(1500, "2027-01", t) is GenRaise.Refused)
+        // Shown at bedtime on the 31st, tapped on the 1st: asks again.
+        val shownMonth = b.month; t = java.time.ZonedDateTime.of(2027, 1, 1, 0, 5, 0, 0, java.time.ZoneId.of("Europe/Brussels")).toInstant().toEpochMilli()
+        assertTrue(q.raise(1500, shownMonth) is GenRaise.Refused)
+        t = java.time.ZonedDateTime.of(2026, 12, 15, 20, 1, 0, 0, java.time.ZoneId.of("Europe/Brussels")).toInstant().toEpochMilli()
+        val r = q.raise(2000, shownMonth)
+        assertTrue(r is GenRaise.Raised); assertEquals(2000L, (r as GenRaise.Raised).budget!!.ceilingCents)
+        assertTrue(q.raise(1500, shownMonth) is GenRaise.Refused)    // lower than the cap: no raise
+        q.runOnce()
+        assertTrue(jobs.all().count { it.state == GenState.DEFERRED_BUDGET } < waiting)
+    }
+
+    // ---- P5-PICa ChatGPT closeout (7.4): failing-first regressions F01, F02, F05 ----
+
+    private fun copyFolder(sha: String, bytes: ByteArray) = com.hobbies.tracker.pictures.MemFolder().also { it.docs["c1"] = sha to bytes }
+
+    @Test fun `closeout F01 - an older save restored after the ack gets its picture back from the backup folder, nothing bought`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        val bytes = File(dir, "blobs/$sha").let { if (it.isFile) it.readBytes() else persist.blobs.getValue(sha).copyOf() }
+        val folder = copyFolder(sha, bytes)
+        repairWith = { a, v -> com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, folder) }
+        backed += sha; q.runOnce()
+        assertTrue(acks.has(j.logicalKey)); assertFalse(persist.blobs.containsKey(sha))   // the server copy is gone
+        // An older save comes back: its library has no row and no file for this picture.
+        gen = (gen ?: 0L) + 1; lib.replaceForRestore(emptyList()); File(dir, "blobs/$sha").delete()
+        repeat(2) { q.runOnce() }
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(DownloadState.READY, lib.row(j.targetAsset, job("lab.hero").storedVersion!!)!!.state)
+        assertEquals(1, gw.state.sends)                         // never bought again
+    }
+
+    @Test fun `closeout F01 - with no copy anywhere it is LOST, and only the owner's Try again buys it again, under a new key`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        backed += sha; q.runOnce()
+        gen = (gen ?: 0L) + 1; lib.replaceForRestore(emptyList()); File(dir, "blobs/$sha").delete()
+        repeat(3) { q.runOnce() }
+        val lost = job("lab.hero")
+        assertEquals(GenState.PERMANENT_FAILURE, lost.state); assertEquals(1, gw.state.sends)
+        val again = q.requeue(lost.jobId)
+        assertTrue(again is GenQueue.Planned.Added)
+        val nj = (again as GenQueue.Planned.Added).job
+        assertTrue(nj.logicalKey != lost.logicalKey)
+        q.runOnce()
+        assertEquals(2, gw.state.sends)                         // the one explicit repurchase
+    }
+
+    @Test fun `closeout F02 - no ack while the phone's own file is missing or damaged, even with a READY row and a backup mark`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        backed += sha
+        File(dir, "blobs/$sha").writeBytes(byteArrayOf(1, 2, 3))   // damaged on disk; the row still says READY
+        assertEquals(0, q.runOnce().acked)
+        assertTrue(persist.blobs.containsKey(sha))
+        File(dir, "blobs/$sha").delete()
+        assertEquals(0, q.runOnce().acked)
+        assertTrue(persist.blobs.containsKey(sha))
+    }
+
+    private fun brussels(y: Int, m: Int, d: Int, h: Int = 20) = java.time.ZonedDateTime.of(y, m, d, h, 0, 0, 0, java.time.ZoneId.of("Europe/Brussels")).toInstant().toEpochMilli()
+
+    @Test fun `closeout F05 - a new month starts at the standing cap again (EUR 20 back to EUR 10) with nothing spent`() = runBlocking {
+        var t = brussels(2026, 12, 31, 23)
+        val g = MockGenGateway(persist, now = { t })
+        assertTrue(g.raise(2000, g.month(), t) is GenRaise.Raised)
+        assertEquals(2000L, g.budget().ceilingCents)
+        t = brussels(2027, 1, 1, 0)
+        val b = g.budget()
+        assertEquals("2027-01", b.month); assertEquals(1000L, b.ceilingCents); assertEquals(0L, b.committedCents)
+    }
+
+    @Test fun `closeout F05 - a picture that waited for December's budget goes out in January under its ORIGINAL key`() = runBlocking {
+        var t = brussels(2026, 12, 20)
+        val g = MockGenGateway(persist, now = { t })
+        val q = GenQueue(jobs, g, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        g.setCeiling(150)
+        repeat(18) { i -> q.plan(req(target = "lab.p$i", cat = "boss")) }
+        q.runOnce()
+        val waiting = jobs.all().filter { it.state == GenState.DEFERRED_BUDGET }
+        assertTrue(waiting.isNotEmpty())
+        val key = waiting.first().logicalKey; val target = waiting.first().targetAsset
+        t = brussels(2027, 1, 2)
+        q.runOnce()
+        val after = jobs.all().single { it.logicalKey == key }
+        assertEquals(GenState.READY, after.state)
+        assertEquals(1, jobs.all().count { it.targetAsset == target })   // no new job, no new key
+    }
+
+    @Test fun `closeout F02 - no ack without an exact copy in the backup folder right now, even with an old backup mark`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val sha = job("lab.hero").asset!!.sha256
+        backed += sha; copyEvidence = false                    // marked once, but the folder copy is gone or damaged now
+        assertEquals(0, q.runOnce().acked); assertTrue(persist.blobs.containsKey(sha))
+        copyEvidence = true
+        assertEquals(1, q.runOnce().acked); assertFalse(persist.blobs.containsKey(sha))
+    }
+
+    @Test fun `closeout F06 - the read-out says what is not final yet, and a failed refresh never shows another month`() = runBlocking {
+        assertEquals("This month's pictures: €8.40 of €10 used (€0.40 of it still being settled).",
+            Workshop.budgetNote(GenBudget("2026-12", true, 1000, 840, 60, notice8 = true, spentCents = 800, heldCents = 40)))
+        var t = brussels(2026, 12, 31, 23)
+        val g = MockGenGateway(persist, now = { t })
+        val down = object : GenGateway by g { override suspend fun refreshBudget(): GenBudget? = throw IOException("offline") }
+        val q2 = GenQueue(jobs, down, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        val dec = g.budget()
+        assertEquals("2026-12", q2.refreshBudget()!!.month)     // offline, same month: the last read-out stays
+        t = brussels(2027, 1, 1, 1)
+        val stale = object : GenGateway by g { override fun budget(): GenBudget = dec; override suspend fun refreshBudget(): GenBudget? = throw IOException("offline") }
+        val q3 = GenQueue(jobs, stale, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        assertNull(q3.refreshBudget())                          // December's numbers are never shown in January
+    }
 }

@@ -153,3 +153,30 @@ class MemoryJobStore : JobStore {
     override suspend fun update(j: GenJob, event: GenEvent?) { require(rows.containsKey(j.jobId)); rows[j.jobId] = j; event?.let { event(it) } }
     override suspend fun event(e: GenEvent) { events += Triple(e.kind, e.key, e.detail) }
 }
+
+/**
+ * P5-PICa (D303): the logical keys whose server copy this phone confirmed (acked). Local only, never in a backup: on a
+ * new phone the set is empty and an ack is simply sent again (harmless: the gateway answers the same).
+ */
+interface AckStore {
+    fun has(key: String): Boolean
+    fun add(key: String)
+
+    class Memory : AckStore {
+        private val keys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        override fun has(key: String) = key in keys
+        override fun add(key: String) { keys += key }
+    }
+
+    /** One key per line in [file], appended (a lost line only means one more harmless ack). */
+    class FileBacked(private val file: java.io.File) : AckStore {
+        private val keys: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
+            if (file.isFile) runCatching { file.readLines() }.getOrDefault(emptyList()).filter { it.startsWith("gen:") }.forEach { add(it) }
+        }
+        override fun has(key: String) = key in keys
+        @Synchronized override fun add(key: String) {
+            require(key.startsWith("gen:") && '\n' !in key)
+            if (keys.add(key)) { file.parentFile?.mkdirs(); file.appendText(key + "\n") }
+        }
+    }
+}

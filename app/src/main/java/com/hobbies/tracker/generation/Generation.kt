@@ -26,6 +26,35 @@ object Generation {
 
     fun mock(c: Context): MockGenGateway? { get(c); return mockGateway }
 
+    /**
+     * P5-PICa (D301): the real app's picture gateway address. EMPTY = switched off: the real app keeps buying nothing
+     * until the operational start (C06); P5-PICb sets it with the deploy card. Hobbies Test never uses it.
+     */
+    const val REAL_GATEWAY_URL = ""
+
+    /** The in-app route for the real app, or null while it is switched off (always null in Hobbies Test). */
+    fun realGateway(c: Context, keyOf: (String) -> String?): HttpGenGateway? {
+        if (BuildConfig.IS_TEST || REAL_GATEWAY_URL.isEmpty()) return null
+        val auth = com.hobbies.tracker.cloud.CloudAuth(c.applicationContext)
+        return HttpGenGateway(REAL_GATEWAY_URL, token = { auth.token() }, signer = AndroidInstallKey(), keyOf = keyOf)
+    }
+
+    @Volatile private var backed: com.hobbies.tracker.pictures.BackedUp? = null
+
+    /** P5-PICa (D303): the pictures with a checked copy in the backup folder (local only). */
+    fun backedUp(c: Context): com.hobbies.tracker.pictures.BackedUp = backed ?: synchronized(this) {
+        backed ?: com.hobbies.tracker.pictures.BackedUp(File(c.applicationContext.filesDir, "gen-backed-up.txt")).also { backed = it }
+    }
+
+    /** P5-PICa: the backup folder's picture copies (null when no folder is chosen or it has none); first = false when the
+     *  folder could not be read now (review B-2: then nothing is declared lost). */
+    suspend fun pictureCopies(c: Context): Pair<Boolean, com.hobbies.tracker.backup.DocStore?> = runCatching {
+        val folder = com.hobbies.tracker.backup.Backups.chosenFolder(c) ?: return@runCatching true to null
+        val sub = folder.subfolder(com.hobbies.tracker.backup.PictureCopies.folderName(BuildConfig.IS_TEST), create = false)
+        // Round 2 B-N1: no pictures subfolder in a listing that may be incomplete = "can't read now", not "no copy".
+        if (sub == null) (folder.listComplete() != null) to null else true to sub
+    }.getOrElse { false to null }
+
     fun get(c: Context): GenQueue? {
         if (!enabled) return null
         return queue ?: synchronized(this) {
@@ -36,7 +65,10 @@ object Generation {
                 Libraries.sources["gen"] = { _, _ -> AssetSource { ref -> gw.open(ref.removePrefix("gen:")) } }
                 val lib = Libraries.get(app)
                 val db = Libraries.database(app)
-                GenQueue(RoomJobStore(db), gw, lib, app.packageName, history = { history(app) }).also { queue = it }
+                GenQueue(RoomJobStore(db), gw, lib, app.packageName, history = { history(app) },
+                    backedUp = { backedUp(app).has(it) }, acks = AckStore.FileBacked(File(app.filesDir, "gen-acks.txt")),
+                    repair = { a, v, ours -> pictureCopies(app).let { (ok, copies) -> if (!ok) null else com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, copies, ours) } },
+                    backupCopy = { sha, n -> pictureCopies(app).let { (ok, copies) -> ok && com.hobbies.tracker.backup.PictureRepair.copyOk(copies, sha, n) } }).also { queue = it }
             }
         }
     }
@@ -53,5 +85,6 @@ object Generation {
         }
         override fun putBytes(sha: String, b: ByteArray) { require(GenRules.SHA.matches(sha)); dir.mkdirs(); File(dir, "$sha.png").writeBytes(b) }
         override fun bytes(sha: String): ByteArray? = if (GenRules.SHA.matches(sha)) File(dir, "$sha.png").takeIf { it.isFile }?.readBytes() else null
+        override fun deleteBytes(sha: String) { if (GenRules.SHA.matches(sha)) File(dir, "$sha.png").delete() }
     }
 }

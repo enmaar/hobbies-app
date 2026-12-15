@@ -10,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import com.hobbies.tracker.backup.DocStore
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -557,6 +558,155 @@ class PictureLibraryTest {
             }
             assertFalse(p, t.contains("path=\"library/\""))
         }
+    }
+
+    // ---- P5-PICa: P4-13a final closeout F04 (mandatory before any remote download) ----
+
+    /** Runs [block] from inside a download (the source's read). If the library lock were held there, this would hang. */
+    private fun duringDownload(block: suspend () -> Unit): (ByteArray) -> InputStream = { bytes ->
+        runBlocking { kotlinx.coroutines.withTimeout(5_000) { block() } }
+        ByteArrayInputStream(bytes)
+    }
+
+    @Test fun review_B1_repair_from_the_backup_folder_reads_the_copy_outside_the_library_lock() = runBlocking {
+        val b = png(64, 48, 43)
+        val e = entry("rep.a", b)
+        lib.register(e)
+        var restored = false
+        val folder = object : MemFolder() {
+            override fun readBytes(id: String, limit: Long): ByteArray {
+                // A slow folder (Drive): a restore must be able to finish meanwhile (would time out under the lock).
+                runBlocking { kotlinx.coroutines.withTimeout(5_000) { lib.paused { restored = true } } }
+                return super.readBytes(id, limit)
+            }
+        }
+        folder.docs["c1"] = e.sha256 to b
+        assertEquals(true, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.a", 1, folder))
+        assertTrue("the restore finished during the folder read", restored)
+        assertEquals(DownloadState.READY, store.get("rep.a", 1)!!.state)
+    }
+
+    @Test fun review_B2_repair_says_unavailable_only_when_the_folder_cannot_be_read() = runBlocking {
+        val b = png(64, 48, 44)
+        val e = entry("rep.b", b)
+        lib.register(e)
+        assertEquals("no folder chosen", false, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, null))
+        assertEquals("no copy in the folder", false, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, MemFolder()))
+        val unreadable = object : MemFolder() { override fun readBytes(id: String, limit: Long): ByteArray = throw java.io.IOException("drive offline") }
+        unreadable.docs["c1"] = e.sha256 to b
+        assertEquals("a copy that can't be read now", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, unreadable))
+        val loading = MemFolder().apply { docs["c1"] = e.sha256 to b; incomplete = true }
+        assertEquals("a listing that may be incomplete (Drive loading)", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, loading))
+        val unlisted = object : MemFolder() { override fun list(): List<DocStore.Doc> = throw java.io.IOException("drive offline") }
+        assertEquals("a folder that can't be listed now", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, unlisted))
+        assertTrue(store.get("rep.b", 1)!!.state != DownloadState.READY)
+    }
+
+    // ---- P5-PICa ChatGPT closeout (7.4): failing-first F03, F04 ----
+
+    @Test fun closeout_F03_a_temporary_adopt_failure_is_never_a_confirmed_absence() = runBlocking {
+        val b = png(64, 48, 45)
+        val e = entry("rep.c", b)
+        lib.register(e)
+        val folder = MemFolder().apply { docs["c1"] = e.sha256 to b }
+        free = 0L                                                   // no room right now
+        assertEquals("no space now = try later, never lost", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.c", 1, folder))
+        free = 10L shl 30
+        assertEquals("a row that isn't here (yet) = try later", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.missing", 1, folder))
+        assertEquals(true, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.c", 1, folder))
+    }
+
+    @Test fun closeout_F04_a_restore_during_the_folder_read_writes_nothing_and_attaches_nothing() = runBlocking {
+        val b = png(64, 48, 46)
+        val e = entry("rep.d", b)
+        lib.register(e)
+        val folder = object : MemFolder() {
+            override fun readBytes(id: String, limit: Long): ByteArray { gen = (gen ?: 0L) + 1; return super.readBytes(id, limit) }
+        }
+        folder.docs["c1"] = e.sha256 to b
+        assertEquals(null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.d", 1, folder))
+        assertTrue(store.get("rep.d", 1)!!.state != DownloadState.READY)
+        assertFalse("no file adopted for a save that is no longer current", lib.blobFile(e.sha256).exists())
+    }
+
+    @Test fun closeout_F08_inside_a_restore_a_remote_picture_is_never_downloaded_under_the_lock() = runBlocking {
+        val b = png(64, 48, 47)
+        val e = entry("rem.a", b, ref = "gen:remote-a")
+        files["gen:remote-a"] = b
+        lib.register(e)
+        val before = opens
+        val during = lib.paused { lib.fetch("rem.a", 1) }
+        assertTrue("not now: $during", during is Fetched.Paused)
+        assertEquals("the server was never asked during the restore", before, opens)
+        assertEquals(DownloadState.QUEUED, store.get("rem.a", 1)!!.state)
+        assertEquals(0, stagingCount())
+        assertTrue(lib.fetch("rem.a", 1) is Fetched.Ready)          // afterwards, outside the lock, as normal
+        // A local source still works inside a restore (unchanged).
+        val l = png(64, 48, 48); files["test:loc.a"] = l
+        lib.register(entry("loc.a", l))
+        assertTrue(lib.paused { lib.fetch("loc.a", 1) } is Fetched.Ready)
+    }
+
+    @Test fun f04_a_slow_download_never_holds_the_library_lock_and_a_restore_meanwhile_gets_no_late_bytes() = runBlocking {
+        val b = png(64, 48, 41)
+        lib.register(entry("f04.a", b))
+        var restored = false
+        // A restore runs to its end WHILE the bytes are still coming in (it would time out if the lock were held).
+        behaviour["test:f04.a"] = duringDownload { lib.paused { gen = 7L; restored = true } }
+        val r = lib.fetch("f04.a", 1)
+        assertTrue("the restore finished during the download", restored)
+        assertTrue(r is Fetched.Stale)
+        assertEquals(DownloadState.QUEUED, store.get("f04.a", 1)!!.state)
+        assertEquals(0, blobCount()); assertEquals(1, quarantineCount()); assertEquals(0, stagingCount())
+        behaviour.clear()
+        assertTrue(lib.fetch("f04.a", 1) is Fetched.Ready) // the next download belongs to the new generation
+    }
+
+    @Test fun f04_other_library_work_runs_during_a_download_and_a_replaced_row_is_never_touched() = runBlocking {
+        val b = png(64, 48, 42); val other = png(64, 48, 43)
+        lib.register(entry("f04.b", b))
+        // During the download: another picture registers, and an exact restore replaces this row with other bytes.
+        behaviour["test:f04.b"] = duringDownload {
+            assertTrue(lib.register(entry("f04.c", other)) is Registered.New)
+            lib.paused { lib.replaceForRestore(listOf(PictureEntry.of(entry("f04.b", other).copy(state = DownloadState.QUEUED)))) }
+        }
+        val r = lib.fetch("f04.b", 1)
+        assertTrue(r is Fetched.Stale)
+        val row = store.get("f04.b", 1)!!
+        assertEquals(sha(other), row.sha256)  // the restored row is left exactly as the restore wrote it
+        assertEquals(DownloadState.QUEUED, row.state)
+        assertEquals(0, blobCount()); assertEquals(1, quarantineCount())
+    }
+
+    @Test fun f04_fetchIf_checks_the_callers_save_again_when_the_bytes_arrive() = runBlocking {
+        val b = png(64, 48, 44)
+        lib.register(entry("f04.d", b))
+        var ours = true
+        behaviour["test:f04.d"] = duringDownload { ours = false }   // the save changed while the bytes came in
+        val r = lib.fetchIf("f04.d", 1, 0L) { ours }
+        assertTrue(r is Fetched.Stale)
+        assertEquals(DownloadState.QUEUED, store.get("f04.d", 1)!!.state); assertEquals(0, blobCount())
+        assertNull(lib.fetchIf("f04.d", 1, 0L) { false })            // not ours before the start: nothing is read
+    }
+
+    @Test fun f04_drain_downloads_one_by_one_without_holding_the_lock() = runBlocking {
+        val a = png(64, 48, 45); val c = png(64, 48, 46)
+        lib.register(entry("f04.e", a)); lib.register(entry("f04.f", c))
+        var checked = false
+        behaviour["test:f04.e"] = duringDownload { checked = lib.verifyAll().checked >= 0 }   // a library check runs meanwhile
+        val r = lib.drain()
+        assertTrue(checked)
+        assertEquals(2, r.count { it is Fetched.Ready })
+        assertEquals(0, stagingCount())
+    }
+
+    @Test fun f04_a_cancelled_download_leaves_no_staging_file_and_no_downloading_row() = runBlocking {
+        val b = png(64, 48, 47)
+        lib.register(entry("f04.g", b))
+        behaviour["test:f04.g"] = { throw kotlinx.coroutines.CancellationException("closed") }
+        val r = runCatching { lib.fetch("f04.g", 1) }
+        assertTrue(r.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(DownloadState.QUEUED, store.get("f04.g", 1)!!.state); assertEquals(0, stagingCount())
     }
 }
 

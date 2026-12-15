@@ -119,40 +119,94 @@ class PictureLibrary(
     }
 
     /** Downloads one version (or confirms it). Safe to call again at any time. */
-    suspend fun fetch(assetId: String, version: Int): Fetched = locked { fetchLocked(assetId, version) }
+    suspend fun fetch(assetId: String, version: Int): Fetched = fetchStaged(assetId, version, null)!!
 
     /**
      * P4-13a closeout (internal verification B-3): downloads only for the save the caller works for: no restore since
-     * generation [g0] and [stillOurs] holds, checked under the lock in the same step. Null = not fetched (a restore ran).
+     * generation [g0] and [stillOurs] holds, checked under the lock before the download starts AND again in the step that
+     * attaches the bytes. Null = not fetched (a restore ran before it started).
      */
-    suspend fun fetchIf(assetId: String, version: Int, g0: Long, stillOurs: () -> Boolean): Fetched? = locked {
-        if (generation() != g0 || !stillOurs()) null else fetchLocked(assetId, version)
-    }
+    suspend fun fetchIf(assetId: String, version: Int, g0: Long, stillOurs: () -> Boolean): Fetched? =
+        fetchStaged(assetId, version, Guard(g0, stillOurs))
 
-    /** Downloads everything that is owned but not READY, in order; stops at the first space problem. */
-    suspend fun drain(): List<Fetched> = locked {
+    /** Downloads everything that is owned but not READY, in order; stops at the first space problem. Each download runs on its own (F04). */
+    suspend fun drain(): List<Fetched> {
         val out = mutableListOf<Fetched>()
-        for (v in store.all().filter { it.state in setOf(DownloadState.QUEUED, DownloadState.WAITING_SPACE, DownloadState.BROKEN) }) {
-            val r = fetchLocked(v.assetId, v.version)
+        val todo = locked { store.all().filter { it.state in setOf(DownloadState.QUEUED, DownloadState.WAITING_SPACE, DownloadState.BROKEN) } }
+        for (v in todo) {
+            val r = fetch(v.assetId, v.version)
             out += r
             if (r is Fetched.WaitingSpace || r is Fetched.Paused) break
         }
-        out
+        return out
     }
 
-    private suspend fun fetchLocked(assetId: String, version: Int): Fetched {
-        val g0 = generation() ?: return Fetched.Paused
-        val v = store.get(assetId, version) ?: return Fetched.Unknown("$assetId@$version")
-        dirs()
-        val part = File(staging, "${v.sha256}-${now()}-${seq.incrementAndGet()}.part")
-        // Review M2: whatever goes wrong (not only IO), no staging file stays behind and the row never stays DOWNLOADING.
-        return try {
-            fetchChecked(v, g0, part)
+    private class Guard(val g0: Long, val ours: () -> Boolean)
+    private sealed interface Step {
+        class Done(val f: Fetched?) : Step
+        class Download(val v: AssetVersion, val g0: Long, val part: File) : Step
+    }
+
+    /**
+     * Downloads still run one at a time (P4-11: bounded disk and network use; a second download of the same bytes then
+     * reuses the verified blob), but on their OWN lock: the library lock is free while bytes come in (F04).
+     */
+    private val downloads = Mutex()
+
+    /**
+     * P5-PICa (P4-13a final closeout F04, mandatory before any remote download): the library lock is never held while
+     * bytes come over the network. Step 1 (locked): checks, quick paths, space, row → DOWNLOADING. Step 2 (NOT locked):
+     * the source's bytes are streamed into an app-private staging file, counted and hashed. Step 3 (locked): the restore
+     * generation, [guard] and the row are checked again in the same step that verifies and attaches; bytes that arrive
+     * after a restore (or for a row that changed meanwhile) are set aside in quarantine, never attached. A slow download
+     * therefore never makes a restore wait, and a restore never receives late bytes. Inside [paused] (a restore's own
+     * work) the steps run under the restore's lock as before.
+     */
+    private suspend fun fetchStaged(assetId: String, version: Int, guard: Guard?): Fetched? {
+        val held = kotlin.coroutines.coroutineContext[Held]?.lib === this
+        if (held) return fetchSteps(assetId, version, guard, held = true)
+        return downloads.withLock { fetchSteps(assetId, version, guard, held = false) }
+    }
+
+    /** Closeout F08: a source that goes over the network (a generated picture's server copy, an https link). */
+    private fun remote(source: String) = source.startsWith("gen:") || source.startsWith("http:") || source.startsWith("https:")
+
+    private suspend fun fetchSteps(assetId: String, version: Int, guard: Guard?, held: Boolean): Fetched? {
+        val step: Step = locked {
+            val g0 = generation() ?: return@locked Step.Done(Fetched.Paused)
+            if (guard != null && (g0 != guard.g0 || !guard.ours())) return@locked Step.Done(null)
+            val v = store.get(assetId, version) ?: return@locked Step.Done(Fetched.Unknown("$assetId@$version"))
+            dirs()
+            val part = File(staging, "${v.sha256}-${now()}-${seq.incrementAndGet()}.part")
+            try {
+                prepare(v, g0, part)
+            } catch (e: Throwable) {
+                // Review B-6: a cancel after the row turned DOWNLOADING puts it back in the queue (lock already held here).
+                if (e is kotlinx.coroutines.CancellationException) { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { cleanUp(v, part, "cancelled") }; throw e }
+                cleanUp(v, part, "error: ${e.javaClass.simpleName}")
+                Step.Done(Fetched.Failed(store.get(v.assetId, v.version) ?: v, "error: ${e.javaClass.simpleName}"))
+            }
+        }
+        if (step is Step.Done) return step.f
+        val d = step as Step.Download
+        val v = d.v; val part = d.part
+        // Closeout F08: inside a restore's own work ([paused]: the library lock is held by the caller) a picture is never
+        // downloaded over the network: that would make the restore wait on a slow server. It goes back to the queue (the
+        // next normal pass downloads it, outside the lock); local sources still work as before.
+        if (held && remote(v.source)) { cleanUp(v, part, "later: not during a restore"); return Fetched.Paused }
+        // Step 2, outside the lock: the only place a picture's bytes are read from its source.
+        val got: Result<Staged> = try {
+            val src = source(v.source) ?: throw IOException("no source for this picture")
+            Result.success(src.open(v.source).use { input -> writeStaged(input, part, v.bytes) })
         } catch (e: kotlinx.coroutines.CancellationException) {
-            // P4-11 verification N2 (P4-12a): the clean-up itself can't be cancelled, so the row never stays DOWNLOADING.
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { cleanUp(v, part, "cancelled") }; throw e
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { locked { cleanUp(v, part, "cancelled") } }; throw e
+        } catch (e: Throwable) { Result.failure(e) }
+        return try {
+            locked { commit(v, d.g0, part, got, guard) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { locked { cleanUp(v, part, "cancelled") } }; throw e
         } catch (e: Throwable) {
-            cleanUp(v, part, "error: ${e.javaClass.simpleName}")
+            locked { cleanUp(v, part, "error: ${e.javaClass.simpleName}") }
             Fetched.Failed(store.get(v.assetId, v.version) ?: v, "error: ${e.javaClass.simpleName}")
         }
     }
@@ -160,42 +214,59 @@ class PictureLibrary(
     private suspend fun cleanUp(v: AssetVersion, part: File, reason: String) {
         deleteStaging(part)
         val cur = store.get(v.assetId, v.version)
-        if (cur != null && cur.state == DownloadState.DOWNLOADING) {
+        if (cur != null && cur.sha256 == v.sha256 && cur.state == DownloadState.DOWNLOADING) {
             store.setState(v.assetId, v.version, DownloadState.QUEUED, cur.attempts, reason, cur.verifiedAt)
             store.event(now(), "requeued", v.key, reason)
         }
     }
 
-    private suspend fun fetchChecked(v: AssetVersion, g0: Long, part: File): Fetched {
+    /** Step 1 (locked): the quick paths that need no download, the space check, and the row turned DOWNLOADING. */
+    private suspend fun prepare(v: AssetVersion, g0: Long, part: File): Step {
         val blob = blobFile(v.sha256)
         if (v.state == DownloadState.READY && blob.isFile && blob.length() == v.bytes) {
             // Closeout fix 1: the quick path also checks the declared type and size against the file.
-            return fileMetaProblem(blob, v)?.let { mismatch(v, it) } ?: Fetched.AlreadyReady(v)
+            return Step.Done(fileMetaProblem(blob, v)?.let { mismatch(v, it) } ?: Fetched.AlreadyReady(v))
         }
         val free = freeBytes()
         // An identical verified blob costs no new space, so it never waits for space.
         val reuse = bytesGood(blob, v)
-        if (!reuse && !LibraryRules.roomFor(free, v.bytes, reserve())) return waitSpace(v, free)
+        if (!reuse && !LibraryRules.roomFor(free, v.bytes, reserve())) return Step.Done(waitSpace(v, free))
         if (reuse) {
             // Closeout fix 1: same bytes are not enough; this row's declared type and size must match them too. The shared
             // blob is right for its other owners, so it is never quarantined for this; only this row is refused.
-            fileMetaProblem(blob, v)?.let { return mismatch(v, it) }
-            return attach(v, g0, staged = null)
+            fileMetaProblem(blob, v)?.let { return Step.Done(mismatch(v, it)) }
+            return Step.Done(attach(v, g0, staged = null))
         }
-
         store.setState(v.assetId, v.version, DownloadState.DOWNLOADING, v.attempts, v.lastError, v.verifiedAt)
-        val result = try {
-            val src = source(v.source) ?: throw IOException("no source for this picture")
-            src.open(v.source).use { input -> writeStaged(input, part, v.bytes) }
-        } catch (e: TooLong) {
-            // P4-11 verification N1 (P4-12a): more bytes than declared are wrong bytes, not a network problem.
-            moveToQuarantine(part, "rejected-${v.sha256}")
-            return fail(v, "longer than declared", badBytes = true)
-        } catch (e: IOException) {
-            deleteStaging(part)
-            val low = !LibraryRules.roomFor(freeBytes(), v.bytes, reserve()) || isNoSpace(e)
-            // Review F5: a network or disk problem never makes a picture FAILED; only wrong bytes count.
-            return if (low) waitSpace(v, freeBytes()) else fail(v, "download: ${e.message ?: e.javaClass.simpleName}", badBytes = false)
+        return Step.Download(v, g0, part)
+    }
+
+    /** Step 3 (locked): the download's outcome, checked again against the restore generation, the caller's save and the row. */
+    private suspend fun commit(v0: AssetVersion, g0: Long, part: File, got: Result<Staged>, guard: Guard?): Fetched {
+        val cur = store.get(v0.assetId, v0.version)
+        // A restore (or the caller's save changing, or the row being replaced) happened while the bytes came in: whatever
+        // arrived is set aside, never attached. The row, if it is still this picture, goes back to the queue.
+        if (generation() != g0 || (guard != null && !guard.ours()) || cur == null || cur.sha256 != v0.sha256) {
+            if (part.isFile) moveToQuarantine(part, "stale-${v0.sha256}")
+            if (cur != null && cur.sha256 == v0.sha256 && cur.state == DownloadState.DOWNLOADING) {
+                store.setState(cur.assetId, cur.version, DownloadState.QUEUED, cur.attempts, "stale delivery (restore)", cur.verifiedAt)
+            }
+            store.event(now(), "stale", v0.key, "restore generation, save or row changed during the download")
+            return Fetched.Stale(cur ?: v0, "restore generation changed")
+        }
+        val v = cur
+        val result = got.getOrElse { e ->
+            when (e) {
+                // P4-11 verification N1 (P4-12a): more bytes than declared are wrong bytes, not a network problem.
+                is TooLong -> { moveToQuarantine(part, "rejected-${v.sha256}"); return fail(v, "longer than declared", badBytes = true) }
+                is IOException -> {
+                    deleteStaging(part)
+                    val low = !LibraryRules.roomFor(freeBytes(), v.bytes, reserve()) || isNoSpace(e)
+                    // Review F5: a network or disk problem never makes a picture FAILED; only wrong bytes count.
+                    return if (low) waitSpace(v, freeBytes()) else fail(v, "download: ${e.message ?: e.javaClass.simpleName}", badBytes = false)
+                }
+                else -> throw e
+            }
         }
         val problem = when {
             result.count != v.bytes -> "length ${result.count} != ${v.bytes}"
@@ -370,6 +441,14 @@ class PictureLibrary(
     /** One row, or null (P4-13a: the queue checks its delivered pictures are still attached). */
     suspend fun row(assetId: String, version: Int): AssetVersion? = store.get(assetId, version)
 
+    /** P5-PICa closeout F02: the row is READY with [sha] AND its file here reads back whole with exactly those bytes, now. */
+    suspend fun fileVerified(assetId: String, version: Int, sha: String): Boolean = locked {
+        val v = store.get(assetId, version)
+        if (v == null || v.state != DownloadState.READY || v.sha256 != sha) return@locked false
+        val f = blobFile(sha)
+        f.isFile && f.length() == v.bytes && sha256(f) == sha
+    }
+
     /** Free bytes on the library's disk, and the reserve that always stays free (D152). */
     fun freeSpace(): Long = freeBytes()
     fun reserveBytes(): Long = reserve()
@@ -432,32 +511,42 @@ class PictureLibrary(
      * changes): staged, length/SHA-256/type/pixel size checked, fsynced, atomically renamed into `blobs/`. Wrong bytes are
      * set aside in quarantine. Harmless if the restore then stops: the file is content-addressed and simply unreferenced.
      */
-    suspend fun adopt(e: PictureEntry, open: () -> InputStream): Adopted = locked {
+    suspend fun adopt(e: PictureEntry, open: () -> InputStream): Adopted = locked { adoptBody(e, open) }
+
+    /**
+     * P5-PICa closeout F04: [adopt] only while no restore ran since [g0] and [stillOurs] holds (checked under the library
+     * lock, in the same step that writes the file); otherwise [Adopted.Refused] with [STALE] and nothing is written.
+     */
+    suspend fun adoptIf(e: PictureEntry, g0: Long, stillOurs: () -> Boolean, open: () -> InputStream): Adopted = locked {
+        if (generation() != g0 || !stillOurs()) Adopted.Refused(STALE) else adoptBody(e, open)
+    }
+
+    private suspend fun adoptBody(e: PictureEntry, open: () -> InputStream): Adopted {
         dirs()
         val v = e.toAsset(0)
         val blob = blobFile(e.sha256)
-        if (bytesGood(blob, v)) return@locked if (fileMetaProblem(blob, v) == null) Adopted.Here else Adopted.Refused("doesn't match its description")
-        if (!LibraryRules.roomFor(freeBytes(), e.bytes, reserve())) return@locked Adopted.Refused("not enough free space")
+        if (bytesGood(blob, v)) return if (fileMetaProblem(blob, v) == null) Adopted.Here else Adopted.Refused("doesn't match its description")
+        if (!LibraryRules.roomFor(freeBytes(), e.bytes, reserve())) return Adopted.Refused("not enough free space")
         val part = File(staging, "${e.sha256}-${now()}-${seq.incrementAndGet()}.part")
         val got = try {
             open().use { writeStaged(it, part, e.bytes) }
         } catch (x: TooLong) {
-            moveToQuarantine(part, "restore-rejected-${e.sha256}"); return@locked Adopted.Refused("longer than declared")
+            moveToQuarantine(part, "restore-rejected-${e.sha256}"); return Adopted.Refused("longer than declared")
         } catch (x: IOException) {
             deleteStaging(part)
-            return@locked Adopted.Refused(if (isNoSpace(x)) "not enough free space" else "couldn't be read")
+            return Adopted.Refused(if (isNoSpace(x)) "not enough free space" else "couldn't be read")
         }
         val problem = when {
             got.count != e.bytes -> "cut off"
             got.sha != e.sha256 -> "damaged"
             else -> headerProblem(got.head, v)
         }
-        if (problem != null) { moveToQuarantine(part, "restore-rejected-${e.sha256}"); return@locked Adopted.Refused(problem) }
+        if (problem != null) { moveToQuarantine(part, "restore-rejected-${e.sha256}"); return Adopted.Refused(problem) }
         if (blob.exists()) moveToQuarantine(blob, "damaged-${e.sha256}")
         Files.move(part.toPath(), blob.toPath(), StandardCopyOption.ATOMIC_MOVE)
         syncDir(blobs)
         store.event(now(), "restore-file", e.key, e.sha256)
-        Adopted.Added(e.bytes)
+        return Adopted.Added(e.bytes)
     }
 
     /** Closeout F05 (A-L3): like every other change, waits while the library is paused (a restore). */
@@ -536,8 +625,16 @@ class PictureLibrary(
     private val seq = java.util.concurrent.atomic.AtomicLong(0)
 
     companion object {
+        /** P5-PICa closeout: [adoptIf]'s answer when a restore (or a save change) came in between. */
+        const val STALE = "a restore ran meanwhile"
+        /** Adopt refusals that say nothing about the copy itself (try again later); every other refusal = a bad copy. */
+        val TEMPORARY_REFUSALS = setOf("not enough free space", "couldn't be read", STALE)
+
         private const val HEAD = 64 * 1024
         fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+        fun sha256(b: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
         fun sha256(f: File): String {
             val md = MessageDigest.getInstance("SHA-256")
             FileInputStream(f).use { s ->
