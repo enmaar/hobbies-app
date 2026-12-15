@@ -113,6 +113,9 @@ class P507aTest {
         assertEquals(1L, BossStages.homeBoss(bosses, emptyList(), Moment.QUICK)?.item?.id)
         assertNull(BossStages.homeBoss(bosses, listOf(log(3, 3, t0 + 5)), null))
         assertNull(BossStages.homeBoss(listOf(boss(done, 1f, dead = true)), emptyList(), Moment.QUICK))
+        // Review B4: a boss from a moment Home doesn't show never appears, even with the newest log.
+        assertEquals(1L, BossStages.homeBoss(bosses, listOf(log(1, 1, t0), log(2, 2, t0 + 1)), null, setOf(Moment.QUICK))?.item?.id)
+        assertNull(BossStages.homeBoss(bosses, emptyList(), Moment.QUICK, setOf(Moment.BEDTIME)))
     }
 
     @Test fun linesAreStableAndLocal() {

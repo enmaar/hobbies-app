@@ -149,7 +149,7 @@ fun HomeScreen(
         }
         val order = com.hobbies.tracker.data.HomeOrder.visible(ui, now)
         // P5-07a (D214 = A): the active boss, face and shoulders (only when there is one: no empty gap, no late jump).
-        homeBoss?.let { hb -> item(key = "home-boss") { HomeBossCard(hb, snap?.logs.orEmpty(), settings) { bossOpen = hb } } }
+        homeBoss?.let { hb -> item(key = "home-boss") { HomeBossCard(hb, settings) { bossOpen = hb } } }
         val actions = homeActions(state, settings)
         items(order, key = { it.name }) { m ->
             // B16: when the order changes (pinned order, a moment hidden) the cards slide softly to their place.

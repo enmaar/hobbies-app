@@ -127,10 +127,13 @@ private fun breathing(): Modifier {
 }
 
 /** What the Home card shows: the boss, its fight (once encounters are on) and its stage view. */
-data class HomeBoss(val boss: Boss, val fight: Encounter?, val view: BossStages.View)
+data class HomeBoss(val boss: Boss, val fight: Encounter?, val view: BossStages.View, val logs: List<LogEntry> = emptyList(), val seed: Long = 0)
 
 /** The last Home boss, so returning to Home draws the card at once instead of making the +1 cards jump (review A3). */
 private object HomeBossCache { @Volatile var last: HomeBoss? = null }
+
+/** Verify L2: the kept card only for the same hero (a restore or a new hero never shows the old boss). */
+private fun cached(rpg: RpgState): HomeBoss? = if (rpg.cls == null) null else HomeBossCache.last?.takeIf { it.seed == rpg.seed }
 
 /**
  * The Home boss, worked out entirely off the main thread (the hero and the pick, review A7) so +1 keeps its speed (C11 A12).
@@ -139,7 +142,7 @@ private object HomeBossCache { @Volatile var last: HomeBoss? = null }
 @Composable
 fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings): HomeBoss? {
     val ctx = LocalContext.current
-    val h by produceState(if (rpg.cls == null) null else HomeBossCache.last, snap, rpg, settings) {
+    val h by produceState(cached(rpg), snap, rpg, settings) {
         val s = snap ?: return@produceState
         if (rpg.cls == null) { value = null; HomeBossCache.last = null; return@produceState }
         value = withContext(Dispatchers.Default) {
@@ -147,7 +150,7 @@ fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings): HomeBo
                 val hero = Rpg.hero(s, rpg, settings.unlocked, settings.streakFreeze)
                 val now = nowPick(s, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment
                 val visible = com.hobbies.tracker.data.HomeOrder.visible(settings.ui, now).toSet()
-                BossStages.homeBoss(hero.bosses, s.logs, now, visible)?.let { b -> fightOf(rpg, b, hero.asOf).let { f -> HomeBoss(b, f, BossStages.view(b, f)) } }
+                BossStages.homeBoss(hero.bosses, s.logs, now, visible)?.let { b -> fightOf(rpg, b, hero.asOf).let { f -> HomeBoss(b, f, BossStages.view(b, f), s.logs, rpg.seed) } }
             }.onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "home boss", it) }.getOrNull()
         }
         HomeBossCache.last = value
@@ -164,7 +167,9 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
  * Compact = a small portrait strip, normal = face and shoulders, large = a taller crop. Tap opens the overview.
  */
 @Composable
-fun HomeBossCard(hb: HomeBoss, logs: List<LogEntry>, settings: Settings, onOpen: () -> Unit) {
+fun HomeBossCard(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
+    // Verify A6: the logs come with the pick, so a +1 that makes another title the Home boss still shakes it.
+    val logs = hb.logs
     val b = hb.boss
     val v = hb.view
     val shake = hitShake(b, logs, Motion.nightOrDriving(settings))
