@@ -563,3 +563,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   set-aside copy exists (its reservations are then lost; the save still holds its own versions).
 - **B-C4 (closeout review, low):** a Start/Continue tapped in the same instant an import begins can still be handed a number
   the import reserves a moment later; the import then stops ("meanwhile"), nothing is corrupted.
+
+## P5-05a (wardrobe), 2026-12-15 (for P5-05b and later)
+- P5-05b: real evolution pictures through the lab route after the D204 envelope card; the request text = identity spec + sheet + body-shape words for strength looks (D202), never gym, visits, weeks or dates; the starting look's build follows the strength stage reached at activation.
+- P5-05b / VDES-03: stances (pose variants of the rig) and the auras' final look are taste choices; P5-05a draws two still glows only.
+- Big-achievement triggers (D173 list) are added by the batch that defines that list (P6-01 / G14), as `wardrobe` triggers of their own.
+- The Wardrobe page shows tier names and states only; owned-tier pictures per strip tile (house thumbnails, weapon art) come with P5-05b's pictures.
+- I07 consumers (P6-05 residences, P6-08 museum) read `wardrobe.v`, the worn `home` pointer and `home`.

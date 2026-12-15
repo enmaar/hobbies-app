@@ -90,6 +90,8 @@ class LegacyRestoreMatrixTest {
             "v18 (relabelled current contents)" to relabel(current, 18),
             // P5-04a: format 19 (reward vault) is now an older format too; 20 (hero identity) is today's.
             "v19 (relabelled current contents)" to relabel(current, 19),
+            // P5-05a: format 20 (hero identity) is now an older format too; 21 (wardrobe) is today's.
+            "v20 (relabelled current contents)" to relabel(current, 20),
             CUR to BackupFormat.encode(current),
         )
     }
