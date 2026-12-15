@@ -59,7 +59,8 @@ object DiscoverySources {
     private suspend fun fetch(net: Fetch, cat: MediaType, today: LocalDate): List<Candidate> = when (cat) {
         MediaType.ANIME -> parseAniList(net.post("https://graphql.anilist.co", aniListBody("ANIME")), MediaType.ANIME)
         MediaType.MANGA -> parseAniList(net.post("https://graphql.anilist.co", aniListBody("MANGA")), MediaType.MANGA)
-        MediaType.SERIES -> parseTvMazeSchedule(net.get("https://api.tvmaze.com/schedule/web?date=$today"))
+        // Review M3/F3: the worldwide web schedule can pass the 1 MB transport cap; one country keeps it small.
+        MediaType.SERIES -> parseTvMazeSchedule(net.get("https://api.tvmaze.com/schedule/web?date=$today&country=US"))
         MediaType.AUDIOBOOK -> parseOpenLibrary(net.get(openLibraryUrl("trending")), MediaType.AUDIOBOOK)
         MediaType.EBOOK -> parseOpenLibrary(net.get(openLibraryUrl("rating")), MediaType.EBOOK)
         MediaType.GAME -> steam(net)
@@ -91,7 +92,7 @@ object DiscoverySources {
             Candidate(
                 key = Discovery.key("anilist", id), category = cat, source = "anilist", sourceId = id, title = title,
                 year = o["startDate"]?.obj?.int("year"), coverUrl = o["coverImage"]?.obj?.str("large"),
-                rating = score, ratingCount = if (score != null) count?.toInt()?.takeIf { it > 0 } else null,
+                rating = score, ratingCount = if (score != null) count?.toInt() else null,
                 tags = o.strings("genres").map { it.lowercase() },
                 length = o.int("episodes") ?: o.int("chapters"),
             )
@@ -124,7 +125,7 @@ object DiscoverySources {
             val subjects = d.strings("subject").map { it.lowercase() }
             Candidate(
                 key = Discovery.key("openlibrary", id), category = cat, source = "openlibrary", sourceId = id,
-                title = d.strings("author_name").firstOrNull()?.let { "$title · $it" } ?: title,
+                title = title, creator = d.strings("author_name").firstOrNull(),
                 year = d.int("first_publish_year"), coverUrl = d.long("cover_i")?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" },
                 rating = avg?.let { (it * 20).roundToInt() }, ratingCount = if (avg != null) d.int("ratings_count") else null,
                 tags = BOOK_GENRES.filter { g -> subjects.any { it == g || it.startsWith("$g,") || it.startsWith("$g ") } },
@@ -133,17 +134,21 @@ object DiscoverySources {
         }
     }
 
-    /** Steam's two front lists (ids and names), up to [max] games. */
-    fun parseSteamFeatured(text: String, max: Int = 16): List<Pair<String, String>> {
+    /** One entry of Steam's front lists: id, name and the cover picture Steam itself gives. */
+    data class SteamItem(val id: String, val name: String, val cover: String?)
+
+    /** Steam's two front lists, up to [max] apps (type 0 = app; bundles and packages are left out, review L1). */
+    fun parseSteamFeatured(text: String, max: Int = 16): List<SteamItem> {
         val o = json.parseToJsonElement(text).obj ?: error("Steam answer is not an object")
         if (o["top_sellers"] == null && o["new_releases"] == null) error("Steam answer without its lists")
         return listOf("top_sellers", "new_releases").flatMap { k ->
             (o[k]?.obj?.get("items") as? JsonArray).orEmpty().mapNotNull { e ->
                 val g = e.obj ?: return@mapNotNull null
+                if ((g.int("type") ?: 0) != 0) return@mapNotNull null
                 val id = g.long("id")?.toString() ?: return@mapNotNull null
-                id to (g.str("name") ?: return@mapNotNull null)
+                SteamItem(id, g.str("name") ?: return@mapNotNull null, g.str("large_capsule_image") ?: g.str("header_image"))
             }
-        }.distinctBy { it.first }.take(max)
+        }.distinctBy { it.id }.take(max)
     }
 
     /** Review summary: (positive %, total reviews), or null when Steam gives no reviews. */
@@ -169,16 +174,18 @@ object DiscoverySources {
         val ids = parseSteamFeatured(net.get("https://store.steampowered.com/api/featuredcategories?cc=US&l=english"))
         val gate = Semaphore(4)
         return coroutineScope {
-            ids.map { (id, name) ->
+            ids.map { (id, name, cover) ->
                 async {
                     gate.withPermit {
+                        // Review L1: only what Steam confirms is a game (unknown details = left out, never guessed).
                         val details = runCatching { parseSteamDetails(net.get("https://store.steampowered.com/api/appdetails?appids=$id&filters=basic,genres,release_date&cc=US&l=english"), id) }.getOrNull()
-                        if (details != null && details.first != null && details.first != "game") return@withPermit null  // hardware, DLC, …
-                        val reviews = runCatching { parseSteamReviews(net.get("https://store.steampowered.com/appreviews/$id?json=1&num_per_page=0&language=all&purchase_type=all")) }.getOrNull()
+                        if (details?.first != "game") return@withPermit null
+                        // Review L4: Steam purchases only, the number the store page shows by default.
+                        val reviews = runCatching { parseSteamReviews(net.get("https://store.steampowered.com/appreviews/$id?json=1&num_per_page=0&language=all&purchase_type=steam")) }.getOrNull()
                         Candidate(
                             key = Discovery.key("steam", id), category = MediaType.GAME, source = "steam", sourceId = id, title = name,
-                            year = details?.third, coverUrl = "https://cdn.cloudflare.steamstatic.com/steam/apps/$id/library_600x900.jpg",
-                            rating = reviews?.first, ratingCount = reviews?.second, tags = details?.second.orEmpty(),
+                            year = details.third, coverUrl = cover,
+                            rating = reviews?.first, ratingCount = reviews?.second, tags = details.second,
                         )
                     }
                 }
@@ -189,7 +196,8 @@ object DiscoverySources {
     /**
      * Read-only taste input: the genres the free sources give for the owner's OWN titles that are linked to them
      * (AniList ids in one call; up to [maxPerSource] TVmaze and Steam ids). Only the source ids leave the phone, the
-     * same look-ups "Refresh info" already makes (P4-04). Failures just give fewer tags.
+     * same look-ups "Refresh info" already makes (P4-04). Failures just give fewer tags: the caller keeps the earlier
+     * tags of every title whose look-up failed (review M1/F1), see [DiscoveryState.merged].
      */
     suspend fun libraryTags(net: Fetch, library: List<Item>, maxPerSource: Int = 12): Map<Long, List<String>> = withContext(Dispatchers.IO) {
         val out = HashMap<Long, List<String>>()

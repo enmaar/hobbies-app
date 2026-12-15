@@ -4012,7 +4012,8 @@ if [ "$(val "$r" SHOWN)" -gt 0 ] 2>/dev/null; then
     r=$(hook --es test_p701 "load,get")
     p701 "after a restart it stays hidden (phone-only file)" "$(echo "$r" | grep -c "^FEEDBACK=.*DISLIKE:NOT_MY_GENRE:$top")/$([ "$(val "$r" TOP_ANIME)" != "$top" ] && echo gone || echo still)" "1/gone"
   else echo "P7-01 info: no anime listed, dislike check skipped"; fi
-  r=$(hook --es test_p701 "cat:MANGA,get")
+  # Review F6: clear the anime feedback first, so taste shared across categories can't move the manga list.
+  r=$(hook --es test_p701 "clear,cat:MANGA,get")
   if [ "$(val "$r" N_MANGA)" -ge 4 ] 2>/dev/null; then
     r=$(hook --es test_p701 "like:3")
     p701 "Like moves the 4th manga up" "$([ "$(val "$r" RANK_OF_ACTED)" -ge 0 ] && [ "$(val "$r" RANK_OF_ACTED)" -lt 3 ] && echo up || echo "at $(val "$r" RANK_OF_ACTED)")" "up"
@@ -4023,10 +4024,13 @@ if [ "$(val "$r" SHOWN)" -gt 0 ] 2>/dev/null; then
   hook --es test_p701 "cat:ANIME,ask" > /dev/null; discover_route 8
   adb exec-out screencap -p > smoke/p701-reasons.png; show_png p701-reasons
   # Offline: every source fails, every category keeps its last list and says so (never an empty fake list).
-  before=$(val "$(hook --es test_p701 "get")" SHOWN)
-  r=$(hook --es test_p701 "offline,cat:SERIES"); echo "$r" | grep -E "^(STATUS_|SHOWN)="
+  # (review M3: checked on a category that was fresh before, not a fixed one; the order must stay the same too, M1)
+  r0=$(hook --es test_p701 "get"); before=$(val "$r0" SHOWN)
+  fresh=$(echo "$r0" | grep -m1 "^STATUS_[A-Z]*=Fresh from " | sed 's/^STATUS_\([A-Z]*\)=.*/\1/')
+  r=$(hook --es test_p701 "offline,cat:${fresh:-ANIME}"); echo "$r" | grep -E "^(STATUS_|SHOWN)="
   p701 "offline keeps every last list" "$(val "$r" SHOWN)" "$before"
-  p701 "offline is said honestly" "$(echo "$r" | grep -c "^STATUS_SERIES=Offline · showing the result of ")" "1"
+  p701 "offline is said honestly ($fresh)" "$(echo "$r" | grep -c "^STATUS_$fresh=Offline · showing the result of ")" "1"
+  p701 "offline keeps the same order ($fresh)" "$(echo "$r" | grep "^SAMPLE_${fresh}_" | cut -d'|' -f1)" "$(echo "$r0" | grep "^SAMPLE_${fresh}_" | cut -d'|' -f1)"
   discover_route 8; adb exec-out screencap -p > smoke/p701-offline.png; show_png p701-offline
   adb shell wm size reset; adb shell wm density reset; sleep 3
 else

@@ -633,3 +633,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P7-03 research (Mihon), 2026-12-15
 - Read Mihon's own automatic backup (`.tachibk`, gzip protobuf; owner-picked folder, read-only, local) to learn library membership and last chapter read offline, without AniList. New data source + parser for a format Mihon does not promise to keep; not in P7-03 (`reports/P7-03_research.md` §3.6). Proposed home: rethink / after P7-05.
 - Mihon has no intent that opens the library filtered to one title (`SHOW_LIBRARY` carries no query). Without a source link (a resolvable link does reach the owner's library entry), `MihonOpener` (accessibility) stays the only way to land on the owner's own copy. If Mihon ever adds such an intent, replace the helper with it. Also re-check link resolution after Mihon's tachiyomix 1.7 source API change (`f8d0357`, 2026-12-11) ships in a release. Proposed home: P7-09 hardening (re-check the Mihon release then).
+
+## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
+- L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
+- L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
+- F5/L6: the device TRACE check is partly circular; the build should record one trimmed live answer per source as a fixture (public catalogue data).
+- L6: the hook prints a HERO hash but the smoke section doesn't compare it (start-up work may touch the hero).
+- F7: taste look-ups send the owner's linked public ids (AniList up to 50 in one request, 12 TVmaze, 12 Steam) on every Refresh; say so on the D272 card.
+- M2 has no unit test (needs a Context); the fix is the standard NonCancellable finally.

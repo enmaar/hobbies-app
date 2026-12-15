@@ -33,7 +33,9 @@ data class DiscoveryState(
             val old = next[a.category] ?: CategoryCache()
             next[a.category] = if (a.error == null) CategoryCache(a.candidates, now, null, now) else old.copy(lastError = a.error, triedAt = now)
         }
-        return copy(categories = next, libraryTags = tags ?: libraryTags)
+        // Review M1/F1: fresh tags win per title; a title whose look-up failed (offline, one source down) keeps its
+        // earlier tags, so an offline Refresh shows the last result in the same order.
+        return copy(categories = next, libraryTags = libraryTags + (tags ?: emptyMap()))
     }
 
     /** One feedback per candidate: a new verdict replaces the old one; [verdict] null removes it (Undo). */

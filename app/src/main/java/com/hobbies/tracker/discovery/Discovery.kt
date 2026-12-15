@@ -24,6 +24,8 @@ data class Candidate(
     /** The exact id in the source (may be mixed case). */
     val sourceId: String,
     val title: String,
+    /** Author / maker when the source gives it (shown beside the title; never part of the title match). */
+    val creator: String? = null,
     val year: Int? = null,
     val coverUrl: String? = null,
     /** The source's rating scaled to 0-100, or null when the source gives none. */
@@ -211,7 +213,7 @@ object Discovery {
         return when (c.source) {
             "steam" -> "$r% positive on $src" + (count?.let { " ($it reviews)" } ?: "")
             "tvmaze" -> "%.1f/10 on %s".format(java.util.Locale.ROOT, r / 10.0, src) + (count?.let { " ($it ratings)" } ?: " (count not given)")
-            "openlibrary" -> "%.1f/5 on %s".format(java.util.Locale.ROOT, r / 20.0, src) + (count?.let { " ($it ratings)" } ?: "")
+            "openlibrary" -> "%.1f/5 on %s".format(java.util.Locale.ROOT, r / 20.0, src) + (count?.let { " ($it ratings)" } ?: " (count not given)")
             else -> "$r% on $src" + (count?.let { " ($it ratings)" } ?: " (count not given)")
         }
     }

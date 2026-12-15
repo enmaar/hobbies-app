@@ -112,7 +112,10 @@ object DiscoverProof {
                 withContext(Dispatchers.Main) { state = next }
                 refreshes++
             }
-        } finally { withContext(Dispatchers.Main) { busy = false } }
+        } finally {
+            // Review M2/F2: also when the page's scope was cancelled (Back, scrolled away), or the button stays stuck.
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { busy = false }
+        }
     }
 
     suspend fun feedback(ctx: Context, c: Candidate, verdict: Verdict?, reason: DislikeReason? = null) = lock.withLock {
@@ -203,6 +206,7 @@ private fun DiscoverRow(rank: Int, r: Ranked) {
             Spacer(Modifier.width(Space.s))
             Column(Modifier.weight(1f)) {
                 Text("$rank. ${c.title}" + (c.year?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleSmall, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                c.creator?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 r.reasons.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = C.Muted) }
                 if (c.tags.isNotEmpty()) Text(c.tags.take(4).joinToString(" · ") { Discovery.label(it) }, style = MaterialTheme.typography.bodySmall, color = C.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

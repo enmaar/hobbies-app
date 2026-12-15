@@ -54,7 +54,7 @@ class P701DiscoveryTest {
         ]}
     """.trimIndent()
 
-    private val steamFeatured = """{"top_sellers":{"items":[{"id":10,"name":"Lantern Keep"},{"id":1675200,"name":"Steam Deck"}]},"new_releases":{"items":[{"id":11,"name":"Moss Road"},{"id":10,"name":"Lantern Keep"}]}}"""
+    private val steamFeatured = """{"top_sellers":{"items":[{"id":10,"name":"Lantern Keep"},{"id":1675200,"name":"Steam Deck"}]},"new_releases":{"items":[{"id":11,"name":"Moss Road"},{"id":10,"name":"Lantern Keep"},{"id":12,"name":"Unknown Details"}]}}"""
     private fun steamDetails(id: String, type: String, genres: List<String>) =
         """{"$id":{"success":true,"data":{"type":"$type","name":"x","genres":[${genres.joinToString(",") { "{\"id\":\"1\",\"description\":\"$it\"}" }}],"release_date":{"date":"3 Dec, 2026"}}}}"""
     private val steamReviews10 = """{"success":1,"query_summary":{"num_reviews":0,"review_score":8,"total_positive":900,"total_negative":100,"total_reviews":1000}}"""
@@ -95,13 +95,36 @@ class P701DiscoveryTest {
         assertEquals(Discovery.key("openlibrary", "/works/OL123W"), g.key)
         assertEquals(84, g.rating); assertEquals(310, g.ratingCount)
         assertEquals(listOf("fantasy", "magic"), g.tags)
-        assertEquals("The Glass Road · A. Writer", g.title)
+        assertEquals("The Glass Road", g.title); assertEquals("A. Writer", g.creator)
         assertEquals("4.2/5 on Open Library (310 ratings)", Discovery.ratingLine(g))
         assertNull(c[1].rating); assertNull(c[1].ratingCount)
+        assertEquals("No rating on Open Library", Discovery.ratingLine(c[1]))
+        assertEquals("4.2/5 on Open Library (count not given)", Discovery.ratingLine(g.copy(ratingCount = null)))
+    }
+
+    @Test fun booksTheOwnerHasAreLeftOutByTitleToo() {  // review M4/F4
+        val books = DiscoverySources.parseOpenLibrary(openLibrary, MediaType.AUDIOBOOK)
+        val r = Discovery.rank(books, listOf(item(1, "The Glass Road", MediaType.AUDIOBOOK)), emptyMap(), emptyList(), false)[MediaType.AUDIOBOOK]!!
+        assertEquals(listOf("/works/OL999W"), r.map { it.candidate.sourceId })
+    }
+
+    @Test fun anOfflineRefreshKeepsTheTasteOfTheOwnersTitles() = runBlocking {  // review M1/F1
+        val lib = listOf(item(1, "Loved", MediaType.ANIME, Status.FINISHED, rating = 5, source = "anilist", externalId = "21"))
+        val online = FakeNet { url, _ -> if ("anilist" in url) "{\"data\":{\"Page\":{\"media\":[{\"id\":21,\"genres\":[\"Slice of Life\"]}]}}}" else throw java.io.IOException() }
+        val s1 = DiscoveryState().merged(listOf(SourceAnswer(MediaType.ANIME, anime)), 1, DiscoverySources.libraryTags(online, lib))
+        assertEquals(mapOf(1L to listOf("slice of life")), s1.libraryTags)
+        val before = Discovery.rank(s1.allCandidates(), lib, s1.libraryTags, s1.feedback, false)
+        val dead = net { throw java.io.IOException("offline") }
+        val s2 = s1.merged(DiscoverySources.fetchAll(dead, false), 2, DiscoverySources.libraryTags(dead, lib))
+        assertEquals(s1.libraryTags, s2.libraryTags)
+        assertEquals(before, Discovery.rank(s2.allCandidates(), lib, s2.libraryTags, s2.feedback, false))
     }
 
     @Test fun steamParsesFrontListReviewsAndDetails() {
-        assertEquals(listOf("10", "1675200", "11"), DiscoverySources.parseSteamFeatured(steamFeatured).map { it.first })
+        assertEquals(listOf("10", "1675200", "11", "12"), DiscoverySources.parseSteamFeatured(steamFeatured).map { it.id })
+        // Review L1: bundles / packages (type != 0) are left out; the cover is the one Steam gives.
+        val mixed = DiscoverySources.parseSteamFeatured("""{"top_sellers":{"items":[{"id":5,"type":2,"name":"Bundle"},{"id":6,"type":0,"name":"Game","large_capsule_image":"https://img.example/6.jpg"}]}}""")
+        assertEquals(listOf("6"), mixed.map { it.id }); assertEquals("https://img.example/6.jpg", mixed[0].cover)
         assertEquals(90 to 1000, DiscoverySources.parseSteamReviews(steamReviews10))
         assertNull(DiscoverySources.parseSteamReviews(steamReviewsNone))
         val d = DiscoverySources.parseSteamDetails(steamDetails("10", "game", listOf("RPG", "Indie")), "10")!!
@@ -116,6 +139,7 @@ class P701DiscoveryTest {
                 "appdetails?appids=10&" in url -> steamDetails("10", "game", listOf("RPG"))
                 "appdetails?appids=1675200&" in url -> steamDetails("1675200", "hardware", emptyList())
                 "appdetails?appids=11&" in url -> steamDetails("11", "game", listOf("Casual"))
+                "appdetails?appids=12&" in url -> throw java.io.IOException("429")
                 "appreviews/10" in url -> steamReviews10
                 "appreviews/11" in url -> steamReviewsNone
                 else -> error("unexpected $url")
@@ -123,7 +147,7 @@ class P701DiscoveryTest {
         }
         val a = DiscoverySources.fetchAll(net, koboOn = false).first { it.category == MediaType.GAME }
         assertNull(a.error)
-        assertEquals(listOf("10", "11"), a.candidates.map { it.sourceId }.sorted())
+        assertEquals(listOf("10", "11"), a.candidates.map { it.sourceId }.sorted())  // hardware and unknown details left out
         val moss = a.candidates.first { it.sourceId == "11" }
         assertNull(moss.rating); assertEquals("No rating on Steam", Discovery.ratingLine(moss))
         assertEquals("90% positive on Steam (1,000 reviews)", Discovery.ratingLine(a.candidates.first { it.sourceId == "10" }))
@@ -307,7 +331,7 @@ class P701DiscoveryTest {
         assertTrue(urls.isNotEmpty())
         val hosts = urls.map { java.net.URI(it).also { u -> assertEquals("https", u.scheme) }.host }.toSet()
         assertEquals(setOf("graphql.anilist.co", "api.tvmaze.com", "openlibrary.org", "store.steampowered.com"), hosts)
-        assertTrue(urls.contains("https://api.tvmaze.com/schedule/web?date=2026-12-16"))
+        assertTrue(urls.contains("https://api.tvmaze.com/schedule/web?date=2026-12-16&country=US"))
     }
 
     private fun net(get: (String) -> String) = FakeNet { u, _ -> get(u) }
