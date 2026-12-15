@@ -17,7 +17,7 @@ the app's theme colours (`ui/theme/Theme.kt`). They show the look only: names, n
 ## Cards
 | D | Question | Recommended | Result |
 |---|---|---|---|
-| D214 | Boss look on Home | A: face-and-shoulders card + full overview | waiting for owner |
+| D214 | Boss look on Home | A: face-and-shoulders card + full overview | **owner chose A** (16:10 UTC) |
 | D232 | Six-tier card look | A: metal/gem frames, silver to prismatic | waiting for owner |
 
 The owner's picks are recorded in `DECISIONS.md` and in the design files' §6 rows when they are made.
