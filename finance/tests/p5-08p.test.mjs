@@ -107,4 +107,33 @@ test("a refusal stops the run at that picture", async () => {
   } finally { await j.close(); }
 });
 
+test("epic repaint (D315): own envelope and category next to the spent first one; never re-pays or reuses the first run", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: "A: up to EUR 2, 10 pictures", source: "test" });
+    const dir = out();
+    await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: dir, env: LAB_ENV });
+    const epic = loadJobs(".", undefined, { variant: "epic" });
+    eq(epic.length, 10, "10 pictures");
+    ok(epic.every((x) => x.key.startsWith("e-")), "own keys");
+    eq(logicalKey(epic[0], "epic"), `lab_companion_epic:p5-08p/${epic[0].key}:s1#1`, "own category in the key");
+    const f0 = fakeOpenAI();
+    await rejects(generate(gw, { jobs: epic, apiKey: KEY, fetchImpl: f0, fx: FX, outDir: dir, env: LAB_ENV, variant: "epic" }), /exactly one live companion approval/, "no epic envelope yet");
+    eq(f0.calls.length, 0, "nothing sent");
+    await approveEnvelope(j.admin, { ownerWords: "A: Repaint all 10, up to EUR 2", source: "test", variant: "epic" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: "again", source: "x", variant: "epic" }), /already exists/, "second epic envelope");
+    const f = fakeOpenAI();
+    const res = await generate(gw, { jobs: epic, apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV, variant: "epic" });
+    eq(res.filter((r) => r.status === "settled").length, 10, "all settled");
+    eq(f.calls.length, 10, "10 calls");
+    const used = (await gw.query("select a.categories, count(*)::int n from fin.v_intent i join fin.v_approval_limits a on a.id = i.approval group by a.categories order by 1")).rows;
+    eq(used.map((r) => `${r.categories.join(",")}=${r.n}`).join(" "), "lab_companion=10 lab_companion_epic=10", "each run on its own envelope");
+    const again = fakeOpenAI();
+    await generate(gw, { jobs: loadJobs("."), apiKey: KEY, fetchImpl: again, fx: FX, outDir: dir, env: LAB_ENV });
+    eq(again.calls.length, 0, "the first run is not paid again");
+    let threw = false; try { loadJobs(".", "lab/p5-08p/jobs.json", { variant: "epic" }); } catch { threw = true; }
+    ok(threw, "first-run jobs refused under the epic variant");
+  } finally { await j.close(); }
+});
+
 await run("p5-08p");

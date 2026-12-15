@@ -21,11 +21,11 @@ on:
         type: choice
         options: [selfcheck, export, install, approve, generate, reconcile_total]
       variant:
-        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run) or p5-08p (the companion pieces, D313)"
+        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313) or p5-08p-epic (the epic repaint, D315)"
         required: false
         type: choice
         default: main
-        options: [main, compare, p5-08p]
+        options: [main, compare, p5-08p, p5-08p-epic]
       owner_words:
         description: "approve only: your exact words from the decision card"
         required: false
@@ -204,7 +204,7 @@ jobs:
           set -o pipefail
           node finance/run.mjs generate 2>&1 | tee run.log
       - name: P5-08p companion pieces into the log (base64; the cloud session can't download artifacts)
-        if: inputs.variant == 'p5-08p'
+        if: startsWith(inputs.variant, 'p5-08p')
         env:
           OUT: ${{ runner.temp }}/p4-10-images
         run: |
