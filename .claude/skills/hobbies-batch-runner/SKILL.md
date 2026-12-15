@@ -54,7 +54,9 @@ and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with 
   lines `Risk: LOW-RISK` / `Sync/IDs/save format: no` / `Reviewers: a / b`; the workflow merges them. **D290:** RISKY
   save-format/migration PRs get `Risk: RISKY`, `Kind: save format|migration`, `Reviewers: a / b`, `ChatGPT: x` and the
   `auto-merge` label; only after the owner says "phone ok" for the final code, post a `Phone OK:` comment quoting
-  their message and time, then add `phone-ok` (never before; a new push needs a new OK). Signing/release stay owner-merged. Small design cards: pick the recommended option, list it for the morning message;
+  their message and time, then add `phone-ok` (never before; a new push needs a new OK). Signing/release stay owner-merged.
+  The robot checks after CI runs, after each merge into `integration` and every 15 min; for a docs PR (no CI) post a
+  PR comment `/auto-merge` (with the usual footer) to have it checked right away. Small design cards: pick the recommended option, list it for the morning message;
   money, privacy and taste cards still go to the owner. An approved plan is its own build GO once the batch before it
   is merged. ChatGPT packs: one per 2–3 batches, before merge. Phone steps go into the daily evening test session.
 - **D199 (rule 29):** up to 5 builds at once, stacking on unmerged branches allowed (update from `integration` and

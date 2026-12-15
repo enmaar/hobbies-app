@@ -9,13 +9,18 @@ name: Auto-merge
 # Merges made with GITHUB_TOKEN start no other workflows (build.yml and smoke.yml don't run on integration anyway).
 
 on:
-  # Both triggers always run THIS file as it is on integration (the default branch), so a pull request can't change
-  # its own merge rules, and no code from the pull request is checked out or run.
-  # (pull_request_target was dropped 2026-12-15: every run ended in startup_failure.)
+  # Every trigger here runs THIS file as it is on integration (the default branch), so a pull request can't change
+  # its own merge rules, and no code from a pull request is checked out or run. Each run checks every open PR that
+  # carries the `auto-merge` label. (pull_request_target was dropped 2026-12-15: every run ended in startup_failure;
+  # the schedule alone proved unreliable, it did not fire for over an hour.)
   workflow_run:            # right after the unit tests or the emulator run finish on a claude/** branch
     workflows: ["Build APK", "Smoke test on an emulator"]
     types: [completed]
-  schedule:                # every 15 minutes: docs PRs ([skip ci], no runs) and labels added after the checks
+  push:                    # after every merge into integration (other labeled PRs may now be ready)
+    branches: [integration]
+  issue_comment:           # a PR comment starting "/auto-merge" asks for a check now (docs PRs have no CI run)
+    types: [created]
+  schedule:                # safety net
     - cron: "*/15 * * * *"
 
 permissions:
@@ -30,7 +35,8 @@ concurrency:
 jobs:
   auto-merge:
     if: >-
-      github.event_name == 'schedule' ||
+      github.event_name == 'schedule' || github.event_name == 'push' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/auto-merge')) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
@@ -42,18 +48,12 @@ jobs:
           ref: integration
           sparse-checkout: scripts/auto-merge-check.py
           sparse-checkout-cone-mode: false
-      - name: Find the pull request(s)
+      - name: Find the labeled pull requests
         id: prs
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          if [ "$EVENT" = "schedule" ]; then
-            n=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=auto-merge&per_page=100" --jq '.[] | select(.pull_request) | .number' | tr '\n' ' ')
-          else
-            n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=integration&head=${GITHUB_REPOSITORY_OWNER}:${HEAD_BRANCH}" --jq '.[].number' | tr '\n' ' ')
-          fi
+          n=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=auto-merge&per_page=100" --jq '.[] | select(.pull_request) | .number' | tr '\n' ' ')
           echo "numbers=$n" >> "$GITHUB_OUTPUT"
       - name: Check and merge
         if: steps.prs.outputs.numbers != ''
