@@ -1,0 +1,426 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.data.Ids
+import com.hobbies.tracker.data.Item
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.Serializable
+
+/**
+ * P5-11 (D228): one copy of a card gained, written in the same save as the change that gained it. [ref] = the ledger ref
+ * that paid it (`#n` added for the n-th copy of one entry); [src] one of [Cards.SOURCES]; [pull] the odds table used
+ * (`daily`, `raid`, `lucky`, `kill<tier>`, `pack`; null when unknown) and [luck] the Lucky Star rank then, so P5-13 can
+ * show the normalised odds; [dup] = the card was already owned (a duplicate). [back] = back-filled at the rollout from an
+ * unfolded ledger entry (its real ref and time; nothing invented).
+ */
+@Serializable
+data class CardAcq(
+    val ref: String,
+    val card: String,
+    val at: Long,
+    val src: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val day: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val pull: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val luck: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val dup: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val back: Boolean = false,
+)
+
+/** P5-11 (D228): copies that left (a trade of the sticker album clean-up, an Undo, a later craft spend): [n] > 0. */
+@Serializable
+data class CardUse(val ref: String, val card: String, val at: Long, val n: Int, val why: String)
+
+/** P5-11 (D228): the oldest records folded into counts per card and source (gains; a use folds as src `-<why>`). */
+@Serializable
+data class CardFold(val card: String, val src: String, val n: Int, val first: Long, val last: Long)
+
+/**
+ * P5-11 (D227): one milestone card entitlement, `ent:card:<kind>:<item>:r<run>:<ord>`. Kind and rarity are frozen at the
+ * grant, so a redo (after an Undo inside its window) lands on the same card and rarity. Owned at once; art is fulfilment.
+ */
+@Serializable
+data class CardEnt(
+    val id: String,
+    val kind: String,
+    val item: Long,
+    val run: Int,
+    val ord: Int,
+    val card: String,
+    val rarity: String,
+    val at: Long,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val day: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val revoked: Boolean = false,
+)
+
+/**
+ * P5-11 (D225): a `crd_` card's catalog line (milestone cards, later boosters/crafts). The title name is already online;
+ * no personal data. [spoiler] subjects show the generic cover until P5-13's spoiler mode. [mythic]: one-of-a-kind (max one
+ * copy, never craftable), a flag, not a seventh tier. [art]: the picture library asset once fulfilled (null = template).
+ */
+@Serializable
+data class CardCat(
+    val kind: String,
+    val rarity: String,
+    val item: Long,
+    val name: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val spoiler: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val mythic: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val art: String? = null,
+)
+
+/**
+ * P5-11 (D226): the `cards` block of the hero file, introduced once so P5-12/13/14 change no save format. Counts stay in
+ * [RpgState.stickers] (one ownership count for old and new cards). Invariant ([Cards.invariant]):
+ * `legacy + acq (+ folded gains) - used (+ folded uses) = stickers`, per card, after every write.
+ */
+@Serializable
+data class CardBook(
+    /** 0 = not rolled out yet (every older file); 1 = this version. */
+    val version: Int = 0,
+    /** The rollout moment (0 = not yet). */
+    val from: Long = 0,
+    /** The last ledger seq turned into records, and the checkpoint time of that ledger (a new ledger starts over). */
+    val seq: Long = 0,
+    val lcp: Long = 0,
+    /** Copies owned at the rollout whose acquisition isn't in the ledger any more: "date unknown, from before cards". */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val legacy: Map<String, Int> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val acq: List<CardAcq> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val used: List<CardUse> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val folded: List<CardFold> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val ents: Map<String, CardEnt> = emptyMap(),
+    /** P5-13: the favourites cabinet (ordered, at most 9), revealed spoiler cards, spoiler mode per collection. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val fav: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val seen: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val spoil: Map<String, String> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val cat: Map<String, CardCat> = emptyMap(),
+    /** Milestone grants count from here (0 = off until the G05/G19 numbers card), with each run's progress then. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val msFrom: Long = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val msBase: Map<String, Int> = emptyMap(),
+    /** P5-14: crafts made and pity counters. Empty until then. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val crafts: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val pity: Map<String, Int> = emptyMap(),
+) {
+    val empty: Boolean get() = this == CardBook()
+}
+
+/**
+ * P5-11 (D225–D228, D330): the card rules. Pure (no Android), so every rule is unit-tested.
+ *
+ * - Legacy sticker ids are the card ids forever (rule 4); new cards are `crd_<32 hex>` derived from their entitlement.
+ *   No new id may start with a sticker set prefix (an older app's [StickerMigration] would trade it for gold).
+ * - Rollout ([activate], after the caller's checked safety copy): unfolded ledger entries become back-filled records;
+ *   the rest of each count is `legacy`. Nothing is paid, taken or re-keyed; counts and the ledger stay as they were.
+ * - Every later write ([note]): new ledger entries' sticker changes become records in the same save, and anything the
+ *   ledger doesn't explain is booked as `import` / `reconcile`, so the invariant always holds.
+ * - Milestone cards ([milestones]) ship switched off (`msFrom = 0`, G05/G19): nothing is granted until the numbers card.
+ */
+object Cards {
+    const val VERSION = 1
+    /** Above this many records the oldest [FOLD_N] fold into per-card, per-source counts. */
+    const val FOLD_AT = 2000
+    const val FOLD_N = 500
+    const val FAV_MAX = 9
+    /** The card id prefix of new (non-sticker) cards. Registered D128 kind `crd` (Kotlin only). */
+    const val KIND = "crd"
+
+    val SOURCES = setOf("legacy", "daily", "chest", "quest", "raid", "lucky", "kill", "pack", "booster", "milestone", "craft", "import")
+    /** D227: the seven milestone kinds. `vol` and `arc` have no producer yet (no verified volume / canon arc end): off. */
+    val KINDS = listOf("q25", "q50", "q75", "vol", "season", "arc", "finish")
+    val SPOIL_MODES = setOf("hide", "show")
+    private val LEGACY_PREFIXES = StickerSet.entries.map { it.name + ":" }
+    private val CARD = Regex("crd_[0-9a-f]{32}")
+
+    fun active(c: CardBook): Boolean = c.version >= VERSION && c.from > 0
+
+    /** D225: the card id of a milestone entitlement (the same every time; a redo lands on it). */
+    fun cardOf(entId: String): String = KIND + "_" + Ledger.sha256(entId).take(32)
+
+    fun entId(kind: String, item: Long, run: Int, ord: Int): String = Ids.derived("ent", "card", kind, item, "r$run", ord)
+
+    /** D225 guard: a new card id never starts with a sticker set prefix. */
+    fun safeNewId(id: String): Boolean = LEGACY_PREFIXES.none { id.startsWith(it) } && CARD.matches(id)
+
+    // ------------------------------------------------------------------ provenance
+
+    /** The source of a ledger entry's gains. */
+    fun srcOf(e: LedgerEntry): String = when {
+        e.cls == Ledger.MILESTONE_CARD -> "milestone"
+        e.cls == Ledger.SURPRISE && e.ref.startsWith("chest:") -> "chest"
+        e.cls == Ledger.SURPRISE && e.ref.startsWith("lucky:") -> "lucky"
+        e.cls == Ledger.SURPRISE -> "daily"
+        e.cls == Ledger.QUEST -> "quest"
+        e.cls == Ledger.RAID -> "raid"
+        e.cls == Ledger.VICTORY -> "kill"
+        e.cls == Ledger.SPEND && e.ref.startsWith("shop:pack:") -> "pack"
+        else -> "import"
+    }
+
+    private fun pullOf(src: String): String? = when (src) {
+        "chest", "quest", "daily" -> "daily"
+        "lucky" -> "lucky"
+        "raid" -> "raid"
+        "pack" -> "pack"
+        else -> null
+    }
+
+    /** Per card: what the records explain (legacy + gains - uses). */
+    fun explained(c: CardBook): Map<String, Int> {
+        val m = HashMap<String, Int>()
+        fun add(k: String, n: Int) { m[k] = (m[k] ?: 0) + n }
+        c.legacy.forEach { (k, n) -> add(k, n) }
+        c.acq.forEach { add(it.card, 1) }
+        c.used.forEach { add(it.card, -it.n) }
+        c.folded.forEach { add(it.card, if (it.src.startsWith("-")) -it.n else it.n) }
+        return m.filterValues { it != 0 }
+    }
+
+    /** D228 invariant: `legacy + acq - used = stickers` for every card (only checked once rolled out). */
+    fun invariant(st: RpgState): Boolean = !active(st.cards) || explained(st.cards) == st.stickers.filterValues { it != 0 }
+
+    /**
+     * The rollout (once, after the caller's checked safety copy): every unfolded ledger entry's sticker change becomes a
+     * back-filled record (real ref, time, source), the rest of each count is `legacy` (date unknown). Same save; nothing
+     * paid or taken. A hero without a ledger gets everything as legacy.
+     */
+    fun activate(st: RpgState, now: Long): RpgState {
+        if (active(st.cards)) return st
+        val keep = st.cards.copy(version = VERSION, from = now, seq = 0, lcp = st.ledger.cp?.at ?: 0, legacy = emptyMap(),
+            acq = emptyList(), used = emptyList(), folded = emptyList())
+        val noted = records(st.copy(cards = keep), back = true)
+        // Whatever the back-filled records don't explain was owned before them: legacy (date unknown).
+        val have = explained(noted.cards)
+        val legacy = HashMap<String, Int>()
+        val used = noted.cards.used.toMutableList()
+        for (k in (st.stickers.keys + have.keys)) {
+            val diff = (st.stickers[k] ?: 0) - (have[k] ?: 0)
+            if (diff > 0) legacy[k] = diff
+            else if (diff < 0) used += CardUse("reconcile:rollout", k, now, -diff, "reconcile")
+        }
+        return fold(noted.copy(cards = noted.cards.copy(legacy = legacy.toSortedMap(), used = used)))
+    }
+
+    /**
+     * Every write (HeroBook, after the ledger guard): the ledger entries not turned into records yet become records, then
+     * anything still unexplained is booked (`import` gains, `reconcile` uses), so the invariant always holds. [pulls]:
+     * the odds table of each paid event id (the reward round knows it); [luck]: the Lucky Star rank of that round.
+     */
+    fun note(st: RpgState, now: Long, pulls: Map<String, String?> = emptyMap(), luck: Int = st.perk(Perk.LUCKY)): RpgState {
+        if (!active(st.cards)) return st
+        val n = records(st, pulls = pulls, luck = luck)
+        val have = explained(n.cards)
+        val acq = n.cards.acq.toMutableList()
+        val used = n.cards.used.toMutableList()
+        for (k in (n.stickers.keys + have.keys)) {
+            val diff = (n.stickers[k] ?: 0) - (have[k] ?: 0)
+            if (diff > 0) repeat(diff) { acq += CardAcq("reconcile:${n.ledger.seq}#${it + 1}", k, now, "import") }
+            else if (diff < 0) used += CardUse("reconcile:${n.ledger.seq}", k, now, -diff, "reconcile")
+        }
+        val out = if (acq.size == n.cards.acq.size && used.size == n.cards.used.size) n else n.copy(cards = n.cards.copy(acq = acq, used = used))
+        return fold(out)
+    }
+
+    private fun records(st: RpgState, back: Boolean = false, pulls: Map<String, String?> = emptyMap(), luck: Int = 0): RpgState {
+        val c = st.cards
+        val cpAt = st.ledger.cp?.at ?: 0
+        // A replaced ledger (a profile recovery brings none) starts its own seq: its entries are all new to the records.
+        val after = if (c.lcp == cpAt) c.seq else 0
+        val fresh = st.ledger.entries.filter { it.seq > after && it.d.stickers.isNotEmpty() }
+        val newSeq = maxOf(after, st.ledger.seq)
+        if (fresh.isEmpty()) return if (c.seq == newSeq && c.lcp == cpAt) st else st.copy(cards = c.copy(seq = newSeq, lcp = cpAt))
+        // Running counts before the fresh entries (to mark duplicates).
+        val count = HashMap(st.stickers)
+        fresh.forEach { e -> e.d.stickers.forEach { (k, n) -> count[k] = (count[k] ?: 0) - n } }
+        val acq = c.acq.toMutableList()
+        val used = c.used.toMutableList()
+        for (e in fresh) {
+            val src = srcOf(e)
+            val pull = pulls[e.ref] ?: pullOf(src)
+            var copy = 0
+            for ((k, n) in e.d.stickers) {
+                if (n > 0) repeat(n) {
+                    copy++
+                    val ref = if (copy == 1) e.ref else "${e.ref}#$copy"
+                    acq += CardAcq(ref, k, e.at, src, e.day, pull, if (back) 0 else luck, dup = (count[k] ?: 0) > 0, back = back)
+                    count[k] = (count[k] ?: 0) + 1
+                } else {
+                    used += CardUse(e.ref, k, e.at, -n, if (e.cls == Ledger.CORRECTION) "undo" else if (e.ref.startsWith("fix:stickers")) "album" else "other")
+                    count[k] = (count[k] ?: 0) + n
+                }
+            }
+        }
+        return st.copy(cards = c.copy(seq = newSeq, lcp = cpAt, acq = acq, used = used))
+    }
+
+    /** D228: above [FOLD_AT] records the oldest [FOLD_N] fold into per-card, per-source counts (first/last date kept). */
+    fun fold(st: RpgState): RpgState {
+        var c = st.cards
+        fun merge(list: List<CardFold>, card: String, src: String, n: Int, at: Long): List<CardFold> {
+            val i = list.indexOfFirst { it.card == card && it.src == src }
+            return if (i < 0) list + CardFold(card, src, n, at, at)
+            else list.toMutableList().also { l -> val f = l[i]; l[i] = f.copy(n = f.n + n, first = minOf(f.first, at), last = maxOf(f.last, at)) }
+        }
+        while (c.acq.size > FOLD_AT) {
+            var f = c.folded
+            c.acq.take(FOLD_N).forEach { f = merge(f, it.card, it.src, 1, it.at) }
+            c = c.copy(acq = c.acq.drop(FOLD_N), folded = f)
+        }
+        while (c.used.size > FOLD_AT) {
+            var f = c.folded
+            c.used.take(FOLD_N).forEach { f = merge(f, it.card, "-" + it.why, it.n, it.at) }
+            c = c.copy(used = c.used.drop(FOLD_N), folded = f)
+        }
+        return if (c === st.cards) st else st.copy(cards = c)
+    }
+
+    // ------------------------------------------------------------------ milestone cards (D227; off until msFrom)
+
+    /**
+     * D227 placeholder rarities (proposal for the G05/G19 numbers card; nothing is granted while `msFrom = 0`).
+     */
+    fun rarityOf(kind: String): Rarity = when (kind) {
+        "q25" -> Rarity.COMMON
+        "q50", "season", "vol" -> Rarity.RARE
+        "q75", "arc" -> Rarity.VERY_RARE
+        else -> Rarity.EPIC
+    }
+
+    /** The progress key of a run: item (and run) as in [Runs.key]; a season baseline is `s:<item>`. */
+    private fun runKey(item: Long, run: Int) = Runs.key(item, run)
+
+    /**
+     * The numbers card's activation (not called in P5-11): stamps `msFrom` and each run's progress then, so no crossing
+     * before it ever pays (rule 5, no retroactive flood).
+     */
+    fun activateMilestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long): RpgState {
+        if (!active(st.cards) || st.cards.msFrom > 0) return st
+        val base = HashMap<String, Int>()
+        bosses.filter { it.seg <= 1 }.forEach { b -> base[runKey(b.item.id, b.run)] = pctOf(b) }
+        items.filter { Encounters.seasonal(it) }.forEach { base["s:${it.id}"] = it.season }
+        return st.copy(cards = st.cards.copy(msFrom = now, msBase = base.toSortedMap()))
+    }
+
+    /**
+     * The milestone entitlements due now. A run (or a seasonal title) without a baseline yet is not judged: [milestones]
+     * first records its progress at first sight (so a title added half-way pays nothing for the part before).
+     */
+    fun due(c: CardBook, bosses: List<Boss>, items: List<Item>): List<Triple<String, Long, Pair<Int, Int>>> {
+        val out = mutableListOf<Triple<String, Long, Pair<Int, Int>>>()
+        for (b in bosses.filter { it.seg <= 1 }) {
+            val base = c.msBase[runKey(b.item.id, b.run)] ?: continue
+            val pct = pctOf(b)
+            listOf(25 to "q25", 50 to "q50", 75 to "q75").forEach { (q, k) -> if (pct >= q && base < q) out += Triple(k, b.item.id, b.run to q) }
+            // The true FINISH only (a dead boss of the title's own run; Caught up and a fight win are not a finish).
+            if (b.dead && base < 100) out += Triple("finish", b.item.id, b.run to 1)
+        }
+        for (i in items.filter { Encounters.seasonal(it) }) {
+            val base = c.msBase["s:${i.id}"] ?: continue
+            // Season s ended when the title is in a later season (only seasons that are out count).
+            for (s in maxOf(base, 1) until minOf(i.season, Encounters.seasonsOut(i) + 1)) out += Triple("season", i.id, 1 to s)
+        }
+        return out
+    }
+
+    private fun pctOf(b: Boss) = if (b.dead) 100 else (b.fraction * 100).toInt().coerceIn(0, 100)
+
+    /** Baselines for runs and seasonal titles seen for the first time since `msFrom` (nothing paid for them). */
+    private fun baselines(c: CardBook, bosses: List<Boss>, items: List<Item>): CardBook {
+        val add = HashMap<String, Int>()
+        bosses.filter { it.seg <= 1 }.forEach { b -> runKey(b.item.id, b.run).let { k -> if (k !in c.msBase) add[k] = pctOf(b) } }
+        items.filter { Encounters.seasonal(it) }.forEach { i -> "s:${i.id}".let { k -> if (k !in c.msBase) add[k] = i.season } }
+        return if (add.isEmpty()) c else c.copy(msBase = (c.msBase + add).toSortedMap())
+    }
+
+    /**
+     * One round of milestone cards (D227): off while `msFrom = 0`. Each entitlement due is granted once (claimed id, one
+     * copy of its `crd_` card, its own ledger class outside the surprise cap, catalog line); one granted inside the Undo
+     * window whose progress went back is revoked (count back, claim released, correction entry), and a redo reuses its
+     * frozen card and rarity.
+     */
+    fun milestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String? = null): RpgState {
+        val c0 = st.cards
+        if (!active(c0) || c0.msFrom <= 0 || now < c0.msFrom) return st
+        val c1 = baselines(c0, bosses, items)
+        val due = due(c1, bosses, items).map { (k, item, ro) -> entId(k, item, ro.first, ro.second) to Triple(k, item, ro) }.toMap()
+        var s = if (c1 === c0) st else st.copy(cards = c1)
+        // Revoke: inside the Undo window and no longer due.
+        for (e in c1.ents.values) {
+            if (e.revoked || e.id in due || now - e.at >= Surprises.UNDO_WINDOW_MS) continue
+            val before = s
+            val n = (s.stickers[e.card] ?: 0) - 1
+            val stickers = if (n > 0) s.stickers + (e.card to n) else s.stickers - e.card
+            s = s.copy(stickers = stickers, claimed = s.claimed - e.id, cards = s.cards.copy(ents = s.cards.ents + (e.id to e.copy(revoked = true))))
+            val nth = before.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == e.id } + 1
+            s = Ledger.record(before, s, "undo:${e.id}:$nth", Ledger.CORRECTION, now, link = e.id)
+        }
+        val names = items.associate { it.id to it.title }
+        for ((id, t) in due) {
+            if (id in s.claimed) continue
+            val (kind, item, ro) = t
+            val old = s.cards.ents[id]
+            val ent = old?.copy(revoked = false, at = now, day = day) ?: CardEnt(id, kind, item, ro.first, ro.second, cardOf(id), rarityOf(kind).name, now, day)
+            val before = Ledger.ensure(s, now, "update")
+            val cat = s.cards.cat[ent.card] ?: CardCat(kind, ent.rarity, item, names[item].orEmpty().take(120))
+            s = before.copy(
+                stickers = before.stickers + (ent.card to (before.stickers[ent.card] ?: 0) + 1),
+                claimed = before.claimed + id,
+                cards = before.cards.copy(ents = before.cards.ents + (id to ent), cat = before.cards.cat + (ent.card to cat)),
+            )
+            s = Ledger.post(s, id, Ledger.MILESTONE_CARD, now, Bal(stickers = mapOf(ent.card to 1)), day = day)
+        }
+        return s
+    }
+
+    // ------------------------------------------------------------------ online row, merge, checks
+
+    /** D226/D330: the online row carries the shown parts (fav, seen, spoil, cat); provenance and ents stay on the phone. */
+    fun forCloud(c: CardBook): CardBook = if (c.empty) c else CardBook(fav = c.fav, seen = c.seen, spoil = c.spoil, cat = c.cat)
+
+    /**
+     * D331: a hero from the online profile over the phone's (merge or replace): a rolled-out phone keeps its whole book
+     * (the online row has no provenance), takes catalog lines only online has, and [note] books any count difference on
+     * the next write (`import` / `reconcile`, nothing paid). A phone not rolled out yet takes the online shown parts only
+     * when they pass [problem]; it rolls out at its next round (after its own safety copy).
+     */
+    fun forReplace(local: CardBook, remote: CardBook): CardBook {
+        val r = if (problem(remote) == null) forCloud(remote) else CardBook()
+        if (!active(local)) return if (local.empty) r else local
+        val cat = r.cat.filterKeys { it !in local.cat } + local.cat
+        return if (cat == local.cat) local else local.copy(cat = cat)
+    }
+
+    /** Whether a saved card book is valid (null) or what is wrong with it; a backup with a damaged book is refused. */
+    fun problem(c: CardBook): String? {
+        if (c.version !in 0..VERSION) return "cards from a newer version of Hobbies"
+        if (c.from < 0 || c.seq < 0 || c.msFrom < 0 || c.crafts < 0) return "an invalid card time or count"
+        if (c.version == 0 && (c.from != 0L || c.legacy.isNotEmpty() || c.acq.isNotEmpty() || c.used.isNotEmpty() || c.ents.isNotEmpty() || c.folded.isNotEmpty()))
+            return "card records without a start"
+        if (c.version >= VERSION && c.from <= 0) return "card records without a start"
+        // P5-14 fields: empty until then.
+        if (c.crafts != 0 || c.pity.isNotEmpty()) return "card crafting from a newer version of Hobbies"
+        if (c.legacy.any { (k, n) -> k.isBlank() || n <= 0 }) return "an invalid legacy card count"
+        if (c.acq.any { it.card.isBlank() || it.ref.isBlank() || it.src !in SOURCES || it.luck !in 0..Perk.LUCKY.max }) return "an invalid card record"
+        if (c.used.any { it.card.isBlank() || it.ref.isBlank() || it.n <= 0 }) return "an invalid card record"
+        if (c.folded.any { it.card.isBlank() || it.n <= 0 || (it.src.removePrefix("-").isBlank()) }) return "an invalid card record"
+        for ((id, e) in c.ents) {
+            if (e.id != id || e.kind !in KINDS || e.card != cardOf(id) || e.item <= 0 || e.run < 1 || e.ord < 0) return "a milestone card whose id doesn't match it"
+            if (id != entId(e.kind, e.item, e.run, e.ord)) return "a milestone card whose id doesn't match it"
+            if (runCatching { Rarity.valueOf(e.rarity) }.isFailure) return "a milestone card of an unknown rarity"
+        }
+        if (c.ents.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
+        for ((k, cat) in c.cat) {
+            if (!safeNewId(k)) return "a card with an invalid id"
+            if (cat.kind !in KINDS && cat.kind !in setOf("booster", "mythic", "craft")) return "a card of an unknown kind"
+            if (runCatching { Rarity.valueOf(cat.rarity) }.isFailure || cat.item < 0 || cat.name.length > 120) return "a card with an invalid catalog line"
+        }
+        if (c.fav.size > FAV_MAX || c.fav.toSet().size != c.fav.size || c.fav.any { it.isBlank() }) return "an invalid favourites cabinet"
+        if (c.seen.toSet().size != c.seen.size || c.seen.any { it.isBlank() }) return "an invalid list of revealed cards"
+        if (c.spoil.any { (k, v) -> k.isBlank() || v !in SPOIL_MODES }) return "an invalid spoiler setting"
+        return null
+    }
+
+    /** The whole hero's cards (a backup check): the book is valid and the new-id guard holds for every owned card. */
+    fun problem(st: RpgState): String? {
+        problem(st.cards)?.let { return it }
+        val bad = st.stickers.keys.firstOrNull { it.startsWith(KIND + "_") && !safeNewId(it) }
+        return if (bad != null) "a card with an invalid id" else null
+    }
+}

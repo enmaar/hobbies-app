@@ -104,7 +104,9 @@ object RewardRound {
             stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filter { (id, sb) -> DayWins.keepShort(base.stable, id, sb, now) }), ledger = book.ledger,
         )
         // B21 (D67): the rewards just paid are listed in their run's completion record.
-        return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got, refunds)
+        // P5-11 (D228): the cards just paid get their records with the odds table of their event, in this same write.
+        val pulls = once.associate { it.id to it.pull }
+        return Payout(Cards.note(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), now, pulls, base.perk(Perk.LUCKY)), got, refunds)
     }
 
     /**
@@ -120,6 +122,8 @@ object RewardRound {
         identity = Identity.forMerge(local.identity, remote.identity),
         // P5-05a: the wardrobe too (the phone is its only writer).
         wardrobe = Wardrobe.forMerge(local.wardrobe, remote.wardrobe),
+        // P5-11 (D331): the card book too (provenance and entitlements never come from the online row).
+        cards = Cards.forReplace(local.cards, remote.cards),
         // ChatGPT closeout F02: the phone's stable record stays, but fights (and their activation time and new-season boss
         // runs) only the online copy has are kept, never dropped while their claims come over.
         // P5-08a: companions only the online copy has are kept too (the phone's stay; it is their only writer).

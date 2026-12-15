@@ -117,7 +117,8 @@ class HeroBook(
         val m = readMark()
         // D142 (DEF-20): only while the hero is still exactly the one that was imported.
         val start = if (m != null && m.hash == hashOf(old)) Ledger.afterRestore(old, m.at, m.why) else old
-        val n = Ledger.guard(start, f(start), now)
+        // P5-11 (D228): every sticker change the ledger booked becomes a card record in this same write.
+        val n = Cards.note(Ledger.guard(start, f(start), now), now)
         if (n != old) {
             try { write(n) } catch (e: Exception) {
                 report("hero save", e)
@@ -203,7 +204,7 @@ class HeroBook(
     suspend fun replaceFromCloud(s: RpgState): Boolean = lock.withLock {
         val cur = _state.value
         // P5-04a: also a hero with an identity gets its checked copy first (design-check F1: "with a checked copy first").
-        if (cur.ledger.version >= Ledger.VERSION || !cur.identity.empty || !cur.wardrobe.empty) {
+        if (cur.ledger.version >= Ledger.VERSION || !cur.identity.empty || !cur.wardrobe.empty || !cur.cards.empty) {
             try { keepLedger(cur) } catch (e: Exception) {
                 report("hero ledger copy", e)
                 return@withLock false
@@ -222,7 +223,8 @@ class HeroBook(
         }
         // P5-05a: the local wardrobe looks are never lost (append-only); the online pointers and higher peak are taken.
         // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
-        try { replaceLocked(s.copy(vault = cur.vault, identity = kept, stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id)), "recovery", imported = true) } catch (e: Exception) {
+        // P5-11 (D331): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
+        try { replaceLocked(s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id)), "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.
             dropMark()

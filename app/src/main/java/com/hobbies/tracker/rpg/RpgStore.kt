@@ -43,6 +43,8 @@ class RpgStore(private val context: Context) {
         const val WARDROBE_TAG = "p505a"
         /** P5-08a: the safety copy before the companions' rollout (the first companion write). */
         const val COMPANION_TAG = "p508a"
+        /** P5-11: the safety copy before the card book's rollout (the card migration, D226). */
+        const val CARDS_TAG = "p511"
         /** P5-06b: the safety copy before boss fights are switched on (`encountersFrom` stamped once, D209). */
         const val ENCOUNTERS_TAG = "p506b"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
@@ -297,6 +299,13 @@ class RpgStore(private val context: Context) {
             if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
             com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
         }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
+        // P5-11 (rule 21): before the card migration (the book's rollout), one checked safety copy (fail closed: without it
+        // nothing is rolled out and everything works as before). Bound to the save it was made of.
+        val cardSave = markGuard.current()
+        val cardOk = cardSave != null && cardSave.restore == restoreGen && (cardsCopyFor == cardSave || (!Cards.active(_state.value.cards) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failNextCardsCopyForTest) { failNextCardsCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, CARDS_TAG)
+        }.onFailure { CrashLog.error(context, "P5-11 safety copy", it) }.isSuccess).also { if (it) cardsCopyFor = cardSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
@@ -322,7 +331,14 @@ class RpgStore(private val context: Context) {
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
-            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
+            fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
+            // P5-11: the card book's rollout (with this save's copy), then milestone cards (switched off until msFrom), in
+            // this same save. HeroBook books every later sticker change as a card record.
+            fun ward(x0: RpgState): RpgState {
+                val x = ward1(x0)
+                val on = if (!Cards.active(x.cards) && cardOk && markGuard.still(cardSave!!) && x.ledger.version >= Ledger.VERSION) Cards.activate(x, now) else x
+                return Cards.milestones(on, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString())
+            }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
@@ -607,6 +623,12 @@ class RpgStore(private val context: Context) {
             else -> IdentityResult.UNCHANGED
         }
     }
+
+    // ------------------------------------------------------------------ P5-11: card book (D225–D228)
+
+    /** Hobbies Test only (P511Hooks): the next card safety copy fails (fail closed: no rollout). */
+    @Volatile internal var failNextCardsCopyForTest = false
+    @Volatile internal var cardsCopyFor: MarkGuard.Token? = null
 
     // ------------------------------------------------------------------ P5-08a: companions (D215–D217, D322)
 
