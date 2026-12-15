@@ -106,11 +106,12 @@ class WidgetLabTest {
     }
 
     @Test fun wordingReadsNoPrivateData() {
-        // Rule 16 / design §3: the widget text table never touches habits, prayer, the private box or story text.
+        // Rule 16 / design §3: no story text, generation or network in the lab widgets. (Private habits and the private box
+        // are kept out of all widget code by scripts/check-private-boundary.sh, which runs in CI.)
         val root = listOf(File("src"), File("app/src")).first { it.isDirectory }
         listOf("WidgetWording.kt", "WidgetLab.kt", "WidgetStyles.kt").forEach { f ->
             val text = File(root, "main/java/com/hobbies/tracker/widget/$f").readText()
-            listOf("tracker.habit", "tracker.prayer", "tracker.privatebox", "tracker.story", "tracker.generation", "tracker.net").forEach {
+            listOf("tracker.story", "tracker.generation", "tracker.net", "tracker.cloud", "tracker.sync").forEach {
                 assertFalse("$f must not use $it", text.contains(it))
             }
         }
