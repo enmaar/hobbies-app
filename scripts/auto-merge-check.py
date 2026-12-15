@@ -43,6 +43,7 @@ CHATGPT_PATHS = [
     "*/rpg/*Ledger*", "*Ids*.kt", "*Id.kt", "scripts/ids-check*",       # stable IDs and the reward ledger (rules 4, 5)
 ]
 MIN_SCORE = 9.0
+CONFLICT = "merge conflict with integration: the PR's thread merges integration in, resolves it, and posts /auto-merge"
 
 
 def matches(path, patterns):
@@ -137,6 +138,8 @@ def check_pr(repo, number):
         pr = gh(f"repos/{repo}/pulls/{number}")
     if pr["head"]["sha"] != checked_sha:
         return None, "a new commit arrived during the check: it will be checked on the next run"
+    if pr.get("mergeable") is False and pr.get("mergeable_state") == "dirty":
+        return None, CONFLICT
     if pr.get("mergeable") is not True:
         return None, "GitHub can't merge it cleanly (yet)"
     return kind, pr["head"]["sha"]
@@ -199,10 +202,25 @@ def main():
             print(f"PR #{n}: stays with the owner: GitHub call failed ({(e.stderr or '').strip()[:200]})")
 
 
+def flag_conflict(repo, n):
+    """D311: one visible comment per head commit when a labeled PR has a merge conflict (wakes the PR's thread)."""
+    sha = gh(f"repos/{repo}/pulls/{n}")["head"]["sha"]
+    marker = f"<!-- auto-merge-conflict:{sha} -->"
+    comments = gh(f"repos/{repo}/issues/{n}/comments?per_page=100")
+    if any(marker in c["body"] for c in comments):
+        return
+    gh("-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f",
+       f"body={marker}\nAuto-merge (D311): this PR now has a **merge conflict** with `integration` on {sha[:7]}. "
+       "The PR's thread merges `integration` into the branch, resolves the conflict, lets the checks run again and "
+       "posts `/auto-merge`. No owner action needed.")
+
+
 def merge_if_ready(repo, n):
         kind, info = check_pr(repo, n)
         if not kind:
-            print(f"PR #{n}: stays with the owner: {info}")
+            print(f"PR #{n}: not merged: {info}")
+            if info == CONFLICT:
+                flag_conflict(repo, n)
             return
         gh("-X", "PUT", f"repos/{repo}/pulls/{n}/merge", "-f", "merge_method=merge", "-f", f"sha={info}")
         gh("-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f",
