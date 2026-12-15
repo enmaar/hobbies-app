@@ -22,6 +22,7 @@ import com.hobbies.tracker.widget.WidgetWording
  *   test_p707 group:0|1|2   : which previews the page shows (wide, small, hero scene), like the chips.
  *   test_p707 cycle:<slot>  : the look chip's own action ([CycleStyleAction]) on one preview, e.g. cycle:wide-cozy.
  *   test_p707 reset         : clears the in-memory counters.
+ *   test_p707 cap:<bytes>|cap:off : a lower picture cap for the lab widgets (proves the flat fallback), or the normal one.
  *   test_p707 wording       : the shared wording table on fixed sample titles (no real data).
  */
 object P707Hooks {
@@ -38,6 +39,8 @@ object P707Hooks {
                 else { CycleStyleAction().onAction(app, GlanceAppWidgetManager(app).getGlanceIdBy(id), actionParametersOf()); line("CYCLE", "ok") }
             }
             arg == "reset" -> WidgetLab.reset()
+            arg == "cap:off" -> WidgetLab.capOverride = null
+            arg.startsWith("cap:") -> WidgetLab.capOverride = arg.removePrefix("cap:").toInt()
             arg == "wording" -> wording(::line)
         }
         line("ALLOWED", WidgetLab.allowed)
@@ -59,6 +62,8 @@ object P707Hooks {
         line("PLUS_SHOWN", WidgetLab.plusShown)
         line("PLUS_HIDDEN", WidgetLab.plusHidden)
         line("SAMPLE_COVER", WidgetLab.sampleUsed)
+        line("CAP_OVERRIDE", WidgetLab.capOverride ?: "none")
+        line("HOST_UPDATES", WidgetLabHost.ids.entries.joinToString(",") { "${it.key}:${WidgetLabHost.hostUpdates[it.value] ?: 0}" })
         line("ERROR", WidgetLab.lastError)
         line("HOST_ERROR", WidgetLabHost.lastError)
     }

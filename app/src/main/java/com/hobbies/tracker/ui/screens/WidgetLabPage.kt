@@ -80,10 +80,23 @@ object WidgetLabHost {
     @Volatile var lastError = "none"
 
     private var host: AppWidgetHost? = null
-    @Volatile private var listening = false
+
+    /** RemoteViews each hosted preview really received (proves a repaint, not only a state change; review F1). */
+    val hostUpdates = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+
+    private class LabHost(c: Context) : AppWidgetHost(c, HOST_ID) {
+        override fun onCreateView(context: Context, appWidgetId: Int, appWidget: android.appwidget.AppWidgetProviderInfo?): AppWidgetHostView = LabView(context)
+    }
+
+    private class LabView(c: Context) : AppWidgetHostView(c) {
+        override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
+            super.updateAppWidget(remoteViews)
+            if (remoteViews != null) hostUpdates.merge(appWidgetId, 1, Int::plus)
+        }
+    }
     private val lock = Mutex()
 
-    fun host(ctx: Context): AppWidgetHost = host ?: AppWidgetHost(ctx.applicationContext, HOST_ID).also { host = it }
+    fun host(ctx: Context): AppWidgetHost = host ?: LabHost(ctx.applicationContext).also { host = it }
 
     private fun provider(ctx: Context, k: Kind) = ComponentName(ctx, if (k == Kind.STYLE) StyleLabWidgetReceiver::class.java else HeroSceneLabWidgetReceiver::class.java)
 
@@ -102,8 +115,6 @@ object WidgetLabHost {
      */
     suspend fun setUp(ctx: Context): Boolean = lock.withLock {
         if (!WidgetLab.allowed) return false
-        // Listen for the previews' updates for as long as Hobbies Test runs (a scrolled-away card must not stop them).
-        if (!listening) withContext(Dispatchers.Main) { runCatching { host(ctx).startListening(); listening = true } }
         withContext(Dispatchers.Default) {
             runCatching {
                 val app = ctx.applicationContext
@@ -114,9 +125,9 @@ object WidgetLabHost {
                 val list = if (reuse) existing else { h.deleteHost(); slots.map { h.allocateAppWidgetId() } }
                 for ((id, s) in list.zip(slots)) {
                     if (!reuse && !awm.bindAppWidgetIdIfAllowed(id, provider(app, s.kind), options(s))) {
+                        // Review F2/F4: keep this id alive for Android's permission screen (it binds it); the next set-up
+                        // after the answer starts clean. Only "Always allow" lets all twelve previews bind.
                         consentSlot = id to provider(app, s.kind)
-                        // Undo the half set-up; the next try after the permission starts clean.
-                        h.deleteHost()
                         ids = emptyMap(); needsConsent = true; ready = false
                         return@runCatching false
                     }
@@ -131,6 +142,10 @@ object WidgetLabHost {
                     }
                     if (s.kind == Kind.STYLE) StyleLabWidget().update(app, gid) else HeroSceneLabWidget().update(app, gid)
                 }
+                // Review F1: (re)start listening after every set-up: deleteHost() drops the host's callbacks on the system
+                // side, so a listener started before it would never hear the previews again. Kept running while Hobbies
+                // Test runs (a scrolled-away card must not stop the updates).
+                withContext(Dispatchers.Main) { h.startListening() }
                 ids = slots.map { it.key }.zip(list).toMap()
                 needsConsent = false; ready = true; setUps++
                 true
@@ -150,9 +165,10 @@ object WidgetLabHost {
         }
     }
 
+    /** Review F3: built on the application context, so the host's listener map never keeps a closed screen alive. */
     fun view(ctx: Context, id: Int): AppWidgetHostView {
-        val awm = AppWidgetManager.getInstance(ctx)
-        return host(ctx).createView(ctx, id, awm.getAppWidgetInfo(id)).apply { setPadding(0, 0, 0, 0) }
+        val app = ctx.applicationContext
+        return host(app).createView(app, id, AppWidgetManager.getInstance(app).getAppWidgetInfo(id)).apply { setPadding(0, 0, 0, 0) }
     }
 
     fun consentIntent(): Intent? = consentSlot?.let { (id, p) ->
@@ -173,6 +189,7 @@ fun LazyListScope.widgetLabItems() {
             ChoiceRow("Show", null, WidgetLabHost.GROUPS, WidgetLabHost.group) { WidgetLabHost.group = it }
             Note("Tap a widget's look chip to change only that widget. You can also add “Hobbies Test · Style lab” and “Hero scene lab” to your home screen.")
             if (WidgetLabHost.needsConsent) {
+                Note("Android asks once: tick “Always allow”, otherwise only one preview can be shown.")
                 // Asking for the one-time permission is the only way an app may host widgets.
                 PrimaryButton("Allow widget previews", { WidgetLabHost.consentIntent()?.let { consent.launch(it) } }, Modifier.fillMaxWidth())
             }

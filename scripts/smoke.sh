@@ -4005,6 +4005,8 @@ p707 "the hero scene picture stays under the cap ($(val "$r" HERO_PAYLOAD))" "$(
 p707 "no flat fallback was needed" "$(val "$r" FALLBACKS)" "0"
 p707 "no error while drawing or hosting" "$(val "$r" ERROR)/$(val "$r" HOST_ERROR)" "none/none"
 echo "P7-07 info: a Hobbies Test stand-in cover was used for a title without a cover: $(val "$r" SAMPLE_COVER)"
+p707 "the Cover look really sends a cover picture (real or stand-in, $(val "$r" PAYLOAD))" "$([ "$(val "$r" PAYLOAD | tr ',' '\n' | grep '^cover:' | cut -d: -f2)" -ge 135000 ] 2>/dev/null && echo yes || echo no)" "yes"
+p707 "+1 is offered on the lab widgets (not driving)" "$([ "$(val "$r" PLUS_SHOWN)" -gt 0 ] 2>/dev/null && echo yes || echo no)" "yes"
 # Screenshots for the owner's look card (D283): wide, small, hero scene.
 for g in 0 1 2; do
   hook --es test_p707 group:$g > /dev/null
@@ -4012,11 +4014,22 @@ for g in 0 1 2; do
   adb exec-out screencap -p > smoke/p707-group-$g.png; show_png p707-group-$g
 done
 check p707-looks
-# Per instance (D282): the look chip's own action changes only that preview.
+# Per instance (D282): the look chip's own action changes only that preview, and the hosted preview really repaints.
+hook --es test_p707 group:0 > /dev/null
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 6
+u0=$(val "$(hook --es test_p707 get)" HOST_UPDATES | tr ',' '\n' | grep '^wide-cozy:' | cut -d: -f2)
 r=$(hook --es test_p707 cycle:wide-cozy); p707 "the look chip's action ran" "$(val "$r" CYCLE)" "ok"
 st=$(val "$r" STYLES)
 p707 "the tapped preview moved to the next look" "$(echo "$st" | tr ',' '\n' | grep -c '^wide-cozy:glass$')" "1"
 p707 "the other previews kept theirs" "$(echo "$st" | tr ',' '\n' | grep -cE '^small-cozy:cozy$|^wide-glass:glass$|^hero-night:night$')" "3"
+sleep 5; u1=$(val "$(hook --es test_p707 get)" HOST_UPDATES | tr ',' '\n' | grep '^wide-cozy:' | cut -d: -f2)
+p707 "the hosted preview received the new look ($u0 -> $u1 updates)" "$([ "${u1:-0}" -gt "${u0:-0}" ] && echo yes || echo no)" "yes"
+# Flat fallback (design §3): with a tiny cap the picture looks fall back to the flat card; then the normal cap again.
+f0=$(val "$(hook --es test_p707 cap:1000)" FALLBACKS)
+hook --es test_p707 setup > /dev/null; sleep 8
+r=$(hook --es test_p707 cap:off)
+p707 "over the cap the looks fall back to the flat card ($f0 -> $(val "$r" FALLBACKS))" "$([ "$(val "$r" FALLBACKS)" -gt "${f0:-0}" ] && echo yes || echo no)" "yes"
+hook --es test_p707 setup > /dev/null; sleep 5
 # Restart: the previews are reused (not bound again), and the set-up puts every look back.
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 10
@@ -4031,6 +4044,7 @@ r=$(hook --es test_p707 wording)
 p707 "wording: chapters of a total" "$(val "$r" WORD_MANGA)" "12 of 40 chapters"
 p707 "wording: an estimate says so" "$(val "$r" WORD_ESTIMATE)" "about 3 h left (estimated)"
 p707 "wording: measured playtime says by whom" "$(val "$r" WORD_GAME)" "12 h played · measured by Steam"
+p707 "wording: a streak tier from newer rules shows the plain day count" "$(val "$r" WORD_STREAK_NEWER)" "🔥 40 days"
 adb shell wm size reset; adb shell wm density reset; sleep 3
 # Core: +1 still works after the lab.
 r=$(hook --es test_plus_one 1)

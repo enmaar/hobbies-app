@@ -102,6 +102,10 @@ object WidgetLab {
     @Volatile var plusHidden = 0
     @Volatile var lastError = "none"
 
+    /** Hobbies Test hook only (`test_p707 cap:<bytes>`): a lower cap, to prove the flat fallback really runs (review F2). */
+    @Volatile var capOverride: Int? = null
+    fun fits(bytes: Long): Boolean = capOverride?.let { bytes in 0..it.toLong() } ?: WidgetPayload.fits(bytes)
+
     /** Design §3: no +1 on the car pick while driving (the phone is in the car); everything else keeps it. */
     fun showPlus(moment: Moment, driving: Boolean): Boolean = !(moment == Moment.CAR && driving)
 
@@ -188,21 +192,25 @@ class StyleLabWidget : GlanceAppWidget() {
         val own = item?.let { st.covers[it.id] }
         val stand = if (item != null && own == null) WidgetLab.sampleCover(c) else null
         if (stand != null) WidgetLab.sampleUsed = true
-        val cover = own ?: stand?.first
-        val blurred = item?.let { st.blurred[it.id] } ?: stand?.second
+        val coverAny = own ?: stand?.first
+        val blurredAny = item?.let { st.blurred[it.id] } ?: stand?.second
 
         // The pictures this look wants; over the payload cap it falls back to the flat card (design §3).
         val wanted = buildList {
             if (WidgetStyle.Pic.GRADIENT in look.bitmaps) add(WidgetLab.gradient(part))
-            if (WidgetStyle.Pic.BLUR in look.bitmaps) add(blurred ?: WidgetLab.gradient(part))
-            if (WidgetStyle.Pic.COVER in look.bitmaps) add(cover)
+            if (WidgetStyle.Pic.BLUR in look.bitmaps) add(blurredAny ?: WidgetLab.gradient(part))
+            if (WidgetStyle.Pic.COVER in look.bitmaps) add(coverAny)
             if (WidgetStyle.Pic.SCRIM in look.bitmaps) add(WidgetLab.scrim())
         }
         val bytes = WidgetLab.distinctBytes(wanted)
-        val flat = !WidgetPayload.fits(bytes)
+        val flat = !WidgetLab.fits(bytes)
         WidgetLab.renders.merge(look.key, 1, Int::plus)
         WidgetLab.payload.merge(look.key, if (flat) 0L else bytes, ::maxOf)
         if (flat) WidgetLab.fallbacks++
+        // Over the cap: no picture at all is sent (flat card; review F2).
+        val cover = if (flat) null else coverAny
+        val blurred = if (flat) null else blurredAny
+        val sample = stand != null && !flat
 
         val text = Color(look.text); val muted = Color(look.muted)
         val open = actionStartActivity(if (item != null) openItemIntent(c, item.id) else whatNowIntent(c))
@@ -235,16 +243,17 @@ class StyleLabWidget : GlanceAppWidget() {
             val plus = WidgetLab.showPlus(item.moment, driving)
             if (plus) WidgetLab.plusShown++ else WidgetLab.plusHidden++
             when {
-                look == WidgetStyle.COVER || small -> CompactBody(st, item, look, accent, text, muted, plus, small)
-                else -> WideBody(st, item, look, accent, text, muted, plus, cover)
+                look == WidgetStyle.COVER || small -> CompactBody(st, item, look, accent, text, muted, plus, small, sample)
+                else -> WideBody(st, item, look, accent, text, muted, plus, cover, sample)
             }
         }
     }
 
     @Composable
-    private fun StyleChip(look: WidgetStyle, muted: Color) {
+    /** [sample]: the picture is the Hobbies Test stand-in, not the title's cover; the chip says so (review F3). */
+    private fun StyleChip(look: WidgetStyle, muted: Color, sample: Boolean = false) {
         Box(modifier = GlanceModifier.cornerRadius(10.dp).background(Color(0x33FFFFFF)).clickable(actionRunCallback<CycleStyleAction>()).padding(horizontal = 8.dp, vertical = 3.dp)) {
-            Text("${look.label} ⟳", style = style(muted, 10, true), maxLines = 1)
+            Text(look.label + (if (sample) " · sample art" else "") + " ⟳", style = style(muted, 10, true), maxLines = 1)
         }
     }
 
@@ -255,7 +264,7 @@ class StyleLabWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun WideBody(st: WidgetState, item: Item, look: WidgetStyle, accent: Color, text: Color, muted: Color, plus: Boolean, cover: Bitmap?) {
+    private fun WideBody(st: WidgetState, item: Item, look: WidgetStyle, accent: Color, text: Color, muted: Color, plus: Boolean, cover: Bitmap?, sample: Boolean) {
         val c = LocalContext.current
         Row(modifier = GlanceModifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (look != WidgetStyle.MINIMAL) {
@@ -272,7 +281,7 @@ class StyleLabWidget : GlanceAppWidget() {
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight().then(panel), verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${item.moment.emoji} ${item.moment.label.uppercase()}", style = style(if (look == WidgetStyle.MINIMAL) muted else accent, 10, true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-                    StyleChip(look, muted)
+                    StyleChip(look, muted, sample)
                 }
                 Text(item.title, style = style(text, 16, true), maxLines = 1)
                 Text(WidgetWording.progress(item), style = style(muted, 12), maxLines = 1)
@@ -292,11 +301,11 @@ class StyleLabWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun CompactBody(st: WidgetState, item: Item, look: WidgetStyle, accent: Color, text: Color, muted: Color, plus: Boolean, small: Boolean) {
+    private fun CompactBody(st: WidgetState, item: Item, look: WidgetStyle, accent: Color, text: Color, muted: Color, plus: Boolean, small: Boolean, sample: Boolean) {
         Column(modifier = GlanceModifier.fillMaxSize().padding(11.dp)) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(item.moment.emoji, style = style(text, 12), modifier = GlanceModifier.defaultWeight())
-                StyleChip(look, muted)
+                StyleChip(look, muted, sample)
             }
             Spacer(GlanceModifier.defaultWeight())
             Text(item.title, style = style(text, if (small) 13 else 16, true), maxLines = if (small) 2 else 1)
