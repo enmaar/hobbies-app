@@ -142,8 +142,10 @@ async function cmdExport() {
   } finally { await c.end(); }
 }
 
-/** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), or "p5-08p" (D313, the companion pieces). */
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p"].includes(v)) throw new Error("unknown run variant"); return v; };
+/** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), "p5-08p" (D313, the companion pieces)
+ * or "p5-08p-epic" (D315, the epic repaint per D314). */
+const companionVariant = () => ({ "p5-08p": "first", "p5-08p-epic": "epic" })[variant()] ?? null;
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic"].includes(v)) throw new Error("unknown run variant"); return v; };
 
 async function cmdApprove() {
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
@@ -151,26 +153,27 @@ async function cmdApprove() {
   try {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
-    const ids = variant() === "p5-08p"
-      ? await companions.approveEnvelope(c, { ownerWords: words, source })
+    const ids = companionVariant()
+      ? await companions.approveEnvelope(c, { ownerWords: words, source, variant: companionVariant() })
       : await approveEnvelope(c, { ownerWords: words, source, variant: variant() });
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
     await c.query("reset role");
-    say(`envelope written: ${ids.length} approvals (${variant() === "p5-08p" ? "P5-08p companions, D313" : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+    say(`envelope written: ${ids.length} approvals (${companionVariant() ? `P5-08p companions, ${variant()}` : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
   } finally { await c.end(); }
 }
 
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
-  const lab = variant() === "p5-08p" ? companions : null;
-  const jobs = lab ? lab.loadJobs(".") : loadJobs(".", undefined, { variant: variant() });
+  const cv = companionVariant();
+  const lab = cv ? companions : null;
+  const jobs = lab ? lab.loadJobs(".", undefined, { variant: cv }) : loadJobs(".", undefined, { variant: variant() });
   const fx = await ecbUsdRate();
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const outDir = need("LAB_OUT_DIR");
   const gateways = [];
   let results = [];
   try {
-    results = await (lab ? lab.generate : generate)(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways });
+    results = await (lab ? lab.generate : generate)(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways, ...(cv ? { variant: cv } : {}) });
   } finally {
     // Late answers after a timeout are still recorded (as LATE_ANSWER) before the connection closes; bounded wait.
     const late = gateways.flatMap((g) => g.lateAnswers);

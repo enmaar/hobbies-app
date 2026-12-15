@@ -1,0 +1,111 @@
+{
+ "note": "P5-08p epic redo (D314): 2 evolution sheets + 8 piece sheets; gpt-image-2.5-flare medium (D151).",
+ "jobs": [
+  {
+   "key": "e-quad-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original four-legged fox-like spirit creature: teal-blue fur, cream belly and muzzle, glowing amber markings along its back, amber eyes, a cream-tipped tail. Show the same creature in its four evolution forms side by side from left to right, side view facing right, standing, whole body visible. Each evolution is clearly more epic than the last, with a new silhouette and new features, not just bigger: (1) the kit: small and soft but alert, short legs, the amber markings are a row of small dots, no horns, one short bushy tail; (2) the stalker: lean agile youth with longer legs and a narrower snout, the amber dots now flow into thin glowing lines along the spine, two short swept-back horns, a longer tail split into two tips, a confident hunting stance; (3) the warden: a big powerful adult with a broad chest and a thick cream mane, long curved swept-back horns, teal armour plates on shoulders and back with the amber lines glowing through the seams, a long split tail whose tips burn with amber spirit fire, a strong proud stance; (4) the ancient guardian: a large imposing mythic beast, a crown of branching golden-amber antler-horns, ornate glowing armour plates along neck, back and legs, a flowing mane of light, three long tails trailing ethereal amber flame, faint glowing runes on its flanks, a calm commanding gaze. Colours, eye colour and signature markings stay recognisably the same creature. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-quad-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-quad-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged fox-like spirit creature: teal-blue fur, cream belly and muzzle, glowing amber markings along its back, amber eyes, a cream-tipped tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the kit: small and soft but alert, short legs, the amber markings are a row of small dots, no horns, one short bushy tail, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-quad-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-quad-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged fox-like spirit creature: teal-blue fur, cream belly and muzzle, glowing amber markings along its back, amber eyes, a cream-tipped tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the stalker: lean agile youth with longer legs and a narrower snout, the amber dots now flow into thin glowing lines along the spine, two short swept-back horns, a longer tail split into two tips, a confident hunting stance, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-quad-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-quad-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged fox-like spirit creature: teal-blue fur, cream belly and muzzle, glowing amber markings along its back, amber eyes, a cream-tipped tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the warden: a big powerful adult with a broad chest and a thick cream mane, long curved swept-back horns, teal armour plates on shoulders and back with the amber lines glowing through the seams, a long split tail whose tips burn with amber spirit fire, a strong proud stance, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-quad-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-quad-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged fox-like spirit creature: teal-blue fur, cream belly and muzzle, glowing amber markings along its back, amber eyes, a cream-tipped tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the ancient guardian: a large imposing mythic beast, a crown of branching golden-amber antler-horns, ornate glowing armour plates along neck, back and legs, a flowing mane of light, three long tails trailing ethereal amber flame, faint glowing runes on its flanks, a calm commanding gaze, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-bird-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original songbird spirit creature: plum-violet feathers, lilac belly, jade-green wing and tail tips, a golden beak and golden legs, dark eyes with a gold ring. Show the same creature in its four evolution forms side by side from left to right, side view facing right, standing, whole body visible. Each evolution is clearly more epic than the last, with a new silhouette and new features, not just bigger: (1) the fledgling: small and round, soft down, tiny wings, a small tuft on the head, short tail; (2) the glider: a sleeker youth with longer wings and clear jade flight feathers, a short swept-back crest, two long tail streamers, an alert stance; (3) the sky knight: a tall elegant adult with a strong curved golden beak, a tall crest of jade and violet plumes, polished golden feather-armour on the chest, wide wings with glowing jade edges, long tail plumes, a proud upright stance; (4) the celestial phoenix lord: a large majestic mythic bird, a crown-like crest of luminous plumes, ornate golden armour on chest and wing shoulders, vast wings whose tips dissolve into jade spirit light, very long flowing tail plumes trailing glowing embers, drifting motes of light around it, a wise commanding gaze. Colours, eye colour and signature markings stay recognisably the same creature. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-bird-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-bird-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original songbird spirit creature: plum-violet feathers, lilac belly, jade-green wing and tail tips, a golden beak and golden legs, dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the fledgling: small and round, soft down, tiny wings, a small tuft on the head, short tail, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (all tail plumes as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-bird-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-bird-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original songbird spirit creature: plum-violet feathers, lilac belly, jade-green wing and tail tips, a golden beak and golden legs, dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the glider: a sleeker youth with longer wings and clear jade flight feathers, a short swept-back crest, two long tail streamers, an alert stance, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (all tail plumes as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-bird-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-bird-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original songbird spirit creature: plum-violet feathers, lilac belly, jade-green wing and tail tips, a golden beak and golden legs, dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the sky knight: a tall elegant adult with a strong curved golden beak, a tall crest of jade and violet plumes, polished golden feather-armour on the chest, wide wings with glowing jade edges, long tail plumes, a proud upright stance, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (all tail plumes as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "e-bird-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:e-bird-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original songbird spirit creature: plum-violet feathers, lilac belly, jade-green wing and tail tips, a golden beak and golden legs, dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the celestial phoenix lord: a large majestic mythic bird, a crown-like crest of luminous plumes, ornate golden armour on chest and wing shoulders, vast wings whose tips dissolve into jade spirit light, very long flowing tail plumes trailing glowing embers, drifting motes of light around it, a wise commanding gaze, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (all tail plumes as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  }
+ ]
+}
