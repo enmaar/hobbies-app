@@ -563,3 +563,16 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   set-aside copy exists (its reservations are then lost; the save still holds its own versions).
 - **B-C4 (closeout review, low):** a Start/Continue tapped in the same instant an import begins can still be handed a number
   the import reserves a moment later; the import then stops ("meanwhile"), nothing is corrupted.
+
+## P5-05a (wardrobe), 2026-12-15 (for P5-05b and later)
+- P5-05b: real evolution pictures through the lab route after the D204 envelope card; the request text = identity spec + sheet + body-shape words for strength looks (D202), never gym, visits, weeks or dates; the starting look's build follows the strength stage reached at activation.
+- P5-05b / VDES-03: stances (pose variants of the rig) and the auras' final look are taste choices; P5-05a draws two still glows only.
+- Big-achievement triggers (D173 list) are added by the batch that defines that list (P6-01 / G14), as `wardrobe` triggers of their own.
+- The Wardrobe page shows tier names and states only; owned-tier pictures per strip tile (house thumbnails, weapon art) come with P5-05b's pictures.
+- I07 consumers (P6-05 residences, P6-08 museum) read `wardrobe.v`, the worn `home` pointer and `home`.
+- Review r1 (residual, owner card): the backup's picture list (P4-12) shows when each evolution picture was made, also a stronger look's; no stage, kind or week is readable. A turned-off-and-reset private box gets a new secret, so its strength looks would be asked again (P5-05b: dedup by the box backup).
+- Review r2: the online hero row lists the gear looks' jobs, so with the job list too a private look's job can be told apart by elimination and dated (stage unreadable); fitness look records carry no hero id (a later different hero's same version number would find them); `buyHome(expectHome)` is checked on device only. Consider for P5-05b, where jobs reach the gateway.
+- ChatGPT F05 (NORMAL), MUST before P5-05b's gateway: gear-look triggers are reproducible from the hero id alone (it is in every job name), so with the job list a strength look's job can be picked out by elimination (its stage stays unreadable). P5-05b changes the key to a non-reproducible one for all looks (e.g. kept in the box, recovery via the box backup). Owner accepted picture dates (D320).
+- D318 applies to P5-05b: real evolution looks are AI figure pictures, so they must arrive as clean cut-outs (transparent, soft edges).
+- ChatGPT F02 limit: a lost wardrobe gets its looks and the weapon/armour peaks they prove back, but not the home peak, pins or re-buy counts (the restore itself stays exact; the next Hero-page pump may then add back looks and peaks this hero's jobs prove, also after an older format-21 restore). Hobbies Test only: the closeout re-keyed look ids and job triggers (seed -> hero id) and strength-look records (now with the hero id), so looks made before it get new mock jobs; nothing released.
+- Review r1: no Compose UI test for the Wardrobe page's car/bedtime gate (AC 12) or the busy Buy button; covered by code review and `HeroCreator.calm`.

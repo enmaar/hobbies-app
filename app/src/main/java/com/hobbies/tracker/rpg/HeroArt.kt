@@ -63,6 +63,8 @@ object HeroArt {
         }
 
         if (parts and HERO != 0) {
+            // P5-05a (D203): an earned, worn aura: a soft still glow behind the hero (drawn in code; no motion, no stats).
+            auraOf(h)?.let { a -> drawAura(c, p, a, heroFeet(ctx, h, w, ht, sky, figure != null)) }
             if (figure != null) drawFigure(c, p, figure, w, ht, ground, heroShadow)
             else if (heroArt != null) drawHeroImage(c, p, h, heroArt, w, ht, ground, withWeapon, heroShadow)
             else drawHero(c, p, h, w * 0.30f, ground, ht * 0.56f)
@@ -75,6 +77,20 @@ object HeroArt {
             p.style = Paint.Style.FILL
         }
         return bmp
+    }
+
+    /** P5-05a: the worn aura (earned ones only), or null. */
+    fun auraOf(h: Hero): String? = h.state.wardrobe.shown[Wardrobe.AURA]?.takeIf { it in h.state.wardrobe.earned && h.state.wardrobe.v > 0 }
+
+    private fun drawAura(c: Canvas, p: Paint, aura: String, feet: FloatArray) {
+        val (x, ground, tall) = Triple(feet[0], feet[1], feet[2])
+        val col = if (aura == Wardrobe.AURA_EMBER) 0xFFFF8A3C.toInt() else 0xFFFFD27A.toInt()
+        val cy = ground - tall * 0.45f
+        val r = tall * 0.6f
+        val old = p.shader
+        p.shader = android.graphics.RadialGradient(x, cy, r, intArrayOf((col and 0x00FFFFFF) or 0x66000000, (col and 0x00FFFFFF) or 0x22000000, 0), floatArrayOf(0f, 0.6f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(x, cy, r, p)
+        p.shader = old
     }
 
     /** D146: [render] can paint one layer at a time (on a see-through picture) for the living scene. */

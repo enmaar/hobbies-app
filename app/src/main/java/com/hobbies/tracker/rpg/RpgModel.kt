@@ -141,6 +141,11 @@ data class RpgState(
      * nothing. Its text is online read-only (D194); picture bytes never are. Empty (not written) in every older hero.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val identity: HeroIdentity = HeroIdentity(),
+    /**
+     * P5-05a (D200–D203): the wardrobe (owned peaks, worn pointers, append-only evolution looks, the last home purchase for
+     * Undo). Display only: the effective stats never read it. Online read-only (rule 6). Empty (not written) in every older hero.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val wardrobe: WardrobeState = WardrobeState(),
 ) {
     val cls: HeroClass? get() = heroClass?.let { runCatching { HeroClass.valueOf(it) }.getOrNull() }
     fun perk(p: Perk): Int = perks[p.name] ?: 0

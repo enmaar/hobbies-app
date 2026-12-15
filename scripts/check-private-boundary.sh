@@ -8,6 +8,8 @@
 #      them, web/ and supabase/ never do, they use no network, sync, cloud, generation, Log or CrashLog, and the hero,
 #      sync, widget and generation code never imports them or the box.
 #   5. P4-16 (D162): the fitness package (gym visits, spots, stay records) follows the same rules as habit/prayer.
+#   7. P5-05a (D202): the strength-stage looks live in fitness/FitnessLooks.kt; the wardrobe pump (generation) reaches them
+#      only through rpg.PrivateLooks (opaque job triggers); the Hobbies Test hook P505aHooks (debug only) is allowlisted.
 #   6. P4-15b (D166): the prayer reminder alarm (prayer/PrayerReminderAlarms.kt) and its settings screen are allowlisted;
 #      the shared Notifier never names the private packages (it gets only the neutral words).
 #   scripts/check-private-boundary.sh            check the repository
@@ -21,7 +23,7 @@ allow='^app/src/main/java/com/hobbies/tracker/privatebox/[A-Za-z]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/fitness/[A-Za-z0-9]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/prayer/PrayerReminderAlarms\.kt$
 ^app/src/test/java/com/hobbies/tracker/fitness/[A-Za-z0-9]+\.kt$
-^app/src/debug/java/com/hobbies/tracker/backup/(P412bHooks|TestHooks)\.kt$
+^app/src/debug/java/com/hobbies/tracker/backup/(P412bHooks|P505aHooks|TestHooks)\.kt$
 ^app/src/test/java/com/hobbies/tracker/privatebox/[A-Za-z0-9]+\.kt$
 ^app/src/main/java/com/hobbies/tracker/habit/[A-Za-z0-9]+\.kt$
 ^app/src/test/java/com/hobbies/tracker/habit/[A-Za-z0-9]+\.kt$'
@@ -33,7 +35,7 @@ allow_habit='^app/src/main/java/com/hobbies/tracker/(habit|prayer|fitness)/[A-Za
 ^app/src/main/java/com/hobbies/tracker/HobbiesApp\.kt$
 ^app/src/main/java/com/hobbies/tracker/system/Receivers\.kt$
 ^app/src/main/java/com/hobbies/tracker/ui/screens/(Habits|PrayerSetup|PrayerRemindersUi|Hero|FitnessUi)\.kt$
-^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|P415bHooks|P416Hooks|TestHooks)\.kt$'
+^app/src/debug/java/com/hobbies/tracker/backup/(P415Hooks|P415bHooks|P416Hooks|P505aHooks|TestHooks)\.kt$'
 check() {
   local root=$1 bad=0 f
   cd "$root" || { echo "cannot enter $root"; return 1; }

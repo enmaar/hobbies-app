@@ -348,6 +348,30 @@ object HeroCreator {
         return runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull()
     }
 
-    /** The shown hero's scene figure, or null (class look). */
-    suspend fun figure(c: Context, st: RpgState): Bitmap? = Identity.shown(st.identity)?.let { bitmap(c, Identity.picture(it, "scene")) }
+    /**
+     * The shown hero's scene figure, or null (class look). P5-05a (design §3.3 fallback chain): the worn evolution look
+     * (pinned), else the newest READY look of the shown version ("follow my power"), else the P5-04 scene figure; a look
+     * whose picture is missing or broken is skipped, never an empty scene. [fitness] = the box's fitness looks.
+     */
+    suspend fun figure(c: Context, st: RpgState, fitness: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList()): Bitmap? {
+        val ver = Identity.shown(st.identity) ?: return null
+        for ((asset, version) in lookChain(st, ver.v, fitness)) raw(c, asset, version)?.let { return it }
+        return bitmap(c, Identity.picture(ver, "scene"))
+    }
+
+    /** The evolution pictures to try, best first (pure order; see [figure]). */
+    fun lookChain(st: RpgState, v: Int, fitness: List<com.hobbies.tracker.rpg.FitnessLook>): List<Pair<String, Int>> {
+        val w = st.wardrobe
+        if (w.v == 0) return emptyList()
+        val mine = w.looks.filter { it.identityV == v && it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.asset != null }.map { Triple(it.id, it.at, it.asset!! to it.version) } +
+            fitness.filter { it.hid == st.identity.id && it.v == v && it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.asset != null }.map { Triple(it.wlk, it.at, it.asset!! to it.version) }
+        val pinned = w.shown[com.hobbies.tracker.rpg.Wardrobe.LOOK]?.let { id -> mine.firstOrNull { it.first == id } }
+        return (listOfNotNull(pinned) + mine.sortedByDescending { it.second }).map { it.third }.distinct()
+    }
+
+    private suspend fun raw(c: Context, assetId: String, version: Int): Bitmap? {
+        if (!Libraries.exists(c)) return null
+        val f = runCatching { Libraries.get(c).openReady(assetId, version) }.getOrNull() ?: return null
+        return runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull()
+    }
 }

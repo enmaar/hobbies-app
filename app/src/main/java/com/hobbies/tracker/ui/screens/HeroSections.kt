@@ -13,7 +13,9 @@ enum class HeroSection(val key: String, val label: String, val emoji: String) {
     QUESTS("quests", "Quests", "📜"),
     STICKERS("stickers", "Sticker book", "🎴"),
     SKILLS("skills", "Skills", "🌳"),
-    SHOP("shop", "Shop", "🛒");
+    SHOP("shop", "Shop", "🛒"),
+    /** P5-05a: owned / worn / next gear and home, the looks gallery and earned auras. */
+    WARDROBE("wardrobe", "Wardrobe", "👘");
 
     companion object {
         fun of(key: String?): HeroSection? = entries.firstOrNull { it.key == key }
@@ -46,6 +48,7 @@ object HeroSections {
         HeroSection.STICKERS -> "${c.stickersOwned} of ${c.stickersTotal}"
         HeroSection.SKILLS -> when (c.skillPoints) { 0 -> "No points yet"; 1 -> "1 point to spend"; else -> "${c.skillPoints} points to spend" }
         HeroSection.SHOP -> "🪙 ${c.gold}"
+        HeroSection.WARDROBE -> "Looks & gear"
     }
 
     /** True when a tile wants attention (unspent skill points). Shown with a dot and in words, never by colour only. */
