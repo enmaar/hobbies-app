@@ -5,7 +5,7 @@
 in the Komikku / TachiyomiSY forks), §3 Step 2 updated with the exact intents. Earlier status line: picks marked (D198) were made
 by Claude under the owner's standing D198 rule and can be changed by the owner before the build. Build needs the
 dependencies integrated and its own GO (D198: approval of this plan = build GO after the batch before it merged).
-**Gates:** G24 (bounded integration or fork only with evidence; otherwise an approved manual fallback). OPEN.
+**Gates:** G24 (bounded integration or fork only with evidence; otherwise an approved manual fallback). Disposition APPROVED by the owner = D275 A (2026-12-15 23:39 UTC: supported links + manual Add/Download; no fork). Gate stays OPEN until the build's evidence.
 **Contracts:** C01, C11. NON-CONSUMER (no paid path). **I-rows:** none.
 **Inherited cases:** no primary cases; supporting clauses of B45, B47 (crosswalk) reported per clause.
 **Kit files read** (Drive, sha256 equal to MANIFEST): `prompts/P7-03.md`, `DECISIONS_AND_GATES.md`,
@@ -92,7 +92,7 @@ Emulator section `[smoke-only:P7-03]` (core set + intent checks; Mihon itself is
 ## 6. Decisions
 | D | Question | Pick | Type |
 |---|---|---|---|
-| D275 | G24 disposition if no supported add/download exists (research: none exists) | **A (recommended): supported links + manual Add/Download in Mihon; the build runs as LOW-RISK under D144 (the kit's RISKY label predates D144; no save, backup, migration or signing change).** B: also fund a bounded fork feasibility study (no build). C: drop the Mihon action | OWNER CARD: scope (G24 gate approval) |
+| D275 | G24 disposition if no supported add/download exists (research: none exists) | **OWNER CHOSE A (card 2026-12-15 23:39 UTC). A (recommended): supported links + manual Add/Download in Mihon; the build runs as LOW-RISK under D144 (the kit's RISKY label predates D144; no save, backup, migration or signing change).** B: also fund a bounded fork feasibility study (no build). C: drop the Mihon action | OWNER CARD: scope (G24 gate approval) |
 | D276 | Existing accessibility "open in library" helper | Keep as is for opening only; never used to add or download | small (picked under D198) |
 
 ## 7. Traceability
