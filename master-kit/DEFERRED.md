@@ -634,5 +634,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
 - **Before `msFrom` is ever stamped (numbers card):** milestones judge the current boss %; freeze the denominator per run (or record the crossing log) so a metadata change (e.g. fewer total chapters) grants nothing new (design §3.3/AC3); give milestone cards their vault line / calm handling (D187/D188, §3.8) and a celebration; stamp `msFrom` from a fixed owner value so an exact restore of an older file can't switch them off silently. (Reviews A-F2, B-F5.)
 - **P5-13:** record `ref`s are not unique (an Undo + redo, a milestone redo, two reconciles at one seq); use the list position or (ref, at) as the key, never `ref` alone. (Review A-F7.)
-- **R4 small gaps:** `CardUse.why`, folded `src` against SOURCES, `msBase` values and card-id shape of `acq`/`used` are not validated; no size cap on the lists (folding bounds them in practice). (Reviews A, B.)
+- ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D334): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
 - Back-filled `kill` records carry no tier (`pull` null): the ledger doesn't keep it; shown as "odds unknown". (Review B-F2.)

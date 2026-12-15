@@ -98,9 +98,15 @@ class HeroBook(
     private fun cleanStickers(st: RpgState): RpgState {
         val now = clock()
         val dry = runCatching { migrate(st, now) }.getOrNull() ?: return st
-        if (!dry.changed) return st
+        // P5-11 ChatGPT F02: a rolled-out card book whose counts aren't explained (only a damaged or hand-edited file) is
+        // reconciled in this same protected load write, so the published hero and every backup of it are consistent.
+        if (!dry.changed) return if (Cards.invariant(st)) st else runCatching { Cards.note(st, now) }.getOrNull()?.let { n ->
+            try { write(n); report("card records", IllegalStateException("reconciled on load: ${Cards.reconciled(st.cards, n.cards)}")); n } catch (e: Exception) { report("card records save", e); st }
+        } ?: st
+        // P5-11 ChatGPT F02: the album trade's card records (`used`, album) are booked in the same write as the trade.
         val m = runCatching { migrate(Ledger.ensure(st, now, "update"), now) }.getOrNull() ?: return st
-        return try { write(m.state); m.state } catch (e: Exception) { report("sticker clean-up save", e); st }
+        val n = runCatching { Cards.note(m.state, now) }.getOrNull() ?: return st
+        return try { write(n); n } catch (e: Exception) { report("sticker clean-up save", e); st }
     }
 
     private fun write(s: RpgState) = HeroFile.write(file, encode(s))
@@ -129,7 +135,7 @@ class HeroBook(
         if (m != null || markVoid) dropMark()
         // D139: an unexplained change or a broken check is logged (counts only, no personal data).
         // P5-11 review F4: card counts the ledger didn't explain were reconciled: logged (counts only), never silent.
-        Cards.reconciled(start.cards, n.cards).takeIf { it > 0 && Cards.active(start.cards) }?.let { report("card records", IllegalStateException("reconciled: $it")) }
+        Cards.reconciled(start.cards, n.cards).takeIf { it > 0L && Cards.active(start.cards) }?.let { report("card records", IllegalStateException("reconciled: $it")) }
         if (n.ledger.drift > start.ledger.drift) report("reward ledger", IllegalStateException("drift entries: ${n.ledger.drift - start.ledger.drift}"))
         if (n.ledger.issues.size > start.ledger.issues.size || n.ledger.issues != start.ledger.issues) report("reward ledger", IllegalStateException("checks to look at: ${n.ledger.issues.size}"))
         return Commit(n, if (n != old) Outcome.SAVED else Outcome.UNCHANGED)
@@ -226,7 +232,11 @@ class HeroBook(
         // P5-05a: the local wardrobe looks are never lost (append-only); the online pointers and higher peak are taken.
         // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
         // P5-11 (D333): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
-        try { replaceLocked(s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id)), "recovery", imported = true) } catch (e: Exception) {
+        // P5-11 ChatGPT F02: the count difference is reconciled HERE, in the same protected write (before it is published).
+        val composed = s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id))
+        val noted = Cards.note(composed, clock())
+        Cards.reconciled(composed.cards, noted.cards).takeIf { it > 0L }?.let { report("card records", IllegalStateException("reconciled on replace: $it")) }
+        try { replaceLocked(noted, "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.
             dropMark()

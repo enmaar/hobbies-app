@@ -98,6 +98,8 @@ data class CardBook(
     /** P5-14: crafts made and pity counters. Empty until then. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val crafts: Int = 0,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val pity: Map<String, Int> = emptyMap(),
+    /** ChatGPT F04: copies ever booked by reconciling (counted before folding, so a fold can't hide them). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val rec: Long = 0,
 ) {
     val empty: Boolean get() = this == CardBook()
 }
@@ -119,6 +121,17 @@ object Cards {
     const val FOLD_AT = 2000
     const val FOLD_N = 500
     const val FAV_MAX = 9
+    /** ChatGPT F01: bounds. No real count comes near these; anything above is refused (backup) or never allocated per copy. */
+    const val MAX_COUNT = 1_000_000
+    const val MAX_FOLDED = 20_000
+    /** Above this many copies in one step, a gain is booked as one folded line instead of one record per copy. */
+    const val PER_COPY_MAX = 100
+    /**
+     * ChatGPT F03: milestone grants are switched off in production, independently of any saved `msFrom`, until the
+     * G05/G19 numbers card is approved (a later batch flips this). While off, a saved book carrying any milestone state is
+     * refused as "from a newer version" and the reward round never grants.
+     */
+    const val MILESTONES_APPROVED = false
     /** The card id prefix of new (non-sticker) cards. Registered D128 kind `crd` (Kotlin only). */
     const val KIND = "crd"
 
@@ -163,23 +176,21 @@ object Cards {
     }
 
     /** Per card: what the records explain (legacy + gains - uses). */
-    fun explained(c: CardBook): Map<String, Int> {
-        val m = HashMap<String, Int>()
-        fun add(k: String, n: Int) { m[k] = (m[k] ?: 0) + n }
+    fun explained(c: CardBook): Map<String, Long> {
+        val m = HashMap<String, Long>()
+        fun add(k: String, n: Int) { m[k] = (m[k] ?: 0L) + n }
         c.legacy.forEach { (k, n) -> add(k, n) }
         c.acq.forEach { add(it.card, 1) }
         c.used.forEach { add(it.card, -it.n) }
         c.folded.forEach { add(it.card, if (it.src.startsWith("-")) -it.n else it.n) }
-        return m.filterValues { it != 0 }
+        return m.filterValues { it != 0L }
     }
 
-    /** Review F4: how many reconcile records [after] added over [before] (HeroBook reports it, like ledger drift). */
-    fun reconciled(before: CardBook, after: CardBook): Int =
-        after.acq.count { it.ref.startsWith("reconcile:") } + after.used.count { it.ref.startsWith("reconcile:") } -
-            before.acq.count { it.ref.startsWith("reconcile:") } - before.used.count { it.ref.startsWith("reconcile:") }
+    /** Review F4 / ChatGPT F04: how many copies [after] reconciled over [before] (counted before folding). */
+    fun reconciled(before: CardBook, after: CardBook): Long = after.rec - before.rec
 
     /** D228 invariant: `legacy + acq - used = stickers` for every card (only checked once rolled out). */
-    fun invariant(st: RpgState): Boolean = !active(st.cards) || explained(st.cards) == st.stickers.filterValues { it != 0 }
+    fun invariant(st: RpgState): Boolean = !active(st.cards) || explained(st.cards) == st.stickers.filterValues { it != 0 }.mapValues { it.value.toLong() }
 
     /**
      * The rollout (once, after the caller's checked safety copy): every unfolded ledger entry's sticker change becomes a
@@ -197,9 +208,9 @@ object Cards {
         val used = noted.cards.used.toMutableList()
         for (k in (st.stickers.keys + have.keys)) {
             if (k.isBlank()) continue
-            val diff = (st.stickers[k] ?: 0) - (have[k] ?: 0)
-            if (diff > 0) legacy[k] = diff
-            else if (diff < 0) used += CardUse("reconcile:rollout", k, now, -diff, "reconcile")
+            val diff = (st.stickers[k] ?: 0) - (have[k] ?: 0L)
+            if (diff > 0) legacy[k] = diff.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            else if (diff < 0) used += CardUse("reconcile:rollout", k, now, (-diff).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), "reconcile")
         }
         return fold(noted.copy(cards = noted.cards.copy(legacy = legacy.toSortedMap(), used = used)))
     }
@@ -215,13 +226,22 @@ object Cards {
         val have = explained(n.cards)
         val acq = n.cards.acq.toMutableList()
         val used = n.cards.used.toMutableList()
+        var folded = n.cards.folded
+        var rec = 0L
         for (k in (n.stickers.keys + have.keys)) {
             if (k.isBlank()) continue
-            val diff = (n.stickers[k] ?: 0) - (have[k] ?: 0)
-            if (diff > 0) repeat(diff) { acq += CardAcq("reconcile:${n.ledger.seq}#${it + 1}", k, now, "import") }
-            else if (diff < 0) used += CardUse("reconcile:${n.ledger.seq}", k, now, -diff, "reconcile")
+            // ChatGPT F01: arithmetic in Long, and a large difference is one folded line (never one record per copy).
+            val diff = (n.stickers[k] ?: 0) - (have[k] ?: 0L)
+            if (diff == 0L) continue
+            val m = diff.let { if (it > 0) it else -it }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            rec += m
+            when {
+                diff > 0 && m <= PER_COPY_MAX -> repeat(m) { acq += CardAcq("reconcile:${n.ledger.seq}#${it + 1}", k, now, "import") }
+                diff > 0 -> folded = mergeFold(folded, k, "import", m, now)
+                else -> used += CardUse("reconcile:${n.ledger.seq}", k, now, m, "reconcile")
+            }
         }
-        val out = if (acq.size == n.cards.acq.size && used.size == n.cards.used.size) n else n.copy(cards = n.cards.copy(acq = acq, used = used))
+        val out = if (rec == 0L) n else n.copy(cards = n.cards.copy(acq = acq, used = used, folded = folded, rec = n.cards.rec + rec))
         return fold(out)
     }
 
@@ -229,7 +249,8 @@ object Cards {
         val c = st.cards
         val cpAt = st.ledger.cp?.at ?: 0
         // A replaced ledger (a profile recovery brings none) starts its own seq: its entries are all new to the records.
-        val after = if (c.lcp == cpAt) c.seq else 0
+        // (A ledger whose seq is below what was recorded is another ledger too, even with the same checkpoint time.)
+        val after = if (c.lcp == cpAt && st.ledger.seq >= c.seq) c.seq else 0
         val fresh = st.ledger.entries.filter { it.seq > after && it.d.stickers.isNotEmpty() }
         val newSeq = maxOf(after, st.ledger.seq)
         if (fresh.isEmpty()) return if (c.seq == newSeq && c.lcp == cpAt) st else st.copy(cards = c.copy(seq = newSeq, lcp = cpAt))
@@ -238,13 +259,15 @@ object Cards {
         fresh.forEach { e -> e.d.stickers.forEach { (k, n) -> count[k] = (count[k] ?: 0) - n } }
         val acq = c.acq.toMutableList()
         val used = c.used.toMutableList()
+        var folded = c.folded
         for (e in fresh) {
             val src = srcOf(e)
             val pull = pulls[e.ref] ?: pullOf(src)
             var copy = 0
             for ((k, n) in e.d.stickers) {
                 if (k.isBlank()) continue
-                if (n > 0) repeat(n) {
+                if (n > PER_COPY_MAX) { folded = mergeFold(folded, k, src, n, e.at); count[k] = (count[k] ?: 0) + n }
+                else if (n > 0) repeat(n) {
                     copy++
                     val ref = if (copy == 1) e.ref else "${e.ref}#$copy"
                     acq += CardAcq(ref, k, e.at, src, e.day, pull, if (back) 0 else luck, dup = (count[k] ?: 0) > 0, back = back)
@@ -255,17 +278,13 @@ object Cards {
                 }
             }
         }
-        return st.copy(cards = c.copy(seq = newSeq, lcp = cpAt, acq = acq, used = used))
+        return st.copy(cards = c.copy(seq = newSeq, lcp = cpAt, acq = acq, used = used, folded = folded))
     }
 
     /** D228: above [FOLD_AT] records the oldest [FOLD_N] fold into per-card, per-source counts (first/last date kept). */
     fun fold(st: RpgState): RpgState {
         var c = st.cards
-        fun merge(list: List<CardFold>, card: String, src: String, n: Int, at: Long): List<CardFold> {
-            val i = list.indexOfFirst { it.card == card && it.src == src }
-            return if (i < 0) list + CardFold(card, src, n, at, at)
-            else list.toMutableList().also { l -> val f = l[i]; l[i] = f.copy(n = f.n + n, first = minOf(f.first, at), last = maxOf(f.last, at)) }
-        }
+        val merge = ::mergeFold
         while (c.acq.size > FOLD_AT) {
             var f = c.folded
             c.acq.take(FOLD_N).forEach { f = merge(f, it.card, it.src, 1, it.at) }
@@ -277,6 +296,12 @@ object Cards {
             c = c.copy(used = c.used.drop(FOLD_N), folded = f)
         }
         return if (c === st.cards) st else st.copy(cards = c)
+    }
+
+    private fun mergeFold(list: List<CardFold>, card: String, src: String, n: Int, at: Long): List<CardFold> {
+        val i = list.indexOfFirst { it.card == card && it.src == src }
+        return if (i < 0) list + CardFold(card, src, n, at, at)
+        else list.toMutableList().also { l -> val f = l[i]; l[i] = f.copy(n = (f.n.toLong() + n).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), first = minOf(f.first, at), last = maxOf(f.last, at)) }
     }
 
     // ------------------------------------------------------------------ milestone cards (D227; off until msFrom)
@@ -343,9 +368,10 @@ object Cards {
      * window whose progress went back is revoked (count back, claim released, correction entry), and a redo reuses its
      * frozen card and rarity.
      */
-    fun milestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String? = null): RpgState {
+    fun milestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String? = null, approved: Boolean = MILESTONES_APPROVED): RpgState {
         val c0 = st.cards
-        if (!active(c0) || c0.msFrom <= 0 || now < c0.msFrom) return st
+        // ChatGPT F03: off in production whatever the save says (a saved or imported msFrom never switches it on).
+        if (!approved || !active(c0) || c0.msFrom <= 0 || now < c0.msFrom) return st
         val c1 = baselines(c0, bosses, items)
         val due = due(c1, bosses, items).map { (k, item, ro) -> entId(k, item, ro.first, ro.second) to Triple(k, item, ro) }.toMap()
         var s = if (c1 === c0) st else st.copy(cards = c1)
@@ -400,28 +426,51 @@ object Cards {
         return if (cat == local.cat) local else local.copy(cat = cat)
     }
 
-    /** Whether a saved card book is valid (null) or what is wrong with it; a backup with a damaged book is refused. */
-    fun problem(c: CardBook): String? {
+    private val USE_WHY = setOf("undo", "album", "other", "reconcile", "craft")
+    private val MS_KINDS = KINDS.toSet()
+
+    /**
+     * Whether a saved card book is valid (null) or what is wrong with it; a backup with a damaged book is refused whole
+     * and the save is not touched (ChatGPT F01: bounds first, so nothing large is ever allocated or summed in Int).
+     * [approved]: milestone grants approved (G05/G19); while not, any milestone state is refused (ChatGPT F03).
+     */
+    fun problem(c: CardBook, approved: Boolean = MILESTONES_APPROVED): String? {
         if (c.version !in 0..VERSION) return "cards from a newer version of Hobbies"
-        if (c.from < 0 || c.seq < 0 || c.msFrom < 0 || c.crafts < 0) return "an invalid card time or count"
-        if (c.version == 0 && (c.from != 0L || c.legacy.isNotEmpty() || c.acq.isNotEmpty() || c.used.isNotEmpty() || c.ents.isNotEmpty() || c.folded.isNotEmpty()))
+        if (c.from < 0 || c.seq < 0 || c.msFrom < 0 || c.crafts < 0 || c.lcp < 0 || c.rec < 0) return "an invalid card time or count"
+        if (c.version == 0 && (c.from != 0L || c.seq != 0L || c.lcp != 0L || c.rec != 0L || c.legacy.isNotEmpty() || c.acq.isNotEmpty() || c.used.isNotEmpty() || c.ents.isNotEmpty() || c.folded.isNotEmpty() || c.msFrom != 0L || c.msBase.isNotEmpty()))
             return "card records without a start"
         if (c.version >= VERSION && c.from <= 0) return "card records without a start"
+        // Bounds (folding keeps real books far below these).
+        if (c.acq.size > FOLD_AT || c.used.size > FOLD_AT || c.folded.size > MAX_FOLDED || c.legacy.size > MAX_FOLDED || c.cat.size > MAX_FOLDED ||
+            c.ents.size > MAX_FOLDED || c.msBase.size > MAX_FOLDED || c.seen.size > MAX_FOLDED || c.spoil.size > 100) return "a card book that is too large"
         // P5-14 fields: empty until then.
         if (c.crafts != 0 || c.pity.isNotEmpty()) return "card crafting from a newer version of Hobbies"
-        if (c.legacy.any { (k, n) -> k.isBlank() || n <= 0 }) return "an invalid legacy card count"
-        if (c.acq.any { it.card.isBlank() || it.ref.isBlank() || it.src !in SOURCES || it.luck !in 0..Perk.LUCKY.max }) return "an invalid card record"
-        if (c.used.any { it.card.isBlank() || it.ref.isBlank() || it.n <= 0 }) return "an invalid card record"
-        if (c.folded.any { it.card.isBlank() || it.n <= 0 || (it.src.removePrefix("-").isBlank()) }) return "an invalid card record"
+        if (c.legacy.any { (k, n) -> k.isBlank() || n <= 0 || n > MAX_COUNT }) return "an invalid legacy card count"
+        if (c.acq.any { it.card.isBlank() || it.ref.isBlank() || it.src !in SOURCES || it.luck !in 0..Perk.LUCKY.max || it.at < 0 }) return "an invalid card record"
+        if (c.used.any { it.card.isBlank() || it.ref.isBlank() || it.n <= 0 || it.n > MAX_COUNT || it.why !in USE_WHY || it.at < 0 }) return "an invalid card record"
+        if (c.folded.any { f -> f.card.isBlank() || f.n <= 0 || f.n > MAX_COUNT || f.first > f.last ||
+                (if (f.src.startsWith("-")) f.src.removePrefix("-") !in USE_WHY else f.src !in SOURCES) }) return "an invalid card record"
+        if (c.folded.groupBy { it.card to it.src }.any { it.value.size > 1 }) return "an invalid card record"
+        // ChatGPT F03: while milestone grants are not approved, no milestone state at all (an imported msFrom never
+        // switches provisional rewards on).
+        if (!approved && (c.msFrom != 0L || c.msBase.isNotEmpty() || c.ents.isNotEmpty() || c.cat.isNotEmpty()))
+            return "milestone cards from a newer version of Hobbies"
         for ((id, e) in c.ents) {
-            if (e.id != id || e.kind !in KINDS || e.card != cardOf(id) || e.item <= 0 || e.run < 1 || e.ord < 0) return "a milestone card whose id doesn't match it"
+            if (e.id != id || e.kind !in MS_KINDS || e.card != cardOf(id) || e.item <= 0 || e.run < 1 || e.ord < 0 || e.at < 0) return "a milestone card whose id doesn't match it"
             if (id != entId(e.kind, e.item, e.run, e.ord)) return "a milestone card whose id doesn't match it"
             if (runCatching { Rarity.valueOf(e.rarity) }.isFailure) return "a milestone card of an unknown rarity"
+            val line = c.cat[e.card] ?: return "a milestone card without its catalog line"
+            if (line.kind != e.kind || line.rarity != e.rarity || line.item != e.item) return "a milestone card that doesn't match its catalog line"
         }
         if (c.ents.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
+        if (c.msBase.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
+        if (c.msBase.any { (k, v) -> k.isBlank() || v < 0 || v > 100_000 }) return "an invalid milestone baseline"
+        val entCards = c.ents.values.map { it.card }.toSet()
         for ((k, cat) in c.cat) {
             if (!safeNewId(k)) return "a card with an invalid id"
-            if (cat.kind !in KINDS && cat.kind !in setOf("booster", "mythic", "craft")) return "a card of an unknown kind"
+            if (cat.kind !in MS_KINDS && cat.kind !in setOf("booster", "mythic", "craft")) return "a card of an unknown kind"
+            if (cat.kind in MS_KINDS && k !in entCards) return "a milestone card without its entitlement"
+            if (cat.kind !in MS_KINDS) return "a card from a newer version of Hobbies" // boosters / mythic / crafts come later
             if (runCatching { Rarity.valueOf(cat.rarity) }.isFailure || cat.item < 0 || cat.name.length > 120) return "a card with an invalid catalog line"
         }
         if (c.fav.size > FAV_MAX || c.fav.toSet().size != c.fav.size || c.fav.any { it.isBlank() }) return "an invalid favourites cabinet"
@@ -430,10 +479,18 @@ object Cards {
         return null
     }
 
-    /** The whole hero's cards (a backup check): the book is valid and the new-id guard holds for every owned card. */
-    fun problem(st: RpgState): String? {
-        problem(st.cards)?.let { return it }
+    /**
+     * The whole hero's cards (a backup check): the book is valid, counts are in range, the new-id guard holds for every
+     * owned card, and (ChatGPT F01) a rolled-out book explains every count exactly (`legacy + acq - used = stickers`).
+     * Every writer keeps it so in the same write (HeroBook update, load clean-up, online replace, restore clean-up).
+     */
+    fun problem(st: RpgState, approved: Boolean = MILESTONES_APPROVED): String? {
+        problem(st.cards, approved)?.let { return it }
+        if (st.stickers.any { (k, n) -> k.isBlank() || n < 0 || n > MAX_COUNT }) return "an invalid card count"
         val bad = st.stickers.keys.firstOrNull { it.startsWith(KIND + "_") && !safeNewId(it) }
-        return if (bad != null) "a card with an invalid id" else null
+        if (bad != null) return "a card with an invalid id"
+        if (!invariant(st)) return "card records that don't match the card counts"
+        for (e in st.cards.ents.values) if ((e.id in st.claimed) == e.revoked) return "a milestone card whose claim doesn't match it"
+        return null
     }
 }

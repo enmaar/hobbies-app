@@ -138,15 +138,70 @@ class P511Test {
         assertEquals(st, Cards.note(st, t0))
     }
 
-    @Test fun records_foldAbove2000_invariantKept() {
+    @Test fun records_foldAbove2000_exactTotals_acrossLedgerCheckpointFolds() {
+        // ChatGPT additional check: 4,200 rewards through the ledger guard as HeroBook writes them, so the ledger folds its
+        // checkpoint (above 4,000 entries) while the card records fold too. Every acquisition is counted exactly once.
         var st = Cards.activate(Ledger.ensure(RpgState(heroClass = "MONK"), t0, "update"), t0)
-        repeat(2100) { n -> st = RewardRound.pay(st, listOf(RpgEvent("chest:${n + 1}", "chest", 0, 0, "daily", "c")), t0 + n, false) { _, _ -> stk(if (n % 2 == 0) "FF9:alpha" else "FFX:beta") }.state }
+        val cpAt = st.ledger.cp!!.at
+        val n = 4200
+        repeat(n) { k ->
+            val before = st
+            val paid = RewardRound.pay(before, listOf(RpgEvent("chest:${k + 1}", "chest", 0, 0, "daily", "c")), t0 + k, false) { _, _ -> stk(if (k % 2 == 0) "FF9:alpha" else "FFX:beta") }.state
+            st = Cards.note(Ledger.guard(before, paid, t0 + k), t0 + k)
+        }
+        assertTrue("the ledger folded", (st.ledger.cp?.folded ?: 0) > 0)
+        assertEquals("a fold keeps the checkpoint time", cpAt, st.ledger.cp!!.at)
         assertTrue(st.cards.acq.size <= Cards.FOLD_AT)
-        assertTrue(st.cards.folded.isNotEmpty())
-        val f = st.cards.folded.first { it.card == "FF9:alpha" }
-        assertEquals("chest", f.src)
-        assertTrue(f.first <= f.last)
+        val gains = st.cards.acq.size + st.cards.folded.filter { !it.src.startsWith("-") }.sumOf { it.n }
+        assertEquals(n, gains)
+        assertTrue("no artificial removals", st.cards.used.isEmpty() && st.cards.folded.none { it.src.startsWith("-") })
+        assertEquals("no reconciling", 0L, st.cards.rec)
+        assertTrue(st.cards.acq.none { it.src == "import" } && st.cards.folded.none { it.src == "import" })
+        assertEquals(mapOf("FF9:alpha" to n / 2, "FFX:beta" to n / 2), st.stickers)
         assertTrue(Cards.invariant(st))
+        assertNull(Cards.problem(st))
+    }
+
+    @Test fun reconcileCount_isTakenBeforeFolding_andLargeDifferencesAreOneLine() {
+        // ChatGPT F04: a reconcile that pushes the records over the fold threshold is still counted in full.
+        var st = Cards.activate(Ledger.ensure(RpgState(heroClass = "MONK"), t0, "update"), t0)
+        st = st.copy(stickers = mapOf("FF9:alpha" to 1990), cards = st.cards.copy(acq = List(1990) { CardAcq("chest:${it + 1}", "FF9:alpha", t0, "chest") }))
+        assertTrue(Cards.invariant(st))
+        val after = Cards.note(st.copy(stickers = mapOf("FF9:alpha" to 2040)), t0 + min)
+        assertTrue("folded", after.cards.folded.isNotEmpty())
+        assertEquals(50L, Cards.reconciled(st.cards, after.cards))
+        assertTrue(Cards.invariant(after))
+        // ChatGPT F01: a huge unexplained count is one folded line, never a million records.
+        val big = Cards.note(st.copy(stickers = mapOf("FF9:alpha" to 1990 + 900_000)), t0 + min)
+        assertTrue(big.cards.acq.size <= Cards.FOLD_AT)
+        assertEquals(900_000L, Cards.reconciled(st.cards, big.cards))
+        assertTrue(Cards.invariant(big))
+    }
+
+    @Test fun heroBook_consistentImmediately_afterLoadCleanupReplaceAndRestart() = kotlinx.coroutines.runBlocking {
+        // ChatGPT F02: no extra update needed; also after a restart, and the backup of that hero passes.
+        val dir = kotlin.io.path.createTempDirectory("p511now").toFile()
+        val now = t0 + min
+        val rolled = Cards.activate(hero(mapOf("FF9:gone" to 2)), t0)
+        HeroBook(dir, clock = { now }).replaceExact(rolled, "restore", imported = false)
+        fun backupOk(st: RpgState) = BackupCheck.inspect(BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", now)), true) is Inspection.Ok
+        val b = book(dir, { now }, known(rolled) - "FF9:gone")
+        assertNull(b.state.value.stickers["FF9:gone"])
+        assertTrue("album trade booked in the load write", Cards.invariant(b.state.value) && b.state.value.cards.used.any { it.why == "album" })
+        assertTrue(backupOk(b.state.value))
+        val restarted = book(dir, { now }, known(rolled) - "FF9:gone").state.value
+        assertEquals(b.state.value, restarted)
+        // The online copy replaces the hero: consistent before anything else is written, and after a restart.
+        val online = Ledger.forCloud(restarted).let { it.copy(stickers = it.stickers + ("FFX:new" to 3) - "SO3:gamma") }
+        assertTrue(b.replaceFromCloud(online))
+        assertTrue(Cards.invariant(b.state.value))
+        assertTrue(backupOk(b.state.value))
+        val again = book(dir, { now }, known(rolled) + ("FFX:new" to stk("FFX:new"))).state.value
+        assertTrue(Cards.invariant(again) && backupOk(again))
+        // A damaged (hand-edited) file is reconciled in the load write, so its backups pass too.
+        HeroBook(dir, clock = { now }).replaceExact(again.copy(stickers = again.stickers + ("FFX:beta" to 40)), "restore", imported = false)
+        val healed = book(dir, { now }, known(again)).state.value
+        assertTrue(Cards.invariant(healed) && backupOk(healed))
     }
 
     // ------------------------------------------------------------------ backup, online row, merge (AC 2)
@@ -172,17 +227,29 @@ class P511Test {
         assertTrue(refused(st.copy(cards = st.cards.copy(fav = List(10) { "FF9:x$it" }))))
         assertTrue(refused(st.copy(cards = st.cards.copy(crafts = 1))))
         assertTrue(refused(st.copy(cards = st.cards.copy(cat = mapOf("FF9:crd_x" to CardCat("q25", "COMMON", 1, "x"))))))
+        // ChatGPT F01: counts that the records don't explain, oversized lists and absurd counts are refused whole.
+        assertTrue(refused(st.copy(stickers = st.stickers + ("FFX:beta" to 9))))
+        assertTrue(refused(st.copy(cards = st.cards.copy(acq = List(Cards.FOLD_AT + 1) { CardAcq("x$it", "FF9:alpha", t0, "import") }))))
+        assertTrue(refused(st.copy(stickers = st.stickers + ("FF9:alpha" to Cards.MAX_COUNT + 1))))
+        assertTrue(refused(st.copy(cards = st.cards.copy(used = listOf(CardUse("x", "FF9:alpha", t0, 1, "mystery"))))))
         val e = Cards.entId("q50", 4, 1, 50)
         val ent = CardEnt(e, "q50", 4, 1, 50, Cards.cardOf(e), "RARE", t0)
         assertTrue("ents while switched off", refused(st.copy(cards = st.cards.copy(ents = mapOf(e to ent)))))
         assertTrue("wrong card for its id", refused(st.copy(cards = st.cards.copy(msFrom = t0, ents = mapOf(e to ent.copy(card = Cards.cardOf("x")))))))
-        assertFalse(refused(st.copy(cards = st.cards.copy(msFrom = t0, ents = mapOf(e to ent)))))
+        val withCat = st.cards.copy(msFrom = t0, ents = mapOf(e to ent), cat = mapOf(ent.card to CardCat("q50", "RARE", 4, "Made-up")))
+        // ChatGPT F03: while milestone grants aren't approved, any milestone state (an imported msFrom too) is refused.
+        assertTrue(refused(st.copy(cards = withCat)))
+        assertTrue(refused(st.copy(cards = st.cards.copy(msFrom = t0))))
+        // With approval (a later batch), a consistent entitlement passes; an inconsistent one doesn't.
+        assertNull(Cards.problem(withCat, approved = true))
+        assertNotNull(Cards.problem(withCat.copy(cat = emptyMap()), approved = true))
+        assertNotNull(Cards.problem(withCat.copy(cat = mapOf(ent.card to CardCat("q75", "RARE", 4, "Made-up"))), approved = true))
         assertTrue("cards in a format-23 file", refused(st, version = 23))
         assertFalse("an older file without cards", refused(st.copy(cards = CardBook()), version = 23))
     }
 
     @Test fun onlineRow_carriesOnlyTheShownParts_mergeAndReplaceKeepThePhonesBook() {
-        val local = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), cat = mapOf(Cards.cardOf("a") to CardCat("q25", "COMMON", 1, "Made-up")))) }
+        val local = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), seen = listOf("FFX:beta"))) }
         val cloud = Ledger.forCloud(local).cards
         assertTrue(cloud.acq.isEmpty() && cloud.legacy.isEmpty() && cloud.ents.isEmpty() && cloud.used.isEmpty() && cloud.from == 0L)
         assertEquals(local.cards.fav, cloud.fav)
@@ -194,7 +261,8 @@ class P511Test {
         val merged = RewardRound.mergeRemote(local, remote)
         assertEquals(local.cards.acq, merged.cards.acq)
         assertEquals(local.cards.legacy, merged.cards.legacy)
-        assertTrue(extra.first in merged.cards.cat)
+        // ChatGPT F03: an online milestone catalog line while milestones are off is refused (never taken).
+        assertFalse(extra.first in merged.cards.cat)
         // The count difference is booked on the next write (nothing paid), so the invariant holds again.
         val after = Cards.note(Ledger.guard(local, merged, t0 + min), t0 + min)
         assertTrue(Cards.invariant(after))
@@ -213,7 +281,11 @@ class P511Test {
     @Test fun milestones_offWhileMsFromIsZero() {
         val st = Cards.activate(hero(), t0)
         val i = item(5)
-        assertEquals(st, Cards.milestones(st, listOf(boss(i, 90, dead = true)), listOf(i), t0 + min))
+        assertEquals(st, Cards.milestones(st, listOf(boss(i, 90, dead = true)), listOf(i), t0 + min, approved = true))
+        // ChatGPT F03: production stays off even with msFrom stamped (an imported or saved stamp never switches it on).
+        val stamped = Cards.activateMilestones(st, listOf(boss(i, 10)), listOf(i), t0)
+        assertFalse(Cards.MILESTONES_APPROVED)
+        assertEquals(stamped, Cards.milestones(stamped, listOf(boss(i, 90, dead = true)), listOf(i), t0 + min))
     }
 
     @Test fun milestones_afterActivation_onlyCrossingsAfterTheBaseline_overlapping_once() {
@@ -222,7 +294,7 @@ class P511Test {
         st = Cards.activateMilestones(st, listOf(boss(i, 30)), listOf(i), t0)
         assertEquals(30, st.cards.msBase["5"])
         // 30 % -> finished in one log: 50, 75 and the finish = three entitlements (25 % was before the baseline).
-        st = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), t0 + min, "2026-11-30")
+        st = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), t0 + min, "2026-11-30", approved = true)
         st = Cards.note(st, t0 + min)
         val ids = st.cards.ents.keys
         assertEquals(setOf(Cards.entId("q50", 5, 1, 50), Cards.entId("q75", 5, 1, 75), Cards.entId("finish", 5, 1, 1)), ids)
@@ -233,42 +305,42 @@ class P511Test {
         assertTrue(st.cards.acq.takeLast(3).all { it.src == "milestone" })
         assertTrue(Cards.invariant(st) && st.ledger.issues.isEmpty())
         // A retry / second round pays nothing again.
-        val again = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), t0 + 2 * min)
+        val again = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), t0 + 2 * min, approved = true)
         assertEquals(st, again)
-        assertNull(Cards.problem(st))
+        assertNull(Cards.problem(st, approved = true))
     }
 
     @Test fun milestones_titleSeenFirstAfterActivation_paysNothingForThePast() {
         val i = item(6)
         var st = Cards.activateMilestones(Cards.activate(hero(), t0), emptyList(), emptyList(), t0)
-        st = Cards.milestones(st, listOf(boss(i, 60)), listOf(i), t0 + min)
+        st = Cards.milestones(st, listOf(boss(i, 60)), listOf(i), t0 + min, approved = true)
         assertTrue(st.cards.ents.isEmpty())
         assertEquals(60, st.cards.msBase["6"])
-        st = Cards.milestones(st, listOf(boss(i, 76)), listOf(i), t0 + 2 * min)
+        st = Cards.milestones(st, listOf(boss(i, 76)), listOf(i), t0 + 2 * min, approved = true)
         assertEquals(setOf(Cards.entId("q75", 6, 1, 75)), st.cards.ents.keys)
     }
 
     @Test fun milestones_undoInsideTheWindowRevokes_redoSameCard_afterTheWindowKept() {
         val i = item(7)
         var st = Cards.activateMilestones(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), t0)
-        st = Cards.note(Cards.milestones(st, listOf(boss(i, 26)), listOf(i), t0 + min), t0 + min)
+        st = Cards.note(Cards.milestones(st, listOf(boss(i, 26)), listOf(i), t0 + min, approved = true), t0 + min)
         val id = Cards.entId("q25", 7, 1, 25)
         val card = Cards.cardOf(id)
         assertEquals(1, st.stickers[card])
         // Undo: back under 25 % within the window.
-        st = Cards.note(Cards.milestones(st, listOf(boss(i, 24)), listOf(i), t0 + 2 * min), t0 + 2 * min)
+        st = Cards.note(Cards.milestones(st, listOf(boss(i, 24)), listOf(i), t0 + 2 * min, approved = true), t0 + 2 * min)
         assertNull(st.stickers[card])
         assertFalse(id in st.claimed)
         assertTrue(st.cards.ents[id]!!.revoked)
         assertTrue(Cards.invariant(st) && st.ledger.issues.isEmpty())
         // Redo: the same id, card and rarity, paid once.
-        st = Cards.note(Cards.milestones(st, listOf(boss(i, 25)), listOf(i), t0 + 3 * min), t0 + 3 * min)
+        st = Cards.note(Cards.milestones(st, listOf(boss(i, 25)), listOf(i), t0 + 3 * min, approved = true), t0 + 3 * min)
         assertEquals(1, st.stickers[card])
         assertEquals(card, st.cards.ents[id]!!.card)
         assertFalse(st.cards.ents[id]!!.revoked)
         // After the Undo window it stays, whatever the progress does.
         val later = t0 + 3 * min + Surprises.UNDO_WINDOW_MS
-        st = Cards.milestones(st, listOf(boss(i, 5)), listOf(i), later)
+        st = Cards.milestones(st, listOf(boss(i, 5)), listOf(i), later, approved = true)
         assertEquals(1, st.stickers[card])
         assertTrue(Cards.invariant(Cards.note(st, later)))
     }
@@ -277,7 +349,7 @@ class P511Test {
         val s = Item(id = 8, title = "Made-up Series", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = 2, episode = 1, seasonEpisodes = "10,10,10")
         var st = Cards.activateMilestones(Cards.activate(hero(), t0), emptyList(), listOf(s), t0)
         assertEquals(2, st.cards.msBase["s:8"])
-        st = Cards.milestones(st, emptyList(), listOf(s.copy(season = 3)), t0 + min)
+        st = Cards.milestones(st, emptyList(), listOf(s.copy(season = 3)), t0 + min, approved = true)
         assertEquals(setOf(Cards.entId("season", 8, 1, 2)), st.cards.ents.keys)
     }
 
@@ -291,16 +363,16 @@ class P511Test {
         var st = Cards.activate(hero(), t0).copy(perks = mapOf(Perk.LUCKY.name to 7))
         st = RewardRound.pay(st, listOf(RpgEvent("chest:5", "chest", 0, 0, "daily", "c")), t0 + min, false) { _, _ -> stk("FF9:alpha") }.state
         assertEquals(Perk.LUCKY.max, st.cards.acq.last().luck)
-        assertNull(Cards.problem(st))
+        assertNull(Cards.problem(st, approved = true))
     }
 
     @Test fun milestones_aTitleLeavingTheRoundInsideTheWindowKeepsItsCard() {
         val i = item(9)
         var st = Cards.activateMilestones(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), t0)
-        st = Cards.milestones(st, listOf(boss(i, 30)), listOf(i), t0 + min)
+        st = Cards.milestones(st, listOf(boss(i, 30)), listOf(i), t0 + min, approved = true)
         val card = Cards.cardOf(Cards.entId("q25", 9, 1, 25))
         assertEquals(1, st.stickers[card])
-        st = Cards.milestones(st, emptyList(), emptyList(), t0 + 2 * min) // switched off / archived: not judged
+        st = Cards.milestones(st, emptyList(), emptyList(), t0 + 2 * min, approved = true) // switched off / archived: not judged
         assertEquals(1, st.stickers[card])
     }
 
@@ -333,7 +405,7 @@ class P511Test {
         assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
     }
 
-    @Test fun heroBook_replaceFromCloud_keepsTheBook_reconcilesOnTheNextWrite_paysNothing() = kotlinx.coroutines.runBlocking {
+    @Test fun heroBook_replaceFromCloud_keepsTheBook_reconcilesInsideTheReplace_paysNothing() = kotlinx.coroutines.runBlocking {
         val dir = kotlin.io.path.createTempDirectory("p511cloud").toFile()
         var now = t0
         val local = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"))) }
@@ -342,15 +414,23 @@ class P511Test {
         val b = book(dir, { now }, known(local) + ("FFX:new" to stk("FFX:new")), reports)
         val online = Ledger.forCloud(local).let { it.copy(stickers = it.stickers + ("FFX:new" to 1) - "SO3:gamma") }
         assertTrue(b.replaceFromCloud(online))
-        assertEquals(local.cards.acq, b.state.value.cards.acq)
+        // F02: reconciled inside the replace write itself: the old records stay, one import line for the new copy.
+        val rep = b.state.value.cards
+        assertEquals(local.cards.acq, rep.acq.take(local.cards.acq.size))
+        assertEquals(listOf("FFX:new" to "import"), rep.acq.drop(local.cards.acq.size).map { it.card to it.src })
+        assertTrue(rep.used.any { it.card == "SO3:gamma" && it.why == "reconcile" })
+        assertEquals(listOf("FF9:alpha"), rep.fav)
+        val replaced = b.state.value
         now += min
         val after = b.update { it }.state
         assertTrue(Cards.invariant(after))
+        assertEquals("nothing left to reconcile on the next write", replaced.cards.acq, after.cards.acq)
         assertEquals(online.stickers, after.stickers)
         assertEquals(online.gold, after.gold)
         assertEquals(online.claimed, after.claimed)
         assertNull(Cards.problem(after))
         assertTrue("reconciling is reported, never silent", "card records" in reports)
+        assertTrue("consistent right after the replace", Cards.invariant(b.state.value))
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), after, PortableSettings(), true, "test", now))
         assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
     }

@@ -909,7 +909,8 @@ class RpgStore(private val context: Context) {
      */
     fun normalize(s: RpgState, why: String = "restore"): RpgState = runCatching {
         if (!StickerMigration.migrate(s).changed) s
-        else { val now = System.currentTimeMillis(); StickerMigration.migrate(Ledger.ensure(s, now, why), now = now).state }
+        // P5-11 ChatGPT F02: a rolled-out card book books the trade (`used`, album) in the same hero that is written.
+        else { val now = System.currentTimeMillis(); Cards.note(StickerMigration.migrate(Ledger.ensure(s, now, why), now = now).state, now) }
     }.getOrDefault(s)
 
     /** The full saved state for a backup file (pending celebrations included). */
