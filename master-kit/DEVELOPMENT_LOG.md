@@ -164,3 +164,4 @@ Date | batch | commit/version | changes | tests/evidence | owner approval | deci
 - 2026-12-15: P5-02b numbers follow-up built (D291 "Balanced": sized quests, busy day, sized raid, goal pay); simulator rpg/sim/QuestNumbersSimTest.kt.
 - 2026-12-15: P5-03b reward vault (RISKY, one-time move + backup format 19, D189): rounds 8.4 / 8.4 → 9.2 / 9.0 accept (`reports/P5-03b.md`).
 - 2026-12-15: P5-08p companion rig proof (LOW-RISK, Hobbies Test only, D217): two code-drawn puppet companions beside the hero (four-legged, bird), five actions, 3/4/5 forms, local evolution clip; reviews 8.8 / 8.4, one fix round, final 9.3 / 9.2 (`reports/P5-08p.md`). Paid lab pictures wait for a G07 envelope card; D222 taste card goes to the owner.
+- 2026-12-15: P5-08p lab part (D313): 10 lab pictures (run 13, all settled, within EUR 2) cut into 35 painted puppet pieces on the companion rig, Hobbies Test only, Painted/Code chip; reviews 9.3 / 9.2 (`reports/P5-08p.md`).

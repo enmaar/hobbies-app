@@ -528,3 +528,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - `CompanionRig.REACH` is an estimate (true final reach incl. snout, tail, sleep marks and squash is ~1.6 units vs 1.45) and `place()` ignores the camera zoom: measure real extents per plan when the clamp matters.
 - Calm hours, driving (clips wait in the vault, D187) and bedtime (sleep pose, clips wait, D188) for companions are product-renderer rules, not in the proof; in calm hours the clip runs on motion time (~6 s).
 - One global proof state: two scenes drawing at once with different clocks would restart a clip each frame (proof only).
+
+## P5-08p painted pieces (D313), review lows, 2026-12-15 (for P5-08a/b)
+- Painted pieces pivot at their own `rig.tsv` points, not `CompanionPainter.joint()`; no test ties the two (by design for the proof; the product renderer needs one joint table per painting).
+- Painted light is fixed; it does not follow the scene light or facing. No blink, no ear piece.
+- PAINTED_SHOWN reports the switch, not that bitmaps were drawn; the smoke check does not prove the clip cross-fade uses painted pieces (a crash would still be caught).
+- 5 forms reuse painting 3 twice (that step only changes size); 3 forms skip painting 2.
+- A failed art load is retried on every Hero visit (harmless); no Robolectric test of `paintedBody`.
+- Small grey joint caps remain on two quad bodies and the bird wing roots: ask the image prompt for no visible cut faces.
