@@ -1,0 +1,163 @@
+package com.hobbies.tracker.data
+
+import com.hobbies.tracker.rpg.GoalBook
+import com.hobbies.tracker.rpg.PersonalGoal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/** P6-10 proof (early design §6 AC 1-5): the derived year in review. */
+class YearReviewTest {
+    private val utc = ZoneOffset.UTC
+    private fun at(y: Int, m: Int, d: Int, h: Int = 12, min: Int = 0, zone: ZoneId = utc) = LocalDateTime.of(y, m, d, h, min).atZone(zone).toInstant().toEpochMilli()
+    private val calendar: (Long) -> LocalDate = { java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate() }
+    /** The game day: 04:00 to 04:00 (like DayClock). */
+    private val gameDay: (Long) -> LocalDate = { java.time.Instant.ofEpochMilli(it).atZone(utc).minusHours(4).toLocalDate() }
+    private val far = Long.MAX_VALUE
+    private fun item(id: Long, title: String = "T$id", added: Long = 0, finished: Long? = null, rating: Int? = null, note: String? = null, fav: Boolean? = null) =
+        Item(id, title, MediaType.MANGA, Moment.QUICK, if (finished != null) Status.FINISHED else Status.ACTIVE, addedAt = added, finishedAt = finished, rating = rating, note = note, favorite = fav)
+    private fun log(id: Long, t: Long, min: Int, kind: String = ProgressRules.KIND_PLUS, item: Long = 1, moment: Moment = Moment.QUICK) =
+        LogEntry(id, item, moment, MediaType.MANGA, t, min, if (kind == ProgressRules.KIND_FINISH) 0.0 else 1.0, kind)
+
+    @Test fun leapYearHas366DaysAndCountsTheTwentyNinth() {
+        val r = YearReview.of(2024, listOf(item(1)), listOf(log(1, at(2024, 2, 29), 30)), far, LocalDate.of(2025, 1, 5), calendar)
+        assertEquals(366, r.days)
+        assertEquals(366, r.daysSoFar)
+        assertEquals(30, r.months[1].total)
+        assertEquals(365, YearReview.of(2025, emptyList(), emptyList(), far, LocalDate.of(2026, 1, 5), calendar).days)
+    }
+
+    @Test fun yearBoundaryFollowsTheGameDayAndTheZone() {
+        val t = at(2026, 1, 1, 1, 30) // 01:30 on 1 January: still 31 December's game day
+        val logs = listOf(log(1, t, 20))
+        assertEquals(20, YearReview.of(2025, listOf(item(1)), logs, far, LocalDate.of(2026, 2, 1), gameDay).total)
+        assertEquals(0, YearReview.of(2026, listOf(item(1)), logs, far, LocalDate.of(2026, 2, 1), gameDay).total)
+        // The same moment in two zones: 23:30 UTC on 31 Dec is already 1 January in Auckland.
+        val u = at(2025, 12, 31, 23, 30)
+        val akl = ZoneId.of("Pacific/Auckland")
+        val inAkl: (Long) -> LocalDate = { java.time.Instant.ofEpochMilli(it).atZone(akl).toLocalDate() }
+        assertEquals(15, YearReview.of(2025, listOf(item(1)), listOf(log(1, u, 15)), far, LocalDate.of(2026, 3, 1), calendar).total)
+        assertEquals(15, YearReview.of(2026, listOf(item(1)), listOf(log(1, u, 15)), far, LocalDate.of(2026, 3, 1), inAkl).total)
+    }
+
+    @Test fun futureLogsWaitAndTotalsEqualTheRecords() {
+        val now = at(2026, 6, 1)
+        val logs = listOf(
+            log(1, at(2026, 1, 3), 10), log(2, at(2026, 3, 4), 40, ProgressRules.KIND_TIMER), log(3, at(2026, 3, 5), 25, ProgressRules.KIND_SYNC),
+            log(4, at(2026, 5, 31), 5), log(5, at(2026, 9, 9), 999), // later than now: not counted yet
+        )
+        val r = YearReview.of(2026, listOf(item(1)), logs, now, LocalDate.of(2026, 6, 1), calendar)
+        assertEquals(1, r.future)
+        assertEquals(4, r.logs)
+        assertEquals(65, r.measured)
+        assertEquals(15, r.estimated)
+        assertEquals(80, r.total)
+        assertEquals(r.total, r.months.sumOf { it.total })
+        assertEquals(logs.filter { it.at <= now }.sumOf { it.minutes }, r.total)
+        assertEquals(152, r.daysSoFar)
+        assertEquals(4, r.activeDays)
+        assertEquals(2, r.longestRun)
+        assertEquals(3, r.bestMonth?.monthValue)
+    }
+
+    @Test fun firstFinishesReplaysAndImportedAreApart() {
+        val items = listOf(
+            item(1, "Again", added = at(2025, 1, 1), finished = at(2026, 8, 1)),
+            item(2, "Typed in", added = at(2026, 2, 2), finished = at(2026, 2, 2), rating = 5),
+            item(3, "Web only", added = at(2026, 1, 1), finished = at(2026, 4, 4), rating = 4),
+        )
+        val logs = listOf(
+            log(1, at(2025, 11, 1), 0, ProgressRules.KIND_FINISH, item = 1), // first finish last year
+            log(2, at(2026, 8, 1), 0, ProgressRules.KIND_FINISH, item = 1),  // finished again this year: a replay
+        )
+        val r = YearReview.of(2026, items, logs, far, LocalDate.of(2026, 12, 31), calendar)
+        assertEquals(listOf(3L), r.firsts.map { it.itemId })
+        assertEquals(listOf(1L), r.replays.map { it.itemId })
+        assertEquals(listOf(2L), r.imported.map { it.itemId })
+        assertEquals(listOf(3L), r.favourites.map { it.itemId }) // a typed-in title is no favourite of this year
+        assertEquals(1, YearReview.of(2025, items, logs, far, LocalDate.of(2026, 12, 31), calendar).firsts.size)
+        // A finish log within a minute of the title's finish is the same finish (never counted twice).
+        val one = YearReview.finishes(2026, listOf(item(4, added = 0, finished = at(2026, 5, 5, 12, 0))), listOf(log(9, at(2026, 5, 5, 12, 0) - 20_000, 0, ProgressRules.KIND_FINISH, item = 4)), far, calendar)
+        assertEquals(1, one.size)
+    }
+
+    @Test fun emptyYearIsFriendly() {
+        val r = YearReview.of(2026, emptyList(), emptyList(), far, LocalDate.of(2026, 12, 15), calendar)
+        assertTrue(r.empty)
+        assertEquals(12, r.months.size)
+        assertEquals(0, r.total)
+        assertEquals(null, r.bestMonth)
+        val tale = YearReview.adventure(r.months[0])
+        assertTrue(tale.lines.isNotEmpty())
+        assertTrue(YearReview.shareText(r, YearReview.Part.entries.toSet()).startsWith("My hobby year 2026"))
+    }
+
+    @Test fun shareTextHoldsOnlyWhatIsSwitchedOn() {
+        val items = listOf(item(1, "Starlit Title", added = at(2026, 1, 1), finished = at(2026, 3, 3), rating = 5, note = "my private thought"))
+        val logs = listOf(log(1, at(2026, 2, 2), 30), log(2, at(2026, 3, 3), 0, ProgressRules.KIND_FINISH))
+        val r = YearReview.of(2026, items, logs, far, LocalDate.of(2026, 12, 31), calendar)
+        val notes = mapOf(1L to "my private thought")
+        val def = YearReview.shareText(r, YearReview.Part.entries.filter { it.default }.toSet(), notes)
+        assertTrue(def.contains("Starlit Title"))
+        assertFalse(def.contains("private thought"))
+        assertFalse(Regex("""\b\d{7,}\b""").containsMatchIn(def))
+        assertTrue(YearReview.shareText(r, setOf(YearReview.Part.NOTES), notes).contains("my private thought"))
+        val totalsOnly = YearReview.shareText(r, setOf(YearReview.Part.TOTALS), notes)
+        assertFalse(totalsOnly.contains("Starlit"))
+        assertEquals("My hobby year 2026", YearReview.shareText(r, emptySet(), notes))
+    }
+
+    @Test fun noTimeSavedClaimsAndTalesHoldNoTitles() {
+        val (items, logs) = YearReview.Demo.build(2025, utc, far)
+        val r = YearReview.of(2025, items, logs, far, LocalDate.of(2026, 1, 10), calendar)
+        val texts = r.months.flatMap { m -> YearReview.adventure(m).let { listOf(it.title) + it.lines } } + YearReview.shareText(r, YearReview.Part.entries.toSet())
+        texts.forEach { assertFalse(it, it.lowercase().contains("saved")) }
+        r.months.forEach { m -> YearReview.adventure(m).lines.forEach { l -> items.forEach { i -> assertFalse(l, l.contains(i.title)) } } }
+        // The same month always gives the same tale.
+        assertEquals(YearReview.adventure(r.months[5]), YearReview.adventure(r.months[5]))
+    }
+
+    @Test fun demoYearIsDeterministicAndHasEveryKind() {
+        val now = at(2026, 12, 15)
+        val a = YearReview.Demo.build(2026, utc, now)
+        val b = YearReview.Demo.build(2026, utc, now)
+        assertEquals(a, b)
+        assertTrue(a.second.all { it.at <= now })
+        val r = YearReview.of(2026, a.first, a.second, now, LocalDate.of(2026, 12, 15), calendar)
+        assertTrue(r.total > 0 && r.measured > 0 && r.estimated > 0)
+        assertEquals(1, r.replays.size)
+        assertEquals(1, r.imported.size)
+        assertTrue(r.firsts.size >= 4)
+        assertEquals(r.total, a.second.filter { calendar(it.at).year == 2026 }.sumOf { it.minutes })
+        // Before the replay's date only the first listen exists.
+        val early = YearReview.Demo.build(2026, utc, at(2026, 5, 1))
+        val re = YearReview.of(2026, early.first, early.second, at(2026, 5, 1), LocalDate.of(2026, 5, 1), calendar)
+        assertEquals(0, re.replays.size)
+        assertEquals(1, re.firsts.size)
+    }
+
+    @Test fun yearGoalsAreTheGoalsDatedThatYear() {
+        fun goal(id: String, due: String?, state: String = GoalBook.ACTIVE) = PersonalGoal(id, GoalBook.TIME, moment = Moment.QUICK.name, amount = 60.0, due = due, state = state)
+        val goals = listOf(goal("goal_a", "2026-12-31"), goal("goal_b", "2025-12-31"), goal("goal_c", null), goal("goal_d", "2026-06-30", GoalBook.SKIPPED), goal("goal_e", "2026-07-01", GoalBook.DONE))
+        val logs = listOf(log(1, at(2026, 3, 1), 45))
+        val yg = YearReview.yearGoals(2026, goals, listOf(item(1)), logs, LocalDate.of(2026, 12, 1), calendar)
+        assertEquals(listOf("goal_a", "goal_e"), yg.map { it.id })
+        assertEquals(0.75f, yg[0].fraction, 0.001f)
+        assertFalse(yg[0].done)
+        assertTrue(yg[1].done)
+    }
+
+    @Test fun readingNeverChangesItsInput() {
+        val (items, logs) = YearReview.Demo.build(2026, utc, far)
+        val i0 = items.toList(); val l0 = logs.toList()
+        YearReview.of(2026, items, logs, far, LocalDate.of(2026, 12, 31), calendar)
+        YearReview.years(items, logs, far, LocalDate.of(2026, 12, 31), calendar)
+        assertEquals(i0, items); assertEquals(l0, logs)
+        assertEquals(listOf(2026), YearReview.years(items, logs, far, LocalDate.of(2026, 12, 31), calendar))
+    }
+}

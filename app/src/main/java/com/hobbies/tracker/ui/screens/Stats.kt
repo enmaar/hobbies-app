@@ -63,7 +63,7 @@ import java.util.Locale
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> Unit = {}, onWeek: () -> Unit = {}) {
+fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> Unit = {}, onWeek: () -> Unit = {}, onYear: () -> Unit = {}) {
     val ctx = LocalContext.current
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
@@ -120,6 +120,10 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                 ShortcutCard("🏆", "Hall of fame", "${s.finished()} finished", C.Amber, Modifier.weight(1f), onHall)
                 ShortcutCard("📅", "Monthly recap", java.time.LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.getDefault()), C.Rose, Modifier.weight(1f), onRecap)
             }
+        }
+        // P6-10 proof (Hobbies Test only): the year in review, read only.
+        if (com.hobbies.tracker.ui.screens.YearProof.allowed) item {
+            ShortcutCard("🏮", "Year in review (test)", "Your year as twelve lanterns, goals, tales and a share preview. Read only.", C.Amber, Modifier.fillMaxWidth(), onYear)
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
