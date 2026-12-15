@@ -23,13 +23,14 @@ import java.io.File
  *   big         the app's big-moment hand-over (MainActivity): BIG_SHOWN = moments handed over
  *   token       keeps the vault card's save token (the card reads it when it shows)
  *   reveal      "Reveal all" with the kept token: REVEAL (true when saved)
+ *   peek        PEEK_BIG / PEEK_QUIET: what the screen would show now, read only (nothing is used up)
  *   backup      a real backup now: FILE_VERSION, FILE_SAME (the vault), OLDER_APP_REFUSES (format 18)
  *   touch       empties the vault locally (the restore must bring it back)
  *   restore     restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
  * Always printed last: VAULT_VERSION, ENTRIES, UNSEEN, WAITING, LEGACY, STASH, PENDING_PLAIN, SAFETY_N (time of the newest before-p503b copy, 0 = none), CLOUD_HAS_VAULT, FIRST_LINE, GOLD, CLAIMS, AUDIT (ledger clean).
  */
 object P503bHooks {
-    private var mark: String? = null
+    private var mark: RewardVault? = null // ChatGPT F05: the whole vault, compared structurally (==), never by hash
     private var token: com.hobbies.tracker.rpg.MarkGuard.Token? = null
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
@@ -37,7 +38,6 @@ object P503bHooks {
         val app = c.applicationContext
         val store = app.rpgStore
         fun newest() = File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
-        fun fp(v: RewardVault) = v.hashCode().toString()
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "legacy" -> {
                 store.vaultCopyFor = null
@@ -52,7 +52,14 @@ object P503bHooks {
             "waitline" -> { val now = System.currentTimeMillis()
                 store.updateForTest { st -> st.copy(vault = Vault.put(st.vault, VaultEntry("vault:smoke:$now", null, "surprise", now, Vault.WAITING, Vault.PREVIEW, "Mystery chest!", "+1 gold"))) } }
             "quiet" -> line("QUIET_SHOWN", store.takeQuiet().size)
-            "big" -> line("BIG_SHOWN", store.takePending((app as com.hobbies.tracker.HobbiesApp).completions.heldItems()).size)
+            "big" -> {
+                // ChatGPT F02: what the screen does: the pending list settled, then each vault moment marked shown after it played.
+                val shown = store.takePending((app as com.hobbies.tracker.HobbiesApp).completions.heldItems()).size
+                val t = store.vaultToken()
+                val vb = store.peekBig().count { store.markShown(it.first, t) }
+                line("BIG_SHOWN", shown + vb)
+            }
+            "peek" -> { line("PEEK_BIG", store.peekBig().size); line("PEEK_QUIET", store.peekQuiet().size) }
             "token" -> token = store.vaultToken()
             "reveal" -> line("REVEAL", store.revealVault(null, token))
             "backup" -> {
@@ -61,15 +68,15 @@ object P503bHooks {
                 val i = f?.let { Backups.inspectFile(it) } as? Inspection.Ok
                 line("FILE_VERSION", i?.data?.version)
                 val h = i?.data?.rpg?.let { runCatching { BackupFormat.decodeHero(it) }.getOrNull() }
-                mark = h?.let { fp(it.vault) }
-                line("FILE_SAME", h != null && mark == fp(store.state.value.vault))
+                mark = h?.vault
+                line("FILE_SAME", h != null && mark == store.state.value.vault)
                 line("OLDER_APP_REFUSES", f != null && runCatching { BackupCheck.inspect(f.readText(), true, current = 18) !is Inspection.Ok }.getOrDefault(false))
             }
             "touch" -> store.updateForTest { st -> st.copy(vault = RewardVault(version = Vault.VERSION)) }
             "restore" -> {
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
-                line("RESTORED_SAME", mark != null && fp(store.state.value.vault) == mark)
+                line("RESTORED_SAME", mark != null && store.state.value.vault == mark)
             }
         }
         val st = store.state.value

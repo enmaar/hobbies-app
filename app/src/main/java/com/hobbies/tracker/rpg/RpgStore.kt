@@ -388,6 +388,42 @@ class RpgStore(private val context: Context) {
         return out
     }
 
+    /**
+     * ChatGPT F02: the unseen small lines a banner may show now (vault ids, plus old stash lines not moved yet as
+     * (null, text)), read only. The screen shows the banner first and then calls [markQuiet] with exactly these.
+     */
+    fun peekQuiet(): List<Pair<String?, Pair<String, String>>> {
+        val st = _state.value
+        return st.stash.map { null to (it.substringBefore(" · ") to it.substringAfter(" · ")) } +
+            Vault.peekQuiet(st.vault).map { it.id to Vault.shown(it.copy(state = Vault.READY)) }
+    }
+
+    /**
+     * ChatGPT F02: the banner for [lines] (from [peekQuiet]) was shown: their vault lines become revealed and those stash
+     * lines leave, in one save bound to [token] (a restore or an online replacement in between changes nothing).
+     */
+    suspend fun markQuiet(lines: List<Pair<String?, Pair<String, String>>>, token: MarkGuard.Token?): Boolean {
+        if (token == null || _readOnly.value || lines.isEmpty()) return false
+        val ids = lines.mapNotNull { it.first }.toSet()
+        val stashShown = lines.filter { it.first == null }.map { "${it.second.first} · ${it.second.second}" }
+        var ok = false
+        val c = book.update { st ->
+            if (com.hobbies.tracker.backup.RestoreGuard.active || !markGuard.still(token)) st
+            else {
+                ok = true
+                val left = st.stash.toMutableList(); stashShown.forEach { left.remove(it) }
+                st.copy(stash = left, vault = Vault.reveal(Vault.wake(st.vault), ids))
+            }
+        }
+        return ok && c.ok
+    }
+
+    /** ChatGPT F02: the vault's unseen big moments (vault id, moment), oldest first, read only. */
+    fun peekBig(): List<Pair<String, BigMoment>> = Vault.peekBig(_state.value.vault).map { it.id to Vault.toMoment(it) }
+
+    /** ChatGPT F02: the big moment [id] has played on screen: its line becomes revealed (bound to [token]). */
+    suspend fun markShown(id: String, token: MarkGuard.Token?): Boolean = revealVault(setOf(id), token)
+
     /** P5-03b: waiting lines become ready (the app is lively again but plays no banner: reduced motion). */
     suspend fun wakeVault() { if (_state.value.vault.entries.any { it.state == Vault.WAITING }) update { st -> st.copy(vault = Vault.wake(st.vault)) } }
 
@@ -418,10 +454,10 @@ class RpgStore(private val context: Context) {
         var out = emptyList<BigMoment>()
         update(onFail = { out = emptyList() }) { st ->
             val s = RecapRewards.settle(st.pending, held)
-            // P5-03b: the vault's unseen big moments are played too (revealed in the same save; never twice).
-            val (v, big) = Vault.takeBig(Vault.wake(st.vault))
-            out = s.show + big.map(Vault::toMoment)
-            st.copy(pending = s.keep, vault = v)
+            // P5-03b, ChatGPT F02: the vault's big moments are NOT taken here; the screen reads them with [peekBig] and marks
+            // each one shown ([markShown]) only after it has played, so quiet hours or a drive start never use one up.
+            out = s.show
+            st.copy(pending = s.keep)
         }
         // P4-07 closeout (finding 7): every hand-over is noted (the whole moment, last 50, in memory only) for the Hobbies
         // Test check. P4-17a (DEFERRED P4-07 final B-F6): kept whole, so the check compares moments, not only titles.

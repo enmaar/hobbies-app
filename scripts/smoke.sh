@@ -3474,6 +3474,9 @@ p503b "with its own new checked copy the old lines move in once, as legacy lines
 p503b "the move pays and takes nothing; ledger clean" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$g0/$c0/true"
 r=$(hook --es test_p503b "round"); echo "$r" | grep -E "^(LEGACY)="
 p503b "a second round moves nothing again" "$(val "$r" LEGACY)" "$((l0 + 3))"
+# ChatGPT F02: reading what to show uses nothing up (the screen marks a line only once it was really on screen).
+r=$(hook --es test_p503b "peek"); echo "$r" | grep -E "^(PEEK_BIG|PEEK_QUIET|UNSEEN)="
+p503b "reading what to show uses nothing up" "$(val "$r" PEEK_BIG)/$(val "$r" PEEK_QUIET)/$(val "$r" UNSEEN)" "1/2/3"
 r=$(hook --es test_p503b "big,waitline,quiet"); echo "$r" | grep -E "^(BIG_SHOWN|QUIET_SHOWN|WAITING|UNSEEN)="
 p503b "the old big moment plays once; the waiting and old stash lines are handed over once" "$(val "$r" BIG_SHOWN)/$(val "$r" QUIET_SHOWN)/$(val "$r" WAITING)/$(val "$r" UNSEEN)" "1/3/0/0"
 r=$(hook --es test_p503b "quiet,big"); echo "$r" | grep -E "^(BIG_SHOWN|QUIET_SHOWN)="

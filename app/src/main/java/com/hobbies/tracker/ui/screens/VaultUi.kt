@@ -49,7 +49,8 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
             color = C.Muted, fontSize = 13.sp,
         )
         unseen.take(20).forEach { e ->
-            val (t, s) = Vault.shown(e)
+            val (t, s0) = Vault.shown(e)
+            val s = if (Vault.isLegacy(e)) listOf(s0, "from before the vault").filter { it.isNotEmpty() }.joinToString(" · ") else s0
             Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("• $t", color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -69,7 +70,8 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
         if (seen.isNotEmpty()) {
             TextAction(if (showSeen) "Hide shown rewards" else "Shown rewards (${seen.size})", { showSeen = !showSeen })
             if (showSeen) seen.take(30).forEach { e ->
-                val (t, s) = Vault.shown(e)
+                val (t, s0) = Vault.shown(e)
+                val s = if (Vault.isLegacy(e)) listOf(s0, "from before the vault").filter { it.isNotEmpty() }.joinToString(" · ") else s0
                 Text("• $t${if (s.isNotEmpty()) " · $s" else ""}", color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

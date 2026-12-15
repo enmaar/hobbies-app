@@ -319,4 +319,89 @@ class P503bTest {
         assertTrue((ok.data.rpg as JsonObject).containsKey("vault"))
         assertFalse(BackupCheck.inspect(text, true, current = 18) is Inspection.Ok)
     }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (F02-F05)
+
+    @Test fun f02_readingWhatToShowUsesNothingUp_andOnlyTheShownLinesAreMarked() {
+        val v = RewardVault(1, listOf(line("vault:a", Vault.WAITING), line("vault:secret", Vault.READY, cls = "story", level = Vault.SECRET),
+            line("vault:k", Vault.READY, t0 - 5, big = true), line("vault:l", Vault.WAITING, t0 - 9, big = true)))
+        assertEquals(listOf("vault:a"), Vault.peekQuiet(v).map { it.id })
+        assertEquals("oldest first", listOf("vault:l", "vault:k"), Vault.peekBig(v).map { it.id })
+        assertEquals("peeking twice still sees them (nothing used up)", Vault.peekBig(v), Vault.peekBig(v))
+        // The screen played vault:l, then quiet hours began: only vault:l is marked; vault:k still waits for later.
+        val after = Vault.reveal(v, setOf("vault:l"))
+        assertEquals(listOf("vault:k"), Vault.peekBig(after).map { it.id })
+        assertEquals(listOf("vault:a"), Vault.peekQuiet(after).map { it.id })
+        assertEquals(Vault.REVEALED, after.entries.single { it.id == "vault:l" }.state)
+    }
+
+    @Test fun f03_everyAdditionKeepsTheCaps_roundsShopAndTheMove() {
+        // Small (round surprises at night): the 101st keeps the newest 100 unseen; the oldest folds into the count.
+        var v = RewardVault(1)
+        for (i in 1..Vault.MAX_UNSEEN_SMALL + 1) v = Vault.surprise(v, "chest:$i", "chest", "Mystery chest!", "+$i gold", calm = true, now = t0 + i)
+        assertEquals(Vault.MAX_UNSEEN_SMALL, v.entries.count { !it.big && Vault.unseen(it) })
+        assertEquals(1, v.folded)
+        assertFalse("the oldest folded", v.entries.any { it.reward == "chest:1" })
+        assertTrue("the newest kept", v.entries.any { it.reward == "chest:${Vault.MAX_UNSEEN_SMALL + 1}" })
+        // Big (round moments and shop packs): the 31st keeps the newest 30.
+        var b = RewardVault(1)
+        for (i in 1..Vault.MAX_UNSEEN_BIG) b = Vault.big(b, "vault:level:$i", "level:$i", BigMoment("level", "Level $i!", "x"), calm = false, now = t0 + i)
+        assertEquals(Vault.MAX_UNSEEN_BIG, b.entries.size)
+        b = Vault.put(b, VaultEntry("vault:shop:pack:1:9:0", null, "sticker", t0 + 99, Vault.READY, Vault.PREVIEW, "Epic sticker!", "x", "EPIC", "s1", big = true))
+        assertEquals(Vault.MAX_UNSEEN_BIG, b.entries.count { it.big && Vault.unseen(it) })
+        assertTrue(b.entries.any { it.id == "vault:shop:pack:1:9:0" } && b.entries.none { it.id == "vault:level:1" })
+        // All lines: a 501st line folds the oldest shown one, never an unseen one.
+        val full = RewardVault(1, (1..Vault.MAX_KEPT).map { line("vault:n$it", Vault.REVEALED, t0 + it) })
+        val k = Vault.put(full, line("vault:new", Vault.READY, t0 + 9_999))
+        assertEquals(Vault.MAX_KEPT, k.entries.size)
+        assertTrue(k.entries.any { it.id == "vault:new" } && k.entries.none { it.id == "vault:n1" })
+        assertEquals(1, k.folded)
+        // The one-time move too: a huge old stash ends inside the cap.
+        val moved = Vault.migrate(hero().copy(stash = (1..Vault.MAX_UNSEEN_SMALL + 4).map { "Mystery chest · +$it gold" }), t0).vault
+        assertEquals(Vault.MAX_UNSEEN_SMALL, moved.entries.size)
+        assertEquals(4, moved.folded)
+    }
+
+    @Test fun f04_movedLinesAreHistory_neverLinked_neverRevoked() {
+        val m = Vault.migrate(hero().copy(stash = listOf("Mystery chest · +12 gold"), pending = listOf(BigMoment("level", "Level 2!", "x", at = t0))), t0)
+        assertTrue(m.vault.entries.all { Vault.isLegacy(it) && it.reward == null })
+        val r = Vault.revoke(m.vault, setOf("chest:1", "level:2", "vault:legacy:1", "legacy:1"))
+        assertEquals("an undo never touches them (no id is guessed)", m.vault, r)
+        assertFalse(Vault.isLegacy(line("vault:chest:1", Vault.READY)))
+    }
+
+    @Test fun f05_aRealFormat18BackupWithOldQueues_restoresExactly_thenMovesOnceAfterTheCopy() = kotlinx.coroutines.runBlocking {
+        val f = listOf(java.io.File("../test-fixtures/p5-03b/v18-legacy-queues.json"), java.io.File("test-fixtures/p5-03b/v18-legacy-queues.json")).first { it.exists() }
+        val ok = BackupCheck.inspect(f.readText(), true) as Inspection.Ok
+        assertEquals("written by the format-18 code (integration before P5-03b)", 18, ok.data.version)
+        val fileHero = BackupFormat.decodeHero(ok.data.rpg!!)
+        assertEquals(3, fileHero.stash.size)
+        assertEquals(RewardVault(), fileHero.vault)
+        // Restore through the real engine: the hero arrives exactly as in the file (structural equality, not a hash).
+        val target = com.hobbies.tracker.backup.BackupRestoreTest.FakeStores(hero = hero())
+        val dir = java.nio.file.Files.createTempDirectory("p503b").toFile()
+        val r = com.hobbies.tracker.backup.RestoreEngine(target, dir, true, "test", clock = { t0 }).restore(ok.data)
+        assertTrue("$r", r is com.hobbies.tracker.backup.RestoreResult.Restored)
+        assertEquals(fileHero, target.hero)
+        assertEquals(ok.data.items, target.items)
+        // The next round without a checked safety copy moves nothing.
+        val h = target.hero
+        assertTrue(Vault.needsMove(h))
+        assertEquals(h, Vault.prepare(h, h, t0 + day, moveOk = false))
+        // With the copy: every old line moves once (3 stash + 2 untagged big), the tagged recap reward stays; nothing paid.
+        val moved = Vault.prepare(h, h, t0 + day, moveOk = true)
+        assertEquals(5, moved.vault.entries.size)
+        assertEquals(listOf("vault:legacy:1", "vault:legacy:2", "vault:legacy:3", "vault:legacy:4", "vault:legacy:5"), moved.vault.entries.map { it.id })
+        assertEquals(listOf("Mystery chest", "Critical hit", "First win", "Level 2!", "Epic sticker!"), moved.vault.entries.map { it.title })
+        assertEquals(listOf(false, false, false, true, true), moved.vault.entries.map { it.big })
+        assertTrue(moved.vault.entries.all { Vault.isLegacy(it) && it.state == Vault.READY })
+        assertEquals(listOf(1L), moved.pending.map { it.item })
+        assertTrue(moved.stash.isEmpty())
+        assertEquals(h.gold to h.claimed, moved.gold to moved.claimed)
+        assertEquals("once", moved, Vault.prepare(moved, moved, t0 + 2 * day, moveOk = true))
+        // Format 19 keeps the moved vault exactly.
+        val again = BackupCheck.inspect(BackupFormat.encode(BackupFormat.make(target.items, target.logs, moved, target.settings, true, "test", t0)), true) as Inspection.Ok
+        assertEquals(19, again.data.version)
+        assertEquals(moved.vault, BackupFormat.decodeHero(again.data.rpg!!).vault)
+    }
 }

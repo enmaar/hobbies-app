@@ -40,3 +40,9 @@ check also restores a backup made on the real build 192 app during the update te
 The direct legacy checks: a synthetic Room v2 database (production schema) for the v2 → v7 migration on the emulator, the
 hook-guard samples, and `FIXTURES.sha256`, which pins every legacy fixture (these files are evidence: never resealed or
 regenerated in place). See [p4-02/README.md](p4-02/README.md).
+
+## P5-03b (`p5-03b/`)
+- `v18-legacy-queues.json`: a synthetic Hobbies Test backup written by the format-18 code (integration just before P5-03b,
+  generator `WriteV18Fixture.kt.txt`): one made-up manga, one log, a Monk hero with three old night-stash lines, two
+  untagged big moments (level, epic sticker) and one tagged boss reward. Proves restore and the one-time vault move
+  (`P503bTest.f05_…`).

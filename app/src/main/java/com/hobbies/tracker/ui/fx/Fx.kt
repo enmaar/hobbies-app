@@ -161,7 +161,8 @@ sealed interface FxEvent {
     data class Loot(val title: String, val percent: Int, val gold: Int, val count: Int) : FxEvent
     data class StreakKept(val days: Int) : FxEvent
     /** A surprise reward: critical hit, mystery chest, lucky find or the night stash. [accent] is an ARGB colour. */
-    data class Surprise(val asset: String, val accent: Long, val title: String, val sub: String) : FxEvent
+    /** [onShown] (ChatGPT F02, P5-03b): called once when the banner is actually on screen (never for a dropped one). */
+    data class Surprise(val asset: String, val accent: Long, val title: String, val sub: String, val onShown: (() -> Unit)? = null) : FxEvent
 }
 
 object FxBus {
@@ -181,6 +182,7 @@ fun BoxScope.FxHost() {
         if (current == null) return@LaunchedEffect
         if (motion != MotionLevel.FULL) { queue.clear(); return@LaunchedEffect }
         visible = true
+        (current as? FxEvent.Surprise)?.onShown?.invoke()
         delay(1700)
         visible = false
         delay(250)

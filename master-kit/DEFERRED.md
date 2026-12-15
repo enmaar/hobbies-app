@@ -510,10 +510,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-03b (reward vault), 2026-12-15
 - Story clamp: vault lines of story classes must never show above P5-01 `visibleStory()` (no story producer yet; default Secret). Do with the first story producer.
 - Preview level shows the same text as Full until reward art exists (blurred art at Preview: P6-03 / art batches).
-- C08: no static golden v19 file (vault is phone only; v19 round trip + v18 matrix row exist). Add before the next format bump.
+- C08: no static golden v19 file (vault is phone only; v19 round trip, v18 matrix row and the real format-18 fixture `test-fixtures/p5-03b/` exist). Add before the next format bump.
 - Quests, raid and goals earned in the car or at bedtime get no vault line (paid; own screens; nothing pops up).
 - Fold uses the earned time (`at`), not the reveal time.
-- A big moment taken into the play queue counts as revealed even if the app dies before it plays (same as the old `pending`).
+- (Fixed by the ChatGPT closeout F02: a vault moment is marked only after it played; the old `pending` list keeps its old rule.)
+- ChatGPT closeout F02 limit: a line whose "shown" save fails after it played can play once more later (never lost; the safer side).
+- ChatGPT closeout F04: legacy lines from the old queues stay unlinked history (the old queues never kept reward ids).
 - A failing vault safety copy is retried every round (same as P5-02b's switch copy).
 - Phase-end full run: watch fingerprint checks on restored v<=18 heroes (first round writes vault version 1).
 

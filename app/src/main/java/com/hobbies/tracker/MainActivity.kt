@@ -199,7 +199,13 @@ class MainActivity : ComponentActivity() {
         // change to the hero, so its boss reward is cleaned up then and never stranded.
         val inbox by ctx.completions.state.collectAsState()
         val held = remember(inbox.recaps) { inbox.recaps.map { it.itemId }.toSet() }
-        val queue = remember { androidx.compose.runtime.mutableStateListOf<com.hobbies.tracker.rpg.BigMoment>() }
+        // ChatGPT F02: each queued moment keeps its vault line id (null for the old pending list); the line is marked
+        // shown only after the moment has played, so a moment held back by quiet hours or a drive is never used up.
+        val queue = remember { androidx.compose.runtime.mutableStateListOf<Pair<String?, com.hobbies.tracker.rpg.BigMoment>>() }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val tokens = remember { mutableMapOf<String, com.hobbies.tracker.rpg.MarkGuard.Token?>() }
+        val played = remember { mutableSetOf<String>() } // played here; never queued twice while its mark is saving
+        val bannered = remember { mutableSetOf<String>() }
         // P5-03b: the vault's unseen big moments (level-ups, bosses, rare stickers, new homes) play the same way.
         val vaultBig = rpgState.vault.entries.count { it.big && com.hobbies.tracker.rpg.Vault.unseen(it) }
         LaunchedEffect(rpgState.pending, held, vaultBig) {
@@ -210,7 +216,10 @@ class MainActivity : ComponentActivity() {
             // (B12 closeout: the same rule with the Motion choice, so it can never make a pop-up appear in the car.)
             while (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) == com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) kotlinx.coroutines.delay(60_000)
             // B17: boss rewards kept for a Boss defeated recap that is still waiting stay for that recap.
-            queue += ctx.rpgStore.takePending(ctx.completions.heldItems())
+            queue += ctx.rpgStore.takePending(ctx.completions.heldItems()).map { null to it }
+            val queued = queue.mapNotNull { it.first }.toSet()
+            val t = ctx.rpgStore.vaultToken()
+            ctx.rpgStore.peekBig().filter { it.first !in queued && it.first !in played }.forEach { tokens[it.first] = t; queue += it }
         }
         // Surprises found at night or in the car (P5-03b: waiting in the vault, D187/D188): one chest banner the next time
         // the app is lively. With reduced motion no banner plays: they just become "ready" in the vault on the Hero tab.
@@ -226,21 +235,30 @@ class MainActivity : ComponentActivity() {
             }
             if (quietN == 0) return@LaunchedEffect
             // Review B-3 (D187/D188): checked again right before the hand-over (the motion level can lag behind a drive start or 21:00).
-            if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) == com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) return@LaunchedEffect
-            val lines = ctx.rpgStore.takeQuiet()
+            // ChatGPT F02: read first, then the banner marks the lines shown when it is really on screen (never used up unseen).
+            val token = ctx.rpgStore.vaultToken()
+            val lines = ctx.rpgStore.peekQuiet().filter { (it.first ?: "stash:${it.second}") !in bannered }
             if (lines.isEmpty()) return@LaunchedEffect
+            if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) == com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) return@LaunchedEffect
+            lines.forEach { bannered += it.first ?: "stash:${it.second}" } // one banner each while this screen lives
             com.hobbies.tracker.ui.fx.FxBus.emit(
                 com.hobbies.tracker.ui.fx.FxEvent.Surprise(
                     "chest", 0xFFFFB454,
                     if (lines.size == 1) "Saved for you: 1 surprise" else "Saved for you: ${lines.size} surprises",
-                    lines.joinToString(" · ") { it.second.ifEmpty { it.first } },
+                    lines.joinToString(" · ") { it.second.second.ifEmpty { it.second.first } },
+                    onShown = run {
+                        val once = java.util.concurrent.atomic.AtomicBoolean(false)
+                        // Marked only once the banner is really on screen; a dropped banner leaves them for next time.
+                        val mark: () -> Unit = { if (once.compareAndSet(false, true)) scope.launch { ctx.rpgStore.markQuiet(lines, token) } }
+                        mark
+                    },
                 )
             )
         }
         // B16-F01: the night/driving policy is checked again right before EACH queued moment shows (a queue taken in
         // the evening must not keep playing once quiet hours or a drive start). Night and driving always win.
         val head = queue.firstOrNull()
-        var ready by remember { mutableStateOf<com.hobbies.tracker.rpg.BigMoment?>(null) }
+        var ready by remember { mutableStateOf<Pair<String?, com.hobbies.tracker.rpg.BigMoment>?>(null) }
         LaunchedEffect(head) {
             ready = null
             if (head == null) return@LaunchedEffect
@@ -249,7 +267,13 @@ class MainActivity : ComponentActivity() {
         }
         // B17: never on top of a Boss defeated recap (it waits until the recap is closed).
         if (com.hobbies.tracker.ui.screens.RecapGate.showing) return
-        ready?.takeIf { it == head }?.let { m -> com.hobbies.tracker.rpg.BigMomentOverlay(m) { queue.remove(m) } }
+        ready?.takeIf { it == head }?.let { e ->
+            com.hobbies.tracker.rpg.BigMomentOverlay(e.second) {
+                queue.remove(e)
+                // ChatGPT F02: marked shown now that it has played (bound to the save it was read from).
+                e.first?.let { id -> played += id; val t = tokens.remove(id); scope.launch { ctx.rpgStore.markShown(id, t) } }
+            }
+        }
     }
 
     private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)

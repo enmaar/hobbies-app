@@ -403,9 +403,9 @@ object P402Expect {
             pending = com.hobbies.tracker.rpg.RecapRewards.settle(exact.pending, held).keep,
             stash = if (stashHandedOver) emptyList() else exact.stash,
             ledger = ledger,
-            // P5-03b: takePending plays the vault's unseen big moments (waking waiting lines); takeQuiet the small ones.
-            vault = com.hobbies.tracker.rpg.Vault.takeBig(com.hobbies.tracker.rpg.Vault.wake(exact.vault)).first.let { v ->
-                if (stashHandedOver) com.hobbies.tracker.rpg.Vault.takeQuiet(v).first else v },
+            // P5-03b (ChatGPT F02): takePending leaves the vault alone (its big moments are marked only after they play);
+            // takeQuiet wakes waiting lines and hands over the small ones.
+            vault = if (stashHandedOver) com.hobbies.tracker.rpg.Vault.takeQuiet(com.hobbies.tracker.rpg.Vault.wake(exact.vault)).first else exact.vault,
         )
     }
 

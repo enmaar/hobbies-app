@@ -76,10 +76,11 @@ object Vault {
     /** Adds [e] once. An existing line keeps its state, except a revoked one, which a redo brings back as [e]'s state. */
     fun put(v: RewardVault, e: VaultEntry): RewardVault {
         val i = v.entries.indexOfFirst { it.id == e.id }
-        if (i < 0) return v.copy(entries = v.entries + e)
+        // ChatGPT F03: every addition keeps the count caps on the state that is saved (rounds, shop, the move).
+        if (i < 0) return cap(v.copy(entries = v.entries + e))
         val old = v.entries[i]
         if (old.state != REVOKED) return v
-        return v.copy(entries = v.entries.toMutableList().also { it[i] = old.copy(state = e.state) })
+        return cap(v.copy(entries = v.entries.toMutableList().also { it[i] = old.copy(state = e.state) }))
     }
 
     /** Undo took these reward ids back: their lines become [REVOKED] (kept, so a redo reuses them). */
@@ -94,16 +95,25 @@ object Vault {
         return v.copy(entries = v.entries.map { if (unseen(it) && (ids == null || it.id in ids)) it.copy(state = REVEALED) else it })
     }
 
-    /** The unseen small lines (night/car surprises), revealed together; the vault and what to show. */
+    /**
+     * The unseen small lines a banner can show (night/car surprises), read only. Review round 2 (B-4): Secret and Hint
+     * lines are never in it; they wait for the card. ChatGPT F02: the screen reads these, shows the banner and only then
+     * marks them revealed ([reveal] with their ids), so a line is never used up before it was on screen.
+     */
+    fun peekQuiet(v: RewardVault): List<VaultEntry> = v.entries.filter { !it.big && unseen(it) && it.level >= PREVIEW }
+
+    /** The unseen big moments, oldest first, read only (ChatGPT F02: revealed one by one once each has played). */
+    fun peekBig(v: RewardVault): List<VaultEntry> = v.entries.filter { it.big && unseen(it) }.sortedBy { it.at }
+
+    /** [peekQuiet] and reveal them in one step (test hooks and the Hobbies Test checks); the vault and what to show. */
     fun takeQuiet(v: RewardVault): Pair<RewardVault, List<VaultEntry>> {
-        // Review round 2 (B-4): Secret and Hint lines are never revealed by a banner that can't show them; they wait for the card.
-        val out = v.entries.filter { !it.big && unseen(it) && it.level >= PREVIEW }
+        val out = peekQuiet(v)
         return (if (out.isEmpty()) v else reveal(v, out.map { it.id }.toSet())) to out
     }
 
-    /** The unseen big moments, revealed; the vault and the moments to play (oldest first). */
+    /** [peekBig] and reveal them in one step (unit tests); the vault and the moments to play (oldest first). */
     fun takeBig(v: RewardVault): Pair<RewardVault, List<VaultEntry>> {
-        val out = v.entries.filter { it.big && unseen(it) }.sortedBy { it.at }
+        val out = peekBig(v)
         return (if (out.isEmpty()) v else reveal(v, out.map { it.id }.toSet())) to out
     }
 
@@ -114,14 +124,24 @@ object Vault {
     /** Revealed/revoked lines older than [KEEP_DAYS] (and the oldest past [MAX_KEPT]) fold into [RewardVault.folded]. */
     fun fold(v: RewardVault, now: Long): RewardVault {
         val cut = now - KEEP_DAYS * DAY_MS
+        val drop = v.entries.filter { !unseen(it) && it.at < cut }.map { it.id }.toSet()
+        return cap(if (drop.isEmpty()) v else v.copy(entries = v.entries.filter { it.id !in drop }, folded = v.folded + drop.size))
+    }
+
+    /**
+     * The count caps (ChatGPT F03: applied by [put] and [fold], so no saved vault is ever past them): unseen small lines
+     * keep the newest [MAX_UNSEEN_SMALL], unseen big ones the newest [MAX_UNSEEN_BIG], all lines at most [MAX_KEPT] (shown
+     * ones fold first). Folding changes only what is listed, never what was paid.
+     */
+    fun cap(v: RewardVault): RewardVault {
         val small = v.entries.filter { !it.big && unseen(it) }
-        var drop = v.entries.filter { !unseen(it) && it.at < cut }.map { it.id }.toSet()
-        if (small.size > MAX_UNSEEN_SMALL) drop = drop + small.sortedBy { it.at }.take(small.size - MAX_UNSEEN_SMALL).map { it.id }
         val bigs = v.entries.filter { it.big && unseen(it) }
+        if (small.size <= MAX_UNSEEN_SMALL && bigs.size <= MAX_UNSEEN_BIG && v.entries.size <= MAX_KEPT) return v
+        var drop = emptySet<String>()
+        if (small.size > MAX_UNSEEN_SMALL) drop = drop + small.sortedBy { it.at }.take(small.size - MAX_UNSEEN_SMALL).map { it.id }
         if (bigs.size > MAX_UNSEEN_BIG) drop = drop + bigs.sortedBy { it.at }.take(bigs.size - MAX_UNSEEN_BIG).map { it.id }
         val left = v.entries.size - drop.size
         if (left > MAX_KEPT) drop = drop + v.entries.filter { !unseen(it) && it.id !in drop }.sortedBy { it.at }.take(left - MAX_KEPT).map { it.id }
-        if (drop.isEmpty()) return v
         return v.copy(entries = v.entries.filter { it.id !in drop }, folded = v.folded + drop.size)
     }
 
@@ -175,6 +195,14 @@ object Vault {
         else v.copy(entries = v.entries.map { if (it.big && unseen(it) && it.at <= at) it.copy(state = REVEALED) else it })
 
     /** Whether the one-time move of the old night stash and untagged big moments still has something to move. */
+    /**
+     * ChatGPT F04: a line moved from the old stash or big-moment queue. The old queues kept only display text, never the
+     * reward id, so such a line has no reward link ([VaultEntry.reward] null) and an undo can never take it back: it is a
+     * historical record of something paid before the vault, shown as such ("from before the vault"), never ownership.
+     * No id is ever guessed for it.
+     */
+    fun isLegacy(e: VaultEntry) = e.reward == null && e.id.startsWith("vault:legacy:")
+
     fun needsMove(st: RpgState) = st.vault.version < VERSION && (st.stash.isNotEmpty() || st.pending.any { it.item == null })
 
     /**
