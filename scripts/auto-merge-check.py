@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""D198 (owner 2026-12-14): hands-off merges into `integration` for two safe kinds of pull request.
+"""D198/D290/D310 (owner 2026-12-14/15): hands-off merges into `integration`.
 
 Runs in .github/workflows/auto-merge.yml, never in a Claude session (sessions still can't merge: guard.py).
 It merges a pull request ONLY when every check below passes; anything else stays for the owner to merge.
 
-  * DOCS: every changed file is a .md file outside the never-auto list (rules, hooks, workflows, frozen files).
-  * RISKY (D290): only save-format or migration PRs ("Kind: save format|migration"), none of the always-owner files
-    (rules, CI, signing, build, release, online database, money, privacy); "Reviewers: a / b" and "ChatGPT: x" all
-    >= 9.0; the `phone-ok` label AND a "Phone OK:" comment quoting the owner, both added after the last commit; the
-    same green build + emulator run and up-to-date checks as LOW-RISK.
-  * LOW-RISK: no changed file is on the never-auto list (save data, backups, sync, IDs, money, privacy, signing,
-    build setup, rules); the PR body says "Risk: LOW-RISK", "Sync/IDs/save format: no" and
-    "Reviewers: <a> / <b>" with both scores >= 9.0; the "Build APK" run AND a real (not skipped) emulator run
-    of "Smoke test on an emulator" are green on the exact head commit.
+  * Never auto-merged (ALWAYS_OWNER): release/main, signing, secrets, money limits and servers, the merge rules.
+  * DOCS: every changed file is a .md file.
+  * CODE (LOW-RISK or RISKY): "Risk: LOW-RISK|RISKY" and "Reviewers: <a> / <b>" (both >= 9.0); RISKY work, anything
+    touching save format / sync / IDs / migrations, or a PR without "Sync/IDs/save format: no" also needs a
+    "ChatGPT: ..." line (the ChatGPT review is done; after a fix round the internal reviewers >= 9.0 suffice);
+    "Build APK" AND a real (not skipped) emulator run green on the exact head commit; branch contains the latest
+    `integration`. No owner phone OK is needed any more (D310).
 Always: label `auto-merge` present, no `hold` label, base `integration`, head branch `claude/**` in this
-repository (never a fork), not a draft, GitHub says it can merge cleanly, and for code (LOW-RISK, RISKY) the branch
-already contains the latest `integration`, so the tests ran on what gets merged.
+repository (never a fork), not a draft, and GitHub says it can merge cleanly.
 Owner switches: remove the label, add `hold`, or disable the "Auto-merge" workflow in the Actions tab.
 
 `python3 scripts/auto-merge-check.py --self-test` checks the rules without GitHub.
@@ -28,27 +25,25 @@ import subprocess
 import sys
 import time
 
-# Never merged automatically, whatever the label or class (owner merges these): rules, CI, signing, build setup,
-# release, online database, permissions, money and private data.
+# D310 (owner 2026-12-15): only these stay owner-merged: release/main (this script only merges into integration),
+# signing, secrets, money limits and servers, and the merge rules themselves (plus the frozen kit files).
 ALWAYS_OWNER = [
-    "CLAUDE.md", "*/CLAUDE.md", ".claude/*", ".github/*",            # rules, safety locks, CI, signing checks
+    "CLAUDE.md", "*/CLAUDE.md", ".claude/*", ".github/*",            # rules, safety locks, CI, release, signing checks
     "scripts/auto-merge-check.py", "scripts/lab-workflow-check*",     # these merge rules themselves
     "master-kit/prompts/B2[6-9].md", "master-kit/prompts/B[34]?.md",  # frozen (D94/D95)
     "master-kit/v1.1/MANIFEST.tsv", "*.pdf",
-    "supabase/*",                                                     # online data (rule 8)
-    "*/generation/*", "*/privatebox/*", "*/prayer/*",                 # money gateway, encryption, private data (14, 16)
-    "*.keystore", "*.jks", "*.gradle", "*.gradle.kts", "gradle/*", "gradle.properties",  # signing, build, libraries
-    "*AndroidManifest.xml",                                           # permissions
+    "*.keystore", "*.jks", "app/build.gradle.kts", "app/build.gradle",  # signing (signingConfigs live in app/build.gradle.kts)
+    "*Secret*", "*secrets*", ".env*", "*google-services.json",        # secrets
+    "supabase/*", "*/generation/GenGateway.kt", "*Budget*", "*Spend*", "*Journal*",  # money limits and servers
 ]
-# Save format and migrations: never in the docs or LOW-RISK class; allowed only in the RISKY class (D290), which
-# also needs ChatGPT >= 9.0, both reviewers >= 9.0 and the owner's phone OK given after the last commit.
-RISKY_ONLY = [
+# Save format, sync, IDs and migrations: code PRs touching these also need the ChatGPT review done ("ChatGPT:" line).
+CHATGPT_PATHS = [
     "app/schemas/*", "*Migration*", "*Database*.kt",                 # Room schema / data migrations (rule 7)
     "*/backup/*", "*/sync/*", "*/cloud/*",                            # backup format, sync (rule 19)
     "*/rpg/*Ledger*", "*Ids*.kt", "*Id.kt", "scripts/ids-check*",       # stable IDs and the reward ledger (rules 4, 5)
 ]
-NEVER_AUTO = ALWAYS_OWNER + RISKY_ONLY
 MIN_SCORE = 9.0
+CONFLICT = "merge conflict with integration: the PR's thread merges integration in, resolves it, and posts /auto-merge"
 
 
 def matches(path, patterns):
@@ -66,32 +61,23 @@ def classify(files, body):
     if not files:
         return None, "no changed files"
     body = body or ""
-    if re.search(r"^\s*Risk:\s*RISKY\b", body, re.M | re.I):
-        owner = [f for f in files if matches(f, ALWAYS_OWNER)]
-        if owner:
-            return None, "RISKY PR touches owner-merge files (signing, build, release, rules, money, privacy): " + ", ".join(owner[:5])
-        if not re.search(r"^\s*Kind:\s*(save format|migration)\b", body, re.M | re.I):
-            return None, "RISKY auto-merge covers only save-format and migration PRs ('Kind: save format' or 'Kind: migration')"
-        if not scores_ok(body, "Reviewers", 2):
-            return None, "RISKY needs 'Reviewers: a / b' with both >= 9.0"
-        if not scores_ok(body, "ChatGPT", 1):
-            return None, "RISKY needs 'ChatGPT: x' >= 9.0"
-        return "risky", None
-    blocked = [f for f in files if matches(f, NEVER_AUTO)]
-    if all(f.endswith(".md") for f in files) and not blocked:
+    owner = [f for f in files if matches(f, ALWAYS_OWNER)]
+    if owner:
+        return None, "touches owner-merge files (release, signing, secrets, money limits/servers, merge rules): " + ", ".join(owner[:5])
+    if all(f.endswith(".md") for f in files):
         return "docs", None
-    if blocked:
-        return None, "touches owner-merge files: " + ", ".join(blocked[:5])
-    if not re.search(r"^\s*Risk:\s*LOW-RISK\b", body, re.M | re.I):
-        return None, "PR body has no 'Risk: LOW-RISK' line"
-    if not re.search(r"^\s*Sync/IDs/save format:\s*no\b", body, re.M | re.I):
-        return None, "PR body has no 'Sync/IDs/save format: no' line (those batches need the ChatGPT review first)"
-    m = re.search(r"^\s*Reviewers:\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", body, re.M | re.I)
-    if not m:
-        return None, "PR body has no 'Reviewers: a / b' line"
-    if min(float(m.group(1)), float(m.group(2))) < MIN_SCORE:
-        return None, "a reviewer score is below 9.0"
-    return "low-risk", None
+    risk = re.search(r"^\s*Risk:\s*(LOW-RISK|RISKY)\b", body, re.M | re.I)
+    if not risk:
+        return None, "PR body has no 'Risk: LOW-RISK' or 'Risk: RISKY' line"
+    if not scores_ok(body, "Reviewers", 2):
+        return None, "needs 'Reviewers: a / b' with both >= 9.0"
+    # Hobbies Test-only hooks (app/src/debug) and unit tests never reach the real app's saved data.
+    sensitive = [f for f in files if matches(f, CHATGPT_PATHS) and not matches(f, ["app/src/debug/*", "app/src/test/*"])]
+    says_no = re.search(r"^\s*Sync/IDs/save format:\s*no\b", body, re.M | re.I)
+    needs_chatgpt = risk.group(1).upper() == "RISKY" or sensitive or not says_no
+    if needs_chatgpt and not re.search(r"^\s*ChatGPT:\s*\S", body, re.M | re.I):
+        return None, "save format / sync / IDs / RISKY work needs the ChatGPT review first (a 'ChatGPT: ...' line)"
+    return ("risky" if risk.group(1).upper() == "RISKY" else "low-risk"), None
 
 
 def gh(*args):
@@ -109,22 +95,6 @@ def green_on(repo, sha, workflow_name, need_job=None):
         real = [j for j in jobs if j["name"].startswith(need_job)]
         return bool(real) and all(j["conclusion"] == "success" for j in real)
     return True
-
-
-def phone_ok_after_head(repo, number, sha, labels):
-    """D290: the owner's phone OK must be newer than the last commit. Claude adds the `phone-ok` label and a PR comment
-    starting 'Phone OK:' that quotes the owner's message, only after the owner said it; both must postdate the head."""
-    if "phone-ok" not in labels:
-        return "RISKY needs the `phone-ok` label (added only after the owner says the phone test is OK)"
-    head_time = gh(f"repos/{repo}/commits/{sha}")["commit"]["committer"]["date"]
-    events = gh(f"repos/{repo}/issues/{number}/events?per_page=100")
-    added = [e["created_at"] for e in events if e["event"] == "labeled" and e["label"]["name"] == "phone-ok"]
-    if not added or max(added) <= head_time:
-        return "`phone-ok` was added before the last commit: the phone test must cover the final code (remove and re-add it after a new OK)"
-    comments = gh(f"repos/{repo}/issues/{number}/comments?per_page=100")
-    if not any(c["body"].lstrip().lower().startswith("phone ok:") and c["created_at"] > head_time for c in comments):
-        return "no 'Phone OK:' comment quoting the owner after the last commit"
-    return None
 
 
 def check_pr(repo, number):
@@ -149,10 +119,6 @@ def check_pr(repo, number):
     kind, reason = classify(files, pr["body"])
     if not kind:
         return None, reason
-    if kind == "risky":
-        why = phone_ok_after_head(repo, number, pr["head"]["sha"], labels)
-        if why:
-            return None, why
     if kind in ("low-risk", "risky"):
         # Code must be tested on exactly what lands. Docs PRs run no tests; a conflict shows up in `mergeable` below.
         cmp = gh(f"repos/{repo}/compare/integration...{pr['head']['sha']}")
@@ -172,48 +138,47 @@ def check_pr(repo, number):
         pr = gh(f"repos/{repo}/pulls/{number}")
     if pr["head"]["sha"] != checked_sha:
         return None, "a new commit arrived during the check: it will be checked on the next run"
+    if pr.get("mergeable") is False and pr.get("mergeable_state") == "dirty":
+        return None, CONFLICT
     if pr.get("mergeable") is not True:
         return None, "GitHub can't merge it cleanly (yet)"
     return kind, pr["head"]["sha"]
 
 
 def self_test():
-    risky = "Risk: RISKY\nKind: save format\nReviewers: 9.1 / 9.3\nChatGPT: 9.2\n"
+    risky = "Risk: RISKY\nReviewers: 9.1 / 9.3\nChatGPT: 9.2\n"
     ok_body = "Risk: LOW-RISK\nSync/IDs/save format: no\nReviewers: 9.3 / 9.1\n"
     cases = [
         (["master-kit/reports/P5-03_design.md", "master-kit/DECISIONS.md"], "", "docs"),
         (["CLAUDE.md"], "", None),
-        (["scripts/auto-merge-check.py"], ok_body, None),
         (["master-kit/CLAUDE.md"], "", None),
         (["master-kit/prompts/B30.md"], "", None),
-        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body, "low-risk"),
-        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body.replace("9.1", "8.9"), None),
-        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body.replace(": no", ": yes"), None),
-        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], "Reviewers: 9.5 / 9.5", None),
-        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], ok_body, None),
-        (["app/src/main/java/com/hobbies/tracker/sync/Sync.kt"], ok_body, None),
-        (["app/src/main/java/com/hobbies/tracker/data/AppDatabase.kt"], ok_body, None),
-        (["app/schemas/com.hobbies.tracker.data.AppDatabase/30.json"], ok_body, None),
-        (["app/build.gradle.kts"], ok_body, None),
-        (["app/src/main/AndroidManifest.xml"], ok_body, None),
+        (["scripts/auto-merge-check.py"], ok_body, None),
         ([".github/workflows/build.yml"], ok_body, None),
         ([".claude/hooks/guard.py"], ok_body, None),
-        (["app/src/main/java/com/hobbies/tracker/generation/Gateway.kt"], ok_body, None),
-        (["app/src/main/java/com/hobbies/tracker/privatebox/Box.kt"], ok_body, None),
-        (["supabase/migrations/1.sql"], ok_body, None),
+        (["app/build.gradle.kts"], ok_body, None),
+        (["app/hobbies-test.keystore"], ok_body, None),
+        (["app/src/main/java/com/hobbies/tracker/system/SecretStore.kt"], ok_body, None),
+        (["supabase/migrations/1.sql"], risky, None),
+        (["app/src/main/java/com/hobbies/tracker/generation/GenGateway.kt"], risky, None),
         (["docs.md", "app/src/main/java/com/hobbies/tracker/ui/X.kt"], "", None),
         ([], ok_body, None),
-        # D290 RISKY class
+        # LOW-RISK
+        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body, "low-risk"),
+        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body.replace("9.1", "8.9"), None),
+        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], "Reviewers: 9.5 / 9.5", None),
+        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body.replace(": no", ": yes"), None),
+        (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body.replace(": no", ": yes") + "ChatGPT: 9.1\n", "low-risk"),
+        (["app/src/main/java/com/hobbies/tracker/sync/Sync.kt"], ok_body, None),
+        (["app/src/main/java/com/hobbies/tracker/sync/Sync.kt"], ok_body + "ChatGPT: fixes verified\n", "low-risk"),
+        (["app/src/main/java/com/hobbies/tracker/prayer/P.kt", "app/src/main/AndroidManifest.xml", "app/settings.gradle.kts"], ok_body, "low-risk"),
+        (["app/src/main/java/com/hobbies/tracker/generation/Workshop.kt"], ok_body, "low-risk"),
+        (["app/src/debug/java/com/hobbies/tracker/backup/TestHooks.kt"], ok_body, "low-risk"),
+        # RISKY (D310: no phone gate; ChatGPT done + reviewers >= 9)
         (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt", "app/schemas/x/31.json"], risky, "risky"),
-        (["app/src/main/java/com/hobbies/tracker/data/AppDatabase.kt"], risky.replace("save format", "migration"), "risky"),
-        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("Kind: save format", "Kind: signing"), None),
-        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("ChatGPT: 9.2", "ChatGPT: 8.8"), None),
+        (["app/src/main/java/com/hobbies/tracker/data/AppDatabase.kt"], risky, "risky"),
         (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("ChatGPT: 9.2\n", ""), None),
         (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("9.1 / 9.3", "9.1 / 8.9"), None),
-        (["app/build.gradle.kts", "app/src/main/java/com/hobbies/tracker/backup/B.kt"], risky, None),
-        ([".github/workflows/build.yml"], risky, None),
-        (["app/src/main/java/com/hobbies/tracker/generation/Gateway.kt"], risky, None),
-        (["supabase/migrations/2.sql"], risky, None),
     ]
     bad = 0
     for files, body, want in cases:
@@ -237,10 +202,25 @@ def main():
             print(f"PR #{n}: stays with the owner: GitHub call failed ({(e.stderr or '').strip()[:200]})")
 
 
+def flag_conflict(repo, n):
+    """D311: one visible comment per head commit when a labeled PR has a merge conflict (wakes the PR's thread)."""
+    sha = gh(f"repos/{repo}/pulls/{n}")["head"]["sha"]
+    marker = f"<!-- auto-merge-conflict:{sha} -->"
+    comments = gh(f"repos/{repo}/issues/{n}/comments?per_page=100")
+    if any(marker in c["body"] for c in comments):
+        return
+    gh("-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f",
+       f"body={marker}\nAuto-merge (D311): this PR now has a **merge conflict** with `integration` on {sha[:7]}. "
+       "The PR's thread merges `integration` into the branch, resolves the conflict, lets the checks run again and "
+       "posts `/auto-merge`. No owner action needed.")
+
+
 def merge_if_ready(repo, n):
         kind, info = check_pr(repo, n)
         if not kind:
-            print(f"PR #{n}: stays with the owner: {info}")
+            print(f"PR #{n}: not merged: {info}")
+            if info == CONFLICT:
+                flag_conflict(repo, n)
             return
         gh("-X", "PUT", f"repos/{repo}/pulls/{n}/merge", "-f", "merge_method=merge", "-f", f"sha={info}")
         gh("-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f",

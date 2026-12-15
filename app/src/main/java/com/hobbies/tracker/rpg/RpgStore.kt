@@ -153,7 +153,7 @@ class RpgStore(private val context: Context) {
      * Replaces (once) or skips today's open quest [key]. Nothing is paid or taken: no gold, XP, streak or HP change.
      * Checked again on the saved hero under the lock (a done slot is locked). True when saved.
      */
-    suspend fun questAction(key: String, replace: Boolean): Boolean {
+    suspend fun questAction(key: String, replace: Boolean, busy: Boolean = false): Boolean {
         if (!canMark()) return false
         // Closeout F03: bound to the save it starts on BEFORE anything is read; a restore or online replacement after this
         // point makes the whole action a no-op (checked again in the locked save).
@@ -175,7 +175,13 @@ class RpgStore(private val context: Context) {
             if (st.stable.assign[day] == null) return@update st
             val locked = QuestBook.lockedKeys(today, h.quests.filter { it.done }.map { it.key }.toSet(), st.claimed)
             val active = snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet()
-            val n = if (replace) QuestBook.replace(st.stable, today, key, active, locked, now) else QuestBook.skip(st.stable, today, key, locked)
+            // D291: a sized replacement or busy-day slot is measured on the hobby's typical day before today.
+            val typ = { m: com.hobbies.tracker.data.Moment -> QuestBook.typical(m, today, snap.logs, h.clock::gameDay) }
+            val n = when {
+                busy -> QuestBook.busyDay(st.stable, today, locked, now, typ)
+                replace -> QuestBook.replace(st.stable, today, key, active, locked, now, typ)
+                else -> QuestBook.skip(st.stable, today, key, locked)
+            }
             val a = n?.assign?.get(day)
             if (a == null) st else { ok = true; st.copy(stable = st.stable.copy(assign = st.stable.assign + (day to a))) }
         }
