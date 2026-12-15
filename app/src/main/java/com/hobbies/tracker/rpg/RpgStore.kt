@@ -308,7 +308,7 @@ class RpgStore(private val context: Context) {
             // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
             fun ward(x0: RpgState): RpgState {
                 // P5-06b: boss fights switch on in this save (with this save's copy), on a hero already on the reward rules.
-                val x = if (encOk && markGuard.still(encSave!!)) Encounters.activate(x0, now) else x0
+                val x = Encounters.switchOn(x0, now, if (encOk) encSave else null, markGuard)
                 val on = if (!Wardrobe.active(x) && wardOk && markGuard.still(wardSave!!)) Wardrobe.activate(x, hero.level, now) else x
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }

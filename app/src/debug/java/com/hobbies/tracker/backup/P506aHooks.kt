@@ -77,7 +77,8 @@ object P506aHooks {
                 item = id
                 line("ADD", "ok")
             }
-            cmd.startsWith("ep:") -> mine()?.let { id -> repo.save(repo.get(id)!!.copy(episode = cmd.removePrefix("ep:").toInt())) }
+            // As the app's own progress path: the change is the title's latest activity (P5-06b closeout F02 reads it).
+            cmd.startsWith("ep:") -> mine()?.let { id -> repo.save(repo.get(id)!!.copy(episode = cmd.removePrefix("ep:").toInt(), lastActivityAt = System.currentTimeMillis())) }
             cmd == "catchup" -> mine()?.let { id -> repo.moveTo(id, Place.CAUGHT_UP) }
             cmd == "season" -> mine()?.let { id ->
                 val i = repo.get(id)!!

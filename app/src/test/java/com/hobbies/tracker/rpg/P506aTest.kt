@@ -68,7 +68,8 @@ class P506aTest {
         /** As the activation: on a hero already on the reward rules (a first round migrates it first). */
         fun on() { if (st.stable.version == 0) round(); st = st.copy(stable = st.stable.copy(encountersFrom = now)) }
         fun fights(id: Long) = st.stable.encounters[id.toString()].orEmpty().sortedWith(compareBy({ it.run }, { it.ord }))
-        fun set(i: Item) { items[i.id] = i }
+        /** As the app: a change made now is the title's latest activity (P5-06b closeout F02). */
+        fun set(i: Item) { items[i.id] = i.copy(lastActivityAt = now) }
         fun later(h: Long = hour) { now += h }
     }
 

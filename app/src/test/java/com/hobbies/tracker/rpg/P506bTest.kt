@@ -59,7 +59,8 @@ class P506bTest {
         /** As the store: a first round migrates the hero, then the activation stamps (its safety copy is the store's job). */
         fun on() { if (st.stable.version == 0) round(); st = Encounters.activate(st, now) }
         fun fights(id: Long) = st.stable.encounters[id.toString()].orEmpty().sortedWith(compareBy({ it.run }, { it.ord }))
-        fun set(i: Item) { items[i.id] = i }
+        /** As the app: a change made now is the title's latest activity (P5-06b closeout F02). */
+        fun set(i: Item) { items[i.id] = i.copy(lastActivityAt = now) }
         fun later(h: Long = hour) { now += h }
         fun wins() = paid.filter { it.kind == Encounters.WIN_KIND }
     }
@@ -110,13 +111,112 @@ class P506bTest {
         assertEquals(1, p.paid.count { it.id == "kill:3" })
     }
 
-    @Test fun clockSetBack_winDatedAtActivation_stillPaysOnce() {
+    @Test fun clockSetBack_progressDatedBeforeTheSwitchOn_waitsForNewProgress_thenPaysOnce() {
         val m = manga(1, 45, 50).copy(totalChapters = 50)
         val p = Phone(m); p.on(); p.round()
-        p.now = p.st.stable.encountersFrom - 2 * day // the phone's clock goes back after the fight exists
+        val from = p.st.stable.encountersFrom
+        p.now = from - 2 * day // the phone's clock goes back after the fight exists
         p.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.round()
-        assertEquals(p.st.stable.encountersFrom, p.fights(1).single().wonAt)
+        assertTrue("progress dated before the switch-on wins nothing", p.wins().isEmpty())
+        assertEquals("ACTIVE", p.fights(1).single().state)
+        // The clock is right again and a new chapter is read: the fight is won once, dated at or after the switch-on.
+        p.now = from + day
+        p.set(p.items[1]!!.copy(chapter = 51, totalChapters = 51, length = m.length!!.copy(chapters = 51))); p.round()
         assertEquals(listOf("enc:1:s1:win"), p.wins().map { it.id })
+        assertTrue(p.fights(1).single().wonAt >= from)
+    }
+
+    // ------------------------------------------------------------------ ChatGPT closeout F01–F03: older data and other phones
+
+    @Test fun f02_titlesOnlyRestoreOfAnOlderCaughtUpState_paysNoWin() {
+        // An older backup without a hero: the title was caught up long ago (before the switch-on); the hero is kept.
+        val m = manga(1, 50, 50).copy(totalChapters = 50, lastActivityAt = t0 - 10 * day)
+        val p = Phone(m.copy(chapter = 40, status = Status.ACTIVE, shelf = null, lastActivityAt = t0 - 9 * day))
+        p.on(); p.round()
+        assertEquals("ACTIVE", p.fights(1).single().state)
+        p.items[1] = m.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP) // the restored title, its own old dates
+        p.later(); p.round(); p.later(); p.round()
+        assertTrue("historical progress wins nothing", p.wins().isEmpty())
+        assertEquals("ACTIVE", p.fights(1).single().state)
+        // New progress after the restore catches it up for real: one win.
+        p.set(p.items[1]!!.copy(chapter = 52, totalChapters = 52, length = m.length!!.copy(chapters = 52))); p.later(); p.round()
+        assertEquals(listOf("enc:1:s1:win"), p.wins().map { it.id })
+    }
+
+    @Test fun f03_exactRestore_preActivationBackup_and_prePaymentBackup_neverPayTwice() {
+        val m = manga(1, 45, 50).copy(totalChapters = 50)
+        val p = Phone(m)
+        p.round()
+        val preActivation = p.st; val itemsPre = p.items.toMap()
+        p.on(); p.round()
+        val prePayment = p.st; val itemsPrePay = p.items.toMap()
+        p.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        val goldAfterWin = p.st.gold
+        assertEquals(1, p.wins().size)
+        // Exact restore of the pre-payment backup: hero (claims, gold, stamp) and titles go back together. Rounds after it
+        // pay nothing until the title is caught up again for real; then the win pays once more against the restored gold,
+        // never on top of the gold it already gave (that gold went back with the restore).
+        p.st = prePayment; p.items.clear(); p.items.putAll(itemsPrePay); p.later(); p.round(); p.later(); p.round()
+        assertTrue(p.st.claimed.none { it.startsWith("enc:") })
+        assertEquals(prePayment.stable.encountersFrom, p.st.stable.encountersFrom)
+        p.set(p.items[1]!!.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        assertEquals(1, p.st.claimed.count { it.startsWith("enc:") })
+        assertEquals(goldAfterWin, p.st.gold)
+        // Exact restore of the pre-activation backup: no stamp in it, so the switch-on runs again with a new, later stamp;
+        // the title (not caught up in that backup) gets an open fight; nothing is paid for the past.
+        p.st = preActivation; p.items.clear(); p.items.putAll(itemsPre); p.later(); p.round()
+        val again = Encounters.activate(p.st, p.now)
+        assertTrue(again.stable.encountersFrom > prePayment.stable.encountersFrom)
+        p.st = again; p.later(); p.round()
+        assertEquals("ACTIVE", p.fights(1).single().state)
+        assertTrue(p.st.claimed.none { it.startsWith("enc:") })
+        assertTrue(Ledger.audit(p.st).let { it.ok && it.overPaid.isEmpty() })
+    }
+
+    @Test fun f01_twoPhoneMerge_keepsThisPhonesStamp_andPaysEachWinOnce() {
+        val m = manga(1, 45, 50).copy(totalChapters = 50)
+        val a = Phone(m); a.on(); a.round()
+        val b = Phone(m); b.now = a.now - 3 * day; b.on(); b.round()
+        b.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); b.later(); b.round()
+        assertEquals(1, b.wins().size)
+        // Phone A merges B's copy: its own (later) stamp stays; B's won fight and B's claim come over together.
+        val merged = Encounters.forMerge(a.st.stable, b.st.stable)
+        assertEquals(a.st.stable.encountersFrom, merged.encountersFrom)
+        a.st = a.st.copy(stable = merged, claimed = a.st.claimed + b.st.claimed)
+        a.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); a.later(); a.round(); a.later(); a.round()
+        assertTrue("the win B already paid is never paid again on A", a.wins().isEmpty())
+        // A phone without a stamp takes the other copy's.
+        assertEquals(b.st.stable.encountersFrom, Encounters.forMerge(a.st.stable.copy(encountersFrom = 0, encounters = emptyMap()), b.st.stable).encountersFrom)
+    }
+
+    @Test fun f03_replacementBetweenCopyAndSwitchOn_switchesNothingOn() = kotlinx.coroutines.runBlocking {
+        val guard = MarkGuard(com.hobbies.tracker.data.RestoreEpoch())
+        val p = Phone(series(1, 2, listOf(3))); p.round()
+        val copiedFor = guard.current()!!
+        assertTrue("no copy, no switch-on", Encounters.switchOn(p.st, p.now, null, guard).stable.encountersFrom == 0L)
+        guard.replacing { } // the hero replaced from the online profile after the copy was made
+        assertEquals(0L, Encounters.switchOn(p.st, p.now, copiedFor, guard).stable.encountersFrom)
+        val fresh = guard.current()!!
+        assertEquals(p.now, Encounters.switchOn(p.st, p.now, fresh, guard).stable.encountersFrom)
+        // A restore started since the copy: nothing either.
+        val epoch = com.hobbies.tracker.data.RestoreEpoch(); val g2 = MarkGuard(epoch); val t = g2.current()!!
+        epoch.active = true; epoch.active = false
+        assertEquals(0L, Encounters.switchOn(p.st, p.now, t, g2).stable.encountersFrom)
+    }
+
+    @Test fun f04_importRefusesAPayableWinWithoutItsSizeOrRange() {
+        val good = Encounter(id = Encounters.id(5, 1, 1), item = 5, scope = Encounters.SEGMENT, state = Encounters.WON, cause = Encounters.CATCH_UP,
+            wonAt = t0, to = 10.0, tier = 3, family = "MANGA:3")
+        fun sr(e: Encounter) = StableRewards(encountersFrom = t0, encounters = mapOf("5" to listOf(e)))
+        assertEquals(null, Encounters.problem(sr(good)))
+        assertTrue(Encounters.problem(sr(good.copy(tier = 0))) != null)
+        assertTrue(Encounters.problem(sr(good.copy(family = "MANGA:4"))) != null)
+        assertTrue(Encounters.problem(sr(good.copy(family = "NOPE:3"))) != null)
+        assertTrue(Encounters.problem(sr(good.copy(to = null))) != null)
+        assertTrue(Encounters.problem(sr(good.copy(to = -1.0 + 0.5, from = 5.0))) != null)
+        assertTrue(Encounters.problem(sr(good.copy(wonAt = 0))) != null)
+        assertTrue(Encounters.problem(sr(good.copy(scope = Encounters.WHOLE))) != null)
+        assertEquals("a legacy catch-up may have no range", null, Encounters.problem(sr(good.copy(legacy = true, to = null, wonAt = 0))))
     }
 
     @Test fun newSeasonFight_hasItsOwnWin() {

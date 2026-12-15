@@ -52,7 +52,8 @@ class P506aCloseoutTest {
         fun hero() = Rpg.hero(snap(), st, emptySet(), true, now)
         fun on() { if (st.stable.version == 0) round(); st = st.copy(stable = st.stable.copy(encountersFrom = now)) }
         fun fights(id: Long) = st.stable.encounters[id.toString()].orEmpty().sortedWith(compareBy({ it.run }, { it.ord }))
-        fun set(i: Item) { items[i.id] = i }
+        /** As the app: a change made now is the title's latest activity (P5-06b closeout F02). */
+        fun set(i: Item) { items[i.id] = i.copy(lastActivityAt = now) }
         fun later(h: Long = hour) { now += h }
         fun log(id: Long, eps: Double) { logs += LogEntry(id = logs.size + 1L, itemId = id, moment = Moment.BEDTIME, type = MediaType.SERIES, at = now, minutes = 24, units = eps, kind = "PLUS") }
         fun seg1Claims(id: Long) = st.claimed.filter { it.startsWith("drop:$id:") && !it.startsWith("drop:$id:s") && !it.startsWith("drop:$id:r") }
