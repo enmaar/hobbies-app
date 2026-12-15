@@ -1,0 +1,279 @@
+package com.hobbies.tracker.ui.screens
+
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.hobbies.tracker.data.CardDensity
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.data.Snapshot
+import com.hobbies.tracker.rpg.Boss
+import com.hobbies.tracker.rpg.BossStages
+import com.hobbies.tracker.rpg.Encounter
+import com.hobbies.tracker.rpg.Encounters
+import com.hobbies.tracker.rpg.Rpg
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.ui.components.Cover
+import com.hobbies.tracker.ui.components.GlowBar
+import com.hobbies.tracker.ui.fx.LocalMotion
+import com.hobbies.tracker.ui.fx.Motion
+import com.hobbies.tracker.ui.fx.MotionLevel
+import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.ui.theme.accent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** The boss's red HP colour (kept apart from the media progress colour, AC 8). */
+private val HP_RED = Color(0xFFFF5A7A)
+
+/**
+ * P5-07a mock stage pictures: the P4-10 lab boss pictures, which only Hobbies Test carries (debug assets). The real app
+ * has none, so it always draws the fallback card (D324). Decoded off the main thread, kept in a small cache.
+ */
+private object BossArt {
+    private val cache = LruCache<Int, ImageBitmap>(4)
+    private val names = listOf("boss-1-pristine", "boss-2-damaged", "boss-3-critical", "boss-4-defeated")
+
+    suspend fun load(ctx: android.content.Context, n: Int): ImageBitmap? {
+        cache.get(n)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching { ctx.assets.open("${ArtLab.DIR}/cheap-${names[(n - 1).coerceIn(0, 3)]}.webp").use { BitmapFactory.decodeStream(it) } }
+                .getOrNull()?.asImageBitmap()?.also { cache.put(n, it) }
+        }
+    }
+}
+
+/** A boss picture: the stage's mock picture when one exists, else the title's own cover with the stage's damage tint. */
+@Composable
+private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage) {
+    val ctx = LocalContext.current
+    val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
+    val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
+    Box(modifier.background(C.Line)) {
+        val pic = img
+        if (pic != null) Image(pic, contentDescription = null, contentScale = ContentScale.Crop, alignment = crop, modifier = Modifier.fillMaxSize())
+        else Cover(b.item, Modifier.fillMaxSize(), emojiSize = 40, alignment = crop)
+        // Missing art: the drawn card gets the stage's damage (a red tint that deepens per stage); never a spinner.
+        val tint = BossStages.damageTint(stage, v.stages)
+        if (pic == null && tint > 0f) Box(Modifier.fillMaxSize().background(HP_RED.copy(alpha = tint * 0.5f)))
+    }
+}
+
+/** Slow breathing (FULL), slower (CALM), still (OFF / Remove animations). */
+@Composable
+private fun breath(): Float {
+    val motion = LocalMotion.current
+    if (motion == MotionLevel.OFF) return 1f
+    val t = rememberInfiniteTransition(label = "boss-breath")
+    val s by t.animateFloat(1f, 1.025f, infiniteRepeatable(tween(if (motion == MotionLevel.FULL) 2600 else 5200), RepeatMode.Reverse), label = "s")
+    return s
+}
+
+/** The Home boss's data, computed off the main thread so +1 keeps its speed (C11 A12). */
+@Composable
+private fun rememberHero(snap: Snapshot?, rpg: RpgState, settings: Settings): com.hobbies.tracker.rpg.Hero? {
+    val ctx = LocalContext.current
+    val h by produceState<com.hobbies.tracker.rpg.Hero?>(null, snap, rpg, settings.unlocked, settings.streakFreeze) {
+        val s = snap ?: return@produceState
+        if (rpg.cls == null) { value = null; return@produceState }
+        value = withContext(Dispatchers.Default) {
+            runCatching { Rpg.hero(s, rpg, settings.unlocked, settings.streakFreeze) }
+                .onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "home boss", it) }.getOrNull()
+        }
+    }
+    return h
+}
+
+/** The fight of a boss, only once encounters are switched on (P5-06b). */
+fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
+    if (Encounters.on(rpg.stable, now)) rpg.stable.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
+
+/**
+ * P5-07a (D214 = A): the boss on Home, face and shoulders, with its red HP bar and the separate media progress line.
+ * Compact = a small portrait strip, normal = face and shoulders, large = a taller crop. Tap opens the overview.
+ */
+@Composable
+fun HomeBossCard(snap: Snapshot?, rpg: RpgState, settings: Settings, now: Moment?) {
+    val hero = rememberHero(snap, rpg, settings) ?: return
+    val logs = snap?.logs.orEmpty()
+    val b = BossStages.homeBoss(hero.bosses, logs, now) ?: return
+    val fight = fightOf(rpg, b, hero.asOf)
+    val v = BossStages.view(b, fight)
+    var open by remember { mutableStateOf(false) }
+    val calm = Motion.nightOrDriving(settings)
+    val shake = hitShake(b, logs, calm)
+    val density = settings.ui.cardDensity
+    val picH = when (density) { CardDensity.COMPACT -> 64.dp; CardDensity.LARGE -> 150.dp; else -> 108.dp }
+    Surface(
+        shape = RoundedCornerShape(20.dp), color = C.Surface,
+        modifier = Modifier.fillMaxWidth().offset { IntOffset(shake, 0) }.clip(RoundedCornerShape(20.dp))
+            .clickable(onClickLabel = "Open the boss") { open = true }
+            .semantics { contentDescription = "Boss ${b.item.title}, ${BossStages.label(v)}" },
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BossPicture(b, v, Modifier.width(picH * 0.8f).height(picH).clip(RoundedCornerShape(14.dp)).scale(breath()))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${"★".repeat(b.tier)} ${b.tierName} · ${b.item.moment.emoji} ${b.item.moment.label}", color = b.item.moment.accent, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 8.dp)
+                Text("HP ${b.hp} / ${b.maxHp} · ${BossStages.label(v)}", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (density != CardDensity.COMPACT) Text(mediaLine(b), color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    if (open) BossOverview(b, fight, rpg, logs) { open = false }
+}
+
+/** The media progress line, apart from the HP (AC 8); an exact % only when the length is known (G16). */
+private fun mediaLine(b: Boss): String {
+    val pct = Progress.fraction(b.item)?.takeIf { BossStages.exactProgress(b.item) }?.let { " · ${(it * 100).toInt()}%" } ?: ""
+    return "📖 ${Progress.main(b.item)}$pct"
+}
+
+/**
+ * A short shake (pixels) when a genuine new log of this boss's title arrives while the screen is open (AC 9): never on
+ * opening, never while driving or at bedtime, never with motion off. The stage itself is reached at once regardless.
+ */
+@Composable
+private fun hitShake(b: Boss, logs: List<LogEntry>, calm: Boolean): Int {
+    val motion = LocalMotion.current
+    val seen = remember(b.item.id) { mutableStateOf<Set<Long>?>(null) }
+    val x = remember(b.item.id) { Animatable(0f) }
+    LaunchedEffect(b.item.id, logs) {
+        val hit = BossStages.hit(seen.value, logs, b.item.id, System.currentTimeMillis(), calm, motion == MotionLevel.OFF)
+        seen.value = logs.filter { it.itemId == b.item.id }.map { it.id }.toSet()
+        if (hit) {
+            val amp = if (motion == MotionLevel.FULL) 14f else 6f
+            for (k in listOf(amp, -amp, amp * 0.6f, -amp * 0.6f, 0f)) x.animateTo(k, tween(60))
+        }
+    }
+    return x.value.toInt()
+}
+
+/**
+ * The active boss overview (from the Home card or Hero › Bosses): full-height picture, tap = artwork only (all text
+ * hidden), lore, HP, exact progress, the stage line, the loot preview, the fight history and the stage gallery.
+ */
+@Composable
+fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>, onClose: () -> Unit) {
+    val v = BossStages.view(b, fight)
+    var artOnly by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(color = C.Bg, modifier = Modifier.fillMaxSize()) {
+            if (artOnly) {
+                Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }) {
+                    BossPicture(b, v, Modifier.fillMaxSize().scale(breath()), crop = Alignment.Center)
+                }
+                return@Surface
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                    Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).padding(8.dp))
+                }
+                BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).scale(breath())
+                    .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center)
+                Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, fontSize = 14.sp)
+                fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(it, color = C.Faint, fontSize = 13.sp) }
+                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 10.dp)
+                Text("HP ${b.hp} / ${b.maxHp} · ${"★".repeat(b.tier)} ${b.tierName}", color = C.Text, fontSize = 13.sp)
+                Text(mediaLine(b), color = C.Muted, fontSize = 13.sp)
+                Text(BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview until fights start)" else "", color = C.Muted, fontSize = 13.sp)
+                Text(if (b.dead) "Defeated · loot ${b.drops}/9" else "Loot ${b.drops}/${b.dropCap} · a drop every 10% · finishing is a kill with a big loot drop", color = C.Faint, fontSize = 12.sp)
+                history(rpg, b).takeIf { it.isNotEmpty() }?.let { h -> Text("Fights", color = C.Text, fontWeight = FontWeight.Bold); h.forEach { Text(it, color = C.Muted, fontSize = 12.sp) } }
+                StageGallery(b, v)
+            }
+        }
+    }
+}
+
+private fun history(rpg: RpgState, b: Boss): List<String> =
+    rpg.stable.encounters[b.item.id.toString()].orEmpty().filter { it.run == b.run }.sortedBy { it.ord }.map { e ->
+        val st = when (e.state) { Encounters.ACTIVE -> "in progress"; else -> if (e.legacy) "earlier" else "won" }
+        "Fight ${e.ord}: ${e.boss.name.ifEmpty { "boss" }} · $st"
+    }
+
+/** Reached stages with their picture and where they start; locked ones only as a plain cover (B30-T03: no art, name or hint). */
+@Composable
+private fun StageGallery(b: Boss, v: BossStages.View) {
+    if (v.stages == 0) return
+    val g = BossStages.gallery(v)
+    Text("Stages", color = C.Text, fontWeight = FontWeight.Bold)
+    val cells = g.reached.map { it as Pair<Int, Int>? } + List(g.locked) { null }
+    cells.chunked(4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            row.forEach { c ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (c != null) {
+                        BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)), stage = c.first)
+                        Text("Stage ${c.first} · ${c.second}%", color = C.Muted, fontSize = 11.sp)
+                    } else {
+                        LockedCover(Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)))
+                        Text("Locked", color = C.Faint, fontSize = 11.sp)
+                    }
+                }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun LockedCover(modifier: Modifier) {
+    Box(modifier.background(C.Line), contentAlignment = Alignment.Center) { Text("?", color = C.Faint, fontSize = 22.sp) }
+}

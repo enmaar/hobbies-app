@@ -3845,6 +3845,24 @@ r=$(hook --es test_p506a "reset,round"); p506a "switched off again for later sec
 echo "P5-06a device checks failed: $p506a_fail"
 crashes=$((crashes + p506a_fail))
 fi
+if smoke_want "P5-07a"; then
+step "P5-07a boss on Home (D214 = A, D324): face-and-shoulders card with the locked stage plan, Hobbies Test only"
+# Uses the P5-06a hook (TEST ONLY) to switch encounters on and add one made-up running series with a +1, then opens Home
+# and reads the boss card's description: the boss, "Stage n of m" from the fight's locked 15 % plan. Stages, ids and
+# pictures are display only in P5-07a (nothing saved or paid); the stage rules themselves are unit-tested (P507aTest).
+p507a_fail=0
+p507a() { if [ "$2" = "$3" ]; then echo "P5-07a ok: $1"; else echo "P5-07a FAILED: $1 (got '$2', expected '$3')"; p507a_fail=$((p507a_fail + 1)); fi; }
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p506a "reset,on,add,ep:1,round,plus"); echo "$r" | grep -E "^(ON|FIGHTS|STAGES|PLUS)="
+p507a "a fight with a locked stage plan exists" "$(val "$r" ON)/$(val "$r" STAGES)" "true/15"
+adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+dump_ui p507a-home
+p507a "Home shows the boss card with its stage line" "$(grep -c 'content-desc="Boss [^"]*Stage [0-9]* of 7' smoke/p507a-home-ui.xml)" "1"
+p507a "the locked stages give no names or hints on Home" "$(grep -c 'Locked' smoke/p507a-home-ui.xml)" "0"
+r=$(hook --es test_p506a "reset,round"); p507a "switched off again for later sections" "$(val "$r" ON)" "false"
+echo "P5-07a device checks failed: $p507a_fail"
+crashes=$((crashes + p507a_fail))
+fi
 if smoke_want "P4-SAFE"; then
 step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"
 # (3) A restore on a phone without number floors (a fresh install) sets them at once past every title/session number the

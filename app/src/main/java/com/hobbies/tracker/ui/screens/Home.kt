@@ -142,6 +142,8 @@ fun HomeScreen(
             if (rpg.stable.golden[com.hobbies.tracker.rpg.Stable.weekKey(today)] != null) com.hobbies.tracker.rpg.Stable.goldenOn(rpg.stable, today)
             else com.hobbies.tracker.rpg.Surprises.goldenToday(rpg.seed, today, items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet())
         }
+        // P5-07a (D214 = A): the active boss, face and shoulders (nothing without a hero or a title in progress).
+        if (rpg.cls != null) item(key = "home-boss") { HomeBossCard(snap, rpg, settings, now) }
         val order = com.hobbies.tracker.data.HomeOrder.visible(ui, now)
         val actions = homeActions(state, settings)
         items(order, key = { it.name }) { m ->
