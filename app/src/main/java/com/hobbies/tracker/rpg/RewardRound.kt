@@ -115,7 +115,7 @@ object RewardRound {
     fun mergeRemote(local: RpgState, remote: RpgState): RpgState = remote.copy(
         pending = local.pending, claimed = local.claimed + remote.claimed,
         surprisesFrom = if (local.surprisesFrom > 0) local.surprisesFrom else remote.surprisesFrom,
-        recentSurprises = local.recentSurprises, stash = local.stash,
+        recentSurprises = local.recentSurprises, stash = local.stash, vault = local.vault,
         stable = if (local.stable.version > 0) local.stable else remote.stable,
     )
 

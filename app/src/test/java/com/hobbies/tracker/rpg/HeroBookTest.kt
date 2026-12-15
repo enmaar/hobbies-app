@@ -70,6 +70,18 @@ class HeroBookTest {
         assertEquals(1, b.keptLedgers().size)
     }
 
+    /** P5-03b: the online row never carries the vault; a recovery keeps this phone's vault exactly (also if a row had one). */
+    @Test fun h01b_aRecoveryKeepsThePhonesVault() = runBlocking {
+        val b = book()
+        val mine = withLedger(b)
+        val v = RewardVault(1, listOf(VaultEntry("vault:chest:1", "chest:1", "surprise", 1L, Vault.WAITING, Vault.PREVIEW, "Mystery chest!", "+5 gold")))
+        b.update { it.copy(vault = v) }
+        assertTrue(b.replaceFromCloud(Ledger.forCloud(b.state.value).copy(name = "Online")))
+        assertEquals(v, b.state.value.vault)
+        assertTrue(b.replaceFromCloud(Ledger.forCloud(b.state.value).copy(name = "Online2", vault = RewardVault(1, emptyList(), folded = 9))))
+        assertEquals(v, b.state.value.vault)
+    }
+
     @Test fun h02_whenTheLedgerCopyFailsNothingIsReplaced() = runBlocking {
         val b = book()
         val mine = withLedger(b)

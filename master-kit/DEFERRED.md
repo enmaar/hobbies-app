@@ -507,6 +507,19 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - **Quiet routing proof:** the night/car stash routing of win lines is store code without a unit or device test (reviewer B F6); P5-03b's vault replaces the stash and must prove it.
 - **Banner cap:** more than 3 surprises+wins in one round show 3 banners (all paid) (reviewer B F9).
 
+## P5-03b (reward vault), 2026-12-15
+- Story clamp: vault lines of story classes must never show above P5-01 `visibleStory()` (no story producer yet; default Secret). Do with the first story producer.
+- Preview level shows the same text as Full until reward art exists (blurred art at Preview: P6-03 / art batches).
+- C08: no static golden v19 file (vault is phone only; v19 round trip, v18 matrix row and the real format-18 fixture `test-fixtures/p5-03b/` exist). Add before the next format bump.
+- Quests, raid and goals earned in the car or at bedtime get no vault line (paid; own screens; nothing pops up).
+- Fold uses the earned time (`at`), not the reveal time.
+- (Fixed by the ChatGPT closeout F02: a vault moment is marked only after it played; the old `pending` list keeps its old rule.)
+- ChatGPT closeout F02 limit: a line whose "shown" save fails after it played can play once more later (never lost; the safer side).
+- Closeout reviews (LOW): day surprises are saved as shown when paid (their banner can be dropped in Calm or a full banner queue; the vault card lists them); a banner dropped by FxHost waits until the next app start (not retried in-session); the big-moment effect is keyed on a count; P402 cleanUp no longer marks vault big moments (a lively screen could mark one mid-check in the phase-end full run); peekBig relies on takePending's save to apply afterRestore first; a restored over-cap vault is capped at the next round; one possible double banner if the one-time move runs between banner read and mark; banner can still show up to ~60 s after quiet hours start (motion level refresh), then counted as shown.
+- ChatGPT closeout F04: legacy lines from the old queues stay unlinked history (the old queues never kept reward ids).
+- A failing vault safety copy is retried every round (same as P5-02b's switch copy).
+- Phase-end full run: watch fingerprint checks on restored v<=18 heroes (first round writes vault version 1).
+
 ## P5-02b numbers (D291) final reviews, 2026-12-15
 - Goal week cap: a goal claim whose goal is missing from this copy (only possible after restoring an older copy that holds claims without their goals) uses room in every week, so goal pay can only be lower, never higher; two such claims stop goal pay for that copy. Safe; revisit if it ever shows up.
 - P5-02b numbers closeout verification (A 9.3 / B 9.2, 2026-12-15), all LOW, none blocking: (1) tests: restore a copy taken after a goal was done but before its claim (same week pays once, later week never), a once-goal cap-blocked in week N stays unpaid in N+1, check the new weekly claim id, edits through the reward round; (2) `QuestSizes.target` / `raidMinutes` hold the cap only because today's numbers fit whole steps (a cap below one step would round above it): add a guard or a floor/cap sweep if the numbers change; (3) `GoalBook.resume` uses the phone's zone, not the hero's DayClock (at most a zone-offset shift, `maxOf` keeps it safe); Goals text "a paused goal earns nothing" could add "resuming counts this week's time"; (4) D292 drops the late-log grace for weekly goals (a Sunday-night log reaching the phone on Monday is lost); (5) a lost goal claim recovered by `Ledger.reclaimFolded` after `GoalBook.events` worked out the week's room could let a third goal pay that week (rare).

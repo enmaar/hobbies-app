@@ -208,7 +208,8 @@ class HeroBook(
                 return@withLock false
             }
         }
-        try { replaceLocked(s, "recovery", imported = true) } catch (e: Exception) {
+        // P5-03b: the online row never carries the vault; this phone's vault stays (it was in the checked copy above).
+        try { replaceLocked(s.copy(vault = cur.vault), "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.
             dropMark()
