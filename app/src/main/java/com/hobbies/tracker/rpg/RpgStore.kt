@@ -285,7 +285,7 @@ class RpgStore(private val context: Context) {
         // closed: without it nothing is stamped and everything works as before). Bound to the save it was made of.
         val encSave = markGuard.current()
         val encOk = encSave != null && encSave.restore == restoreGen && (encCopyFor == encSave || (_state.value.stable.encountersFrom <= 0L && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
-            if (failNextEncounterCopyForTest) { failNextEncounterCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
             com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
         }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
         var stale = false
@@ -554,8 +554,8 @@ class RpgStore(private val context: Context) {
     /** Hobbies Test only (P505aHooks): the next wardrobe safety copy fails (fail closed: the wardrobe is not started). */
     @Volatile internal var failNextWardrobeCopyForTest = false
     @Volatile internal var wardrobeCopyFor: MarkGuard.Token? = null
-    /** Hobbies Test only (P506bHooks): the next boss-fight safety copy fails (fail closed: fights stay off). */
-    @Volatile internal var failNextEncounterCopyForTest = false
+    /** Hobbies Test only (P506aHooks `failcopy` / `okcopy`): boss-fight safety copies fail until cleared (fail closed). */
+    @Volatile internal var failEncounterCopyForTest = false
     @Volatile internal var encCopyFor: MarkGuard.Token? = null
 
     /** Design §3.4: the home bought in the last 2 minutes goes back (gold back, linked ledger CORRECTION). */

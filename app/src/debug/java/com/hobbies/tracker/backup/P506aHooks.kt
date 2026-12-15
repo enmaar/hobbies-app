@@ -18,7 +18,8 @@ import java.io.File
  * season 1, still running). Commands, comma-separated, in order:
  *   reset     removes the made-up series, clears `stable.encounters` and `encountersFrom` (TEST ONLY), puts the bedtime pick back
  *   on        stamps `stable.encountersFrom` = now (TEST ONLY; since P5-06b the reward round stamps it itself after its copy)
- *   failcopy  P5-06b: the next activation safety copy fails (fail closed)
+ *   failcopy  P5-06b: activation safety copies fail until `okcopy` or `reset` (fail closed)
+ *   okcopy    P5-06b: safety copies work again
  *   add       adds the made-up series as the bedtime pick at episode 2 of 3
  *   ep:<n>    sets its episode (its own logged position)
  *   catchup   moves it to the Caught up shelf (the "Caught up?" answer)
@@ -33,8 +34,8 @@ import java.io.File
  * Always printed last: ON, ROLLED (every title that is not Someday / abandoned / archived has a fight), FIGHTS (the made-up
  * series' fights as `s<ord>:<state>:<cause>`), FROZEN (segment 1's frozen drop cap, -1 = none), S2_RUN (its segment 2 has a
  * boss run), S1_CLAIMS (segment 1 drops paid), S2_CLAIMS (segment 2 drops paid), S1_OVER_CAP (segment 1 drops paid past its cap; must be 0), STAGES (stage
- * plan step of the open fight), ENC_CLAIMS (encounter wins paid), COPY (a P5-06b
- * activation safety copy exists), WIN_PAID / WIN_LEDGER (the series' paid catch-up wins and their VICTORY ledger lines), CLAIMS,
+ * plan step of the open fight), ENC_CLAIMS (encounter wins paid), COPY_AT (P5-06b: the time
+ * of the newest activation safety copy, 0 = none; the copy just made is never pruned), WIN_PAID / WIN_LEDGER (the series' paid catch-up wins and their VICTORY ledger lines), CLAIMS,
  * AUDIT (ledger clean).
  */
 object P506aHooks {
@@ -61,9 +62,11 @@ object P506aHooks {
                 store.updateForTest { st -> st.copy(stable = st.stable.copy(encounters = emptyMap(), encountersFrom = 0)) }
                 // P5-06b: the next round activates again with a fresh safety copy (TEST ONLY).
                 store.encCopyFor = null
+                store.failEncounterCopyForTest = false
             }
             // P5-06b: the next activation's safety copy fails (fail closed: fights stay off, nothing stamped).
-            cmd == "failcopy" -> store.failNextEncounterCopyForTest = true
+            cmd == "failcopy" -> store.failEncounterCopyForTest = true
+            cmd == "okcopy" -> store.failEncounterCopyForTest = false
             cmd == "on" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(encountersFrom = System.currentTimeMillis())) }
             cmd == "add" -> {
                 oldPick = repo.activeNow().firstOrNull { it.moment == Moment.BEDTIME }?.id
@@ -126,7 +129,9 @@ object P506aHooks {
         line("STAGES", fights.lastOrNull()?.stagePct ?: 0)
         line("ENC_CLAIMS", st.claimed.count { it.startsWith("enc:") })
         // P5-06b: a checked activation safety copy exists; the paid catch-up wins (D209) and their gold matches 100 × tier.
-        line("COPY", File(app.filesDir, "backups").listFiles()?.any { it.name.startsWith("before-${com.hobbies.tracker.rpg.RpgStore.ENCOUNTERS_TAG}-") } == true)
+        val tag = "before-${com.hobbies.tracker.rpg.RpgStore.ENCOUNTERS_TAG}-"
+        line("COPY_AT", File(app.filesDir, "backups").listFiles()?.filter { it.name.startsWith(tag) }
+            ?.maxOfOrNull { it.name.removePrefix(tag).removeSuffix(".json").toLongOrNull() ?: 0L } ?: 0L)
         line("WIN_PAID", id?.let { i -> st.claimed.count { it.startsWith("enc:$i:") && it.endsWith(":win") } } ?: 0)
         line("WIN_LEDGER", id?.let { i -> st.ledger.entries.count { e -> e.ref.startsWith("enc:$i:") && e.cls == Ledger.VICTORY } } ?: 0)
         line("CLAIMS", st.claimed.size)

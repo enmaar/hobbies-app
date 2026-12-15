@@ -3,6 +3,7 @@ package com.hobbies.tracker.rpg
 import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LengthEstimate
+import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Shelf
@@ -45,7 +46,8 @@ class P506bTest {
         val items = start.associateBy { it.id }.toMutableMap()
         var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 20 * day, seed = 4242L, gold = 500)
         val paid = mutableListOf<RpgEvent>()
-        fun snap() = Snapshot(items.values.toList(), emptyList(), true, 0, emptySet(), asOf = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate())
+        val logs = mutableListOf<LogEntry>()
+        fun snap() = Snapshot(items.values.toList(), logs.toList(), true, 0, emptySet(), asOf = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate())
         fun round(): List<RpgEvent> {
             val (h, ev) = RewardRound.prepare(st, snap(), emptySet(), true, now)
             val base = h.state
@@ -131,5 +133,29 @@ class P506bTest {
 
     @Test fun claimedFloors_countPaidWins() {
         assertEquals(41L, Ids.claimedFloors(listOf("enc:41:s2:win", "kill:7")).first)
+    }
+
+    @Test fun capUsedUpDay_winStillFull_andPerksApply() {
+        val m = manga(1, 30, 50).copy(totalChapters = 50)
+        val p = Phone(m); p.on(); p.round()
+        p.st = p.st.copy(perks = mapOf(Perk.TREASURE.name to 2, Perk.LOOT.name to 1))
+        // Twenty +1 logs on the same game day: the day's surprise cap (P5-03) is used up before the catch-up.
+        for (k in 1..20) { p.logs += LogEntry(100L + k, 1, Moment.QUICK, MediaType.MANGA, p.now + k * 60_000L, 6, 1.0, "PLUS"); p.set(p.items[1]!!.copy(chapter = 30 + k)) }
+        p.later(); p.round()
+        assertTrue("the cap is used up", p.paid.count { Surprises.isSurprise(it.id) } >= Surprises.DAILY_CAP)
+        p.set(p.items[1]!!.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        val w = p.wins().single()
+        val tier = p.fights(1).single().tier
+        assertEquals(Math.round(100 * tier * 1.3).toInt(), w.gold)
+        assertEquals(4, w.shards)
+        assertEquals(1, p.st.ledger.entries.count { it.ref == w.id && it.cls == Ledger.VICTORY })
+    }
+
+    @Test fun replayRun_hasItsOwnWinId() {
+        val e = Encounter(id = Encounters.id(5, 2, 1), item = 5, run = 2, ord = 1, scope = Encounters.SEGMENT, state = Encounters.WON,
+            cause = Encounters.CATCH_UP, wonAt = t0 + day, tier = 3, family = "MANGA:3")
+        val sr = StableRewards(encountersFrom = t0, encounters = mapOf("5" to listOf(e)))
+        assertEquals(listOf("enc:5:r2:s1:win"), Encounters.paidWins(sr).map { Encounters.winId(it) })
+        assertTrue("a legacy or earlier win pays nothing", Encounters.paidWins(sr.copy(encounters = mapOf("5" to listOf(e.copy(wonAt = t0 - 1))))).isEmpty())
     }
 }
