@@ -1,0 +1,84 @@
+package com.hobbies.tracker.museum
+
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.rpg.Bal
+import com.hobbies.tracker.rpg.CompletionRecord
+import com.hobbies.tracker.rpg.Encounter
+import com.hobbies.tracker.rpg.Encounters
+import com.hobbies.tracker.rpg.Ledger
+import com.hobbies.tracker.rpg.LedgerEntry
+import com.hobbies.tracker.rpg.RewardLedger
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.StableRewards
+import com.hobbies.tracker.rpg.Stickers
+import com.hobbies.tracker.rpg.TitleRuns
+import kotlin.random.Random
+
+/**
+ * P6-08p (proof): a made-up history, kept in memory only (never saved, synced or sent), so the museum can be shown and
+ * load-tested (B39-T01: 5 000 rows) on a Hobbies Test without a real past. Neutral invented titles, no personal data.
+ */
+object MuseumDemo {
+    data class World(val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState)
+
+    private val titles = listOf(
+        "Ember Road", "The Quiet Lighthouse", "Starfall Academy", "Moss & Iron", "Paper Moons", "Crown of Tides",
+        "The Long Winter", "Lantern Keepers", "Sky Orchard", "Glass Fox", "Echoes of Arden", "River of Clocks",
+        "Ninth Gate", "Velvet Comet", "Salt and Sorcery", "Hollow Kings", "Amber Sea", "The Last Library",
+    )
+    private val types = listOf(MediaType.MANGA, MediaType.AUDIOBOOK, MediaType.GAME, MediaType.ANIME, MediaType.SERIES, MediaType.MANGA)
+
+    fun world(rows: Int = 400, now: Long = System.currentTimeMillis(), seed: Int = 6_08): World {
+        val rnd = Random(seed)
+        val day = 86_400_000L
+        val items = titles.mapIndexed { i, t ->
+            val type = types[i % types.size]
+            val moment = when (type) {
+                MediaType.MANGA -> Moment.QUICK; MediaType.AUDIOBOOK -> Moment.CAR; MediaType.GAME -> if (i % 2 == 0) Moment.DECK else Moment.BIG_SCREEN
+                else -> Moment.BEDTIME
+            }
+            val finished = i < 13
+            Item(
+                id = 9_000L + i, title = t, type = type, moment = moment,
+                status = if (finished) Status.FINISHED else Status.UP_NEXT,
+                // One finished title without a recorded finish time (B38-T01: shown as "not recorded").
+                finishedAt = if (finished && i != 7) now - (i * 9L + 2) * day else null,
+                rating = if (finished) listOf(5, 4, 5, 3, 5, 4, 2, null, 5, 4, 5, 3, 4)[i] else null,
+                note = if (finished && i % 3 == 0) "Loved the ending" else null,
+            )
+        }
+        val logs = (0 until rows).map { n ->
+            val it = items[rnd.nextInt(items.size)]
+            LogEntry(id = 50_000L + n, itemId = it.id, moment = it.moment, type = it.type,
+                at = now - rnd.nextLong(1, 180 * day), minutes = if (n % 17 == 0) 0 else rnd.nextInt(5, 90), units = 1.0,
+                kind = if (n % 9 == 0) "TIMER" else "PLUS")
+        }
+        val won = items.filter { it.status == Status.FINISHED }.take(8)
+        val enc = won.mapIndexed { k, it ->
+            Encounter(id = "enc-demo-$k", item = it.id, state = Encounters.WON, wonAt = it.finishedAt ?: 0,
+                cause = if (k == 5) Encounters.CATCH_UP else Encounters.FINISH, tier = 1 + k % 5)
+        }.groupBy { it.item.toString() }
+        val runs = mapOf(
+            won[0].id.toString() to TitleRuns(run = 2, records = listOf(
+                CompletionRecord("rec-demo-1", won[0].id, 1, won[0].title, won[0].type, won[0].moment, finishedAt = won[0].finishedAt ?: now),
+                CompletionRecord("rec-demo-2", won[0].id, 2, won[0].title, won[0].type, won[0].moment, finishedAt = now - day, progress = "Chapter 120", minutes = 310, rating = 5),
+            )),
+        )
+        var seq = 0L
+        val ledger = buildList {
+            won.forEach { add(LedgerEntry(++seq, "kill:${it.id}", Ledger.VICTORY, it.finishedAt ?: now, Bal(gold = 40, earned = 40))) }
+            (1..12).forEach { lv -> add(LedgerEntry(++seq, "level:$lv", Ledger.LEVEL, now - (60 - lv * 4L) * day, Bal(gold = 10 * lv, earned = 10 * lv))) }
+            add(LedgerEntry(++seq, "drop:${won[1].id}:s1:3", Ledger.LOOT, now - 20 * day, Bal(gold = 15, earned = 15)))
+            add(LedgerEntry(++seq, "fix:drop:${won[1].id}:s1:3", Ledger.CORRECTION, now - 19 * day, Bal(gold = -15, earned = -15), link = "drop:${won[1].id}:s1:3", note = "duplicate drop taken back"))
+        }
+        // Cards: a good part of every set, all of the first set (so one monument stands).
+        val stickers = Stickers.all.mapIndexedNotNull { k, s -> if (s.set.ordinal == 0 || k % 3 == 0) s.id to 1 else null }.toMap()
+        val hero = RpgState(heroClass = "MONK", name = "Demo", stickers = stickers,
+            stable = StableRewards(encounters = enc, runs = runs), ledger = RewardLedger(version = 1, seq = seq, entries = ledger))
+        return World(items, logs, hero)
+    }
+}

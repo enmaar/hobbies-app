@@ -234,7 +234,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
 @SuppressLint("MissingPermission")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit, onReleases: () -> Unit = {}, onHabits: () -> Unit = {}) {
+fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit, onReleases: () -> Unit = {}, onHabits: () -> Unit = {}, onMuseum: () -> Unit = {}) {
     val ctx = LocalContext.current
     val repo = ctx.repo
     val s by repo.prefs.flow.collectAsState(initial = Settings())
@@ -335,6 +335,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.ART_LAB.icon, SettingsPage.ART_LAB.tint, "Art lab", "P4-10 AI art test pictures (Hobbies Test only)") { onOpen(SettingsPage.ART_LAB) }
                             NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
+                            NavRow(Icons.Outlined.EmojiEvents, C.Amber, "Museum proof", "P6-08/09 trophy room, journal, collections and monuments (Hobbies Test only, read-only)") { onMuseum() }
                         }
                     }
                 }
