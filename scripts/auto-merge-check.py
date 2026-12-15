@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 # Never merged automatically, whatever the label or class (owner merges these): rules, CI, signing, build setup,
 # release, online database, permissions, money and private data.
@@ -144,6 +145,7 @@ def check_pr(repo, number):
         if len(batch) < 100:
             break
         page += 1
+    checked_sha = pr["head"]["sha"]
     kind, reason = classify(files, pr["body"])
     if not kind:
         return None, reason
@@ -161,6 +163,15 @@ def check_pr(repo, number):
             return None, "Build APK (unit tests) is not green on the head commit yet"
         if not green_on(repo, sha, "Smoke test on an emulator", need_job="smoke"):
             return None, "no green emulator run on the head commit yet"
+    # GitHub works out `mergeable` in the background after every change to integration (null until then), so right
+    # after a merge it is not known yet: ask again for up to ~40 s before giving up for this run.
+    for _ in range(8):
+        if pr.get("mergeable") is not None:
+            break
+        time.sleep(5)
+        pr = gh(f"repos/{repo}/pulls/{number}")
+    if pr["head"]["sha"] != checked_sha:
+        return None, "a new commit arrived during the check: it will be checked on the next run"
     if pr.get("mergeable") is not True:
         return None, "GitHub can't merge it cleanly (yet)"
     return kind, pr["head"]["sha"]
