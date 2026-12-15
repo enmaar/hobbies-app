@@ -3785,6 +3785,8 @@ step "P5-06a encounters (D205-D208): rollout, catch-up win, new-season fight, fr
 # (a format-21 app refuses it) brings the fights back exactly. Made-up words only.
 p506a_fail=0
 p506a() { if [ "$2" = "$3" ]; then echo "P5-06a ok: $1"; else echo "P5-06a FAILED: $1 (got '$2', expected '$3')"; p506a_fail=$((p506a_fail + 1)); fi; }
+# Rewards need a hero: a targeted run can reach this section without one (the reset round then puts it on the reward rules).
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p506a "reset,round"); p506a "shipped switched off: no fights after a round" "$(val "$r" ON)/$(val "$r" FIGHTS)" "false/none"
 r=$(hook --es test_p506a "on,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|DIAG|ROLLED|FIGHTS|STAGES|AUDIT)="
 p506a "switched on: every title has a fight, the new series' fight 1 is open with a stage plan" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" FIGHTS)/$(val "$r" STAGES)/$(val "$r" AUDIT)" "true/true/s1:ACTIVE:-/15/true"
