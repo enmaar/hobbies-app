@@ -18,6 +18,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 /**
  * P5-03a (D184–D186): first win, quiet combo, streak tiers (B31-T01..T03, B26-T03). Runs the phone's own pure reward
@@ -139,17 +140,60 @@ class P503aTest {
         }
     }
 
-    @Test fun t02_withoutAFirstWinTheRollIsUnchanged() {
-        for (seed in 1L..300L) for (owed in 0..3) for (count in 0..3) for (since in listOf(0, 5, 11)) {
-            val l = LogEntry(seed, 1, Moment.QUICK, MediaType.MANGA, t0, 6, 1.0, "PLUS")
-            val r = Surprises.Roll(seed, l, if (seed % 3 == 0L) Moment.QUICK else null, 2, "x", "d")
-            val a = Surprises.rollOne(r, count, since, owed)
-            val b = Surprises.rollOne(r, count, since, owed, first = null)
-            assertEquals(a, b)
-            // And a first win never changes which chest/crit/lucky ids come after it beyond the room it takes.
-            val c = Surprises.rollOne(r, count, since, owed, first = DayWins.firstEvent("d", 10, seed))
-            assertTrue(c.events.filterNot { DayWins.isFirst(it.id) }.map { it.id }.all { id -> a.events.any { it.id == id } })
+    /** Verbatim copy of `Surprises.rollOne` as it was before P5-03a (d143f70), the reference for "unchanged". */
+    private fun oldRollOne(r: Surprises.Roll, count: Int, sinceChest: Int, pityOwed: Int, gold: (Int) -> Int = { it }): Surprises.Rolled {
+        val l = r.log
+        val rr = Surprises.rnd(r.seed, "s:${l.id}")
+        val goldenBoost = if (r.golden == l.moment) 2.0 else 1.0
+        val xChest = rr.nextDouble(); val xCrit = rr.nextDouble(); val xLucky = rr.nextDouble()
+        val out = mutableListOf<RpgEvent>()
+        var n = count; var since = sinceChest; var owed = pityOwed
+        fun room() = n < Surprises.DAILY_CAP
+        fun chest(pity: Boolean) {
+            n++; since = 0
+            val pr = Surprises.rnd(r.seed, "chest:${l.id}")
+            val t = r.tier
+            out += when (Surprises.prize(pr)) {
+                Surprises.Prize.STICKER -> RpgEvent("chest:${l.id}", "chest", 0, 0, "daily", "Mystery chest: a sticker", t, day = r.day, pity = pity)
+                Surprises.Prize.SHARDS -> RpgEvent("chest:${l.id}", "chest", 0, 2, null, "Mystery chest: 2 gear pieces", t, day = r.day, pity = pity)
+                Surprises.Prize.GOLD -> { val g = gold((20 + pr.nextInt(61)) * t); RpgEvent("chest:${l.id}", "chest", g, 0, null, "Mystery chest: $g gold", t, day = r.day, pity = pity) }
+                Surprises.Prize.FREEZE -> RpgEvent("chest:${l.id}", "chest", 0, 0, null, "Mystery chest: a streak freeze", t, freezes = 1, day = r.day, pity = pity)
+            }
         }
+        when {
+            owed > 0 && room() -> { owed--; chest(pity = true) }
+            xChest < Surprises.CHEST * goldenBoost && room() -> chest(pity = false)
+            since + 1 >= Surprises.PITY -> if (room()) chest(pity = true) else { owed++; since = 0 }
+            else -> since++
+        }
+        if (xCrit < Surprises.CRIT * goldenBoost && room()) {
+            n++
+            val g = gold((15 * r.tier * goldenBoost).roundToInt())
+            out += RpgEvent("crit:${l.id}", "crit", g, 0, null, "Critical hit on ${r.title}", r.tier, day = r.day)
+        }
+        if (xLucky < Surprises.LUCKY && room()) {
+            n++
+            out += RpgEvent("lucky:${l.id}", "lucky", 0, 0, "lucky", "Lucky find while on ${r.title}", r.tier, day = r.day)
+        }
+        return Surprises.Rolled(out, since, owed)
+    }
+
+    @Test fun t02_withoutAFirstWinTheRollIsUnchanged() {
+        var chests = 0; var crits = 0
+        for (seed in 1L..400L) for (owed in 0..3) for (count in 0..3) for (since in listOf(0, 5, 10, 11)) {
+            val l = LogEntry(seed * 7, 1, Moment.QUICK, MediaType.MANGA, t0, 6, 1.0, "PLUS")
+            val r = Surprises.Roll(seed, l, if (seed % 3 == 0L) Moment.QUICK else null, 2, "x", "d")
+            val gold = { g: Int -> g * 2 }
+            val a = oldRollOne(r, count, since, owed, gold)
+            val b = Surprises.rollOne(r, count, since, owed, gold)
+            assertEquals("seed $seed owed $owed count $count since $since", a, b)
+            chests += a.events.count { it.kind == "chest" }; crits += a.events.count { it.kind == "crit" }
+            // A first win takes one slot after the pity chest; the log's own rolls are the old ones, minus what no longer fits.
+            val c = Surprises.rollOne(r, count, since, owed, gold, first = DayWins.firstEvent("d", 10, seed))
+            assertTrue(c.events.filterNot { DayWins.isFirst(it.id) }.map { it.id }.all { id -> a.events.any { it.id == id } })
+            assertTrue(c.events.size <= Surprises.DAILY_CAP - count)
+        }
+        assertTrue("the sweep reaches chests and crits", chests > 100 && crits > 100)
     }
 
     @Test fun t02_fullDayKeepsTheFirstWinOwedThatDayOnly() {
@@ -241,6 +285,43 @@ class P503aTest {
         assertEquals(listOf("first:2026-11-30", "first:2026-12-01"), s.wins().filter { DayWins.isFirst(it) })
     }
 
+    @Test fun t02_aLogWithoutOpId_andTheSameRowsDeliveredAgain_payOnce() {
+        // Pre-B04b logs have no opId (null); B04b's unique opId index means one operation is one row, so a re-delivered
+        // operation reaches the round as the same row (same id) again: it is rolled once ("seen") and paid once (claimed).
+        val s = sim(manga(), game())
+        s.log(1); s.process()
+        assertNull(s.logs.single().opId)
+        val d = s.date().toString()
+        repeat(3) { s.reload(); s.process() }
+        // The same rows offered again as "fresh" to the roll itself: nothing new is handed out.
+        val snap = s.snap()
+        val again = Rpg.hero(snap, s.st, emptySet(), true, s.now).newSurprises
+        assertTrue(again.none { DayWins.isWin(it.id) })
+        assertEquals(listOf("first:$d"), s.wins())
+        assertEquals(1, s.st.ledger.entries.count { it.ref == "first:$d" })
+    }
+
+    @Test fun t02_aZoneChangeKeysTheFirstWinToTheGameDayInForce() {
+        val s = sim(manga())
+        s.log(1); s.process() // 12:00 UTC on 2026-11-30: that game day's first win
+        assertEquals(listOf("first:2026-11-30"), s.wins())
+        // Moved to Auckland (UTC+13): the next round adopts the zone (B03b day rules).
+        TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Auckland"))
+        s.later(hour); s.process()
+        // 14:30 UTC = 03:30 on 1 Dec in Auckland: still the game day before 04:00 there.
+        s.now = t0 + 150 * min; s.log(1); s.process()
+        val clock = Stable.clockOf(s.st, ZoneId.of("Pacific/Auckland"))
+        val dayA = Stable.dayKey(clock.gameDay(s.now))
+        // 16:00 UTC = 05:00 on 1 Dec in Auckland: a new game day there.
+        s.now = t0 + 4 * hour; s.log(1); s.process()
+        val dayB = Stable.dayKey(clock.gameDay(s.now))
+        assertTrue(dayB != dayA)
+        val firsts = s.wins().filter { DayWins.isFirst(it) }
+        assertEquals("each game day in force pays its first win once", firsts.distinct(), firsts)
+        assertTrue("first:$dayB" in firsts)
+        assertEquals(1, firsts.count { it == "first:$dayA" })
+    }
+
     // ------------------------------------------------------------------ B31-T03: combo
 
     @Test fun t03_comboNeedsDistinctMoments_neverTheSameOneRepeated() {
@@ -276,14 +357,17 @@ class P503aTest {
         assertTrue("QUICK still has a live log", "combo2:$d" in s.st.claimed)
         s.later(min); s.undo(b)
         assertFalse("only DECK left", "combo2:$d" in s.st.claimed)
+        // A gold perk learned between Undo and redo must not raise the frozen combo amount.
+        s.st = s.st.copy(perks = s.st.perks + (Perk.TREASURE.name to 3))
         s.later(min); s.log(1); s.process()
         assertTrue("redo pays again", "combo2:$d" in s.st.claimed)
         assertEquals(s.paid.first { it.id == "combo2:$d" }.gold, s.paid.last { it.id == "combo2:$d" }.gold)
         assertNotNull(c)
     }
 
-    @Test fun t03_quietTimesStillEarnEverything_onlyTheShowingWaits() {
-        // The store puts banners for quiet times into the stash (D187/D188); the reward itself is paid at once.
+    @Test fun t03_winsTravelTheSurprisePath_soQuietTimesStashTheirLines() {
+        // Paid at once; wins are surprises for the store, so at night or in the car their lines go to the stash like every
+        // surprise (RpgStore.process: `calm` -> stash, D187/D188). The stash routing itself is store code (not run here).
         val s = sim(manga(), show())
         s.log(3); s.log(1); s.process()
         assertTrue(s.wins().any { DayWins.isFirst(it) } && s.wins().any { DayWins.isCombo(it) })
@@ -302,18 +386,25 @@ class P503aTest {
         assertEquals("", DayWins.tierSuffix(2)); assertEquals(" · 🥈 Silver", DayWins.tierSuffix(7))
     }
 
-    @Test fun b26t03_aFreezeGotAfterAMissedDayNeverRepairsIt() {
-        val s = sim(manga(), on = false)
-        // Three active days, then two missed days (the free weekly freeze covers one at most).
-        repeat(3) { s.log(1); s.process(); s.later(day) }
-        s.later(2 * day)
-        val before = Rpg.hero(s.snap(), s.st, emptySet(), true, s.now).streak
-        // A freeze bought now protects only from now on.
-        s.st = s.st.copy(gold = 10_000)
-        s.st = RewardRound.buyFreeze(s.st, s.now)!!
-        val after = Rpg.hero(s.snap(), s.st, emptySet(), true, s.now).streak
-        assertEquals(before, after)
-        assertEquals(DayWins.tierOf(before), DayWins.tierOf(after))
-        assertNull(s.st.stable.tokens.lastOrNull()?.takeIf { it.at < s.now })
+    /**
+     * B26-T03 (with the existing proofs: StableRewardsTest.t01 (bought after old misses), t02 (oldest freeze once),
+     * t03 (a bought freeze keeps the visible streak), P414bTest.ac4/ac5 (Cozy days), DayRuleTest (break days, 04:00)).
+     */
+    @Test fun b26t03_aFreezeGotAfterAMissedDayNeverRepairsIt_butOneGotBeforeDoes() {
+        fun run(buyFirst: Boolean): Int {
+            val s = sim(manga(), on = false)
+            repeat(5) { s.log(1); s.process(); s.later(day) }
+            if (buyFirst) { s.st = s.st.copy(gold = 10_000); s.st = RewardRound.buyFreeze(s.st, s.now)!! }
+            s.later(2 * day) // two missed days: the free weekly freeze covers at most one
+            if (!buyFirst) { s.st = s.st.copy(gold = 10_000); s.st = RewardRound.buyFreeze(s.st, s.now)!! }
+            s.log(1); s.process()
+            return Rpg.hero(s.snap(), s.st, emptySet(), true, s.now).streak
+        }
+        val late = run(buyFirst = false)
+        val early = run(buyFirst = true)
+        assertTrue("a freeze got after the miss never repairs it (streak restarts): $late", late <= 1)
+        assertTrue("a freeze got before the miss protects it: $early", early >= 6)
+        assertEquals(DayWins.Tier.NONE, DayWins.tierOf(late))
+        assertTrue("the protected streak keeps its tier", DayWins.tierOf(early) >= DayWins.Tier.BRONZE)
     }
 }

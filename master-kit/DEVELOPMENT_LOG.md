@@ -160,3 +160,4 @@ Date | batch | commit/version | changes | tests/evidence | owner approval | deci
 - 2026-12-14: P5-02b build (saved quests/raid, personal goals, folded-ledger id set; RISKY, backup format 17): owner card D182 (numbers later), build rules D183.
 - 2026-12-14: P5-02c build (local game master, LOW-RISK, D181): display-only line above the daily quests, validator, phone-only switch on by default (owner card); reviews 9.3 / 8.4, fixes applied (`reports/P5-02c.md`).
 - 2026-12-14: P5-02c technically ACCEPTED (final 9.3 / 9.3, targeted emulator green, Hobbies Test 446); PR #53 waits for the owner's merge.
+- 2026-12-15: P5-03a build (first win, quiet combo, streak tiers; RISKY, backup format 18; pay features off until the numbers card + activation): internal round 1 9.1 / 8.7, fixes applied (`reports/P5-03a.md`).

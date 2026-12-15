@@ -3263,7 +3263,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p501 get)
 p501 "the canon survives a restart" "$(val "$r" FP)" "$fp1"
 r=$(hook --es test_p501 backup); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_STORY)="
-p501 "the backup is format 16 and carries the story exactly" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_STORY)" "ok/16/$fp1"
+p501 "the backup is the current format (16+) and carries the story exactly" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_STORY)" "ok/$BACKUP_FORMAT_NOW/$fp1"
 r=$(hook --es test_p501 touch)
 p501 "the canon changed after the backup (so the restore check means something)" "$([ -n "$(val "$r" FP)" ] && [ "$(val "$r" FP)" != "$fp1" ] && echo yes || echo no)" "yes"
 r=$(hook --es test_p501 restore); echo "$r" | grep -E "^(RESTORE|FP|ENTS|LEAK)="
@@ -3341,7 +3341,7 @@ r2=$(hook --es test_p502b get)
 p502b "the saved day and goals survive a restart" "$(val "$r2" ASSIGNED_TODAY)/$(val "$r2" GOALS)/$(val "$r2" SKIPPED)" "$a/2/$(val "$r" SKIPPED)"
 r=$(hook --es test_p502b "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
 # (P5-03a raised the current format to 18; a format-16 app still refuses it.)
-p502b "backup format 17+ holds the saved quests, raids and goals; a format-16 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/18/true/true"
+p502b "backup format 17+ holds the saved quests, raids and goals; a format-16 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p502b "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|GOALS|AUDIT)="
 p502b "restore brings them back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" GOALS)/$(val "$r" AUDIT)" "Restored/true/2/true"
 # Closeout F04: an older (unswitched) backup restored in the same app run needs its OWN checked safety copy to switch.
@@ -3399,7 +3399,9 @@ if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; 
 r=$(hook --es test_p503a "off,plus"); echo "$r" | grep -E "^(PLUS|WINS_FROM_SET|FIRST_TODAY|TIER|TIER_VERSION|AUDIT)="
 p503a "switched off: a +1 pays no first win" "$(val "$r" PLUS)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRST_TODAY)" "ok/false/false"
 p503a "the streak tier is produced (version 1)" "$(val "$r" TIER_VERSION)" "1"
-r=$(hook --es test_p503a "on,plus"); echo "$r" | grep -E "^(PLUS|FIRST_TODAY|FIRSTS_TODAY|GOLD|AUDIT)="
+# "freshday" (test only) gives today's surprise record room again and clears owed pity, so earlier sections' +1s can't
+# have filled the 3-a-day cap before the first win is checked (a full day correctly pays none).
+r=$(hook --es test_p503a "freshday,on,plus"); echo "$r" | grep -E "^(PLUS|ROOM|FIRST_TODAY|FIRSTS_TODAY|GOLD|AUDIT)="
 p503a "on: the first +1 of the day pays the first win once" "$(val "$r" PLUS)/$(val "$r" FIRST_TODAY)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "ok/true/1/true"
 r=$(hook --es test_p503a "plus"); echo "$r" | grep -E "^(PLUS|FIRSTS_TODAY|AUDIT)="
 p503a "a second +1 the same day pays no second first win" "$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "1/true"
@@ -3415,9 +3417,9 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503a "round"); echo "$r" | grep -E "^(ROUND|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "after a restart nothing is paid again" "$(val "$r" FIRSTS_TODAY)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "1/$c0/true"
 r=$(hook --es test_p503a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503a "backup format 18 holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/18/true/true"
+p503a "backup format 18 (the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p503a "touch,restore,round"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|WINS_FROM_SET|FIRSTS_TODAY|CLAIMS|AUDIT)="
-p503a "restore brings them back exactly and pays nothing again" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "Restored/true/true/1/true"
+p503a "restore brings the stamp, day record and win claims back exactly and pays nothing again" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "Restored/true/true/1/true"
 hook --es test_p503a "off" > /dev/null
 echo "P5-03a device checks failed: $p503a_fail"
 crashes=$((crashes + p503a_fail))

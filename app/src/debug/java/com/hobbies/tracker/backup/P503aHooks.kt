@@ -13,13 +13,16 @@ import java.io.File
  * lines; never prints titles. Commands, comma-separated, in order:
  *   on          stamps `stable.winsFrom` = now (TEST ONLY: the app itself never stamps it before the numbers card)
  *   off         sets it back to 0
- *   plus        a real +1 (the +1 button's path) on the first current pick, then the reward round
- *   plus2       the same on a current pick of ANOTHER moment (for the combo), "none" when there is none
+ *   freshday    TEST ONLY: today's surprise record gets room again (count 0) and owed pity is cleared, so earlier smoke
+ *               sections' +1s can't have filled the 3-a-day cap before the first win is checked
+ *   plus        a real +1 (the +1 button's path) on the first current pick of a switched-on moment, then the reward round
+ *   plus2       the same on a current pick of ANOTHER switched-on moment (for the combo), "none" when there is none
  *   round       one reward round
  *   backup      a real backup now: FILE_VERSION, FILE_SAME (winsFrom + today's day record + claims), OLDER_APP_REFUSES (format 17)
- *   touch       clears winsFrom and today's first-win claims locally (so the restore has something to bring back)
+ *   touch       clears winsFrom, today's first-win/combo claims and today's frozen amounts locally (the restore must bring
+ *               all three back)
  *   restore     restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
- * Always printed last: WINS_FROM_SET, FIRST_TODAY (claimed), FIRSTS_TODAY (count, never > 1), COMBO2_TODAY, MOMENTS
+ * Always printed last: ROOM (slots left today in the 3-a-day cap), WINS_FROM_SET, FIRST_TODAY (claimed), FIRSTS_TODAY (count, never > 1), COMBO2_TODAY, MOMENTS
  * (distinct switched-on moments with a current pick), CLAIMS, GOLD, TIER (bronze/silver/gold/none of the visible streak),
  * TIER_VERSION, AUDIT (ledger clean).
  */
@@ -35,7 +38,8 @@ object P503aHooks {
         suspend fun fp(st: com.hobbies.tracker.rpg.RpgState) = listOf(st.stable.winsFrom, st.stable.surpriseDays[today()]?.wins,
             st.claimed.filter { DayWins.isWin(it) }.sorted()).hashCode().toString()
         suspend fun plus(other: Boolean): String {
-            val active = app.repo.activeNow().filter { !it.setAside }.sortedBy { it.id }
+            val off = app.repo.prefs.get().ui.offMoments
+            val active = app.repo.activeNow().filter { !it.setAside && it.moment !in off }.sortedBy { it.id }
             val first = active.firstOrNull() ?: return "none"
             val item = if (other) active.firstOrNull { it.moment != first.moment } ?: return "none" else first
             val r = app.repo.plusOne(item.id)
@@ -45,6 +49,8 @@ object P503aHooks {
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "on" -> store.updateForTest { st -> if (st.stable.winsFrom > 0) st else st.copy(stable = st.stable.copy(winsFrom = System.currentTimeMillis())) }
             "off" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(winsFrom = 0)) }
+            "freshday" -> { val d = today(); store.updateForTest { st -> st.copy(stable = st.stable.copy(pityOwed = 0,
+                surpriseDays = st.stable.surpriseDays + (d to (st.stable.surpriseDays[d] ?: com.hobbies.tracker.rpg.SurpriseDay()).copy(count = 0)))) } }
             "plus" -> line("PLUS", plus(false))
             "plus2" -> line("PLUS2", plus(true))
             "round" -> line("ROUND", store.process())
@@ -58,7 +64,8 @@ object P503aHooks {
                 line("FILE_SAME", h != null && mark == fp(store.state.value))
                 line("OLDER_APP_REFUSES", f != null && runCatching { BackupCheck.inspect(f.readText(), true, current = 17) !is Inspection.Ok }.getOrDefault(false))
             }
-            "touch" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(winsFrom = 0)) }
+            "touch" -> { val d = today(); store.updateForTest { st -> st.copy(claimed = st.claimed.filterNot { DayWins.isWin(it) && it.endsWith(":$d") }.toSet(),
+                stable = st.stable.copy(winsFrom = 0, surpriseDays = st.stable.surpriseDays[d]?.let { st.stable.surpriseDays + (d to it.copy(wins = emptyMap())) } ?: st.stable.surpriseDays)) } }
             "restore" -> {
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
@@ -67,7 +74,9 @@ object P503aHooks {
         }
         val st = store.state.value
         val d = today()
-        val active = app.repo.activeNow().filter { !it.setAside }
+        val off = app.repo.prefs.get().ui.offMoments
+        val active = app.repo.activeNow().filter { !it.setAside && it.moment !in off }
+        line("ROOM", com.hobbies.tracker.rpg.Surprises.DAILY_CAP - (st.stable.surpriseDays[d]?.count ?: 0))
         line("WINS_FROM_SET", st.stable.winsFrom > 0)
         line("FIRST_TODAY", DayWins.firstId(d) in st.claimed)
         line("FIRSTS_TODAY", st.ledger.entries.count { it.ref == DayWins.firstId(d) && it.cls == Ledger.FIRST_WIN } -
