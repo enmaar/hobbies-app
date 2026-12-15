@@ -162,7 +162,9 @@ object Companions {
             }
             val target = formNow(i, progress(i)).coerceAtMost(c.forms - 1)
             if (target <= c.form) continue
-            val added = (c.form + 1..target).map { CompanionEvo(evoId(i.id, it), it, now) }
+            // Verification r1 H1: a clock set back never stamps a form before the birth or an earlier form.
+            val at = maxOf(now, c.born, c.evos.maxOfOrNull { it.at } ?: c.born)
+            val added = (c.form + 1..target).map { CompanionEvo(evoId(i.id, it), it, at) }
             book[key] = c.copy(form = target, evos = c.evos + added); changed = true
         }
         return if (changed) sr.copy(companions = book) else sr
@@ -309,12 +311,12 @@ object Companions {
             if (c.evos.map { it.form } != (0..c.form).toList()) return "a companion missing a form"
             if (c.evos.any { it.id != evoId(item, it.form) || it.at < 0 || (it.base && it.shown) }) return "a companion form whose id doesn't match it"
             if (c.evos.first().base.not()) return "a companion without its start form"
-            // ChatGPT F03: the evolution history: baseline forms first (all reached at birth), later forms in time order, after
-            // the birth; a title finished before the rollout is born in its final form, all baseline.
+            // ChatGPT F03: the evolution history: baseline forms first (all reached at birth, stamped with it); a title finished
+            // before the rollout is born in its final form, all baseline.
             val baseN = c.evos.indexOfFirst { !it.base }.let { if (it < 0) c.evos.size else it }
             if (c.evos.drop(baseN).any { it.base }) return "a companion with a broken history"
             if (c.evos.take(baseN).any { it.at != c.born }) return "a companion with a broken history"
-            if (c.evos.drop(baseN).zipWithNext().any { (a, b) -> b.at < a.at } || c.evos.drop(baseN).any { it.at < c.born }) return "a companion with a broken history"
+            // Times are wall-clock display data: no order check (a clock set back must never make backups fail).
             if (c.legacy && (c.form != c.forms - 1 || baseN != c.evos.size)) return "a companion with a broken history"
             if (c.life.any { !it.id.startsWith("cml:$item:") || !Ids.isNewKindId(it.id) || it.at < 0 }) return "a companion with an invalid life event"
             if (c.life.isNotEmpty()) return "a companion life event from a newer version of Hobbies"

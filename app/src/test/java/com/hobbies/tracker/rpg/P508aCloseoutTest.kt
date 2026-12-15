@@ -96,8 +96,8 @@ class P508aCloseoutTest {
         assertTrue("gifts stay 0", refused(st.copy(stable = later.copy(giftsFrom = t0))))
         assertTrue("identity version 2 is a newer app's", bad(c.copy(idv = 2)))
         assertTrue("a baseline form after a reached one", bad(c.copy(evos = c.evos.mapIndexed { i, e -> if (i == 2) e.copy(base = true) else e })))
-        assertTrue("a form reached before the birth", bad(c.copy(evos = c.evos.mapIndexed { i, e -> if (i == 1) e.copy(at = c.born - 1) else e })))
-        assertTrue("forms out of time order", bad(c.copy(evos = c.evos.mapIndexed { i, e -> if (i == 2) e.copy(at = c.evos[1].at - 1) else e })))
+        // Verification r1 H1: times are not ordered by the check (a clock set back must not block backups).
+        assertFalse("a form stamped before the birth", bad(c.copy(evos = c.evos.mapIndexed { i, e -> if (i == 1) e.copy(at = c.born - 1) else e })))
         assertTrue("a baseline form not from the birth", bad(c.copy(evos = c.evos.mapIndexed { i, e -> if (i == 0) e.copy(at = c.born + 1) else e })))
         assertTrue("a legacy companion not in its final form", bad(c.copy(legacy = true)))
         // The one intended forward fallback stays: an unknown rig template (a newer app's) restores and draws four-legged.
@@ -134,5 +134,15 @@ class P508aCloseoutTest {
         val n = RewardRound.mergeRemote(restored, earlier).stable
         assertEquals(0L, n.companionsFrom)
         assertTrue(n.companions.isEmpty())
+    }
+
+    @Test fun verifyH1_aClockSetBack_neverStampsAFormBeforeTheBirth_andBackupsStillPass() {
+        val st = rolled(manga(1, 10))
+        val born = st.stable.companions.getValue("1").born
+        val back = Companions.advance(st.stable, listOf(manga(1, 80)), st.seed, born - 3 * day) { 0.8f }
+        val c = back.companions.getValue("1")
+        assertEquals(2, c.form)
+        assertTrue(c.evos.all { it.at >= born })
+        assertFalse(refused(st.copy(stable = back)))
     }
 }

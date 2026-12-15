@@ -1,5 +1,6 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.hobbies.tracker.appScope
@@ -166,7 +167,13 @@ private fun CompanionRenameDialog(state: AppState, readOnly: Boolean) {
     AlertDialog(
         onDismissRequest = { if (!saving) CompanionRename.who = null },
         title = { Text("Rename ${c.name}") },
-        text = { OutlinedTextField(text, { text = it.take(Companions.NAME_MAX) }, singleLine = true, label = { Text("Name") }) },
+        text = {
+            // The name field takes the focus (keyboard up), so typing goes straight in.
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            OutlinedTextField(text, { text = it.take(Companions.NAME_MAX) }, singleLine = true, label = { Text("Name") },
+                modifier = Modifier.focusRequester(focus))
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        },
         confirmButton = {
             TextButton({
                 // ChatGPT F07: the save runs in the app's scope (it outlives this dialog and the row) and the dialog closes
