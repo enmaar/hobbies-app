@@ -3899,7 +3899,8 @@ if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r"
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
 # ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
-if tap_text "Rename" > /dev/null; then
+# (P5-09+10 added lines to each row: scroll a little when the first row's buttons are below the fold.)
+if tap_text "Rename" > /dev/null || { adb shell input swipe 540 1500 540 1000 500; sleep 2; tap_text "Rename" > /dev/null; }; then
   sleep 1; adb shell input keyevent KEYCODE_MOVE_END
   for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input keyevent KEYCODE_DEL; done
   adb shell input text "Pip"; sleep 1

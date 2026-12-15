@@ -332,8 +332,8 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
                     Text("Form ${c.form + 1} of ${c.forms}" + (item?.let { " · ${it.title}" } ?: ""), color = C.Muted, fontSize = 12.sp)
                     if (c.legacy) Text("Joined from a title you finished earlier.", color = C.Muted, fontSize = 12.sp)
                     // P5-10: specialty and friendships are flavour only (no number reads them).
-                    com.hobbies.tracker.rpg.Expeditions.specialty(c).let { sp -> Text("${sp.label}: ${sp.line}", color = C.Muted, fontSize = 12.sp) }
-                    if (friends.isNotEmpty()) Text("Friends with " + friends.joinToString(", ") { it.name }, color = C.Muted, fontSize = 12.sp)
+                    val sp = com.hobbies.tracker.rpg.Expeditions.specialty(c)
+                    Text(sp.label + (if (friends.isNotEmpty()) " · friends with " + friends.joinToString(", ") { it.name } else ""), color = C.Muted, fontSize = 12.sp)
                     if (Companions.falls(c).isNotEmpty()) Text("Came back from the memorial.", color = C.Muted, fontSize = 12.sp)
                     if (pending.isNotEmpty() && !canPlay) Text(
                         if (still) "✨ A new form. Animations are off, so it shows as it is now." else "✨ A new form is waiting. It shows at a calmer moment.",
