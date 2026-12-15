@@ -2,6 +2,8 @@ package com.hobbies.tracker.rpg
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -28,6 +30,12 @@ object CompanionPainter {
     }
     private val path = Path()
     private val oval = RectF()
+    /** Painted pieces (D313): smooth scaling; far pieces (the other side of the body) darker and a little cooler. */
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val farPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(0.58f, 0f, 0f, 0f, 0f, 0f, 0.6f, 0f, 0f, 0f, 0f, 0f, 0.68f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+    }
+    private val dst = RectF()
     /** Shading gradients per creature, form and light side; a handful at most in the proof. */
     private val shaders = HashMap<String, Shader>()
 
@@ -43,6 +51,7 @@ object CompanionPainter {
         c: Canvas, look: CompanionLook, plan: BodyPlan, form: FormShape, pose: RigPose,
         x: Float, groundY: Float, unit: Float, lightLeft: Boolean,
         clip: CompanionRig.Clip? = null, fromForm: FormShape? = null,
+        painted: List<CompanionArt.Piece>? = null, fromPainted: List<CompanionArt.Piece>? = null,
     ) {
         val u = unit * form.scale
         val gx = x + pose.dx * unit
@@ -66,10 +75,10 @@ object CompanionPainter {
             // Evolution clip: the old form fades into the new one (same look), wrapped in light and a swirl of sparks.
             val relative = fromForm.scale / form.scale
             c.saveLayerAlpha(-2f, -2.5f, 2f, 0.5f, (255 * (1f - clip.mix)).roundToInt())
-            c.save(); c.scale(relative, relative); body(c, look, plan, fromForm, pose, lightSide); c.restore()
+            c.save(); c.scale(relative, relative); body(c, look, plan, fromForm, pose, lightSide, fromPainted ?: painted); c.restore()
             c.restore()
-            if (clip.mix > 0f) { c.saveLayerAlpha(-2f, -2.5f, 2f, 0.5f, (255 * clip.mix).roundToInt()); body(c, look, plan, form, pose, lightSide); c.restore() }
-        } else body(c, look, plan, form, pose, lightSide)
+            if (clip.mix > 0f) { c.saveLayerAlpha(-2f, -2.5f, 2f, 0.5f, (255 * clip.mix).roundToInt()); body(c, look, plan, form, pose, lightSide, painted); c.restore() }
+        } else body(c, look, plan, form, pose, lightSide, painted)
         if (clip != null) {
             glow(c, Color.rgb(255, 244, 214), clip.glow, 0f, -0.55f, 0.8f)
             for (i in 0 until 10) {
@@ -80,10 +89,11 @@ object CompanionPainter {
         }
         if (pose.zzz) zzz(c, look)
         c.restore()
-        piecesDrawn += CompanionRig.parts(plan).size
+        piecesDrawn += painted?.size ?: CompanionRig.parts(plan).size
     }
 
-    private fun body(c: Canvas, look: CompanionLook, plan: BodyPlan, form: FormShape, pose: RigPose, lightSide: Float) {
+    private fun body(c: Canvas, look: CompanionLook, plan: BodyPlan, form: FormShape, pose: RigPose, lightSide: Float, painted: List<CompanionArt.Piece>? = null) {
+        if (painted != null) { paintedBody(c, painted, pose); return }
         for (part in CompanionRig.parts(plan)) {
             val (jx, jy) = joint(plan, part)
             c.save()
@@ -92,6 +102,21 @@ object CompanionPainter {
                 BodyPlan.QUAD -> quad(c, look, form, part, pose, lightSide)
                 BodyPlan.BIRD -> bird(c, look, form, part, pose, lightSide)
             }
+            c.restore()
+        }
+    }
+
+    /**
+     * Painted pieces (D313) on the same rig: each picture is placed with its joint on the table's point and turned there
+     * by the pose's angle for its part, in the table's draw order (legs behind the body, so their cut ends stay hidden).
+     */
+    private fun paintedBody(c: Canvas, pieces: List<CompanionArt.Piece>, pose: RigPose) {
+        for (p in pieces) {
+            val s = p.spec
+            c.save()
+            c.rotate(pose.turn[s.part] ?: 0f, s.x, s.y)
+            dst.set(s.x - s.ax * s.w, s.y - s.ay * s.h, s.x + (1f - s.ax) * s.w, s.y + (1f - s.ay) * s.h)
+            c.drawBitmap(p.bitmap, null, dst, if (s.far) farPaint else bmpPaint)
             c.restore()
         }
     }
