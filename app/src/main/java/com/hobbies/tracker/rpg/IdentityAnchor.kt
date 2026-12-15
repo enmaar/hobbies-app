@@ -31,6 +31,19 @@ object IdentityAnchor {
     fun decode(text: String): IdentityAnchorFile? = runCatching { json.decodeFromString(IdentityAnchorFile.serializer(), text) }.getOrNull()
         ?.takeIf { it.format == FORMAT && Identity.anchored(it.identity) == it.identity }
 
+    /**
+     * Review B-F1: a game restore never rewinds the anchor. The same hero again: approved versions and pictures are united
+     * (an entry already kept stays as it is), the highest used version number only grows, the shown pointer follows the
+     * save. Another hero id (only after the owner's "Make a new hero"): replaced.
+     */
+    fun merge(old: IdentityAnchorFile?, new: IdentityAnchorFile): IdentityAnchorFile {
+        if (old == null || old.identity.id != new.identity.id) return new
+        val versions = (old.identity.versions + new.identity.versions.filter { n -> old.identity.versions.none { it.v == n.v } }).sortedBy { it.v }
+        val shown = new.identity.shown ?: old.identity.shown
+        val pics = old.pictures + new.pictures.filter { n -> old.pictures.none { it.assetId == n.assetId && it.version == n.version } }
+        return IdentityAnchorFile(FORMAT, HeroIdentity(new.identity.id, versions, shown, usedV = maxOf(old.identity.usedV, new.identity.usedV)), pics)
+    }
+
     fun read(dir: File): IdentityAnchorFile? = file(dir).takeIf { it.isFile }?.let { f -> runCatching { decode(f.readText()) }.getOrNull() }
 
     /** Writes [a] (atomic) and reads it back; throws when the copy doesn't check out. An unchanged anchor isn't rewritten. */

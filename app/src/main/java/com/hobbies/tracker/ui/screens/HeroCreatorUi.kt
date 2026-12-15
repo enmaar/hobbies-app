@@ -83,6 +83,7 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
+    var confirmNew by remember { mutableStateOf(false) }
     val anchor by produceState<com.hobbies.tracker.rpg.IdentityAnchorFile?>(null, st.identity) {
         value = withContext(Dispatchers.IO) {
             // Keeps the anchor outside the save up to date with an approved hero (best effort), then reads it.
@@ -117,8 +118,16 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
                         HeroCreator.words(r)?.let { state.toast(it) } ?: state.toast("Your hero is back.")
                     }
                 })
-                SecondaryButton("Make a new hero", { open = true })
+                SecondaryButton("Make a new hero", { confirmNew = true })
             } else PrimaryButton(if (draft != null) "Continue" else if (id.empty) "Create your hero" else "Change your hero", { open = true })
+        }
+        // Review A-F3: a new hero id ends "Bring back" for the earlier one, so it is asked once more.
+        if (confirmNew && id.empty && a != null) {
+            Text("A new hero gets a new name tag: your earlier hero can then no longer be brought back.", color = C.Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextAction("Yes, make a new hero", { confirmNew = false; open = true }, danger = true)
+                TextAction("Keep my earlier hero", { confirmNew = false })
+            }
         }
     }
     if (open) HeroCreatorDialog(state, prefs) { open = false }
@@ -136,13 +145,15 @@ private fun HeroCreatorDialog(state: AppState, prefs: Settings, onClose: () -> U
     var note by remember { mutableStateOf<String?>(null) }
     // Night or the car starting while it is open closes it (design §3.1).
     if (HeroCreator.calm(prefs)) { LaunchedEffect(Unit) { onClose() }; return }
-    fun act(block: suspend () -> IdentityResult, done: String? = null) {
+    fun act(block: suspend () -> IdentityResult, done: String? = null, ok: () -> Unit = {}) {
         if (busy) return
         busy = true
         scope.launch {
             val r = withContext(NonCancellable + Dispatchers.IO) { block() }
             note = HeroCreator.words(r) ?: done
             busy = false
+            // Review A-F4: the next step only after the words were really saved.
+            if (r == IdentityResult.SAVED || r == IdentityResult.UNCHANGED) ok()
         }
     }
     val id = st.identity
@@ -164,15 +175,15 @@ private fun HeroCreatorDialog(state: AppState, prefs: Settings, onClose: () -> U
                         note?.let { Text(it, color = C.Amber, fontSize = 13.sp) }
                         when {
                             ver == null && step < 2 -> Text("No hero draft is open. Use \"New\" under Earlier heroes on step 3 to start one.", color = C.Muted, fontSize = 13.sp)
-                            step == 0 -> DescribeStep(ver!!, busy) { d, spec -> act({ HeroCreator.edit(ctx, token, ver.v, d, ver.personality, ver.relationship, spec) }, "Saved."); step = 1 }
-                            step == 1 -> PersonalityStep(ver!!, busy) { p, r -> act({ HeroCreator.edit(ctx, token, ver.v, ver.description, p, r, null) }, "Saved."); step = 2 }
+                            step == 0 -> DescribeStep(ver!!, busy) { d, spec -> act({ HeroCreator.edit(ctx, token, ver.v, d, ver.personality, ver.relationship, spec) }, "Saved.") { step = 1 } }
+                            step == 1 -> PersonalityStep(ver!!, busy) { p, r -> act({ HeroCreator.edit(ctx, token, ver.v, ver.description, p, r, null) }, "Saved.") { step = 2 } }
                             else -> PreviewStep(st, ver, busy,
                                 make = { v -> act({ HeroCreator.makeCandidates(ctx, token, v) }) },
                                 choose = { v, a -> act({ HeroCreator.choose(ctx, token, v, a) }) },
                                 sheetAgain = { v -> act({ HeroCreator.sheetAgain(ctx, token, v) }) },
                                 approve = { v -> act({ HeroCreator.approve(ctx, token, v) }, "Your hero is approved and shown.") },
                                 show = { v -> act({ HeroCreator.show(ctx, token, v) }, if (v == null) "Showing your class look." else "Showing hero version $v.") },
-                                new = { act({ HeroCreator.start(ctx, token) }); step = 0 },
+                                new = { act({ HeroCreator.start(ctx, token) }) { step = 0 } },
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

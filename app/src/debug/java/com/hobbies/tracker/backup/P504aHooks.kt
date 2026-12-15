@@ -40,7 +40,7 @@ import java.io.File
  */
 object P504aHooks {
     private var mark: HeroIdentity? = null
-    private var oldFile: File? = null
+    private fun oldFile(app: android.content.Context): File? = File(app.cacheDir, "p504a-old.json").takeIf { it.exists() }
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -64,9 +64,9 @@ object P504aHooks {
             cmd == "approve" -> line("APPROVE", ver()?.let { HeroCreator.approve(app, tok(), it.v) })
             cmd == "cancel" -> line("CANCEL", Identity.open(store.state.value.identity)?.let { HeroCreator.cancel(app, tok(), it.v) })
             cmd.startsWith("show:") -> line("SHOW", HeroCreator.show(app, tok(), cmd.removePrefix("show:").toIntOrNull()))
-            cmd == "oldbackup" -> { line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed"); oldFile = newest()?.let { f -> File(app.cacheDir, "p504a-old.json").also { f.copyTo(it, overwrite = true) } } }
+            cmd == "oldbackup" -> { line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed"); newest()?.let { f -> f.copyTo(File(app.cacheDir, "p504a-old.json"), overwrite = true) } }
             cmd == "restoreold" -> {
-                val i = oldFile?.let { Backups.inspectFile(it) }
+                val i = oldFile(app)?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
             }
             cmd == "bring" -> line("BRING", HeroCreator.bringBack(app, tok()))
@@ -123,7 +123,7 @@ object P504aHooks {
             ?.maxOfOrNull { it.name.removePrefix("before-${RpgStore.IDENTITY_TAG}-").removeSuffix(".json").toLongOrNull() ?: 0L } ?: 0L)
         line("ANCHOR", HeroCreator.anchor(app)?.identity?.id?.let { if (it == id.id) "same" else "other" } ?: "none")
         val cloud = store.cloudJson(st).toString()
-        line("CLOUD_TEXT", v?.description?.isNotEmpty() == true && cloud.contains("\"identity\"") && cloud.contains(v.description))
+        line("CLOUD_TEXT", v?.description?.isNotEmpty() == true && cloud.contains("\"identity\"") && cloud.contains(v.description) && cloud.contains("\"heroDescription\""))
         line("CLOUD_BYTES", cloud.contains("base64") || cloud.contains("iVBORw0KGgo"))
         line("OTHER", id.otherOnline != null)
         line("FIGURE", HeroCreator.figure(app, st) != null)

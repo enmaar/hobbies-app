@@ -82,6 +82,11 @@ data class HeroIdentity(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val shown: Int? = null,
     /** An online profile carried a different hero id: kept here (never taken) so the owner is told. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val otherOnline: String? = null,
+    /**
+     * Review B-F2: the highest version number ever used for this hero (drafts and cancelled ones too), kept in the anchor,
+     * so a version number (and with it a generation key) is never used twice, also after "Bring back your hero".
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val usedV: Int = 0,
 ) {
     val empty: Boolean get() = id.isEmpty() && versions.isEmpty()
 }
@@ -158,12 +163,12 @@ object Identity {
         if (open(cur) != null) return st
         val id = cur.id.ifEmpty { newId() }
         require(ID.matches(id)) { "bad hero id" }
-        val v = (cur.versions.maxOfOrNull { it.v } ?: 0) + 1
+        val v = maxOf(cur.versions.maxOfOrNull { it.v } ?: 0, cur.usedV) + 1
         val base = active(cur)
         // A new version of an approved hero starts from its words (the owner changes what differs).
         val draft = IdentityVersion(v, now, DRAFT, base?.description.orEmpty(), base?.personality.orEmpty(), base?.relationship.orEmpty(),
             spec = base?.spec ?: IdentitySpec())
-        return st.copy(identity = cur.copy(id = id, versions = cur.versions + draft))
+        return st.copy(identity = cur.copy(id = id, versions = cur.versions + draft, usedV = v))
     }
 
     /** Words of a DRAFT (before a candidate is chosen). Refused (null) when the text fails [problem] or the draft isn't open. */
@@ -236,6 +241,8 @@ object Identity {
     /** `RewardRound.mergeRemote`: the phone is the identity's only writer; the online copy never replaces it. */
     fun forMerge(local: HeroIdentity, @Suppress("UNUSED_PARAMETER") remote: HeroIdentity): HeroIdentity = local
 
+    private fun open(state: String) = state == DRAFT || state == CHOSEN
+
     /**
      * A hero replaced by the online profile (profile recovery, "hero lives elsewhere"): an empty phone takes the online
      * identity; the same id keeps the local one unless the online one holds strictly more versions (another phone wrote
@@ -244,8 +251,24 @@ object Identity {
     fun forReplace(local: HeroIdentity, remote: HeroIdentity): HeroIdentity = when {
         local.empty -> remote
         remote.empty -> local
-        remote.id == local.id -> if (remote.versions.size > local.versions.size && remote.versions.take(local.versions.size).map { it.v } == local.versions.map { it.v }) remote else local
+        // Review B-F4: also newer states of the same versions (a draft approved on the writer phone); B-F8: the same id again
+        // clears an earlier "other hero online" note.
+        remote.id == local.id -> (if (newer(local, remote)) remote else local).copy(otherOnline = null)
         else -> local.copy(otherOnline = remote.id)
+    }
+
+    /** [remote] continues [local]: the same versions first (by number), each the same or moved on from an open state, and more of them or a moved state. */
+    private fun newer(local: HeroIdentity, remote: HeroIdentity): Boolean {
+        if (remote.versions.size < local.versions.size) return false
+        val shared = remote.versions.take(local.versions.size)
+        if (shared.map { it.v } != local.versions.map { it.v }) return false
+        val ok = shared.zip(local.versions).all { (r, l) -> r.state == l.state || open(l.state) }
+        return ok && (remote.versions.size > local.versions.size || shared != local.versions)
+    }
+
+    /** The online summary fields (D194) of the shown (else newest approved) version, or null: what web and Claude read. */
+    fun summary(id: HeroIdentity): Map<String, String>? = (shown(id) ?: active(id))?.let { v ->
+        mapOf("heroDescription" to v.description, "heroPersonality" to v.personality, "heroRelationship" to v.relationship)
     }
 
     // ------------------------------------------------------------------ the identity anchor (design-check F2, AC 2b)
@@ -254,7 +277,7 @@ object Identity {
     fun anchored(id: HeroIdentity): HeroIdentity? {
         val approved = id.versions.filter { it.state == APPROVED }
         if (!ID.matches(id.id) || approved.isEmpty()) return null
-        return HeroIdentity(id.id, approved, id.shown?.takeIf { s -> approved.any { it.v == s } })
+        return HeroIdentity(id.id, approved, id.shown?.takeIf { s -> approved.any { it.v == s } }, usedV = maxOf(id.usedV, id.versions.maxOfOrNull { it.v } ?: 0))
     }
 
     /** "Bring back your hero": only on a save without an identity; the SAME id and approved versions come back. */

@@ -419,8 +419,14 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
     // only, C06). Missing / not yet arrived: the class look stays, with a small note below; never an empty scene.
     val shownIdentity = com.hobbies.tracker.rpg.Identity.shown(h.state.identity)
     val figure by produceState<android.graphics.Bitmap?>(null, shownIdentity) {
-        value = if (shownIdentity == null || !com.hobbies.tracker.generation.HeroCreator.enabled) null
-        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state) }
+        if (shownIdentity == null || !com.hobbies.tracker.generation.HeroCreator.enabled) { value = null; return@produceState }
+        // Review A-F5: pictures that become READY later (a download after a restore) replace the class look without a new
+        // hero change: looked at again every 30 s while missing (a local file check only; nothing is fetched here).
+        while (true) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state) }
+            if (value != null) break
+            kotlinx.coroutines.delay(30_000)
+        }
     }
     val flyNow = com.hobbies.tracker.ui.fx.HeroMotion.weaponFlies(weaponBefore, h.weaponTier, motion) && !flyDone && figure == null
     val glowNow = com.hobbies.tracker.ui.fx.HeroMotion.levelGlow(levelBefore, h.level, motion) && !glowDone

@@ -532,7 +532,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-04a (hero creator), 2026-12-15
 - P5-03b C08 item (golden v19 file before the next bump): DONE in P5-04a (`test-fixtures/p5-04a/v19-before-identity.json`).
 - Classless hero: rules support it; the Hero tab still asks for a class first (creator reached after a class is picked).
-- Drafts are not anchored (only approved versions come back after an older-save restore). P5-04b must make paid drafts safe: lab journal dedup by `hid` + version + slot (design §3.4).
+- Drafts are not anchored (only approved versions come back after an older-save restore; version numbers are kept via `usedV`). **P5-04b entry condition** (review A-F2): paid drafts must be safe from a second payment: lab journal dedup by `hid` + version + slot (design §3.4), or anchor the open draft's hid.
+- Anchor write failure is only logged (review A-F7); it is retried on every identity change.
 - Living scene moves the figure as one piece; limbs, weapon tiers and evolution art are P5-05.
 - Web (`web/ids.js`) and connector (`supabase/functions/hobbies-mcp/ids.ts`) id kinds don't list `hid` (never minted/checked there); add with the next owner-merged connector change.
 - TalkBack / large-text check of the creator on a real phone: P5-04b taste session.

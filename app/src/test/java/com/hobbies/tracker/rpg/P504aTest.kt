@@ -289,4 +289,56 @@ class P504aTest {
         val made = approved(target.hero)
         assertEquals(fileHero, made.copy(identity = HeroIdentity()))
     }
+
+    // ------------------------------------------------------------------ review round 1 fixes
+
+    @Test fun bF1_aRestoreNeverRewindsTheAnchor_sameHeroIsUnited_otherHeroReplaces() {
+        var st = approved(base())
+        val a1 = IdentityAnchorFile(identity = Identity.anchored(st.identity)!!, pictures = listOf(AnchorPicture("hero.a", 1, "hero", "%064x".format(1), 10, "image/png", 64, 64, "gen:a", listOf("e"))))
+        st = Identity.startDraft(st, t0 + 1, ::mint)
+        st = Identity.edit(st, 2, words, "", "")!!
+        st = Identity.nextRound(st, 2, IdentityJobs.MOCK_ROUTE)!!
+        val hid = st.identity.id
+        st = Identity.attach(st, 2, listOf(pic(hid, 2, "c1", 1)), sheet = false)
+        st = Identity.choose(st, 2, IdentityJobs.target(hid, 2, "c1", 1))!!
+        st = Identity.approve(Identity.attach(st, 2, Identity.SHEET.map { pic(hid, 2, it, 1) }, sheet = true), 2, t0 + 2)!!
+        val a12 = IdentityAnchorFile(identity = Identity.anchored(st.identity)!!, pictures = a1.pictures + AnchorPicture("hero.b", 1, "hero", "%064x".format(2), 10, "image/png", 64, 64, "gen:b", listOf("e")))
+        // A restore back to the v1-only save: the anchor keeps v2 and its pictures.
+        val m = IdentityAnchor.merge(a12, a1)
+        assertEquals(listOf(1, 2), m.identity.versions.map { it.v })
+        assertEquals(2, m.pictures.size)
+        assertEquals(1, m.identity.shown)
+        IdentityAnchor.write(dir, m)
+        assertEquals(m, IdentityAnchor.read(dir))
+        val other = IdentityAnchorFile(identity = Identity.anchored(approved(base()).identity)!!)
+        assertEquals("a new hero (owner's Make a new hero) replaces", other, IdentityAnchor.merge(m, other))
+    }
+
+    @Test fun bF2_afterBringBackAVersionNumberIsNeverUsedTwice() {
+        var st = approved(base())
+        st = Identity.cancel(Identity.startDraft(st, t0 + 1, ::mint), 2)!!
+        val anchor = Identity.anchored(st.identity)!!
+        assertEquals(listOf(1), anchor.versions.map { it.v })
+        assertEquals(2, anchor.usedV)
+        val back = Identity.bringBack(base(), anchor)!!
+        val next = Identity.startDraft(back, t0 + 3) { error("never minted") }
+        assertEquals("v2 was used by the cancelled draft", 3, Identity.open(next.identity)!!.v)
+        val ver = Identity.nextRound(Identity.edit(next, 3, words, "", "")!!, 3, IdentityJobs.MOCK_ROUTE)!!.identity
+        assertTrue(IdentityJobs.candidates(ver.id, Identity.version(ver, 3)!!).all { it.targetAsset.contains(".v3.") })
+    }
+
+    @Test fun bF3_summaryFieldsForWebAndClaude() {
+        val st = approved(base())
+        assertEquals(mapOf("heroDescription" to words, "heroPersonality" to "calm", "heroRelationship" to "mentor"), Identity.summary(st.identity))
+        assertNull(Identity.summary(Identity.startDraft(base(), t0, ::mint).identity))
+    }
+
+    @Test fun bF4_bF8_sameIdWithMovedStatesIsTaken_andTheOtherHeroNoteClears() {
+        val draft = Identity.startDraft(base(), t0, ::mint).identity
+        val moved = draft.copy(versions = draft.versions.map { it.copy(state = Identity.APPROVED) })
+        assertEquals(moved, Identity.forReplace(draft, moved))
+        assertEquals("an approved version never goes back to a draft", moved, Identity.forReplace(moved, draft))
+        val noted = moved.copy(otherOnline = mint())
+        assertNull(Identity.forReplace(noted, moved).otherOnline)
+    }
 }

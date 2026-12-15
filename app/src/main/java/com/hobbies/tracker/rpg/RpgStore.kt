@@ -711,9 +711,7 @@ class RpgStore(private val context: Context) {
             put("missedDays", h.missedDays.size)
             Stat.entries.forEach { put(it.label.lowercase(), h.stats[it] ?: 0) }
             // P5-04a (D194): the shown (else newest approved) hero's words, read-only for web and Claude. Never pictures.
-            (Identity.shown(st.identity) ?: Identity.active(st.identity))?.let { v ->
-                put("heroDescription", v.description); put("heroPersonality", v.personality); put("heroRelationship", v.relationship)
-            }
+            Identity.summary(st.identity)?.forEach { (k, v) -> put(k, v) }
         }))
     }
 

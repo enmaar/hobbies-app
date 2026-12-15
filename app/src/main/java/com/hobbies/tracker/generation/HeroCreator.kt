@@ -51,7 +51,8 @@ object HeroCreator {
     /** Plans [reqs] (an existing request is found again, never doubled) and runs the queue so mock pictures arrive. */
     private suspend fun plan(c: Context, reqs: List<GenRequest>) {
         val q = Generation.get(c) ?: return
-        reqs.forEach { q.plan(it) }
+        // Review A-F1: a failed write never crashes the screen; the next pump plans the same requests again.
+        reqs.forEach { r -> runCatching { q.plan(r) }.onFailure { CrashLog.error(c, "hero creator plan", it) } }
     }
 
     /** "Make pictures" / "Try again": the next candidate round, then its four requests. */
@@ -89,6 +90,10 @@ object HeroCreator {
      */
     suspend fun pump(c: Context, t: MarkGuard.Token?, v: Int): Int {
         val q = Generation.get(c) ?: return 0
+        // Review A-F1: a round saved before its requests were planned (app killed in between) gets them now. Planning a
+        // request that exists finds it again (same key = same job), so this never makes a second job.
+        c.rpgStore.state.value.identity.let { id -> Identity.version(id, v)?.takeIf { it.state == Identity.DRAFT || it.state == Identity.CHOSEN }
+            ?.let { ver -> plan(c, IdentityJobs.candidates(id.id, ver) + IdentityJobs.sheet(id.id, ver)) } }
         repeat(3) { runCatching { q.runOnce() }.onFailure { CrashLog.error(c, "hero creator queue", it) } }
         val st = c.rpgStore.state.value
         if (st.identity.id.isEmpty()) return 0
@@ -131,7 +136,8 @@ object HeroCreator {
         val pics = id.versions.flatMap { v -> v.sheet + v.candidates.filter { it.assetId == v.chosen } }
             .mapNotNull { p -> lib.row(p.assetId, p.version) }.distinctBy { it.key }
             .map { AnchorPicture(it.assetId, it.version, it.kind, it.sha256, it.bytes, it.mime, it.width, it.height, it.source, it.refs.sorted()) }
-        runCatching { IdentityAnchor.write(c.applicationContext.filesDir, IdentityAnchorFile(identity = id, pictures = pics)) }
+        val dir = c.applicationContext.filesDir
+        runCatching { IdentityAnchor.write(dir, IdentityAnchor.merge(IdentityAnchor.read(dir), IdentityAnchorFile(identity = id, pictures = pics))) }
             .onFailure { CrashLog.error(c, "hero anchor", it) }
     }
 
