@@ -323,7 +323,7 @@ class RpgStore(private val context: Context) {
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
-            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
+            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), readAt = if (snap.readAt > 0) snap.readAt else now)
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))

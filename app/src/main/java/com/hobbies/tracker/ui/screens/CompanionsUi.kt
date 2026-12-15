@@ -173,9 +173,11 @@ internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewa
             Text("Sanctuary (${sanctuary.size})", color = C.Text, fontWeight = FontWeight.Bold)
             Text("Companions of finished titles rest here in their final form. They are yours for good.", color = C.Muted, fontSize = 12.sp)
             val types = sanctuary.map { it.second.type }.distinct().sortedBy { it.ordinal }
+            // Review r1 F2: a page whose type has left the sanctuary (or a single type left) shows all.
+            val page = SanctuaryPage.type?.takeIf { p -> types.size > 1 && types.any { it.name == p } }
             if (types.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                 (listOf(null) + types).forEach { t ->
-                    val on = SanctuaryPage.type == t?.name
+                    val on = page == t?.name
                     Surface(shape = RoundedCornerShape(12.dp), color = if (on) C.Surface2 else C.Surface,
                         modifier = Modifier.clickable(onClickLabel = "Show ${t?.label ?: "all"}") { SanctuaryPage.type = t?.name }) {
                         Text(t?.label ?: "All", color = if (on) C.Text else C.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
@@ -184,7 +186,8 @@ internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewa
             }
         }
     }
-    sanctuary.filter { SanctuaryPage.type == null || it.second.type.name == SanctuaryPage.type }
+    val shown = SanctuaryPage.type?.takeIf { p -> sanctuary.map { it.second.type }.distinct().let { ts -> ts.size > 1 && ts.any { it.name == p } } }
+    sanctuary.filter { shown == null || it.second.type.name == shown }
         .forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = false) } }
     // P5-09 (D218): the memorial: every fall that stands, permanent (only restoring an older save shows that save).
     if (memorial.isNotEmpty()) item(key = "companions-memorial") {
@@ -205,6 +208,8 @@ private object LetFall { var who: Pair<CompanionRec, com.hobbies.tracker.rpg.Mar
 @Composable
 private fun WaitingRow(c: CompanionRec, item: Item, state: AppState, readOnly: Boolean) {
     val ctx = LocalContext.current
+    // Review r1 B-F3: a dialog left open when the row leaves the list (resumed elsewhere) never comes back by itself.
+    androidx.compose.runtime.DisposableEffect(c.id) { onDispose { if (LetFall.who?.first?.id == c.id) LetFall.who = null } }
     Surface(shape = RoundedCornerShape(16.dp), color = C.Surface2, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

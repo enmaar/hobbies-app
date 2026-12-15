@@ -178,13 +178,13 @@ object Companions {
      * The companions' part of a reward round: the rollout (only with [copyOk], once) and new companions / forms after it.
      * A stable record not migrated yet (version 0) waits (progress reads the stable runs).
      */
-    fun round(x: RpgState, items: List<Item>, now: Long, copyOk: Boolean, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): RpgState {
+    fun round(x: RpgState, items: List<Item>, now: Long, copyOk: Boolean, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), readAt: Long = now): RpgState {
         val sr = x.stable
         if (sr.version <= 0) return x
         val runs = sr.runs
         val progress = { i: Item -> Rpg.fraction(Runs.view(i, runs[i.id.toString()])) }
         var n = when {
-            active(sr) -> settleLife(advance(sr, items, x.seed, now, progress), items, now)
+            active(sr) -> settleLife(advance(sr, items, x.seed, now, progress), items, now, readAt)
             copyOk -> activate(sr, items, x.seed, now, progress)
             else -> sr
         }
@@ -315,8 +315,11 @@ object Companions {
      * Each round: a fallen companion whose title was resumed comes back (same `cmp` id, the next ordinal "revived"); a
      * resume inside [UNDO_MS] of the fall is its Undo (the fall is marked undone, no memorial). Nothing happens while the
      * title stays abandoned, on Someday or archived, or is missing. Idempotent.
+     *
+     * Review r1 A-F1: [readAt] = when [items] were read. A fall written after that (the round read the titles before the
+     * owner's confirm) is judged by a later round, never by this stale list; a fall "in the future" of the clock is left too.
      */
-    fun settleLife(sr: StableRewards, items: List<Item>, now: Long): StableRewards {
+    fun settleLife(sr: StableRewards, items: List<Item>, now: Long, readAt: Long = now): StableRewards {
         if (sr.companions.values.none { fallen(it) }) return sr
         val byId = items.associateBy { it.id }
         var changed = false
@@ -326,7 +329,8 @@ object Companions {
             val i = byId[c.item] ?: continue
             if (!resumed(i)) continue
             val last = c.life.last()
-            val n = if (now - last.at in 0 until UNDO_MS) c.copy(life = c.life.dropLast(1) + last.copy(undone = true))
+            if (last.at > readAt || last.at > now) continue
+            val n = if (now - last.at < UNDO_MS) c.copy(life = c.life.dropLast(1) + last.copy(undone = true))
                 else c.copy(life = c.life + CompanionLife(lifeId(c.item, c.life.size + 1), REVIVED, maxOf(0L, now)))
             book[key] = n; changed = true
         }
@@ -375,7 +379,7 @@ object Companions {
         if (sr.companionsFrom < 0) return "an invalid start time"
         // P5-10: gifts only after the rollout (stamped after it, never before).
         if (sr.giftsFrom < 0) return "an invalid start time"
-        if (sr.giftsFrom > 0 && sr.companionsFrom <= 0) return "companion gifts without companions"
+        if (sr.giftsFrom > 0 && (sr.companionsFrom <= 0 || sr.giftsFrom < sr.companionsFrom)) return "companion gifts without companions"
         if (sr.companions.isNotEmpty() && sr.companionsFrom <= 0) return "companions without a start time"
         val ids = HashSet<String>()
         for ((key, c) in sr.companions) {

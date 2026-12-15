@@ -263,8 +263,8 @@ class P50910Test {
         assertTrue("exp:$lid" in s.st.claimed)
         assertEquals(2, s.exps().count { it.id == "exp:$lid" })
         assertTrue(Ledger.audit(s.st).let { it.ok && it.overPaid.isEmpty() })
-        // The roll itself only depends on (hero seed, log id).
-        assertEquals(Expeditions.roll(4242L, lid), Expeditions.roll(4242L, lid))
+        // The roll depends on (hero seed, log id) only: another hero seed rolls differently somewhere in 50 logs.
+        assertTrue((1L..50L).any { Expeditions.roll(4242L, it) != Expeditions.roll(4243L, it) })
     }
 
     @Test fun fallenCompanionGoesNowhere_otherTitlesStillDo() {
@@ -278,6 +278,7 @@ class P50910Test {
         val s = Sim(manga(1), manga(2), manga(3, Moment.DECK, MediaType.GAME)).ready()
         repeat(12) { repeat(6) { s.log(1); s.later(min); s.process() }; s.later(day) }
         val keeps = Expeditions.keepsakes(s.st)
+        assertTrue("keepsakes (zero-value gifts) are really paid", keeps.isNotEmpty())
         assertEquals(s.exps().count { it.gold == 0 && it.shards == 0 }, keeps.size)
         assertEquals(s.st.claimed.count { Expeditions.isExp(it) }, Expeditions.trips(s.st))
         val with = Companions.withHero(s.st.stable, s.items)
@@ -298,6 +299,63 @@ class P50910Test {
         s.reload(); repeat(3) { s.process() }
         assertEquals(n, s.exps().size)
         assertEquals(gold, s.st.gold)
+    }
+
+    @Test fun staleRoundNeverRevivesOrUndoesAFallWrittenAfterItsRead() {
+        val s = Sim(manga(1)).ready()
+        val readAt = s.now
+        val stale = s.items.toList() // still Now: read before the owner's confirm
+        abandon(s, 1)
+        s.st = s.st.copy(stable = Companions.fall(s.st.stable, 1, readAt + 1000)!!)
+        val after = Companions.round(s.st, stale, readAt + 2000, true, readAt = readAt)
+        assertEquals(listOf(Companions.FELL), after.stable.companions["1"]!!.life.map { it.kind })
+        assertFalse(after.stable.companions["1"]!!.life[0].undone)
+        // A fall stamped after the clock (clock set back) is left alone too.
+        val back = Companions.round(s.st, s.items.map { if (it.id == 1L) it.copy(status = Status.ACTIVE, shelf = null) else it }, readAt - day, true, readAt = readAt - day)
+        assertEquals(1, back.stable.companions["1"]!!.life.size)
+    }
+
+    @Test fun capResetsNextGameDay_andFrozenGoldIgnoresALaterPerk() {
+        val s = Sim(manga(1)).ready()
+        repeat(15) { s.log(1); s.later(min); s.process() }
+        val day1 = s.exps().size
+        assertTrue(day1 in 1..Expeditions.DAILY_CAP)
+        s.later(day); repeat(15) { s.log(1); s.later(min); s.process() }
+        assertTrue("the next game day has its own cap", s.exps().size > day1)
+        // A gold gift, then Undo, a Treasure perk, redo: the redo pays the frozen amount, never more.
+        var lid = -1L
+        for (k in 0 until 60) {
+            s.later(day)
+            val id = s.log(1); s.later(min); s.process()
+            if (s.exps().any { it.id == "exp:$id" && it.gold > 0 }) { lid = id; break }
+        }
+        assertTrue(lid > 0)
+        val first = s.exps().last { it.id == "exp:$lid" }.gold
+        s.later(min); s.undo(lid)
+        s.st = s.st.copy(perks = mapOf(Perk.TREASURE.name to 3))
+        s.later(min); s.log(1); s.later(min); s.process()
+        assertEquals(first, s.exps().last { it.id == "exp:$lid" }.gold)
+    }
+
+    @Test fun redoAcross0400_reusesTheSameExpedition() {
+        val s = Sim(manga(1)).ready()
+        // Find a log just before 04:00 that rolls a gift, on some day.
+        var lid = -1L
+        var d = 1L
+        while (lid < 0 && d < 80) {
+            s.now = java.time.LocalDate.of(2026, 12, 1).plusDays(d).atTime(3, 58).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
+            val id = s.log(1); s.process()
+            if (s.exps().any { it.id == "exp:$id" }) lid = id
+            d++
+        }
+        assertTrue(lid > 0)
+        val n = s.exps().size
+        s.later(min); s.undo(lid)
+        assertFalse("exp:$lid" in s.st.claimed)
+        s.later(2 * min); s.log(1); s.process() // 04:01: a redo across the reset
+        assertTrue("exp:$lid" in s.st.claimed)
+        assertEquals(n + 1, s.exps().size)
+        assertTrue(Ledger.audit(s.st).let { it.ok && it.overPaid.isEmpty() })
     }
 
     /** The node-free simulation for the report (D224 numbers): average gift value per game day at 1..8 genuine logs. */

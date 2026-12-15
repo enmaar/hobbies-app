@@ -110,6 +110,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     fun letFall(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) = scope.launch { letFallNow(itemId, token) }
 
     private suspend fun letFallNow(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) {
+        // Review r1 B-F3: only a title that really is Abandoned now (a sync may have moved it while the dialog was open).
+        if (repo.get(itemId)?.place != com.hobbies.tracker.data.Place.ABANDONED) { toast("That title isn't abandoned any more."); return }
         val r = context.rpgStore.changeCompanions(token) { com.hobbies.tracker.rpg.Companions.fall(it, itemId, System.currentTimeMillis()) }
         com.hobbies.tracker.generation.HeroCreator.words(r)?.let { toast(it) }
     }
