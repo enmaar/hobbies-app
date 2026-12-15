@@ -13,6 +13,7 @@ import com.hobbies.tracker.generation.GenPrivacy
 import com.hobbies.tracker.generation.GenRules
 import com.hobbies.tracker.generation.GenState
 import com.hobbies.tracker.generation.IdentityJobs
+import com.hobbies.tracker.generation.HeroPack
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -493,5 +494,113 @@ class P504aTest {
         val back = Identity.recover(openV2, anchor)!!
         assertFalse(Identity.stale(back, 2, anchor))
         assertEquals(Identity.version(two.identity, 2), Identity.version(back.identity, 2))
+    }
+
+    // ------------------------------------------------------------------ P5-04b entry conditions (DEFERRED "P5-04a")
+
+    @Test fun p504bA_anOnlineReplaceReservesTheOnlineCopysHigherRounds() = runBlocking {
+        val older = v2Round1()
+        val hid = older.identity.id
+        var later = Identity.nextRound(older, 2, IdentityJobs.MOCK_ROUTE)!!
+        later = Identity.attach(later, 2, (1..4).map { pic(hid, 2, "c$it", 2) }, sheet = false)
+        later = Identity.choose(later, 2, IdentityJobs.target(hid, 2, "c1", 2))!!
+        val r = IdentityAnchor.reservedFrom(older.identity, later.identity, t0)!!
+        assertEquals(2, r.rounds[2]); assertEquals(1, r.sheetRounds[2])
+        assertNull("another hero's numbers are never taken", IdentityAnchor.reservedFrom(older.identity, later.identity.copy(id = mint()), t0))
+        // The phone keeps its own copy (other words: not a continuation), but the online rounds are reserved ahead.
+        val b = HeroBook(dir, clock = { t0 })
+        b.replaceExact(older, "restore", imported = false)
+        val remote = later.identity.copy(versions = later.identity.versions.map { if (it.v == 2) it.copy(description = "Other words on the writer phone.") else it })
+        assertTrue(b.replaceFromCloud(older.copy(identity = remote)))
+        assertEquals(older.identity.versions, b.state.value.identity.versions)
+        val a = IdentityAnchor.read(dir)!!.hero(hid)!!
+        assertEquals(2, a.rounds[2]); assertEquals(1, a.sheetRounds[2])
+        assertEquals("the next round skips the online one", 3, Identity.version(Identity.nextRound(b.state.value, 2, IdentityJobs.MOCK_ROUTE, a)!!.identity, 2)!!.round)
+    }
+
+    @Test fun p504bD_anUnreadableAnchorIsSetAside_itsNumbersCarriedOver_andLogged() {
+        val good = entry(approved(base()))
+        val bad = """{"identity":{"id":"${mint()}","versions":[{"v":3,"createdAt":1,"state":"draft"}],"usedV":3},"rounds":{"3":2},"sheetRounds":{"2":1},"touchedAt":7}"""
+        val text = IdentityAnchor.encode(IdentityAnchorFile(heroes = listOf(good), latest = good.identity.id)).replace("]," + "\"latest\"", ",$bad],\"latest\"")
+        IdentityAnchor.file(dir).writeText(text)
+        assertNull("a hero that isn't well formed makes the whole file unreadable", IdentityAnchor.read(dir))
+        val notes = mutableListOf<String>()
+        val third = entry(approved(base()))
+        IdentityAnchor.keep(dir, third, now = t0 + 9) { notes += it }
+        assertEquals(1, IdentityAnchor.setAside(dir).size)
+        assertTrue(notes.single().contains("2 hero(es) carried over"))
+        val back = IdentityAnchor.read(dir)!!
+        assertEquals("the readable hero is kept whole", good, back.hero(good.identity.id))
+        val kept = back.heroes.single { it.identity.id != good.identity.id && it.identity.id != third.identity.id }
+        assertEquals(3, kept.identity.usedV); assertEquals(2, kept.rounds[3]); assertEquals(1, kept.sheetRounds[2])
+        assertTrue("only numbers, never a draft", kept.identity.versions.isEmpty())
+        assertNotNull(back.hero(third.identity.id))
+        assertNull("not JSON: nothing to carry", IdentityAnchor.salvage("{ not json"))
+    }
+
+    // ------------------------------------------------------------------ P5-04b: hero pack (route A)
+
+    private fun pngBytes(seed: Int): ByteArray = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10) + ByteArray(40) { (it * seed).toByte() }
+
+    private fun packZip(route: String = HeroPack.ROUTE, slots: List<String> = listOf("c1") + Identity.SHEET + "pieces",
+        tamper: String? = null, extra: Pair<String, ByteArray>? = null, desc: String = words): ByteArray {
+        val pics = slots.mapIndexed { i, s -> val b = pngBytes(i + 3); HeroPack.Picture(s, "$s.png", HeroPack.sha256(b), b.size.toLong(), 64, 96, "image/png") to b }
+        val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, route, desc, pics.map { it.first })
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("manifest.json")); z.write(Json.encodeToString(HeroPack.Manifest.serializer(), m).toByteArray())
+            for ((p, b) in pics) { z.putNextEntry(java.util.zip.ZipEntry(p.file)); val w: ByteArray = if (p.slot == tamper) b.copyOf().also { c: ByteArray -> c[20] = 9.toByte() } else b; z.write(w) }
+            extra?.let { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(b) }
+        }
+        return out.toByteArray()
+    }
+
+    @Test fun p504b_heroPackIsCheckedBeforeAnythingIsKept() {
+        val p = HeroPack.read(packZip().inputStream())
+        assertEquals(8, p.bytes.size)
+        assertEquals(words, p.description)
+        for ((why, zip) in listOf(
+            "changed picture" to packZip(tamper = "front"),
+            "other route" to packZip(route = "openai-direct"),
+            "missing sheet slot" to packZip(slots = listOf("c1") + Identity.SHEET.drop(1)),
+            "two looks" to packZip(slots = listOf("c1", "c2") + Identity.SHEET),
+            "unknown slot" to packZip(slots = listOf("c1") + Identity.SHEET + "x"),
+            "extra file" to packZip(extra = "notes.json" to "{}".toByteArray()),
+            "path in a name" to packZip(extra = "../evil.png" to pngBytes(1)),
+            "a real person's name" to packZip(desc = "A hero who looks like Elon Musk."),
+            "not a zip" to "hello".toByteArray(),
+        )) assertTrue("accepted $why", runCatching { HeroPack.read(zip.inputStream()) }.isFailure)
+        // keep(): content-addressed, idempotent, read back.
+        val b = pngBytes(5)
+        val f = HeroPack.keep(dir, b)
+        assertEquals(HeroPack.sha256(b), f.name)
+        assertEquals(f, HeroPack.keep(dir, b))
+        assertTrue(runCatching { HeroPack.file(dir, "../x") }.isFailure)
+    }
+
+    private fun packPic(hid: String, v: Int, slot: String, round: Int) = IdentityPicture(slot, round, IdentityJobs.target(hid, v, slot, round), 1, "%064x".format(slot.hashCode().toLong() and 0xffffff))
+
+    @Test fun p504b_aPackMakesAChosenVersionThatStillNeedsTheOwnersYes_andIsNeverPlannedOrRedone() {
+        val st0 = approved(base())
+        val st = Identity.fromPack(st0, t0 + 5, ::mint, null, words, ::packPic)!!
+        assertEquals("only the identity changes", st0.copy(identity = st.identity), st)
+        val ver = Identity.open(st.identity)!!
+        assertEquals(2, ver.v); assertEquals(Identity.CHOSEN, ver.state); assertEquals(Identity.PACK_ROUTE, ver.route)
+        assertEquals(ver.candidates.single().assetId, ver.chosen)
+        assertTrue(Identity.sheetComplete(ver))
+        assertTrue("nothing is planned on the phone's queue", IdentityJobs.candidates(st.identity.id, ver).isEmpty() && IdentityJobs.sheet(st.identity.id, ver).isEmpty())
+        assertNull("its sheet is never re-asked", Identity.nextSheetRound(st, ver.v))
+        assertNull("one draft at a time", Identity.fromPack(st, t0 + 6, ::mint, null, words, ::packPic))
+        val ok = Identity.approve(st, ver.v, t0 + 7)!!
+        assertEquals(ver.v, ok.identity.shown)
+        // A restore lost it: the same pack again skips every reserved number (never a reused key), and pays nothing.
+        val a = entry(st)
+        val again = Identity.open(Identity.fromPack(st0, t0 + 8, ::mint, a, words, ::packPic)!!.identity)!!
+        assertEquals("version 2 was used before the restore: the next one is 3", 3, again.v)
+        assertTrue(again.candidates.single().assetId != ver.candidates.single().assetId)
+        // A brand-new save gets its id now, like the first draft.
+        val fresh = Identity.fromPack(base(), t0, ::mint, null, words, ::packPic)!!
+        assertTrue(Identity.ID.matches(fresh.identity.id))
+        assertNull("words that fail the local check", Identity.fromPack(base(), t0, ::mint, null, "", ::packPic))
     }
 }

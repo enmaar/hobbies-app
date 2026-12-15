@@ -27,11 +27,11 @@ object IdentityJobs {
 
     /** The candidate requests of the version's current round (none before the first round). */
     fun candidates(hid: String, ver: IdentityVersion, route: String = ver.route ?: MOCK_ROUTE): List<GenRequest> =
-        if (ver.round < 1) emptyList() else (1..Identity.CANDIDATES).map { request(hid, ver, "c$it", ver.round, route) }
+        if (ver.round < 1 || route == Identity.PACK_ROUTE) emptyList() else (1..Identity.CANDIDATES).map { request(hid, ver, "c$it", ver.round, route) }
 
     /** The six sheet requests of the version's current sheet round (none before a candidate is chosen). */
     fun sheet(hid: String, ver: IdentityVersion, route: String = ver.route ?: MOCK_ROUTE): List<GenRequest> =
-        if (ver.sheetRound < 1 || ver.state != Identity.CHOSEN) emptyList() else Identity.SHEET.map { request(hid, ver, it, ver.sheetRound, route) }
+        if (ver.sheetRound < 1 || ver.state != Identity.CHOSEN || route == Identity.PACK_ROUTE) emptyList() else Identity.SHEET.map { request(hid, ver, it, ver.sheetRound, route) }
 
     private val TARGET = Regex("^hero\\.(hid_[0-9a-f]{32})\\.v([0-9]{1,6})\\.([a-z0-9]{1,16})\\.r([0-9]{1,3})$")
 

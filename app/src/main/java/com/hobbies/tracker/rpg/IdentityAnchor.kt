@@ -99,6 +99,52 @@ object IdentityAnchor {
         return IdentityAnchorFile(FORMAT, others + merged, e.identity.id)
     }
 
+    /**
+     * P5-04b (DEFERRED "P5-04a" (a)): an online replacement keeps this phone's identity ([Identity.forReplace]), but the
+     * online copy of the SAME hero may have asked higher candidate or sheet rounds (another writer phone). Those numbers
+     * are reserved here, so a round, and with it a picture key, is never handed out twice. Null: nothing to reserve.
+     */
+    fun reservedFrom(kept: HeroIdentity, remote: HeroIdentity, now: Long): AnchorHero? {
+        if (kept.id != remote.id || !Identity.ID.matches(kept.id)) return null
+        val e = entry(kept, emptyList(), now) ?: return null
+        val r = remote.versions.filter { it.round > 0 }.associate { it.v to it.round }
+        val s = remote.versions.filter { it.sheetRound > 0 }.associate { it.v to it.sheetRound }
+        val top = maxOf(e.identity.usedV, remote.usedV, remote.versions.maxOfOrNull { it.v } ?: 0)
+        val out = e.copy(identity = e.identity.copy(usedV = top), rounds = maxMap(e.rounds, r), sheetRounds = maxMap(e.sheetRounds, s))
+        return out.takeIf { wellFormed(it) }
+    }
+
+    /**
+     * P5-04b (DEFERRED "P5-04a" (d)): what can still be used of an anchor that can't be read whole: every hero that is
+     * well formed, and of any other hero at least its reserved numbers (id, highest version, rounds), so a rebuilt anchor
+     * never hands a number out again. Null when nothing can be read (not JSON, another format).
+     */
+    fun salvage(text: String): IdentityAnchorFile? {
+        val root = runCatching { json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
+        val fmt = (root["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        if (fmt != FORMAT) return null
+        val list = root["heroes"] as? kotlinx.serialization.json.JsonArray ?: return null
+        val heroes = list.mapNotNull { el ->
+            runCatching { json.decodeFromJsonElement(AnchorHero.serializer(), el) }.getOrNull()?.takeIf(::wellFormed) ?: reservationsOnly(el)
+        }.distinctBy { it.identity.id }
+        if (heroes.isEmpty()) return null
+        val latest = (root["latest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { l -> heroes.any { it.identity.id == l } }
+        return IdentityAnchorFile(FORMAT, heroes, latest)
+    }
+
+    private fun reservationsOnly(el: kotlinx.serialization.json.JsonElement): AnchorHero? = runCatching {
+        fun num(e: kotlinx.serialization.json.JsonElement?) = (e as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        fun nums(e: kotlinx.serialization.json.JsonElement?): Map<Int, Int> = (e as? kotlinx.serialization.json.JsonObject).orEmpty()
+            .mapNotNull { (k, v) -> val a = k.toIntOrNull(); val b = num(v); if (a != null && b != null && a >= 1 && b >= 0) a to b else null }.toMap()
+        val h = el as kotlinx.serialization.json.JsonObject
+        val id = h["identity"] as kotlinx.serialization.json.JsonObject
+        val hid = (id["id"] as kotlinx.serialization.json.JsonPrimitive).content
+        val versions = (id["versions"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { num((it as? kotlinx.serialization.json.JsonObject)?.get("v")) }
+        val rounds = nums(h["rounds"]); val sheets = nums(h["sheetRounds"])
+        val top = listOfNotNull(num(id["usedV"]), versions.maxOrNull(), rounds.keys.maxOrNull(), sheets.keys.maxOrNull()).maxOrNull() ?: 0
+        AnchorHero(HeroIdentity(hid, emptyList(), null, usedV = top), emptyList(), rounds, sheets, num(h["touchedAt"])?.toLong() ?: 0)
+    }.getOrNull()?.takeIf(::wellFormed)
+
     fun read(dir: File): IdentityAnchorFile? = file(dir).takeIf { it.isFile }?.let { f -> runCatching { decode(f.readText()) }.getOrNull() }
 
     /** Writes [a] (atomic) and reads it back; throws when the copy doesn't check out. An unchanged anchor isn't rewritten. */
@@ -115,12 +161,21 @@ object IdentityAnchor {
      * Read, merge [e], write, read back: one step under [LOCK]. A file that exists but can't be read is set aside first
      * (`hero-identity-anchor.unreadable-<time>.json`), never overwritten. Throws when anything fails.
      */
-    fun keep(dir: File, e: AnchorHero, now: Long = System.currentTimeMillis()) = synchronized(LOCK) {
+    fun keep(dir: File, e: AnchorHero, now: Long = System.currentTimeMillis(), noted: (String) -> Unit = {}) = synchronized(LOCK) {
         if (failNextKeepForTest) { failNextKeepForTest = false; throw java.io.IOException("anchor write refused (Hobbies Test fault)") }
         val f = file(dir)
-        val old = read(dir)
-        if (old == null && f.isFile && !f.renameTo(File(dir, "hero-identity-anchor.unreadable-$now.json")))
-            throw java.io.IOException("The unreadable hero anchor couldn't be set aside.")
+        var old = read(dir)
+        if (old == null && f.isFile) {
+            // P5-04b (DEFERRED (d)): what can be read of it is carried into the rebuilt anchor, and the owner's log says so.
+            val text = runCatching { f.readText() }.getOrNull()
+            val aside = File(dir, "hero-identity-anchor.unreadable-$now.json")
+            if (!f.renameTo(aside)) throw java.io.IOException("The unreadable hero anchor couldn't be set aside.")
+            old = text?.let(::salvage)
+            noted("hero anchor unreadable: set aside as ${aside.name}; ${old?.heroes?.size ?: 0} hero(es) carried over")
+        }
         write(dir, merge(old, e))
     }
+
+    /** Every set-aside anchor still on this phone (never deleted; the owner's log names them). */
+    fun setAside(dir: File): List<File> = dir.listFiles()?.filter { it.name.startsWith("hero-identity-anchor.unreadable-") }?.sortedBy { it.name }.orEmpty()
 }

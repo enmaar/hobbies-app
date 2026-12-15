@@ -94,6 +94,14 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
     // Closeout F03: approved versions of this hero that an older restored save lacks.
     val newer = anchor?.let { Identity.recoverable(st, it.hero(st.identity.id)).size } ?: 0
     val calm = HeroCreator.calm(prefs)
+    val importer = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val why = withContext(NonCancellable + Dispatchers.IO) {
+                HeroCreator.importPack(ctx, ctx.rpgStore.identityToken()) { ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file couldn't be opened.") }
+            }
+            state.toast(why ?: "Hero pictures imported. Tap Continue to check them and use your hero.")
+        }
+    }
     val id = st.identity
     val shown = Identity.shown(id)
     val draft = Identity.open(id)
@@ -123,6 +131,8 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
                 SecondaryButton("Make a new hero", { confirmNew = true })
             } else if (draft == null || !Identity.stale(st, draft.v, a?.hero(id.id)))
                 PrimaryButton(if (draft != null) "Continue" else if (id.empty) "Create your hero" else "Change your hero", { open = true })
+            // P5-04b: the pictures from the owner's lab run arrive as a hero pack file (nothing is downloaded or paid here).
+            if (draft == null) SecondaryButton("Import hero pictures", { importer.launch(arrayOf("application/zip", "application/octet-stream")) })
             if (newer > 0) SecondaryButton("Bring back newer versions ($newer)", {
                 scope.launch {
                     val r = withContext(NonCancellable + Dispatchers.IO) { HeroCreator.recover(ctx, ctx.rpgStore.identityToken()) }
@@ -287,7 +297,7 @@ private fun PreviewStep(
                 PrimaryButton("Make pictures", { make(ver.v) }, enabled = !busy)
             }
             else -> {
-                Text(if (roundPics.size < Identity.CANDIDATES) "Your pictures are on their way (${roundPics.size} of ${Identity.CANDIDATES})." else "Pick the one that looks most like your hero.", color = C.Muted, fontSize = 13.sp)
+                Text(if (ver.route == Identity.PACK_ROUTE) "The look you picked (from your imported hero pictures)." else if (roundPics.size < Identity.CANDIDATES) "Your pictures are on their way (${roundPics.size} of ${Identity.CANDIDATES})." else "Pick the one that looks most like your hero.", color = C.Muted, fontSize = 13.sp)
                 var pick by remember(ver.v, ver.round) { mutableStateOf(ver.chosen) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     roundPics.sortedBy { it.slot }.forEachIndexed { i, p ->
@@ -309,7 +319,7 @@ private fun PreviewStep(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton("Use this hero", { approve(ver.v) }, enabled = !busy && Identity.sheetComplete(ver))
-                if (ver.sheetRound < Identity.MAX_SHEET_ROUNDS) SecondaryButton("Make the sheet again", { sheetAgain(ver.v) }, enabled = !busy)
+                if (ver.sheetRound < Identity.MAX_SHEET_ROUNDS && ver.route != Identity.PACK_ROUTE) SecondaryButton("Make the sheet again", { sheetAgain(ver.v) }, enabled = !busy)
             }
         }
     }

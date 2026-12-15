@@ -219,9 +219,37 @@ object Identity {
         return st.copy(identity = replace(st.identity, ver.copy(state = CHOSEN, chosen = assetId, sheetRound = round)))
     }
 
-    /** The owner's "Make the sheet again" (one retry). */
+    /** P5-04b: the route of a version made from an imported hero pack (its pictures were made by the owner's lab run). */
+    const val PACK_ROUTE = "lab-p5-04b"
+
+    /**
+     * P5-04b (D192 route A): a new version from an imported hero pack: words from the pack, the look as its one candidate
+     * (chosen) and the six sheet pictures, CHOSEN, so the owner still confirms it with "Use this hero". Its round and sheet
+     * round skip every number the anchor reserved (never a reused key). [picture] gives the library picture of a slot for
+     * the hero id, version and round. Refused (null) while another draft is open, or when the words fail the local check.
+     */
+    fun fromPack(
+        st: RpgState, now: Long, newId: () -> String, anchor: AnchorHero?, description: String,
+        picture: (hid: String, v: Int, slot: String, round: Int) -> IdentityPicture,
+    ): RpgState? {
+        if (open(st.identity) != null || problem(description) != null) return null
+        val s1 = startDraft(st, now, newId, anchor)
+        val ver = open(s1.identity) ?: return null
+        val round = maxOf(ver.round, reservedRound(s1, ver.v, anchor)) + 1
+        val sheetRound = maxOf(ver.sheetRound, reservedSheet(s1, ver.v, anchor)) + 1
+        if (round > MAX_ROUNDS || sheetRound > MAX_SHEET_ROUNDS) return null
+        val hid = s1.identity.id
+        val look = picture(hid, ver.v, "c1", round)
+        val sheet = SHEET.map { picture(hid, ver.v, it, sheetRound) }
+        if (look.slot != "c1" || look.round != round || sheet.map { it.slot } != SHEET || sheet.any { it.round != sheetRound }) return null
+        val n = ver.copy(state = CHOSEN, description = description.trim(), round = round, sheetRound = sheetRound,
+            candidates = listOf(look), chosen = look.assetId, sheet = sheet, route = PACK_ROUTE)
+        return s1.copy(identity = replace(s1.identity, n))
+    }
+
+    /** The owner's "Make the sheet again" (one retry). Never for a pack version (its sheet came with the pack). */
     fun nextSheetRound(st: RpgState, v: Int, anchor: AnchorHero? = null): RpgState? {
-        val ver = version(st.identity, v)?.takeIf { it.state == CHOSEN } ?: return null
+        val ver = version(st.identity, v)?.takeIf { it.state == CHOSEN && it.route != PACK_ROUTE } ?: return null
         val round = maxOf(ver.sheetRound, reservedSheet(st, v, anchor)) + 1
         if (round > MAX_SHEET_ROUNDS) return null
         return st.copy(identity = replace(st.identity, ver.copy(sheetRound = round)))

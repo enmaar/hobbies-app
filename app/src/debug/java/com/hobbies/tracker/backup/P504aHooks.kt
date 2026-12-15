@@ -3,6 +3,7 @@ package com.hobbies.tracker.backup
 import android.content.Context
 import com.hobbies.tracker.generation.Generation
 import com.hobbies.tracker.generation.HeroCreator
+import com.hobbies.tracker.generation.HeroPack
 import com.hobbies.tracker.generation.IdentityJobs
 import com.hobbies.tracker.rpg.HeroIdentity
 import com.hobbies.tracker.rpg.Identity
@@ -35,6 +36,8 @@ import java.io.File
  *   touch        empties the identity locally (the restore must bring it back)
  *   restore      restores the newest backup: RESTORE, RESTORED_SAME
  *   merge        an online copy WITHOUT the identity arrives through the app's own merge (applyRemote): MERGE_KEEPS
+ *   pack / pack:bad   P5-04b: imports a synthetic hero pack (bad = one picture changed, must be refused): PACK=ok|<reason>
+ *   anchor:garbage    P5-04b: makes the anchor unreadable (the next change sets it aside and carries its numbers over)
  *   recover / recover:other   the real online replacement (replaceFromCloud) with no identity / another hero id: RECOVER, RECOVER_KEEPS
  * Always printed last: HID, VERSIONS, STATES, SHOWN, ROUND, CANDS, SHEET, JOBS (this hero's queue jobs), KEYS (distinct
  * logical keys), CLASS, LOOKS, FAV, GOLD, CLAIMS, AUDIT, SAFETY_N, ANCHOR, CLOUD_TEXT, CLOUD_BYTES, OTHER, FIGURE.
@@ -101,9 +104,16 @@ object P504aHooks {
                 line("RECOVER", store.replaceFromCloud(e))
                 line("RECOVER_KEEPS", store.state.value.identity.copy(otherOnline = null) == before.copy(otherOnline = null))
             }
+            // P5-04b: a synthetic hero pack (made-up words, generated plain pictures) through the real import.
+            cmd == "pack" || cmd == "pack:bad" -> line("PACK", HeroCreator.importPack(app, tok()) { java.io.ByteArrayInputStream(syntheticPack(cmd == "pack:bad")) } ?: "ok")
+            cmd == "anchor:garbage" -> IdentityAnchor.file(app.filesDir).writeText(IdentityAnchor.file(app.filesDir).takeIf { it.isFile }?.readText()?.replace("\"approved\"", "\"draft\"") ?: "{}")
         }
         val st = store.state.value
         val id = st.identity
+        line("ROUTE", (Identity.open(id) ?: id.versions.lastOrNull())?.route ?: "none")
+        line("ANCHOR_ASIDE", IdentityAnchor.setAside(app.filesDir).size)
+        line("PACK_READY", (Identity.open(id) ?: id.versions.lastOrNull())?.let { v -> (v.candidates + v.sheet).count { p ->
+            runCatching { com.hobbies.tracker.pictures.Libraries.get(app).openReady(p.assetId, p.version) != null }.getOrDefault(false) } } ?: 0)
         line("HID", if (id.id.isEmpty()) "none" else if (Identity.ID.matches(id.id)) "ok:" + id.id.takeLast(6) else "bad")
         line("VERSIONS", id.versions.size)
         line("STATES", id.versions.joinToString("|") { it.state }.ifEmpty { "none" })
@@ -132,5 +142,24 @@ object P504aHooks {
         line("CLOUD_BYTES", cloud.contains("base64") || cloud.contains("iVBORw0KGgo"))
         line("OTHER", id.otherOnline != null)
         line("FIGURE", HeroCreator.figure(app, st) != null)
+    }
+
+    /** A pack of 8 small real PNGs (look, six sheet pictures, pieces) with made-up words; [bad] changes one picture's bytes. */
+    private fun syntheticPack(bad: Boolean): ByteArray {
+        val slots = listOf("c1") + Identity.SHEET + HeroPack.PIECES
+        val pics = slots.mapIndexed { i, slot ->
+            val bmp = android.graphics.Bitmap.createBitmap(48, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(android.graphics.Color.rgb(40 + i * 20, 90, 160 - i * 10))
+            val o = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o)
+            val b = o.toByteArray()
+            HeroPack.Picture(slot, "$slot.png", HeroPack.sha256(b), b.size.toLong(), 48, 64, "image/png") to b
+        }
+        val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, HeroPack.ROUTE, "A broad-shouldered wanderer in a blue coat with a silver clasp.", pics.map { it.first })
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("manifest.json")); z.write(kotlinx.serialization.json.Json.encodeToString(HeroPack.Manifest.serializer(), m).toByteArray())
+            pics.forEachIndexed { i, (p, b) -> z.putNextEntry(java.util.zip.ZipEntry(p.file)); z.write(if (bad && i == 2) b.copyOf().also { c: ByteArray -> c[c.size - 5] = (c[c.size - 5] + 1).toByte() } else b) }
+        }
+        return out.toByteArray()
     }
 }

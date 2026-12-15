@@ -52,9 +52,12 @@ object HeroCreator {
         val pics = probe?.let { pictures(c, it) }.orEmpty()
         val dir = c.applicationContext.filesDir
         return c.rpgStore.changeIdentity(t, keep = { n ->
-            IdentityAnchor.entry(n.identity, pics, System.currentTimeMillis())?.let { IdentityAnchor.keep(dir, it) }
+            IdentityAnchor.entry(n.identity, pics, System.currentTimeMillis())?.let { IdentityAnchor.keep(dir, it, noted = noted(c)) }
         }, f = f)
     }
+
+    /** DEFERRED "P5-04a" (d): a set-aside unreadable anchor is named in the owner's log (no personal data). */
+    private fun noted(c: Context): (String) -> Unit = { m -> CrashLog.error(c, "hero anchor", java.io.IOException(m)) }
 
     /** The library rows of the approved versions' chosen candidate and sheet pictures (what "Bring back" registers again). */
     private suspend fun pictures(c: Context, st: RpgState): List<AnchorPicture> {
@@ -168,12 +171,13 @@ object HeroCreator {
     suspend fun keepAnchor(c: Context) {
         val st = c.rpgStore.state.value
         val e = IdentityAnchor.entry(st.identity, pictures(c, st), System.currentTimeMillis()) ?: return
-        runCatching { IdentityAnchor.keep(c.applicationContext.filesDir, e) }.onFailure { CrashLog.error(c, "hero anchor", it) }
+        runCatching { IdentityAnchor.keep(c.applicationContext.filesDir, e, noted = noted(c)) }.onFailure { CrashLog.error(c, "hero anchor", it) }
     }
 
     /** Registers [h]'s pictures again (the library finds the bytes it still has, or fetches them from their source). */
     private suspend fun register(c: Context, h: AnchorHero) {
         if (enabled) Generation.get(c) // its picture source must be registered before the library fetches from it
+        packSource(c) // P5-04b: pictures from an imported hero pack
         val lib = Libraries.get(c)
         val now = System.currentTimeMillis()
         for (p in h.pictures) runCatching {
@@ -204,6 +208,70 @@ object HeroCreator {
         if (Identity.recoverable(c.rpgStore.state.value, h).isEmpty()) return IdentityResult.REFUSED
         register(c, h)
         return change(c, t) { Identity.recover(it, h) }
+    }
+
+    // ------------------------------------------------------------------ P5-04b: hero pack import (route A)
+
+    /** The library reads an imported picture from the app-private `hero-packs/` folder (no network). */
+    fun packSource(c: Context) {
+        val dir = c.applicationContext.filesDir
+        Libraries.sources[HeroPack.SOURCE] = { _, ref -> com.hobbies.tracker.pictures.AssetSource { r -> HeroPack.file(dir, r.removePrefix(HeroPack.SOURCE + ":")).inputStream() } }
+    }
+
+    /** What an import said: null = done (a new version waits for "Use this hero"), else a plain reason. */
+    suspend fun importPack(c: Context, t: MarkGuard.Token?, open: () -> java.io.InputStream): String? {
+        if (c.rpgStore.state.value.identity.let { Identity.open(it) } != null)
+            return "Finish or cancel the hero you're making first (Continue, then Cancel draft)."
+        // The pack is copied into app-private storage first (a slow Drive file is never read under a lock), then checked.
+        val pack = try {
+            val staged = java.io.File(c.cacheDir, "hero-pack-import.zip")
+            open().use { i -> java.io.FileOutputStream(staged).use { o -> copyBounded(i, o) } }
+            try { staged.inputStream().use { HeroPack.read(it) } } finally { staged.delete() }
+        } catch (e: java.io.IOException) {
+            return e.message ?: "This hero pack couldn't be read."
+        }
+        val dir = c.applicationContext.filesDir
+        runCatching { pack.bytes.values.forEach { HeroPack.keep(dir, it) } }.onFailure { CrashLog.error(c, "hero pack keep", it); return "The pictures couldn't be kept. Nothing changed." }
+        packSource(c)
+        val lib = Libraries.get(c)
+        val now = System.currentTimeMillis()
+        fun pic(hid: String, v: Int, slot: String, round: Int): IdentityPicture {
+            val p = pack.picture(slot)
+            return IdentityPicture(slot, round, IdentityJobs.target(hid, v, slot, round), 1, p.sha256)
+        }
+        fun row(assetId: String, p: HeroPack.Picture, ref: String) = AssetVersion(assetId, 1, "hero", p.sha256, p.bytes, p.mime, p.width, p.height,
+            HeroPack.SOURCE + ":" + p.sha256, provider = "openai", model = "gpt-image-2.5-flare", jobRef = HeroPack.ROUTE, createdAt = now, refs = setOf(ref))
+        // The ids the change will use (the anchor's reservations included), so the library rows exist before the save names them.
+        val a = reserved(c)
+        val probe = Identity.fromPack(c.rpgStore.state.value, now, { Ids.minted("hid") }, a, pack.description, ::pic)
+            ?: return "That can't be done right now."
+        val ver = Identity.open(probe.identity) ?: return "That can't be done right now."
+        val hid0 = probe.identity.id
+        val rows = (ver.candidates + ver.sheet).map { row(it.assetId, pack.picture(it.slot), IdentityJobs.entitlement(hid0, ver.v, it.slot)) } +
+            (pack.manifest.pictures.firstOrNull { it.slot == HeroPack.PIECES }?.let {
+                listOf(row(IdentityJobs.target(hid0, ver.v, HeroPack.PIECES, ver.sheetRound), it, IdentityJobs.entitlement(hid0, ver.v, HeroPack.PIECES)))
+            } ?: emptyList())
+        for (r in rows) {
+            val reg = runCatching { lib.register(r) }.onFailure { CrashLog.error(c, "hero pack register", it) }.getOrNull()
+            if (reg !is Registered.New && reg !is Registered.Same) return "The pictures couldn't be added to your picture library. Nothing changed."
+            runCatching { lib.fetch(r.assetId, r.version) }.onFailure { CrashLog.error(c, "hero pack fetch", it) }
+        }
+        // The same id the probe minted: a new save takes exactly the id the library rows were made for.
+        val hid = hid0
+        val r = change(c, t) { Identity.fromPack(it, now, { hid }, a, pack.description, ::pic)?.takeIf { n -> n.identity.id == hid && Identity.open(n.identity)?.v == ver.v } }
+        return words(r)
+    }
+
+    private fun copyBounded(i: java.io.InputStream, o: java.io.OutputStream) {
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = i.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > HeroPack.MAX_TOTAL + 1024 * 1024) throw java.io.IOException("This hero pack is too large.")
+            o.write(buf, 0, n)
+        }
     }
 
     // ------------------------------------------------------------------ pictures on screen
