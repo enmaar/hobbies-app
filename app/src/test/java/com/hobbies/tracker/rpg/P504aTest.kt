@@ -46,6 +46,9 @@ class P504aTest {
     private fun base(cls: String? = "MONK") = RpgState(heroClass = cls, name = "Test", startedAt = t0 - 86_400_000L, seed = 4242L, gold = 321, goldEarned = 900,
         shards = 7, home = 3, perks = mapOf("SCHOLAR" to 2), claimed = setOf("drop:1:10", "kill:1"), lastLevel = 14)
 
+    private fun entry(st: RpgState, pics: List<AnchorPicture> = emptyList(), at: Long = t0) = IdentityAnchor.entry(st.identity, pics, at)!!
+    private fun apic(id: String, n: Int) = AnchorPicture(id, 1, "hero", "%064x".format(n), 10, "image/png", 64, 64, "gen:x", listOf("e"))
+
     private fun pic(hid: String, v: Int, slot: String, round: Int) =
         IdentityPicture(slot, round, IdentityJobs.target(hid, v, slot, round), 1, "%064x".format(++n), "job_" + "%032x".format(n))
 
@@ -158,7 +161,7 @@ class P504aTest {
         assertEquals(Identity.CANCELLED, c.identity.versions.single().state)
         assertEquals(st.identity.versions.single().sheet, c.identity.versions.single().sheet)
         assertNull(Identity.shown(c.identity))
-        assertNull(Identity.anchored(c.identity))
+        assertTrue("a cancelled draft is never anchored as a hero to show", entry(c).identity.versions.isEmpty())
     }
 
     @Test fun ac3_v1StaysInTheGalleryAfterV2() {
@@ -246,26 +249,32 @@ class P504aTest {
 
     @Test fun ac2b_anchorBringsBackTheSameIdAfterAnOlderSave_andNeverOverAnotherHero() {
         val st = approved(base())
-        val a = IdentityAnchorFile(identity = Identity.anchored(st.identity)!!, pictures = listOf(AnchorPicture("hero.x", 1, "hero", "%064x".format(1), 10, "image/png", 64, 64, "gen:x", listOf("e"))))
-        IdentityAnchor.write(dir, a)
+        val e = entry(st, listOf(apic("hero.x", 1)))
+        IdentityAnchor.keep(dir, e)
         val back = IdentityAnchor.read(dir)!!
-        assertEquals(a, back)
+        assertEquals(IdentityAnchor.merge(null, e), back)
         val older = base() // a save from before the hero
-        val brought = Identity.bringBack(older, back.identity)!!
+        val brought = Identity.bringBack(older, back.lastApproved()!!.identity)!!
         assertEquals(st.identity.id, brought.identity.id)
         assertEquals(st.identity.versions, brought.identity.versions)
         assertEquals(older, brought.copy(identity = HeroIdentity()))
-        assertNull("never over a save that has its own identity", Identity.bringBack(Identity.startDraft(older, t0, ::mint), back.identity))
+        assertNull("never over a save that has its own identity", Identity.bringBack(Identity.startDraft(older, t0, ::mint), back.lastApproved()!!.identity))
         IdentityAnchor.file(dir).writeText("{ not json")
         assertNull("a damaged anchor is ignored", IdentityAnchor.read(dir))
+        IdentityAnchor.keep(dir, e, now = t0 + 5)
+        assertTrue("a damaged anchor is set aside, never overwritten", File(dir, "hero-identity-anchor.unreadable-${t0 + 5}.json").readText() == "{ not json")
+        assertEquals(IdentityAnchor.merge(null, e), IdentityAnchor.read(dir))
     }
 
     @Test fun anchorKeepsOnlyApprovedVersions() {
         var st = approved(base())
         st = Identity.startDraft(st, t0 + 1, ::mint)
-        val a = Identity.anchored(st.identity)!!
-        assertEquals(listOf(1), a.versions.map { it.v })
-        assertNull(Identity.anchored(Identity.startDraft(base(), t0, ::mint).identity))
+        val a = entry(st)
+        assertEquals(listOf(1), a.identity.versions.map { it.v })
+        assertEquals("the open draft's number is reserved", 2, a.identity.usedV)
+        val d = entry(Identity.nextRound(Identity.edit(Identity.startDraft(base(), t0, ::mint), 1, words, "", "")!!, 1, IdentityJobs.MOCK_ROUTE)!!)
+        assertTrue(d.identity.versions.isEmpty())
+        assertEquals("a draft-only hero is kept with its reservations", mapOf(1 to 1), d.rounds)
     }
 
     // ------------------------------------------------------------------ C08 golden (P5-03b DEFERRED: before the next bump)
@@ -294,7 +303,7 @@ class P504aTest {
 
     @Test fun bF1_aRestoreNeverRewindsTheAnchor_sameHeroIsUnited_otherHeroReplaces() {
         var st = approved(base())
-        val a1 = IdentityAnchorFile(identity = Identity.anchored(st.identity)!!, pictures = listOf(AnchorPicture("hero.a", 1, "hero", "%064x".format(1), 10, "image/png", 64, 64, "gen:a", listOf("e"))))
+        val a1 = entry(st, listOf(apic("hero.a", 1)))
         st = Identity.startDraft(st, t0 + 1, ::mint)
         st = Identity.edit(st, 2, words, "", "")!!
         st = Identity.nextRound(st, 2, IdentityJobs.MOCK_ROUTE)!!
@@ -302,22 +311,24 @@ class P504aTest {
         st = Identity.attach(st, 2, listOf(pic(hid, 2, "c1", 1)), sheet = false)
         st = Identity.choose(st, 2, IdentityJobs.target(hid, 2, "c1", 1))!!
         st = Identity.approve(Identity.attach(st, 2, Identity.SHEET.map { pic(hid, 2, it, 1) }, sheet = true), 2, t0 + 2)!!
-        val a12 = IdentityAnchorFile(identity = Identity.anchored(st.identity)!!, pictures = a1.pictures + AnchorPicture("hero.b", 1, "hero", "%064x".format(2), 10, "image/png", 64, 64, "gen:b", listOf("e")))
+        val a12 = entry(st, a1.pictures + apic("hero.b", 2))
         // A restore back to the v1-only save: the anchor keeps v2 and its pictures.
-        val m = IdentityAnchor.merge(a12, a1)
-        assertEquals(listOf(1, 2), m.identity.versions.map { it.v })
-        assertEquals(2, m.pictures.size)
-        assertEquals(1, m.identity.shown)
+        val m = IdentityAnchor.merge(IdentityAnchor.merge(null, a12), a1)
+        val h = m.hero(st.identity.id)!!
+        assertEquals(listOf(1, 2), h.identity.versions.map { it.v })
+        assertEquals(2, h.pictures.size)
+        assertEquals(1, h.identity.shown)
         IdentityAnchor.write(dir, m)
         assertEquals(m, IdentityAnchor.read(dir))
-        val other = IdentityAnchorFile(identity = Identity.anchored(approved(base()).identity)!!)
-        assertEquals("a new hero (owner's Make a new hero) replaces", other, IdentityAnchor.merge(m, other))
+        val other = entry(approved(base()))
+        val both = IdentityAnchor.merge(m, other)
+        assertEquals("closeout F03: another hero is added, never replaces", listOf(h, other), both.heroes)
     }
 
     @Test fun bF2_afterBringBackAVersionNumberIsNeverUsedTwice() {
         var st = approved(base())
         st = Identity.cancel(Identity.startDraft(st, t0 + 1, ::mint), 2)!!
-        val anchor = Identity.anchored(st.identity)!!
+        val anchor = entry(st).identity
         assertEquals(listOf(1), anchor.versions.map { it.v })
         assertEquals(2, anchor.usedV)
         val back = Identity.bringBack(base(), anchor)!!
@@ -346,12 +357,12 @@ class P504aTest {
         val v1 = approved(base())
         var st = Identity.startDraft(v1, t0 + 1, ::mint)
         st = Identity.cancel(st, 2)!!
-        val anchor = Identity.anchored(st.identity)!!
-        assertEquals(2, anchor.usedV)
+        val anchor = entry(st)
+        assertEquals(2, anchor.identity.usedV)
         // The older save (only v1) comes back: without the anchor it would pick v2 again.
         assertEquals(2, Identity.open(Identity.startDraft(v1, t0 + 2, ::mint).identity)!!.v)
         assertEquals("the anchor of the same hero lifts the number", 3, Identity.open(Identity.startDraft(v1, t0 + 2, ::mint, anchor).identity)!!.v)
-        val otherAnchor = anchor.copy(id = mint(), usedV = 9)
+        val otherAnchor = anchor.copy(identity = anchor.identity.copy(id = mint(), usedV = 9))
         assertEquals("another hero's anchor is ignored", 2, Identity.open(Identity.startDraft(v1, t0 + 2, ::mint, otherAnchor).identity)!!.v)
     }
 
@@ -369,5 +380,102 @@ class P504aTest {
         val bumped = chosen.copy(usedV = 5)
         assertEquals("usedV keeps the higher side", 5, Identity.forReplace(bumped, chosen).usedV)
         assertEquals("usedV keeps the higher side", 5, Identity.forReplace(chosen, bumped).usedV)
+    }
+
+    // ------------------------------------------------------------------ external review closeout (ChatGPT 7.2)
+
+    /** v1 approved, then a v2 draft with words and four round-1 candidates (the state an older backup may hold). */
+    private fun v2Round1(): RpgState {
+        var st = Identity.startDraft(approved(base()), t0 + 1, ::mint)
+        st = Identity.nextRound(Identity.edit(st, 2, "An older traveller with a grey cloak.", "calm", "mentor")!!, 2, IdentityJobs.MOCK_ROUTE)!!
+        val hid = st.identity.id
+        return Identity.attach(st, 2, (1..4).map { pic(hid, 2, "c$it", 1) }, sheet = false)
+    }
+
+    @Test fun cF01_restoringAnAlreadyUsedDraftNeverReusesARoundOrSheetKey() {
+        val older = v2Round1()
+        val hid = older.identity.id
+        // After that backup: "Try again" (round 2), then a choice (sheet round 1). The anchor reserved both.
+        var later = Identity.nextRound(older, 2, IdentityJobs.MOCK_ROUTE)!!
+        later = Identity.attach(later, 2, (1..4).map { pic(hid, 2, "c$it", 2) }, sheet = false)
+        later = Identity.choose(later, 2, IdentityJobs.target(hid, 2, "c1", 2))!!
+        val a = entry(later)
+        assertEquals(2, a.rounds[2]); assertEquals(1, a.sheetRounds[2])
+        // The older save comes back with the open v2 draft at round 1.
+        assertEquals("without the anchor round 2 would be asked again", 2, Identity.version(Identity.nextRound(older, 2, IdentityJobs.MOCK_ROUTE)!!.identity, 2)!!.round)
+        val again = Identity.nextRound(older, 2, IdentityJobs.MOCK_ROUTE, a)!!
+        assertEquals("the next round skips the reserved one", 3, Identity.version(again.identity, 2)!!.round)
+        assertTrue(IdentityJobs.candidates(hid, Identity.version(again.identity, 2)!!).none { it.targetAsset.endsWith(".r2") || it.targetAsset.endsWith(".r1") })
+        assertNull("past the last round: refused, never a reused key", Identity.nextRound(again, 2, IdentityJobs.MOCK_ROUTE, a.copy(rounds = mapOf(2 to 3))))
+        val chose = Identity.choose(older, 2, IdentityJobs.target(hid, 2, "c3", 1), a)!!
+        assertEquals("the sheet round reserved since is skipped", 2, Identity.version(chose.identity, 2)!!.sheetRound)
+        assertEquals("without the anchor sheet round 1 would be asked again", 1, Identity.version(Identity.choose(older, 2, IdentityJobs.target(hid, 2, "c3", 1))!!.identity, 2)!!.sheetRound)
+        assertNull(Identity.nextSheetRound(chose, 2, a.copy(sheetRounds = mapOf(2 to 2))))
+        assertEquals("another hero's reservations don't apply", 2, Identity.version(Identity.nextRound(older, 2, IdentityJobs.MOCK_ROUTE, a.copy(identity = a.identity.copy(id = mint())))!!.identity, 2)!!.round)
+    }
+
+    @Test fun cF02_anAnchorWriteThatFailsLeavesTheOldAnchor() {
+        val e1 = entry(approved(base()))
+        IdentityAnchor.keep(dir, e1)
+        val before = IdentityAnchor.file(dir).readText()
+        IdentityAnchor.failNextKeepForTest = true
+        val e2 = entry(approved(base()))
+        assertTrue(runCatching { IdentityAnchor.keep(dir, e2) }.isFailure)
+        assertEquals("an interrupted write changes nothing", before, IdentityAnchor.file(dir).readText())
+        IdentityAnchor.keep(dir, e2)
+        assertEquals(2, IdentityAnchor.read(dir)!!.heroes.size)
+    }
+
+    @Test fun cF03_restoringHeroAAfterApprovingHeroB_keepsBoth_andNewerVersionsComeBack() {
+        val a = approved(base())
+        val b = approved(base(), t0 + 50)
+        IdentityAnchor.keep(dir, entry(a, at = t0))
+        IdentityAnchor.keep(dir, entry(b, at = t0 + 50))
+        // The save with hero A is restored and touched again: B stays kept.
+        IdentityAnchor.keep(dir, entry(a, at = t0 + 60))
+        val f = IdentityAnchor.read(dir)!!
+        assertEquals(setOf(a.identity.id, b.identity.id), f.heroes.map { it.identity.id }.toSet())
+        assertEquals(a.identity.id, f.lastApproved()!!.identity.id)
+        assertEquals(b.identity.versions, f.hero(b.identity.id)!!.identity.versions)
+        // Newer approved versions of the same hero after an older save of it: v2 missing, then v2 still an open draft.
+        var two = v2Round1()
+        val hid = two.identity.id
+        two = Identity.choose(two, 2, IdentityJobs.target(hid, 2, "c1", 1))!!
+        two = Identity.approve(Identity.attach(two, 2, Identity.SHEET.map { pic(hid, 2, it, 1) }, sheet = true), 2, t0 + 9)!!
+        val anchor = entry(two)
+        val onlyV1 = two.copy(identity = two.identity.copy(versions = two.identity.versions.take(1), shown = 1, usedV = 1))
+        assertEquals(listOf(2), Identity.recoverable(onlyV1, anchor).map { it.v })
+        val back = Identity.recover(onlyV1, anchor)!!
+        assertEquals(two.identity.versions, back.identity.versions)
+        assertEquals("the shown pointer stays", 1, back.identity.shown)
+        assertEquals(onlyV1.copy(identity = HeroIdentity()), back.copy(identity = HeroIdentity()))
+        val openV2 = v2Round1().let { it.copy(identity = it.identity.copy(id = hid)) }
+        assertEquals("an open draft that was approved since comes back approved", Identity.APPROVED, Identity.version(Identity.recover(openV2, anchor)!!.identity, 2)!!.state)
+        assertNull("nothing missing: nothing to do", Identity.recover(two, anchor))
+        assertTrue("another hero's anchor brings nothing", Identity.recoverable(onlyV1, entry(b)).isEmpty())
+    }
+
+    @Test fun cF04_aConflictingHigherStateOnlineCopyIsNeverTaken() {
+        val local = v2Round1()
+        val hid = local.identity.id
+        val l2 = Identity.version(local.identity, 2)!!
+        fun with(v: IdentityVersion) = local.identity.copy(versions = local.identity.versions.map { if (it.v == 2) v else it })
+        val honest = Identity.choose(local, 2, IdentityJobs.target(hid, 2, "c1", 1))!!.identity
+        assertEquals("a real continuation is taken", honest, Identity.forReplace(local.identity, honest))
+        val otherWords = with(Identity.version(honest, 2)!!.copy(description = "Someone else entirely."))
+        assertEquals(local.identity, Identity.forReplace(local.identity, otherWords))
+        val otherPics = with(Identity.version(honest, 2)!!.copy(candidates = l2.candidates.drop(1)))
+        assertEquals(local.identity, Identity.forReplace(local.identity, otherPics))
+        val approvedElse = with(l2.copy(state = Identity.APPROVED, spec = l2.spec.copy(hair = "red")))
+        assertEquals(local.identity, Identity.forReplace(local.identity, approvedElse))
+        val chosenAgain = Identity.choose(local, 2, IdentityJobs.target(hid, 2, "c1", 1))!!
+        val switched = with(Identity.version(chosenAgain.identity, 2)!!.copy(chosen = IdentityJobs.target(hid, 2, "c2", 1)))
+        assertEquals("another choice at the same sheet round is not a continuation", chosenAgain.identity, Identity.forReplace(chosenAgain.identity, switched))
+    }
+
+    @Test fun cF05_theShownPointerFollowsTheSave_alsoBackToTheClassLook() {
+        val st = approved(base())
+        val m = IdentityAnchor.merge(IdentityAnchor.merge(null, entry(st)), entry(Identity.show(st, null)!!))
+        assertNull(m.hero(st.identity.id)!!.identity.shown)
     }
 }

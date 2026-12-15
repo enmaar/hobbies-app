@@ -17,6 +17,7 @@ import java.io.File
 /**
  * P5-04a (D191–D195), Hobbies Test only: the hero creator on the real hero, queue (mock gateway), library, anchor and
  * backup. KEY=value lines; prints no description text. Commands, comma-separated, in order:
+ *   fault:anchor the next anchor write fails (closeout F02: the change must then be refused, nothing saved)
  *   reset        TEST ONLY: the hero without an identity, the anchor removed (a repeatable start)
  *   fault:copy   the next first-identity safety copy fails (fail closed: no id is made)
  *   start        the creator's start (draft; mints the id once): START=<result>
@@ -56,6 +57,7 @@ object P504aHooks {
                 IdentityAnchor.file(app.filesDir).delete()
             }
             cmd == "fault:copy" -> store.failNextIdentityCopyForTest = true
+            cmd == "fault:anchor" -> com.hobbies.tracker.rpg.IdentityAnchor.failNextKeepForTest = true
             cmd == "start" -> line("START", HeroCreator.start(app, tok()))
             cmd == "edit" -> line("EDIT", ver()?.let { HeroCreator.edit(app, tok(), it.v, "A tall traveller with a green cloak, short dark hair and a calm smile.", "calm", "mentor", null) })
             cmd == "make" -> line("MAKE", ver()?.let { HeroCreator.makeCandidates(app, tok(), it.v) })
@@ -121,7 +123,10 @@ object P504aHooks {
         line("AUDIT", Ledger.audit(st).let { it.ok && it.overPaid.isEmpty() })
         line("SAFETY_N", File(app.filesDir, "backups").listFiles()?.filter { it.name.startsWith("before-${RpgStore.IDENTITY_TAG}-") }
             ?.maxOfOrNull { it.name.removePrefix("before-${RpgStore.IDENTITY_TAG}-").removeSuffix(".json").toLongOrNull() ?: 0L } ?: 0L)
-        line("ANCHOR", HeroCreator.anchor(app)?.identity?.id?.let { if (it == id.id) "same" else "other" } ?: "none")
+        val anchor = HeroCreator.anchor(app)
+        line("ANCHOR", anchor?.latest?.let { if (it == id.id) "same" else "other" } ?: "none")
+        line("ANCHOR_HEROES", anchor?.heroes?.size ?: 0)
+        line("RECOVERABLE", HeroCreator.recoverable(app, st))
         val cloud = store.cloudJson(st).toString()
         line("CLOUD_TEXT", v?.description?.isNotEmpty() == true && cloud.contains("\"identity\"") && cloud.contains(v.description) && cloud.contains("\"heroDescription\""))
         line("CLOUD_BYTES", cloud.contains("base64") || cloud.contains("iVBORw0KGgo"))

@@ -158,13 +158,13 @@ object Identity {
      * Starts (or returns) the open draft. A save without an identity gets its id now ([newId], minted once); an open draft
      * is reused, never a second one (double tap, restore mid-creation). Returns the hero unchanged when nothing is needed.
      */
-    fun startDraft(st: RpgState, now: Long, newId: () -> String, anchor: HeroIdentity? = null): RpgState {
+    fun startDraft(st: RpgState, now: Long, newId: () -> String, anchor: AnchorHero? = null): RpgState {
         val cur = st.identity
         if (open(cur) != null) return st
         val id = cur.id.ifEmpty { newId() }
         require(ID.matches(id)) { "bad hero id" }
         // Round-2 N1: a restored older save of the SAME hero may not know versions used since; the anchor does.
-        val floor = anchor?.takeIf { it.id == id }?.usedV ?: 0
+        val floor = anchor?.identity?.takeIf { it.id == id }?.usedV ?: 0
         val v = maxOf(cur.versions.maxOfOrNull { it.v } ?: 0, cur.usedV, floor) + 1
         val base = active(cur)
         // A new version of an approved hero starts from its words (the owner changes what differs).
@@ -181,11 +181,19 @@ object Identity {
         return if (n == ver) st else st.copy(identity = replace(st.identity, n))
     }
 
+    /**
+     * Closeout F01: the rounds the anchor reserved for version [v] of this hero (asked before a restore rewound the save).
+     * A round number, and with it a generation key, is never handed out twice.
+     */
+    private fun reservedRound(st: RpgState, v: Int, anchor: AnchorHero?) = anchor?.takeIf { it.identity.id == st.identity.id }?.rounds?.get(v) ?: 0
+    private fun reservedSheet(st: RpgState, v: Int, anchor: AnchorHero?) = anchor?.takeIf { it.identity.id == st.identity.id }?.sheetRounds?.get(v) ?: 0
+
     /** The next candidate round (the owner's "Make pictures" / "Try again"), or null past [MAX_ROUNDS] or without words. */
-    fun nextRound(st: RpgState, v: Int, route: String): RpgState? {
+    fun nextRound(st: RpgState, v: Int, route: String, anchor: AnchorHero? = null): RpgState? {
         val ver = version(st.identity, v)?.takeIf { it.state == DRAFT } ?: return null
-        if (ver.round >= MAX_ROUNDS || problem(ver.description, ver.personality, ver.relationship) != null) return null
-        return st.copy(identity = replace(st.identity, ver.copy(round = ver.round + 1, route = route)))
+        val round = maxOf(ver.round, reservedRound(st, v, anchor)) + 1
+        if (round > MAX_ROUNDS || problem(ver.description, ver.personality, ver.relationship) != null) return null
+        return st.copy(identity = replace(st.identity, ver.copy(round = round, route = route)))
     }
 
     /** Pictures that arrived (READY in the library). Idempotent: a slot+round already held is never added twice. */
@@ -199,21 +207,24 @@ object Identity {
     }
 
     /** The owner picks a candidate: the draft becomes CHOSEN and the sheet's first round can be asked. */
-    fun choose(st: RpgState, v: Int, assetId: String): RpgState? {
+    fun choose(st: RpgState, v: Int, assetId: String, anchor: AnchorHero? = null): RpgState? {
         val ver = version(st.identity, v)?.takeIf { it.state == DRAFT || it.state == CHOSEN } ?: return null
         if (ver.candidates.none { it.assetId == assetId }) return null
         if (ver.state == CHOSEN && ver.chosen == assetId) return st
-        // Choosing another candidate after a sheet was made starts a new sheet round (the old sheet stays, owned).
-        val round = if (ver.state == CHOSEN && ver.chosen != assetId) ver.sheetRound + 1 else maxOf(ver.sheetRound, 1)
+        // Choosing another candidate after a sheet was made starts a new sheet round (the old sheet stays, owned); so does
+        // a choice after a restore when the anchor holds a sheet round asked since (closeout F01).
+        val used = maxOf(ver.sheetRound, reservedSheet(st, v, anchor))
+        val round = if (used == 0) 1 else used + 1
         if (round > MAX_SHEET_ROUNDS) return null
         return st.copy(identity = replace(st.identity, ver.copy(state = CHOSEN, chosen = assetId, sheetRound = round)))
     }
 
     /** The owner's "Make the sheet again" (one retry). */
-    fun nextSheetRound(st: RpgState, v: Int): RpgState? {
+    fun nextSheetRound(st: RpgState, v: Int, anchor: AnchorHero? = null): RpgState? {
         val ver = version(st.identity, v)?.takeIf { it.state == CHOSEN } ?: return null
-        if (ver.sheetRound >= MAX_SHEET_ROUNDS) return null
-        return st.copy(identity = replace(st.identity, ver.copy(sheetRound = ver.sheetRound + 1)))
+        val round = maxOf(ver.sheetRound, reservedSheet(st, v, anchor)) + 1
+        if (round > MAX_SHEET_ROUNDS) return null
+        return st.copy(identity = replace(st.identity, ver.copy(sheetRound = round)))
     }
 
     /** The owner confirms the sheet: APPROVED and shown. Only with all six pictures of the current sheet round. */
@@ -263,16 +274,30 @@ object Identity {
     private fun rank(state: String) = when (state) { DRAFT -> 0; CHOSEN -> 1; else -> 2 }
 
     /**
-     * [remote] continues [local] (round-2 N2): the same versions first (by number); each either identical, or moved from an
-     * open state to a strictly later one; and more versions or at least one moved. An equal state with other content is a
-     * lagging copy, not a newer one.
+     * Closeout F04: [r] is [l] carried on, not a different version with the same number. Everything [l] already holds is
+     * kept unchanged in [r]: the words, spec, route and creation time, every candidate and sheet picture, the rounds asked
+     * (only more), and the chosen candidate once [l] has one (a new choice only with a later sheet round). Its state is
+     * later (DRAFT < CHOSEN < APPROVED/CANCELLED); an approved or cancelled [l] never changes.
+     */
+    private fun continues(l: IdentityVersion, r: IdentityVersion): Boolean =
+        r.v == l.v && open(l.state) && rank(r.state) > rank(l.state) &&
+            r.createdAt == l.createdAt && r.description == l.description && r.personality == l.personality &&
+            r.relationship == l.relationship && r.spec == l.spec && (l.route == null || r.route == l.route) &&
+            r.round >= l.round && r.sheetRound >= l.sheetRound &&
+            r.candidates.containsAll(l.candidates) && r.sheet.containsAll(l.sheet) &&
+            (l.chosen == null || r.chosen == l.chosen || r.sheetRound > l.sheetRound)
+
+    /**
+     * [remote] continues [local] (round-2 N2, closeout F04): the same versions first (by number); each identical or
+     * carried on ([continues]); and more versions or at least one carried on. An equal state with other content, a
+     * higher state with other words or pictures, or anything backwards is a different or lagging copy: never taken.
      */
     private fun newer(local: HeroIdentity, remote: HeroIdentity): Boolean {
         if (remote.versions.size < local.versions.size) return false
         val shared = remote.versions.take(local.versions.size)
         if (shared.map { it.v } != local.versions.map { it.v }) return false
         val pairs = shared.zip(local.versions)
-        val ok = pairs.all { (r, l) -> r == l || (open(l.state) && rank(r.state) > rank(l.state)) }
+        val ok = pairs.all { (r, l) -> r == l || continues(l, r) }
         return ok && (remote.versions.size > local.versions.size || pairs.any { (r, l) -> r != l })
     }
 
@@ -283,16 +308,26 @@ object Identity {
 
     // ------------------------------------------------------------------ the identity anchor (design-check F2, AC 2b)
 
-    /** What the anchor keeps of [id]: the id, the approved versions and the shown pointer (drafts are not anchored). */
-    fun anchored(id: HeroIdentity): HeroIdentity? {
-        val approved = id.versions.filter { it.state == APPROVED }
-        if (!ID.matches(id.id) || approved.isEmpty()) return null
-        return HeroIdentity(id.id, approved, id.shown?.takeIf { s -> approved.any { it.v == s } }, usedV = maxOf(id.usedV, id.versions.maxOfOrNull { it.v } ?: 0))
-    }
-
     /** "Bring back your hero": only on a save without an identity; the SAME id and approved versions come back. */
     fun bringBack(st: RpgState, anchor: HeroIdentity): RpgState? {
         if (!st.identity.empty || !ID.matches(anchor.id) || anchor.versions.none { it.state == APPROVED }) return null
         return st.copy(identity = anchor.copy(otherOnline = null))
+    }
+
+    /**
+     * Closeout F03: approved versions of THIS hero that the save lacks (a restore of an older save of the same hero). A
+     * version the save doesn't have comes back; one the save still holds as an open draft was approved after that save
+     * (version numbers are never reused, F01) and comes back approved. An approved or cancelled version in the save stays.
+     */
+    fun recoverable(st: RpgState, anchor: AnchorHero?): List<IdentityVersion> {
+        val a = anchor?.identity?.takeIf { it.id == st.identity.id && ID.matches(it.id) } ?: return emptyList()
+        return a.versions.filter { av -> av.state == APPROVED && version(st.identity, av.v).let { it == null || open(it.state) } }
+    }
+
+    /** "Bring back newer versions": [recoverable] versions return; the shown pointer and everything else stay. */
+    fun recover(st: RpgState, anchor: AnchorHero?): RpgState? {
+        val back = recoverable(st, anchor).takeIf { it.isNotEmpty() } ?: return null
+        val versions = (st.identity.versions.filter { l -> back.none { it.v == l.v } } + back).sortedBy { it.v }
+        return st.copy(identity = st.identity.copy(versions = versions, usedV = maxOf(st.identity.usedV, anchor!!.identity.usedV)))
     }
 }

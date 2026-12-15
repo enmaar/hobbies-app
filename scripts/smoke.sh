@@ -3627,6 +3627,8 @@ r=$(hook --es test_p504a "approve"); echo "$r" | grep -E "^(APPROVE|STATES|SHOWN
 p504a "approved and shown with its own figure; anchor kept outside the save" "$(val "$r" APPROVE)/$(val "$r" STATES)/$(val "$r" SHOWN)/$(val "$r" ANCHOR)/$(val "$r" FIGURE)" "SAVED/approved/1/same/true"
 p504a "the identity text is online (D194), picture bytes never" "$(val "$r" CLOUD_TEXT)/$(val "$r" CLOUD_BYTES)" "true/false"
 p504a "nothing else changed: class, looks, favourite, gold, claims, ledger" "$(val "$r" CLASS)/$(val "$r" LOOKS)/$(val "$r" FAV)/$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$cl0/$lk0/$fv0/$g0/$c0/true"
+r=$(hook --es test_p504a "fault:anchor,show:class"); echo "$r" | grep -E "^(SHOW|SHOWN|ANCHOR)="
+p504a "an anchor that can't be written refuses the change (nothing saved)" "$(val "$r" SHOW)/$(val "$r" SHOWN)/$(val "$r" ANCHOR)" "FAILED/1/same"
 r=$(hook --es test_p504a "show:class"); echo "$r" | grep -E "^(SHOW|SHOWN|CLASS|LOOKS|FIGURE)="
 p504a "back to the class look is display only" "$(val "$r" SHOW)/$(val "$r" SHOWN)/$(val "$r" CLASS)/$(val "$r" LOOKS)/$(val "$r" FIGURE)" "SAVED/class/$cl0/$lk0/false"
 r=$(hook --es test_p504a "show:1,backup"); echo "$r" | grep -E "^(SHOWN|BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
@@ -3646,9 +3648,10 @@ r=$(hook --es test_p504a "pump"); echo "$r" | grep -E "^(HID|SHOWN|FIGURE|JOBS)=
 p504a "the hero survives a restart" "$(val "$r" HID)/$(val "$r" SHOWN)/$(val "$r" FIGURE)/$(val "$r" JOBS)" "$hid/1/true/10"
 r=$(hook --es test_p504a "restoreold"); echo "$r" | grep -E "^(RESTORE|HID|ANCHOR)="
 p504a "a save from before the hero has no identity; the anchor outside the save stays" "$(val "$r" RESTORE)/$(val "$r" HID)/$(val "$r" ANCHOR)" "Restored/none/other"
-r=$(hook --es test_p504a "bring"); echo "$r" | grep -E "^(BRING|HID|SHOWN|STATES|JOBS|FIGURE|GOLD|CLAIMS|AUDIT)="
+r=$(hook --es test_p504a "bring"); echo "$r" | grep -E "^(BRING|HID|SHOWN|STATES|JOBS|FIGURE|GOLD|CLAIMS|AUDIT|ANCHOR_HEROES|RECOVERABLE)="
 p504a "Bring back your hero: the same id and approved version, nothing asked again" "$(val "$r" BRING)/$(val "$r" HID)/$(val "$r" SHOWN)/$(val "$r" STATES)/$(val "$r" JOBS)/$(val "$r" FIGURE)" "SAVED/$hid/1/approved/10/true"
 p504a "bringing back pays and takes nothing" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$g0/$c0/true"
+p504a "the anchor keeps one hero and nothing is missing from the save" "$(val "$r" ANCHOR_HEROES)/$(val "$r" RECOVERABLE)" "1/0"
 # Later sections (screenshots) see the class look again (the identity stays kept).
 hook --es test_p504a "show:class" > /dev/null
 echo "P5-04a device checks failed: $p504a_fail"

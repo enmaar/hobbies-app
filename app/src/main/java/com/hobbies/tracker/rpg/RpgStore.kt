@@ -659,7 +659,7 @@ class RpgStore(private val context: Context) {
      * replacement saves nothing). Before the FIRST identity is written to a hero, one checked safety copy is made (design
      * §3.2, D158 pattern; fail closed: without it nothing is written). Changes nothing but `identity` (checked here).
      */
-    suspend fun changeIdentity(token: MarkGuard.Token?, f: (RpgState) -> RpgState?): IdentityResult {
+    suspend fun changeIdentity(token: MarkGuard.Token?, keep: ((RpgState) -> Unit)? = null, f: (RpgState) -> RpgState?): IdentityResult {
         if (token == null || !markGuard.still(token) || !canChangeIdentity()) return IdentityResult.BLOCKED
         val probe = f(_state.value) ?: return IdentityResult.REFUSED
         if (_state.value.identity.empty && !probe.identity.empty && identityCopyFor != token) {
@@ -672,15 +672,24 @@ class RpgStore(private val context: Context) {
         }
         var refused = false
         var blocked = false
+        var unkept = false
         val c = book.update { st ->
             if (!markGuard.still(token)) { blocked = true; return@update st }
             val n = f(st) ?: run { refused = true; return@update st }
             // Only the identity may change here (no number, class, look, favourite or claim; AC 1, AC 2c).
-            if (n.copy(identity = st.identity) != st) { refused = true; st } else n
+            if (n.copy(identity = st.identity) != st) { refused = true; return@update st }
+            // External review F02: the anchor outside the save is written AHEAD, inside this lock; when it can't be written
+            // the change is refused, so the save is never ahead of the anchor (a crash after this leaves the anchor ahead,
+            // which only reserves numbers).
+            if (keep != null && n.identity != st.identity) {
+                val ok = runCatching { keep(n) }.onFailure { CrashLog.error(context, "hero anchor", it) }.isSuccess
+                if (!ok) { unkept = true; return@update st }
+            }
+            n
         }
         return when {
             c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
-            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            c.outcome == HeroBook.Outcome.FAILED || unkept -> IdentityResult.FAILED
             refused -> IdentityResult.REFUSED
             c.saved -> IdentityResult.SAVED
             else -> IdentityResult.UNCHANGED

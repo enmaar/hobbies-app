@@ -86,11 +86,13 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
     var confirmNew by remember { mutableStateOf(false) }
     val anchor by produceState<com.hobbies.tracker.rpg.IdentityAnchorFile?>(null, st.identity) {
         value = withContext(Dispatchers.IO) {
-            // Keeps the anchor outside the save up to date with an approved hero (best effort), then reads it.
-            if (Identity.active(st.identity) != null) HeroCreator.keepAnchor(ctx)
+            // Adds pictures that became READY later to the anchor (best effort; every change already wrote it), then reads it.
+            if (!st.identity.empty) HeroCreator.keepAnchor(ctx)
             HeroCreator.anchor(ctx)
         }
     }
+    // Closeout F03: approved versions of this hero that an older restored save lacks.
+    val newer = anchor?.let { Identity.recoverable(st, it.hero(st.identity.id)).size } ?: 0
     val calm = HeroCreator.calm(prefs)
     val id = st.identity
     val shown = Identity.shown(id)
@@ -110,7 +112,7 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
         if (readOnly) return@Section
         val a = anchor
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            if (id.empty && a != null) {
+            if (id.empty && a?.lastApproved() != null) {
                 // Design-check F2 (AC 2b): a save from before the hero was restored; the same hero comes back, nothing is made again.
                 PrimaryButton("Bring back your hero", {
                     scope.launch {
@@ -120,10 +122,16 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
                 })
                 SecondaryButton("Make a new hero", { confirmNew = true })
             } else PrimaryButton(if (draft != null) "Continue" else if (id.empty) "Create your hero" else "Change your hero", { open = true })
+            if (newer > 0) SecondaryButton("Bring back newer versions ($newer)", {
+                scope.launch {
+                    val r = withContext(NonCancellable + Dispatchers.IO) { HeroCreator.recover(ctx, ctx.rpgStore.identityToken()) }
+                    HeroCreator.words(r)?.let { state.toast(it) } ?: state.toast("Your newer hero versions are back.")
+                }
+            })
         }
         // Review A-F3: a new hero id ends "Bring back" for the earlier one, so it is asked once more.
-        if (confirmNew && id.empty && a != null) {
-            Text("A new hero gets a new name tag: your earlier hero can then no longer be brought back.", color = C.Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        if (confirmNew && id.empty && a?.lastApproved() != null) {
+            Text("A new hero gets a new name tag. Your earlier hero stays kept on this phone, but this save will use the new one.", color = C.Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextAction("Yes, make a new hero", { confirmNew = false; open = true }, danger = true)
                 TextAction("Keep my earlier hero", { confirmNew = false })
