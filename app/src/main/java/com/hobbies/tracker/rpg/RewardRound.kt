@@ -116,6 +116,8 @@ object RewardRound {
         pending = local.pending, claimed = local.claimed + remote.claimed,
         surprisesFrom = if (local.surprisesFrom > 0) local.surprisesFrom else remote.surprisesFrom,
         recentSurprises = local.recentSurprises, stash = local.stash, vault = local.vault,
+        // P5-04a: the phone is the identity's only writer; an online copy never replaces it (design-check F1).
+        identity = Identity.forMerge(local.identity, remote.identity),
         stable = if (local.stable.version > 0) local.stable else remote.stable,
     )
 

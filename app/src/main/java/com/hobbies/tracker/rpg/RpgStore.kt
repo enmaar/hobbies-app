@@ -37,6 +37,8 @@ class RpgStore(private val context: Context) {
         const val WINS_TAG = "p503a"
         /** P5-03b: the safety copy before the one-time move of the night stash and big-moment queue into the vault. */
         const val VAULT_TAG = "p503b"
+        /** P5-04a: the safety copy before the first hero identity is written. */
+        const val IDENTITY_TAG = "p504a"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -637,6 +639,63 @@ class RpgStore(private val context: Context) {
         return mark { st, now -> Stable.withLook(st, cls, now) }
     }
 
+    // ------------------------------------------------------------------ P5-04a: the universal hero (D191–D195)
+
+    enum class IdentityResult { SAVED, UNCHANGED, REFUSED, BLOCKED, NO_BACKUP, FAILED }
+
+    /** Hobbies Test only (P504aHooks): the next identity safety copy fails (fail closed: no hero id is made). */
+    @Volatile internal var failNextIdentityCopyForTest = false
+    /** The save the first-identity safety copy was made for (like [vaultCopyFor]). */
+    @Volatile internal var identityCopyFor: MarkGuard.Token? = null
+
+    /** What an identity change is bound to: read when the creator opens; a restore or an online replacement voids it. */
+    fun identityToken(): MarkGuard.Token? = markGuard.current()
+
+    /** True while the creator may change the identity (a hero exists, no restore, not read-only). */
+    fun canChangeIdentity(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && _state.value.startedAt > 0
+
+    /**
+     * Every identity change ([f] returns null = refused). Bound to [token] (a change from before a restore or an online
+     * replacement saves nothing). Before the FIRST identity is written to a hero, one checked safety copy is made (design
+     * §3.2, D158 pattern; fail closed: without it nothing is written). Changes nothing but `identity` (checked here).
+     */
+    suspend fun changeIdentity(token: MarkGuard.Token?, keep: ((RpgState) -> Unit)? = null, f: (RpgState) -> RpgState?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity()) return IdentityResult.BLOCKED
+        val probe = f(_state.value) ?: return IdentityResult.REFUSED
+        if (_state.value.identity.empty && !probe.identity.empty && identityCopyFor != token) {
+            val ok = runCatching {
+                if (failNextIdentityCopyForTest) { failNextIdentityCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+                com.hobbies.tracker.backup.Backups.safetyCopy(context, IDENTITY_TAG)
+            }.onFailure { CrashLog.error(context, "P5-04a safety copy", it) }.isSuccess
+            if (!ok) return IdentityResult.NO_BACKUP
+            identityCopyFor = token
+        }
+        var refused = false
+        var blocked = false
+        var unkept = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            val n = f(st) ?: run { refused = true; return@update st }
+            // Only the identity may change here (no number, class, look, favourite or claim; AC 1, AC 2c).
+            if (n.copy(identity = st.identity) != st) { refused = true; return@update st }
+            // External review F02: the anchor outside the save is written AHEAD, inside this lock; when it can't be written
+            // the change is refused, so the save is never ahead of the anchor (a crash after this leaves the anchor ahead,
+            // which only reserves numbers).
+            if (keep != null && n.identity != st.identity) {
+                val ok = runCatching { keep(n) }.onFailure { CrashLog.error(context, "hero anchor", it) }.isSuccess
+                if (!ok) { unkept = true; return@update st }
+            }
+            n
+        }
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED || unkept -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
+
     // ------------------------------------------------------------------ online profile
 
     /** The saved state plus a short summary that the web version and Claude can read. */
@@ -660,6 +719,8 @@ class RpgStore(private val context: Context) {
             put("stickersTotal", Stickers.all.size)
             put("missedDays", h.missedDays.size)
             Stat.entries.forEach { put(it.label.lowercase(), h.stats[it] ?: 0) }
+            // P5-04a (D194): the shown (else newest approved) hero's words, read-only for web and Claude. Never pictures.
+            Identity.summary(st.identity)?.forEach { (k, v) -> put(k, v) }
         }))
     }
 

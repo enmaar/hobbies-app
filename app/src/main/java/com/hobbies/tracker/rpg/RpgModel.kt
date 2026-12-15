@@ -136,6 +136,11 @@ data class RpgState(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val ledger: RewardLedger = RewardLedger(),
     /** P5-03b (D184, D187–D189): the reward vault (how earned rewards are shown; phone only, left out of the online row). */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val vault: RewardVault = RewardVault(),
+    /**
+     * P5-04a (D191–D195): the universal hero's identity (id, versions, shown pointer). Display only: pays and changes
+     * nothing. Its text is online read-only (D194); picture bytes never are. Empty (not written) in every older hero.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val identity: HeroIdentity = HeroIdentity(),
 ) {
     val cls: HeroClass? get() = heroClass?.let { runCatching { HeroClass.valueOf(it) }.getOrNull() }
     fun perk(p: Perk): Int = perks[p.name] ?: 0
