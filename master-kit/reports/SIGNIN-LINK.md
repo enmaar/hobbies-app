@@ -1,0 +1,40 @@
+# Sign-in link check (D340) — report
+
+**Status:** READY FOR REVIEW (internal round 1 done, fixes applied; ChatGPT review pending). **Risk:** LOW-RISK under D144 (no backup format, migration, signing or release); it touches sign-in and sync, so rule 19 adds one external ChatGPT review. **Origin:** P7-09 read-only pre-audit (`reports/P7-09_preaudit.md`), done early as its own small batch.
+
+## Goal
+The emailed sign-in link for the online profile must only sign the phone in when this phone asked for that link, and never replace an existing sign-in or attach the phone to a different account than the one requested. No server or redirect setting may change (owner-only).
+
+## What changed
+- `cloud/LoginLink.kt` (new, pure): `precheck` (signed out, request on this phone, at most 1 hour old, 5 minutes clock slack), `sameEmail`, `params` (lenient decoding, bad parts skipped) and `take`, the whole decision in order: check request → refuse links with an error (fixed text) or no refresh token → server exchange → read the store again and require the same email → save.
+- `cloud/CloudAuth.kt`: `sendLink` also stores `pending_at` (cleared with `pending_email`); `handleRedirect` runs `LoginLink.take` under a lock, exchanges the link's refresh token at `/auth/v1/token?grant_type=refresh_token` and saves only the server's answer (the link's own access token is never stored); the store write re-checks the same rule inside the single DataStore edit, so a cancel at the last moment wins. Each build answers only its own login scheme (`BuildConfig.LOGIN_SCHEME`).
+- `MainActivity.kt`: the link is handled in the app-wide scope (a screen rebuild can't cut the exchange off), only `CloudError` texts are shown, anything else gets a fixed text, cancellation is not swallowed.
+- `scripts/smoke.sh`: new section `SIGNIN` (device side; Hobbies Test has no online profile).
+- Docs: D340 in DECISIONS, DEVELOPMENT_LOG line, RELEASE_GATE real-app check.
+
+## Evidence
+- Unit tests (local, `./gradlew testDebugUnitTest`): 1,695 tests, 0 failures; `LoginLinkTest` 15 tests: no request, expired/undated/future request, signed in (also half session), other email, no email from the server, change of mind during the exchange (other email, cancel), link errors (fixed text, unrequested link can't choose the text), missing refresh token, server failure saves nothing, scheme per build.
+- CI `Build APK` and the targeted emulator run (`[smoke][smoke-only:SIGNIN]`): see the PR checks on the head commit.
+- What the device run proves: the link reaches the app, the app keeps running, and no session is stored from an unrequested link carrying an unsigned token that names an account. The rules themselves are proved by the unit tests.
+
+## Reviews (rule 19, D319 R1–R6)
+Two fresh-context reviewers, round 1: **9.1 / 9.1** (both ACCEPT WITH MINOR FOLLOW-UP, no blocker, no bypass found). Findings and fixes:
+| Finding | Fix |
+|---|---|
+| Unit tests covered only the helpers, not the order of the decision | Decision moved into `LoginLink.take`; tested with a fake store and server (8 new tests) |
+| Emulator section could pass without the fix (token without account, intent result ignored, unreadable store reads as 0) | Unsigned token that names an account; `am start` output checked; store readable checked first; grep for `user_id/access/refresh` |
+| Exchange could be cancelled by a screen rebuild | App-wide scope; cancellation rethrown |
+| Link error text shown word for word, before the request check | Request check first; fixed text |
+| "Try the 6-digit code" after a used-up link is a dead end | Texts now say "Send a new one from Settings" |
+| Check and save were two steps | Same rule re-checked inside the store write |
+| Non-sign-in errors shown raw | Fixed generic text |
+| D340 not recorded | Recorded (DECISIONS, DEVELOPMENT_LOG, this report) |
+R1–R6 (both reviewers): R1 safe (no restore/sync merge touched; cloud store left out of backups), R2 safe (one atomic store write, all checks before it), R3 n/a (no money/rewards), R4 safe (server answer required 2xx, email confirmed, refused whole), R5 safe (one new preference key, no item/log ids), R6 safe (no tokens in logs or texts; neutral wording).
+
+## Deferred / known limits
+- Pre-existing, outside this fix: "Send again" in Settings has no error catch (a network failure there can close the app) — added to `DEFERRED.md` for P7-09.
+- The real-app sign-in can only be checked on the release candidate (RELEASE_GATE "D340").
+- Other P7-09 pre-audit items stay with P7-09.
+
+## Owner phone steps
+None now (Hobbies Test has no online profile). Real-app check is in RELEASE_GATE for the Ultimate Bug Check.

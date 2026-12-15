@@ -18,7 +18,48 @@ object LoginLink {
     const val EXPIRED = "This sign-in link is too old. Send a new one from Settings."
     const val ALREADY_SIGNED_IN = "You're already signed in. Sign out in Settings first to use another account."
     const val OTHER_ACCOUNT = "This sign-in link is for another email address, so it was not used."
-    const val INCOMPLETE = "The sign-in link was incomplete. Try the 6-digit code instead."
+    const val INCOMPLETE = "The sign-in link was incomplete. Send a new one from Settings."
+    /** A link that came back with an error: a fixed text, never the wording carried in the link. */
+    const val LINK_FAILED = "That sign-in link didn't work (it may be old or already used). Send a new one from Settings."
+    const val GENERIC = "Sign-in didn't work. Send a new link from Settings."
+
+    /** What the cloud store says right now: the session and when this phone asked for a link. */
+    data class State(val session: CloudSession, val pendingAt: Long)
+
+    /**
+     * The whole decision for one link, in order (unit-tested with fakes in LoginLinkTest):
+     * 1. refuse unless this phone is signed out and asked for a link recently (before anything else, so an unrequested
+     *    link can't even choose the text the app shows);
+     * 2. refuse a link that carries an error or no refresh token;
+     * 3. let the server exchange the refresh token ([exchange] returns its answer and the email it confirms);
+     * 4. read the store again (the owner may have cancelled or changed the email meanwhile) and refuse unless the
+     *    confirmed email is the one asked for;
+     * 5. [save] the server's answer; it checks the same rule again inside the store write (the expected email is passed).
+     * Every refusal throws CloudError before [save], so a refused link changes nothing.
+     */
+    suspend fun <A> take(
+        params: Map<String, String>,
+        now: () -> Long,
+        read: suspend () -> State,
+        exchange: suspend (refreshToken: String) -> Pair<A, String?>,
+        save: suspend (answer: A, expectedEmail: String) -> Unit,
+    ) {
+        refuseUnlessRequested(read(), now())
+        if (params.containsKey("error") || params.containsKey("error_description") || params.containsKey("error_code")) {
+            throw CloudError(LINK_FAILED)
+        }
+        val refresh = params["refresh_token"]?.takeIf { it.isNotBlank() } ?: throw CloudError(INCOMPLETE)
+        val (answer, confirmed) = exchange(refresh)
+        val pendingEmail = refuseUnlessRequested(read(), now())
+        if (!sameEmail(pendingEmail, confirmed)) throw CloudError(OTHER_ACCOUNT)
+        save(answer, pendingEmail)
+    }
+
+    /** Throws the reason a link may not be taken now; returns the email this phone asked a link for. */
+    fun refuseUnlessRequested(state: State, now: Long): String {
+        precheck(state.session, state.pendingAt, now)?.let { throw CloudError(it) }
+        return state.session.pendingEmail
+    }
 
     /** The key=value pairs of a link's fragment (or query). Bad escapes are skipped, never fatal. */
     fun params(fragmentOrQuery: String?): Map<String, String> =

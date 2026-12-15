@@ -4012,10 +4012,15 @@ step "SIGNIN sign-in link check (D340): an unrequested sign-in link is refused a
 signin_fail=0
 signin() { if [ "$2" = "$3" ]; then echo "SIGNIN ok: $1"; else echo "SIGNIN FAILED: $1 (got '$2', expected '$3')"; signin_fail=$((signin_fail + 1)); fi; }
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
-timeout 30 adb shell "am start -W -a android.intent.action.VIEW -d 'hobbies-test://login#access_token=x.y.z&refresh_token=made-up&expires_in=3600' $PKG" > /dev/null
+signin "the test app's files can be read (so the store check below is real)" "$(adb shell "run-as $PKG ls files > /dev/null 2>&1 && echo yes || echo no" | tr -d '\r')" "yes"
+# An unsigned token that names an account: a handler that trusted the link's own token would save it; D340 never does.
+fake_jwt="eyJhbGciOiJub25lIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InNvbWVvbmVAZXhhbXBsZS5jb20ifQ.x"
+out=$(timeout 30 adb shell "am start -W -a android.intent.action.VIEW -d 'hobbies-test://login#access_token=$fake_jwt&refresh_token=made-up&expires_in=3600' $PKG" 2>&1 | tr -d '\r')
+echo "$out" | head -3
+signin "the link reached the app" "$(echo "$out" | grep -c -E 'Error|unable to resolve')" "0"
 sleep 5
 signin "the app is still running after the link" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
-signin "no session was stored from the link" "$(adb shell "run-as $PKG cat files/datastore/cloud.preferences_pb 2>/dev/null" | grep -c -a 'refresh')" "0"
+signin "no session was stored from the link" "$(adb shell "run-as $PKG cat files/datastore/cloud.preferences_pb 2>/dev/null" | grep -c -a -E 'user_id|access|refresh')" "0"
 check signin
 echo "SIGNIN device checks failed: $signin_fail"
 crashes=$((crashes + signin_fail))

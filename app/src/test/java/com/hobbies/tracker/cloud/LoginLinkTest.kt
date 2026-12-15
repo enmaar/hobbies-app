@@ -5,7 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 /** The emailed sign-in link is only taken when this phone asked for it (LoginLink). */
 class LoginLinkTest {
@@ -62,5 +64,98 @@ class LoginLinkTest {
         // Unit tests run on Hobbies Test: its links use its own scheme, and it has no online profile to sign in to.
         assertEquals("hobbies-test", BuildConfig.LOGIN_SCHEME)
         assertFalse(CloudConfig.isSetUp)
+    }
+
+    // --- The whole link decision (LoginLink.take) with a fake store and a fake server. ---
+
+    private class Fake(var state: LoginLink.State, val serverEmail: String?) {
+        var exchanges = 0
+        var saved: Pair<String, String>? = null
+        var onExchange: () -> Unit = {}
+    }
+
+    private val goodLink = mapOf("access_token" to "x.y.z", "refresh_token" to "r1", "expires_in" to "3600")
+
+    private fun run(f: Fake, params: Map<String, String> = goodLink): String? = runBlocking {
+        try {
+            LoginLink.take(
+                params, { now }, { f.state },
+                exchange = { refresh -> f.exchanges++; f.onExchange(); "answer-for-$refresh" to f.serverEmail },
+                save = { a, expected -> f.saved = a to expected },
+            )
+            null
+        } catch (e: CloudError) { e.message }
+    }
+
+    private fun requested(email: String = "me@example.com", at: Long = now - 60_000) =
+        LoginLink.State(CloudSession(pendingEmail = email), at)
+
+    @Test fun requestedLinkForTheSameEmailIsSaved() {
+        val f = Fake(requested(), "ME@example.com")
+        assertNull(run(f))
+        assertEquals(1, f.exchanges)
+        assertEquals("answer-for-r1" to "me@example.com", f.saved)
+    }
+
+    @Test fun unrequestedLinkNeverReachesTheServer() {
+        val f = Fake(LoginLink.State(CloudSession(), 0L), "attacker@example.com")
+        assertEquals(LoginLink.NOT_REQUESTED, run(f))
+        assertEquals(0, f.exchanges); assertNull(f.saved)
+    }
+
+    @Test fun expiredRequestNeverReachesTheServer() {
+        val f = Fake(requested(at = now - LoginLink.PENDING_MAX_MS - 1), "me@example.com")
+        assertEquals(LoginLink.EXPIRED, run(f))
+        assertEquals(0, f.exchanges); assertNull(f.saved)
+    }
+
+    @Test fun signedInPhoneNeverReachesTheServer() {
+        val f = Fake(LoginLink.State(CloudSession(userId = "u1", refresh = "r", pendingEmail = "me@example.com"), now), "me@example.com")
+        assertEquals(LoginLink.ALREADY_SIGNED_IN, run(f))
+        assertEquals(0, f.exchanges); assertNull(f.saved)
+    }
+
+    @Test fun linkForAnotherAccountIsRefusedAfterTheServerSaysWho() {
+        val f = Fake(requested(), "someone@example.com")
+        assertEquals(LoginLink.OTHER_ACCOUNT, run(f))
+        assertEquals(1, f.exchanges); assertNull(f.saved)
+        // No email in the server's answer is refused too.
+        val g = Fake(requested(), null)
+        assertEquals(LoginLink.OTHER_ACCOUNT, run(g)); assertNull(g.saved)
+    }
+
+    @Test fun changeOfMindDuringTheExchangeIsRespected() {
+        // The owner switches to another email while the server answers: the first link no longer fits.
+        val f = Fake(requested(), "me@example.com")
+        f.onExchange = { f.state = requested(email = "other@example.com", at = now) }
+        assertEquals(LoginLink.OTHER_ACCOUNT, run(f)); assertNull(f.saved)
+        // The owner cancels while the server answers.
+        val g = Fake(requested(), "me@example.com")
+        g.onExchange = { g.state = LoginLink.State(CloudSession(), 0L) }
+        assertEquals(LoginLink.NOT_REQUESTED, run(g)); assertNull(g.saved)
+    }
+
+    @Test fun linkErrorsShowAFixedTextOnlyWhenRequested() {
+        val err = mapOf("error" to "access_denied", "error_description" to "Any text a page chose")
+        // Not requested: the link can't choose what the app says.
+        assertEquals(LoginLink.NOT_REQUESTED, run(Fake(LoginLink.State(CloudSession(), 0L), null), err))
+        // Requested: a fixed text, never the link's own wording.
+        val f = Fake(requested(), "me@example.com")
+        assertEquals(LoginLink.LINK_FAILED, run(f, err))
+        assertEquals(0, f.exchanges)
+        assertEquals(LoginLink.INCOMPLETE, run(f, mapOf("access_token" to "x.y.z")))
+        assertEquals(LoginLink.INCOMPLETE, run(f, mapOf("refresh_token" to "")))
+        assertEquals(0, f.exchanges); assertNull(f.saved)
+    }
+
+    @Test fun serverFailureSavesNothing() {
+        val f = Fake(requested(), "me@example.com")
+        val msg = runBlocking {
+            try {
+                LoginLink.take(goodLink, { now }, { f.state }, exchange = { throw CloudError(LoginLink.LINK_FAILED) }, save = { _: String, _ -> fail("must not save") })
+                null
+            } catch (e: CloudError) { e.message }
+        }
+        assertEquals(LoginLink.LINK_FAILED, msg)
     }
 }

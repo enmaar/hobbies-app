@@ -181,10 +181,21 @@ class MainActivity : ComponentActivity() {
             pendingQuick = com.hobbies.tracker.ui.screens.QuickAddSession.start(com.hobbies.tracker.net.ShareInput(emptyList()), Moment.QUICK)
         }
         intent.data?.takeIf { it.scheme == com.hobbies.tracker.BuildConfig.LOGIN_SCHEME && it.host == "login" }?.let { uri ->
-            lifecycleScope.launch {
-                val msg = runCatching { cloud.auth.handleRedirect(uri) }
-                    .fold({ "Signed in to your online profile ✓" }, { it.message ?: "Sign-in didn't work" })
-                android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_LONG).show()
+            // App-wide scope: the server exchange must not be cut off when this screen is rebuilt (for example on rotation).
+            val app = applicationContext
+            app.appScope.launch {
+                val msg = try {
+                    cloud.auth.handleRedirect(uri); "Signed in to your online profile ✓"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: com.hobbies.tracker.cloud.CloudError) {
+                    e.message ?: com.hobbies.tracker.cloud.LoginLink.GENERIC
+                } catch (e: Exception) {
+                    com.hobbies.tracker.cloud.LoginLink.GENERIC
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         }
         setIntent(Intent(this, MainActivity::class.java))

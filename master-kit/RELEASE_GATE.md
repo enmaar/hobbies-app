@@ -302,3 +302,9 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 ## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)
 - At the gym, on the release-candidate test build: Settings › Habits › Fitness › Save this spot (I'm at the gym now); Automatic check on, location "Allow all the time"; train 30+ minutes without opening the app; the Gym card shows "Visit counted automatically" and the Hero XP bar rose by the visit XP (gold and gear unchanged). Remind the owner at release.
 
+
+## D340 sign-in link check (2026-12-15): real-app check at release
+Hobbies Test has no online profile, so the real sign-in can only be checked on the release candidate (real app, owner's phone):
+- Settings › Online profile: sign out (if signed in), type your email, Send link; open the email on the phone and tap the link: "Signed in to your online profile ✓" and sync works.
+- Tap the same email link a second time: the app says you're already signed in and nothing changes.
+- The 6-digit code path still signs in (sign out, Send link, type the code from the email).
