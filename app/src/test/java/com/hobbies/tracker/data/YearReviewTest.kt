@@ -1,5 +1,6 @@
 package com.hobbies.tracker.data
 
+import com.hobbies.tracker.rpg.CompletionRecord
 import com.hobbies.tracker.rpg.GoalBook
 import com.hobbies.tracker.rpg.PersonalGoal
 import org.junit.Assert.assertEquals
@@ -159,5 +160,35 @@ class YearReviewTest {
         YearReview.years(items, logs, far, LocalDate.of(2026, 12, 31), calendar)
         assertEquals(i0, items); assertEquals(l0, logs)
         assertEquals(listOf(2026), YearReview.years(items, logs, far, LocalDate.of(2026, 12, 31), calendar))
+    }
+
+    @Test fun aWithdrawnFinishNeverCountsAndRecordsDecideReplays() {
+        // Finish by mistake on 3 March, "Not finished yet" (record withdrawn, the FINISH log stays), really finished 9 May.
+        val mistake = at(2026, 3, 3); val real = at(2026, 5, 9)
+        fun rec(run: Int, t: Long, withdrawn: Boolean = false) = CompletionRecord("1:$t", 1, run, "Mistaken", MediaType.MANGA, Moment.QUICK, finishedAt = t, withdrawn = withdrawn)
+        val items = listOf(item(1, "Mistaken", added = at(2026, 1, 1), finished = real))
+        val logs = listOf(log(1, mistake, 0, ProgressRules.KIND_FINISH), log(2, real, 0, ProgressRules.KIND_FINISH))
+        val withRecords = YearReview.of(2026, items, logs, far, LocalDate.of(2026, 12, 31), calendar, listOf(rec(1, mistake, withdrawn = true), rec(1, real)))
+        assertEquals(listOf(real), withRecords.firsts.map { it.at })
+        assertEquals(0, withRecords.replays.size)
+        // Without the run-1 record (only the withdrawn one known), the matching FINISH log is dropped too.
+        val onlyWithdrawn = YearReview.finishes(2026, items.map { it.copy(id = 2) }, logs.map { it.copy(itemId = 2) }, far, calendar,
+            listOf(rec(1, mistake, withdrawn = true).copy(itemId = 2)))
+        assertEquals(listOf(real), onlyWithdrawn.map { it.at })
+        // A real second run is a replay; months count first finishes and replays apart.
+        val twice = YearReview.of(2026, items, logs, far, LocalDate.of(2026, 12, 31), calendar, listOf(rec(1, mistake), rec(2, real)))
+        assertEquals(1, twice.firsts.size); assertEquals(1, twice.replays.size)
+        assertEquals(1, twice.months[2].finished); assertEquals(0, twice.months[4].finished); assertEquals(1, twice.months[4].replays)
+        // A deleted title's records still count, with the recorded title.
+        val gone = YearReview.of(2026, emptyList(), emptyList(), far, LocalDate.of(2026, 12, 31), calendar, listOf(rec(1, real)))
+        assertEquals("Mistaken", gone.firsts.single().title)
+    }
+
+    @Test fun aPastYearsGoalRingCountsOnlyThatYearsWork() {
+        val g = PersonalGoal("goal_p", GoalBook.TIME, moment = Moment.QUICK.name, amount = 60.0, due = "2025-12-31")
+        val logs = listOf(log(1, at(2025, 11, 1), 30), log(2, at(2026, 2, 1), 45), log(3, at(2026, 2, 2), 99))
+        val ring = YearReview.yearGoals(2025, listOf(g), listOf(item(1)), logs, LocalDate.of(2026, 3, 1), calendar, now = at(2026, 3, 1))
+        assertEquals(0.5f, ring.single().fraction, 0.001f)
+        assertFalse(ring.single().done)
     }
 }

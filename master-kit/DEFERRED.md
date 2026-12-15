@@ -630,3 +630,14 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+
+## P6-10p (year in review proof), review lows, 2026-12-16 (for the real P6-10 build)
+- Smoke section name: the design says `review`; the proof uses `P6-10`. The build picks one.
+- Yearly goals are read only in the proof; the design wants them editable from the year view (P5-02 goals with a 31 Dec date).
+- Tales are built from counts only; the design wants unlocked story events (G14, P5-01 canon) with the template text as fallback.
+- Locale: the tales use English month names while the page uses the phone's locale. Pick one.
+- The year path allocates Paths and Brushes every frame, and the Android 12+ blur layer redraws each frame: cache them with `drawWithCache` in the product renderer.
+- Replaying a typed-in title moves `finishedAt`, so without run records the typed-in mark is lost (the records path keeps it).
+- Months use game days (design §3) and the existing Monthly recap uses calendar days, so 00:00–04:00 logs on the 1st can land in a different month. Align them in the build.
+- There is no fixture with private-box data in the export test yet (AC5). Add it in the build together with the real share image.
+

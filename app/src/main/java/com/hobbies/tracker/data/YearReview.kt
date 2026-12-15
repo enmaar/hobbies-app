@@ -1,5 +1,6 @@
 package com.hobbies.tracker.data
 
+import com.hobbies.tracker.rpg.CompletionRecord
 import com.hobbies.tracker.rpg.GoalBook
 import com.hobbies.tracker.rpg.PersonalGoal
 import java.time.LocalDate
@@ -29,9 +30,11 @@ object YearReview {
         val measured: Int,
         val estimated: Int,
         val activeDays: Int,
+        /** First finishes of the month (replays and typed-in titles apart). */
         val finished: Int,
         val perMoment: Map<Moment, Int>,
         val units: Map<MediaType, Double>,
+        val replays: Int = 0,
     ) {
         val total: Int get() = measured + estimated
     }
@@ -80,13 +83,13 @@ object YearReview {
         return ys.toList().filter { it <= today.year }.sortedDescending()
     }
 
-    fun of(year: Int, items: List<Item>, allLogs: List<LogEntry>, now: Long, today: LocalDate, dayOf: (Long) -> LocalDate): Review {
+    fun of(year: Int, items: List<Item>, allLogs: List<LogEntry>, now: Long, today: LocalDate, dayOf: (Long) -> LocalDate, records: List<CompletionRecord> = emptyList()): Review {
         val y = Year.of(year)
         val inYear = allLogs.filter { dayOf(it.at).year == year }
         val logs = inYear.filter { it.at <= now }
         val steps = logs.filter { it.kind != ProgressRules.KIND_FINISH }
         val byMonth = logs.groupBy { YearMonth.from(dayOf(it.at)) }
-        val finishes = finishes(year, items, allLogs, now, dayOf)
+        val finishes = finishes(year, items, allLogs, now, dayOf, records)
         val months = (1..12).map { m ->
             val ym = YearMonth.of(year, m)
             val l = byMonth[ym].orEmpty()
@@ -95,7 +98,8 @@ object YearReview {
                 measured = l.filter { isMeasured(it) }.sumOf { it.minutes },
                 estimated = l.filterNot { isMeasured(it) }.sumOf { it.minutes },
                 activeDays = l.map { dayOf(it.at) }.toSet().size,
-                finished = finishes.count { YearMonth.from(it.day) == ym && !it.imported },
+                finished = finishes.count { YearMonth.from(it.day) == ym && !it.imported && !it.replay },
+                replays = finishes.count { YearMonth.from(it.day) == ym && it.replay },
                 perMoment = perMoment(l),
                 units = units(l),
             )
@@ -148,30 +152,46 @@ object YearReview {
     }
 
     /**
-     * The finishes of [year]: every FINISH log, plus a title finished in this year without one (web, Claude, an older
-     * save). A finish of a title that already had an earlier finish (any year) is a replay; a title whose finish is not
-     * later than the moment it was added (typed in) is imported.
+     * The finishes of [year]. Where the hero keeps completion records for a title (B21 runs, [records]), they decide:
+     * a withdrawn finish ("Not finished yet", back to the queue, Undo) never counts, run 1 is the first finish and a
+     * later run is a replay. A title without records falls back to its FINISH logs plus a finish recorded only on the
+     * title (web, Claude, an older save), minus any log that matches a withdrawn record. A first finish not later than
+     * the moment the title was added (typed in) is marked imported.
      */
-    fun finishes(year: Int, items: List<Item>, logs: List<LogEntry>, now: Long, dayOf: (Long) -> LocalDate): List<Finish> {
+    fun finishes(year: Int, items: List<Item>, logs: List<LogEntry>, now: Long, dayOf: (Long) -> LocalDate, records: List<CompletionRecord> = emptyList()): List<Finish> {
         val byId = items.associateBy { it.id }
-        val fin = logs.filter { it.kind == ProgressRules.KIND_FINISH && it.at <= now }.groupBy { it.itemId }
+        // Titles whose finishes the records decide (at least one finish that still stands).
+        val recs = records.filter { !it.withdrawn }.groupBy { it.itemId }
+        val withdrawn = records.filter { it.withdrawn }.groupBy { it.itemId }
+        fun taken(id: Long, t: Long) = withdrawn[id].orEmpty().any { kotlin.math.abs(it.finishedAt - t) < 60_000 }
+        val fin = logs.filter { it.kind == ProgressRules.KIND_FINISH && it.at <= now && !taken(it.itemId, it.at) }.groupBy { it.itemId }
         val out = ArrayList<Finish>()
-        for (i in items) {
-            val times = fin[i.id].orEmpty().map { it.at }.toMutableSet()
-            val at = i.finishedAt
-            // A finish recorded only on the title (no FINISH log within a minute of it) still counts once.
-            if (at != null && at <= now && times.none { kotlin.math.abs(it - at) < 60_000 }) times += at
-            times.sorted().forEachIndexed { n, t ->
-                val day = dayOf(t)
-                if (day.year == year) out += Finish(i.id, i.title, i.moment, t, day, replay = n > 0, imported = n == 0 && CompletionRules.backfilled(i.copy(finishedAt = t)), rating = i.rating, favourite = i.favorite == true)
+        fun add(id: Long, i: Item?, t: Long, moment: Moment, replay: Boolean, rating: Int?) {
+            val day = dayOf(t)
+            if (day.year != year) return
+            val imported = !replay && i != null && t <= i.addedAt
+            out += Finish(id, i?.title ?: "Deleted title", i?.moment ?: moment, t, day, replay, imported, rating ?: i?.rating, i?.favorite == true)
+        }
+        // 1. Titles with completion records (also deleted titles: their records are kept, D69).
+        recs.forEach { (id, l) ->
+            l.filter { !it.withdrawn && it.finishedAt <= now }.distinctBy { it.id }.forEach { r ->
+                val i = byId[id]
+                val day = dayOf(r.finishedAt)
+                if (day.year == year) out += Finish(id, i?.title ?: r.title, i?.moment ?: r.moment, r.finishedAt, day, replay = r.run > 1,
+                    imported = r.run <= 1 && i != null && r.finishedAt <= i.addedAt, rating = r.rating ?: i?.rating, favourite = i?.favorite == true)
             }
         }
-        // Finish logs of a title that no longer exists: counted, with a neutral name.
-        fin.filterKeys { it !in byId }.forEach { (id, l) ->
-            l.sortedBy { it.at }.forEachIndexed { n, e ->
-                val day = dayOf(e.at)
-                if (day.year == year) out += Finish(id, "Deleted title", e.moment, e.at, day, replay = n > 0, imported = false, rating = null, favourite = false)
-            }
+        // 2. Titles without records: FINISH logs, plus a finish recorded only on the title.
+        for (i in items) {
+            if (i.id in recs) continue
+            val times = fin[i.id].orEmpty().map { it.at }.toMutableSet()
+            val at = i.finishedAt
+            if (at != null && at <= now && times.none { kotlin.math.abs(it - at) < 60_000 }) times += at
+            times.sorted().forEachIndexed { n, t -> add(i.id, i, t, i.moment, replay = n > 0, rating = null) }
+        }
+        // Finish logs of a title that no longer exists and has no records: counted, with a neutral name.
+        fin.filterKeys { it !in byId && it !in recs }.forEach { (id, l) ->
+            l.sortedBy { it.at }.forEachIndexed { n, e -> add(id, null, e.at, e.moment, replay = n > 0, rating = null) }
         }
         return out.sortedWith(compareBy<Finish> { it.at }.thenBy { it.itemId })
     }
@@ -182,13 +202,15 @@ object YearReview {
         val fraction: Float get() = if (target <= 0.0) 0f else (progress / target).toFloat().coerceIn(0f, 1f)
     }
 
-    fun yearGoals(year: Int, goals: List<PersonalGoal>, items: List<Item>, logs: List<LogEntry>, today: LocalDate, dayOf: (Long) -> LocalDate): List<YearGoal> {
+    fun yearGoals(year: Int, goals: List<PersonalGoal>, items: List<Item>, allLogs: List<LogEntry>, today: LocalDate, dayOf: (Long) -> LocalDate, now: Long = Long.MAX_VALUE): List<YearGoal> {
         val titles = items.associateBy { it.id }
+        // Only work done by the end of the selected year (and not dated later than now) counts for that year's ring.
+        val logs = allLogs.filter { it.at <= now && dayOf(it.at).year <= year }
         return goals.filter { g -> g.state != GoalBook.SKIPPED && g.due?.let { runCatching { LocalDate.parse(it).year }.getOrNull() } == year }
             .sortedWith(compareBy<PersonalGoal> { it.state == GoalBook.DONE }.thenBy { it.due }.thenBy { it.id })
             .map { g ->
-                val (p, t) = GoalBook.progress(g, logs, today, dayOf)
-                YearGoal(g.id, goalLabel(g, titles), p, t, g.state == GoalBook.DONE || (t > 0 && p >= t))
+                val (p, t) = GoalBook.progress(g, logs, if (today.year > year) LocalDate.of(year, 12, 31) else today, dayOf)
+                YearGoal(g.id, goalLabel(g, titles), p, t, (g.state == GoalBook.DONE && g.doneAt.let { it == 0L || dayOf(it).year <= year }) || (t > 0 && p >= t))
             }
     }
 
@@ -231,17 +253,17 @@ object YearReview {
         val name = m.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         val pick = Math.floorMod(m.month.year * 31 + m.month.monthValue * 7, 1000)
         val s = season(m.month.monthValue)
-        if (m.total == 0 && m.finished == 0) return Adventure("$name: by the fire", listOf(QUIET[pick % QUIET.size]))
+        if (m.total == 0 && m.finished + m.replays == 0) return Adventure("$name: by the fire", listOf(QUIET[pick % QUIET.size]))
         val lines = ArrayList<String>()
         lines += OPENERS[pick % OPENERS.size].replace("{season}", s)
         m.perMoment.entries.sortedWith(compareByDescending<Map.Entry<Moment, Int>> { it.value }.thenBy { it.key.ordinal }).take(2).forEach { (mo, min) ->
             val miles = maxOf(1, min / 15)
             lines += "The hero " + DEEDS.getValue(mo).replace("{place}", PLACES.getValue(mo)).replace("{n}", "$miles mile${if (miles == 1) "" else "s"}") + "."
         }
-        if (m.finished > 0) lines += if (m.finished == 1) "One great foe fell, and its banner now hangs in the hall." else "${m.finished} great foes fell; their banners hang in the hall."
+        if (m.finished + m.replays > 0) lines += if (m.finished + m.replays == 1) "One great foe fell, and its banner now hangs in the hall." else "${m.finished + m.replays} great foes fell; their banners hang in the hall."
         if (m.activeDays >= 20) lines += "Few days passed without a step forward."
         val title = when {
-            m.finished > 0 -> "$name: banners in the hall"
+            m.finished + m.replays > 0 -> "$name: banners in the hall"
             m.activeDays >= 20 -> "$name: the steady road"
             else -> "$name: ${PLACES.getValue(m.perMoment.maxByOrNull { it.value }?.key ?: Moment.CAR)}"
         }
@@ -284,7 +306,7 @@ object YearReview {
             Item(BASE + 1, "Lantern Road", MediaType.AUDIOBOOK, Moment.CAR, Status.FINISHED, rating = 5),
             Item(BASE + 2, "Ember Blade", MediaType.MANGA, Moment.QUICK, Status.ACTIVE),
             Item(BASE + 3, "Moonwell Chronicles", MediaType.ANIME, Moment.BEDTIME, Status.FINISHED, rating = 4),
-            Item(BASE + 4, "Skyforge Saga", MediaType.GAME, Moment.DECK, Status.FINISHED, rating = 5, favorite = true),
+            Item(BASE + 4, "Skyforge Saga", MediaType.GAME, Moment.DECK, Status.FINISHED, rating = 5, note = "Demo note: the sky-island finale", favorite = true),
             Item(BASE + 5, "Tidebound", MediaType.SERIES, Moment.BEDTIME, Status.FINISHED, rating = 3),
             Item(BASE + 6, "Starfall Arena", MediaType.GAME, Moment.BIG_SCREEN, Status.ACTIVE),
             Item(BASE + 7, "The Glass Archive", MediaType.EBOOK, Moment.KOBO, Status.FINISHED, rating = 4),

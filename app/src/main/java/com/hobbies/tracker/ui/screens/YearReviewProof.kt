@@ -45,7 +45,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -111,10 +113,11 @@ fun YearReviewProofScreen(onBack: () -> Unit) {
     val src = remember(s, demo, year, now) { if (demo) YearReview.Demo.build(year, zone, now) else (s?.items.orEmpty() to s?.logs.orEmpty()) }
     val (items, logs) = src
     val years = remember(s, demo, today) { if (demo) listOf(today.year, today.year - 1) else YearReview.years(items, logs, now, today, dayOf) }
-    val r = remember(src, year, now) { YearReview.of(year, items, logs, now, today, dayOf) }
+    val records = remember(hero, demo) { if (demo) emptyList() else hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty() }
+    val r = remember(src, year, now, records) { YearReview.of(year, items, logs, now, today, dayOf, records) }
     YearProof.shown = r
-    val goals = remember(hero, src, year, now) { if (demo) emptyList() else YearReview.yearGoals(year, hero?.stable?.goals.orEmpty(), items, logs, today, dayOf) }
-    val notes = remember(src, demo) { if (demo) emptyMap() else items.mapNotNull { i -> i.note?.let { i.id to it } }.toMap() }
+    val goals = remember(hero, src, year, now) { if (demo) emptyList() else YearReview.yearGoals(year, hero?.stable?.goals.orEmpty(), items, logs, today, dayOf, now) }
+    val notes = remember(src) { items.mapNotNull { i -> i.note?.let { i.id to it } }.toMap() }
     val selected = YearProof.month.takeIf { it in 1..12 } ?: r.bestMonth?.monthValue ?: today.monthValue
     PageScaffold("Year in review", onBack) {
         if (!YearProof.allowed) return@PageScaffold
@@ -128,7 +131,13 @@ fun YearReviewProofScreen(onBack: () -> Unit) {
                 years.forEach { y -> Chip("$y", y == year) { YearProof.year = if (y == today.year) 0 else y; YearProof.month = 0 } }
             }
         }
-        item { YearPath(r, selected) { YearProof.month = it } }
+        item {
+            YearPath(r, selected) { YearProof.month = it }
+            // The same choice without the picture (TalkBack, review F3): one chip per month.
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
+                r.months.forEach { m -> Chip(m.month.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()), m.month.monthValue == selected) { YearProof.month = m.month.monthValue } }
+            }
+        }
         item { SummaryCard(r) }
         item { MonthsCard(r, selected) }
         item { GoalsYearCard(goals, demo) }
@@ -154,8 +163,8 @@ private fun lanternAt(i: Int): Offset {
 /**
  * Twelve lanterns on a winding path through a dusk valley, one per month; the brighter a lantern, the more time that
  * month. HD-2D in code (D-style 2026-12-09): soft-focus far layers (blur, Android 12+), parallax drift, light rays,
- * fireflies, a warm grade and a vignette. Motion Off (also in the car) gives one still frame. Tap a lantern to open
- * its month.
+ * fireflies, a warm grade and a vignette. Motion Off gives one still frame; Calm (also used in the car) moves slowly.
+ * Tap a lantern (or a month chip below) to open its month.
  */
 @Composable
 private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit) {
@@ -279,7 +288,7 @@ private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int) {
 
 @Composable
 private fun SummaryCard(r: YearReview.Review) = HCard {
-    CardTitle("Your ${r.year}", if (r.empty) null else "Hobbies on ${r.activeDays} of ${r.daysSoFar} days so far (${r.days}-day year)")
+    CardTitle("Your ${r.year}", if (r.empty) null else if (r.daysSoFar < r.days) "Hobbies on ${r.activeDays} of ${r.daysSoFar} days so far (${r.days}-day year)" else "Hobbies on ${r.activeDays} of ${r.days} days")
     if (r.empty) { Note("A quiet year so far. Every lantern is waiting to be lit."); return@HCard }
     Text(Progress.duration(r.total), color = C.Amber, fontSize = 34.sp, fontWeight = FontWeight.Bold)
     // Measured vs estimated, side by side (never added into a "time saved" claim, D81).
@@ -320,7 +329,7 @@ private fun MonthsCard(r: YearReview.Review, selected: Int) = HCard {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         r.months.forEach { Text(it.month.month.getDisplayName(TextStyle.NARROW, Locale.getDefault()), color = C.Faint, fontSize = 10.sp) }
     }
-    Text("Teal = measured · violet = estimated", color = C.Faint, fontSize = 11.sp)
+    Text("Teal = measured · violet = estimated · months by game day (04:00 to 04:00), so a night past midnight counts for the day before", color = C.Faint, fontSize = 11.sp)
 }
 
 @Composable
@@ -358,7 +367,7 @@ private fun TitlesCard(r: YearReview.Review) = HCard {
 private fun MonthTaleCard(m: YearReview.Month) = HCard {
     val name = m.month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
     CardTitle("$name", "The facts, then a made-up tale")
-    Text("${Progress.duration(m.total)} on ${m.activeDays} days · ${m.finished} finished", color = C.Text, fontSize = 14.sp)
+    Text("${Progress.duration(m.total)} on ${m.activeDays} days · ${m.finished} finished" + (if (m.replays > 0) " · ${m.replays} replayed" else ""), color = C.Text, fontSize = 14.sp)
     m.perMoment.entries.sortedByDescending { it.value }.forEach { (mo, min) -> Text("${mo.emoji} ${mo.label} ${Progress.duration(min)}", color = C.Muted, fontSize = 12.sp) }
     Spacer(Modifier.height(10.dp))
     val tale = YearReview.adventure(m)
@@ -373,13 +382,14 @@ private fun MonthTaleCard(m: YearReview.Month) = HCard {
 private fun ShareCard(r: YearReview.Review, notes: Map<Long, String>) = HCard {
     CardTitle("Share preview", "What a shared summary would hold. Nothing leaves the phone in this proof.")
     YearReview.Part.entries.forEach { p ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val on = p in YearProof.parts
+        // The whole row is one switch with its label (TalkBack reads "Totals, switch, on"; review F3).
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch) { v -> YearProof.parts = if (v) YearProof.parts + p else YearProof.parts - p },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(p.label + if (!p.default) " (off by default)" else "", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Switch(
-                checked = p in YearProof.parts,
-                onCheckedChange = { on -> YearProof.parts = if (on) YearProof.parts + p else YearProof.parts - p },
-                colors = SwitchDefaults.colors(checkedTrackColor = C.Violet),
-            )
+            Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = C.Violet))
         }
     }
     val text = YearReview.shareText(r, YearProof.parts, notes).also { YearProof.shareShown = it }

@@ -2688,7 +2688,7 @@ fp0=$(fp)
 r=$(hook --es test_p610 set:demo=0,year=0,month=0)
 p610 "the Hobbies Test may show the page" "$(val "$r" ALLOWED)" "true"
 p610 "my history: the year total equals the months and the records ($(val "$r" TOTAL))" "$(val "$r" MONTH_SUM):$(val "$r" LOG_SUM)" "$(val "$r" TOTAL):$(val "$r" TOTAL)"
-p610 "my history: measured + estimated = total" "$(( $(val "$r" MEASURED) + $(val "$r" ESTIMATED) ))" "$(val "$r" TOTAL)"
+p610 "my history: measured minutes equal the timer and linked-app records" "$(val "$r" MEASURED)" "$(val "$r" MEASURED_LOGS)"
 p610 "my history: tales and share hold no titles, ids or notes" "$(val "$r" TALE_CLEAN):$(val "$r" SHARE_CLEAN):$(val "$r" SHARE_NOTES_OFF)" "true:true:true"
 year_route 5
 r=$(hook --es test_p610 get)
@@ -2700,15 +2700,16 @@ p610 "demo: year $last" "$(val "$r" YEAR):$(val "$r" DAYS | cut -d/ -f1)" "$last
 p610 "demo: the year total equals the months and the records ($(val "$r" TOTAL))" "$(val "$r" MONTH_SUM):$(val "$r" LOG_SUM)" "$(val "$r" TOTAL):$(val "$r" TOTAL)"
 p610 "demo: measured and estimated both there and apart" "$([ "$(val "$r" MEASURED)" -gt 0 ] && [ "$(val "$r" ESTIMATED)" -gt 0 ] && echo yes || echo "$(val "$r" MEASURED)/$(val "$r" ESTIMATED)")" "yes"
 p610 "demo: 5 first finishes, 1 replay, 1 typed in" "$(val "$r" FIRSTS):$(val "$r" REPLAYS):$(val "$r" IMPORTED)" "5:1:1"
-p610 "demo: twelve monthly tales, none with a title or id" "$(val "$r" TALES):$(val "$r" TALE_CLEAN)" "12:true"
-p610 "demo: share preview without ids or notes" "$(val "$r" SHARE_CLEAN):$(val "$r" SHARE_NOTES_OFF)" "true:true"
+p610 "demo: the monthly tales hold no title or id" "$(val "$r" TALE_CLEAN)" "true"
+p610 "demo: measured minutes equal the timer and linked-app records" "$(val "$r" MEASURED)" "$(val "$r" MEASURED_LOGS)"
+p610 "demo: share preview without ids or notes (notes off by default)" "$(val "$r" SHARE_CLEAN):$(val "$r" SHARE_NOTES_OFF):$(val "$r" NOTES_IN_SHARE)" "true:true:0"
 year_route 5
 a=$(hook --es test_p610 get); sleep 3; b=$(hook --es test_p610 get)
 p610 "the year path is painted while the page is open" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 10 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
 p610 "all twelve lanterns of the demo year are lit" "$(val "$b" LIT)" "12"
 p610 "the page shows the demo total" "$(val "$b" SHOWN_TOTAL)" "$(val "$b" TOTAL)"
-hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+NOTES > /dev/null
-p610 "notes appear only when switched on (demo has none)" "$(val "$(hook --es test_p610 get)" SHARE_CLEAN)" "true"
+r=$(hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+NOTES)
+p610 "the demo note appears only once My notes is switched on, still without ids" "$(val "$r" NOTES_IN_SHARE):$(val "$r" SHARE_CLEAN)" "1:true"
 hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES > /dev/null
 check p610-page
 # Screenshots and a short recording for the owner (demo year only), printed into the log as base64.
