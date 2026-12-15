@@ -70,6 +70,7 @@ import java.io.File
  *   P5-02b (D182): test_p502b <commands> (saved quests and raids, switch-over copy, swap/skip, goals, format 17; see P502bHooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
+ *   P7-07 proof (D282/D283): test_p707 get | setup | cycle:<slot> | reset | wording (lab widgets; see P707Hooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-08a (D215-D217): test_p508a <commands> (real companions, rollout, forms, scene, format 23; see P508aHooks)
  *   P5-06a (D205-D208): test_p506a <commands> (encounters, catch-up win, new-season fight, format 22; see P506aHooks)
@@ -170,6 +171,8 @@ object TestHooks {
         val p504a = intent.getStringExtra("test_p504a")
         // P5-05a (D200-D203): the wardrobe on the device (see P505aHooks).
         val p505a = intent.getStringExtra("test_p505a")
+        // P7-07 proof (D282/D283): the lab widgets' looks and hero scene (see P707Hooks).
+        val p707 = intent.getStringExtra("test_p707")
         // P5-06a (D205-D208): encounters on the device (see P506aHooks).
         val p506a = intent.getStringExtra("test_p506a")
         // P5-08a (D215-D217): real companions on the device (see P508aHooks).
@@ -180,7 +183,7 @@ object TestHooks {
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p707 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -283,6 +286,7 @@ object TestHooks {
                 if (p503b != null) P503bHooks.step(app, p503b, out)
                 if (p504a != null) P504aHooks.step(app, p504a, out)
                 if (p505a != null) P505aHooks.step(app, p505a, out)
+                if (p707 != null) P707Hooks.step(app, p707, out)
                 if (p506a != null) P506aHooks.step(app, p506a, out)
                 if (p508a != null) P508aHooks.step(app, p508a, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {

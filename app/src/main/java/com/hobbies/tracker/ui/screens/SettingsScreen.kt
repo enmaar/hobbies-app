@@ -126,7 +126,9 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     WORKSHOP("workshop", "AI Workshop", Icons.Outlined.AutoAwesome, C.Violet),
     PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF)),
     /** P4-15 (D161): private habits (prayer), kept only in the private box. */
-    HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B));
+    HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B)),
+    /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
+    WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet);
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -315,7 +317,15 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                     item { GameInfoCard(s, state) }
                 }
 
-                SettingsPage.WIDGETS -> item { WidgetsCard() }
+                SettingsPage.WIDGETS -> {
+                    item { WidgetsCard() }
+                    // P7-07 proof: the lab previews (Hobbies Test only; the live widgets are unchanged).
+                    if (BuildConfig.IS_TEST) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.WIDGET_LAB.icon, SettingsPage.WIDGET_LAB.tint, "Widget lab", "P7-07 widget looks and the hero scene widget (Hobbies Test only)") { onOpen(SettingsPage.WIDGET_LAB) }
+                        }
+                    }
+                }
 
                 SettingsPage.BACKUP -> {
                     item { BackupSection(state, s) }
@@ -341,6 +351,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.DESIGN -> if (BuildConfig.IS_TEST) designSystemItems() else Unit  // never drawn in the real app (D52)
                 SettingsPage.ART_LAB -> if (BuildConfig.IS_TEST) artLabItems() else Unit  // P4-10: never drawn in the real app
+                SettingsPage.WIDGET_LAB -> if (BuildConfig.IS_TEST) widgetLabItems() else Unit  // P7-07 proof: never drawn in the real app
                 SettingsPage.PICTURES -> if (BuildConfig.IS_TEST) pictureLibraryItems() else Unit  // P4-11: never drawn in the real app
                 SettingsPage.GEN_QUEUE -> if (BuildConfig.IS_TEST) generationQueueItems() else Unit  // P4-13a: never drawn in the real app
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
