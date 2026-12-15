@@ -4017,7 +4017,7 @@ signin "the test app's files can be read (so the store check below is real)" "$(
 fake_jwt="eyJhbGciOiJub25lIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InNvbWVvbmVAZXhhbXBsZS5jb20ifQ.x"
 out=$(timeout 30 adb shell "am start -W -a android.intent.action.VIEW -d 'hobbies-test://login#access_token=$fake_jwt&refresh_token=made-up&expires_in=3600' $PKG" 2>&1 | tr -d '\r')
 echo "$out" | head -3
-signin "the link reached the app" "$(echo "$out" | grep -c -E 'Error|unable to resolve')" "0"
+signin "the link reached the app" "$(echo "$out" | grep -q 'Starting: Intent' && ! echo "$out" | grep -q -E 'Error|unable to resolve' && echo yes || echo no)" "yes"
 sleep 5
 signin "the app is still running after the link" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
 signin "no session was stored from the link" "$(adb shell "run-as $PKG cat files/datastore/cloud.preferences_pb 2>/dev/null" | grep -c -a -E 'user_id|access|refresh')" "0"

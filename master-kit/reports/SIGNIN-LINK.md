@@ -13,7 +13,7 @@ The emailed sign-in link for the online profile must only sign the phone in when
 - Docs: D340 in DECISIONS, DEVELOPMENT_LOG line, RELEASE_GATE real-app check.
 
 ## Evidence
-- Unit tests (local, `./gradlew testDebugUnitTest`): 1,695 tests, 0 failures; `LoginLinkTest` 15 tests: no request, expired/undated/future request, signed in (also half session), other email, no email from the server, change of mind during the exchange (other email, cancel), link errors (fixed text, unrequested link can't choose the text), missing refresh token, server failure saves nothing, scheme per build.
+- Unit tests (local, `./gradlew testDebugUnitTest`): 1,697 tests, 0 failures; `LoginLinkTest` 17 tests: no request, expired/undated/future request, signed in (also half session), other email, no email from the server, change of mind during the exchange (other email, cancel), link errors (fixed text, unrequested link can't choose the text), missing refresh token, server failure saves nothing, scheme per build.
 - CI `Build APK` and the targeted emulator run (`[smoke][smoke-only:SIGNIN]`): see the PR checks on the head commit.
 - What the device run proves: the link reaches the app, the app keeps running, and no session is stored from an unrequested link carrying an unsigned token that names an account. The rules themselves are proved by the unit tests.
 
@@ -21,7 +21,7 @@ The emailed sign-in link for the online profile must only sign the phone in when
 Two fresh-context reviewers, round 1: **9.1 / 9.1** (both ACCEPT WITH MINOR FOLLOW-UP, no blocker, no bypass found). Findings and fixes:
 | Finding | Fix |
 |---|---|
-| Unit tests covered only the helpers, not the order of the decision | Decision moved into `LoginLink.take`; tested with a fake store and server (8 new tests) |
+| Unit tests covered only the helpers, not the order of the decision | Decision moved into `LoginLink.take`; tested with a fake store and server (10 new tests) |
 | Emulator section could pass without the fix (token without account, intent result ignored, unreadable store reads as 0) | Unsigned token that names an account; `am start` output checked; store readable checked first; grep for `user_id/access/refresh` |
 | Exchange could be cancelled by a screen rebuild | App-wide scope; cancellation rethrown |
 | Link error text shown word for word, before the request check | Request check first; fixed text |
@@ -38,3 +38,6 @@ R1–R6 (both reviewers): R1 safe (no restore/sync merge touched; cloud store le
 
 ## Owner phone steps
 None now (Hobbies Test has no online profile). Real-app check is in RELEASE_GATE for the Ultimate Bug Check.
+
+## Corrective round (rule 19)
+Both reviewers re-checked every fix on the final code: **9.3 / 9.3, accept**, no blocker. Small follow-ups applied without another round: the store-write check is a tested pure helper (`LoginLink.mayStore`), each single error key is tested, the emulator section requires a positive "Starting: Intent", the link handler holds no screen reference and logs unexpected errors through `CrashLog`, one store snapshot per check, neutral test addresses, D340 table cells. Info only: a session the server issues for a refused other-account link is dropped on the phone, not revoked on the server (it belongs to that other account and touches nothing here).

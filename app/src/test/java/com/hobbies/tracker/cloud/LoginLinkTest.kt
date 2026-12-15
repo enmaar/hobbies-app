@@ -98,7 +98,7 @@ class LoginLinkTest {
     }
 
     @Test fun unrequestedLinkNeverReachesTheServer() {
-        val f = Fake(LoginLink.State(CloudSession(), 0L), "attacker@example.com")
+        val f = Fake(LoginLink.State(CloudSession(), 0L), "someone-else@example.com")
         assertEquals(LoginLink.NOT_REQUESTED, run(f))
         assertEquals(0, f.exchanges); assertNull(f.saved)
     }
@@ -158,4 +158,24 @@ class LoginLinkTest {
         }
         assertEquals(LoginLink.LINK_FAILED, msg)
     }
+
+    @Test fun anyOneErrorKeyIsEnough() {
+        for (key in listOf("error", "error_description", "error_code")) {
+            val f = Fake(requested(), "me@example.com")
+            assertEquals(key, LoginLink.LINK_FAILED, run(f, goodLink + (key to "x")))
+            assertEquals(0, f.exchanges); assertNull(f.saved)
+        }
+    }
+
+    @Test fun theStoreWriteChecksOnceMore() {
+        // Still waiting for the same email, recently, signed out: allowed.
+        LoginLink.mayStore(requested(), now, "me@example.com")
+        // Cancelled, switched email, or signed in at the last moment: refused (the write then changes nothing).
+        assertEquals(LoginLink.NOT_REQUESTED, refused { LoginLink.mayStore(LoginLink.State(CloudSession(), 0L), now, "me@example.com") })
+        assertEquals(LoginLink.OTHER_ACCOUNT, refused { LoginLink.mayStore(requested(email = "other@example.com"), now, "me@example.com") })
+        val signedIn = LoginLink.State(CloudSession(userId = "u1", refresh = "r", pendingEmail = "me@example.com"), now)
+        assertEquals(LoginLink.ALREADY_SIGNED_IN, refused { LoginLink.mayStore(signedIn, now, "me@example.com") })
+    }
+
+    private fun refused(block: () -> Unit): String? = try { block(); null } catch (e: CloudError) { e.message }
 }

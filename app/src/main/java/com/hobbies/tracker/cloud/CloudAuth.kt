@@ -128,10 +128,13 @@ class CloudAuth(private val context: Context) {
         return true
     }
 
-    private suspend fun linkState(): LoginLink.State {
-        val prefs = context.cloudStore.data.first()
-        return LoginLink.State(get(), prefs[K.pendingAt] ?: 0L)
-    }
+    private suspend fun linkState(): LoginLink.State = state(context.cloudStore.data.first())
+
+    /** The session and the link request time from one snapshot of the cloud store. */
+    private fun state(p: androidx.datastore.preferences.core.Preferences) = LoginLink.State(
+        CloudSession(p[K.user] ?: "", p[K.email] ?: "", p[K.access] ?: "", p[K.refresh] ?: "", p[K.exp] ?: 0, p[K.pending] ?: ""),
+        p[K.pendingAt] ?: 0L,
+    )
 
     private suspend fun saveSession(o: JsonObject, expectPending: String? = null) {
         val access = o["access_token"]?.jsonPrimitive?.content ?: throw CloudError("No session came back")
@@ -154,9 +157,7 @@ class CloudAuth(private val context: Context) {
         if (user.isBlank()) throw CloudError("Sign-in didn't say who you are")
         context.cloudStore.edit {
             if (expectPending != null) {
-                val now = CloudSession(it[K.user] ?: "", it[K.email] ?: "", "", it[K.refresh] ?: "", 0, it[K.pending] ?: "")
-                val pending = LoginLink.refuseUnlessRequested(LoginLink.State(now, it[K.pendingAt] ?: 0L), System.currentTimeMillis())
-                if (pending != expectPending) throw CloudError(LoginLink.OTHER_ACCOUNT)
+                LoginLink.mayStore(state(it), System.currentTimeMillis(), expectPending)
             }
             it[K.user] = user; it[K.email] = email; it[K.access] = access; it[K.refresh] = refresh
             it[K.exp] = System.currentTimeMillis() + expiresIn * 1000

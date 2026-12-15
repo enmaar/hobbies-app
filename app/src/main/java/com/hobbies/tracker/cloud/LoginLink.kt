@@ -55,6 +55,14 @@ object LoginLink {
         save(answer, pendingEmail)
     }
 
+    /**
+     * The last check, inside the store write itself: the store must still wait for a link to exactly [expectedEmail],
+     * recently, and be signed out. Throws the reason otherwise (a throw inside the write leaves the store unchanged).
+     */
+    fun mayStore(state: State, now: Long, expectedEmail: String) {
+        if (refuseUnlessRequested(state, now) != expectedEmail) throw CloudError(OTHER_ACCOUNT)
+    }
+
     /** Throws the reason a link may not be taken now; returns the email this phone asked a link for. */
     fun refuseUnlessRequested(state: State, now: Long): String {
         precheck(state.session, state.pendingAt, now)?.let { throw CloudError(it) }

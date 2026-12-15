@@ -1,6 +1,5 @@
 package com.hobbies.tracker
 
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
@@ -185,12 +184,13 @@ class MainActivity : ComponentActivity() {
             val app = applicationContext
             app.appScope.launch {
                 val msg = try {
-                    cloud.auth.handleRedirect(uri); "Signed in to your online profile ✓"
+                    app.cloud.auth.handleRedirect(uri); "Signed in to your online profile ✓"
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: com.hobbies.tracker.cloud.CloudError) {
                     e.message ?: com.hobbies.tracker.cloud.LoginLink.GENERIC
                 } catch (e: Exception) {
+                    com.hobbies.tracker.system.CrashLog.error(app, "signin-link", e)
                     com.hobbies.tracker.cloud.LoginLink.GENERIC
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
