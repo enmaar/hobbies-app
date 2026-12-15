@@ -5,7 +5,7 @@ Runs only on a private machine (the pictures and the pack never enter this publi
 `hero-<pick>.png` (the picked look, e.g. hero-c2-r1.png) and the sheet round's `hero-s-<slot>-r<n>.png` for portrait,
 front, side, back, scene and (optional) pieces. The `card` picture is cut from the portrait (3:4, centre), for free.
 Output: a zip the app's "Import hero pictures" reads (app/.../generation/HeroPack.kt): manifest.json + flat PNG files,
-each with its exact length, SHA-256, type and pixel size.
+each with its exact length, SHA-256, type and pixel size. Figure slots are always cut out (D318). Needs Pillow and numpy.
 
   python3 scripts/hero-pack.py --dir <pictures> --pick c2-r1 --sheet 1 --words <file with the description> \
       --provenance <the sheet run's hero-provenance.json> [--provenance <a resumed run's>] [--look-provenance <the look run's>] --out hero-pack.zip
@@ -90,7 +90,7 @@ def check_provenance(provs, look_prov, pick, sheet_round, files):
 CUTOUT = ["c1", "front", "side", "back", "scene", "pieces"]
 
 
-def cutout(png_bytes, lo=10.0, hi=42.0):
+def cutout(png_bytes, lo=12.0, hi=26.0):
     """The figure on a transparent background (soft edges), cut from the lab's plain grey background.
 
     Free and offline: the background is one flat colour (the jobs ask for #C8C8C8), so every pixel close to it that is
@@ -102,7 +102,7 @@ def cutout(png_bytes, lo=10.0, hi=42.0):
     border = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
     bg = np.median(border, axis=0)
     d = np.sqrt(((a - bg) ** 2).sum(-1))
-    cand = Image.fromarray(((d < hi) * 255).astype(np.uint8))
+    cand = Image.fromarray(((d < hi) * 255).astype(np.uint8)).copy()  # writable: floodfill edits it in place
     h, w = d.shape
     for x, y in [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] + [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]:
         if cand.getpixel((x, y)) == 255:
@@ -149,7 +149,7 @@ def build(folder, pick, sheet_round, words, out_path, prov, look_prov=None, cut=
     check_provenance(prov, look_prov, pick, sheet_round, files)
     prov = prov if isinstance(prov, dict) else prov[0]
     files["card"] = card_from(files["portrait"])
-    if cut:  # D318: always, except in the self-test's comparison build
+    if cut:  # D318: figure slots are always cut out
         for slot in CUTOUT:
             if slot in files:
                 files[slot] = cutout(files[slot])
@@ -158,6 +158,10 @@ def build(folder, pick, sheet_round, words, out_path, prov, look_prov=None, cut=
                 w, h = im.size
                 if im.mode != "RGBA" or any(im.getpixel(p)[3] > 8 for p in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]):
                     raise ValueError(f"{slot} could not be cut out cleanly (is its background one flat colour?)")
+                import numpy as np
+                kept = int((np.asarray(im.getchannel("A")) > 128).sum())
+                if kept < 0.02 * w * h:
+                    raise ValueError(f"{slot}: the cut-out removed (almost) the whole figure")
     pictures = []
     for slot, b in files.items():
         w, h = png_size(b)
@@ -177,8 +181,10 @@ def build(folder, pick, sheet_round, words, out_path, prov, look_prov=None, cut=
 def self_test():
     from PIL import Image
     d = tempfile.mkdtemp()
-    def img(name, size, colour):
-        Image.new("RGB", size, colour).save(os.path.join(d, name), "PNG")
+    from PIL import ImageDraw
+    def img(name, size, colour):  # a figure on the lab's flat grey background
+        t = Image.new("RGB", size, (200, 200, 200)); ImageDraw.Draw(t).rectangle((12, 15, size[0] - 13, size[1] - 10), fill=colour)
+        t.save(os.path.join(d, name), "PNG")
     img("hero-c2-r1.png", (64, 96), (40, 90, 160))
     img("hero-c1-r1.png", (64, 96), (41, 90, 160))
     slots = ["portrait", "front", "side", "back", "scene", "pieces"]
@@ -253,12 +259,36 @@ def self_test():
         pass
     open(os.path.join(d, "hero-s-side-r1.png"), "wb").write(b)
     # The cut-out: background transparent, the figure kept.
-    cm = build(d, "c2-r1", 1, words, out + ".cut", prov(), looks, cut=True)
-    with zipfile.ZipFile(out + ".cut") as z:
+    with zipfile.ZipFile(out) as z:
         im = Image.open(io.BytesIO(z.read("front.png")))
-        assert im.mode == "RGBA" and im.getpixel((0, 0))[3] == 0, im.mode
+        assert im.mode == "RGBA" and im.getpixel((0, 0))[3] == 0 and im.getpixel((32, 50))[3] == 255, im.mode
         assert Image.open(io.BytesIO(z.read("portrait.png"))).mode == "RGB"
-    from PIL import ImageDraw
+    # D318 refusals: a figure touching a corner, a background that isn't one flat colour, a figure the cut would erase.
+    b = rd("hero-s-front-r1.png")
+    def gradient():
+        g = Image.new("RGB", (64, 96)); g.putdata([(x * 3, y * 2, 100) for y in range(96) for x in range(64)]); return g
+    for why, im in [("figure in a corner", Image.new("RGB", (64, 96), (200, 200, 200))),
+                    ("gradient background", gradient()),
+                    ("figure the colour of the background", Image.new("RGB", (64, 96), (200, 200, 200)))]:
+        if why == "figure in a corner":
+            ImageDraw.Draw(im).rectangle((0, 0, 30, 40), fill=(150, 60, 70))
+        if why == "figure the colour of the background":
+            ImageDraw.Draw(im).rectangle((12, 15, 50, 85), fill=(201, 200, 200))
+        im.save(os.path.join(d, "hero-s-front-r1.png"), "PNG")
+        try:
+            build(d, "c2-r1", 1, words, out + ".bad", prov())
+            raise AssertionError("accepted: " + why)
+        except ValueError as e:
+            assert "cut" in str(e) or "removed" in str(e), (why, e)
+    open(os.path.join(d, "hero-s-front-r1.png"), "wb").write(b)
+    # JPEG-like noise on the background still cuts clean (border-connected soft ramp).
+    import random
+    rnd = random.Random(4)
+    n = Image.new("RGB", (64, 96)); n.putdata([tuple(max(0, min(255, 200 + int(rnd.gauss(0, 3)))) for _ in range(3)) for _ in range(64 * 96)])
+    ImageDraw.Draw(n).rectangle((12, 15, 51, 85), fill=(150, 60, 70))
+    nb = io.BytesIO(); n.save(nb, "PNG"); nc = Image.open(io.BytesIO(cutout(nb.getvalue())))
+    bgs = [nc.getpixel((x, y))[3] for x in range(64) for y in range(96) if not (10 <= x <= 53 and 13 <= y <= 87)]
+    assert sum(v > 8 for v in bgs) < 0.01 * len(bgs) and nc.getpixel((30, 50))[3] == 255, sum(v > 8 for v in bgs)
     t = Image.new("RGB", (40, 60), (200, 200, 200)); ImageDraw.Draw(t).rectangle((12, 15, 27, 50), fill=(150, 60, 70))
     b = io.BytesIO(); t.save(b, "PNG"); c = Image.open(io.BytesIO(cutout(b.getvalue())))
     assert c.getpixel((2, 2))[3] == 0 and c.getpixel((20, 30))[3] == 255, (c.getpixel((2, 2)), c.getpixel((20, 30)))

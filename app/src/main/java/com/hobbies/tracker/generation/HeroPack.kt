@@ -208,10 +208,13 @@ object HeroPack {
             val head = com.hobbies.tracker.pictures.ImageHeader.read(b.copyOfRange(0, minOf(b.size, 64)))
             if (b.size.toLong() != p.bytes || sha256(b) != p.sha256 || mimeOf(b) != p.mime ||
                 head == null || head.mime != p.mime || head.width != p.width || head.height != p.height) throw IOException("A picture in this hero pack doesn't match its check (${p.slot}).")
-            if (decodeProblem(b, p.mime) != null || !runCatching { decodes(b, p) }.getOrDefault(false))
+            if (decodeProblem(b, p.mime) != null)
                 throw IOException("A picture in this hero pack is damaged and can't be shown (${p.slot}).")
+            // D318 before the full decode: a boxed figure gets the cut-out message, not "damaged".
             if (p.slot in CUTOUT && !hasAlpha(b))
                 throw IOException("A character picture in this hero pack isn't cut out: it would show in a box (${p.slot}). Build the pack again.")
+            if (!runCatching { decodes(b, p) }.getOrDefault(false))
+                throw IOException("A picture in this hero pack is damaged or not cut out cleanly (${p.slot}). Build the pack again.")
             bytes[p.slot] = b
         }
         if (files.keys.any { it != "manifest.json" && m.pictures.none { p -> p.file == it } }) throw IOException("This hero pack has an unexpected file in it.")
