@@ -117,7 +117,26 @@ object WidgetLab {
     private var scrimPic: Bitmap? = null
     fun scrim(): Bitmap = scrimPic ?: Art.scrim().also { scrimPic = it }
 
+    /**
+     * Hobbies Test only: a stand-in cover (a P4-10 lab painting from the debug assets, 150×225 like a cached cover) for a
+     * title without one, so Glass and Cover can be judged on the emulator. Real covers always win; the real app has no
+     * such asset and never calls this ([allowed] is false there).
+     */
+    private const val SAMPLE = "lab/p4-10/rich-boss-1-pristine.webp"
+    @Volatile private var sample: Pair<Bitmap, Bitmap>? = null
+    @Volatile var sampleUsed = false
+    fun sampleCover(c: Context): Pair<Bitmap, Bitmap>? {
+        if (!allowed) return null
+        sample?.let { return it }
+        return runCatching {
+            val src = c.assets.open(SAMPLE).use { android.graphics.BitmapFactory.decodeStream(it) } ?: return null
+            val cover = Bitmap.createScaledBitmap(src, 150, 225, true)
+            (cover to CoverCache.blur(cover)).also { sample = it }
+        }.getOrNull()
+    }
+
     fun reset() {
+        sampleUsed = false
         renders.clear(); payload.clear(); heroSkies.clear(); heroPayload = 0; fallbacks = 0; plusShown = 0; plusHidden = 0; lastError = "none"
     }
 }
@@ -166,12 +185,16 @@ class StyleLabWidget : GlanceAppWidget() {
         val item: Item? = pick?.let { st.item(it) }
         val accent = Color(pick?.color ?: 0xFFA78BFA)
         val part = DayPart.of(st.now)
-        val cover = item?.let { st.covers[it.id] }
+        val own = item?.let { st.covers[it.id] }
+        val stand = if (item != null && own == null) WidgetLab.sampleCover(c) else null
+        if (stand != null) WidgetLab.sampleUsed = true
+        val cover = own ?: stand?.first
+        val blurred = item?.let { st.blurred[it.id] } ?: stand?.second
 
         // The pictures this look wants; over the payload cap it falls back to the flat card (design §3).
         val wanted = buildList {
             if (WidgetStyle.Pic.GRADIENT in look.bitmaps) add(WidgetLab.gradient(part))
-            if (WidgetStyle.Pic.BLUR in look.bitmaps) add(item?.let { st.blurred[it.id] } ?: WidgetLab.gradient(part))
+            if (WidgetStyle.Pic.BLUR in look.bitmaps) add(blurred ?: WidgetLab.gradient(part))
             if (WidgetStyle.Pic.COVER in look.bitmaps) add(cover)
             if (WidgetStyle.Pic.SCRIM in look.bitmaps) add(WidgetLab.scrim())
         }
@@ -190,12 +213,11 @@ class StyleLabWidget : GlanceAppWidget() {
                     Box(modifier = GlanceModifier.fillMaxSize().background(Color(look.panel))) {}
                 }
                 WidgetStyle.GLASS -> {
-                    val back = item?.let { st.blurred[it.id] }
-                    Image(ImageProvider(back ?: WidgetLab.gradient(part)), null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    Image(ImageProvider(blurred ?: WidgetLab.gradient(part)), null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
                     Box(modifier = GlanceModifier.fillMaxSize().background(Color(0x40120E18))) {}
                 }
                 WidgetStyle.COVER -> {
-                    if (cover != null) Image(ImageProvider(cover), item.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    if (cover != null) Image(ImageProvider(cover), item?.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
                     else Box(modifier = GlanceModifier.fillMaxSize().background(accent.copy(alpha = 0.35f))) {}
                     Image(ImageProvider(WidgetLab.scrim()), null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
                 }
@@ -229,7 +251,7 @@ class StyleLabWidget : GlanceAppWidget() {
     @Composable
     private fun Actions(st: WidgetState, item: Item, accent: Color, plus: Boolean, small: Boolean) {
         if (st.undoVisible) UndoPill(st.settings.undoLabel, accent)
-        else if (plus) PlusCircle(item, accent, if (small) 30.dp else 38.dp)
+        else if (plus) PlusCircle(item, accent, if (small) 30.dp else 32.dp)
     }
 
     @Composable
@@ -246,7 +268,7 @@ class StyleLabWidget : GlanceAppWidget() {
                 }
                 Spacer(GlanceModifier.width(12.dp))
             }
-            val panel = if (look == WidgetStyle.GLASS) GlanceModifier.cornerRadius(18.dp).background(Color(look.panel)).padding(10.dp) else GlanceModifier
+            val panel = if (look == WidgetStyle.GLASS) GlanceModifier.cornerRadius(18.dp).background(Color(look.panel)).padding(horizontal = 10.dp, vertical = 6.dp) else GlanceModifier
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight().then(panel), verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${item.moment.emoji} ${item.moment.label.uppercase()}", style = style(if (look == WidgetStyle.MINIMAL) muted else accent, 10, true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
@@ -260,7 +282,7 @@ class StyleLabWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.height(5.dp))
                     LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(if (look == WidgetStyle.MINIMAL) 3.dp else 5.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
                 }
-                Spacer(GlanceModifier.height(6.dp))
+                Spacer(GlanceModifier.height(4.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(WidgetWording.streak(st.streakTier), style = style(muted, 10, true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
                     Actions(st, item, accent, plus, small = false)

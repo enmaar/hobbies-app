@@ -4004,6 +4004,7 @@ p707 "picture payload of every look stays under the cap ($(val "$r" PAYLOAD_MAX)
 p707 "the hero scene picture stays under the cap ($(val "$r" HERO_PAYLOAD))" "$([ "$(val "$r" HERO_PAYLOAD)" -gt 0 ] && [ "$(val "$r" HERO_PAYLOAD)" -le "$(val "$r" CAP)" ] && echo yes || echo no)" "yes"
 p707 "no flat fallback was needed" "$(val "$r" FALLBACKS)" "0"
 p707 "no error while drawing or hosting" "$(val "$r" ERROR)/$(val "$r" HOST_ERROR)" "none/none"
+echo "P7-07 info: a Hobbies Test stand-in cover was used for a title without a cover: $(val "$r" SAMPLE_COVER)"
 # Screenshots for the owner's look card (D283): wide, small, hero scene.
 for g in 0 1 2; do
   hook --es test_p707 group:$g > /dev/null

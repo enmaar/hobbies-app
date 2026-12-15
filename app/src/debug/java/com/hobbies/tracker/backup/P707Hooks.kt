@@ -58,6 +58,7 @@ object P707Hooks {
         line("HERO_PAYLOAD", WidgetLab.heroPayload)
         line("PLUS_SHOWN", WidgetLab.plusShown)
         line("PLUS_HIDDEN", WidgetLab.plusHidden)
+        line("SAMPLE_COVER", WidgetLab.sampleUsed)
         line("ERROR", WidgetLab.lastError)
         line("HOST_ERROR", WidgetLabHost.lastError)
     }
