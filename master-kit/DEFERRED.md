@@ -621,10 +621,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - P5-09: relax the `life` refusal in `Companions.problem` (with its own format bump or an explicit decision).
 - P7-09: legacy companions cost about 0.4 KB each in the hero file and online row; compact if a library with hundreds of finished titles makes rounds slow.
 - While driving the scene's rotation stops at the first group of three (minor).
-- Review r2: `forMerge` can switch companions on (online records from this phone's own rollout) before this phone made its own `p508a` copy, e.g. right after a pre-rollout restore (the restore made its own copy). Low.
+- Review r2: `forMerge` could switch companions on before this phone's own `p508a` copy: fixed by the ChatGPT closeout (F05).
 - Review r2: `changeCompanions` does not run `Companions.problem` on its result; today's callers (rename, clip seen) keep it valid. Add it when a new caller appears.
 - Review r2: smoke `oldrestore` does not compare `COPY_TAG_FILES` before the second rollout (safe by construction: token bound to the restore generation).
 - Review r2: restoring an older v23 backup can replay an already-seen clip (display only, nothing paid). No upper bound on times in `problem` (nit).
+- ChatGPT closeout: after restoring a save from before the rollout, the online companions are not taken (F05); the next rollout rebuilds them with the same seeds, so renames and form dates are lost (display only).
+- ChatGPT closeout: `forReplace`'s last fallback (phone's own record invalid) drops the rollout time; evolution times may be out of order (display only); a skip tapped before the clip-start callback leaves the clip waiting.
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
