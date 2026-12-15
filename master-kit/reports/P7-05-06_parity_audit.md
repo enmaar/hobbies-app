@@ -2,8 +2,10 @@
 
 **Status:** READ-ONLY AUDIT (docs only), 2026-12-15, written ahead of the builds to shorten them. No code, server,
 fixture or deploy change. Builds stay NOT AUTHORIZED (EXECUTION_ORDER); this file adds a gap list and a build order to
-the approved early design [`P7-04-06_design.md`](P7-04-06_design.md), it changes none of its decisions.
-**Code read:** `integration` at `7a2b7ce`: `web/*` (app.js 676 lines, profile.js, places.js, progress.js, syncwrite.js,
+the approved early design [`P7-04-06_design.md`](P7-04-06_design.md) and follows the later, deeper P7-04 design
+[`P7-04_design.md`](P7-04_design.md) (D278 `hero_view` allow-list, D279 = A owner pick, D280 card at P7-04 build start);
+it changes none of their decisions.
+**Code read:** `integration` at `7a2b7ce` (rechecked against `613b17d`, which only adds docs): `web/*` (app.js 676 lines, profile.js, places.js, progress.js, syncwrite.js,
 ids.js, dayrules.js, style.css), `supabase/functions/hobbies-mcp/index.ts` (+ shared .ts copies), `hobbies-pair`,
 `pictures-gateway`, the phone's online writers (`cloud/AndroidSync.kt` `prefsJson`, `cloud/CloudRows.kt`,
 `cloud/SyncEngine.kt`, `rpg/RpgStore.kt` `cloudJson`), `rpg/RpgModel.kt`, `rpg/StableRewards.kt`, the phone screens list
@@ -19,8 +21,8 @@ Supabase project (rule 8; nothing queried).
   read-only `get_hero` (summary numbers only).
 - **Most phone features added since about B19 are missing on both** (the B21 Caught up shelf and the P4-03 Kobo
   switch-off are handled), and the whole fantasy side (P5-01 … P5-11) is missing except the hero's numbers and the
-  P5-04a hero words. §3 has 46 rows: 41 real gaps, 1 already at parity (T21), 4 that stay phone-only on purpose
-  (T17, T19, T26, T28). 15 gaps can be built **without P7-04** (no new online data, no server change, read-only or
+  P5-04a hero words. §3 has 46 rows: 40 real gaps, 1 already at parity (T21), 5 that stay phone-only on purpose
+  (T17, T19, T26, T28, F10). 15 gaps can be built **without P7-04** (no new online data, no server change, read-only or
   plain text-field writes) — see §5 "Wave A".
 - What is online in the repo is **not live**: the live web site and connector wait for the D85/D281 deploy order at
   P7-13 (RELEASE_GATE "pending connector deploys"). Parity work is repo + staging only until then.
@@ -36,7 +38,7 @@ Supabase project (rule 8; nothing queried).
 
 **Never online (phone-only by design, and must stay so):** private box, habits, prayer and gym (D161 option R, C04),
 release-tracking state (D90), AI Workshop / generation queue / spending journal (AM-02, rule 14), the picture library
-bytes (P4-11; D279 decides), backups and restore, story database (`story/StoryDb`), blocker, car/bedtime automations,
+bytes (P4-11; D279 = A: own non-private pictures via short signed links, P7-06), backups and restore, story database (`story/StoryDb`), blocker, car/bedtime automations,
 widgets.
 
 **Note for P7-04:** the hero row carries far more than the web needs (`claimed`, `seed`, ledger-adjacent `stable`
@@ -87,19 +89,19 @@ stay phone-only). **Where** = P7-05 tracker or P7-06 fantasy.
 | F1 | Hero card: class, level, XP bar, HP, stats, gold, title | ½ | ✓ | view | Web shows only the P5-04a words; numbers are in `summary` today, move to `hero_view`. |
 | F2 | Hero creator identity words (P5-04a) | ✓ | ✓ | view | Both read them from `summary` (`get_hero` spreads it); move to `hero_view` with a golden hero fixture. |
 | F3 | Hero picture (painted art, P5-04b paid pictures) | ✗ | ✗ | view + D279 | Bundled art can be shipped with the web; own generated pictures only under D279 A (signed URLs). |
-| F4 | Wardrobe: worn look, tiers (P5-05a) | ✗ | ½ | view | `summary` has worn tiers + look id; web shows nothing. |
+| F4 | Wardrobe: worn look, tiers (P5-05a) | ✗ | ½ | view | `summary` has worn tiers + look id; web shows nothing. Per P7-04 §4.3 the look id is never returned to Claude, and a private/fitness look shows as "own look". |
 | F5 | Next reward bar (P5-02 D178) | ✗ | ✗ | view | |
 | F6 | Daily quests, weekly raid (P5-02b) | ✗ | ✗ | view | In `stable.assign/raids`; read-only list. |
 | F7 | Personal goals (P5-02b) | ✗ | ✗ | view | Hobby goals only; private goals never (C04). |
 | F8 | Game master line (P5-02c) | ✗ | ✗ | view | Computed on the phone; `hero_view` carries today's line or nothing. |
 | F9 | First win, combo, streak tiers (P5-03a) | ✗ | ✗ | view | |
-| F10 | Reward vault (P5-03b) | ✗ | ✗ | view (new content) | **Not online today**: `Ledger.forCloud` empties the vault. `hero_view` must add a vault summary as new content (G09 check). Claiming stays a phone action (only hero writer). |
+| F10 | Reward vault (P5-03b) | — | — | no | **Not online**: `Ledger.forCloud` empties the vault, and the P7-04 allow-list (`P7-04_design.md` §4.3) never lists it. Stays phone-only unless a later owner decision adds a summary. |
 | F11 | Bosses and encounters, boss defeated screen (B17, P5-06, P5-07a) | ✗ | ✗ | view | DEFERRED B17 "web has no Boss defeated screen", P5-06a "no golden hero fixture carrying `encounters`". |
 | F12 | Companions (P5-08a, in build) | ✗ | ✗ | view | Add to `hero_view` when P5-08a is integrated. |
 | F13 | Card book / collection, stickers with holo (P5-11 in build, P5-12+13) | ✗ | ½ | view | Connector has the sticker count only. Holo degrades to flat on the web (design). |
 | F14 | Trophies / Hall of fame (`Fame.kt`) | ✗ | ✗ | view | |
 | F15 | Story reader with spoiler rules (P5-01) | ✗ | ✗ | new data | Story text lives in the phone's StoryDb, not in the hero row. Needs a decision on what story text may go online (G09 re-approval) before P7-06; flag at the D279 card. |
-| F16 | Picture galleries | ✗ | ✗ | view + D279 | Only after D279. |
+| F16 | Picture galleries | ✗ | ✗ | view + D279 | Non-private pictures only, signed short links (D279 = A). |
 | F17 | World / village (P6-05, later) | ✗ | ✗ | view | Phase 6 end state; static map image at most. |
 | F18 | Surprises (critical hit, mystery chest) and the hero's event log | ✗ | ✗ | view | `recentSurprises` and `log` are in the hero row; show through `hero_view` only. |
 
@@ -132,15 +134,19 @@ case run by both clients in CI, like `progression-check.mjs`.
 length editing (shape validator), and T22's remaining cases (concurrent insert, auth expiry, offline reconnect) on the
 disposable DB and staging. P7-04 decides the hero writer and `hero_view`; it does not hold these operation shapes, so
 Wave B can follow Wave A directly once staging exists.
-**Wave C: P7-06, after `hero_view` (P7-04) and D279:** T5, T9 recap line, T18 tokens, T24 id kinds, F1–F14 and F18 read-only from
+**Wave C: P7-06, after `hero_view` (P7-04; D279 = A answered):** T5, T9 recap line, T18 tokens, T24 id kinds, F1–F9, F11–F14 and F18 read-only from
 `hero_view`; F3/F16 pictures only under D279 A; F15 story after its own privacy decision; F12/F13 extend `hero_view`
 as P5-08a / P5-11 / P5-12+13 integrate.
 
-**What the owner can do now to save time later:** answer the two owner cards the design already lists, which today
-block P7-04 and therefore Wave B and C:
-- **D279** what the online profile may show (privacy; recommended A: hobby-only numbers, own pictures via short-lived
-  private links, nothing private). Add to it: may unlocked story chapters (F15) be shown on the web?
-- **D280** staging environment (provider setup; recommended A: a separate free Supabase project with made-up data).
+**Order and timing.** P7-04 itself waits for P6-12 (its design), so Wave C is late in the roadmap; Waves A and B do not
+need it and can run earlier, in parallel with the Phase 6 save chain (different files: `web/`, connector; no save format).
+Two things to respect: (1) P7-04 moves the wire contract to version 2 (`wireMin` 2 fences old web pages and
+connectors), so Wave A/B code must be brought up to WIRE 2 when P7-04 lands (small: the head check already exists in
+`profile.js`); (2) Wave B needs the D280 staging project, whose card is asked at P7-04 build start: asking it when Wave B
+is authorized instead saves a wait.
+**Owner input needed now:** none. D279 is already answered (A). Two questions come later, each at its own build:
+D280 staging (Wave B or P7-04, whichever starts first) and whether unlocked story *text* may go online for the web story
+reader (F15; `hero_view` carries only story ids), at the P7-06 build.
 
 ## 6. Evidence
 Read-only file inspection of the files in the header on `integration` `7a2b7ce`; feature presence checked by reading the
@@ -152,6 +158,6 @@ Two fresh-context reviewers (rule 19; one round, LOW-RISK docs) checked this rep
 No privacy leak; no design decision changed; §4.1 confirmed. All findings taken: `length` edits are not a plain field
 merge (T6 split: show now, edit in Wave B); the vault is not online (§2, F10); scrolling/pop-up numbers are phone-only
 (T16); Wave B needs staging and JS ports, not a P7-04 contract; undo's reward interaction (T10); counts corrected
-(15 Wave A gaps; T24 moved to Wave C because the phone deliberately leaves those id kinds out until web reads them; 41 real gaps of 46 rows); connector `get_settings` reads the whole prefs row; F11 connector ✗; more id kinds (T24);
+(15 Wave A gaps; F10 vault phone-only per P7-04 §4.3, so 40 real gaps; T24 moved to Wave C because the phone deliberately leaves those id kinds out until web reads them; 46 rows); connector `get_settings` reads the whole prefs row; F11 connector ✗; more id kinds (T24);
 tag write rules (T7); missed rows added (T25–T28, F18, shop in §3c). Fixes applied and checked against the cited code
 by the author (D199: LOW-RISK, one round).
