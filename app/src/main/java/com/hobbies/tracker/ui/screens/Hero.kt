@@ -167,7 +167,16 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         stickersTotal = all.size,
         skillPoints = hero.skillPoints,
         gold = hero.state.gold,
+        companions = remember(st.stable.companions, s.items) { com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).size },
     )
+    // P5-08a: who stands around the hero in the living scene (newest activity first; the scene rotates past 3).
+    val companionsWithHero = remember(st.stable.companions, st.stable.companionsFrom, s.items) {
+        if (com.hobbies.tracker.rpg.Companions.active(st.stable)) com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).map { it.first } else emptyList()
+    }
+    androidx.compose.runtime.SideEffect {
+        CompanionScene.shown = companionsWithHero
+        CompanionScene.driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
+    }
     val onBreak = prefs.pausedSince.isNotEmpty()
     // Where the chosen part starts in the list: hero card, optional read-only note, then either the break card (on a
     // break) or the break link (after the tiles), and the tiles. Always 3 items, plus the read-only note.
@@ -206,6 +215,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             Column {
                 NextRewardBar(hero, prefs, readOnly = heroReadOnly)
                 if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
+                CompanionLine(st.stable, s.items, calmNow) { sectionKey = HeroSection.COMPANIONS.key }
             }
         }
         if (heroReadOnly) item(key = "hero-readonly") {
@@ -243,6 +253,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
             HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
+            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly)
             HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
             HeroSection.STICKERS -> stickerBook(st) { opened = it }
         }

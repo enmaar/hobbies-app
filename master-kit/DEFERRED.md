@@ -616,6 +616,17 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - ChatGPT closeout (7.6): segment 1's freeze uses its paid floor and live reach (no catch-up `to` reach as fights 2+ have, since its run is in the title's own units); a clock set back after activation keeps encounters on but a win then gets an earlier `wonAt` (no story trigger before `encountersFrom`; conservative).
 - Closeout verification lows (9.2 / 9.3): catch-up win after a clock rollback could use `wonAt = max(now, encountersFrom)` so its story chapter isn't skipped; `forMerge` takes the earlier `encountersFrom` (widens story/legacy classification; since P5-06b it also decides which wins pay, still never twice: claims are unioned on merge and every non-legacy win is dated at or after its own phone's stamp, review B F4); `problem` doesn't check `to >= from`, `wonAt >= 0`, `family` shape or a fight 2+'s boss run (missing run falls back to the frozen cap); a replay's new-season cap counts logged episodes from 0 against the absolute `e.from`, so typed or timer-only season-1 replays underpay (never overpay); base it on logs since the fight opened.
 
+## P5-08a (real companions), 2026-12-15 (for P5-08b / P5-09 / P7-09)
+- P5-08b: `HeroBook` recovery replace takes the online companions as they are; add a `forReplace` for paid picture ids (like Identity / Wardrobe) before any `asset` is written, and relax `Companions.problem`'s `asset` refusal in the same format bump.
+- P5-09: relax the `life` refusal in `Companions.problem` (with its own format bump or an explicit decision).
+- P7-09: legacy companions cost about 0.4 KB each in the hero file and online row; compact if a library with hundreds of finished titles makes rounds slow.
+- While driving the scene's rotation stops at the first group of three (minor).
+- Review r2: `forMerge` could switch companions on before this phone's own `p508a` copy: fixed by the ChatGPT closeout (F05).
+- Review r2: `changeCompanions` does not run `Companions.problem` on its result; today's callers (rename, clip seen) keep it valid. Add it when a new caller appears.
+- Review r2: smoke `oldrestore` does not compare `COPY_TAG_FILES` before the second rollout (safe by construction: token bound to the restore generation).
+- Review r2: restoring an older v23 backup can replay an already-seen clip (display only, nothing paid). No upper bound on times in `problem` (nit).
+- ChatGPT closeout: after restoring a save from before the rollout, the online companions are not taken (F05); the next rollout rebuilds them with the same seeds, so renames and form dates are lost (display only).
+- ChatGPT closeout: `forReplace`'s last fallback (phone's own record invalid) drops the rollout time; evolution times may be out of order (display only); a skip tapped before the clip-start callback leaves the clip waiting.
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).

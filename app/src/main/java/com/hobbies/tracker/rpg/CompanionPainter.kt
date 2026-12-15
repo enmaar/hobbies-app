@@ -184,6 +184,14 @@ object CompanionPainter {
                 for ((sx, sy, r) in look.spots) c.drawCircle(sx * 0.42f, -0.5f + sy * 0.2f, r * 0.22f, fill)
                 fill.alpha = 255
                 fill.color = look.belly; fill.alpha = 150; c.drawOval(-0.25f, -0.42f, 0.3f, -0.31f, fill); fill.alpha = 255
+                if (form.spines > 0f) { // D314: spines along the back (66 % form on)
+                    fill.color = look.accent
+                    for (i in 0 until 4) {
+                        val x = -0.3f + i * 0.15f; val h = 0.12f * form.spines * (1f - i * 0.12f)
+                        path.reset(); path.moveTo(x - 0.06f, -0.68f); path.lineTo(x - 0.02f, -0.7f - h); path.lineTo(x + 0.05f, -0.69f); path.close()
+                        c.drawPath(path, fill); outline(c, look)
+                    }
+                }
                 if (form.span > 1.05f) { // mane
                     path.reset(); val m = (form.span - 1f) * 0.5f
                     path.moveTo(0.18f, -0.72f); path.quadTo(0.36f, -0.95f - m, 0.5f, -0.7f); path.quadTo(0.42f, -0.45f, 0.24f, -0.38f); path.close()
@@ -201,6 +209,14 @@ object CompanionPainter {
                     path.quadTo(0.44f, -0.92f - h * 0.3f, 0.52f, -0.9f); path.close()
                     fill.color = look.accent; c.drawPath(path, fill); outline(c, look)
                 }
+                if (form.crown > 0f) { // D314: a branching crown of antlers in the final form
+                    line.color = look.belly; line.alpha = 255; line.strokeWidth = 0.035f
+                    for (k in 0 until 3) {
+                        val bx = 0.42f + k * 0.07f; val top = -1.12f - k * 0.05f
+                        c.drawLine(bx, -0.9f, bx - 0.04f, top, line)
+                        c.drawLine(bx - 0.03f, top + 0.08f, bx - 0.1f, top + 0.02f, line)
+                    }
+                }
             }
             Part.EAR -> {
                 path.reset(); path.moveTo(0.44f, -0.86f); path.lineTo(0.47f, -1.04f); path.lineTo(0.56f, -0.88f); path.close()
@@ -213,6 +229,7 @@ object CompanionPainter {
                 path.cubicTo(-0.4f - l * 0.4f, -0.62f - l * 0.6f, -0.4f - l * 0.2f, -0.52f, -0.38f, -0.5f); path.close()
                 paintShape(c, look, "qt${form.index}", -0.42f - l * 0.4f, -0.6f - l * 0.4f, l * 0.6f, ls)
                 fill.color = look.accent; c.drawCircle(-0.42f - l * 0.5f, -0.62f - l * 0.98f, 0.045f + 0.02f * form.tail, fill)
+                if (form.crown > 0f) glow(c, look.accent, 0.9f, -0.42f - l * 0.5f, -0.62f - l * 0.98f, 0.16f) // D314: glowing tail tip
             }
             Part.LEG_FRONT_NEAR, Part.LEG_FRONT_FAR, Part.LEG_BACK_NEAR, Part.LEG_BACK_FAR -> {
                 val (jx, jy) = joint(BodyPlan.QUAD, part)
@@ -233,6 +250,14 @@ object CompanionPainter {
                 fill.color = look.accent; fill.alpha = 190
                 for ((sx, sy, r) in look.spots.take(3)) c.drawCircle(-0.1f + sx * 0.12f, -0.6f + sy * 0.15f, r * 0.12f, fill)
                 fill.alpha = 255
+                if (form.spines > 0f) { // D314: back plumes (66 % form on)
+                    fill.color = look.accent
+                    for (i in 0 until 3) {
+                        val x = -0.2f + i * 0.1f; val h = 0.14f * form.spines
+                        path.reset(); path.moveTo(x - 0.05f, -0.7f); path.quadTo(x - 0.1f, -0.76f - h, x - 0.12f, -0.8f - h); path.quadTo(x, -0.78f - h * 0.4f, x + 0.04f, -0.71f); path.close()
+                        c.drawPath(path, fill); outline(c, look)
+                    }
+                }
             }
             Part.HEAD -> {
                 ovalPath(0.24f, -0.82f, 0.15f, 0.145f); paintShape(c, look, "bh${form.index}", 0.24f, -0.82f, 0.15f, ls)
@@ -245,6 +270,14 @@ object CompanionPainter {
                     path.quadTo(0.12f - i * 0.08f, -0.98f - h, 0.04f - i * 0.1f, -1.0f - h * 0.9f)
                     path.quadTo(0.16f - i * 0.06f, -0.98f - h * 0.4f, 0.26f - i * 0.05f, -0.94f); path.close()
                     fill.color = look.accent; c.drawPath(path, fill); outline(c, look)
+                }
+                if (form.crown > 0f) { // D314: a tall crown plume in the final form
+                    fill.color = look.belly
+                    for (i in 0 until 3) {
+                        path.reset(); path.moveTo(0.22f + i * 0.04f, -0.95f); path.quadTo(0.2f + i * 0.06f, -1.12f - i * 0.04f, 0.27f + i * 0.07f, -1.2f - i * 0.05f)
+                        path.quadTo(0.3f + i * 0.05f, -1.08f, 0.28f + i * 0.04f, -0.95f); path.close()
+                        c.drawPath(path, fill); outline(c, look)
+                    }
                 }
             }
             Part.WING_NEAR, Part.WING_FAR -> {
@@ -267,6 +300,7 @@ object CompanionPainter {
                     paintShape(c, look, "bt${form.index}", -0.3f, -0.45f, l, ls, i == 0)
                     c.restore()
                 }
+                if (form.crown > 0f) glow(c, look.accent, 0.9f, -0.26f - l, -0.42f + l * 0.25f, 0.14f) // D314: glowing tail
             }
             Part.LEG_BACK_NEAR, Part.LEG_BACK_FAR -> {
                 val (jx, jy) = joint(BodyPlan.BIRD, part)

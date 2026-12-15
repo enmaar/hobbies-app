@@ -15,7 +15,9 @@ enum class HeroSection(val key: String, val label: String, val emoji: String) {
     SKILLS("skills", "Skills", "🌳"),
     SHOP("shop", "Shop", "🛒"),
     /** P5-05a: owned / worn / next gear and home, the looks gallery and earned auras. */
-    WARDROBE("wardrobe", "Wardrobe", "👘");
+    WARDROBE("wardrobe", "Wardrobe", "👘"),
+    /** P5-08a: every companion (the full "+N" list), its form, history, name and signature move. */
+    COMPANIONS("companions", "Companions", "🐾");
 
     companion object {
         fun of(key: String?): HeroSection? = entries.firstOrNull { it.key == key }
@@ -31,6 +33,8 @@ data class HeroCounts(
     val stickersTotal: Int,
     val skillPoints: Int,
     val gold: Int,
+    /** P5-08a: companions with the hero (their titles in play). */
+    val companions: Int = 0,
 )
 
 object HeroSections {
@@ -49,6 +53,7 @@ object HeroSections {
         HeroSection.SKILLS -> when (c.skillPoints) { 0 -> "No points yet"; 1 -> "1 point to spend"; else -> "${c.skillPoints} points to spend" }
         HeroSection.SHOP -> "🪙 ${c.gold}"
         HeroSection.WARDROBE -> "Looks & gear"
+        HeroSection.COMPANIONS -> when (c.companions) { 0 -> "None yet"; 1 -> "1 with you"; else -> "${c.companions} with you" }
     }
 
     /** True when a tile wants attention (unspent skill points). Shown with a dot and in words, never by colour only. */

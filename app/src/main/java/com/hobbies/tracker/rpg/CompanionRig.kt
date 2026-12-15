@@ -51,6 +51,10 @@ data class FormShape(
     val span: Float,
     /** A soft glow around the creature (final forms), 0..1. */
     val aura: Float,
+    /** P5-08a (D314): spines / back plumes along the back, from the 66 % form on (a new feature, not only size). */
+    val spines: Float = 0f,
+    /** P5-08a (D314): a crown (branching antlers or a crown plume) and a glowing tail tip, only in the final form. */
+    val crown: Float = 0f,
 )
 
 /** One frame of the rig: the whole body's move, then a turn for each piece around its own joint. */
@@ -136,7 +140,18 @@ object CompanionRig {
             tail = 0.8f + 0.7f * f,
             span = 0.85f + 0.65f * f,
             aura = if (index == count - 1) 1f else 0f,
+            spines = if (f < 0.6f) 0f else 0.6f + 0.4f * f,
+            crown = if (index == count - 1) 1f else 0f,
         )
+    }
+
+    /**
+     * P5-08a (D314): the features a form shows. Each later form shows every earlier feature plus at least one new one
+     * (horns/crest and mane, then spines, then a crown, glowing tail and aura), so an evolution is never only "bigger".
+     */
+    fun features(f: FormShape): Set<String> = buildSet {
+        if (f.horns > 0f) add("horns"); if (f.span > 1.05f) add("mane"); if (f.spines > 0f) add("spines")
+        if (f.crown > 0f) { add("crown"); add("tailglow") }; if (f.aura > 0f) add("aura")
     }
 
     /**

@@ -40,7 +40,8 @@ object CompanionProof {
     const val SEED_BIRD = 8L
     val looks = mapOf(BodyPlan.QUAD to CompanionRig.look(SEED_QUAD), BodyPlan.BIRD to CompanionRig.look(SEED_BIRD))
 
-    var on by mutableStateOf(true)
+    /** P5-08a: off by default now that the real companions stand in the scene (the chip still shows the proof pair). */
+    var on by mutableStateOf(false)
     /** Painted pieces from the D313 lab run when the Hobbies Test has them; false = the code-drawn pieces. */
     var painted by mutableStateOf(true)
     /** Compose state, so a scene that is not animating (Motion Off) still redraws once the pieces are loaded (review). */

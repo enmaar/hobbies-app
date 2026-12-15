@@ -141,6 +141,16 @@ data class StableRewards(
      * card and a checked safety copy), never moved; P5-06a itself never stamps it, so it ships switched off.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val encountersFrom: Long = 0,
+    /**
+     * P5-08a (D215, D216, D322): item id -> its one companion ([CompanionRec]), for all runs; never removed (a deleted title
+     * keeps its companion's history). Phone only writer; online read-only with the rest of the hero (rule 6). Empty (not
+     * written) in every older hero.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val companions: Map<String, CompanionRec> = emptyMap(),
+    /** P5-08a: companions count from this moment (the rollout, after its checked safety copy). 0 = not rolled out yet. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val companionsFrom: Long = 0,
+    /** P5-10 (D219): expedition gifts pay only from this moment (stamped by P5-10's activation). 0 = off; P5-08a never stamps it. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val giftsFrom: Long = 0,
 )
 
 /** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */

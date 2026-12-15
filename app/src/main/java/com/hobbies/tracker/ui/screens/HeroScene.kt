@@ -114,7 +114,12 @@ internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Bo
                     val n = c.nativeCanvas
                     n.save()
                     n.scale(size.width / L.w, size.height / L.h)
-                    LivingScene.draw(n, L, time, tun, if (CompanionProof.active) { cv, st -> CompanionProof.paint(cv, st, time, tun.speed == 0f) } else null)
+                    // P5-08a: the real companions; the P5-08p proof pair replaces them only while its chip is on (Hobbies Test).
+                    LivingScene.draw(n, L, time, tun, when {
+                        CompanionProof.active -> { cv, st -> CompanionProof.paint(cv, st, time, tun.speed == 0f) }
+                        CompanionScene.shown.isNotEmpty() -> { cv, st -> CompanionScene.paint(cv, st, time, tun.speed == 0f) }
+                        else -> null
+                    })
                     n.restore()
                 }
                 if (L === layers) {
