@@ -453,4 +453,16 @@ class P505aTest {
         val look = FitnessLook(wlk(), "hid_" + "c".repeat(32), 1, 2, "0123456789abcdef", t0, "evo.x.v1.t0123456789abcdef", 1, "%064x".format(5), Wardrobe.READY)
         assertTrue("another hero's strength look is never drawn here", HeroCreator.lookChain(Wardrobe.wear(on(a), Wardrobe.LOOK, look.wlk, cur(a), setOf(look.wlk))!!, 1, listOf(look)).isEmpty())
     }
+
+    @Test fun f02b_recoveryRaisesOnlyItsOwnSlotsBaseline_anEarnedArmourLookStaysDue() {
+        var st = Wardrobe.noteVersion(on(withHero(base().copy(shards = 0)), level = 1), 1)
+        assertEquals(WardrobePeak(0, 0, 2), st.wardrobe.bases["1"])
+        st = st.copy(wardrobe = st.wardrobe.copy(peak = st.wardrobe.peak.copy(armor = 3))) // armour band 1 reached, not made yet
+        val key = Wardrobe.heroKey(st)
+        val j = job(Wardrobe.target(hid, 1, Wardrobe.jobTrigger(key, hid, 1, "w3")), "e", history = "h1", n = 3)
+        val rec = WardrobeJobs.recover(st, Identity.shown(st.identity)!!, listOf(j), "h1", "", t0)
+        assertEquals(3, rec.wardrobe.peak.weapon)
+        assertEquals("only the weapon baseline rises", WardrobePeak(3, 0, 2), rec.wardrobe.bases["1"])
+        assertEquals("the earned armour look is still due; weapon 1–2 are not asked", listOf(Wardrobe.BASE, "a1"), Wardrobe.due(rec.wardrobe, 1))
+    }
 }

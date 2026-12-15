@@ -236,10 +236,13 @@ object Wardrobe {
             trigger.startsWith("a") -> w.peak.copy(armor = maxOf(w.peak.armor, 3 * trigger.drop(1).toInt()))
             else -> w.peak
         }
-        // A recovered look never makes the triggers below it new: the version's baseline rises with it (no new request).
+        // A recovered look never makes the triggers below it new: the version's baseline rises with it (no new request),
+        // ONLY in the recovered look's own slot (closeout review: an armour look due but not made yet is never dropped).
         val vb = w.bases[v.toString()]
-        val bases = if (peak == w.peak || vb == null) w.bases
-            else w.bases + (v.toString() to WardrobePeak(maxOf(vb.weapon, peak.weapon), maxOf(vb.armor, peak.armor), vb.home))
+        val bases = if (peak == w.peak || vb == null) w.bases else w.bases + (v.toString() to when {
+            trigger.startsWith("w") -> vb.copy(weapon = maxOf(vb.weapon, peak.weapon))
+            else -> vb.copy(armor = maxOf(vb.armor, peak.armor))
+        })
         return st.copy(wardrobe = w.copy(looks = looks, peak = peak, bases = bases))
     }
 
@@ -249,7 +252,7 @@ object Wardrobe {
     /**
      * Review r1: stable, opaque ids. The same hero, version and trigger always get the same look id (a look re-attached
      * after a restore keeps its id, so a pinned look stays pinned) and the same job trigger `t<16 hex>`, so no job, picture
-     * or backup manifest shows which kind of milestone it was. [key] = the hero's seed for gear looks; the private box's
+     * or backup manifest shows which kind of milestone it was. [key] = the hero id for gear looks (readable, see DEFERRED F05); the private box's
      * own secret for fitness looks (WardrobeJobs), so a fitness job can't be matched from the hero file.
      */
     fun lookId(key: String, hid: String, v: Int, trigger: String) = "wlk_" + hmac(key, "look:$hid:v$v:$trigger").take(32)
