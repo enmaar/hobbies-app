@@ -376,5 +376,8 @@ class P505aTest {
         assertEquals(Gear.homes.lastIndex, Wardrobe.ownedMax(st.wardrobe, Wardrobe.HOME, cur(st)))
         assertNull(Wardrobe.wear(st, Wardrobe.ARMOR, "12", cur(st)))
         assertEquals(9, Wardrobe.peakNow(st, 7, t0).weapon)
+        val noted = Wardrobe.noteVersion(st, 1).wardrobe
+        assertEquals("triggers never past the last tier", listOf(Wardrobe.BASE), Wardrobe.triggers(noted, 1))
+        assertEquals(listOf(Wardrobe.BASE) + (1..9).map { "w$it" } + (1..3).map { "a$it" }, Wardrobe.triggers(noted.copy(bases = mapOf("1" to WardrobePeak())), 1))
     }
 }

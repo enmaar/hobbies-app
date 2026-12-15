@@ -154,7 +154,7 @@ private fun HomeButtons(h: Hero, state: AppState) {
             val home = h.state.home
             Button(enabled = !busy, onClick = { busy = true; scope.launch { try { handle(ctx.rpgStore.buyHome(home)) } finally { busy = false } } }, colors = ButtonDefaults.buttonColors(containerColor = C.Amber, contentColor = C.Bg)) { Text("Buy · 🪙 $cost") }
         }
-        if (buy != null && tick - buy.at < Wardrobe.UNDO_MS && h.state.home == buy.n) {
+        if (buy != null && tick - buy.at in 0 until Wardrobe.UNDO_MS && h.state.home == buy.n) {
             TextButton(onClick = { scope.launch { handle(ctx.rpgStore.undoHome()) } }) { Text("Undo purchase", color = C.Muted) }
         }
     }

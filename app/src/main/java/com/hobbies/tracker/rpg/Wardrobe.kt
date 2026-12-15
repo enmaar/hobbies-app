@@ -201,7 +201,9 @@ object Wardrobe {
     /** Every trigger version [v] has reached (baseline first), in order; empty before its baseline. */
     fun triggers(w: WardrobeState, v: Int): List<String> {
         val b = w.bases[v.toString()] ?: return emptyList()
-        return listOf(BASE) + ((b.weapon + 1)..w.peak.weapon).map { "w$it" } + ((band(b.armor) + 1)..band(w.peak.armor)).map { "a$it" }
+        // Review r2: clamped (a damaged peak from a restore or the online copy never plans looks for tiers that don't exist).
+        val pw = w.peak.weapon.coerceIn(0, 9)
+        return listOf(BASE) + ((b.weapon.coerceIn(0, 9) + 1)..pw).map { "w$it" } + ((band(b.armor.coerceIn(0, 9)) + 1)..band(w.peak.armor.coerceIn(0, 9))).map { "a$it" }
     }
 
     /** Triggers of version [v] without a look in the save yet (a new one, or one a restore took away: re-attached). */
