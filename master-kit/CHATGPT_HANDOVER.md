@@ -185,6 +185,8 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 
 10. **D199 (owner, 2026-12-14): more speed.** Up to 5 builds at once (stacking on unmerged branches allowed, re-checked before merge); small same-screen LOW-RISK batches combined (RISKY never); LOW-RISK = one internal review round; ChatGPT pack and phone test in the same evening session. RISKY limits unchanged.
 
+11. **D290 (owner, 2026-12-15).** RISKY save-format and migration PRs also merge automatically once ChatGPT and both internal reviewers are ≥ 9.0, the emulator run is green on the final code and the owner has said "phone ok" for it. Signing and release stay owner-merged.
+
 Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → Claude implements on a new branch, tests, writes the report, phone steps and a review prompt → owner phone test → ChatGPT review (score, defects, carry-forwards) → acceptance or one closeout → owner confirms → next batch. (After P4-03 acceptance, item 6 applies: internal reviewer subagents first, ChatGPT once per RISKY batch and at each phase end.)
 
 ## 8. How to update this file
