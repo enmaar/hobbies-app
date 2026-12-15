@@ -297,7 +297,8 @@ object Backups {
 
     /** A new dated file in the folder, read back and checked; then older backups of ours are removed (see [FolderBackup]). */
     private fun writeToFolder(c: Context, tree: Uri, text: String, data: BackupData) {
-        FolderBackup.write(SafFolder(c, tree), text, prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data))
+        FolderBackup.write(SafFolder(c, tree), text, prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data),
+            onPicturesSafe = { com.hobbies.tracker.generation.Generation.backedUp(c).addAll(it) })
     }
 
     /** Hobbies Test only (P4-12a device checks): the same folder backup, into [folder]. */
@@ -305,7 +306,8 @@ object Backups {
         // P4-12b: the private box's copies go into the same stand-in folder first (as in a real backup run).
         com.hobbies.tracker.privatebox.PrivateBox.writeCopies(c, folder)
         val data = build(c)
-        FolderBackup.write(folder, BackupFormat.encode(data), prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data))
+        FolderBackup.write(folder, BackupFormat.encode(data), prefix, isTest, KEEP_FOLDER, pictures = picturePlan(c, data),
+            onPicturesSafe = { com.hobbies.tracker.generation.Generation.backedUp(c).addAll(it) })
     } }
 
     /** A picked folder through Android's document picker ([dirId]: a subfolder inside it, P4-12a pictures). */

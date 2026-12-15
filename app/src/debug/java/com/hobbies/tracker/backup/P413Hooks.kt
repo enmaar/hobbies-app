@@ -39,7 +39,11 @@ import java.security.MessageDigest
  *   workshop          : P4-13b the AI Workshop page as data: WS_SUMMARY, WS_LINES (label/status/first, fixed texts only, in
  *                       page order), WS_OTHER_SAVE and WS_LEAK (true if any text holds a target, entitlement, job ID or key);
  *                       WS_PAGE_SHOWN / WS_PAGE_LINES: the real page was composed and how many job lines it listed.
- *   get               : counts (always printed last).
+ *   pic:backup        : P5-PICa a folder backup into the test folder (its picture copies are then "backed up"): PIC_BACKUP=ok|failed.
+ *   pic:raise:<cents> : P5-PICa (D306) the owner's raise tap for this month: PIC_RAISE=RAISED|REFUSED:<why>.
+ *   pic:raise_old:<cents> : the same tap shown for LAST month: must be refused.
+ *   pic:budget        : PIC_MONTH, PIC_NOTICE8, PIC_ASK_RAISE, PIC_OFFERS (the Workshop's view of the month).
+ *   get               : counts (always printed last; P5-PICa adds BACKED_UP, MOCK_ACKED, SERVER_COPIES, RUN_ACKED on run).
  */
 object P413Hooks {
     private const val VERSIONS_Q = "SELECT assetId, version, kind, sha256, bytes, mime, width, height, source, provider, model, promptVersion, " +
@@ -82,7 +86,7 @@ object P413Hooks {
                     val r = q.runOnce()
                     line("RUN_ASKED", r.asked); line("RUN_READY", r.ready); line("RUN_DEFERRED", r.deferred); line("RUN_OFFLINE", r.offline)
                     line("RUN_UNCERTAIN", r.uncertain); line("RUN_RETRY", r.retry); line("RUN_FAILED", r.failed); line("RUN_UNREACHABLE", r.unreachable)
-                    line("RUN_REATTACHED", r.reattached)
+                    line("RUN_REATTACHED", r.reattached); line("RUN_ACKED", r.acked)
                 }
                 cmd.startsWith("script:") -> mock.script(cmd.removePrefix("script:"))
                 cmd.startsWith("down:") -> mock.setDown(cmd.removePrefix("down:"), true)
@@ -150,6 +154,22 @@ object P413Hooks {
                     line("WS_PAGE_SHOWN", com.hobbies.tracker.ui.screens.WorkshopState.shown)
                     line("WS_PAGE_LINES", com.hobbies.tracker.ui.screens.WorkshopState.linesDrawn)
                 }
+                cmd == "pic:backup" -> {
+                    val folder = FileDocStore(java.io.File(app.filesDir, "test-backup-folder"))
+                    Backups.testFolder = folder
+                    line("PIC_BACKUP", runCatching { Backups.writeToFolderForTest(app, folder) }.fold({ "ok" }, { "failed: " + Backups.friendly(it) }))
+                }
+                cmd.startsWith("pic:raise:") || cmd.startsWith("pic:raise_old:") -> {
+                    val cents = cmd.substringAfterLast(':').toLong()
+                    val month = if (cmd.startsWith("pic:raise_old:")) java.time.YearMonth.parse(mock.month()).minusMonths(1).toString() else mock.month()
+                    line("PIC_RAISE", when (val r = q.raise(cents, month)) { is com.hobbies.tracker.generation.GenRaise.Raised -> "RAISED"; is com.hobbies.tracker.generation.GenRaise.Refused -> "REFUSED:" + r.why })
+                }
+                cmd == "pic:budget" -> {
+                    val b = q.budget()
+                    line("PIC_MONTH_OK", b?.month == mock.month()); line("PIC_NOTICE8", b?.notice8)
+                    line("PIC_ASK_RAISE", b != null && com.hobbies.tracker.generation.Workshop.askRaise(b, com.hobbies.tracker.generation.Workshop.view(q.jobs(), Generation.history(app))))
+                    line("PIC_OFFERS", b?.offers?.joinToString("|"))
+                }
                 cmd == "get" -> Unit
                 else -> line("UNKNOWN_COMMAND", cmd)
             }
@@ -174,5 +194,6 @@ object P413Hooks {
         line("LIB_DB_VERSION", Libraries.database(app).openHelper.readableDatabase.version)
         line("READY_TARGETS", jobs.filter { it.state == GenState.READY }.joinToString("|") { "${it.targetAsset}@${it.storedVersion}" })
         line("HISTORY_SET", Generation.history(app) != null)
+        line("BACKED_UP", Generation.backedUp(app).size); line("MOCK_ACKED", st.acked.size); line("SERVER_COPIES", mock.serverCopies())
     }
 }

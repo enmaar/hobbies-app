@@ -6,3 +6,8 @@ verify_jwt = false
 [functions.hobbies-pair]
 # "redeem" is used before signing in; "create" checks the phone's login itself.
 verify_jwt = false
+
+[functions.pictures-gateway]
+# P5-PICa (D301): the in-app picture gateway. NOT deployed until the P5-PICb owner card (rule 8). JWT verification on;
+# the function also checks the owner's id and the real app's install-key signature itself.
+verify_jwt = true

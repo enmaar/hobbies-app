@@ -27,7 +27,7 @@ object Workshop {
         val spoken: String get() = "$label, $status" + if (ownerFirst) ", done first" else ""
     }
 
-    data class View(val lines: List<Line>, val otherSave: Int) {
+    data class View(val lines: List<Line>, val otherSave: Int, val waitingBudget: Int = 0) {
         fun section(s: Section) = lines.filter { it.section == s }
         val summary: String get() {
             val ready = section(Section.READY).size; val way = section(Section.ON_ITS_WAY).size; val you = section(Section.NEEDS_YOU).size
@@ -38,6 +38,23 @@ object Workshop {
             ).joinToString(" · ")
         }
     }
+
+    private fun eur(c: Long) = if (c % 100 == 0L) "€${c / 100}" else "€%d.%02d".format(c / 100, c % 100)
+
+    /** P5-PICa (D132/D133): the calm EUR 8 line of the month (amounts only), or null. */
+    fun budgetNote(b: GenBudget?): String? =
+        if (b == null || !b.open || !b.notice8) null else "This month's pictures: ${eur(b.committedCents)} of ${eur(b.ceilingCents)} used."
+
+    /** P5-PICa (D306): ask "Allow up to EUR N this month?" when the month is full or a picture waits for the budget. */
+    fun askRaise(b: GenBudget?, v: View): Boolean = b != null && b.open && b.offers.isNotEmpty() && (b.askRaise || v.waitingBudget > 0)
+
+    fun raiseText(b: GenBudget): String =
+        "This month's picture budget (${eur(b.ceilingCents)}) is used up. Allow more this month? Only this month; next month starts at €10 again."
+
+    fun offerLabel(c: Long) = "Allow up to ${eur(c)}"
+
+    /** P5-PICa: a picture whose server copy is gone and that no backup copy could bring back. */
+    const val LOST_TEXT = "Lost: no copy left. Try again buys it again"
 
     /** The words after "Check now" (null run = there is no queue here). */
     fun checkMessage(r: GenQueue.Run?): String = when {
@@ -87,11 +104,12 @@ object Workshop {
         val lines = newest.sortedWith(GenRules.ORDER).map { j ->
             val waiting = !j.state.final && j.state !in GenQueue.DELIVERED_STEPS
             Line(
-                jobId = j.jobId, label = label(j.category), status = status(j.state), section = sectionOf(j.state),
+                jobId = j.jobId, label = label(j.category), status = if (j.reason == GenQueue.LOST) LOST_TEXT else status(j.state), section = sectionOf(j.state),
                 ownerFirst = j.priority == GenRules.OWNER_FIRST, canPrioritize = waiting, canCancel = waiting,
                 canTryAgain = j.state == GenState.PERMANENT_FAILURE || j.state == GenState.CANCELLED_UNRELEASED,
             )
         }
-        return View(lines, jobs.count { history == null || it.history != history || it.state == GenState.STALE_DEPENDENCY })
+        return View(lines, jobs.count { history == null || it.history != history || it.state == GenState.STALE_DEPENDENCY },
+            waitingBudget = mine.count { it.state == GenState.DEFERRED_BUDGET })
     }
 }

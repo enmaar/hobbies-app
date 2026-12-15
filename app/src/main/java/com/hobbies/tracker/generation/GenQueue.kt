@@ -50,6 +50,15 @@ class GenQueue(
     private val history: () -> String?,
     private val now: () -> Long = System::currentTimeMillis,
     private val newJobId: () -> String = GenRules::newJobId,
+    /** P5-PICa (D303): this picture (sha256) has a checked copy in the backup folder (a backup that used it succeeded). */
+    private val backedUp: (String) -> Boolean = { false },
+    /** P5-PICa: the logical keys whose server copy this phone already confirmed (local only, never in a backup). */
+    private val acks: AckStore = AckStore.Memory(),
+    /**
+     * P5-PICa (§2.9, closes P4-12a A-N3 for generated pictures): puts a picture's bytes back from the backup folder's
+     * copies (checked like a restore) when its server copy is gone. True when the library now has them.
+     */
+    private val repair: suspend (assetId: String, version: Int) -> Boolean = { _, _ -> false },
 ) {
     private val lock = Mutex()
     /** The save this pass works for: the restore generation and the history it started with (F04). */
@@ -65,10 +74,17 @@ class GenQueue(
     data class Run(
         val asked: Int = 0, val ready: Int = 0, val stored: Int = 0, val deferred: Int = 0, val offline: Int = 0,
         val uncertain: Int = 0, val retry: Int = 0, val failed: Int = 0, val cancelled: Int = 0, val stale: Int = 0,
-        val unreachable: Boolean = false, val rejected: String? = null, val reattached: Int = 0,
+        val unreachable: Boolean = false, val rejected: String? = null, val reattached: Int = 0, val acked: Int = 0,
     )
 
     suspend fun jobs(): List<GenJob> = store.all()
+
+    /** P5-PICa: the month's read-out from the gateway's last answer (null until it answered once). */
+    fun budget(): GenBudget? = gateway.budget()
+
+    /** P5-PICa (D306): the owner's tap on "Allow up to EUR N" for [month] (the month the question was shown for). */
+    suspend fun raise(newTotalCents: Long, month: String): GenRaise =
+        try { gateway.raise(newTotalCents, month, now()) } catch (e: IOException) { GenRaise.Refused("the art service can't be reached; try again later", null) }
 
     suspend fun plan(r: GenRequest): Planned = lock.withLock {
         GenRules.problem(r)?.let { why ->
@@ -121,6 +137,16 @@ class GenQueue(
         }
         // 3. Pictures already delivered: check, store and download (also after a crash in the middle).
         for (j in store.all().filter { it.state in DELIVERED_STEPS }) run = tally(run, finish(j))
+        // 3b. P5-PICa (D303): a picture that is READY here AND has a checked copy in the backup folder is confirmed to the
+        //     gateway, which then deletes its server copy. Only after both; asking again is harmless.
+        for (j in store.all().filter { it.state == GenState.READY && it.history == h && it.asset?.source?.startsWith("gen:") == true && !acks.has(it.logicalKey) }) {
+            val a = j.asset!!
+            if (!backedUp(a.sha256)) continue
+            val row = j.storedVersion?.let { library.row(j.targetAsset, it) }
+            if (row == null || row.state != DownloadState.READY || row.sha256 != a.sha256) continue
+            val ok = try { gateway.ack(j.logicalKey, a.sha256) } catch (e: IOException) { break }
+            if (ok) { acks.add(j.logicalKey); store.event(GenEvent(now(), "gen-acked", j.jobId, "server copy may go")); run = run.copy(acked = run.acked + 1) }
+        }
         // 4. Ask about the rest, in priority order, in batches of at most GenWire.MAX_JOBS (F06): each batch is written
         //    as DISPATCHED just before it goes out, so after a crash exactly the jobs that may have been sent are asked again.
         val due = store.all().filter { it.state.askable && it.history == h && it.privacy == GenPrivacy.ORDINARY }.sortedWith(GenRules.ORDER)
@@ -231,8 +257,13 @@ class GenQueue(
                 is Fetched.Ready, is Fetched.AlreadyReady -> save(j.copy(state = GenState.READY, reason = null), "gen-ready").state
                 // Review B-F2: the library gave up on these bytes (wrong bytes every time, or not the declared picture):
                 // that is a failed try, not a wait.
-                is Fetched.Failed -> if (f.v.state == DownloadState.FAILED) failedTry(j, "the delivered picture's bytes were damaged")
-                    else save(j.copy(reason = "download: ${f.reason}"), null).state
+                is Fetched.Failed -> when {
+                    f.v.state == DownloadState.FAILED -> failedTry(j, "the delivered picture's bytes were damaged")
+                    // P5-PICa (§2.9): the server copy is gone. Missing bytes NEVER start a paid try: the picture comes back from
+                    // the backup folder's copy, or the job tells the owner it is lost (only their "Try again" buys it again).
+                    f.reason.contains(GoneException.GONE) -> lostOrRepaired(j, again)
+                    else -> save(j.copy(reason = "download: ${f.reason}"), null).state
+                }
                 // Its row vanished (a restore ran in between): store it again once from the job's record (B-F1).
                 is Fetched.Unknown -> if (again) save(j.copy(reason = "download later: its picture row is gone"), null).state
                     else finish(save(j.copy(state = GenState.VALIDATED, reason = "its picture was not in the library (restore); stored again"), "gen-reattach"), again = true)
@@ -241,6 +272,14 @@ class GenQueue(
             }
         }
         return j.state
+    }
+
+    private suspend fun lostOrRepaired(j: GenJob, again: Boolean): GenState {
+        if (!again && repair(j.targetAsset, j.storedVersion!!)) {
+            store.event(GenEvent(now(), "gen-repaired", j.jobId, "picture put back from the backup folder"))
+            return finish(j, again = true)
+        }
+        return save(j.copy(state = GenState.PERMANENT_FAILURE, reason = LOST), "gen-lost").state
     }
 
     sealed interface CancelResult {
@@ -303,5 +342,7 @@ class GenQueue(
     companion object {
         val DELIVERED_STEPS = setOf(GenState.RESULT_RECEIVED, GenState.VALIDATED, GenState.STORED)
         const val MAX_VERSION_STEPS = 50
+        /** P5-PICa: the reason of a picture whose server copy is gone and that no backup copy could bring back. */
+        const val LOST = "lost: no server copy and no backup copy left; only the owner's Try again buys it again"
     }
 }

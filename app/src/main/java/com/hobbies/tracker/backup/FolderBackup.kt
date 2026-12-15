@@ -54,6 +54,8 @@ object FolderBackup {
         now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         random: () -> Int = { kotlin.random.Random.nextInt() },
         pictures: PictureCopies.Plan? = null,
+        /** P5-PICa (D303): told which pictures now have a checked copy in the folder (only after this backup succeeded). */
+        onPicturesSafe: (Set<String>) -> Unit = {},
     ): String {
         // P4-12a (D153): every picture file this backup needs gets a checked copy first, so a backup file in the folder
         // never points to pictures that aren't there. Any failure stops the backup before its file is written.
@@ -79,6 +81,7 @@ object FolderBackup {
             runCatching { store.delete(doc.id) }
             throw e
         }
+        if (pictureFolder != null) runCatching { onPicturesSafe(pictures!!.needed.keys) }
         prune(store, doc.id, prefix, isTestApp, keep)
         // P4-12a: old picture copies no kept backup needs any more (never fails the new backup).
         if (pictures != null) runCatching {
@@ -302,5 +305,36 @@ object PictureRestore {
             if (!done) return "a picture (${e.key}) is $why."
         }
         return null
+    }
+}
+
+/**
+ * P5-PICa (design §2.9, closes P4-12a A-N3 for generated pictures): a picture whose bytes are missing on this phone and
+ * whose server copy is gone is put back from the backup folder's checked copies, exactly as a restore does it
+ * ([com.hobbies.tracker.pictures.PictureLibrary.adopt]: staged, length/SHA-256/type/size checked, atomic), then attached
+ * without any network. Never buys anything.
+ */
+object PictureRepair {
+    private const val SLACK = 64L * 1024
+
+    /** True when the row [assetId]@[version] is READY afterwards. [copies]: the backup folder's picture subfolder, or null. */
+    suspend fun one(lib: com.hobbies.tracker.pictures.PictureLibrary, assetId: String, version: Int, copies: DocStore?): Boolean {
+        val row = lib.row(assetId, version) ?: return false
+        if (row.state == com.hobbies.tracker.pictures.DownloadState.READY) return true
+        if (copies == null) return false
+        val e = com.hobbies.tracker.pictures.PictureEntry.of(row)
+        for (d in runCatching { PictureCopies.candidates(copies, row.sha256) }.getOrDefault(emptyList())) {
+            val r = runCatching { lib.adopt(e) { java.io.ByteArrayInputStream(copies.readBytes(d.id, e.bytes + SLACK)) } }.getOrNull() ?: continue
+            if (r is com.hobbies.tracker.pictures.PictureLibrary.Adopted.Refused) continue
+            val f = lib.fetch(assetId, version)
+            return f is com.hobbies.tracker.pictures.Fetched.Ready || f is com.hobbies.tracker.pictures.Fetched.AlreadyReady
+        }
+        return false
+    }
+
+    /** Every BROKEN row (a missing or damaged file) that has a good copy in the folder. Returns how many came back. */
+    suspend fun broken(lib: com.hobbies.tracker.pictures.PictureLibrary, copies: DocStore?): Int {
+        if (copies == null) return 0
+        return lib.rows().filter { it.state == com.hobbies.tracker.pictures.DownloadState.BROKEN }.count { one(lib, it.assetId, it.version, copies) }
     }
 }

@@ -563,3 +563,17 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   set-aside copy exists (its reservations are then lost; the save still holds its own versions).
 - **B-C4 (closeout review, low):** a Start/Continue tapped in the same instant an import begins can still be handed a number
   the import reserves a moment later; the import then stops ("meanwhile"), nothing is corrupted.
+
+## P5-PICa dispositions (design §6b), 2026-12-15
+- **Done in P5-PICa:** P4-13a final closeout F04 (download outside the library lock, late bytes quarantined); P4-13a
+  review A-F4 (install key binds the app identity to the channel); closeout A-N2 (the backup's picture check no longer
+  waits for a download); P4-13a L-02 (a READY job whose server copy is gone is repaired from the backup folder or ends
+  "Lost"; never a paid try from missing bytes).
+- **Partly:** closeout A-N3 / B-3: generated pictures are repaired from the backup folder; other damaged library files
+  are still set aside (unchanged).
+- **Re-dated to P5-PICb (route approval):** L-03, N-1 and "trusted view": the app route uses the same runner core as the
+  lab (`runBatch`), unchanged here; re-check when the paid adapter and route approval land. P4-13a JOB_BIND growth,
+  L-01 index, N-2 / NULL-rights checks stay with P5-PICb as designed.
+- **New (P5-PICa, low):** a `DEFERRED_BUDGET` job resuming next month is proved by the existing queue tests, not at
+  database-clock level; the 8 EUR / pop-up flags follow the journal's notices (cap minus margin), so they can show a
+  little before the exact amount.

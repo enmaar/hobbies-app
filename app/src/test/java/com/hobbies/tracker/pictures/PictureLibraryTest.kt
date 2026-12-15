@@ -558,6 +558,76 @@ class PictureLibraryTest {
             assertFalse(p, t.contains("path=\"library/\""))
         }
     }
+
+    // ---- P5-PICa: P4-13a final closeout F04 (mandatory before any remote download) ----
+
+    /** Runs [block] from inside a download (the source's read). If the library lock were held there, this would hang. */
+    private fun duringDownload(block: suspend () -> Unit): (ByteArray) -> InputStream = { bytes ->
+        runBlocking { kotlinx.coroutines.withTimeout(5_000) { block() } }
+        ByteArrayInputStream(bytes)
+    }
+
+    @Test fun f04_a_slow_download_never_holds_the_library_lock_and_a_restore_meanwhile_gets_no_late_bytes() = runBlocking {
+        val b = png(64, 48, 41)
+        lib.register(entry("f04.a", b))
+        var restored = false
+        // A restore runs to its end WHILE the bytes are still coming in (it would time out if the lock were held).
+        behaviour["test:f04.a"] = duringDownload { lib.paused { gen = 7L; restored = true } }
+        val r = lib.fetch("f04.a", 1)
+        assertTrue("the restore finished during the download", restored)
+        assertTrue(r is Fetched.Stale)
+        assertEquals(DownloadState.QUEUED, store.get("f04.a", 1)!!.state)
+        assertEquals(0, blobCount()); assertEquals(1, quarantineCount()); assertEquals(0, stagingCount())
+        behaviour.clear()
+        assertTrue(lib.fetch("f04.a", 1) is Fetched.Ready) // the next download belongs to the new generation
+    }
+
+    @Test fun f04_other_library_work_runs_during_a_download_and_a_replaced_row_is_never_touched() = runBlocking {
+        val b = png(64, 48, 42); val other = png(64, 48, 43)
+        lib.register(entry("f04.b", b))
+        // During the download: another picture registers, and an exact restore replaces this row with other bytes.
+        behaviour["test:f04.b"] = duringDownload {
+            assertTrue(lib.register(entry("f04.c", other)) is Registered.New)
+            lib.paused { lib.replaceForRestore(listOf(PictureEntry.of(entry("f04.b", other).copy(state = DownloadState.QUEUED)))) }
+        }
+        val r = lib.fetch("f04.b", 1)
+        assertTrue(r is Fetched.Stale)
+        val row = store.get("f04.b", 1)!!
+        assertEquals(sha(other), row.sha256)  // the restored row is left exactly as the restore wrote it
+        assertEquals(DownloadState.QUEUED, row.state)
+        assertEquals(0, blobCount()); assertEquals(1, quarantineCount())
+    }
+
+    @Test fun f04_fetchIf_checks_the_callers_save_again_when_the_bytes_arrive() = runBlocking {
+        val b = png(64, 48, 44)
+        lib.register(entry("f04.d", b))
+        var ours = true
+        behaviour["test:f04.d"] = duringDownload { ours = false }   // the save changed while the bytes came in
+        val r = lib.fetchIf("f04.d", 1, 0L) { ours }
+        assertTrue(r is Fetched.Stale)
+        assertEquals(DownloadState.QUEUED, store.get("f04.d", 1)!!.state); assertEquals(0, blobCount())
+        assertNull(lib.fetchIf("f04.d", 1, 0L) { false })            // not ours before the start: nothing is read
+    }
+
+    @Test fun f04_drain_downloads_one_by_one_without_holding_the_lock() = runBlocking {
+        val a = png(64, 48, 45); val c = png(64, 48, 46)
+        lib.register(entry("f04.e", a)); lib.register(entry("f04.f", c))
+        var checked = false
+        behaviour["test:f04.e"] = duringDownload { checked = lib.verifyAll().checked >= 0 }   // a library check runs meanwhile
+        val r = lib.drain()
+        assertTrue(checked)
+        assertEquals(2, r.count { it is Fetched.Ready })
+        assertEquals(0, stagingCount())
+    }
+
+    @Test fun f04_a_cancelled_download_leaves_no_staging_file_and_no_downloading_row() = runBlocking {
+        val b = png(64, 48, 47)
+        lib.register(entry("f04.g", b))
+        behaviour["test:f04.g"] = { throw kotlinx.coroutines.CancellationException("closed") }
+        val r = runCatching { lib.fetch("f04.g", 1) }
+        assertTrue(r.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(DownloadState.QUEUED, store.get("f04.g", 1)!!.state); assertEquals(0, stagingCount())
+    }
 }
 
 class PictureRouteTest {

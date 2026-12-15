@@ -128,7 +128,11 @@ jobs:
           node scripts/lab-workflow-check.mjs --self-test && node scripts/lab-workflow-check.mjs
           # Precondition 1: Claude's safety lock blocks the lab branch, deployment approvals and environment/ruleset writes.
           python3 .claude/hooks/test_hooks.py
-          for t in arith f01-f02 f03 f04-f06 enforcement round1 round2 closeout p4-10 p4-13; do node finance/tests/$t.test.mjs; done
+          for t in arith f01-f02 f03 f04-f06 enforcement round1 round2 closeout p4-10 p4-13 p5-pic; do node finance/tests/$t.test.mjs; done
+          # P5-PICa: the in-app picture gateway's core also under Deno (the Edge Function runtime), and the function type-checks.
+          (cd finance && npm install --no-save --no-audit --no-fund --ignore-scripts deno@2.9.9 > /dev/null)
+          DENO_NO_UPDATE_CHECK=1 finance/node_modules/.bin/deno run -A finance/tests/p5-pic.test.mjs
+          DENO_NO_UPDATE_CHECK=1 finance/node_modules/.bin/deno check --config supabase/functions/pictures-gateway/deno.json supabase/functions/pictures-gateway/index.ts
           # The journal survives a database restart (same chain, same state, in-flight held, spending continues).
           node finance/tests/restart.test.mjs before
           docker restart ${{ job.services.postgres.id }} > /dev/null
