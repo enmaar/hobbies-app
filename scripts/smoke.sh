@@ -3754,6 +3754,19 @@ r=$(hook --es test_p505a "strip,pump"); echo "$r" | grep -E "^(READY|LOOKS|EVO_J
 p505a "looks the save lost are re-attached from their jobs, nothing asked again" "$(val "$r" READY)/$(val "$r" LOOKS)/$(val "$r" EVO_JOBS)" "$nt/$nt/$nt"
 r=$(hook --es test_p505a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ACTIVE|AUDIT)="
 p505a "restore brings the wardrobe back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ACTIVE)/$(val "$r" AUDIT)" "Restored/true/true/true"
+# Fitness looks (AC 8, D202): with the private box and fitness on, a SYNTHETIC strength stage makes one look kept only in
+# the box; every job has the same opaque trigger shape; the hero file and the online row hold no stage, token or key.
+hook --es test_p412b "reset,on" > /dev/null
+hook --es test_p416 "clock:0,on" > /dev/null
+r=$(hook --es test_p505a "fit:stage:1,pump"); echo "$r" | grep -E "^(FIT_LOOKS|FIT_READY|FIT_KEY|EVO_OPAQUE|FIT_IN_HERO|CLOUD_FIT)="
+p505a "a strength stage makes one look in the private box, jobs stay opaque" "$(val "$r" FIT_LOOKS)/$(val "$r" FIT_READY)/$(val "$r" FIT_KEY)/$(val "$r" EVO_OPAQUE)/$(val "$r" FIT_IN_HERO)/$(val "$r" CLOUD_FIT)" "1/1/true/true/false/false"
+fj=$(val "$r" EVO_JOBS)
+r=$(hook --es test_p505a "fit:wear"); echo "$r" | grep -E "^(WEAR|WORN|FIGURE)="
+p505a "the stronger look is worn by its opaque id and drawn" "$(val "$r" WEAR)/$(val "$r" WORN | cut -d/ -f4)/$(val "$r" FIGURE)/$(val "$r" FIT_IN_HERO)/$(val "$r" CLOUD_FIT)" "SAVED/look/true/false/false"
+r=$(hook --es test_p505a "pump"); p505a "a second pass makes no second fitness look or job" "$(val "$r" FIT_LOOKS)/$(val "$r" EVO_JOBS)" "1/$fj"
+hook --es test_p505a "wear:look:follow" > /dev/null
+hook --es test_p416 "off" > /dev/null
+hook --es test_p412b reset > /dev/null
 # Later sections (screenshots) see the power look and the class look again (everything stays kept).
 hook --es test_p505a "wear:look:follow,wear:home:follow,wear:weapon:follow,wear:armor:follow" > /dev/null
 hook --es test_p504a "show:class" > /dev/null

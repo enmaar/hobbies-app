@@ -570,3 +570,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Big-achievement triggers (D173 list) are added by the batch that defines that list (P6-01 / G14), as `wardrobe` triggers of their own.
 - The Wardrobe page shows tier names and states only; owned-tier pictures per strip tile (house thumbnails, weapon art) come with P5-05b's pictures.
 - I07 consumers (P6-05 residences, P6-08 museum) read `wardrobe.v`, the worn `home` pointer and `home`.
+- Review r1 (residual, owner card): the backup's picture list (P4-12) shows when each evolution picture was made, also a stronger look's; no stage, kind or week is readable. A turned-off-and-reset private box gets a new secret, so its strength looks would be asked again (P5-05b: dedup by the box backup).
+- Review r1: no Compose UI test for the Wardrobe page's car/bedtime gate (AC 12) or the busy Buy button; covered by code review and `HeroCreator.calm`.

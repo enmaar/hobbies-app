@@ -5,7 +5,6 @@ import com.hobbies.tracker.backup.BackupFormat
 import com.hobbies.tracker.backup.Inspection
 import com.hobbies.tracker.backup.PortableSettings
 import com.hobbies.tracker.data.Ids
-import com.hobbies.tracker.fitness.FitnessIds
 import com.hobbies.tracker.generation.GenAsset
 import com.hobbies.tracker.generation.GenJob
 import com.hobbies.tracker.generation.GenKeys
@@ -14,8 +13,6 @@ import com.hobbies.tracker.generation.GenRules
 import com.hobbies.tracker.generation.GenState
 import com.hobbies.tracker.generation.HeroCreator
 import com.hobbies.tracker.generation.WardrobeJobs
-import com.hobbies.tracker.habit.HabitView
-import com.hobbies.tracker.privatebox.PrivateClaim
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -31,8 +28,8 @@ import java.io.File
  * P5-05a (D200–D203): the wardrobe record. Covers the design's acceptance criteria that are pure rules: AC 1 (B27-T02, wear
  * changes nothing earned; locked can't be worn), AC 2 (purchase, Undo, re-buy ref), AC 3 (fallback chain), AC 4 (one job per
  * trigger, re-attach after restore, a surprise Undo never raises a tier), AC 5 (identity version + sheet SHA on every look),
- * AC 6 (pin stays), AC 7 (baseline, no back-fill), AC 8 / 8b (fitness looks: once, after activation, only in the box,
- * opaque online), AC 10 (format 21, format-20 app refuses, golden v20 file, merge/replace keep looks), AC 10b (I07 worn house).
+ * AC 6 (pin stays), AC 7 (baseline, no back-fill), AC 8b (fitness looks: never in the hero file,
+ * opaque online; AC 8 itself is in fitness/P505aFitnessTest), AC 10 (format 21, format-20 app refuses, golden v20 file, merge/replace keep looks), AC 10b (I07 worn house).
  */
 class P505aTest {
     private val t0 = 1_796_040_000_000L
@@ -224,7 +221,7 @@ class P505aTest {
         assertEquals("job_" + "%032x".format(3), j.jobId)
         val back = Wardrobe.attach(restored, 1, "w3", t0 + 9, sheetSha, ::wlk, j.targetAsset, 1, j.asset!!.sha256, j.jobId)
         assertEquals(Wardrobe.READY, back.wardrobe.looks.single().state)
-        assertNull("another save history's job never counts", WardrobeJobs.ready(jobs.drop(1).dropLast(0).filter { it.history == "other" }, Wardrobe.target(hid, 1, "w3"), "h1"))
+        assertNull("another save history's job never counts", WardrobeJobs.ready(jobs.filter { it.history == "other" }, Wardrobe.target(hid, 1, "w3"), "h1"))
     }
 
     @Test fun ac3_fallbackChain_neverEmpty_noPictureDeleted() {
@@ -238,32 +235,14 @@ class P505aTest {
 
     // ------------------------------------------------------------------ AC 8 / 8b: fitness looks (I02, D202)
 
-    private fun view(claims: Map<Int, Long>, looks: List<FitnessLook> = emptyList(), bonus: Boolean = true): HabitView {
-        val c = claims.map { (n, at) -> PrivateClaim(FitnessIds.muscle(n), at, 0) } + (if (bonus) listOf(PrivateClaim("habit:fitness:2026-12-14:bonus3", t0 + 10, 5)) else emptyList())
-        return HabitView(emptyMap(), emptyMap(), c.associateBy { it.eventId }, 1, looks.map { WardrobeJobs.record(it, t0) })
-    }
-
-    @Test fun ac8_strengthStage_afterActivation_oneLookOnce_noRetro_bonusMakesNone() {
-        val st = on(withHero(base()), now = t0)
-        val ver = Identity.shown(st.identity)!!
-        assertEquals("stage 1 before activation: baseline only; stage 2 after: one look; the bonus never", listOf(2), WardrobeJobs.stagesDue(view(mapOf(1 to t0 - 1, 2 to t0 + 5)), st, ver))
-        val look = FitnessLook(wlk(), 1, 2, "0123456789abcdef", t0 + 6)
-        assertTrue("recorded once: due no more", WardrobeJobs.stagesDue(view(mapOf(1 to t0 - 1, 2 to t0 + 5), listOf(look)), st, ver).isEmpty())
-        assertEquals(listOf(look), WardrobeJobs.fitnessLooks(view(emptyMap(), listOf(look))))
-        assertEquals("one record per version and stage", WardrobeJobs.record(look, t0).id, WardrobeJobs.record(look.copy(wlk = wlk(), token = "fedcba9876543210"), t0 + 1).id)
-        assertTrue("not started: nothing", WardrobeJobs.stagesDue(view(mapOf(2 to t0 + 5)), base().let(::withHero), ver).isEmpty())
-        // A missed week removes nothing: the look record stays whatever the claims say.
-        assertEquals(1, WardrobeJobs.fitnessLooks(view(emptyMap(), listOf(look), bonus = false)).size)
-    }
-
     @Test fun ac8b_fitnessNeverInTheHeroFile_jobKeyOpaque_onlineOnlyTheWornId() {
         var st = on(withHero(base()))
-        val look = FitnessLook(wlk(), 1, 3, "0123456789abcdef", t0 + 6, "evo.$hid.v1.f0123456789abcdef", 1, "%064x".format(5), Wardrobe.READY)
+        val look = FitnessLook(wlk(), 1, 3, "0123456789abcdef", t0 + 6, "evo.$hid.v1.t0123456789abcdef", 1, "%064x".format(5), Wardrobe.READY)
         st = Wardrobe.wear(st, Wardrobe.LOOK, look.wlk, cur(st), setOf(look.wlk))!!
         val heroJson = json.encodeToString(RpgState.serializer(), st)
         assertFalse(heroJson.contains("fitlook")); assertFalse(heroJson.contains("muscle")); assertFalse(heroJson.contains("0123456789abcdef"))
         assertTrue(heroJson.contains(look.wlk))
-        val req = WardrobeJobs.request(hid, Identity.shown(st.identity)!!, "f${look.token}")
+        val req = WardrobeJobs.request(hid, Identity.shown(st.identity)!!, "t${look.token}")
         assertFalse("the job carries no stage", req.targetAsset.contains("s3") || req.entitlementRef.contains("muscle"))
         val sum = Wardrobe.summary(st, cur(st))!!
         assertEquals(look.wlk, sum["wornLook"])
@@ -271,7 +250,7 @@ class P505aTest {
         // On a phone without that box record the pointer is simply not worn (falls back).
         assertNull(Wardrobe.worn(st, cur(st)).look)
         assertEquals(look.wlk, Wardrobe.worn(st, cur(st), setOf(look.wlk)).look)
-        assertEquals("evo.$hid.v1.f0123456789abcdef" to 1, HeroCreator.lookChain(st, 1, listOf(look)).first())
+        assertEquals("evo.$hid.v1.t0123456789abcdef" to 1, HeroCreator.lookChain(st, 1, listOf(look)).first())
     }
 
     // ------------------------------------------------------------------ AC 10 / 10b: format, sync, house
@@ -336,5 +315,66 @@ class P505aTest {
         assertTrue("wlk" in Ids.KINDS)
         assertTrue(Wardrobe.ID.matches(Ids.minted("wlk")))
         assertNotNull(GenKeys.historyId(1, 2))
+    }
+
+    // ------------------------------------------------------------------ review round 1
+
+    @Test fun r1_undoRefusedAfterAnyLaterGoldLoss_surpriseTakeBackOrCorrection_noFarming() {
+        val bought = Shop.home(on(base()), t0)!!
+        // A later line that lowers gold (a surprise take-back, a correction): the refund would give back used gold.
+        val taken = Ledger.record(bought, bought.copy(gold = bought.gold - 50), "surprise:x:undo", Ledger.CORRECTION, t0 + 1_000)
+        assertTrue(Wardrobe.undoHome(taken, t0 + 2_000) is Wardrobe.Undo.No)
+        val comp = Ledger.record(bought, bought.copy(gold = bought.gold - 1), "fix:x", Ledger.COMP, t0 + 1_000)
+        assertTrue(Wardrobe.undoHome(comp, t0 + 2_000) is Wardrobe.Undo.No)
+        // A later line that only adds gold (a reward) keeps the Undo (the refund is exactly the price).
+        val paid = Ledger.record(bought, bought.copy(gold = bought.gold + 40, goldEarned = bought.goldEarned + 40), "kill:9", Ledger.LOOT, t0 + 1_000)
+        val u = Wardrobe.undoHome(paid, t0 + 2_000) as Wardrobe.Undo.Ok
+        assertEquals(bought.gold + 40 + Gear.homeCost[2], u.st.gold)
+        assertTrue(Ledger.audit(u.st).ok)
+    }
+
+    @Test fun r1_aPurchaseDatedAhead_isNotOwnedYet_andAWrongShownHomeBuysNothing() {
+        val bought = Shop.home(on(base()), t0 + 10 * 60_000)!! // the clock moved back after buying
+        assertTrue(Wardrobe.canUndoHome(bought, t0))
+        assertEquals(2, Wardrobe.advance(bought, 7, 0, t0).wardrobe.peak.home)
+    }
+
+    @Test fun r1_lookIdsAndJobTriggers_stableAndOpaque_fitnessKeyedByTheBox() {
+        val k = Wardrobe.heroKey(base())
+        val a = Wardrobe.lookId(k, hid, 1, "w3")
+        assertEquals("same hero, version, trigger: same id (a re-attached look keeps its pin)", a, Wardrobe.lookId(k, hid, 1, "w3"))
+        assertTrue(Wardrobe.ID.matches(a))
+        assertTrue(a != Wardrobe.lookId(k, hid, 1, "w4") && a != Wardrobe.lookId(k, hid, 2, "w3") && a != Wardrobe.lookId("wardrobe:1", hid, 1, "w3"))
+        val shape = Regex("^t[0-9a-f]{16}$")
+        listOf(Wardrobe.BASE, "w1", "a2").forEach { assertTrue(shape.matches(Wardrobe.jobTrigger(k, hid, 1, it))) }
+        assertTrue(GenRules.TARGET.matches(Wardrobe.target(hid, 1, Wardrobe.jobTrigger(k, hid, 1, "a3"))))
+    }
+
+    @Test fun r1_replaceWithAnotherHero_keepsThisPhonesWardrobe_sameHeroKeepsLocalLooksFirst() {
+        var local = Wardrobe.noteVersion(on(withHero(base())), 1)
+        local = Wardrobe.attach(local, 1, Wardrobe.BASE, t0, "x", ::wlk, "evo.$hid.v1.base", 1, "%064x".format(3))
+        val remoteLook = WardrobeLook(wlk(), Wardrobe.BASE, t0 + 5, 1, "y", "evo.other.v1.base", 1, "%064x".format(4), null, Wardrobe.READY)
+        val extra = WardrobeLook(wlk(), "w5", t0 + 6, 1, "y", null)
+        val remote = WardrobeState(v = 1, from = t0, peak = WardrobePeak(5, 1, 2), shown = mapOf("look" to remoteLook.id), looks = listOf(remoteLook, extra))
+        assertEquals("another hero online: nothing of its wardrobe comes here", local.wardrobe, Wardrobe.forReplace(local.wardrobe, remote, sameHero = false))
+        assertEquals(WardrobeState(), Wardrobe.forReplace(WardrobeState(), remote, sameHero = false))
+        val r = Wardrobe.forReplace(local.wardrobe, remote, sameHero = true)
+        assertEquals("the local look of the same trigger wins; the other online look is added after it", local.wardrobe.looks + extra, r.looks)
+    }
+
+    @Test fun r1_theBaselineIsNotedBeforeThePeakMoves_noTriggerLost() {
+        var st = on(withHero(base().copy(shards = 9)))
+        // The Hero page was never opened: the next round notes the baseline first, then raises the peak.
+        st = st.copy(shards = 60)
+        st = Wardrobe.advance(st, 7, 0, t0 + Surprises.UNDO_WINDOW_MS + 1, shownV = 1)
+        assertEquals(listOf(Wardrobe.BASE) + ((Wardrobe.weaponTier(9) + 1)..Wardrobe.weaponTier(60)).map { "w$it" }, Wardrobe.triggers(st.wardrobe, 1))
+    }
+
+    @Test fun r1_aDamagedPeakNeverOffersATierThatDoesNotExist() {
+        val st = on(base()).let { it.copy(wardrobe = it.wardrobe.copy(peak = WardrobePeak(40, 12, 99))) }
+        assertEquals(9, Wardrobe.ownedMax(st.wardrobe, Wardrobe.WEAPON, cur(st)))
+        assertEquals(Gear.homes.lastIndex, Wardrobe.ownedMax(st.wardrobe, Wardrobe.HOME, cur(st)))
+        assertNull(Wardrobe.wear(st, Wardrobe.ARMOR, "12", cur(st)))
+        assertEquals(9, Wardrobe.peakNow(st, 7, t0).weapon)
     }
 }

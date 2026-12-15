@@ -2,6 +2,8 @@ package com.hobbies.tracker.rpg
 
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** P5-05a: the highest tier ever reached per slot ("owned"). Never goes down (design §3.1). */
 @Serializable
@@ -107,16 +109,17 @@ object Wardrobe {
     fun undoableShards(st: RpgState, now: Long): Int =
         st.recentSurprises.values.filter { now - it.at < Surprises.UNDO_WINDOW_MS }.sumOf { it.shards.coerceAtLeast(0) }
 
-    fun canUndoHome(st: RpgState, now: Long): Boolean = st.wardrobe.buy?.let { now - it.at in 0 until UNDO_MS && st.home == it.n } ?: false
+    /** Review r1: a purchase dated ahead of the clock (clock moved back) still counts as undoable (never owned too early). */
+    fun canUndoHome(st: RpgState, now: Long): Boolean = st.wardrobe.buy?.let { now - it.at < UNDO_MS && st.home == it.n } ?: false
 
     /** The peak with today's numbers that can no longer be undone. Never below the stored peak. */
     fun peakNow(st: RpgState, level: Int, now: Long): WardrobePeak {
         val p = st.wardrobe.peak
         val home = st.home - if (canUndoHome(st, now)) 1 else 0
         return WardrobePeak(
-            weapon = maxOf(p.weapon, weaponTier((st.shards - undoableShards(st, now)).coerceAtLeast(0))),
-            armor = maxOf(p.armor, armorTier(level)),
-            home = maxOf(p.home, home.coerceAtLeast(0)),
+            weapon = maxOf(p.weapon.coerceIn(0, 9), weaponTier((st.shards - undoableShards(st, now)).coerceAtLeast(0))),
+            armor = maxOf(p.armor.coerceIn(0, 9), armorTier(level)),
+            home = maxOf(p.home.coerceIn(0, Gear.homes.lastIndex), home.coerceIn(0, Gear.homes.lastIndex)),
         )
     }
 
@@ -124,24 +127,29 @@ object Wardrobe {
     fun activate(st: RpgState, level: Int, now: Long): RpgState =
         if (active(st)) st else st.copy(wardrobe = WardrobeState(v = VERSION, from = now, peak = peakNow(st.copy(wardrobe = WardrobeState()), level, now)))
 
-    /** Each reward round: the peak and the earned auras move up (never down). Nothing when unchanged or not started. */
-    fun advance(st: RpgState, level: Int, streak: Int, now: Long): RpgState {
+    /**
+     * Each reward round: the peak and the earned auras move up (never down). Nothing when unchanged or not started.
+     * Review r1 (F5): the shown identity version [shownV] gets its baseline BEFORE the peak moves, so progress made after
+     * its approval always becomes a trigger (also when the Hero page was not opened in between).
+     */
+    fun advance(st: RpgState, level: Int, streak: Int, now: Long, shownV: Int? = null): RpgState {
         if (!active(st)) return st
-        val w = st.wardrobe
+        val w = (if (shownV != null) noteVersion(st, shownV) else st).wardrobe
         val peak = peakNow(st, level, now)
         val earned = w.earned.toMutableList()
         if (peak.armor >= 9 && AURA_GLOW !in earned) earned += AURA_GLOW
         if (streak >= 30 && AURA_EMBER !in earned) earned += AURA_EMBER
         val n = w.copy(peak = peak, earned = earned)
-        return if (n == w) st else st.copy(wardrobe = n)
+        return if (n == st.wardrobe) st else st.copy(wardrobe = n)
     }
 
     // ------------------------------------------------------------------ owned and worn (B27-T02)
 
+    /** Review r1: clamped to the real tiers (a damaged or hand-edited peak never offers a tier that doesn't exist). */
     fun ownedMax(w: WardrobeState, slot: String, cur: Tiers): Int = when (slot) {
-        WEAPON -> maxOf(w.peak.weapon, cur.weapon)
-        ARMOR -> maxOf(w.peak.armor, cur.armor)
-        HOME -> maxOf(w.peak.home, cur.home)
+        WEAPON -> maxOf(w.peak.weapon, cur.weapon).coerceIn(0, 9)
+        ARMOR -> maxOf(w.peak.armor, cur.armor).coerceIn(0, 9)
+        HOME -> maxOf(w.peak.home, cur.home).coerceIn(0, Gear.homes.lastIndex)
         else -> -1
     }
 
@@ -221,8 +229,19 @@ object Wardrobe {
         return st.copy(wardrobe = w.copy(looks = looks))
     }
 
-    /** The newest READY look of version [v] ("follow my power" shows it; a pinned look stays pinned). */
-    fun newest(w: WardrobeState, v: Int): WardrobeLook? = w.looks.filter { it.identityV == v && it.state == READY }.maxByOrNull { it.at }
+    /**
+     * Review r1: stable, opaque ids. The same hero, version and trigger always get the same look id (a look re-attached
+     * after a restore keeps its id, so a pinned look stays pinned) and the same job trigger `t<16 hex>`, so no job, picture
+     * or backup manifest shows which kind of milestone it was. [key] = the hero's seed for gear looks; the private box's
+     * own secret for fitness looks (WardrobeJobs), so a fitness job can't be matched from the hero file.
+     */
+    fun lookId(key: String, hid: String, v: Int, trigger: String) = "wlk_" + hmac(key, "look:$hid:v$v:$trigger").take(32)
+    fun jobTrigger(key: String, hid: String, v: Int, trigger: String) = "t" + hmac(key, "job:$hid:v$v:$trigger").take(16)
+    fun heroKey(st: RpgState) = "wardrobe:${st.seed}"
+
+    private fun hmac(key: String, msg: String): String =
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256")) }
+            .doFinal(msg.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     // ------------------------------------------------------------------ home purchase and Undo (design §3.4)
 
@@ -244,7 +263,9 @@ object Wardrobe {
         if (st.home != b.n) return Undo.No("Your home changed since, so this can't be undone.")
         val entries = st.ledger.entries
         if (entries.none { it.seq == b.seq && it.ref == b.ref && it.cls == Ledger.SPEND }) return Undo.No("This purchase can't be found any more, so it can't be undone.")
-        if (entries.any { it.seq > b.seq && it.cls == Ledger.SPEND && it.d.gold < 0 }) return Undo.No("You spent gold since, so this can't be undone.")
+        // Review r1: refused after ANY later gold-lowering line (a purchase, a surprise take-back, a correction) or any later
+        // purchase, so an Undo can never give back gold that was already used or taken back (no farming).
+        if (entries.any { it.seq > b.seq && (it.d.gold < 0 || it.cls == Ledger.SPEND) }) return Undo.No("Your gold changed since, so this can't be undone.")
         val w = st.wardrobe
         val key = b.n.toString()
         val shown = if (w.shown[HOME]?.toIntOrNull()?.let { it >= b.n && it > w.peak.home } == true) w.shown - HOME else w.shown
@@ -261,13 +282,15 @@ object Wardrobe {
 
     /**
      * A hero replaced by the online profile: an empty phone takes the online wardrobe; otherwise the online one (newer
-     * pointers) with every local look kept (append-only, never lost) and the higher peak.
+     * pointers) with every local look kept first (append-only, never lost or swapped), the online looks added only when
+     * it is the same hero ([sameHero]: the identity kept is the online one's), and the higher peak. Another hero online
+     * (the phone keeps its own identity, P5-04a) never brings its looks or pointers here.
      */
-    fun forReplace(local: WardrobeState, remote: WardrobeState): WardrobeState = when {
-        local.empty -> remote
-        remote.empty -> local
+    fun forReplace(local: WardrobeState, remote: WardrobeState, sameHero: Boolean = true): WardrobeState = when {
+        local.empty -> if (sameHero) remote else local
+        remote.empty || !sameHero -> local
         else -> remote.copy(
-            looks = remote.looks + local.looks.filter { l -> remote.looks.none { it.id == l.id || (it.identityV == l.identityV && it.trigger == l.trigger) } },
+            looks = local.looks + remote.looks.filter { r -> local.looks.none { it.id == r.id || (it.identityV == r.identityV && it.trigger == r.trigger) } },
             peak = WardrobePeak(maxOf(local.peak.weapon, remote.peak.weapon), maxOf(local.peak.armor, remote.peak.armor), maxOf(local.peak.home, remote.peak.home)),
             bases = local.bases + remote.bases,
             earned = (remote.earned + local.earned).distinct(),
@@ -297,7 +320,7 @@ data class FitnessLook(
     val wlk: String,
     val v: Int,
     val stage: Int,
-    /** Opaque 16-hex token: the job key's trigger part (`f<token>`), so no stage is readable outside the box. */
+    /** Opaque 16-hex token: the job key's trigger part (`t<token>`, like every look's job), so no stage is readable outside the box. */
     val token: String,
     val at: Long,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val asset: String? = null,
@@ -310,4 +333,20 @@ data class FitnessLook(
         fun key(v: Int, stage: Int) = "fitlook:v$v:s$stage"
         val TOKEN = Regex("^[0-9a-f]{16}$")
     }
+}
+
+/** P5-05a: a READY picture of a look (its library asset, stored version and SHA-256). */
+data class LookPicture(val asset: String, val version: Int, val sha256: String)
+
+/**
+ * P5-05a (D202): the private side of the evolution looks, implemented in the fitness package (FitnessLooks.bridge). The
+ * wardrobe pump (generation code) never reads the private box or the habits: it gets only opaque job triggers
+ * (`t<16 hex>`) to plan and hands back the READY pictures by those triggers (D161 boundary).
+ */
+interface PrivateLooks {
+    /** Writes the newly due private looks of [ver] (in the box) and returns every pending one's opaque job trigger. */
+    suspend fun plan(st: RpgState, ver: IdentityVersion, hid: String): List<String>
+    /** Marks READY the private looks of [ver] whose job trigger has a picture in [ready]. */
+    suspend fun attach(ver: IdentityVersion, ready: Map<String, LookPicture>)
+    fun readyCount(v: Int): Int
 }

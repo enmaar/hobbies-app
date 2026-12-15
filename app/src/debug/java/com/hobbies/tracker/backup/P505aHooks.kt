@@ -4,6 +4,7 @@ import android.content.Context
 import com.hobbies.tracker.generation.Generation
 import com.hobbies.tracker.generation.HeroCreator
 import com.hobbies.tracker.generation.WardrobeJobs
+import com.hobbies.tracker.fitness.FitnessLooks
 import com.hobbies.tracker.habit.Habits
 import com.hobbies.tracker.rpg.Identity
 import com.hobbies.tracker.rpg.Ledger
@@ -31,8 +32,11 @@ import java.io.File
  *                  locally / the newest backup restored through the real engine (RESTORE, RESTORED_SAME)
  *   strip          the looks removed from the save (as an older backup would), so a pump must re-attach them
  *   merge          an online copy WITHOUT the wardrobe through the app's own merge: MERGE_KEEPS
+ *   fit:stage:<n>  TEST ONLY: a SYNTHETIC strength-stage claim <n> in the private box (box and fitness must be on:
+ *                  test_p412b "reset,on", test_p416 "clock:0,on"); a pump then makes its look in the box only
+ *   fit:wear       the real wear action on the newest READY fitness look (by its opaque id): WEAR=<result>
  * Always printed last: ACTIVE, PEAK, SHOWN, LOOKS, READY, EVO_JOBS, EVO_KEYS, HOME, GOLD, EARNED, CLAIMS, AUDIT,
- * LEDGER_LAST, SAFETY_N, WORN, CLOUD_WORN, CLOUD_FIT, FIGURE.
+ * LEDGER_LAST, SAFETY_N, WORN, CLOUD_WORN, CLOUD_FIT, FIGURE, FIT_LOOKS, FIT_READY, FIT_KEY, EVO_OPAQUE, FIT_IN_HERO.
  */
 object P505aHooks {
     private var mark: WardrobeState? = null
@@ -68,8 +72,8 @@ object P505aHooks {
                 val lv = level()
                 line("WEAR", store.changeWardrobe(tok()) { Wardrobe.wear(it, slot, value?.takeIf { v -> v != "follow" }, Wardrobe.tiers(it, lv)) })
             }
-            cmd == "pump" -> line("PUMP", WardrobeJobs.pump(app))
-            cmd == "pump:stop" -> { WardrobeJobs.stopAfterPlanForTest = true; line("PUMP", WardrobeJobs.pump(app)) }
+            cmd == "pump" -> line("PUMP", WardrobeJobs.pump(app, FitnessLooks.bridge(app)))
+            cmd == "pump:stop" -> { WardrobeJobs.stopAfterPlanForTest = true; line("PUMP", WardrobeJobs.pump(app, FitnessLooks.bridge(app))) }
             cmd == "strip" -> store.updateForTest { it.copy(wardrobe = it.wardrobe.copy(looks = emptyList(), shown = it.wardrobe.shown - Wardrobe.LOOK)) }
             cmd == "backup" -> {
                 line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed")
@@ -85,6 +89,20 @@ object P505aHooks {
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
                 line("RESTORED_SAME", mark != null && store.state.value.wardrobe == mark)
+            }
+            cmd.startsWith("fit:stage:") -> {
+                val n = cmd.removePrefix("fit:stage:").toInt()
+                com.hobbies.tracker.privatebox.PrivateBox.engine(app).change(null, com.hobbies.tracker.habit.HabitIds::isValid) { c ->
+                    val id = com.hobbies.tracker.fitness.FitnessIds.muscle(n)
+                    if (c.claims.any { it.eventId == id }) null else com.hobbies.tracker.privatebox.BoxChange(emptyList(), listOf(com.hobbies.tracker.privatebox.PrivateClaim(id, System.currentTimeMillis(), 0)))
+                }
+                Habits.refresh(app)
+            }
+            cmd == "fit:wear" -> {
+                val v = Habits.view.value
+                val pick = FitnessLooks.list(v).filter { it.state == Wardrobe.READY }.maxByOrNull { it.at }
+                val lv = level()
+                line("WEAR", pick?.let { p -> store.changeWardrobe(tok()) { Wardrobe.wear(it, Wardrobe.LOOK, p.wlk, Wardrobe.tiers(it, lv), FitnessLooks.privateIds(v)) } } ?: "none")
             }
             cmd == "merge" -> {
                 val before = store.state.value.wardrobe
@@ -114,11 +132,22 @@ object P505aHooks {
         line("LEDGER_LAST", st.ledger.entries.lastOrNull()?.let { "${it.cls}:${it.ref.replace(Regex(":[0-9]{10,}$"), "")}" + (it.link?.let { l -> ">$l" } ?: "") } ?: "none")
         line("SAFETY_N", File(app.filesDir, "backups").listFiles()?.count { it.name.startsWith("before-${RpgStore.WARDROBE_TAG}-") } ?: 0)
         val lv = level()
-        val worn = Wardrobe.worn(st, Wardrobe.tiers(st, lv))
+        Habits.refresh(app)
+        val hv = Habits.view.value
+        val fit = FitnessLooks.list(hv)
+        val worn = Wardrobe.worn(st, Wardrobe.tiers(st, lv), FitnessLooks.privateIds(hv))
         line("WORN", "${worn.weapon}/${worn.armor}/${worn.home}/${if (worn.look != null) "look" else "power"}")
         val cloud = store.cloudJson(st).toString()
         line("CLOUD_WORN", cloud.contains("\"wornHome\""))
-        line("CLOUD_FIT", cloud.contains("fitlook") || cloud.contains("muscle"))
-        line("FIGURE", HeroCreator.figure(app, st, WardrobeJobs.fitnessLooks(Habits.view.value)) != null)
+        line("CLOUD_FIT", cloud.contains("fitlook") || cloud.contains("muscle") || fit.any { cloud.contains(it.token) })
+        line("FIGURE", HeroCreator.figure(app, st, fit) != null)
+        line("FIT_LOOKS", fit.size)
+        line("FIT_READY", fit.count { it.state == Wardrobe.READY })
+        line("FIT_KEY", FitnessLooks.boxKey(hv) != null)
+        // Review r1: every evolution job's trigger is the same opaque shape (no stage, kind or date readable in a job).
+        line("EVO_OPAQUE", jobs.all { it.targetAsset.substringAfterLast('.').matches(Regex("^t[0-9a-f]{16}$")) && !it.entitlementRef.contains("fit") })
+        // The hero file never holds a fitness look (only, when worn, its opaque id as a pointer).
+        val heroText = kotlinx.serialization.json.Json.encodeToString(com.hobbies.tracker.rpg.RpgState.serializer(), st)
+        line("FIT_IN_HERO", fit.any { heroText.contains(it.token) } || heroText.contains("fitlook"))
     }
 }

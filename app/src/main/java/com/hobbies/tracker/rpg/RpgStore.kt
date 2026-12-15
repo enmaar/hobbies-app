@@ -299,7 +299,7 @@ class RpgStore(private val context: Context) {
             // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
             fun ward(x: RpgState): RpgState {
                 val on = if (!Wardrobe.active(x) && wardOk && markGuard.still(wardSave!!)) Wardrobe.activate(x, hero.level, now) else x
-                return Wardrobe.advance(on, hero.level, hero.streak, now)
+                return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
@@ -514,7 +514,8 @@ class RpgStore(private val context: Context) {
 
     sealed interface Buy { data class Ok(val text: String, val stickers: List<Sticker> = emptyList()) : Buy; data class No(val why: String) : Buy }
 
-    suspend fun buyHome(): Buy {
+    /** Review r1: [expectHome] = the home the button showed; a second tap (the home already changed) buys nothing. */
+    suspend fun buyHome(expectHome: Int? = null): Buy {
         var r: Buy = Buy.No("")
         // P5-05a: one purchase per write (a double tap sees the new home and its price); one time for ledger, Undo and vault.
         val now = System.currentTimeMillis()
@@ -522,6 +523,7 @@ class RpgStore(private val context: Context) {
             val cost = Gear.homeCost.getOrNull(st.home)
             val bought = Shop.home(st, now)
             when {
+                expectHome != null && st.home != expectHome -> { r = Buy.No("Your home already changed."); st }
                 cost == null -> { r = Buy.No("Your home is already the biggest castle."); st }
                 bought == null -> { r = Buy.No("You need $cost gold."); st }
                 else -> {

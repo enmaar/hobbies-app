@@ -221,7 +221,7 @@ class HeroBook(
             }
         }
         // P5-05a: the local wardrobe looks are never lost (append-only); the online pointers and higher peak are taken.
-        try { replaceLocked(s.copy(vault = cur.vault, identity = kept, wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe)), "recovery", imported = true) } catch (e: Exception) {
+        try { replaceLocked(s.copy(vault = cur.vault, identity = kept, wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = kept.id == s.identity.id)), "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.
             dropMark()

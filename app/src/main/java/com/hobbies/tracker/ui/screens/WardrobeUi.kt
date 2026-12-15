@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -83,17 +84,22 @@ internal fun WardrobeCard(h: Hero, state: AppState, prefs: Settings, readOnly: B
     Section("👘 Wardrobe") {
         Text("Wear any look you own. It changes only how your hero looks: power, gold and rewards stay the same.", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
-        GearRow("🗡️ Weapon", cls.weapons, Wardrobe.ownedMax(st.wardrobe, Wardrobe.WEAPON, cur), cur.weapon, worn.weapon,
-            next = candidates.firstOrNull { it.key == "weapon" }?.line ?: if (cur.weapon >= 9) null else "Next: more gear pieces from loot",
+        // Review r1: the "next" text names the tier after your power; it shows only while power = owned (else the next
+        // tile would be another tier than the text).
+        val ownW = Wardrobe.ownedMax(st.wardrobe, Wardrobe.WEAPON, cur)
+        val ownA = Wardrobe.ownedMax(st.wardrobe, Wardrobe.ARMOR, cur)
+        val ownH = Wardrobe.ownedMax(st.wardrobe, Wardrobe.HOME, cur)
+        GearRow("🗡️ Weapon", cls.weapons, ownW, cur.weapon, worn.weapon,
+            next = if (ownW != cur.weapon) null else candidates.firstOrNull { it.key == "weapon" }?.line ?: if (cur.weapon >= 9) null else "Next: more gear pieces from loot",
             enabled = canWrite) { t -> wear(Wardrobe.WEAPON, if (t == cur.weapon) null else t.toString()) }
-        GearRow("🛡️ Armour", Gear.armor, Wardrobe.ownedMax(st.wardrobe, Wardrobe.ARMOR, cur), cur.armor, worn.armor,
-            next = if (cur.armor >= 9) null else "Next: ${Gear.armor[cur.armor + 1]} at level ${3 * (cur.armor + 1) + 1} (you are level ${h.level})",
+        GearRow("🛡️ Armour", Gear.armor, ownA, cur.armor, worn.armor,
+            next = if (cur.armor >= 9 || ownA != cur.armor) null else "Next: ${Gear.armor[cur.armor + 1]} at level ${3 * (cur.armor + 1) + 1} (you are level ${h.level})",
             enabled = canWrite) { t -> wear(Wardrobe.ARMOR, if (t == cur.armor) null else t.toString()) }
-        GearRow("🏠 Home", Gear.homes, Wardrobe.ownedMax(st.wardrobe, Wardrobe.HOME, cur), cur.home, worn.home,
-            next = Gear.homeCost.getOrNull(st.home)?.let { cost -> "Next: ${Gear.homes[st.home + 1]} for $cost gold, you have ${st.gold}" + if (st.gold < cost) ": ${cost - st.gold} to go" else "" },
+        GearRow("🏠 Home", Gear.homes, ownH, cur.home, worn.home,
+            next = if (ownH != cur.home) null else Gear.homeCost.getOrNull(st.home)?.let { cost -> "Next: ${Gear.homes[st.home + 1]} for $cost gold, you have ${st.gold}" + if (st.gold < cost) ": ${cost - st.gold} to go" else "" },
             enabled = canWrite) { t -> wear(Wardrobe.HOME, if (t == cur.home) null else t.toString()) }
         if (canWrite) HomeButtons(h, state)
-        LooksGallery(h, worn.look, fitness, canWrite) { id -> wear(Wardrobe.LOOK, id) }
+        LooksGallery(h, worn.look, st.wardrobe.shown.containsKey(Wardrobe.LOOK), fitness, canWrite) { id -> wear(Wardrobe.LOOK, id) }
         Auras(st.wardrobe.earned, worn.aura, canWrite) { a -> wear(Wardrobe.AURA, a) }
     }
 }
@@ -104,7 +110,7 @@ private fun GearRow(title: String, names: List<String>, owned: Int, power: Int, 
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         names.forEachIndexed { i, name ->
             val own = i <= owned
-            val isNext = i == owned + 1
+            val isNext = i == owned + 1 && owned == power
             val label = when {
                 own -> name
                 isNext -> name
@@ -138,12 +144,15 @@ private fun HomeButtons(h: Hero, state: AppState) {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val buy = h.state.wardrobe.buy
+    var busy by remember { mutableStateOf(false) }
     // The Undo button shows while its 2 minutes run (checked again on the hero under the lock).
     LaunchedEffect(buy) { while (buy != null && System.currentTimeMillis() - buy.at < Wardrobe.UNDO_MS) { kotlinx.coroutines.delay(5_000); tick = System.currentTimeMillis() } }
     fun handle(r: RpgStore.Buy) = when (r) { is RpgStore.Buy.Ok -> state.toast(r.text); is RpgStore.Buy.No -> state.toast(r.why) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Gear.homeCost.getOrNull(h.state.home)?.let { cost ->
-            Button(onClick = { scope.launch { handle(ctx.rpgStore.buyHome()) } }, colors = ButtonDefaults.buttonColors(containerColor = C.Amber, contentColor = C.Bg)) { Text("Buy · 🪙 $cost") }
+            // Review r1: one purchase per tap (busy) and per shown home (a second tap that arrives late buys nothing).
+            val home = h.state.home
+            Button(enabled = !busy, onClick = { busy = true; scope.launch { try { handle(ctx.rpgStore.buyHome(home)) } finally { busy = false } } }, colors = ButtonDefaults.buttonColors(containerColor = C.Amber, contentColor = C.Bg)) { Text("Buy · 🪙 $cost") }
         }
         if (buy != null && tick - buy.at < Wardrobe.UNDO_MS && h.state.home == buy.n) {
             TextButton(onClick = { scope.launch { handle(ctx.rpgStore.undoHome()) } }) { Text("Undo purchase", color = C.Muted) }
@@ -153,7 +162,7 @@ private fun HomeButtons(h: Hero, state: AppState) {
 }
 
 @Composable
-private fun LooksGallery(h: Hero, worn: String?, fitness: List<FitnessLook>, enabled: Boolean, onWear: (String?) -> Unit) {
+private fun LooksGallery(h: Hero, worn: String?, pinned: Boolean, fitness: List<FitnessLook>, enabled: Boolean, onWear: (String?) -> Unit) {
     val ver = com.hobbies.tracker.rpg.Identity.shown(h.state.identity) ?: return
     val looks = h.state.wardrobe.looks.filter { it.identityV == ver.v }.map { Triple(it.id, it.at, lookName(it.trigger) to it.state) } +
         fitness.filter { it.v == ver.v }.map { Triple(it.wlk, it.at, "Stronger look" to it.state) }
@@ -171,6 +180,8 @@ private fun LooksGallery(h: Hero, worn: String?, fitness: List<FitnessLook>, ena
         }
     }
     if (worn == null) Text("Following your power: the newest look is shown.", color = C.Faint, fontSize = 12.sp)
+    // Review r1: a pinned look that can't be shown here (another hero version, or a look not on this phone) can still be let go.
+    if (worn == null && pinned && enabled) TextButton(onClick = { onWear(null) }) { Text("Follow my power", color = C.Muted) }
     Spacer(Modifier.height(10.dp))
 }
 
@@ -186,7 +197,7 @@ private fun Auras(earned: List<String>, worn: String?, enabled: Boolean, onWear:
     Text("🌟 Auras", color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     Wardrobe.AURAS.forEach { a ->
         val name = if (a == Wardrobe.AURA_GLOW) "Golden glow" else "Ember glow"
-        val how = if (a == Wardrobe.AURA_GLOW) "Earned by reaching ${Gear.armor[9]}" else "Earned by a 30-day streak"
+        val how = if (a == Wardrobe.AURA_GLOW) "Earned by reaching the last armour" else "Earned by a 30-day streak"
         Row(Modifier.padding(vertical = 4.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = if (a in earned) C.Text else C.Faint, fontSize = 13.sp)
