@@ -98,38 +98,38 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P5-04 | Universal hero creator and identity reference sheets | RISKY | DESIGN APPROVED 2026-12-14 (D191–D194, `reports/P5-04_design.md`); build NOT AUTHORIZED | G06, G11 |
 | P5-05 | Equipment wardrobe and visual evolution | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G11 |
 | P5-06 | Encounter model, rollout and boss lifecycle | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G16, G17 |
-| P5-07 | Boss stage art and active encounter UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G16 |
-| P5-08 | Companion creation, true sprite motion and evolutions | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17 |
-| P5-09 | Companion lifecycle, sanctuary, memorial and resurrection | RISKY | NOT STARTED, NOT AUTHORIZED | G17 |
-| P5-10 | Automatic companion expeditions and relationships | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G17 |
-| P5-11 | Card migration, ownership and milestone entitlements | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
-| P5-12 | Premium card book and rarity artwork | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G19 |
-| P5-13 | Acquisition history, favorites and spoiler protection | RISKY | NOT STARTED, NOT AUTHORIZED | G19 |
-| P5-14 | Crafting and fair collection completion | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
-| P5-14b | Secure versioned collectible content packs | RISKY | NOT STARTED, NOT AUTHORIZED | G19, G20 |
-| P5-15 | Phase 5 polish and progression acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
-| P6-01 | Story planning, branch preparation and literary engine | RISKY | NOT STARTED, NOT AUTHORIZED | G10, G14 |
-| P6-02 | Manga and novel readers with cinematic sequences | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G14, G16 |
-| P6-03 | Celebration presentation and reward vault UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15 |
-| P6-04 | Shared character dialogue and evolving memories | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G14, G21 |
-| P6-05 | Living world renderer and central village | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17, G22 |
-| P6-06 | Discoverable regions and optional light exploration | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G22 |
-| P6-07 | Sanctuary, expedition grounds and memorial presentation | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17, G22 |
-| P6-08 | Unified trophy room, adventure journal and museum | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G14 |
-| P6-09 | Permanent themed collections and legendary monuments | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19, G22 |
-| P6-10 | Yearly goals, annual review and monthly adventure recap | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G14 |
-| P6-11 | Prestige, endgame and lifetime progression | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G11 |
-| P6-12 | Phase 6 polish and fantasy-world acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18 |
-| P7-01 | Discovery and ranked media recommendations | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G23 |
-| P7-02 | Intelligent rituals, reminders and minimum viable adventure | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G15, G23 |
-| P7-03 | Mihon supported integration feasibility and implementation | RISKY | NOT STARTED, NOT AUTHORIZED | G24 |
-| P7-04 | Hero sync architecture decision and secure staging | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G09, G25 |
-| P7-05 | Web and Claude tracker parity | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G25 |
-| P7-06 | Web fantasy and collection parity | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G09, G25 |
-| P7-07 | Widget themes, hero scenes and wording | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
-| P7-08 | Portable history import and asset export | RISKY | NOT STARTED, NOT AUTHORIZED | G08, G09, G20, G24 |
-| P7-09 | Performance, battery, accessibility and privacy hardening | LOW | NOT STARTED, NOT AUTHORIZED | G09, G18, G26 |
-| P7-10 | Phase 7 integrated visual and interaction polish | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18, G26 |
-| P7-11 | Final traceability and independent product audit | DESIGN | NOT STARTED, NOT AUTHORIZED | G26, G27 |
-| P7-12 | Ultimate Bug Check and isolated release rehearsal | RISKY | NOT STARTED, NOT AUTHORIZED | G25, G27 |
-| P7-13 | Owner-controlled final production release gate | RELEASE | NOT STARTED, NOT AUTHORIZED | G27 |
+| P5-07 | Boss stage art and active encounter UX | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-07_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G16 |
+| P5-08 | Companion creation, true sprite motion and evolutions | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-08-10_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G17 |
+| P5-09 | Companion lifecycle, sanctuary, memorial and resurrection | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-08-10_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G17 |
+| P5-10 | Automatic companion expeditions and relationships | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-08-10_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G05, G17 |
+| P5-11 | Card migration, ownership and milestone entitlements | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-11-14_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G05, G19 |
+| P5-12 | Premium card book and rarity artwork | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-11-14_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G19 |
+| P5-13 | Acquisition history, favorites and spoiler protection | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-11-14_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G19 |
+| P5-14 | Crafting and fair collection completion | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-11-14_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G05, G19 |
+| P5-14b | Secure versioned collectible content packs | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-14b_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G19, G20 |
+| P5-15 | Phase 5 polish and progression acceptance | LOW | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P5-15_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G15, G18 |
+| P6-01 | Story planning, branch preparation and literary engine | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-01_P6-04_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G10, G14 |
+| P6-02 | Manga and novel readers with cinematic sequences | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-02_P6-03_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G14, G16 |
+| P6-03 | Celebration presentation and reward vault UX | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-02_P6-03_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G15 |
+| P6-04 | Shared character dialogue and evolving memories | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-01_P6-04_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G14, G21 |
+| P6-05 | Living world renderer and central village | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-05-07_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G17, G22 |
+| P6-06 | Discoverable regions and optional light exploration | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-05-07_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G22 |
+| P6-07 | Sanctuary, expedition grounds and memorial presentation | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-05-07_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G17, G22 |
+| P6-08 | Unified trophy room, adventure journal and museum | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-08-09_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G14 |
+| P6-09 | Permanent themed collections and legendary monuments | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-08-09_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G05, G19, G22 |
+| P6-10 | Yearly goals, annual review and monthly adventure recap | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-10-11_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G14 |
+| P6-11 | Prestige, endgame and lifetime progression | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-10-11_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G05, G11 |
+| P6-12 | Phase 6 polish and fantasy-world acceptance | LOW | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P6-12_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G18 |
+| P7-01 | Discovery and ranked media recommendations | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-01-02_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G23 |
+| P7-02 | Intelligent rituals, reminders and minimum viable adventure | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-01-02_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G15, G23 |
+| P7-03 | Mihon supported integration feasibility and implementation | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-03_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G24 |
+| P7-04 | Hero sync architecture decision and secure staging | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-04-06_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G04, G09, G25 |
+| P7-05 | Web and Claude tracker parity | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-04-06_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G25 |
+| P7-06 | Web fantasy and collection parity | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-04-06_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G09, G25 |
+| P7-07 | Widget themes, hero scenes and wording | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-07-08_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G15, G18 |
+| P7-08 | Portable history import and asset export | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-07-08_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G08, G09, G20, G24 |
+| P7-09 | Performance, battery, accessibility and privacy hardening | LOW | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G18, G26 |
+| P7-10 | Phase 7 integrated visual and interaction polish | LOW | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G18, G26 |
+| P7-11 | Final traceability and independent product audit | DESIGN | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G26, G27 |
+| P7-12 | Ultimate Bug Check and isolated release rehearsal | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G25, G27 |
+| P7-13 | Owner-controlled final production release gate | RELEASE | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G27 |
