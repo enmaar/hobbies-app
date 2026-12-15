@@ -8,7 +8,7 @@ Output: a zip the app's "Import hero pictures" reads (app/.../generation/HeroPac
 each with its exact length, SHA-256, type and pixel size.
 
   python3 scripts/hero-pack.py --dir <pictures> --pick c2-r1 --sheet 1 --words <file with the description> \
-      --provenance <the sheet run's hero-provenance.json> [--look-provenance <the look run's>] --out hero-pack.zip
+      --provenance <the sheet run's hero-provenance.json> [--provenance <a resumed run's>] [--look-provenance <the look run's>] --out hero-pack.zip
 
 External review closeout F05: a pack is built only when the sheet run's provenance record (written by the lab run, in the
 same encrypted log) says that run drew on exactly this look (same pick name AND the same bytes: SHA-256), and every sheet
@@ -42,15 +42,30 @@ def decodes(b, what):
         raise ValueError(f"{what} doesn't decode whole: {e}")
 
 
-def check_provenance(prov, look_prov, pick, sheet_round, files):
-    """Closeout F05: the sheet run drew on exactly this look, and these are exactly the pictures it made from it."""
-    if prov.get("kind") != "p5-04b-provenance" or prov.get("format") != 1:
-        raise ValueError("not a P5-04b provenance record")
-    if prov.get("pick") != pick:
-        raise ValueError(f"the sheet run drew on the look {prov.get('pick')}, not {pick}")
-    if prov.get("pickSha256") != sha(files["c1"]):
-        raise ValueError("the look file is not the exact picture the sheet run drew on")
-    made = {o["key"]: o for o in prov.get("outputs", [])}
+def check_provenance(provs, look_prov, pick, sheet_round, files):
+    """Closeout F05: the sheet run(s) drew on exactly this look, and these are exactly the pictures made from it.
+
+    Review N1/N2: a sheet round finished over several runs (one stopped at an unclear answer, then resumed) gives one
+    record per run; all must name the same pick and the same look bytes, and their pictures are united (a key recorded
+    twice with different bytes is refused). Each picture's file hash must equal the journal's output hash (N3/N7)."""
+    if isinstance(provs, dict):
+        provs = [provs]
+    if not provs:
+        raise ValueError("no provenance record")
+    made = {}
+    for prov in provs:
+        if prov.get("kind") != "p5-04b-provenance" or prov.get("format") != 1:
+            raise ValueError("not a P5-04b provenance record")
+        if prov.get("pick") != pick:
+            raise ValueError(f"the sheet run drew on the look {prov.get('pick')}, not {pick}")
+        if prov.get("pickSha256") != sha(files["c1"]):
+            raise ValueError("the look file is not the exact picture the sheet run drew on")
+        for o in prov.get("outputs", []):
+            if o.get("journalSha256") != o.get("fileSha256"):
+                raise ValueError(f"{o.get('key')}: the file is not what the journal recorded")
+            if o["key"] in made and made[o["key"]].get("fileSha256") != o.get("fileSha256"):
+                raise ValueError(f"{o['key']} is recorded twice with different pictures")
+            made[o["key"]] = o
     for slot, b in files.items():
         if slot in ("c1", "card"):
             continue
@@ -64,7 +79,8 @@ def check_provenance(prov, look_prov, pick, sheet_round, files):
             raise ValueError(f"{key}'s journal key doesn't name the pick {pick}")
     if look_prov is not None:
         o = {x["key"]: x for x in look_prov.get("outputs", [])}.get(f"hero-{pick}")
-        if look_prov.get("kind") != "p5-04b-provenance" or o is None or o.get("fileSha256") != sha(files["c1"]):
+        if look_prov.get("kind") != "p5-04b-provenance" or o is None or o.get("fileSha256") != sha(files["c1"]) \
+                or o.get("journalSha256") != o.get("fileSha256"):
             raise ValueError("the look file is not exactly the picture its look run made")
 
 
@@ -96,6 +112,7 @@ def build(folder, pick, sheet_round, words, out_path, prov, look_prov=None):
     for slot, b in files.items():
         decodes(b, slot)
     check_provenance(prov, look_prov, pick, sheet_round, files)
+    prov = prov if isinstance(prov, dict) else prov[0]
     files["card"] = card_from(files["portrait"])
     pictures = []
     for slot, b in files.items():
@@ -126,12 +143,13 @@ def self_test():
     rd = lambda n: open(os.path.join(d, n), "rb").read()
     def prov(pick="c2-r1", look="hero-c2-r1.png", tweak=None):
         p = {"kind": "p5-04b-provenance", "format": 1, "run": "1", "variant": "p5-04b-s1", "pick": pick, "pickSha256": sha(rd(look)),
-             "outputs": [{"key": f"hero-s-{s}-r1", "logicalKey": f"lab_hero:p5-04b/hero-s-{s}-r1-from-{pick}:s1#1", "journalSha256": "x",
+             "outputs": [{"key": f"hero-s-{s}-r1", "logicalKey": f"lab_hero:p5-04b/hero-s-{s}-r1-from-{pick}:s1#1", "journalSha256": sha(rd(f"hero-s-{s}-r1.png")),
                           "fileSha256": sha(rd(f"hero-s-{s}-r1.png"))} for s in slots]}
         if tweak:
             tweak(p)
         return p
-    looks = {"kind": "p5-04b-provenance", "format": 1, "outputs": [{"key": "hero-c2-r1", "fileSha256": sha(rd("hero-c2-r1.png"))}]}
+    looks = {"kind": "p5-04b-provenance", "format": 1, "outputs": [{"key": "hero-c2-r1", "fileSha256": sha(rd("hero-c2-r1.png")),
+                                                                    "journalSha256": sha(rd("hero-c2-r1.png"))}]}
     out = os.path.join(d, "pack.zip")
     words = "A broad-shouldered wanderer in a blue coat with a silver clasp."
     m = build(d, "c2-r1", 1, words, out, prov(), looks)
@@ -148,6 +166,23 @@ def self_test():
             raise AssertionError("accepted bad words")
         except ValueError:
             pass
+    # Review N1: a sheet round finished over two runs: two records, united.
+    whole = prov()
+    first = dict(whole, outputs=whole["outputs"][:2]); second = dict(whole, outputs=whole["outputs"][2:])
+    build(d, "c2-r1", 1, words, out + ".split", [first, second], looks)
+    try:
+        build(d, "c2-r1", 1, words, out + ".bad", [first], looks)
+        raise AssertionError("accepted a sheet with pictures no record names")
+    except ValueError:
+        pass
+    clash = dict(whole, outputs=[dict(whole["outputs"][0], fileSha256="2" * 64, journalSha256="2" * 64)])
+    try:
+        build(d, "c2-r1", 1, words, out + ".bad", [whole, clash], looks)
+        raise AssertionError("accepted a key recorded with two pictures")
+    except ValueError:
+        pass
+    def journal_differs(p):
+        p["outputs"][1]["journalSha256"] = "3" * 64
     # F05: a sheet that drew on another look, another look's bytes, a sheet file not from that run, a key without the pick.
     def other_output(p):
         p["outputs"][2]["fileSha256"] = "0" * 64
@@ -157,6 +192,7 @@ def self_test():
                         ("same name, other bytes", prov(look="hero-c1-r1.png"), None),
                         ("sheet file not from that run", prov(tweak=other_output), None),
                         ("journal key of another pick", prov(tweak=other_key), None),
+                        ("file differs from the journal's hash", prov(tweak=journal_differs), None),
                         ("look not from its look run", prov(), {"kind": "p5-04b-provenance", "format": 1, "outputs": [{"key": "hero-c2-r1", "fileSha256": "1" * 64}]})]:
         try:
             build(d, "c2-r1", 1, words, out + ".bad", pr, lp)
@@ -181,7 +217,7 @@ if __name__ == "__main__":
     a.add_argument("--dir"); a.add_argument("--pick"); a.add_argument("--sheet", type=int, default=1)
     a.add_argument("--words"); a.add_argument("--out"); a.add_argument("--self-test", action="store_true")
     a.add_argument("--fixture", help="with --self-test: also copy the synthetic pack here")
-    a.add_argument("--provenance", help="the sheet run's hero-provenance.json (required)")
+    a.add_argument("--provenance", action="append", help="the sheet run's hero-provenance.json (required; repeat for a round finished over several runs)")
     a.add_argument("--look-provenance", help="the look run's hero-provenance.json (recommended)")
     x = a.parse_args()
     if x.self_test:
@@ -192,5 +228,5 @@ if __name__ == "__main__":
     if not x.provenance:
         sys.exit("--provenance (the sheet run's hero-provenance.json) is required")
     lp = json.load(open(x.look_provenance)) if x.look_provenance else None
-    m = build(x.dir, x.pick, x.sheet, open(x.words).read(), x.out, json.load(open(x.provenance)), lp)
+    m = build(x.dir, x.pick, x.sheet, open(x.words).read(), x.out, [json.load(open(f)) for f in x.provenance], lp)
     print("pack written:", x.out, "pictures:", len(m["pictures"]))

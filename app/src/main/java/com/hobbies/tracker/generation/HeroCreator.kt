@@ -35,6 +35,13 @@ object HeroCreator {
     /** Hobbies Test faults (closeout F02): the next pack import stops right after its reservation / its first picture. */
     @Volatile var failAfterReserveForTest = false
     @Volatile var failAfterRegisterForTest = false
+    /** Hobbies Test (closeout review N3/N4): runs right after the import's reservation (e.g. a hero replacement). */
+    @Volatile var afterReserveForTest: (suspend () -> Unit)? = null
+    /**
+     * Closeout review A-N1 / B-N8: one pack import at a time, and while it runs no other hero change starts (checked
+     * inside the hero lock), so no other change can hand out the version the import reserved.
+     */
+    private val importing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Design §3.1: never in the car, at bedtime or in quiet hours (night covers bedtime), and no notification ever. */
     fun calm(prefs: Settings): Boolean = com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs)
@@ -51,7 +58,9 @@ object HeroCreator {
      * Every identity change: the anchor outside the save is written AHEAD inside the hero's write lock (external review
      * F02); when it can't be, nothing is saved (FAILED). The library rows of the approved pictures are read first.
      */
-    private suspend fun change(c: Context, t: MarkGuard.Token?, f: (RpgState) -> RpgState?): IdentityResult {
+    private suspend fun change(c: Context, t: MarkGuard.Token?, fromImport: Boolean = false, f0: (RpgState) -> RpgState?): IdentityResult {
+        if (importing.get() && !fromImport) return IdentityResult.BLOCKED
+        val f: (RpgState) -> RpgState? = { st -> if (importing.get() && !fromImport) null else f0(st) }
         val probe = f(c.rpgStore.state.value)
         val pics = probe?.let { pictures(c, it) }.orEmpty()
         val dir = c.applicationContext.filesDir
@@ -218,6 +227,11 @@ object HeroCreator {
 
     /** What an import said: null = done (a new version waits for "Use this hero"), else a plain reason. */
     suspend fun importPack(c: Context, t: MarkGuard.Token?, open: () -> java.io.InputStream): String? {
+        if (!importing.compareAndSet(false, true)) return "Hero pictures are already being imported."
+        try { return importLocked(c, t, open) } finally { importing.set(false) }
+    }
+
+    private suspend fun importLocked(c: Context, t: MarkGuard.Token?, open: () -> java.io.InputStream): String? {
         if (c.rpgStore.state.value.identity.let { Identity.open(it) } != null)
             return "Finish or cancel the hero you're making first (Continue, then Cancel draft)."
         // Review A-F2/B-M1: after a restore of a save from before the hero, a pack never silently starts a second hero id.
@@ -261,9 +275,12 @@ object HeroCreator {
         // Closeout F02: the hero id, version and rounds are reserved in the anchor BEFORE any picture is registered. An
         // import that stops after this (app killed, restore, full disk) leaves only that reservation: the next import
         // takes the next version and so fresh picture ids, never this one's rows (no conflict, nothing blocked).
-        val entry = IdentityAnchor.entry(probe.identity, emptyList(), now) ?: return "That can't be done right now."
+        // Review B-N7: a reservation never moves the anchor's shown pointer (it follows the save only on a real change).
+        val entry = IdentityAnchor.entry(probe.identity, emptyList(), now)
+            ?.let { e -> e.copy(identity = e.identity.copy(shown = anchor(c)?.hero(hid)?.identity?.shown)) } ?: return "That can't be done right now."
         runCatching { IdentityAnchor.keep(dir, entry, now, noted(c)) }.onFailure { CrashLog.error(c, "hero pack reserve", it); return "Couldn't save. Nothing changed." }
         if (failAfterReserveForTest) { failAfterReserveForTest = false; return "Stopped after the reservation (Hobbies Test fault)." }
+        afterReserveForTest?.let { afterReserveForTest = null; it() }
         val rows = (ver.candidates + ver.sheet).map { row(it.assetId, pack.picture(it.slot), IdentityJobs.entitlement(hid, ver.v, it.slot)) } +
             (pack.manifest.pictures.firstOrNull { it.slot == HeroPack.PIECES }?.let {
                 listOf(row(IdentityJobs.target(hid, ver.v, HeroPack.PIECES, ver.sheetRound), it, IdentityJobs.entitlement(hid, ver.v, HeroPack.PIECES)))
@@ -286,7 +303,7 @@ object HeroCreator {
         }
         // Exactly the probe: the same save identity it was made from and the same reservations (captured before this
         // import reserved its own numbers), so the save names exactly the rows registered above.
-        val r = change(c, t) { st -> if (st.identity != st0.identity) null
+        val r = change(c, t, fromImport = true) { st -> if (st.identity != st0.identity) null
             else Identity.fromPack(st, now, { hid }, a, pack.description, ::pic)?.takeIf { n -> n.identity == probe.identity } }
         return if (r == IdentityResult.REFUSED) meanwhile else words(r)
     }

@@ -732,5 +732,9 @@ class P504aTest {
         assertNull(HeroPack.decodeProblem(webp(10, 10), "image/webp"))
         assertNotNull(HeroPack.decodeProblem(webp(30, 10), "image/webp"))
         assertNotNull(HeroPack.decodeProblem(webp(10, 10).let { it.copyOf(it.size - 2) }, "image/webp"))
+        // Review N2/N5: a pack holds PNG pictures only (a WebP's image data can't be checked whole here).
+        val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, HeroPack.ROUTE, words,
+            (listOf("c1") + Identity.SHEET).map { HeroPack.Picture(it, "$it.webp", "0".repeat(64), 10, 64, 96, "image/webp") })
+        assertNotNull(HeroPack.problem(m))
     }
 }

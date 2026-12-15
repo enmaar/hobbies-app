@@ -15,7 +15,8 @@ import java.util.zip.ZipInputStream
  * downloaded by the app (no remote download, P4-13a F04 not triggered) and nothing is paid on the phone.
  *
  * A pack is a small zip: `manifest.json` + flat picture files. Every picture is checked against the manifest (length,
- * SHA-256, real PNG/WebP header) before anything is stored. Pure (JVM unit-tested); the phone side is [HeroCreator.importPack].
+ * SHA-256, real PNG header, whole-picture decode) before anything is stored. Closeout review: PNG only (the pack builder
+ * makes only PNGs; a WebP's image data can't be checked whole here). Pure (JVM unit-tested); the phone side is [HeroCreator.importPack].
  *
  * The same pack can be imported again (after a restore, or on the real app at release): the pictures are already paid,
  * so a lost draft is never asked or paid again (DEFERRED "P5-04a" A-F2, decided here).
@@ -150,7 +151,7 @@ object HeroPack {
         return if (o == b.size && !first) null else "the WebP container is cut off"
     }
 
-    private const val LIMIT_SIDE = 16384L
+    private val LIMIT_SIDE = com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE.toLong()
 
     /**
      * Reads and checks a pack; throws [IOException] with a plain reason the owner can read. Never writes anything.
@@ -206,7 +207,7 @@ object HeroPack {
             slots.count { it == "c1" } != 1 || !slots.containsAll(sheet) || slots.any { it != "c1" && it != PIECES && it !in sheet } ->
                 "This hero pack must hold one chosen look and the six sheet pictures."
             m.pictures.any { !NAME.matches(it.file) || it.file == "manifest.json" || !Regex("^[0-9a-f]{64}$").matches(it.sha256) ||
-                it.bytes <= 0 || it.bytes > MAX_PICTURE || it.width !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || it.height !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || it.mime !in listOf("image/png", "image/webp") } ->
+                it.bytes <= 0 || it.bytes > MAX_PICTURE || it.width !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || it.height !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || it.mime != "image/png" } ->
                 "This hero pack is damaged (a picture's details are wrong)."
             else -> null
         }

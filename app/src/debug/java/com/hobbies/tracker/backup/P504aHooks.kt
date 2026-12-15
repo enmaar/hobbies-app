@@ -39,6 +39,7 @@ import java.io.File
  *   pack / pack:bad   P5-04b: imports a synthetic hero pack (bad = one picture changed, must be refused): PACK=ok|<reason>
  *   pack:damaged      closeout F04: one picture whose data can't be decoded, its checksum MATCHING (must be refused)
  *   pack:stop-reserve / pack:stop-register   closeout F02: the import stops right after its reservation / first picture
+ *   pack:replace-mid  closeout F02: a hero replacement (the restore guard's generation) runs right after the reservation
  *   anchor:garbage    P5-04b: makes the anchor unreadable (the next change sets it aside and carries its numbers over)
  *   recover / recover:other   the real online replacement (replaceFromCloud) with no identity / another hero id: RECOVER, RECOVER_KEEPS
  * Always printed last: HID, VERSIONS, STATES, SHOWN, ROUND, CANDS, SHEET, JOBS (this hero's queue jobs), KEYS (distinct
@@ -60,6 +61,7 @@ object P504aHooks {
                 store.identityCopyFor = null
                 store.updateForTest { it.copy(identity = HeroIdentity()) }
                 IdentityAnchor.file(app.filesDir).delete()
+                IdentityAnchor.setAside(app.filesDir).forEach { it.delete() } // review N4/N5: a clean start on a used device
             }
             cmd == "fault:copy" -> store.failNextIdentityCopyForTest = true
             cmd == "fault:anchor" -> com.hobbies.tracker.rpg.IdentityAnchor.failNextKeepForTest = true
@@ -109,6 +111,11 @@ object P504aHooks {
             // P5-04b: a synthetic hero pack (made-up words, generated plain pictures) through the real import.
             cmd == "pack" || cmd == "pack:bad" || cmd == "pack:damaged" -> line("PACK", HeroCreator.importPack(app, tok()) {
                 java.io.ByteArrayInputStream(syntheticPack(cmd == "pack:bad", cmd == "pack:damaged")) } ?: "ok")
+            cmd == "pack:replace-mid" -> {
+                HeroCreator.afterReserveForTest = { RpgStore.markGuard.replacing { } }
+                line("PACK", HeroCreator.importPack(app, tok()) { java.io.ByteArrayInputStream(syntheticPack(false)) } ?: "ok")
+                HeroCreator.afterReserveForTest = null
+            }
             cmd == "pack:stop-reserve" || cmd == "pack:stop-register" -> {
                 if (cmd == "pack:stop-reserve") HeroCreator.failAfterReserveForTest = true else HeroCreator.failAfterRegisterForTest = true
                 line("PACK", HeroCreator.importPack(app, tok()) { java.io.ByteArrayInputStream(syntheticPack(false)) } ?: "ok")

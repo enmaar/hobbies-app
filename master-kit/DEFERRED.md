@@ -548,3 +548,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - **B-C1 (closeout F02, low):** an import stopped after its reservation keeps the reserved hero id/version in the anchor,
   and one stopped after registering keeps those library rows and `hero-packs/` files (unused, never shown, never paid).
   Harmless; a later library clean-up may remove rows no save names.
+- **B-C2 (closeout review N6, low):** D196's "once ever" rule lives in the lab code (`approveEnvelope`), not as a database
+  constraint; a direct `fin.approve(..., ['lab_hero'])` by the owner's admin role would bypass it. A journal-level unique
+  decision id needs a money-server change (owner-only, one shared contract at a time).
+- **B-C3 (closeout review B-N9, pre-existing, low):** an anchor damaged so badly it is no longer JSON salvages nothing when no
+  set-aside copy exists (its reservations are then lost; the save still holds its own versions).
+- **B-C4 (closeout review, low):** a Start/Continue tapped in the same instant an import begins can still be handed a number
+  the import reserves a moment later; the import then stops ("meanwhile"), nothing is corrupted.
