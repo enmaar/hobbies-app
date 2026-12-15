@@ -120,7 +120,8 @@ sheet), and neither adds save fields; each keeps its own ACs. P5-08b can share a
 1. One `cmp` per title across runs, restore, replay and re-import (unit + fixture with many active titles).
 2. Rollout: active titles start at the matching form; no clip, reward or extra job for baseline forms.
 3. Real frame motion: idle/walk/sleep/jump/signature move pieces (frame-count check in hook, like P4-10m); no identity
-   change between forms (same markings, palette, identity version).
+   change between forms (same markings, palette, identity version), while each form is clearly more epic than the
+   last (D314: new silhouette and features per form, not only size; Pokemon-like but mature).
 4. Offscreen pause, CALM/OFF, Remove animations, driving and bedtime rules (unit + emulator).
 5. All active companions reachable (+N list) with 12 active titles; missing art shows the local creature.
 6. Abandon: Cancel = nothing; Confirm once = one fall, one memorial, one scene entitlement; sync-only Abandoned does not
