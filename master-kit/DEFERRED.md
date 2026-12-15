@@ -630,3 +630,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+## P6-08p (museum proof, Hobbies Test only), 2026-12-15 (for the real P6-08+09 build)
+- The journal groups by calendar day in the phone's zone, not by game day (`DayClock`, design §3.1); the real build uses the game day.
+- The hall's three pedestals use titles that are FINISHED now (a title being replayed can't stand there); the trophy room counts it.
+- Trophy tier is a proof mapping from the stars; D263/D264 decide the real one. Codex, looks/house and companion galleries, export and `colDone`/claims are not in the proof.
+- Smoke hero-hash check can turn red (fail safe) if a background reward round rewrites `rpg_state.json` while browsing.
