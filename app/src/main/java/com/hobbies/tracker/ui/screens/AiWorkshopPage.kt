@@ -117,8 +117,8 @@ fun LazyListScope.aiWorkshopItems() {
             withContext(Dispatchers.IO) {
                 val q = Generation.get(ctx)
                 WorkshopState.view = Workshop.view(q?.jobs().orEmpty(), Generation.history(ctx))
-                WorkshopState.budget = q?.refreshBudget()
                 if (WorkshopState.raiseDismissed == null) WorkshopState.raiseDismissed = WorkshopState.notNowMonth(ctx)
+                WorkshopState.budget = q?.refreshBudget()
             }
         }
         SideEffect { WorkshopState.shown = true }

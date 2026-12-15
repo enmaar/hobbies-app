@@ -124,8 +124,17 @@ reattach + repair path) and now lock that behaviour in. All pass on the closeout
 | F07 | Added: category its route doesn't serve, unknown category, third try → nothing reserved or sent. Already covered: concurrent first dispatch (`p5-pic.test.mjs` duplicates: two asks at once, one intent, one charge), restart (`restart.test.mjs` before/after a real Postgres restart; `GenQueueTest` crash-after-send tests), max attempts (bad output: at most 2 tries), PRIVATE refused on phone and gateway. | `p5-pic.test.mjs` closeout F07 |
 | F08 | Inside a restore's own work (`paused`, lock held by the caller) a network source (`gen:`, http/https) is never downloaded: the row goes back to the queue and the next normal pass downloads it outside the lock; local sources unchanged. | `PictureLibraryTest` closeout F08 |
 
-Kept: D303 30-day expiry; no automatic repurchase anywhere. No save-format or journal-structure change (two new
-functions in the not-yet-deployed P5 SQL; contract list updated).
+Kept: D303 30-day expiry; no automatic repurchase anywhere. No save-format or journal-structure change (one new
+function, `fin.app_budget`, and a changed `fin.app_month_raise` in the not-yet-deployed P5 SQL; contract list updated).
+F05 resume with the original key is proven for waits within the journal's 4-day exchange-rate limit (month end to the
+1st); longer waits: known limit 1.
+
+### Internal verification of the closeout: A 9.0, B 9.3 = accepted
+Both re-ran the tests; B ran the failing-first tests on the old code (F02, F03, F04, F05 ×2 and F08 fail there).
+Applied from their low findings: the breakdown gets an "other" part so it always adds up; exact asserts in the F07 test;
+"Not now" loaded before the read-out (no one-frame flash); the repair's save check also checks the restore generation.
+Deferred (low): network-source check is a deny-list; the ack pass reads the folder per picture; lab pages show all-time
+totals; a LOST picture is not re-tried when a different backup folder is chosen later.
 
 ### Known limits (in DEFERRED)
 - A picture that waits for the budget longer than the journal's 4-day exchange-rate limit stays waiting ("exchange

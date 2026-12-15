@@ -145,11 +145,13 @@ test("closeout F07: category and attempt limits: a category its route doesn't se
   const t = await setup();
   try {
     const wrong = await t.send({ action: "ask", batch: batchText([job({ category: "boss" })]) });          // boss on the hero route
-    ok(wrong.status !== 200 || ["REFUSED", "DEFERRED"].includes(wrong.results[0].answer), "category/route mismatch not sent: " + JSON.stringify(wrong.results?.[0] ?? wrong));
+    eq(wrong.status, 200, "answered"); eq(wrong.results[0].answer, "DEFERRED", "category/route mismatch waits");
+    ok(/no approved route/.test(wrong.results[0].reason), "because no approved route serves it: " + wrong.results[0].reason);
     const unknown = await t.send({ action: "ask", batch: batchText([job({ category: "diary", route: "mock-hero" })]) });
-    ok(unknown.status !== 200 || ["REFUSED", "DEFERRED"].includes(unknown.results[0].answer), "unknown category not sent: " + JSON.stringify(unknown.results?.[0] ?? unknown));
+    eq(unknown.status, 200, "answered"); eq(unknown.results[0].answer, "DEFERRED", "an unknown category waits");
+    ok(/no approved route/.test(unknown.results[0].reason), "same reason: " + unknown.results[0].reason);
     const third = await t.send({ action: "ask", batch: batchText([job({ attempt: 3 })]) });
-    ok(third.status !== 200 || ["REFUSED", "DEFERRED"].includes(third.results[0].answer), "a third try is never sent: " + JSON.stringify(third.results?.[0] ?? third));
+    eq(third.status, 400, "a third try is refused at the door"); ok(/bad attempt/.test(third.error), third.error);
     eq(t.calls(), 0, "nothing sent"); eq(await t.intents(), 0, "nothing reserved");
   } finally { await t.j.close(); }
 });
@@ -250,7 +252,7 @@ test("closeout F05: the journal's month rollover: EUR 20 in this month is EUR 10
     eq(full.results[0].answer, "DEFERRED", "this month is full: the fourth waits: " + JSON.stringify(full.results[0]));
     const before = await t.send({ action: "budget" });
     ok(before.budget.committedCents > 0, "money committed this month");
-    eq(before.budget.spentCents + before.budget.reservedCents + before.budget.heldCents, before.budget.committedCents, "F06: the breakdown adds up");
+    eq(before.budget.spentCents + before.budget.reservedCents + before.budget.heldCents + before.budget.otherCents, before.budget.committedCents, "F06: the breakdown adds up");
     const r20 = await t.send({ action: "raise", newTotalCents: 2000, shownMonth: before.budget.month, tapAt: Date.now() + 0 });
     eq(r20.status, 409, "the phone's tap time is checked against the journal clock (here 'now' is hours off): asks again");
     const r20b = await t.send({ action: "raise", newTotalCents: 2000, shownMonth: before.budget.month,

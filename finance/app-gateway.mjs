@@ -69,7 +69,7 @@ export async function budget(db) {
   if (!n.open) return { month: n.month, open: false };
   return { month: n.month, open: true, frozen: n.frozen, ceilingCents: Number(n.ceiling_cents), committedCents: Number(n.committed_cents),
     usableLeftCents: Number(n.usable_left_cents), spentCents: Number(n.spent_cents), reservedCents: Number(n.reserved_cents),
-    heldCents: Number(n.held_cents), notice8: n.notice_8, askRaise: n.ask_raise_at_10, raised: n.raised,
+    heldCents: Number(n.held_cents), otherCents: Number(n.other_cents), notice8: n.notice_8, askRaise: n.ask_raise_at_10, raised: n.raised,
     raised80: n.raised_80, raised100: n.raised_100, maxMonthCents: Number(n.max_month_cents), offers: [1200, 1500, 2000].filter((c) => c > Number(n.ceiling_cents)) };
 }
 

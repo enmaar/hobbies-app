@@ -596,7 +596,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - D318 applies to P5-05b: real evolution looks are AI figure pictures, so they must arrive as clean cut-outs (transparent, soft edges).
 - ChatGPT F02 limit: a lost wardrobe gets its looks and the weapon/armour peaks they prove back, but not the home peak, pins or re-buy counts (the restore itself stays exact; the next Hero-page pump may then add back looks and peaks this hero's jobs prove, also after an older format-21 restore). Hobbies Test only: the closeout re-keyed look ids and job triggers (seed -> hero id) and strength-look records (now with the hero id), so looks made before it get new mock jobs; nothing released.
 - Review r1: no Compose UI test for the Wardrobe page's car/bedtime gate (AC 12) or the busy Buy button; covered by code review and `HeroCreator.calm`.
-- **P5-PICa ChatGPT closeout (7.4), known limits:** (1) a budget wait longer than the journal's 4-day exchange-rate
+- **P5-PICa ChatGPT closeout (7.4), known limits:** (1) **MUST before the P5-PICb deployment or any operational /
+  paid run:** a budget wait longer than the journal's 4-day exchange-rate
   limit stays waiting under its key ("exchange rate too old"); needs an "unsent intent rate refresh" journal entry
   (P5-PICb, Neon upgrade). (2) If the phone's queue table is lost (not a save restore), a re-ask whose server copy is
   gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb | Open
+- **P5-PICa closeout verification lows:** `PictureLibrary.remote()` is a deny-list (gen/http/https), better: sources
+  declare themselves; the ack pass lists and reads the backup folder per picture (list once per pass or read by id);
+  lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
+  that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb | Open

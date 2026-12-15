@@ -54,7 +54,9 @@ begin
   select coalesce(sum(m.spent_cents), 0), coalesce(sum(m.reserved_cents), 0), coalesce(sum(m.held_cents), 0) into sp, rs, hd
     from fin.v_money m where m.account = acc or m.account like acc || '/%';
   return jsonb_build_object('month', v_win, 'open', true, 'frozen', fin.frozen_of(acc),
-           'spent_cents', sp, 'reserved_cents', rs, 'held_cents', hd) || fin._notice_flags(ceil, com);
+           'spent_cents', sp, 'reserved_cents', rs, 'held_cents', hd,
+           -- Charges not bound to one try (an unmatched provider charge, an adjustment): so the parts always add up.
+           'other_cents', com - sp - rs - hd) || fin._notice_flags(ceil, com);
 end $$;
 revoke all on function fin.app_budget() from public;
 

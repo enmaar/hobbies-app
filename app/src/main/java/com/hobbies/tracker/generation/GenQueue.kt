@@ -299,7 +299,7 @@ class GenQueue(
 
     private suspend fun lostOrRepaired(j: GenJob): GenState {
         if (repairTried.add(j.jobId)) {
-            when (repair(j.targetAsset, j.storedVersion!!) { history() == passHistory && j.history == passHistory }) {
+            when (repair(j.targetAsset, j.storedVersion!!) { stillOurs() && j.history == passHistory }) {
                 true -> {
                     store.event(GenEvent(now(), "gen-repaired", j.jobId, "picture put back from the backup folder"))
                     return finish(j, again = true)
