@@ -32,7 +32,14 @@ data class Boss(
     val dead: Boolean,
     /** B21 (D68): which run of the title this boss is (1 = the first time through; 2+ = a replay, its own reward ids). */
     val run: Int = 1,
+    /** P5-06a: which fight of the run this boss is (1 = the title's own boss; 2+ = a new-season segment, its own ids). */
+    val seg: Int = 1,
+    /** P5-06a: a fight frozen when the next segment opened pays drops only up to here (9 = no cap). */
+    val dropCap: Int = 9,
 ) {
+    /** The id of this boss's [n]th 10 % drop (segment 1 keeps today's ids). */
+    fun dropId(n: Int): String = Runs.dropId(item.id, run, n, seg)
+
     /** Still to beat. B21: a finished replay that didn't qualify for a kill is neither fighting nor defeated. */
     val fighting: Boolean get() = !dead && item.status != Status.FINISHED
     val tierName get() = Rpg.tierNames[tier - 1]
@@ -107,6 +114,8 @@ data class Hero(
     val xpGap: Int = 0,
     /** B03b: how this hero turns moments into game days (zones it saw, switch-over moment). */
     val clock: DayClock = DayClock(),
+    /** P5-06a: earlier fights of titles with a new-season fight (not shown; they pay only up to their frozen drops). */
+    val hiddenBosses: List<Boss> = emptyList(),
 ) {
     val weapon get() = (cls ?: HeroClass.KNIGHT).weapons[weaponTier]
     val armor get() = Gear.armor[armorTier]
@@ -210,6 +219,7 @@ object Rpg {
     }
 
     private fun maxHpOf(total: Double) = (total * 10).roundToInt().coerceAtLeast(100)
+    internal fun maxHpOfMinutes(total: Double) = maxHpOf(total)
 
     /** B20 closeout F02: how progress is measured right now (unit, progress, denominator); [fraction] is p / den. */
     internal data class Parts(val kind: String, val p: Double, val den: Double)
@@ -288,28 +298,33 @@ object Rpg {
                 // New, or a run from a test build before the closeout (no unit yet): start from how it is now.
                 r == null || r.kind.isEmpty() -> BossRun(r?.maxHp ?: maxHpOf(bossMinutes(i)), pt.kind, pt.den, pt.p)
                 r.kind == pt.kind && abs(r.den - pt.den) < 1e-6 -> if (r.p != pt.p) r.copy(p = pt.p) else r
-                else -> {
-                    val pOld = progressIn(i, r.kind, r.den) ?: r.p
-                    val before = r.damage(pOld)
-                    // Final closeout C02: the work the boss really still had, in its own unit. An anchored run's is what
-                    // was left of its spread ([BossRun.rest] minus the progress since the anchor), never its raw
-                    // denominator (which may itself be an estimate below what was done, e.g. 35 h -> 2 h -> 1 h).
-                    val stillHad = if (r.kind != pt.kind) null else if (!r.anchored) r.den - pOld
-                        else if (pOld >= r.p0) r.rest - (pOld - r.p0) else r.rest + (r.p0 - pOld)
-                    // The work still to do under the new denominator. A new estimate that is already below what was
-                    // done can't be right ("played longer than the estimate"): the boss then keeps the work it still had
-                    // (same unit), else the 15% headroom of the old game guess. Never a burst of loot from a correction.
-                    val rest = when {
-                        pt.den - pt.p > 0 -> pt.den - pt.p
-                        stillHad != null && stillHad > 0 -> stillHad
-                        pt.p > 0 -> 0.15 * pt.p
-                        else -> pt.den
-                    }
-                    BossRun(r.maxHp, pt.kind, pt.den, pt.p, anchored = true, p0 = pt.p, d0 = before, rest = rest)
-                }
+                else -> reanchor(r, pt, progressIn(i, r.kind, r.den) ?: r.p)
             }
         }
         return out
+    }
+
+    /**
+     * The denominator of [r] changed: count [pOld] (progress under the old denominator) first, then anchor there and spread
+     * the rest of the HP over the work still to do under [pt] (P5-06a: shared with the segment runs of [Encounters]).
+     */
+    internal fun reanchor(r: BossRun, pt: Parts, pOld: Double): BossRun {
+        val before = r.damage(pOld)
+        // Final closeout C02: the work the boss really still had, in its own unit. An anchored run's is what
+        // was left of its spread ([BossRun.rest] minus the progress since the anchor), never its raw
+        // denominator (which may itself be an estimate below what was done, e.g. 35 h -> 2 h -> 1 h).
+        val stillHad = if (r.kind != pt.kind) null else if (!r.anchored) r.den - pOld
+            else if (pOld >= r.p0) r.rest - (pOld - r.p0) else r.rest + (r.p0 - pOld)
+        // The work still to do under the new denominator. A new estimate that is already below what was
+        // done can't be right ("played longer than the estimate"): the boss then keeps the work it still had
+        // (same unit), else the 15% headroom of the old game guess. Never a burst of loot from a correction.
+        val rest = when {
+            pt.den - pt.p > 0 -> pt.den - pt.p
+            stillHad != null && stillHad > 0 -> stillHad
+            pt.p > 0 -> 0.15 * pt.p
+            else -> pt.den
+        }
+        return BossRun(r.maxHp, pt.kind, pt.den, pt.p, anchored = true, p0 = pt.p, d0 = before, rest = rest)
     }
 
     /** Minutes of progress already in an item that no log covers (from before the app, or from the seed lists). */
@@ -485,12 +500,41 @@ object Rpg {
             sr = sr.copy(tiers = tiers)
         }
         if (stable) sr = sr.copy(bosses = advanceRuns(sr.bosses, views, keyOf))
-        val bosses = views.map { v ->
+        val bosses1 = views.map { v ->
             val k = keyOf(v)
             val b = boss(v, if (stable) sr.tiers[k] else null, if (stable) sr.bosses[k] else null)
             val tr = runs[v.id.toString()]
             if (tr == null || tr.run <= 1) b else replayBoss(b, Runs.runProgress(logs, v, tr, sr.speedFrom), tr.goal, tr.run)
         }.sortedWith(compareBy<Boss> { it.dead }.thenByDescending { it.item.lastActivityAt ?: 0L })
+        // P5-06a (D205–D208): encounters, only once `encountersFrom` is stamped (P5-06b activation; off until then). A title
+        // with a new-season fight shows that fight; its earlier fights stay as hidden bosses that pay only up to their cap.
+        var hidden = emptyList<Boss>()
+        val bosses = if (!stable || !Encounters.on(sr, now)) bosses1 else {
+            val seg1 = bosses1.associateBy { it.item.id }
+            val allViews = items.map { Runs.view(it, runs[it.id.toString()]) }
+            sr = Encounters.advance(sr, allViews, now,
+                reached = { e -> if (e.ord <= 1) seg1[e.item]?.drops ?: 0 else allViews.firstOrNull { it.id == e.item }
+                    ?.let { v -> Encounters.segmentBoss(v, e, sr.bosses[Encounters.runKey(v.id, e.run, e.ord)], 1)?.drops } ?: 0 },
+                tierOf = { v -> seg1[v.id]?.tier ?: effectiveTier(v, sr.tiers[keyOf(v)]) })
+            sr = Encounters.advanceSegRuns(sr, allViews, now)
+            val hide = mutableListOf<Boss>()
+            val shown = bosses1.map { b1 ->
+                val fights = sr.encounters[b1.item.id.toString()].orEmpty().filter { it.run == b1.run }.sortedBy { it.ord }
+                if (fights.size <= 1) {
+                    val cap = fights.firstOrNull()?.frozenDrops ?: -1
+                    if (cap >= 0) b1.copy(dropCap = cap) else b1
+                } else {
+                    fights.dropLast(1).forEach { e ->
+                        if (e.ord <= 1) hide += b1.copy(dropCap = e.frozenDrops.takeIf { it >= 0 } ?: 9)
+                        else Encounters.segmentBoss(b1.item, e, sr.bosses[Encounters.runKey(b1.item.id, e.run, e.ord)], b1.tier)?.let { hide += it }
+                    }
+                    val last = fights.last()
+                    Encounters.segmentBoss(b1.item, last, sr.bosses[Encounters.runKey(b1.item.id, last.run, last.ord)], b1.tier) ?: b1
+                }
+            }
+            hidden = hide
+            shown
+        }
 
         // Quests and the golden day: fixed once chosen (B03a), so changing your hobbies never rewrites a past day.
         val titlesNow = items.filter { it.status == Status.ACTIVE }.associate { it.moment to it.title }
@@ -545,6 +589,8 @@ object Rpg {
         val owned = st.stickers.keys
         val completed = StickerSet.entries.filter { set -> Stickers.inSet(set).all { it.id in owned } }
         val allTitles = titles + completed.map { Title("set:${it.name}", it.title, "Complete the ${it.label} sticker set") }
+            // P5-06a: family titles (display only; no number bonus, so any hobby can beat any boss).
+            .plus(if (stable && Encounters.on(sr, now)) Encounters.titles(sr) else emptyList())
 
         return Hero(
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),
@@ -558,7 +604,7 @@ object Rpg {
             titles = allTitles, completedSets = completed, streak = streak, freezesLeft = walk.tokensLeft,
             dayDone = today in activeDays,
             golden = golden,
-            newSurprises = surprises, asOf = now, xpGap = xpGap, clock = clock,
+            newSurprises = surprises, asOf = now, xpGap = xpGap, clock = clock, hiddenBosses = hidden,
         )
     }
 
@@ -644,17 +690,18 @@ object Rpg {
         val out = mutableListOf<RpgEvent>()
         val goldMult = 1 + 0.15 * st.perk(Perk.TREASURE)
         fun g(v: Int) = (v * goldMult).roundToInt()
-        for (b in hero.bosses) {
+        for (b in hero.bosses + hero.hiddenBosses) {
             val t = b.tier
-            val drops = if (b.dead) 9 else b.drops
+            // P5-06a: a fight frozen when the next season's fight opened pays no drop past its cap ([Boss.dropCap]).
+            val drops = minOf(if (b.dead) 9 else b.drops, b.dropCap)
             for (n in 1..drops) {
                 // Each 10% still drops loot (a steady milestone), but the size varies: x1, sometimes x2, now and then x5.
-                val id = Runs.dropId(b.item.id, b.run, n)
+                val id = b.dropId(n)
                 val size = Surprises.dropMultiplier(st.seed, id)
                 val tag = when (size) { 5 -> " · rich vein ×5"; 2 -> " · double loot"; else -> "" }
                 out += RpgEvent(id, "drop", g(10 * t * size), 1, null, "${n * 10}% loot from ${b.item.title}$tag", t)
             }
-            if (b.dead) out += RpgEvent(Runs.killId(b.item.id, b.run), "kill", g(100 * t), 3 + st.perk(Perk.LOOT), "kill$t", "Defeated ${b.item.title}", t)
+            if (b.dead && b.seg <= 1) out += RpgEvent(Runs.killId(b.item.id, b.run), "kill", g(100 * t), 3 + st.perk(Perk.LOOT), "kill$t", "Defeated ${b.item.title}", t)
         }
         // Quests and raids count from the day the hero was made. B03a: each day's quests are the ones fixed for it, and days
         // before the migration (or more than 35 days ago) are closed, so old days never pay out again.

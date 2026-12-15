@@ -118,6 +118,9 @@ object Runs {
     fun key(itemId: Long, run: Int): String = if (run <= 1) itemId.toString() else "$itemId:r$run"
     fun recordId(itemId: Long, finishedAt: Long) = "$itemId:$finishedAt"
     fun dropId(itemId: Long, run: Int, n: Int) = if (run <= 1) "drop:$itemId:$n" else "drop:$itemId:r$run:$n"
+    /** P5-06a: a segment 2+ drop is `drop:<item>[:r<k>]:s<ord>:<n>`; segment 1 keeps the ids above (nothing re-keyed). */
+    fun dropId(itemId: Long, run: Int, n: Int, seg: Int): String =
+        if (seg <= 1) dropId(itemId, run, n) else (if (run <= 1) "drop:$itemId:s$seg:$n" else "drop:$itemId:r$run:s$seg:$n")
     fun killId(itemId: Long, run: Int) = if (run <= 1) "kill:$itemId" else "kill:$itemId:r$run"
 
     /** Whether a claimed reward id belongs to run [run] of [itemId]. */

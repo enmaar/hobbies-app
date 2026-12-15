@@ -576,3 +576,9 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - D318 applies to P5-05b: real evolution looks are AI figure pictures, so they must arrive as clean cut-outs (transparent, soft edges).
 - ChatGPT F02 limit: a lost wardrobe gets its looks and the weapon/armour peaks they prove back, but not the home peak, pins or re-buy counts (the restore itself stays exact; the next Hero-page pump may then add back looks and peaks this hero's jobs prove, also after an older format-21 restore). Hobbies Test only: the closeout re-keyed look ids and job triggers (seed -> hero id) and strength-look records (now with the hero id), so looks made before it get new mock jobs; nothing released.
 - Review r1: no Compose UI test for the Wardrobe page's car/bedtime gate (AC 12) or the busy Buy button; covered by code review and `HeroCreator.calm`.
+
+## P5-06a (encounters), 2026-12-15 (for P5-06b)
+- **Activation must** stamp `stable.encountersFrom` only after a checked safety copy (fail closed), like P5-05a's start; a hero that is still on stable version 0 is migrated first (the migration builds a fresh stable record).
+- **Cap-exhausted day (AC 6)** and the encounter bundle / final bundle sizes: D209 numbers card; pay the `enc:<id>:win` claim only for wins at or after the numbers' own from-stamp (rule 5).
+- **Stage threshold** (15 % / 10 %) is provisional (D321 pick 3); D209 decides it for fights created after the card.
+- Next reward bar: a replay's new-season fight shows no number (as replays today).

@@ -3777,6 +3777,32 @@ hook --es test_p504a "show:class" > /dev/null
 echo "P5-05a device checks failed: $p505a_fail"
 crashes=$((crashes + p505a_fail))
 fi
+if smoke_want "P5-06a"; then
+step "P5-06a encounters (D205-D208): rollout, catch-up win, new-season fight, frozen segment 1, format 22, Hobbies Test only"
+# Encounters ship switched off; the hook stamps encountersFrom (TEST ONLY). One made-up running series (3 aired episodes):
+# the rollout gives every non-Someday title a fight; catching up wins fight 1 (no FINISH, nothing paid in P5-06a); a new
+# season opens fight 2 (own boss run and own drop ids) and freezes fight 1's drops; rounds are idempotent; backup format 22
+# (a format-21 app refuses it) brings the fights back exactly. Made-up words only.
+p506a_fail=0
+p506a() { if [ "$2" = "$3" ]; then echo "P5-06a ok: $1"; else echo "P5-06a FAILED: $1 (got '$2', expected '$3')"; p506a_fail=$((p506a_fail + 1)); fi; }
+r=$(hook --es test_p506a "reset,round"); p506a "shipped switched off: no fights after a round" "$(val "$r" ON)/$(val "$r" FIGHTS)" "false/none"
+r=$(hook --es test_p506a "on,add,round"); echo "$r" | grep -E "^(ON|ROLLED|FIGHTS|STAGES|AUDIT)="
+p506a "switched on: every title has a fight, the new series' fight 1 is open with a stage plan" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" FIGHTS)/$(val "$r" STAGES)/$(val "$r" AUDIT)" "true/true/s1:ACTIVE:-/15/true"
+r=$(hook --es test_p506a "ep:3,catchup,round"); echo "$r" | grep -E "^(FIGHTS|ENC_CLAIMS)="
+p506a "catching up wins fight 1 and pays nothing yet" "$(val "$r" FIGHTS)/$(val "$r" ENC_CLAIMS)" "s1:WON:CATCH_UP/0"
+r=$(hook --es test_p506a "again"); p506a "more rounds change nothing" "$(val "$r" SAME)" "true"
+r=$(hook --es test_p506a "season,round"); echo "$r" | grep -E "^(FIGHTS|FROZEN|S2_RUN)="
+p506a "a new season opens fight 2 with its own boss run; fight 1 is frozen" "$(val "$r" FIGHTS)/$([ "$(val "$r" FROZEN)" -ge 0 ] && echo frozen || echo open)/$(val "$r" S2_RUN)" "s1:WON:CATCH_UP|s2:ACTIVE:-/frozen/true"
+r=$(hook --es test_p506a "plus"); echo "$r" | grep -E "^(PLUS|S2_CLAIMS|S1_OVER_CAP|AUDIT)="
+p506a "a +1 pays fight 2's own drops, never fight 1's past its cap" "$(val "$r" PLUS)/$([ "$(val "$r" S2_CLAIMS)" -ge 1 ] && echo paid || echo none)/$(val "$r" S1_OVER_CAP)/$(val "$r" AUDIT)" "ok/paid/0/true"
+r=$(hook --es test_p506a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
+p506a "backup format 22 holds the fights; a format-21 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+r=$(hook --es test_p506a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ON|FIGHTS)="
+p506a "restore brings the fights back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ON)/$(val "$r" FIGHTS)" "Restored/true/true/s1:WON:CATCH_UP|s2:ACTIVE:-"
+r=$(hook --es test_p506a "reset,round"); p506a "switched off again for later sections" "$(val "$r" ON)/$(val "$r" AUDIT)" "false/true"
+echo "P5-06a device checks failed: $p506a_fail"
+crashes=$((crashes + p506a_fail))
+fi
 if smoke_want "P4-SAFE"; then
 step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"
 # (3) A restore on a phone without number floors (a fresh install) sets them at once past every title/session number the

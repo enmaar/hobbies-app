@@ -118,9 +118,16 @@ import java.security.MessageDigest
  *   version goes up and those apps refuse the file. v1–v20 files still restore exactly (an empty wardrobe is not written);
  *   the wardrobe starts again at the next reward round (after its checked safety copy) and re-attaches looks whose
  *   pictures already exist (same job key, nothing asked again).
+ * - v22 (P5-06a, D205–D208, D321, owner GO 2026-12-15): the same layout; the hero may carry `stable.encounters` (each
+ *   title's fights: derived ids `enc:<item>[:r<k>]:s<ord>`, state, cause, family and tier fixed at the win, the locked stage
+ *   plan, the frozen drop cap of a fight whose next season opened) and `stable.encountersFrom` (the activation moment).
+ *   A format-21 app would drop them without a word (won fights and their frozen caps lost, so a new-season fight's drops
+ *   could pay beside the old fight's), so the version goes up and those apps refuse the file. v1–v21 files still restore
+ *   exactly (empty fields are not written) and mean "encounters off": nothing is rebuilt until the activation stamps again,
+ *   and then only from saved records (same derived ids, nothing paid for the past).
  */
 object BackupFormat {
-    const val CURRENT = 21
+    const val CURRENT = 22
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

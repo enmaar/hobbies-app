@@ -131,6 +131,16 @@ data class StableRewards(
      * reopen a closed day. While a day is on or after it, the day's Undo shortfall ([undoShort]) is kept, so a late log can't pay it twice.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val winsFloor: String = "",
+    /**
+     * P5-06a (D205–D208): item id -> its fights ([Encounter]), oldest first; never removed (a won fight stays won). Online
+     * read-only with the rest of the hero (rule 6). Empty (not written) in every older hero.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val encounters: Map<String, List<Encounter>> = emptyMap(),
+    /**
+     * P5-06a: encounters count from this moment on. 0 = off. Stamped once at ACTIVATION (P5-06b, after the D209 numbers
+     * card and a checked safety copy), never moved; P5-06a itself never stamps it, so it ships switched off.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val encountersFrom: Long = 0,
 )
 
 /** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */

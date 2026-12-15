@@ -231,9 +231,14 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
                 item(key = "b-info") { Text("Every 10% drops loot. Finishing a title is a kill with a big loot drop.", color = C.Muted, fontSize = 13.sp) }
-                alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b) } }
+                // P5-06a: encounters (only once switched on): the fight, its stage and boss, and the family victories.
+                val sr = hero.state.stable
+                val encOn = com.hobbies.tracker.rpg.Encounters.on(sr, hero.asOf)
+                fun fightOf(b: Boss) = if (encOn) sr.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
+                if (encOn) item(key = "b-families") { FamiliesCard(com.hobbies.tracker.rpg.Encounters.families(sr)) }
+                alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b, fightOf(b)) } }
                 if (dead.isNotEmpty()) item(key = "b-dead") { Text("Defeated (${dead.size})", color = C.Text, fontWeight = FontWeight.Bold) }
-                dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b) } }
+                dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b, fightOf(b)) } }
             }
             HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
@@ -736,7 +741,7 @@ private fun LogCard(st: RpgState) {
 }
 
 @Composable
-private fun BossCard(b: Boss) {
+private fun BossCard(b: Boss, fight: com.hobbies.tracker.rpg.Encounter? = null) {
     val accent = b.item.moment.accent
     Surface(shape = RoundedCornerShape(20.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -745,13 +750,39 @@ private fun BossCard(b: Boss) {
             Column(Modifier.weight(1f)) {
                 Text(b.item.title, color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${"★".repeat(b.tier)} ${b.tierName} · ${b.item.moment.emoji} ${b.item.moment.label}", color = accent, fontSize = 12.sp)
+                fight?.let { e ->
+                    val (stage, stages) = com.hobbies.tracker.rpg.Encounters.stage(e, b.fraction)
+                    val where = if (stages > 0) " · stage $stage of $stages" else ""
+                    val won = if (e.state != com.hobbies.tracker.rpg.Encounters.ACTIVE) " · won" else ""
+                    Text("Fight ${e.ord}: ${e.boss.name.ifEmpty { b.item.title }}$where$won", color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 Spacer(Modifier.height(6.dp))
                 if (b.dead) Text("💀 Defeated", color = C.Faint, fontSize = 13.sp)
                 else {
                     // Shakes and drains when the boss took damage since you last looked.
                     com.hobbies.tracker.ui.fx.HitBar("boss${b.item.id}", b.hp, b.maxHp, Color(0xFFFF5A7A), height = 8.dp)
-                    Text("HP ${b.hp} / ${b.maxHp} · loot ${b.drops}/9 · next at ${(b.drops + 1) * 10}%", color = C.Muted, fontSize = 12.sp)
+                    // G16: a fight whose length is unknown shows no % (only the true finish wins it).
+                    if (fight != null && fight.stagePct == 0 && !com.hobbies.tracker.rpg.Encounters.lengthKnown(b.item)) Text("Length unknown · won on the finish", color = C.Muted, fontSize = 12.sp)
+                    else Text("HP ${b.hp} / ${b.maxHp} · loot ${b.drops}/9 · next at ${(b.drops + 1) * 10}%", color = C.Muted, fontSize = 12.sp)
                 }
+            }
+        }
+    }
+}
+
+/** P5-06a: victories per boss family (media × size), with the family title and the mastery stat. Display only. */
+@Composable
+private fun FamiliesCard(list: List<com.hobbies.tracker.rpg.FamilyRecord>) {
+    Surface(shape = RoundedCornerShape(20.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Boss families", color = C.Text, fontWeight = FontWeight.Bold)
+            if (list.isEmpty()) Text("Win a fight to start a family record.", color = C.Muted, fontSize = 13.sp)
+            list.take(8).forEach { r ->
+                val earlier = if (r.earlier > 0) " (${r.earlier} earlier)" else ""
+                val next = r.next?.let { " · next title at $it" } ?: ""
+                val stat = r.stat?.let { " · ${it.emoji} ${it.short}" } ?: ""
+                Text("${r.label}: ${r.wins} won$earlier$stat$next", color = C.Muted, fontSize = 13.sp)
+                r.title?.let { Text(it, color = C.Violet, fontSize = 12.sp) }
             }
         }
     }

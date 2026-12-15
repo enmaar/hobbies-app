@@ -74,8 +74,10 @@ object Ids {
     // Claude only read it, so their id modules don't mint or check it).
     // P5-05a (D200): wlk = a wardrobe evolution look (minted `wlk_<32 hex>`, in the hero file, or for a fitness look only in
     // the private box; web and Claude only read the worn pointer, so their id modules don't mint or check it).
+    // P5-06a (D321): stage = a boss stage of an encounter (derived `stage:<item>[:r<k>]:s<ord>:<n>`, I04 entitlement only,
+    // never paid or stored by the web or Claude, so their id modules don't mint or check it).
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
-        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk")
+        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk", "stage")
 
     private val partRegex = Regex("[a-z0-9-]{1,64}")
     private val mintedRegex = Regex("([a-z]{2,4})_([0-9a-f]{32})")

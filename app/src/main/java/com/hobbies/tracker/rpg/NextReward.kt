@@ -144,7 +144,8 @@ object NextReward {
         }
         // Boss loot: units to the next 10 % on each current title (first runs only; see [bossLoot]).
         h.bosses.filter { it.fighting && it.item.status == Status.ACTIVE }.forEach { b ->
-            bossLoot(b, h.state.stable.bosses[Runs.key(b.item.id, b.run)], claimed)?.let { add(it) }
+            if (b.seg > 1) segLoot(b, h.state.stable, claimed)?.let { add(it) }
+            else bossLoot(b, h.state.stable.bosses[Runs.key(b.item.id, b.run)], claimed)?.let { add(it) }
         }
     }.map { if (readOnly) it.copy(readOnly = true) else it }
 
@@ -175,7 +176,7 @@ object NextReward {
      * drop is left to pay (the 90 % drop is the last; the rest is the kill when finished).
      */
     internal fun bossLoot(b: Boss, run: BossRun?, claimed: Set<String> = emptySet()): Candidate? {
-        val n = ((b.drops + 1)..9).firstOrNull { Runs.dropId(b.item.id, b.run, it) !in claimed } ?: return null
+        val n = ((b.drops + 1)..minOf(9, b.dropCap)).firstOrNull { Runs.dropId(b.item.id, b.run, it) !in claimed } ?: return null
         val i = b.item
         val kind = Rpg.parts(i).kind
         val unit = unitOf(i, kind)
@@ -193,6 +194,29 @@ object NextReward {
         while (lo < hi) { val mid = (lo + hi) ushr 1; if (dropsAt(mid) >= n) hi = mid else lo = mid + 1 }
         val stepShare = ((n / 10.0 - b.fraction) / (n / 10.0 - b.drops / 10.0)).coerceIn(0.0, 1.0)
         return Candidate(key, "👹", reward, lo.toDouble(), unit, conf, if (conf == Confidence.EXACT) stepShare else null, source)
+    }
+
+    /**
+     * P5-06a: units (episodes or chapters out now) to the next 10 % drop of a new-season fight, by asking the segment run
+     * itself (the same damage rule the loot uses). Null when no drop is left to pay or the run is missing.
+     */
+    internal fun segLoot(b: Boss, sr: StableRewards, claimed: Set<String> = emptySet()): Candidate? {
+        val e = Encounters.latest(sr, b.item.id, b.run)?.takeIf { it.ord == b.seg } ?: return null
+        val run = sr.bosses[Encounters.runKey(b.item.id, b.run, b.seg)] ?: return null
+        val n = ((b.drops + 1)..minOf(9, b.dropCap)).firstOrNull { b.dropId(it) !in claimed } ?: return null
+        val i = b.item
+        val unit = if (i.type == MediaType.MANGA) UNIT_CH else UNIT_EP
+        val reward = "${n * 10} % loot from ${Rpg.shortTitle(i.title)} (fight ${b.seg})"
+        val key = "boss:${i.id}"
+        val p = ((com.hobbies.tracker.data.CaughtUp.done(i)?.toDouble() ?: return null) - e.from).coerceAtLeast(0.0)
+        fun dropsAt(k: Int) = (run.damage(p + k) * 10).toInt().coerceAtMost(9)
+        if (dropsAt(0) != b.drops) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
+        val limit = (run.den - p).toInt()
+        if (limit <= 0 || dropsAt(limit) < n) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
+        var lo = 1; var hi = limit
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (dropsAt(mid) >= n) hi = mid else lo = mid + 1 }
+        val stepShare = ((n / 10.0 - b.fraction) / (n / 10.0 - b.drops / 10.0)).coerceIn(0.0, 1.0)
+        return Candidate(key, "👹", reward, lo.toDouble(), unit, Confidence.EXACT, stepShare)
     }
 
     /** B28-T03: how the bar looks. Calm (night, quiet hours, driving) = muted and not bold. Never animated in any mode. */
