@@ -178,6 +178,30 @@ class P511Test {
         assertTrue(Cards.invariant(big))
     }
 
+    @Test fun reconcileCount_survivesFoldingOfOlderReconcileRecords() {
+        // Review A: older import records folded away in the same write must not hide the new ones.
+        var st = Cards.activate(Ledger.ensure(RpgState(heroClass = "MONK"), t0, "update"), t0)
+        st = st.copy(stickers = mapOf("FF9:alpha" to 1990), cards = st.cards.copy(acq = List(1990) { CardAcq("reconcile:0#${it + 1}", "FF9:alpha", t0, "import") }, rec = 1990))
+        assertTrue(Cards.invariant(st))
+        val after = Cards.note(st.copy(stickers = mapOf("FF9:alpha" to 2050)), t0 + min)
+        assertTrue("older imports folded", after.cards.folded.any { it.src == "import" })
+        assertEquals(60L, Cards.reconciled(st.cards, after.cards))
+        assertTrue(Cards.invariant(after))
+    }
+
+    @Test fun oddCountsInAnOlderSave_neverRefused_neverRolledOut() {
+        // Review A-F1: a save that hasn't rolled out keeps backing up and restoring even with an odd count.
+        val odd = hero(mapOf("FF9:minus" to -1))
+        assertNull(Cards.problem(odd))
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), odd, PortableSettings(), true, "test", t0))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
+        assertEquals(odd, Cards.activate(odd, t0))
+        assertFalse(Cards.active(Cards.note(Cards.activate(odd, t0), t0 + min).cards))
+        // A rolled-out book with such a count is refused.
+        val rolled = Cards.activate(hero(), t0)
+        assertNotNull(Cards.problem(rolled.copy(stickers = rolled.stickers + ("FF9:minus" to -1))))
+    }
+
     @Test fun heroBook_consistentImmediately_afterLoadCleanupReplaceAndRestart() = kotlinx.coroutines.runBlocking {
         // ChatGPT F02: no extra update needed; also after a restart, and the backup of that hero passes.
         val dir = kotlin.io.path.createTempDirectory("p511now").toFile()

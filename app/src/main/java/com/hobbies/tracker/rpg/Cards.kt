@@ -199,6 +199,8 @@ object Cards {
      */
     fun activate(st: RpgState, now: Long): RpgState {
         if (active(st.cards)) return st
+        // Review A-F1: odd counts (blank id, below 0, above the cap) can't be explained exactly: stay off, change nothing.
+        if (!countsOk(st)) return st
         val keep = st.cards.copy(version = VERSION, from = now, seq = 0, lcp = st.ledger.cp?.at ?: 0, legacy = emptyMap(),
             acq = emptyList(), used = emptyList(), folded = emptyList())
         val noted = records(st.copy(cards = keep), back = true)
@@ -484,9 +486,15 @@ object Cards {
      * owned card, and (ChatGPT F01) a rolled-out book explains every count exactly (`legacy + acq - used = stickers`).
      * Every writer keeps it so in the same write (HeroBook update, load clean-up, online replace, restore clean-up).
      */
+    /** Counts a card book can explain exactly: no blank id, nothing below 0 or above [MAX_COUNT]. */
+    fun countsOk(st: RpgState): Boolean = st.stickers.none { (k, n) -> k.isBlank() || n < 0 || n > MAX_COUNT }
+
     fun problem(st: RpgState, approved: Boolean = MILESTONES_APPROVED): String? {
         problem(st.cards, approved)?.let { return it }
-        if (st.stickers.any { (k, n) -> k.isBlank() || n < 0 || n > MAX_COUNT }) return "an invalid card count"
+        // Review A-F1: a hero that hasn't rolled out yet (every older save) is never refused for an odd count it may
+        // already carry; it just never rolls out (countsOk). Only a rolled-out book needs exact, valid counts.
+        if (active(st.cards) && !countsOk(st)) return "an invalid card count"
+        if (st.stickers.any { (_, n) -> n > MAX_COUNT }) return "an invalid card count"
         val bad = st.stickers.keys.firstOrNull { it.startsWith(KIND + "_") && !safeNewId(it) }
         if (bad != null) return "a card with an invalid id"
         if (!invariant(st)) return "card records that don't match the card counts"

@@ -302,7 +302,7 @@ class RpgStore(private val context: Context) {
         // P5-11 (rule 21): before the card migration (the book's rollout), one checked safety copy (fail closed: without it
         // nothing is rolled out and everything works as before). Bound to the save it was made of.
         val cardSave = markGuard.current()
-        val cardOk = cardSave != null && cardSave.restore == restoreGen && (cardsCopyFor == cardSave || (!Cards.active(_state.value.cards) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val cardOk = cardSave != null && cardSave.restore == restoreGen && (cardsCopyFor == cardSave || (!Cards.active(_state.value.cards) && Cards.countsOk(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCardsCopyForTest) { failNextCardsCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, CARDS_TAG)
         }.onFailure { CrashLog.error(context, "P5-11 safety copy", it) }.isSuccess).also { if (it) cardsCopyFor = cardSave })
