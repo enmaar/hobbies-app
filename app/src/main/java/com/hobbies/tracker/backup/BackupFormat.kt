@@ -110,9 +110,17 @@ import java.security.MessageDigest
  *   `shown` pointer). A format-19 app would drop it without a word (the hero id would be lost, so a new one could be made
  *   and paid for again), so the version goes up and those apps refuse the file. v1–v19 files still restore exactly (an
  *   empty identity is not written); the sheet pictures themselves travel in the picture part (P4-12) as before.
+ * - v21 (P5-05a, D200–D203, build GO under D198 after P5-04b merged): the same layout; the hero may carry `wardrobe` (owned
+ *   peak tiers, worn pointers per slot, append-only evolution looks `wlk_<32 hex>` with their picture asset ids + SHA-256,
+ *   per identity version the baseline peak, the last home purchase for its 2-minute Undo, undone-purchase counts and
+ *   earned auras). Fitness looks are never in this file (only in the private box). A format-20 app would drop it without a
+ *   word (owned tiers could flicker, a worn look and the evolution looks would be lost, a home Undo could pay twice), so the
+ *   version goes up and those apps refuse the file. v1–v20 files still restore exactly (an empty wardrobe is not written);
+ *   the wardrobe starts again at the next reward round (after its checked safety copy) and re-attaches looks whose
+ *   pictures already exist (same job key, nothing asked again).
  */
 object BackupFormat {
-    const val CURRENT = 20
+    const val CURRENT = 21
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

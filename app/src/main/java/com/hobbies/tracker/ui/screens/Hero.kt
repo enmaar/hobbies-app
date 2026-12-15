@@ -139,6 +139,15 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     // Private XP shows only while a private habit is on: switching prayer off hides it (the data is kept, D161 review fix).
     val privateXp = if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) habitView.privateXp else 0L
     val cosmetic = remember(habitView) { heroCosmetic() }
+    // P5-05a: the fitness looks live only in the private box (read here on the phone, never saved in the hero file).
+    val fitnessLooks = remember(habitView) { com.hobbies.tracker.generation.WardrobeJobs.fitnessLooks(habitView) }
+    // P5-05a (Hobbies Test only, C06): due evolution looks are planned once and their mock pictures attached. Never in the
+    // car or at bedtime (nothing is fetched then); safe to repeat (one job per trigger forever).
+    val calmNow = com.hobbies.tracker.generation.HeroCreator.calm(prefs)
+    LaunchedEffect(st.wardrobe.peak, st.wardrobe.v, st.identity.shown, calmNow) {
+        if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && com.hobbies.tracker.rpg.Wardrobe.active(st) && !heroReadOnly)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx) }.onFailure { CrashLog.error(ctx, "wardrobe pump", it) } }
+    }
     // Private level cards: each level the combined bar reaches beyond the hero's own is recorded once (never a notification).
     val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level
     LaunchedEffect(shownLevel, hero.level) {
@@ -183,9 +192,20 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic) }
+        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks) }
+        // P5-05a (design §3.3): a calm "new look ready" note (no sound, no pop-up) until the Wardrobe is opened. Inside the
+        // next-reward item, so the list positions (contentIndex) stay as they were.
+        val readyLooks = st.wardrobe.looks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE } + fitnessLooks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }
+        if (tab == HeroSection.WARDROBE) com.hobbies.tracker.ui.fx.Seen.put("wardrobe-ready", readyLooks)
+        val newest = (st.wardrobe.looks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE }.map { it.at } + fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.at }).maxOrNull() ?: 0L
+        val newLook = readyLooks > (com.hobbies.tracker.ui.fx.Seen.get("wardrobe-ready") ?: 0) && System.currentTimeMillis() - newest < 86_400_000L && !calmNow
         // P5-02a (D178): the next reward bar, a read-only line on Hero (Home only behind a Settings switch).
-        item(key = "hero-next") { NextRewardBar(hero, prefs, readOnly = heroReadOnly) }
+        item(key = "hero-next") {
+            Column {
+                NextRewardBar(hero, prefs, readOnly = heroReadOnly)
+                if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
+            }
+        }
         if (heroReadOnly) item(key = "hero-readonly") {
             // B04b: another phone is the hero's writer (you recovered your profile there).
             Text("Your hero lives on another phone now. Here it is shown as it is online; rewards, the shop and gear happen on that phone.", color = C.Muted, fontSize = 12.sp)
@@ -215,6 +235,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             }
             HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
+            HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
             HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
             HeroSection.STICKERS -> stickerBook(st) { opened = it }
         }
@@ -394,7 +415,9 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList()) {
+    // P5-05a (B27-T02): the picture shows the worn looks; every number and text below keeps the power (h).
+    val d = com.hobbies.tracker.rpg.Wardrobe.dressed(h, fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.wlk }.toSet())
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
     val ctx = LocalContext.current
     // The background follows the time of day; check it again every few minutes.
@@ -407,40 +430,40 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
     val livingNow = androidx.compose.runtime.rememberUpdatedState(living)
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     // B16: a new weapon flies into the fist and a level-up glows, once, when it happens while the app is open.
-    val weaponBefore = remember(h.weaponTier) { com.hobbies.tracker.ui.fx.Seen.get("hero-weapon") }
+    val weaponBefore = remember(d.weaponTier) { com.hobbies.tracker.ui.fx.Seen.get("hero-weapon") }
     val levelBefore = remember(h.level) { com.hobbies.tracker.ui.fx.Seen.get("hero-level") }
-    LaunchedEffect(h.weaponTier) { com.hobbies.tracker.ui.fx.Seen.put("hero-weapon", h.weaponTier) }
+    LaunchedEffect(d.weaponTier) { com.hobbies.tracker.ui.fx.Seen.put("hero-weapon", d.weaponTier) }
     LaunchedEffect(h.level) { com.hobbies.tracker.ui.fx.Seen.put("hero-level", h.level) }
     // B16-F03: each moment plays at most once. When motion gets calmer (night starts, the car connects, Motion Off)
     // it stops at once, its temporary picture is cleared, and it is not replayed when motion comes back.
-    var flyDone by remember(h.weaponTier) { mutableStateOf(false) }
+    var flyDone by remember(d.weaponTier) { mutableStateOf(false) }
     var glowDone by remember(h.level) { mutableStateOf(false) }
     // P5-04a (D191–D195): the shown universal hero's scene figure, once its picture is READY on this phone (Hobbies Test
     // only, C06). Missing / not yet arrived: the class look stays, with a small note below; never an empty scene.
     val shownIdentity = com.hobbies.tracker.rpg.Identity.shown(h.state.identity)
-    val figure by produceState<android.graphics.Bitmap?>(null, shownIdentity) {
+    val figure by produceState<android.graphics.Bitmap?>(null, shownIdentity, h.state.wardrobe.shown, h.state.wardrobe.looks, fitnessLooks) {
         if (shownIdentity == null || !com.hobbies.tracker.generation.HeroCreator.enabled) { value = null; return@produceState }
         // Review A-F5: pictures that become READY later (a download after a restore) replace the class look without a new
         // hero change: looked at again every 30 s while missing (a local file check only; nothing is fetched here).
         while (true) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state) }
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state, fitnessLooks) }
             if (value != null) break
             kotlinx.coroutines.delay(30_000)
         }
     }
-    val flyNow = com.hobbies.tracker.ui.fx.HeroMotion.weaponFlies(weaponBefore, h.weaponTier, motion) && !flyDone && figure == null
+    val flyNow = com.hobbies.tracker.ui.fx.HeroMotion.weaponFlies(weaponBefore, d.weaponTier, motion) && !flyDone && figure == null
     val glowNow = com.hobbies.tracker.ui.fx.HeroMotion.levelGlow(levelBefore, h.level, motion) && !glowDone
-    val fly = remember(h.weaponTier) { androidx.compose.animation.core.Animatable(if (flyNow) 0f else 1f) }
-    var pose by remember(h.weaponTier) { mutableStateOf<HeroArt.WeaponPose?>(null) }
+    val fly = remember(d.weaponTier) { androidx.compose.animation.core.Animatable(if (flyNow) 0f else 1f) }
+    var pose by remember(d.weaponTier) { mutableStateOf<HeroArt.WeaponPose?>(null) }
     // While the weapon is flying, the picture is drawn without it; once it has landed, the full picture takes over.
     val flying = flyNow && fly.value < 1f
-    val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, flying, living, figure) {
+    val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, h.cls, d.weaponTier, d.armorTier, d.state.home, com.hobbies.tracker.rpg.HeroArt.auraOf(d), h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, flying, living, figure) {
         if (living) return@produceState // the living scene builds its own layers
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HeroArt.render(ctx, h, frame = frame, sky = sky, withWeapon = !flying, figure = figure).asImageBitmap() }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HeroArt.render(ctx, d, frame = frame, sky = sky, withWeapon = !flying, figure = figure).asImageBitmap() }
     }
-    LaunchedEffect(h.weaponTier, flyNow) {
+    LaunchedEffect(d.weaponTier, flyNow) {
         if (!flyNow) { fly.snapTo(1f); pose = null; flyDone = true; return@LaunchedEffect }
-        val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { HeroArt.weaponPose(ctx, h, sky = sky) }.getOrNull() }
+        val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { HeroArt.weaponPose(ctx, d, sky = sky) }.getOrNull() }
         if (p == null) { fly.snapTo(1f); flyDone = true; return@LaunchedEffect } // no painted weapon: just show the new picture
         pose = p
         kotlinx.coroutines.delay(250)
@@ -472,7 +495,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
                 // B16: follows the Motion choice (instant with Motion Off or Remove animations).
                 if (living) {
                     Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430))) {
-                        LivingHeroPicture(h, frame, sky, withWeapon = !flying, motion = motion, style = sceneStyle,
+                        LivingHeroPicture(d, frame, sky, withWeapon = !flying, motion = motion, style = sceneStyle,
                             fadeMs = com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion), figure = figure)
                     }
                 } else androidx.compose.animation.Crossfade(art, animationSpec = androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion)), label = "hero art") { a ->

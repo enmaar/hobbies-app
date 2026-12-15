@@ -81,7 +81,7 @@ internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Bo
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(720f / 400f).semantics { contentDescription = "Your hero and home" }) {
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(360, 1080)
         val hPx = wPx * 400 / 720
-        val layers by produceState<LivingScene.Layers?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, withWeapon, style, wPx, figure) {
+        val layers by produceState<LivingScene.Layers?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, com.hobbies.tracker.rpg.HeroArt.auraOf(h), h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, withWeapon, style, wPx, figure) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching { LivingScene.build(ctx, h, wPx, hPx, sky, style, frame, withWeapon, figure) }
                     .onFailure { HeroSceneChoice.lastError = it.toString().take(300); android.util.Log.w("HeroScene", "living scene not built", it) }

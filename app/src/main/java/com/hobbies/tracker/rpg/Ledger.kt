@@ -396,7 +396,9 @@ object Shop {
         val cost = Gear.homeCost.getOrNull(st.home) ?: return null
         if (st.gold < cost) return null
         val n = st.copy(gold = st.gold - cost, home = st.home + 1)
-        return Ledger.record(st, n, "shop:home:${st.home + 1}", Ledger.SPEND, now)
+        // P5-05a (§3.4): a re-buy after an Undo gets the next ordinal ref (`shop:home:<n>:b2`); the purchase is noted for Undo.
+        val ref = Wardrobe.homeRef(st.wardrobe, st.home + 1)
+        return Wardrobe.bought(Ledger.record(st, n, ref, Ledger.SPEND, now), st.home + 1, ref, cost, now)
     }
 
     /** A sticker pack (three stickers from [roll], called with 0, 1, 2), or null without enough gold. */

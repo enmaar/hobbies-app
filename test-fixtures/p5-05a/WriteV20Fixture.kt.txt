@@ -1,0 +1,35 @@
+package com.hobbies.tracker.gen
+
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.rpg.HeroIdentity
+import com.hobbies.tracker.rpg.IdentityPicture
+import com.hobbies.tracker.rpg.IdentityVersion
+import com.hobbies.tracker.rpg.RewardVault
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.Vault
+import com.hobbies.tracker.rpg.VaultEntry
+import org.junit.Test
+import java.io.File
+
+/** One-off: a synthetic backup written by the FORMAT-20 code (integration before P5-05a): a hero with an identity, no wardrobe. */
+class WriteV20Fixture {
+    @Test fun write() {
+        val t0 = 1_796_040_000_000L
+        val hid = "hid_" + "a".repeat(32)
+        val item = Item(1, "Synthetic Manga", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, chapter = 3, totalChapters = 100, addedAt = t0 - 86_400_000L)
+        val log = LogEntry(1, 1, Moment.QUICK, MediaType.MANGA, t0 - 3_600_000L, 6, 1.0, "PLUS")
+        val sheet = listOf("portrait", "front", "side", "back", "scene", "card").mapIndexed { i, s -> IdentityPicture(s, 1, "hero.$hid.v1.$s.r1", 1, "%064x".format(i + 1)) }
+        val ver = IdentityVersion(1, t0 - 7_200_000L, "approved", "A synthetic traveller with a green cloak.", round = 1, sheetRound = 1, chosen = "hero.$hid.v1.c1.r1", sheet = sheet, route = "mock-hero", approvedAt = t0 - 3_600_000L)
+        val hero = RpgState(heroClass = "MONK", name = "Synthetic", startedAt = t0 - 86_400_000L, seed = 4242L, gold = 1500, goldEarned = 2000, shards = 9, lastLevel = 7,
+            home = 3, claimed = setOf("chest:1"), identity = HeroIdentity(hid, listOf(ver), shown = 1, usedV = 1),
+            vault = RewardVault(Vault.VERSION, listOf(VaultEntry("vault:chest:1", "chest:1", "surprise", t0 - 60_000, Vault.READY, Vault.PREVIEW, "Mystery chest", "+12 gold"))))
+        val text = BackupFormat.encode(BackupFormat.make(listOf(item), listOf(log), hero, PortableSettings(), true, "hobbies-test-format20", t0))
+        File("/tmp/v20-before-wardrobe.json").writeText(text)
+    }
+}

@@ -118,6 +118,8 @@ object RewardRound {
         recentSurprises = local.recentSurprises, stash = local.stash, vault = local.vault,
         // P5-04a: the phone is the identity's only writer; an online copy never replaces it (design-check F1).
         identity = Identity.forMerge(local.identity, remote.identity),
+        // P5-05a: the wardrobe too (the phone is its only writer).
+        wardrobe = Wardrobe.forMerge(local.wardrobe, remote.wardrobe),
         stable = if (local.stable.version > 0) local.stable else remote.stable,
     )
 

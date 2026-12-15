@@ -1,0 +1,221 @@
+{
+    "version": 20,
+    "items": [
+        {
+            "id": 1,
+            "title": "Synthetic Manga",
+            "type": "MANGA",
+            "moment": "QUICK",
+            "status": "ACTIVE",
+            "queueOrder": 0,
+            "coverUrl": null,
+            "bannerUrl": null,
+            "description": null,
+            "creator": null,
+            "year": null,
+            "source": null,
+            "externalId": null,
+            "chapter": 3,
+            "totalChapters": 100,
+            "minutesLeft": null,
+            "totalMinutes": null,
+            "hoursPlayed": 0.0,
+            "percent": 0,
+            "season": 1,
+            "episode": 0,
+            "seasonEpisodes": null,
+            "episodeMinutes": null,
+            "addedAt": 1795953600000,
+            "startedAt": null,
+            "finishedAt": null,
+            "lastActivityAt": null,
+            "rating": null,
+            "note": null,
+            "linkSource": null,
+            "linkId": null,
+            "achievementPct": null
+        }
+    ],
+    "logs": [
+        {
+            "id": 1,
+            "itemId": 1,
+            "moment": "QUICK",
+            "type": "MANGA",
+            "at": 1796036400000,
+            "minutes": 6,
+            "units": 1.0,
+            "kind": "PLUS"
+        }
+    ],
+    "rpg": {
+        "heroClass": "MONK",
+        "name": "Synthetic",
+        "startedAt": 1795953600000,
+        "seed": 4242,
+        "gold": 1500,
+        "goldEarned": 2000,
+        "shards": 9,
+        "home": 3,
+        "freezesBought": 0,
+        "packsOpened": 0,
+        "perks": {},
+        "stickers": {},
+        "claimed": [
+            "chest:1"
+        ],
+        "title": null,
+        "lastLevel": 7,
+        "pending": [],
+        "log": [],
+        "surprisesFrom": 0,
+        "recentSurprises": {},
+        "stash": [],
+        "stable": {
+            "version": 0,
+            "from": 0,
+            "fromDay": "",
+            "peakLevel": 0,
+            "xpAdjust": 0.0,
+            "xp": {},
+            "tokens": [],
+            "frostGranted": 0,
+            "quests": {},
+            "golden": {},
+            "tiers": {},
+            "surpriseFloor": 0,
+            "surpriseDays": {},
+            "sinceChest": 0,
+            "pityOwed": 0,
+            "migration": null,
+            "dayRule": 0,
+            "dayRuleAt": 0,
+            "zones": [],
+            "bosses": {},
+            "runs": {},
+            "runsFrom": 0
+        },
+        "vault": {
+            "version": 1,
+            "entries": [
+                {
+                    "id": "vault:chest:1",
+                    "reward": "chest:1",
+                    "cls": "surprise",
+                    "at": 1796039940000,
+                    "state": "ready",
+                    "level": 3,
+                    "title": "Mystery chest",
+                    "text": "+12 gold",
+                    "v": 1
+                }
+            ]
+        },
+        "identity": {
+            "id": "hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "versions": [
+                {
+                    "v": 1,
+                    "createdAt": 1796032800000,
+                    "state": "approved",
+                    "description": "A synthetic traveller with a green cloak.",
+                    "spec": {
+                        "template": 1,
+                        "age": "adult",
+                        "heightPct": 100,
+                        "pivot": "feet-centre",
+                        "crop": "head-and-shoulders",
+                        "canon": 0,
+                        "licence": "app-generated"
+                    },
+                    "round": 1,
+                    "sheetRound": 1,
+                    "chosen": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.c1.r1",
+                    "sheet": [
+                        {
+                            "slot": "portrait",
+                            "round": 1,
+                            "assetId": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.portrait.r1",
+                            "version": 1,
+                            "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+                        },
+                        {
+                            "slot": "front",
+                            "round": 1,
+                            "assetId": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.front.r1",
+                            "version": 1,
+                            "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+                        },
+                        {
+                            "slot": "side",
+                            "round": 1,
+                            "assetId": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.side.r1",
+                            "version": 1,
+                            "sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                        },
+                        {
+                            "slot": "back",
+                            "round": 1,
+                            "assetId": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.back.r1",
+                            "version": 1,
+                            "sha256": "0000000000000000000000000000000000000000000000000000000000000004"
+                        },
+                        {
+                            "slot": "scene",
+                            "round": 1,
+                            "assetId": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.scene.r1",
+                            "version": 1,
+                            "sha256": "0000000000000000000000000000000000000000000000000000000000000005"
+                        },
+                        {
+                            "slot": "card",
+                            "round": 1,
+                            "assetId": "hero.hid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.v1.card.r1",
+                            "version": 1,
+                            "sha256": "0000000000000000000000000000000000000000000000000000000000000006"
+                        }
+                    ],
+                    "route": "mock-hero",
+                    "approvedAt": 1796036400000
+                }
+            ],
+            "shown": 1,
+            "usedV": 1
+        }
+    },
+    "format": "hobbies-backup",
+    "environment": "test",
+    "createdAt": 1796040000000,
+    "appVersion": "hobbies-test-format20",
+    "settings": {
+        "dailyGoal": null,
+        "bedtimeEnabled": null,
+        "bedtimeHour": null,
+        "bedtimeMinute": null,
+        "bedtimeEpisodes": null,
+        "streakFreeze": null,
+        "windDown": null,
+        "windDownDnd": null,
+        "autoOpenListen": null,
+        "driveEndPrompt": null,
+        "listenPackage": null,
+        "mihonPackage": null,
+        "anilistUser": null,
+        "steamId": null,
+        "listenSync": null,
+        "shortsBlock": null,
+        "weeklyRecap": null,
+        "scrollApps": null,
+        "achievements": null,
+        "milestones": null,
+        "pauseDays": null,
+        "pausedSince": null,
+        "caught": null,
+        "caughtWeek": null,
+        "caughtPrevWeek": null,
+        "choseHobby": null,
+        "blockCount": null
+    },
+    "extras": {},
+    "checksum": "3599f3d904e02b452e427642ddcf48bcaedd7bd0edd3b361d2a06d85ffda39f4"
+}
