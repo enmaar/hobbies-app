@@ -246,9 +246,9 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 val encOn = com.hobbies.tracker.rpg.Encounters.on(sr, hero.asOf)
                 fun fightOf(b: Boss) = if (encOn) sr.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
                 if (encOn) item(key = "b-families") { FamiliesCard(com.hobbies.tracker.rpg.Encounters.families(sr)) }
-                alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b, fightOf(b)) } }
+                alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b, fightOf(b), st, s.logs) } }
                 if (dead.isNotEmpty()) item(key = "b-dead") { Text("Defeated (${dead.size})", color = C.Text, fontWeight = FontWeight.Bold) }
-                dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b, fightOf(b)) } }
+                dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b, fightOf(b), st, s.logs) } }
             }
             HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
@@ -752,9 +752,12 @@ private fun LogCard(st: RpgState) {
 }
 
 @Composable
-private fun BossCard(b: Boss, fight: com.hobbies.tracker.rpg.Encounter? = null) {
+private fun BossCard(b: Boss, fight: com.hobbies.tracker.rpg.Encounter?, st: RpgState, logs: List<com.hobbies.tracker.data.LogEntry>) {
     val accent = b.item.moment.accent
-    Surface(shape = RoundedCornerShape(20.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
+    // P5-07a: tap opens the boss overview (full picture, stages, history).
+    var open by remember { mutableStateOf(false) }
+    if (open) BossOverview(b, fight, st, logs) { open = false }
+    Surface(shape = RoundedCornerShape(20.dp), color = C.Surface, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Open the boss") { open = true }) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(b.item, Modifier.size(56.dp, 78.dp).clip(RoundedCornerShape(12.dp)), emojiSize = 22)
             Spacer(Modifier.width(12.dp))
@@ -762,8 +765,8 @@ private fun BossCard(b: Boss, fight: com.hobbies.tracker.rpg.Encounter? = null) 
                 Text(b.item.title, color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${"★".repeat(b.tier)} ${b.tierName} · ${b.item.moment.emoji} ${b.item.moment.label}", color = accent, fontSize = 12.sp)
                 fight?.let { e ->
-                    val (stage, stages) = com.hobbies.tracker.rpg.Encounters.stage(e, b.fraction)
-                    val where = if (stages > 0) " · stage $stage of $stages" else ""
+                    val v = com.hobbies.tracker.rpg.BossStages.view(b, e)
+                    val where = if (v.stages > 0) " · stage ${v.stage} of ${v.stages}" else ""
                     val won = if (e.state != com.hobbies.tracker.rpg.Encounters.ACTIVE) " · won" else ""
                     Text("Fight ${e.ord}: ${e.boss.name.ifEmpty { b.item.title }}$where$won", color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
