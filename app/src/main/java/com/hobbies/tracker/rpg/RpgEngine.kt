@@ -38,11 +38,22 @@ data class Boss(
     val tierName get() = Rpg.tierNames[tier - 1]
 }
 
-data class Quest(val id: String, val text: String, val emoji: String, val progress: Double, val target: Double) {
+data class Quest(
+    val id: String, val text: String, val emoji: String, val progress: Double, val target: Double,
+    /** P5-02b: the slot's state on a saved day ("open", "skipped"); "" for a day on the old rules. */
+    val state: String = "",
+    /** P5-02b: today's open slot that can still be replaced (once, not done, a different eligible quest exists). */
+    val canReplace: Boolean = false,
+    /** P5-02b: the slot's size ("adventure", "epic"); "" on the old rules. */
+    val tier: String = "",
+) {
     val done get() = progress >= target
+    val skipped get() = state == QuestBook.SKIPPED
+    /** The slot key ("manga", "listen"…): the last part of the id. */
+    val key get() = id.substringAfterLast(':')
 }
 
-data class Raid(val id: String, val minutes: Int, val moments: Int, val targetMinutes: Int, val targetMoments: Int, val endsOn: LocalDate) {
+data class Raid(val id: String, val minutes: Int, val moments: Int, val targetMinutes: Int, val targetMoments: Int, val endsOn: LocalDate, val closed: Boolean = false) {
     val done get() = minutes >= targetMinutes && moments >= targetMoments
 }
 
@@ -64,6 +75,10 @@ data class Hero(
     val bosses: List<Boss>,
     val quests: List<Quest>,
     val raid: Raid,
+    /** P5-02b: false when today's all-quests bonus is out of reach (a slot skipped, or the day closed). */
+    val questBonusOpen: Boolean = true,
+    /** P5-02b: goal id -> (progress, target) in its own unit, from logged work since the goal's version start. */
+    val goalProgress: Map<String, Pair<Double, Double>> = emptyMap(),
     val weaponTier: Int,
     val armorTier: Int,
     val skillPoints: Int,
@@ -311,9 +326,13 @@ object Rpg {
      * [text] is the plain quest; [story] names the title you're on ("Read 3 chapters of Hajime no Ippo").
      * Only the wording changes with the title. The quest id stays "quest:<day>:<key>", so rewards never repeat or vanish.
      */
-    private data class QuestDef(val key: String, val emoji: String, val text: String, val target: Double, val moment: Moment?, val story: ((String) -> String)? = null, val measure: (List<LogEntry>) -> Double)
+    internal data class QuestDef(val key: String, val emoji: String, val text: String, val target: Double, val moment: Moment?, val story: ((String) -> String)? = null, val measure: (List<LogEntry>) -> Double)
 
-    private val questPool = listOf(
+    /**
+     * The quest pool. P5-02b (D182): FROZEN. Days before the switch-over resolve their saved keys against it forever, so
+     * no key is ever removed or changed here; new kinds of quests get new keys.
+     */
+    internal val questPool = listOf(
         QuestDef("manga", "📖", "Read 3 manga chapters", 3.0, Moment.QUICK, { t -> "Read 3 chapters of $t" }) { l -> l.filter { it.type == MediaType.MANGA && it.kind != "FINISH" }.sumOf { it.units } },
         QuestDef("listen", "🎧", "Listen to 30 minutes of your audiobook", 30.0, Moment.CAR, { t -> "Listen to 30 minutes of $t" }) { l -> l.filter { it.moment == Moment.CAR }.sumOf { it.minutes }.toDouble() },
         QuestDef("episode", "🌙", "Watch an episode", 1.0, Moment.BEDTIME, { t -> "Watch an episode of $t" }) { l -> l.filter { (it.type == MediaType.ANIME || it.type == MediaType.SERIES) && it.kind != "FINISH" }.sumOf { it.units } },
@@ -468,11 +487,25 @@ object Rpg {
         // Quests and the golden day: fixed once chosen (B03a), so changing your hobbies never rewrites a past day.
         val titlesNow = items.filter { it.status == Status.ACTIVE }.associate { it.moment to it.title }
         if (stable) {
+            // P5-02b (D182): saved days and weeks first (claims rebuild, new assignments), then the old record for the
+            // days before the switch-over; goals settled (done once; deleted title -> skipped).
+            sr = QuestBook.fix(sr, start, today, active, Stable.favourite(st1), st1.claimed)
             sr = Stable.fixQuests(sr, start, today, active)
             sr = Stable.fixGolden(sr, st1.seed, today, active)
+            sr = sr.copy(goals = GoalBook.settle(sr.goals, items, logs, today, now, gameDay, snap.readAt))
         }
-        val quests = if (stable) questsFor(today, logs, sr.quests[Stable.dayKey(today)] ?: questKeys(today, active), titlesNow, gameDay)
-            else quests(today, logs, active, titlesNow, gameDay)
+        val todayAssign = if (stable) sr.assign[Stable.dayKey(today)] else null
+        val quests = when {
+            todayAssign != null -> QuestBook.quests(today, todayAssign, logs, titlesNow, gameDay).map { q ->
+                val slot = todayAssign.slots.firstOrNull { it.key == q.key && it.state == QuestBook.OPEN }
+                // Review F1: a quest already paid stays locked, even if its logs were undone.
+                if (slot != null && !slot.swap && !q.done && "quest:$today:${q.key}" !in st1.claimed && q.state == QuestBook.OPEN && QuestBook.candidate(today, todayAssign, slot, active) != null) q.copy(canReplace = true) else q
+            }
+            stable -> questsFor(today, logs, sr.quests[Stable.dayKey(today)] ?: questKeys(today, active), titlesNow, gameDay)
+            else -> quests(today, logs, active, titlesNow, gameDay)
+        }
+        val raidNow = sr.raids[Stable.dayKey(DayRules.weekStart(today))]?.takeIf { stable }
+            ?.let { QuestBook.raid(DayRules.weekStart(today), it, logs, gameDay) } ?: raid(today, logs, gameDay)
         val golden = if (stable) Stable.goldenOn(sr, today) else Surprises.goldenToday(st1.seed, today, active)
 
         // Surprises: each new log is rolled once, with its inputs fixed at that moment.
@@ -508,7 +541,8 @@ object Rpg {
         return Hero(
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),
             stats = stats, hp = hp, maxHp = 100, missedDays = missed, homeDamaged = homeDamaged, bosses = bosses,
-            quests = quests, raid = raid(today, logs, gameDay),
+            quests = quests, raid = raidNow, questBonusOpen = todayAssign?.let { QuestBook.bonusPossible(it) } ?: true,
+            goalProgress = sr.goals.filter { it.state != GoalBook.SKIPPED }.associate { it.id to GoalBook.progress(it, logs, today, gameDay) },
             weaponTier = weaponTier, armorTier = armorTier,
             skillPoints = max(0, (level - 1) - st.perks.values.sum()),
             titles = allTitles, completedSets = completed, streak = streak, freezesLeft = walk.tokensLeft,
@@ -622,7 +656,10 @@ object Rpg {
             var d = Stable.openQuestFrom(sr, start, today)
             while (!d.isAfter(today)) {
                 val keys = sr.quests[Stable.dayKey(d)]
-                if (keys != null) {
+                val saved = sr.assign[Stable.dayKey(d)]
+                // P5-02b: a saved day pays from its saved slots only (closed days pay nothing more).
+                if (saved != null) out += QuestBook.events(d, saved, snap.logs, clock::gameDay, st.claimed, ::g)
+                else if (keys != null) {
                     val qs = questsFor(d, snap.logs, keys, dayOf = clock::gameDay)
                     qs.filter { it.done }.forEach { out += RpgEvent(it.id, "quest", g(25), 0, "daily", "Quest done: ${it.text}") }
                     if (qs.isNotEmpty() && qs.all { it.done }) out += RpgEvent("questall:$d", "questall", g(50), 1, null, "All daily quests done")
@@ -639,13 +676,31 @@ object Rpg {
                 d = d.plusDays(1)
             }
         }
-        var d = start
-        while (!d.isAfter(today)) {
-            if (d.dayOfWeek == DayOfWeek.MONDAY || d == start) {
-                val r = raid(d, snap.logs, clock::gameDay)
+        val raidsFrom = runCatching { LocalDate.parse(sr.raidsFrom) }.getOrNull()?.takeIf { sr.version >= Stable.VERSION }
+        if (raidsFrom == null) {
+            var d = start
+            while (!d.isAfter(today)) {
+                if (d.dayOfWeek == DayOfWeek.MONDAY || d == start) {
+                    val r = raid(d, snap.logs, clock::gameDay)
+                    if (r.done) out += RpgEvent(r.id, "raid", g(200), 2, "raid", "Weekly raid cleared")
+                }
+                d = d.plusDays(1)
+            }
+        } else {
+            // P5-02b (D182): weeks before the switch-over week are never judged again. The switch-over week stays on the
+            // old rule (6 h, 3 hobbies) until it ends plus the late-log window; later weeks use their saved targets.
+            val sw = raidsFrom.minusWeeks(1)
+            val swDay = maxOf(sw, start)
+            if (!swDay.isAfter(sw.plusDays(6)) && !today.isAfter(sw.plusDays(6 + Stable.QUEST_WINDOW_DAYS))) {
+                val r = raid(swDay, snap.logs, clock::gameDay)
                 if (r.done) out += RpgEvent(r.id, "raid", g(200), 2, "raid", "Weekly raid cleared")
             }
-            d = d.plusDays(1)
+            for ((k, w) in sr.raids.toSortedMap()) {
+                val monday = runCatching { LocalDate.parse(k) }.getOrNull() ?: continue
+                if (w.closed || monday.isBefore(raidsFrom) || monday.isAfter(today) || today.isAfter(monday.plusDays(6 + Stable.QUEST_WINDOW_DAYS))) continue
+                val r = QuestBook.raid(monday, w, snap.logs, clock::gameDay)
+                if (r.done) out += RpgEvent(r.id, "raid", g(200), 2, "raid", "Weekly raid cleared")
+            }
         }
         for (l in 2..hero.level) out += RpgEvent("level:$l", "level", g(20 * l), 0, null, "Reached level $l")
         // D29: the freezes the old rules spent on past missed days are given back once, as new freezes from now on

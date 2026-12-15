@@ -150,8 +150,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val all = Stickers.all
     val counts = HeroCounts(
         bossesAlive = hero.bosses.count { it.fighting },
-        questsDone = hero.quests.count { it.done },
-        questsTotal = hero.quests.size,
+        questsDone = hero.quests.count { it.done && !it.skipped },
+        questsTotal = hero.quests.count { !it.skipped },
         stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 },
         stickersTotal = all.size,
         skillPoints = hero.skillPoints,
@@ -213,7 +213,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 if (dead.isNotEmpty()) item(key = "b-dead") { Text("Defeated (${dead.size})", color = C.Text, fontWeight = FontWeight.Bold) }
                 dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b) } }
             }
-            HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero) } }
+            HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
             HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
             HeroSection.STICKERS -> stickerBook(st) { opened = it }
@@ -714,31 +714,43 @@ private fun BossCard(b: Boss) {
 }
 
 @Composable
-private fun QuestsCard(h: Hero) = Column {
+private fun QuestsCard(h: Hero, state: AppState) = Column {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val readOnly by ctx.rpgStore.readOnly.collectAsState()
     Section("Daily quests") {
         GameMasterLine(h)
-        Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. Each gives 25 gold and a sticker (common to very rare). All three: +50 gold.", color = C.Muted, fontSize = 12.sp)
+        Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. Each gives 25 gold and a sticker (common to very rare). All three: +50 gold." +
+            (if (h.quests.any { it.tier.isNotEmpty() } && h.quests.size < 3) " (The +50 needs three quests; days with fewer hobbies have none.)" else "") +
+            if (h.quests.any { it.tier.isNotEmpty() }) " You can swap a quest once or skip it; nothing is lost." else "", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
+        if (h.quests.isEmpty()) Text("No quests today: start a title in one of your moments to get some tomorrow.", color = C.Faint, fontSize = 13.sp)
         h.quests.forEach { q ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (q.done) "✅" else q.emoji, fontSize = 20.sp)
+                Text(if (q.done && !q.skipped) "✅" else q.emoji, fontSize = 20.sp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(q.text, color = if (q.done) C.Faint else C.Text)
-                    GlowBar((q.progress / q.target).toFloat().coerceIn(0f, 1f), C.Amber, height = 5.dp)
+                    Text(q.text, color = if (q.done || q.skipped) C.Faint else C.Text)
+                    if (q.skipped) Text("Skipped · no penalty", color = C.Faint, fontSize = 12.sp)
+                    else GlowBar((q.progress / q.target).toFloat().coerceIn(0f, 1f), C.Amber, height = 5.dp)
+                    // P5-02b: swap once or skip an open quest (not when it's done, not on a read-only hero).
+                    if (!readOnly && !q.done && q.state == com.hobbies.tracker.rpg.QuestBook.OPEN) Row {
+                        if (q.canReplace) com.hobbies.tracker.ui.components.TextAction("Swap", { scope.launch { if (!ctx.rpgStore.questAction(q.key, replace = true)) state.toast("Couldn't swap this quest.") } }, description = "Swap this quest for another one")
+                        com.hobbies.tracker.ui.components.TextAction("Skip", { scope.launch { if (!ctx.rpgStore.questAction(q.key, replace = false)) state.toast("Couldn't skip this quest.") } }, description = "Skip this quest, no penalty")
+                    }
                 }
-                Text("${q.progress.toInt().coerceAtMost(q.target.toInt())}/${q.target.toInt()}", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+                if (!q.skipped) Text("${q.progress.toInt().coerceAtMost(q.target.toInt())}/${q.target.toInt()}", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
     Spacer(Modifier.height(14.dp))
     val r = h.raid
     Section("⚔️ Weekly raid") {
-        Text("Spend ${r.targetMinutes / 60} hours on at least ${r.targetMoments} different hobbies this week. Raids and boss kills are the only way to get epic, legendary and deity stickers.", color = C.Muted, fontSize = 12.sp)
+        val hobbies = if (r.targetMoments == 1) "1 hobby" else "at least ${r.targetMoments} different hobbies"
+        Text("Spend ${r.targetMinutes / 60} hours on $hobbies this week. Raids and boss kills are the only way to get epic, legendary and deity stickers.", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         GlowBar((r.minutes / r.targetMinutes.toFloat()).coerceIn(0f, 1f), Color(0xFFB57BFF), height = 8.dp)
-        Text("${r.minutes / 60}h ${r.minutes % 60}m of ${r.targetMinutes / 60}h · ${r.moments}/${r.targetMoments} hobbies · ends ${r.endsOn.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}" + if (r.done) " · cleared ✅" else "", color = C.Muted, fontSize = 12.sp)
+        Text("${r.minutes / 60}h ${r.minutes % 60}m of ${r.targetMinutes / 60}h · ${r.moments.coerceAtMost(r.targetMoments)}/${r.targetMoments} hobbies · ends ${r.endsOn.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}" + if (r.done) " · cleared ✅" else "", color = C.Muted, fontSize = 12.sp)
     }
 }
 
