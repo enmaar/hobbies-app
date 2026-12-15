@@ -120,7 +120,9 @@ object RewardRound {
         identity = Identity.forMerge(local.identity, remote.identity),
         // P5-05a: the wardrobe too (the phone is its only writer).
         wardrobe = Wardrobe.forMerge(local.wardrobe, remote.wardrobe),
-        stable = if (local.stable.version > 0) local.stable else remote.stable,
+        // ChatGPT closeout F02: the phone's stable record stays, but fights (and their activation time and new-season boss
+        // runs) only the online copy has are kept, never dropped while their claims come over.
+        stable = if (local.stable.version > 0) Encounters.forMerge(local.stable, remote.stable) else remote.stable,
     )
 
     /**

@@ -352,7 +352,7 @@ class P414bTest {
         val s = fresh("MONK")
         s.favourite(Moment.DECK); s.cozy(true); s.mark { st, t -> Stable.withLook(st, HeroClass.MAGE, t) }
         val d = BackupFormat.make(s.items, s.logs, s.st, PortableSettings(), true, "p414b", t0)
-        assertEquals(21, d.version) // P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
+        assertEquals(22, d.version) // P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
         val text = BackupFormat.encode(d)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         val back = BackupFormat.decodeHero(ok.data.rpg!!)

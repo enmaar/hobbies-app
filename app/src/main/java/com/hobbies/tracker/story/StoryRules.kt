@@ -64,6 +64,12 @@ object StoryRules {
                 out += Trigger("finish", listOf(itemId, run), titleArc(itemId), CHAPTER, at, live.isNotEmpty())
             }
         }
+        // P5-06a (I04 producer, D207): a catch-up win earns a chapter entitlement apart from the finish (`sent:enc:<item>:<run>:<ord>`).
+        // A finish win is the finish trigger above (never two chapters for one finish); wins are never taken back (fix forward).
+        for (e in com.hobbies.tracker.rpg.Encounters.storyWins(hero.stable)) {
+            if (e.item <= 0 || e.run < 1 || e.ord < 1) continue
+            out += Trigger("enc", listOf(e.item, e.run, e.ord), titleArc(e.item), CHAPTER, e.wonAt, true)
+        }
         return out.sortedWith(compareBy({ it.at }, { it.entId }))
     }
 
@@ -369,6 +375,11 @@ object StoryRules {
     private fun entIdProblem(e: Entitlement): String? {
         val parts = e.id.removePrefix("$ENT:").split(':')
         if (parts.size < 2 || parts[0] != e.trigger) return "ent-id"
+        if (e.trigger == "enc") {
+            val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull(); val ord = parts.getOrNull(3)?.toIntOrNull()
+            if (parts.size != 4 || item == null || item <= 0 || run == null || run < 1 || ord == null || ord < 1) return "ent-id"
+            if (e.arc != titleArc(item) || e.cls != CHAPTER) return "ent-enc"
+        }
         if (e.trigger == "finish") {
             val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull()
             if (parts.size != 3 || item == null || item <= 0 || run == null || run < 1) return "ent-id"
