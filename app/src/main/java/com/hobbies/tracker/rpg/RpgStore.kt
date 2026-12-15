@@ -41,6 +41,8 @@ class RpgStore(private val context: Context) {
         const val IDENTITY_TAG = "p504a"
         /** P5-05a: the safety copy before the wardrobe is started (the first wardrobe write, D158 pattern). */
         const val WARDROBE_TAG = "p505a"
+        /** P5-08a: the safety copy before the companions' rollout (the first companion write). */
+        const val COMPANION_TAG = "p508a"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -279,6 +281,13 @@ class RpgStore(private val context: Context) {
             if (failNextWardrobeCopyForTest) { failNextWardrobeCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, WARDROBE_TAG)
         }.onFailure { CrashLog.error(context, "P5-05a safety copy", it) }.isSuccess).also { if (it) wardrobeCopyFor = wardSave })
+        // P5-08a: before the companions' rollout, one checked safety copy (fail closed: without it no companion is made and
+        // everything works as before). Bound to the save it was made of.
+        val compSave = markGuard.current()
+        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || (!Companions.active(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failNextCompanionCopyForTest) { failNextCompanionCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, COMPANION_TAG)
+        }.onFailure { CrashLog.error(context, "P5-08a safety copy", it) }.isSuccess).also { if (it) companionCopyFor = compSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
@@ -297,10 +306,12 @@ class RpgStore(private val context: Context) {
             val base = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
             // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
             // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
-            fun ward(x: RpgState): RpgState {
+            fun ward0(x: RpgState): RpgState {
                 val on = if (!Wardrobe.active(x) && wardOk && markGuard.still(wardSave!!)) Wardrobe.activate(x, hero.level, now) else x
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
+            // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
+            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
@@ -573,6 +584,37 @@ class RpgStore(private val context: Context) {
             n
         }
         WidgetUpdater.update(context)
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
+
+    // ------------------------------------------------------------------ P5-08a: companions (D215–D217, D322)
+
+    /** Hobbies Test only (P508aHooks): the next companion safety copy fails (fail closed: no rollout). */
+    @Volatile internal var failNextCompanionCopyForTest = false
+    @Volatile internal var companionCopyFor: MarkGuard.Token? = null
+
+    /**
+     * A companion change (rename, clip shown): bound to [token] (a restore or an online replacement voids it); [f] returns
+     * null = refused. Only `stable.companions` may change (no number, claim, class or ledger).
+     */
+    suspend fun changeCompanions(token: MarkGuard.Token?, f: (StableRewards) -> StableRewards?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity()) return IdentityResult.BLOCKED
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            if (!Companions.active(st.stable)) { refused = true; return@update st }
+            val n = f(st.stable) ?: run { refused = true; return@update st }
+            if (n.copy(companions = st.stable.companions) != st.stable) { refused = true; return@update st }
+            if (n.companions.keys != st.stable.companions.keys) { refused = true; return@update st }
+            st.copy(stable = n)
+        }
         return when {
             c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
             c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED

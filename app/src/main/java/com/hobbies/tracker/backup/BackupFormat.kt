@@ -125,9 +125,15 @@ import java.security.MessageDigest
  *   could pay beside the old fight's), so the version goes up and those apps refuse the file. v1–v21 files still restore
  *   exactly (empty fields are not written) and mean "encounters off": nothing is rebuilt until the activation stamps again,
  *   and then only from saved records (same derived ids, nothing paid for the past).
+ * - v23 (P5-08a, D215–D217, D222, D322, owner GO 2026-12-15): the same layout; the hero may carry `stable.companions` (each
+ *   title's one companion: derived id `cmp:<item>`, trait seed, name, highest form, the forms reached `cfm:<item>:<form>`
+ *   with their baseline and clip-shown flags), `stable.companionsFrom` (the rollout moment) and `stable.giftsFrom` (P5-10,
+ *   0 until then). A format-22 app would drop them without a word (renames and waiting clips lost), so the version goes up
+ *   and those apps refuse the file. v1–v22 files still restore exactly (empty fields are not written) and mean "no
+ *   companions yet": the next round makes the rollout again (after its own checked safety copy), all baseline, no clips.
  */
 object BackupFormat {
-    const val CURRENT = 22
+    const val CURRENT = 23
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -460,6 +466,10 @@ object BackupCheck {
         // P5-06a ChatGPT closeout F03: the saved fights must be valid, or nothing is restored.
         hero?.let { com.hobbies.tracker.rpg.Encounters.problem(it.stable) }?.let {
             return Inspection.Problem("The fights in this backup are damaged: $it.")
+        }
+        // P5-08a: the saved companions must be valid too, or nothing is restored.
+        hero?.let { com.hobbies.tracker.rpg.Companions.problem(it.stable) }?.let {
+            return Inspection.Problem("The companions in this backup are damaged: $it.")
         }
         // P4-12a (D153): the picture manifest must be whole and valid, or nothing is restored.
         val pictures = try { BackupFormat.libraryOf(data) } catch (e: Exception) {

@@ -17,7 +17,7 @@ class HeroSectionsTest {
 
     @Test fun allSixPartsOfTheHeroScreenStay() {
         // The six RPG destinations from before B15 (Hero overview, Bosses, Quests, Shop, Skills, Stickers) all remain.
-        assertEquals(listOf("overview", "bosses", "quests", "stickers", "skills", "shop", "wardrobe"), HeroSection.entries.map { it.key })
+        assertEquals(listOf("overview", "bosses", "quests", "stickers", "skills", "shop", "wardrobe", "companions"), HeroSection.entries.map { it.key })
     }
 
     @Test fun tilesShowTheirCountsDirectly() {

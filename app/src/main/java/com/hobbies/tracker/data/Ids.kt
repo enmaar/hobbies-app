@@ -76,8 +76,12 @@ object Ids {
     // the private box; web and Claude only read the worn pointer, so their id modules don't mint or check it).
     // P5-06a (D321): stage = a boss stage of an encounter (derived `stage:<item>[:r<k>]:s<ord>:<n>`, I04 entitlement only,
     // never paid or stored by the web or Claude, so their id modules don't mint or check it).
+    // P5-08a (D215, D216, D219, D322): cmp = a title's companion (`cmp:<item>`), cfm = a form it reached (`cfm:<item>:<form>`; not `evo:`, which is the wardrobe's entitlement prefix `evo:<hid>:v<v>:<trigger>`),
+    // cml = a companion life event (`cml:<item>:<n>`, P5-09), exp = an expedition (`exp:<log id>`, P5-10). All derived, in the
+    // hero file only; the web and Claude only read the companions, so (like hid / wlk / stage) their id modules don't mint
+    // or check them and the connector is not touched (rule 8).
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
-        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk", "stage")
+        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk", "stage", "cmp", "cfm", "cml", "exp")
 
     private val partRegex = Regex("[a-z0-9-]{1,64}")
     private val mintedRegex = Regex("([a-z]{2,4})_([0-9a-f]{32})")
