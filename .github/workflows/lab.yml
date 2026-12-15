@@ -243,7 +243,8 @@ jobs:
           RECIPIENT: age1qk8aj54dq7x6ggxy483f2gx6tp766y4ggadrsafgg5fpd5t0tczst06k6p
         run: |
           sudo apt-get install -y -qq age > /dev/null
-          for f in "$OUT"/hero-*.png; do
+          # Closeout F05: hero-provenance.json (keys and hashes of what this run made, and of the pick) travels with them.
+          for f in "$OUT"/hero-*.png "$OUT"/hero-provenance.json; do
             [ -f "$f" ] || continue
             n=$(basename "$f" .png)
             age -r "$RECIPIENT" -o "$RUNNER_TEMP/$n.age" "$f"

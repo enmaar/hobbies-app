@@ -72,19 +72,39 @@ const pickOf = (job) => (job.refs ?? []).map((r) => /^@output:hero-(c[1-4]-r[1-3
 export const logicalKey = (job) => { const p = pickOf(job); return `${CATEGORY}:p5-04b/${job.key}${p ? "-from-" + p : ""}:s1#1`; };
 export const ALL_PICKS = [1, 2, 3, 4].flatMap((c) => [1, 2, 3].map((r) => `c${c}-r${r}`));
 
-/** lab-admin: the D196 approval with the owner's exact card words; one per category (all five rounds share it). */
+/**
+ * D196, word for word (owner card 2026-12-15 13:18 UTC). External review closeout F03: this decision can be written into
+ * the journal ONCE, ever. Any earlier hero approval (live, expired or revoked) refuses a new one, so an expired or revoked
+ * D196 never turns into a fresh EUR 5: more needs a new owner decision AND a lab change (a new category or decision here).
+ */
+export const DECISION = Object.freeze({ id: "D196", words: "A: up to EUR 5, 24 pictures" });
+/** One approve at a time for this decision (two runs started together can't both write it). */
+const LOCK_KEY = 504196;
+
+/** lab-admin: the D196 approval with the owner's exact card words; one per category, once (all five rounds share it). */
 export async function approveEnvelope(admin, { ownerWords, source, now = new Date() }) {
   if (!ownerWords || !ownerWords.trim() || !source || !source.trim()) throw new Error("the owner's exact words and their source are required");
-  const live = (await admin.query(
-    `select count(*)::int n from fin.v_approval where provider_account = $1 and model = $2 and $3 = any(categories)
-       and not revoked and valid_until > now()`, [OPENAI_PROVIDER_ACCOUNT, MODEL, CATEGORY])).rows[0].n;
-  if (live) throw new Error("an envelope for the hero pictures already exists; a new one needs a new owner decision");
+  if (ownerWords.trim() !== DECISION.words) throw new Error(`these aren't the owner's ${DECISION.id} words ("${DECISION.words}"); a new envelope needs a new owner decision`);
   const from = now.toISOString(), until = new Date(now.getTime() + VALID_DAYS * 86400000).toISOString();
   const e = ENVELOPE;
-  const r = await admin.query(
-    "select fin.approve('INITIAL/LAB', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false) as id",
-    [e.amountCents, OPENAI_PROVIDER_ACCOUNT, e.model, [CATEGORY], e.maxRequestCents, e.requests, MAX_ATTEMPTS, from, until, ownerWords, source]);
-  return [r.rows[0].id];
+  await admin.query("begin");
+  try {
+    await admin.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]);
+    const ever = (await admin.query(
+      `select count(*)::int n, count(*) filter (where revoked)::int revoked, count(*) filter (where valid_until <= now())::int expired
+         from fin.v_approval where $1 = any(categories)`, [CATEGORY])).rows[0];
+    if (ever.n) throw new Error(`${DECISION.id} was already written into the journal (${ever.n} hero approval(s), ${ever.revoked} revoked, ` +
+      `${ever.expired} expired); it is never written again. A new envelope needs a new owner decision.`);
+    const r = await admin.query(
+      "select fin.approve('INITIAL/LAB', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false) as id",
+      [e.amountCents, OPENAI_PROVIDER_ACCOUNT, e.model, [CATEGORY], e.maxRequestCents, e.requests, MAX_ATTEMPTS, from, until,
+        DECISION.words, `${DECISION.id}: ${source.trim()}`]);
+    await admin.query("commit");
+    return [r.rows[0].id];
+  } catch (err) {
+    await admin.query("rollback").catch(() => {});
+    throw err;
+  }
 }
 
 async function approvalId(gw) {
@@ -140,9 +160,35 @@ export async function generate(gwDb, { jobs, apiKey, fetchImpl = globalThis.fetc
       if (status !== "settled") break;
     }
   } finally {
-    if (outDir) { mkdirSync(outDir, { recursive: true }); writeFileSync(join(outDir, "results.json"), JSON.stringify({ quote: QUOTE_VERSION, fxDate: fx?.date, results }, null, 2)); }
+    if (outDir) {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, "results.json"), JSON.stringify({ quote: QUOTE_VERSION, fxDate: fx?.date, results }, null, 2));
+      try { writeFileSync(join(outDir, "hero-provenance.json"), JSON.stringify(provenance(jobs, results, outDir, env), null, 1)); }
+      catch (e) { log(`provenance NOT written (${e.message}); tell Claude`); }
+    }
   }
   return results;
+}
+
+const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
+
+/**
+ * External review closeout F05: what this run made, from what. For every picture settled now: its key, its journal key
+ * (a sheet key names the pick), the journal's output hash and the hash of the file on the runner; for a sheet round also
+ * the hash of the picked look it drew on. scripts/hero-pack.py only builds a pack whose files match this record.
+ * Hashes and keys only (no picture, no words); it travels encrypted with the pictures.
+ */
+export function provenance(jobs, results, outDir, env = process.env) {
+  const picks = [...new Set(jobs.map(pickOf).filter(Boolean))];
+  const pickFile = picks.length === 1 ? join(outDir, `hero-${picks[0]}.png`) : null;
+  return {
+    kind: "p5-04b-provenance", format: 1, run: env.GITHUB_RUN_ID ?? null, variant: env.FIN_RUN_VARIANT ?? null,
+    pick: picks.length === 1 ? picks[0] : null,
+    pickSha256: pickFile && existsSync(pickFile) ? sha(pickFile) : null,
+    outputs: results.filter((r) => r.status === "settled" && r.file && existsSync(join(outDir, r.file))).map((r) => ({
+      key: r.key, logicalKey: logicalKey(jobs.find((j) => j.key === r.key)), journalSha256: r.sha256, fileSha256: sha(join(outDir, r.file)),
+    })),
+  };
 }
 
 // ------------------------------------------------------------------ the encrypted look cache (D194: never public)
