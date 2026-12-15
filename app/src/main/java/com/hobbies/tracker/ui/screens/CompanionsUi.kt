@@ -1,5 +1,8 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.hobbies.tracker.appScope
 import android.graphics.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -156,21 +159,27 @@ internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewa
 @Composable
 private fun CompanionRenameDialog(state: AppState, readOnly: Boolean) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val (c, token) = CompanionRename.who ?: return
     var text by remember(c.id) { mutableStateOf(c.name) }
+    var saving by remember(c.id) { mutableStateOf(false) }
     val clean = Companions.cleanName(text)
     AlertDialog(
-        onDismissRequest = { CompanionRename.who = null },
+        onDismissRequest = { if (!saving) CompanionRename.who = null },
         title = { Text("Rename ${c.name}") },
         text = { OutlinedTextField(text, { text = it.take(Companions.NAME_MAX) }, singleLine = true, label = { Text("Name") }) },
         confirmButton = {
             TextButton({
-                CompanionRename.who = null
-                scope.launch { HeroCreator.words(ctx.rpgStore.changeCompanions(token) { Companions.rename(it, c.item, text) })?.let { state.toast(it) } }
-            }, enabled = clean != null && !readOnly) { Text("Save") }
+                // ChatGPT F07: the save runs in the app's scope (it outlives this dialog and the row) and the dialog closes
+                // only once the save has finished.
+                saving = true
+                val name = text
+                ctx.appScope.launch {
+                    try { HeroCreator.words(ctx.rpgStore.changeCompanions(token) { Companions.rename(it, c.item, name) })?.let { state.toast(it) } }
+                    finally { saving = false; if (CompanionRename.who?.first?.id == c.id) CompanionRename.who = null }
+                }
+            }, enabled = clean != null && !readOnly && !saving) { Text(if (saving) "Saving…" else "Save") }
         },
-        dismissButton = { TextButton({ CompanionRename.who = null }) { Text("Cancel") } },
+        dismissButton = { TextButton({ CompanionRename.who = null }, enabled = !saving) { Text("Cancel") } },
     )
 }
 
@@ -194,16 +203,22 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
         else -> 1f
     }
     var signature by remember(c.id) { mutableStateOf(0) }
-    fun markShown() {
-        val token = ctx.rpgStore.identityToken()
-        val ids = pending.map { it.id }.toSet()
-        scope.launch { HeroCreator.words(ctx.rpgStore.changeCompanions(token) { Companions.markShown(it, ids) })?.let { state.toast(it) } }
+    // ChatGPT F04: the save token, the companion and the exact evolutions a clip shows are taken when it STARTS; the end
+    // marks only those (a restore or replacement in between voids it; a form that arrived meanwhile keeps waiting).
+    val started = remember(c.id) { arrayOfNulls<Pair<com.hobbies.tracker.rpg.MarkGuard.Token?, Set<String>>>(1) }
+    fun markShown(start: Pair<com.hobbies.tracker.rpg.MarkGuard.Token?, Set<String>>?) {
+        val (token, ids) = start ?: return
+        val cid = c.id
+        val seed = c.seed
+        ctx.appScope.launch { HeroCreator.words(ctx.rpgStore.changeCompanions(token) { Companions.markShownFor(it, cid, seed, ids) })?.let { state.toast(it) } }
     }
     Surface(shape = RoundedCornerShape(16.dp), color = C.Surface2, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(120.dp).height(96.dp)) {
-                    CompanionView(c, speed, sleep = night, signature = signature, clipFrom = if (canPlay) pending.first().form - 1 else -1) { markShown() }
+                    CompanionView(c, speed, sleep = night, signature = signature, clipFrom = if (canPlay) pending.first().form - 1 else -1,
+                        onClipStart = { started[0] = ctx.rpgStore.identityToken() to pending.map { it.id }.toSet() },
+                        mayFinish = { !com.hobbies.tracker.system.QuietHours.isQuiet() }) { markShown(started[0].also { started[0] = null }) }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -217,7 +232,7 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 // Review r1 B-F4: with animations off the clip never plays, so the new form can simply be marked seen.
-                if (pending.isNotEmpty() && still && !readOnly) TextButton({ markShown() }) { Text("Seen") }
+                if (pending.isNotEmpty() && still && !readOnly) TextButton({ markShown(ctx.rpgStore.identityToken() to pending.map { it.id }.toSet()) }) { Text("Seen") }
                 TextButton({ signature++ }, enabled = speed > 0f || lively && !still && !driving) { Text("Signature move") }
                 TextButton({ CompanionRename.who = c to ctx.rpgStore.identityToken() }, enabled = !readOnly) { Text("Rename") }
                 TextButton({}, enabled = false) { Text("Talk (later)") }
@@ -237,8 +252,20 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
  * [speed] 0 = one still pose and no frame loop.
  */
 @Composable
-internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signature: Int, clipFrom: Int, onClipDone: () -> Unit) {
+internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signature: Int, clipFrom: Int,
+                           onClipStart: () -> Unit = {}, mayFinish: () -> Boolean = { true }, onClipDone: () -> Unit) {
     var t by remember { mutableFloatStateOf(0f) }
+    // ChatGPT F06: a clip counts as seen only while it really is on screen (most of the picture inside the window, not
+    // scrolled away) and the app is in the foreground; losing either stops the clip, and it starts over next time.
+    var onScreen by remember { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, _ -> resumed = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+        lifecycle.addObserver(obs)
+        resumed = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        onDispose { lifecycle.removeObserver(obs); resumed = false }
+    }
     var sigAt by remember(c.id) { mutableFloatStateOf(-99f) }
     var clipAt by remember(c.id, clipFrom) { mutableFloatStateOf(Float.NaN) }
     var clipDone by remember(c.id, clipFrom) { mutableStateOf(false) }
@@ -259,11 +286,16 @@ internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signat
             kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
         }
     }
-    val playing = clipFrom >= 0 && !clipDone && speed > 0f
+    val playing = clipFrom >= 0 && !clipDone && speed > 0f && onScreen && resumed
+    val start = androidx.compose.runtime.rememberUpdatedState(onClipStart)
+    val may = androidx.compose.runtime.rememberUpdatedState(mayFinish)
     LaunchedEffect(playing) {
-        if (!playing) return@LaunchedEffect
+        if (!playing) { clipAt = Float.NaN; return@LaunchedEffect }
         clipAt = t
+        start.value()
         kotlinx.coroutines.delay((CompanionRig.CLIP_S / speed * 1000f).toLong() + 100L)
+        // Quiet hours may have begun while it played (not a Compose state): then it is not counted and waits.
+        if (!may.value()) { clipAt = Float.NaN; return@LaunchedEffect }
         clipDone = true
         done.value()
     }
@@ -271,7 +303,11 @@ internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signat
     val look = remember(c.seed) { CompanionRig.look(c.seed) }
     val skip = Modifier.semantics { contentDescription = "${c.name}, form ${c.form + 1} of ${c.forms}" }
         .then(if (playing) Modifier.clickable(onClickLabel = "Skip") { clipDone = true; done.value() } else Modifier)
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().then(skip)) {
+    val seen = Modifier.onGloballyPositioned { lc ->
+        val b = lc.boundsInWindow()
+        onScreen = lc.isAttached && lc.size.height > 0 && b.height >= lc.size.height * 0.6f && b.width >= lc.size.width * 0.6f
+    }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().then(seen).then(skip)) {
         val time = t
         val action = when {
             sleep -> CompanionAction.SLEEP

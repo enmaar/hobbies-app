@@ -188,6 +188,20 @@ object Companions {
     /** Evolutions whose clip is still waiting (oldest first). */
     fun pendingClips(c: CompanionRec): List<CompanionEvo> = c.evos.filter { !it.base && !it.shown }
 
+    /**
+     * ChatGPT F04: marks the clips [ids] captured when the clip STARTED as shown, only for the companion [cid] with the same
+     * [seed] (the identity the clip showed), and only ids that are still waiting. Null (refused) when that companion is gone or
+     * is another one now (a restore or replacement in between); evolutions that arrived after the start stay waiting.
+     */
+    fun markShownFor(sr: StableRewards, cid: String, seed: Long, ids: Set<String>): StableRewards? {
+        val (key, c) = sr.companions.entries.firstOrNull { it.value.id == cid }?.toPair() ?: return null
+        if (c.seed != seed || ids.isEmpty()) return null
+        val waiting = pendingClips(c).map { it.id }.toSet()
+        val mark = ids intersect waiting
+        if (mark.isEmpty()) return sr
+        return sr.copy(companions = sr.companions + (key to c.copy(evos = c.evos.map { if (it.id in mark) it.copy(shown = true) else it })))
+    }
+
     /** Marks the clips [ids] as shown. Unknown ids change nothing. */
     fun markShown(sr: StableRewards, ids: Set<String>): StableRewards {
         if (ids.isEmpty()) return sr
@@ -274,22 +288,34 @@ object Companions {
      * changes: a damaged or hand-made companion list refuses the whole file.
      */
     fun problem(sr: StableRewards): String? {
-        if (sr.companionsFrom < 0 || sr.giftsFrom < 0) return "an invalid start time"
+        if (sr.companionsFrom < 0) return "an invalid start time"
+        // ChatGPT F03: gifts come with a later batch; until then the field stays 0.
+        if (sr.giftsFrom != 0L) return "companion gifts from a newer version of Hobbies"
         if (sr.companions.isNotEmpty() && sr.companionsFrom <= 0) return "companions without a start time"
         val ids = HashSet<String>()
         for ((key, c) in sr.companions) {
             val item = key.toLongOrNull()?.takeIf { it > 0 } ?: return "a companion for an invalid title number"
+            // ChatGPT F01: only the canonical decimal key ("1", never "01" or "+1"), so two keys can't name one title.
+            if (key != item.toString()) return "a companion for an invalid title number"
             if (c.item != item || c.id != id(item)) return "a companion under the wrong title"
             if (!ids.add(c.id)) return "the same companion twice"
             if (c.forms != FORMS) return "a companion from a newer version of Hobbies"
             if (c.form < 0 || c.form >= c.forms) return "a companion in an invalid form"
-            if (c.idv < 1) return "a companion with an invalid identity"
+            // ChatGPT F03: this version knows identity version 1 only.
+            if (c.idv != 1) return if (c.idv > 1) "a companion from a newer version of Hobbies" else "a companion with an invalid identity"
             if (!PLAN_NAME.matches(c.plan) || c.type !in TYPES) return "a companion of an unknown kind"
             if (cleanName(c.name) != c.name) return "a companion with an invalid name"
             if (c.born < 0) return "a companion with an invalid birth time"
             if (c.evos.map { it.form } != (0..c.form).toList()) return "a companion missing a form"
             if (c.evos.any { it.id != evoId(item, it.form) || it.at < 0 || (it.base && it.shown) }) return "a companion form whose id doesn't match it"
             if (c.evos.first().base.not()) return "a companion without its start form"
+            // ChatGPT F03: the evolution history: baseline forms first (all reached at birth), later forms in time order, after
+            // the birth; a title finished before the rollout is born in its final form, all baseline.
+            val baseN = c.evos.indexOfFirst { !it.base }.let { if (it < 0) c.evos.size else it }
+            if (c.evos.drop(baseN).any { it.base }) return "a companion with a broken history"
+            if (c.evos.take(baseN).any { it.at != c.born }) return "a companion with a broken history"
+            if (c.evos.drop(baseN).zipWithNext().any { (a, b) -> b.at < a.at } || c.evos.drop(baseN).any { it.at < c.born }) return "a companion with a broken history"
+            if (c.legacy && (c.form != c.forms - 1 || baseN != c.evos.size)) return "a companion with a broken history"
             if (c.life.any { !it.id.startsWith("cml:$item:") || !Ids.isNewKindId(it.id) || it.at < 0 }) return "a companion with an invalid life event"
             if (c.life.isNotEmpty()) return "a companion life event from a newer version of Hobbies"
             // Review r1 B-F5: paid pieces come with P5-08b; until then no form may point at a picture.
@@ -299,14 +325,37 @@ object Companions {
     }
 
     /**
-     * An online copy merged over the phone's: the phone's companions stay (only writer); companions only the other copy has
-     * are kept (never dropped), the earlier rollout time wins. A damaged other copy is ignored.
+     * An online copy merged over the phone's (sync): the phone's companions and its rollout time stay (only writer; ChatGPT
+     * F05: the phone's `companionsFrom` is authoritative, never moved). Companions only the other copy has are kept, but only
+     * on a phone that has rolled out itself (after its own checked copy); a phone not rolled out yet (also right after a
+     * restore of an older save) takes none, and its own rollout gives every title its companion again. A damaged other copy
+     * is ignored.
      */
     fun forMerge(local: StableRewards, remote: StableRewards): StableRewards {
-        if (remote.companions.isEmpty() && remote.companionsFrom <= 0) return local
-        if (problem(remote) != null) return local
+        if (!active(local) || remote.companions.isEmpty() || problem(remote) != null) return local
         val book = remote.companions + local.companions
-        val from = listOf(local.companionsFrom, remote.companionsFrom).filter { it > 0 }.minOrNull() ?: 0L
-        return if (book == local.companions && from == local.companionsFrom) local else local.copy(companions = book, companionsFrom = from)
+        if (book == local.companions) return local
+        // ChatGPT F01: the merged list is checked as a whole too.
+        return local.copy(companions = book).takeIf { problem(it) == null } ?: local
+    }
+
+    /**
+     * ChatGPT F02: an online copy that REPLACES the phone's stable record (a phone whose record isn't migrated yet, or the
+     * recovery replace): its companions only when they pass [problem] (else none: the next round rolls out again, baseline);
+     * the phone's own companions (if any) are kept over it, with the phone's rollout time.
+     */
+    fun forReplace(local: StableRewards, remote: StableRewards): StableRewards {
+        val ok = problem(remote) == null
+        val theirs = if (ok) remote.companions else emptyMap()
+        val book = theirs + local.companions
+        val from = when {
+            active(local) -> local.companionsFrom
+            book.isEmpty() -> 0L
+            ok -> remote.companionsFrom
+            else -> 0L
+        }
+        val n = remote.copy(companions = book, companionsFrom = from, giftsFrom = if (ok) remote.giftsFrom else 0L)
+        if (problem(n) != null) return remote.copy(companions = local.companions, companionsFrom = if (local.companions.isEmpty()) 0L else local.companionsFrom, giftsFrom = 0L)
+        return if (n == remote) remote else n
     }
 }

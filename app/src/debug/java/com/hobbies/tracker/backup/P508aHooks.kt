@@ -35,7 +35,7 @@ import java.io.File
  * NIGHT, CLAIMS, GOLD, AUDIT (ledger clean).
  */
 object P508aHooks {
-    private var mark: String? = null
+    private var mark: Pair<Long, Map<String, com.hobbies.tracker.rpg.CompanionRec>>? = null
     private var item: Long? = null
     private var oldPick: Long? = null
     private var rollout: Long = 0
@@ -47,7 +47,8 @@ object P508aHooks {
         val store = app.rpgStore
         val repo = app.repo
         fun newest() = File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
-        fun fp(st: com.hobbies.tracker.rpg.RpgState) = listOf(st.stable.companionsFrom, st.stable.companions.toSortedMap().toString()).hashCode().toString()
+        // ChatGPT closeout: strict equality of the companion state (no hash).
+        fun fp(st: com.hobbies.tracker.rpg.RpgState) = st.stable.companionsFrom to st.stable.companions
         suspend fun mine(): Long? = item ?: repo.allItemsOnce().firstOrNull { it.title.startsWith(PREFIX) }?.id?.also { item = it }
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when {
             cmd == "reset" -> {

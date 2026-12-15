@@ -3885,12 +3885,26 @@ p508a "the made-up manga's companion stands in the scene (newest first, at most 
 p508a "it idles by day and sleeps at night (night=$night)" "$(val "$b" SCENE_ACTION)" "$([ "$night" = true ] && echo SLEEP || echo IDLE)"
 p508a "its pieces move (pose a moment later differs)" "$([ "$(val "$a" SCENE_POSE)" != "$(val "$b" SCENE_POSE)" ] && echo yes || echo "same $(val "$a" SCENE_POSE)")" "yes"
 p508a "the scene itself is built without an error" "$(val "$(hook --es test_scene get)" ERROR)" "none"
+# ChatGPT F06: a clip cut off by leaving the app (Home key a second in) is not counted; it still waits.
+if [ "$night" != true ]; then
+  hero_route8a 1 hero/companions
+  adb shell input keyevent KEYCODE_HOME; sleep 5
+  p508a "F06: a clip cut off by leaving the app is not counted (still waiting)" "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f2)" "1"
+fi
 # The Companions list: the waiting clip plays (about 3 s) and is marked shown; at night it keeps waiting (D188).
 hero_route8a 8 hero/companions
 r=$(hook --es test_p508a get)
 if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r" MINE | cut -d: -f2)" "1"; hook --es test_p508a "shown" > /dev/null
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
+# ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
+if tap_text "Rename" > /dev/null; then
+  sleep 1; adb shell input keyevent KEYCODE_MOVE_END
+  for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input keyevent KEYCODE_DEL; done
+  adb shell input text "Pip"; sleep 1
+  tap_text "Save" > /dev/null; sleep 3
+fi
+p508a "F07: renamed through the dialog (name length 3)" "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" "3"
 # Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
 hero_route8a 3 hero/overview
 r=$(hook --es test_p508a "finish,round"); echo "$r" | grep -E "^(FINISH|MINE|WITH_HERO)="
