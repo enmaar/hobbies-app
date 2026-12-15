@@ -128,6 +128,8 @@ class HeroBook(
         }
         if (m != null || markVoid) dropMark()
         // D139: an unexplained change or a broken check is logged (counts only, no personal data).
+        // P5-11 review F4: card counts the ledger didn't explain were reconciled: logged (counts only), never silent.
+        Cards.reconciled(start.cards, n.cards).takeIf { it > 0 && Cards.active(start.cards) }?.let { report("card records", IllegalStateException("reconciled: $it")) }
         if (n.ledger.drift > start.ledger.drift) report("reward ledger", IllegalStateException("drift entries: ${n.ledger.drift - start.ledger.drift}"))
         if (n.ledger.issues.size > start.ledger.issues.size || n.ledger.issues != start.ledger.issues) report("reward ledger", IllegalStateException("checks to look at: ${n.ledger.issues.size}"))
         return Commit(n, if (n != old) Outcome.SAVED else Outcome.UNCHANGED)
@@ -223,7 +225,7 @@ class HeroBook(
         }
         // P5-05a: the local wardrobe looks are never lost (append-only); the online pointers and higher peak are taken.
         // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
-        // P5-11 (D331): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
+        // P5-11 (D333): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
         try { replaceLocked(s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id)), "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.

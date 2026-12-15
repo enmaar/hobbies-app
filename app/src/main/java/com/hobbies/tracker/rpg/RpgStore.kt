@@ -321,7 +321,10 @@ class RpgStore(private val context: Context) {
             // P5-03b: rewards Undo took back in this round turn their vault lines to "revoked" (a redo brings the same line
             // back); the one-time move runs here (nothing to move needs no copy; otherwise only with this save's copy);
             // old revealed lines fold. All in this same save.
-            val base = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
+            val base0 = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
+            // P5-11: the card book rolls out (with this save's copy) BEFORE this round pays, so the round's own cards get
+            // full records (review F2); all in this same save.
+            val base = if (!Cards.active(base0.cards) && cardOk && markGuard.still(cardSave!!) && base0.ledger.version >= Ledger.VERSION) Cards.activate(base0, now) else base0
             // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
             // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
             fun ward0(x0: RpgState): RpgState {
@@ -332,13 +335,9 @@ class RpgStore(private val context: Context) {
             }
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
             fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
-            // P5-11: the card book's rollout (with this save's copy), then milestone cards (switched off until msFrom), in
-            // this same save. HeroBook books every later sticker change as a card record.
-            fun ward(x0: RpgState): RpgState {
-                val x = ward1(x0)
-                val on = if (!Cards.active(x.cards) && cardOk && markGuard.still(cardSave!!) && x.ledger.version >= Ledger.VERSION) Cards.activate(x, now) else x
-                return Cards.milestones(on, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString())
-            }
+            // P5-11: milestone cards (switched off until msFrom), in this same save. HeroBook books every later sticker
+            // change as a card record.
+            fun ward(x0: RpgState): RpgState = Cards.milestones(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString())
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))

@@ -103,7 +103,7 @@ data class CardBook(
 }
 
 /**
- * P5-11 (D225–D228, D330): the card rules. Pure (no Android), so every rule is unit-tested.
+ * P5-11 (D225–D228, D332): the card rules. Pure (no Android), so every rule is unit-tested.
  *
  * - Legacy sticker ids are the card ids forever (rule 4); new cards are `crd_<32 hex>` derived from their entitlement.
  *   No new id may start with a sticker set prefix (an older app's [StickerMigration] would trade it for gold).
@@ -173,6 +173,11 @@ object Cards {
         return m.filterValues { it != 0 }
     }
 
+    /** Review F4: how many reconcile records [after] added over [before] (HeroBook reports it, like ledger drift). */
+    fun reconciled(before: CardBook, after: CardBook): Int =
+        after.acq.count { it.ref.startsWith("reconcile:") } + after.used.count { it.ref.startsWith("reconcile:") } -
+            before.acq.count { it.ref.startsWith("reconcile:") } - before.used.count { it.ref.startsWith("reconcile:") }
+
     /** D228 invariant: `legacy + acq - used = stickers` for every card (only checked once rolled out). */
     fun invariant(st: RpgState): Boolean = !active(st.cards) || explained(st.cards) == st.stickers.filterValues { it != 0 }
 
@@ -191,6 +196,7 @@ object Cards {
         val legacy = HashMap<String, Int>()
         val used = noted.cards.used.toMutableList()
         for (k in (st.stickers.keys + have.keys)) {
+            if (k.isBlank()) continue
             val diff = (st.stickers[k] ?: 0) - (have[k] ?: 0)
             if (diff > 0) legacy[k] = diff
             else if (diff < 0) used += CardUse("reconcile:rollout", k, now, -diff, "reconcile")
@@ -205,11 +211,12 @@ object Cards {
      */
     fun note(st: RpgState, now: Long, pulls: Map<String, String?> = emptyMap(), luck: Int = st.perk(Perk.LUCKY)): RpgState {
         if (!active(st.cards)) return st
-        val n = records(st, pulls = pulls, luck = luck)
+        val n = records(st, pulls = pulls, luck = luck.coerceIn(0, Perk.LUCKY.max))
         val have = explained(n.cards)
         val acq = n.cards.acq.toMutableList()
         val used = n.cards.used.toMutableList()
         for (k in (n.stickers.keys + have.keys)) {
+            if (k.isBlank()) continue
             val diff = (n.stickers[k] ?: 0) - (have[k] ?: 0)
             if (diff > 0) repeat(diff) { acq += CardAcq("reconcile:${n.ledger.seq}#${it + 1}", k, now, "import") }
             else if (diff < 0) used += CardUse("reconcile:${n.ledger.seq}", k, now, -diff, "reconcile")
@@ -236,6 +243,7 @@ object Cards {
             val pull = pulls[e.ref] ?: pullOf(src)
             var copy = 0
             for ((k, n) in e.d.stickers) {
+                if (k.isBlank()) continue
                 if (n > 0) repeat(n) {
                     copy++
                     val ref = if (copy == 1) e.ref else "${e.ref}#$copy"
@@ -342,8 +350,13 @@ object Cards {
         val due = due(c1, bosses, items).map { (k, item, ro) -> entId(k, item, ro.first, ro.second) to Triple(k, item, ro) }.toMap()
         var s = if (c1 === c0) st else st.copy(cards = c1)
         // Revoke: inside the Undo window and no longer due.
+        // Review F2/F5: only a title still judged this round can lose a grant (a title switched off, archived or deleted
+        // inside the window keeps it; its progress didn't go back).
+        val judged = bosses.filter { it.seg <= 1 }.map { it.item.id to it.run }.toSet()
+        val seasonal = items.filter { Encounters.seasonal(it) }.map { it.id }.toSet()
         for (e in c1.ents.values) {
             if (e.revoked || e.id in due || now - e.at >= Surprises.UNDO_WINDOW_MS) continue
+            if (if (e.kind == "season") e.item !in seasonal else (e.item to e.run) !in judged) continue
             val before = s
             val n = (s.stickers[e.card] ?: 0) - 1
             val stickers = if (n > 0) s.stickers + (e.card to n) else s.stickers - e.card
@@ -371,11 +384,11 @@ object Cards {
 
     // ------------------------------------------------------------------ online row, merge, checks
 
-    /** D226/D330: the online row carries the shown parts (fav, seen, spoil, cat); provenance and ents stay on the phone. */
+    /** D226/D332: the online row carries the shown parts (fav, seen, spoil, cat); provenance and ents stay on the phone. */
     fun forCloud(c: CardBook): CardBook = if (c.empty) c else CardBook(fav = c.fav, seen = c.seen, spoil = c.spoil, cat = c.cat)
 
     /**
-     * D331: a hero from the online profile over the phone's (merge or replace): a rolled-out phone keeps its whole book
+     * D333: a hero from the online profile over the phone's (merge or replace): a rolled-out phone keeps its whole book
      * (the online row has no provenance), takes catalog lines only online has, and [note] books any count difference on
      * the next write (`import` / `reconcile`, nothing paid). A phone not rolled out yet takes the online shown parts only
      * when they pass [problem]; it rolls out at its next round (after its own safety copy).

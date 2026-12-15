@@ -8,7 +8,7 @@ import com.hobbies.tracker.rpgStore
 import java.io.File
 
 /**
- * P5-11 (D225–D228, D330, D331), Hobbies Test only: the card migration on the real hero, store and backup. KEY=value lines;
+ * P5-11 (D225–D228, D332, D333), Hobbies Test only: the card migration on the real hero, store and backup. KEY=value lines;
  * never prints titles or card names. Commands, comma-separated, in order:
  *   reset     clears the card book (TEST ONLY: the rollout runs again) and remembers the sticker counts
  *   failcopy  the next card safety copy fails (fail closed: no rollout)

@@ -122,7 +122,7 @@ object RewardRound {
         identity = Identity.forMerge(local.identity, remote.identity),
         // P5-05a: the wardrobe too (the phone is its only writer).
         wardrobe = Wardrobe.forMerge(local.wardrobe, remote.wardrobe),
-        // P5-11 (D331): the card book too (provenance and entitlements never come from the online row).
+        // P5-11 (D333): the card book too (provenance and entitlements never come from the online row).
         cards = Cards.forReplace(local.cards, remote.cards),
         // ChatGPT closeout F02: the phone's stable record stays, but fights (and their activation time and new-season boss
         // runs) only the online copy has are kept, never dropped while their claims come over.

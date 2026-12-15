@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * P5-11 (D225–D228, D330, D331): the card migration on synthetic saves (made-up sticker counts, made-up titles), through the
+ * P5-11 (D225–D228, D332, D333): the card migration on synthetic saves (made-up sticker counts, made-up titles), through the
  * real ledger, reward payment, Undo, album clean-up, backup check and online-row code.
  */
 class P511Test {
@@ -30,9 +30,9 @@ class P511Test {
     private fun stk(id: String, r: Rarity = Rarity.COMMON) = Sticker(id, StickerSet.entries.first { id.startsWith(it.name + ":") }, id, Kind.CHARACTER, r)
 
     /** A real-shaped synthetic hero: legacy stickers from before the ledger, then a ledger with real sticker payments. */
-    private fun hero(): RpgState {
+    private fun hero(extra: Map<String, Int> = emptyMap()): RpgState {
         var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000 * min, seed = 4242L, gold = 500,
-            stickers = mapOf("FF9:alpha" to 2, "FFX:beta" to 1, "SO3:gamma" to 3))
+            stickers = mapOf("FF9:alpha" to 2, "FFX:beta" to 1, "SO3:gamma" to 3) + extra)
         st = Ledger.ensure(st, t0 - 100 * min, "update")
         st = RewardRound.pay(st, listOf(RpgEvent("chest:11", "chest", 0, 0, "daily", "chest", day = "2026-11-29")), t0 - 90 * min, false) { _, _ -> stk("FF9:alpha") }.state
         st = RewardRound.pay(st, listOf(RpgEvent("raid:w48", "raid", 200, 2, "raid", "raid")), t0 - 80 * min, false) { _, _ -> stk("FFX:delta", Rarity.EPIC) }.state
@@ -205,14 +205,6 @@ class P511Test {
         assertEquals(CardBook(), Cards.forReplace(CardBook(), cloud.copy(fav = List(12) { "x$it" })))
     }
 
-    @Test fun restoreOfAPreP511Save_rollsOutAgain_sameBaseline() {
-        val pre = hero()
-        val a1 = Cards.activate(pre, t0)
-        val a2 = Cards.activate(pre, t0)
-        assertEquals(a1.cards, a2.cards)
-        assertEquals(pre.stickers, a2.stickers)
-    }
-
     // ------------------------------------------------------------------ milestone cards (D227; switched off)
 
     private fun item(id: Long, title: String = "Made-up $id") = Item(id = id, title = title, type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 10, totalChapters = 100)
@@ -289,13 +281,96 @@ class P511Test {
         assertEquals(setOf(Cards.entId("season", 8, 1, 2)), st.cards.ents.keys)
     }
 
-    @Test fun seededRollsUnchanged_withNewCardsOwned() {
-        val st = Cards.activate(hero(), t0)
-        val withCard = st.copy(stickers = st.stickers + (Cards.cardOf("z") to 1))
-        val a = Rpg.roll("raid", 0, java.util.Random(st.seed xor "raid:w49".hashCode().toLong()))
-        val b = Rpg.roll("raid", withCard.perk(Perk.LUCKY), java.util.Random(withCard.seed xor "raid:w49".hashCode().toLong()))
-        assertEquals(a, b)
-        assertNotEquals(st.stickers, withCard.stickers)
+    @Test fun newCardsNeverJoinTheDropPools() {
+        // Review F3: the pools are the catalog's (Stickers.ofRarity); a crd_ card is never in them, whatever is owned.
+        for (r in Rarity.entries) assertTrue(Stickers.ofRarity(r).none { it.id.startsWith("crd_") })
+    }
+
+    @Test fun luckIsClamped_soABackupIsNeverRefusedForIt() {
+        // Review F1: a Lucky Star rank above today's max (an old online row) never makes a record the backup check refuses.
+        var st = Cards.activate(hero(), t0).copy(perks = mapOf(Perk.LUCKY.name to 7))
+        st = RewardRound.pay(st, listOf(RpgEvent("chest:5", "chest", 0, 0, "daily", "c")), t0 + min, false) { _, _ -> stk("FF9:alpha") }.state
+        assertEquals(Perk.LUCKY.max, st.cards.acq.last().luck)
+        assertNull(Cards.problem(st))
+    }
+
+    @Test fun milestones_aTitleLeavingTheRoundInsideTheWindowKeepsItsCard() {
+        val i = item(9)
+        var st = Cards.activateMilestones(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), t0)
+        st = Cards.milestones(st, listOf(boss(i, 30)), listOf(i), t0 + min)
+        val card = Cards.cardOf(Cards.entId("q25", 9, 1, 25))
+        assertEquals(1, st.stickers[card])
+        st = Cards.milestones(st, emptyList(), emptyList(), t0 + 2 * min) // switched off / archived: not judged
+        assertEquals(1, st.stickers[card])
+    }
+
+    // ------------------------------------------------------------------ through the real HeroBook (review F3)
+
+    private fun book(dir: java.io.File, clock: () -> Long, known: Map<String, Sticker>, reports: MutableList<String> = mutableListOf()) =
+        HeroBook(dir, clock = clock, report = { w, _ -> reports += w }, migrate = { st, now -> StickerMigration.migrate(st, known = known, cleanSets = StickerSet.entries.toSet(), now = now) })
+
+    private fun known(st: RpgState) = st.stickers.keys.associateWith { stk(it) }
+
+    @Test fun heroBook_everyWriteBooksRecords_loadCleanupHealsOnTheNextWrite() = kotlinx.coroutines.runBlocking {
+        val dir = kotlin.io.path.createTempDirectory("p511load").toFile()
+        var now = t0
+        val rolled = Cards.activate(hero(mapOf("FF9:gone" to 2)), t0)
+        assertTrue(Cards.invariant(rolled))
+        HeroBook(dir, clock = { now }).replaceExact(rolled, "restore", imported = false)
+        // Load: the album clean-up trades the removed sticker (booked fix:stickers:v1) without card records yet.
+        val b = book(dir, { now }, known(rolled) - "FF9:gone")
+        assertNull(b.state.value.stickers["FF9:gone"])
+        now += min
+        val c = b.update { it }
+        assertTrue(Cards.invariant(c.state))
+        assertTrue(c.state.cards.used.any { it.why == "album" && it.card == "FF9:gone" && it.n == 2 })
+        // A reward paid through update: its record lands in the same write.
+        now += min
+        val p = b.update { st -> RewardRound.pay(st, listOf(RpgEvent("chest:31", "chest", 0, 0, "daily", "c")), now, false) { _, _ -> stk("FFX:beta") }.state }
+        assertEquals("chest:31", p.state.cards.acq.last().ref)
+        assertTrue(Cards.invariant(p.state))
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), p.state, PortableSettings(), true, "test", now))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
+    }
+
+    @Test fun heroBook_replaceFromCloud_keepsTheBook_reconcilesOnTheNextWrite_paysNothing() = kotlinx.coroutines.runBlocking {
+        val dir = kotlin.io.path.createTempDirectory("p511cloud").toFile()
+        var now = t0
+        val local = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"))) }
+        HeroBook(dir, clock = { now }).replaceExact(local, "restore", imported = false)
+        val reports = mutableListOf<String>()
+        val b = book(dir, { now }, known(local) + ("FFX:new" to stk("FFX:new")), reports)
+        val online = Ledger.forCloud(local).let { it.copy(stickers = it.stickers + ("FFX:new" to 1) - "SO3:gamma") }
+        assertTrue(b.replaceFromCloud(online))
+        assertEquals(local.cards.acq, b.state.value.cards.acq)
+        now += min
+        val after = b.update { it }.state
+        assertTrue(Cards.invariant(after))
+        assertEquals(online.stickers, after.stickers)
+        assertEquals(online.gold, after.gold)
+        assertEquals(online.claimed, after.claimed)
+        assertNull(Cards.problem(after))
+        assertTrue("reconciling is reported, never silent", "card records" in reports)
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), after, PortableSettings(), true, "test", now))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
+    }
+
+    @Test fun format23Backup_restoredExactly_thenRolloutPaysNothing() = kotlinx.coroutines.runBlocking {
+        val pre = hero()
+        val d = BackupFormat.make(emptyList(), emptyList(), pre, PortableSettings(), true, "test", t0)
+        val old = BackupFormat.encode(BackupFormat.seal(d.copy(version = 23, checksum = null)))
+        val ok = BackupCheck.inspect(old, true) as Inspection.Ok
+        val restored = BackupFormat.decodeHero(ok.data.rpg!!)
+        assertEquals(pre, restored)
+        val dir = kotlin.io.path.createTempDirectory("p511restore").toFile()
+        val b = book(dir, { t0 + min }, known(pre))
+        b.replaceExact(restored, "restore", imported = true)
+        val rolled = b.update { Cards.activate(it, t0 + min) }.state
+        assertTrue(Cards.active(rolled.cards) && Cards.invariant(rolled))
+        assertEquals(pre.stickers, rolled.stickers)
+        assertEquals(pre.gold, rolled.gold)
+        assertEquals(pre.claimed, rolled.claimed)
+        assertEquals(pre.ledger.entries, rolled.ledger.entries)
     }
 
     @Test fun json_cardBookRoundTripsExactly() {

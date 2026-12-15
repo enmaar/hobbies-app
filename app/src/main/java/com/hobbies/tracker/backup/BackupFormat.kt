@@ -131,7 +131,7 @@ import java.security.MessageDigest
  *   0 until then). A format-22 app would drop them without a word (renames and waiting clips lost), so the version goes up
  *   and those apps refuse the file. v1–v22 files still restore exactly (empty fields are not written) and mean "no
  *   companions yet": the next round makes the rollout again (after its own checked safety copy), all baseline, no clips.
- * - v24 (P5-11, D225–D228, D330, D331, owner GO 2026-12-15): the same layout; the hero may carry `cards` (the card book:
+ * - v24 (P5-11, D225–D228, D332, D333, owner GO 2026-12-15): the same layout; the hero may carry `cards` (the card book:
  *   rollout time, `legacy` counts, per-copy `acq` records, `used` lines, folded counts, milestone entitlements
  *   `ent:card:…` with their derived `crd_` cards, catalog lines, favourites / revealed / spoiler fields and the switched-off
  *   milestone stamp). A format-23 app would drop it without a word (provenance lost, and a milestone grant could later
