@@ -46,6 +46,8 @@ data class Quest(
     val canReplace: Boolean = false,
     /** P5-02b: the slot's size ("adventure", "epic"); "" on the old rules. */
     val tier: String = "",
+    /** D291: the gold this quest pays (by size on a sized day; 25 on the fixed rule); 0 when not on a saved day. */
+    val gold: Int = 0,
 ) {
     val done get() = progress >= target
     val skipped get() = state == QuestBook.SKIPPED
@@ -77,6 +79,10 @@ data class Hero(
     val raid: Raid,
     /** P5-02b: false when today's all-quests bonus is out of reach (a slot skipped, or the day closed). */
     val questBonusOpen: Boolean = true,
+    /** D291: "Busy day" can still turn today's open quests easy. */
+    val questBusyOpen: Boolean = false,
+    /** D291: today's quests are sized (planned on the new rule): their size and pay are shown. */
+    val questsSized: Boolean = false,
     /** P5-02b: goal id -> (progress, target) in its own unit, from logged work since the goal's version start. */
     val goalProgress: Map<String, Pair<Double, Double>> = emptyMap(),
     val weaponTier: Int,
@@ -489,7 +495,7 @@ object Rpg {
         if (stable) {
             // P5-02b (D182): saved days and weeks first (claims rebuild, new assignments), then the old record for the
             // days before the switch-over; goals settled (done once; deleted title -> skipped).
-            sr = QuestBook.fix(sr, start, today, active, Stable.favourite(st1), st1.claimed)
+            sr = QuestBook.fix(sr, start, today, active, Stable.favourite(st1), st1.claimed, logs, gameDay)
             sr = Stable.fixQuests(sr, start, today, active)
             sr = Stable.fixGolden(sr, st1.seed, today, active)
             sr = sr.copy(goals = GoalBook.settle(sr.goals, items, logs, today, now, gameDay, snap.readAt))
@@ -542,6 +548,8 @@ object Rpg {
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),
             stats = stats, hp = hp, maxHp = 100, missedDays = missed, homeDamaged = homeDamaged, bosses = bosses,
             quests = quests, raid = raidNow, questBonusOpen = todayAssign?.let { QuestBook.bonusPossible(it) } ?: true,
+            questsSized = (todayAssign?.rule ?: 0) >= QuestBook.SIZED,
+            questBusyOpen = todayAssign?.let { a -> QuestBook.busyPossible(a, QuestBook.lockedKeys(today, quests.filter { it.done }.map { it.key }.toSet(), st1.claimed)) } ?: false,
             goalProgress = sr.goals.filter { it.state != GoalBook.SKIPPED }.associate { it.id to GoalBook.progress(it, logs, today, gameDay) },
             weaponTier = weaponTier, armorTier = armorTier,
             skillPoints = max(0, (level - 1) - st.perks.values.sum()),
@@ -702,6 +710,8 @@ object Rpg {
                 if (r.done) out += RpgEvent(r.id, "raid", g(200), 2, "raid", "Weekly raid cleared")
             }
         }
+        // D291: personal goals (paid once by id, capped per RPG week; custom goals never pay).
+        if (sr.version >= Stable.VERSION) out += GoalBook.events(sr.goals, snap.logs, st.claimed, today, clock::gameDay, ::g)
         for (l in 2..hero.level) out += RpgEvent("level:$l", "level", g(20 * l), 0, null, "Reached level $l")
         // D29: the freezes the old rules spent on past missed days are given back once, as new freezes from now on
         // (no gold). Paid once per save history: the claim id stays in the hero, so restarts, syncs, repeated rounds

@@ -60,6 +60,23 @@ object P502bHooks {
                 }
                 line("ROUND", store.process())
             }
+            // D291 (numbers follow-up): today becomes a fresh SIZED day (normal / easy / hard from the owner's history).
+            "pull-sized" -> {
+                val h = store.hero()
+                val now = System.currentTimeMillis()
+                val today = h.clock.gameDay(System.currentTimeMillis())
+                val going = app.repo.activeNow().filter { it.status == Status.ACTIVE }.map { it.moment }.toSet()
+                val logs = app.repo.snapshotNow().logs
+                store.updateForTest { st ->
+                    if (!QuestBook.switched(st.stable)) st
+                    else st.copy(stable = st.stable.copy(questsFrom = Stable.dayKey(today), quests = st.stable.quests - Stable.dayKey(today),
+                        assign = st.stable.assign + (Stable.dayKey(today) to QuestBook.assignDay(today, going, Stable.favourite(st)) { m -> QuestBook.typical(m, today, logs, h.clock::gameDay) }
+                            // Review A11: count from now, so the core set's earlier +1 can't finish a quest before the busy check.
+                            .let { d -> d.copy(slots = d.slots.map { it.copy(since = now) }) })))
+                }
+                line("ROUND", store.process())
+            }
+            "busy" -> line("BUSY", store.questAction("", replace = false, busy = true))
             "swap" -> {
                 val q = store.hero().quests.firstOrNull { it.canReplace }
                 line("CAN_SWAP", q != null)
@@ -114,6 +131,11 @@ object P502bHooks {
         line("SWAPPED", a?.slots?.count { it.swap } ?: 0)
         line("GOALS", st.stable.goals.count { it.state != GoalBook.SKIPPED })
         line("GOLD", st.gold)
+        line("RULE", a?.rule ?: "none")
+        line("TIERS", a?.slots?.filter { it.state != QuestBook.REPLACED }?.joinToString("+") { it.tier } ?: "none")
+        line("QUEST_GOLD", h.quests.joinToString("+") { it.gold.toString() })
+        line("BUSY_OPEN", h.questBusyOpen)
+        line("BONUS_OPEN", h.questBonusOpen)
         line("SAFETY", File(app.filesDir, "backups").listFiles()?.any { it.name.startsWith("before-${RpgStore.SWITCH_TAG}-") } == true)
         line("AUDIT", Ledger.audit(st).let { it.ok && it.overPaid.isEmpty() })
         line("ACTIVE", app.repo.activeNow().count { it.status == Status.ACTIVE })
