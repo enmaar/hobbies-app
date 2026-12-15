@@ -211,6 +211,8 @@ strength stages keep counting privately (P4-16, D162), nothing is granted twice 
 free mock layouts of the same creator, made in code with existing art (character-centric, scene-centric,
 progression-centric), shown to the owner as pictures; the owner picks or combines one (D195). The flow in §3.1 is the
 content every layout must hold, not the chosen look.
+**Picked (D195, owner 2026-12-15 00:35 UTC):** B scene first (hero in the Hero world, steps in a bottom sheet with
+step chips) plus C's "Earlier heroes" row on the last step (class look, earlier versions, new).
 
 Order: P5-03a → P5-03b → P5-04a → P5-04b (all change the save; never two at once, rule 18).
 
