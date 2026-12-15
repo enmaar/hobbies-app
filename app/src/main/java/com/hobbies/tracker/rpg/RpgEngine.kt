@@ -521,10 +521,38 @@ object Rpg {
                 val paid = (1..9).lastOrNull { Runs.dropId(v.id, run, it) in st1.claimed } ?: 0
                 return max(if (b.dead) 9 else b.drops, paid)
             }
+            // ChatGPT closeout F04: a replay's new-season fight follows the D68 replay rules too: its damage never runs ahead
+            // of the episodes LOGGED in this run past the fight's start (1 = no limit outside a replay).
+            fun replayCap(v: Item, e: Encounter, r: BossRun): Float {
+                val tr = runs[v.id.toString()]
+                if (e.run <= 1 || tr == null || tr.run != e.run) return 1f
+                val logged = if (tr.goalUnit == "ep") (Runs.runProgress(logs, v, tr, sr.speedFrom) - e.from).coerceAtLeast(0.0) else 0.0
+                return (logged / maxOf(r.den, e.size, 1.0)).toFloat()
+            }
+            fun segBoss(v: Item, e: Encounter, tier: Int): Boss? {
+                val r = sr.bosses[Encounters.runKey(v.id, e.run, e.ord)] ?: return null
+                val b = Encounters.segmentBoss(v, e, r, tier) ?: return null
+                if (e.frozenDrops >= 0) return b
+                val cap = replayCap(v, e, r)
+                if (cap >= 1f) return b
+                // Beaten only with KILL_SHARE of it logged (as [replayBoss]); otherwise never past what was logged.
+                val dead = b.dead && cap >= Runs.KILL_SHARE
+                val d = if (dead) 1f else minOf(b.fraction, cap.coerceIn(0f, 0.99f))
+                return b.copy(hp = (b.maxHp * (1 - d)).roundToInt(), fraction = d, drops = (d * 10).toInt().coerceAtMost(9), dead = dead)
+            }
+            // ChatGPT closeout F05: what a fight 2+ had reached when the next season opens: never below the drops it reached at
+            // its catch-up win (`to`, within the replay limit) or the highest of its drops already paid, so a correction made
+            // before the freeze never lowers its cap.
+            fun segReached(v: Item, e: Encounter): Int {
+                val r = sr.bosses[Encounters.runKey(v.id, e.run, e.ord)] ?: return 0
+                val live = segBoss(v, e, 1)?.drops ?: 0
+                val atWin = e.to?.let { to -> (minOf(r.damage((to - e.from).coerceAtLeast(0.0)).toFloat(), replayCap(v, e, r).coerceAtMost(0.99f)) * 10).toInt().coerceIn(0, 9) } ?: 0
+                val paid = (1..9).lastOrNull { Runs.dropId(v.id, e.run, it, e.ord) in st1.claimed } ?: 0
+                return maxOf(live, atWin, paid)
+            }
             val allViews = items.map { Runs.view(it, runs[it.id.toString()]) }
             sr = Encounters.advance(sr, allViews, now,
-                reached = { e -> if (e.ord <= 1) allViews.firstOrNull { it.id == e.item }?.let { seg1Reached(it, e.run) } ?: 0 else allViews.firstOrNull { it.id == e.item }
-                    ?.let { v -> Encounters.segmentBoss(v, e, sr.bosses[Encounters.runKey(v.id, e.run, e.ord)], 1)?.drops } ?: 0 },
+                reached = { e -> allViews.firstOrNull { it.id == e.item }?.let { v -> if (e.ord <= 1) seg1Reached(v, e.run) else segReached(v, e) } ?: 0 },
                 tierOf = { v -> seg1[v.id]?.tier ?: effectiveTier(v, sr.tiers[keyOf(v)]) })
             sr = Encounters.advanceSegRuns(sr, allViews, now)
             val hide = mutableListOf<Boss>()
@@ -535,12 +563,13 @@ object Rpg {
                     if (cap >= 0) b1.copy(dropCap = cap) else b1
                 } else {
                     fights.dropLast(1).forEach { e ->
-                        if (e.ord <= 1) hide += b1.copy(dropCap = e.frozenDrops.takeIf { it >= 0 } ?: 9)
-                        else Encounters.segmentBoss(b1.item, e, sr.bosses[Encounters.runKey(b1.item.id, e.run, e.ord)], b1.tier)?.let { hide += it }
+                        // F05: a frozen fight owes exactly the drops it had reached (its cap), whatever its live progress now.
+                        if (e.ord <= 1) hide += e.frozenDrops.takeIf { it >= 0 }?.let { c -> b1.copy(dropCap = c, drops = c) } ?: b1
+                        else segBoss(b1.item, e, b1.tier)?.let { hide += it }
                     }
                     val last = fights.last()
                     // Review F3: a missing segment run never lifts segment 1's frozen cap.
-                    Encounters.segmentBoss(b1.item, last, sr.bosses[Encounters.runKey(b1.item.id, last.run, last.ord)], b1.tier)
+                    segBoss(b1.item, last, b1.tier)
                         ?: b1.copy(dropCap = fights.first().frozenDrops.takeIf { it >= 0 } ?: 9)
                 }
             }

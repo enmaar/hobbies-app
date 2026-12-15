@@ -457,6 +457,10 @@ object BackupCheck {
         val hero = data.rpg?.let { e ->
             try { BackupFormat.decodeHero(e) } catch (x: Exception) { return Inspection.Problem("The hero in this backup is damaged.") }
         }
+        // P5-06a ChatGPT closeout F03: the saved fights must be valid, or nothing is restored.
+        hero?.let { com.hobbies.tracker.rpg.Encounters.problem(it.stable) }?.let {
+            return Inspection.Problem("The fights in this backup are damaged: $it.")
+        }
         // P4-12a (D153): the picture manifest must be whole and valid, or nothing is restored.
         val pictures = try { BackupFormat.libraryOf(data) } catch (e: Exception) {
             return Inspection.Problem("The pictures list in this backup is damaged.")

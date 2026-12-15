@@ -87,7 +87,93 @@ object Encounters {
     val TITLE_STEPS = listOf(1, 5, 10, 25, 50)
     private val TITLE_WORDS = listOf("Hunter", "Slayer", "Bane", "Scourge", "Legend")
 
-    fun on(sr: StableRewards, now: Long): Boolean = sr.encountersFrom in 1..now
+    /**
+     * Whether encounters are on. ChatGPT closeout F01: once the first fight exists they stay on whatever the clock says
+     * (a clock set back before the activation never lifts a frozen cap or brings back a hidden fight's drops); only the very
+     * first round waits for [StableRewards.encountersFrom].
+     */
+    fun on(sr: StableRewards, now: Long): Boolean = sr.encountersFrom > 0 && (sr.encountersFrom <= now || sr.encounters.isNotEmpty())
+
+    // ------------------------------------------------------------------ checks (ChatGPT closeout F03) and merge (F02)
+
+    private val STATES = setOf(ACTIVE, WON, ARCHIVED)
+    private val CAUSES = setOf("", FINISH, CATCH_UP)
+
+    /**
+     * The first problem in the saved fights, or null. Every restore and every online copy is checked with it before anything
+     * on the phone changes: a damaged or hand-made fight list refuses the whole file (F03).
+     */
+    fun problem(sr: StableRewards): String? {
+        if (sr.encountersFrom < 0) return "an invalid start time"
+        if (sr.encounters.isNotEmpty() && sr.encountersFrom <= 0) return "fights without a start time"
+        val seen = HashSet<String>()
+        for ((key, list) in sr.encounters) {
+            val item = key.toLongOrNull()?.takeIf { it > 0 } ?: return "a fight list for an invalid title number"
+            val pairs = HashSet<Pair<Int, Int>>()
+            for (e in list) {
+                if (!seen.add(e.id)) return "the same fight twice"
+                if (e.item != item) return "a fight under the wrong title"
+                if (e.run < 1 || e.ord < 1 || e.ord > 999 || e.run > 999) return "a fight with an invalid number"
+                if (e.id != id(e.item, e.run, e.ord)) return "a fight whose id doesn't match it"
+                if (!pairs.add(e.run to e.ord)) return "the same fight twice"
+                if (e.state !in STATES || e.cause !in CAUSES || (e.scope != WHOLE && e.scope != SEGMENT)) return "a fight in an unknown state"
+                if (e.state == ACTIVE && (e.cause.isNotEmpty() || e.frozenDrops >= 0)) return "an open fight marked as won or frozen"
+                if (e.state != ACTIVE && e.cause.isEmpty()) return "a won fight without a cause"
+                if (e.rule < 1 || e.rule > RULE) return "a fight from a newer version of Hobbies"
+                if (e.frozenDrops < -1 || e.frozenDrops > 9) return "a fight with an invalid frozen cap"
+                if (e.stagePct != 0 && e.stagePct != 10 && e.stagePct != 15) return "a fight with an invalid stage plan"
+                if (e.tier < 0 || e.tier > 5 || e.seasons < 0) return "a fight with an invalid size"
+                if (!e.from.isFinite() || e.from < 0 || !e.size.isFinite() || e.size < 0 || e.to?.let { !it.isFinite() || it < 0 } == true) return "a fight with an invalid range"
+                if (e.ord >= 2 && (e.scope != SEGMENT || e.size < 1.0)) return "a new-season fight without a size"
+                if (e.boss.source != ORIGINAL && e.boss.source != REAL) return "a fight with an unknown boss"
+            }
+            // Every fight but a run's latest is closed; a frozen cap only on a fight that has a next one.
+            list.groupBy { it.run }.forEach { (_, l) ->
+                val ords = l.map { it.ord }.sorted()
+                if (ords != (1..ords.size).toList()) return "a fight missing in a title's list"
+                val last = ords.last()
+                if (l.any { it.ord < last && it.state == ACTIVE }) return "an earlier fight still open"
+                if (l.any { it.ord == last && it.frozenDrops >= 0 }) return "a frozen cap on a title's latest fight"
+            }
+        }
+        return null
+    }
+
+    private fun rank(e: Encounter): Int = (if (e.state == ACTIVE) 0 else 2) + (if (e.frozenDrops >= 0) 1 else 0)
+
+    /**
+     * ChatGPT closeout F02: the fights after an online merge. The phone's own stable record stays the base, but fights,
+     * the activation time and new-season boss runs only the other copy has are kept (union by id); where both have a fight,
+     * the further one wins (won over open, frozen over not, the higher frozen cap: drops reached are never taken back, and
+     * claims are unioned, so nothing pays twice). A damaged other copy is ignored.
+     */
+    fun forMerge(local: StableRewards, remote: StableRewards): StableRewards {
+        if (remote.encounters.isEmpty() && remote.encountersFrom <= 0) return local
+        if (problem(remote) != null) return local
+        val keys = local.encounters.keys + remote.encounters.keys
+        val book = keys.associateWith { k ->
+            val mine = local.encounters[k].orEmpty().associateBy { it.id }
+            val theirs = remote.encounters[k].orEmpty().associateBy { it.id }
+            (mine.keys + theirs.keys).map { id ->
+                val a = mine[id]; val b = theirs[id]
+                when {
+                    a == null -> b!!
+                    b == null -> a
+                    rank(b) > rank(a) -> b
+                    rank(b) == rank(a) && b.frozenDrops > a.frozenDrops -> b
+                    else -> a
+                }
+            }.sortedWith(compareBy({ it.run }, { it.ord }))
+        }.filterValues { it.isNotEmpty() }
+        val bosses = local.bosses.toMutableMap()
+        book.values.flatten().filter { it.ord >= 2 }.forEach { e ->
+            val k = runKey(e.item, e.run, e.ord)
+            if (bosses[k] == null) remote.bosses[k]?.let { bosses[k] = it }
+        }
+        val from = listOf(local.encountersFrom, remote.encountersFrom).filter { it > 0 }.minOrNull() ?: 0L
+        val merged = local.copy(encounters = book, encountersFrom = from, bosses = bosses)
+        return if (problem(merged) == null) merged else local
+    }
 
     // ------------------------------------------------------------------ ids
 
@@ -287,7 +373,9 @@ object Encounters {
         val finished = i.status == Status.FINISHED
         val p = ((CaughtUp.done(i)?.toDouble() ?: (e.from + run.p)) - e.from).coerceAtLeast(0.0)
         val d = if (finished) 1f else run.damage(p).toFloat()
-        return Boss(i, run.maxHp, (run.maxHp * (1 - d)).toInt(), d, tier, (d * 10).toInt().coerceAtMost(9), finished, e.run, e.ord,
+        // ChatGPT closeout F05: a frozen fight owes exactly the drops it had reached (a later correction never takes them back).
+        val drops = if (e.frozenDrops >= 0) e.frozenDrops else (d * 10).toInt().coerceAtMost(9)
+        return Boss(i, run.maxHp, (run.maxHp * (1 - d)).toInt(), d, tier, drops, finished, e.run, e.ord,
             if (e.frozenDrops >= 0) e.frozenDrops else 9)
     }
 
