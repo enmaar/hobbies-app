@@ -54,6 +54,8 @@ object FolderBackup {
         now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         random: () -> Int = { kotlin.random.Random.nextInt() },
         pictures: PictureCopies.Plan? = null,
+        /** P5-PICa (D303): told which pictures now have a checked copy in the folder (only after this backup succeeded). */
+        onPicturesSafe: (Set<String>) -> Unit = {},
     ): String {
         // P4-12a (D153): every picture file this backup needs gets a checked copy first, so a backup file in the folder
         // never points to pictures that aren't there. Any failure stops the backup before its file is written.
@@ -79,6 +81,7 @@ object FolderBackup {
             runCatching { store.delete(doc.id) }
             throw e
         }
+        if (pictureFolder != null) runCatching { onPicturesSafe(pictures!!.needed.keys) }
         prune(store, doc.id, prefix, isTestApp, keep)
         // P4-12a: old picture copies no kept backup needs any more (never fails the new backup).
         if (pictures != null) runCatching {
@@ -302,5 +305,64 @@ object PictureRestore {
             if (!done) return "a picture (${e.key}) is $why."
         }
         return null
+    }
+}
+
+/**
+ * P5-PICa (design §2.9, closes P4-12a A-N3 for generated pictures): a picture whose bytes are missing on this phone and
+ * whose server copy is gone is put back from the backup folder's checked copies, exactly as a restore does it
+ * ([com.hobbies.tracker.pictures.PictureLibrary.adopt]: staged, length/SHA-256/type/size checked, atomic), then attached
+ * without any network. Never buys anything.
+ */
+object PictureRepair {
+    private const val SLACK = 64L * 1024
+
+    /**
+     * True when the row [assetId]@[version] is READY afterwards; false ONLY for a confirmed absence: no backup folder is
+     * chosen, or the folder listed completely and holds no good copy (every candidate read fine and was the wrong bytes);
+     * null for anything temporary (closeout F03): the row isn't here yet, the folder or a copy can't be read now, the
+     * listing may be incomplete, no space, or a restore / save change came in between (closeout F04). Never buys anything.
+     * The copy is read OUTSIDE the library lock (review B-1); adopting it and attaching it are each checked against the
+     * restore generation and [stillOurs] under the lock ([PictureLibrary.adoptIf], [PictureLibrary.fetchIf]).
+     */
+    suspend fun one(lib: com.hobbies.tracker.pictures.PictureLibrary, assetId: String, version: Int, copies: DocStore?,
+                    stillOurs: () -> Boolean = { true }): Boolean? {
+        val g0 = lib.generationNow() ?: return null
+        val row = lib.row(assetId, version) ?: return null
+        if (row.state == com.hobbies.tracker.pictures.DownloadState.READY) return true
+        if (copies == null) return false
+        val e = com.hobbies.tracker.pictures.PictureEntry.of(row)
+        val all = runCatching { copies.listComplete() }.getOrNull() ?: return null
+        var temporary = false
+        for (d in all.filter { PictureCopies.shaOf(it.name) == row.sha256 }.sortedBy { it.name.length }) {
+            val bytes = runCatching { copies.readBytes(d.id, e.bytes + SLACK) }.getOrNull()
+            if (bytes == null) { temporary = true; continue }
+            val r = runCatching { lib.adoptIf(e, g0, stillOurs) { java.io.ByteArrayInputStream(bytes) } }.getOrNull()
+            if (r == null) { temporary = true; continue }
+            if (r is com.hobbies.tracker.pictures.PictureLibrary.Adopted.Refused) {
+                if (r.why == com.hobbies.tracker.pictures.PictureLibrary.STALE) return null
+                if (r.why in com.hobbies.tracker.pictures.PictureLibrary.TEMPORARY_REFUSALS) temporary = true
+                continue
+            }
+            return when (lib.fetchIf(assetId, version, g0, stillOurs)) {
+                is com.hobbies.tracker.pictures.Fetched.Ready, is com.hobbies.tracker.pictures.Fetched.AlreadyReady -> true
+                else -> null   // a restore came in between, or anything unexpected: try again later
+            }
+        }
+        if (lib.generationNow() != g0 || !stillOurs()) return null
+        return if (temporary) null else false
+    }
+
+    /**
+     * Closeout F02: true only when the backup folder holds, right now, a copy of [sha] that reads back whole with exactly
+     * those bytes. Null/false = no proof (no ack). Reads the copy; never writes.
+     */
+    fun copyOk(copies: DocStore?, sha: String, bytes: Long): Boolean {
+        if (copies == null || bytes <= 0) return false
+        val all = runCatching { copies.listComplete() }.getOrNull() ?: return false
+        return all.filter { PictureCopies.shaOf(it.name) == sha }.any { d ->
+            val b = runCatching { copies.readBytes(d.id, bytes + 1) }.getOrNull()
+            b != null && b.size.toLong() == bytes && com.hobbies.tracker.pictures.PictureLibrary.sha256(b) == sha
+        }
     }
 }

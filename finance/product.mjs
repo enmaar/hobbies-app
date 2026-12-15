@@ -7,6 +7,7 @@
 // Asking about a job is always safe: a job's logical key has exactly one intent, so asking again (after a restart, a
 // restore, a second phone or a repeated callback) returns what the journal already knows and never sends a second time.
 import { createHash, randomBytes } from "node:crypto";
+import { Buffer } from "node:buffer";   // explicit, so the Deno function (P5-PICa) imports this file unchanged
 import { deflateSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -210,7 +211,8 @@ async function deliverFrom(ctx, j, st) {
   if (!done.length) return null;
   const a = done[done.length - 1];
   const want = a.output_sha256 || a.late_sha256;
-  const bytes = ctx.store.get(want);
+  // P5-PICa: the store may be the gateway's storage bucket (asynchronous); a Map works the same.
+  const bytes = await ctx.store.get(want);
   const r = { intent: st.intent, receipt: { journalSeq: Number(st.receipt.journal_seq), spentCents: Number(st.receipt.spent_cents) } };
   // The provider's bytes must be exactly what it declared and a real picture; otherwise it was billed but is not delivered.
   if (!bytes) return answer(j, "UNCERTAIN", { ...r, reason: "the result's bytes are not here (fetch them again from the provider store)", charged: true });

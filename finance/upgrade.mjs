@@ -4,7 +4,7 @@
 // the exported rows are identical field by field (hashes included), every balance, intent and attempt is the same, and
 // an independent rebuild of the chain still equals the live views. Any difference rolls the whole upgrade back.
 // It never writes a ledger entry. Run as the installer (the same login that installed the journal).
-import { JOURNAL_SQL, JOURNAL_P413_SQL, applyGrants, GRANTS, READ_HELPERS, ROLES, P413_FUNCTIONS } from "./install.mjs";
+import { JOURNAL_SQL, JOURNAL_P413_SQL, JOURNAL_P5PIC_SQL, applyGrants, GRANTS, READ_HELPERS, ROLES, fnAt, loginRolesAt } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 
 /** The money picture of a journal, for the before/after comparison (amounts as text: exact). */
@@ -19,9 +19,12 @@ async function snapshot(db) {
   return { chain, rows, balances, intents, attempts };
 }
 
-export async function isUpgraded(db) {
-  return (await db.query("select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' and p.proname = 'create_job_intent'")).rowCount > 0;
-}
+const hasFn = async (db, name) =>
+  (await db.query("select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' and p.proname = $1", [name])).rowCount > 0;
+/** P4-13a's functions are installed. */
+export async function hasP413(db) { return hasFn(db, "create_job_intent"); }
+/** Fully upgraded: P4-13a's and P5-PICa's functions are installed. */
+export async function isUpgraded(db) { return (await hasP413(db)) && (await hasFn(db, "app_month_raise")); }
 
 /** name -> the rest of its CREATE statement (argument list, attributes and body) of every function a SQL file creates. */
 function statementsOf(sql) {
@@ -32,13 +35,17 @@ function statementsOf(sql) {
 // journal-p4-13.sql keeps two journal.sql functions under new names and puts a checking wrapper in their place.
 const RENAMED = [["reserve", "_reserve_any"], ["mark_sending", "_mark_sending_any"]];
 
-/** The functions a journal must have: "pre" = as journal.sql installs it (before this upgrade), "post" = after it. */
+/**
+ * The functions a journal must have: "pre" = as journal.sql installs it, "p413" = after the P4-13a upgrade, "post" =
+ * after the P5-PICa upgrade (and every new install).
+ */
 export function expectedFunctions(stage) {
   const want = statementsOf(JOURNAL_SQL);
-  if (stage === "post") {
+  if (stage !== "pre") {
     for (const [from, to] of RENAMED) want.set(to, want.get(from));
     for (const [k, v] of statementsOf(JOURNAL_P413_SQL)) want.set(k, v);
   }
+  if (stage === "post") for (const [k, v] of statementsOf(JOURNAL_P5PIC_SQL)) want.set(k, v);
   return want;
 }
 
@@ -90,8 +97,8 @@ export async function contractProblems(db, { stage = "post", inTransaction = fal
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace, aclexplode(p.proacl) a
         where n.nspname = 'fin' and (a.grantee = 0 or pg_get_userbyid(a.grantee) <> all ($1::text[]))`, [ROLES])).rows;
     for (const x of strangers) out.push(`${x.who} holds a right on fin.${x.proname}`);
-    const atStage = (f) => stage === "post" || !P413_FUNCTIONS.includes(f);
-    for (const role of ROLES.filter((x) => x !== "fin_owner")) {
+    const atStage = (f) => fnAt(stage, f);
+    for (const role of loginRolesAt(stage)) {
       const allowed = [...READ_HELPERS, ...(GRANTS[role] ?? [])].filter(atStage).map((f) => "fin." + f);
       const extra = (await db.query(`select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
           where n.nspname = 'fin' and has_function_privilege($1, p.oid, 'execute')
@@ -135,9 +142,14 @@ export async function upgrade(db) {
     await db.query("reset role");
     // Final closeout F07: the journal must be exactly the expected pre-upgrade contract BEFORE anything is replaced
     // (the upgrade overwrites some functions: a changed one would otherwise be silently "repaired" and pass).
-    const pre = await contractProblems(db, { stage: "pre", inTransaction: true });
+    // P5-PICa: a journal is upgraded from where it stands: P4-09b/P4-10 ("pre") or P4-13a ("p413").
+    const from = (await hasP413(db)) ? "p413" : "pre";
+    const pre = await contractProblems(db, { stage: from, inTransaction: true });
     if (pre.length) throw new Error("upgrade: the journal's functions are not the expected contract before the upgrade (" + pre.join("; ") + "); nothing changed");
-    await db.query(JOURNAL_P413_SQL);
+    if (from === "pre") await db.query(JOURNAL_P413_SQL);
+    // The app gateway's own login role (nologin until the owner sets its password, D147 Console-reset step).
+    await db.query("do $$ begin if not exists (select 1 from pg_roles where rolname = 'fin_app_gateway') then create role fin_app_gateway nologin; end if; end $$");
+    await db.query(JOURNAL_P5PIC_SQL);
     await db.query("set role fin_owner");
     await applyGrants(db);
     const after = await snapshot(db);
@@ -154,7 +166,7 @@ export async function upgrade(db) {
     if (diffs.length) throw new Error("upgrade: something would change (" + diffs.join(", ") + "); rolled back");
     await db.query("reset role");
     await db.query("commit");
-    return { upgraded: true, seq: after.chain.seq, head: after.chain.head, rows: after.rows.length,
+    return { upgraded: true, from, seq: after.chain.seq, head: after.chain.head, rows: after.rows.length,
              balances: after.balances.length, intents: after.intents.length, attempts: after.attempts.length };
   } catch (e) {
     await db.query("rollback").catch(() => {});

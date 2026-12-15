@@ -22,6 +22,51 @@ interface GenGateway {
     suspend fun cancel(logicalKey: String): Cancelled
     /** The bytes of a delivered picture, by its content address (the library's `gen:` source reads through this). */
     fun open(sha256: String): InputStream
+
+    /**
+     * P5-PICa (D303): the phone has the picture READY and copied into a backup at least once, so the server copy may go.
+     * True when the gateway confirmed. Asking again is harmless. Throws [IOException] when unreachable.
+     */
+    suspend fun ack(logicalKey: String, sha256: String): Boolean
+
+    /** P5-PICa (D132/D133): this month's money read-out from the gateway's last answer, or null when none is known yet. */
+    fun budget(): GenBudget?
+
+    /** P5-PICa (review B-3): a fresh read-out when the AI Workshop page opens (default: the last one). */
+    suspend fun refreshBudget(): GenBudget? = budget()
+
+    /** P5-PICa (D306): the owner's tap raises THIS month's cap to [newTotalCents] (EUR 12/15/20 only). */
+    suspend fun raise(newTotalCents: Long, shownMonth: String, tapAt: Long): GenRaise
+}
+
+/** A picture's server copy is gone (acked, or past its 30 days): never "wrong bytes", never a reason to buy again (P5-PICa). */
+class GoneException(msg: String = GONE) : IOException(msg) {
+    companion object { const val GONE = "the server copy is gone" }
+}
+
+/**
+ * P5-PICa: the month's money read-out (amounts only, D132/D133). [notice8]: the calm EUR 8 notice; [askRaise]: the month
+ * is full, so the owner may be asked "Allow up to EUR N this month?" with [offers] (cents, D306: 12/15/20 above the cap).
+ */
+data class GenBudget(
+    val month: String, val open: Boolean, val ceilingCents: Long = 0, val committedCents: Long = 0, val usableLeftCents: Long = 0,
+    val notice8: Boolean = false, val askRaise: Boolean = false, val offers: List<Long> = emptyList(),
+    /** Closeout F06: what the committed amount is: spent (settled), reserved (sent, not settled yet), held (being checked). */
+    val spentCents: Long = 0, val reservedCents: Long = 0, val heldCents: Long = 0,
+) {
+    companion object {
+        val OFFERS = listOf(1200L, 1500L, 2000L)
+        const val NOTICE_CENTS = 800L
+        const val MAX_MONTH_CENTS = 2000L
+        /** D306: a tap older than this asks again. */
+        const val TAP_LIMIT_MS = 10 * 60_000L
+        fun offersAbove(ceiling: Long) = OFFERS.filter { it > ceiling }
+    }
+}
+
+sealed interface GenRaise {
+    data class Raised(val budget: GenBudget?) : GenRaise
+    data class Refused(val why: String, val budget: GenBudget?) : GenRaise
 }
 
 enum class Cancelled {
@@ -72,12 +117,16 @@ object MockPng {
 class MockGenGateway(
     private val persist: Persist = Persist.Memory(),
     private val app: String = "com.hobbies.tracker.test",
+    /** P5-PICa: the month and the tap age of the in-app raise are judged by this clock (the real gateway: the database's). */
+    private val now: () -> Long = System::currentTimeMillis,
 ) : GenGateway {
     interface Persist {
         fun load(): String?
         fun save(text: String)
         fun putBytes(sha: String, b: ByteArray)
         fun bytes(sha: String): ByteArray?
+        /** P5-PICa: the server copy goes after the phone's ack (D303). */
+        fun deleteBytes(sha: String)
         class Memory : Persist {
             var text: String? = null
             val blobs = HashMap<String, ByteArray>()
@@ -85,11 +134,14 @@ class MockGenGateway(
             override fun save(text: String) { this.text = text }
             override fun putBytes(sha: String, b: ByteArray) { blobs[sha] = b }
             override fun bytes(sha: String) = blobs[sha]
+            override fun deleteBytes(sha: String) { blobs.remove(sha) }
         }
     }
 
     @Serializable data class Rec(val intent: String, val route: String, val outcome: String, val sha: String? = null,
-                                 val spentCents: Long = 0, val heldCents: Long = 0, val seq: Long = 0)
+                                 val spentCents: Long = 0, val heldCents: Long = 0, val seq: Long = 0,
+                                 /** Closeout F05: the Brussels month the try was booked in ("" = before P5-PICa: counts now). */
+                                 val month: String = "")
     @Serializable data class State(
         val records: Map<String, Rec> = emptyMap(),
         val script: List<String> = emptyList(),
@@ -98,6 +150,11 @@ class MockGenGateway(
         val sends: Int = 0,
         val seq: Long = 1,
         val unreachable: Boolean = false,
+        /** P5-PICa: the logical keys whose server copy the phone confirmed (acked); their bytes are gone from here. */
+        val acked: Set<String> = emptySet(),
+        /** Closeout F05: an in-app raise applies to [raisedMonth] only; every other month is back at [ceilingCents]. */
+        val raisedMonth: String = "",
+        val raisedCents: Long = 0,
     ) {
         val committed: Long get() = records.values.sumOf { it.spentCents + it.heldCents }
     }
@@ -128,6 +185,8 @@ class MockGenGateway(
     fun setDown(provider: String, down: Boolean) = synchronized(lock) { put(st.copy(down = if (down) st.down + provider else st.down - provider)) }
     /** The whole gateway unreachable (the phone's network is off): [ask] throws, nothing is booked. */
     fun setUnreachable(v: Boolean) = synchronized(lock) { put(st.copy(unreachable = v)) }
+    /** P5-PICa (test): delivered pictures whose server copy is still kept. */
+    fun serverCopies(): Int = synchronized(lock) { st.records.values.filter { it.outcome == "settled" && it.sha != null }.mapNotNull { it.sha }.distinct().count { persist.bytes(it) != null } }
     fun setCeiling(cents: Long) = synchronized(lock) { require(cents in 0..2000); put(st.copy(ceilingCents = cents)) }
     /**
      * The reconciler's answer for a held try (test only): it was billed, and the picture never came, or (withPicture,
@@ -194,7 +253,7 @@ class MockGenGateway(
             val fb = route.fallback?.let { f -> ROUTES.first { it.id == f } }
             route = if (fb != null && fb.provider !in st.down) fb else return res(j, GenAnswer.OFFLINE, "the provider is unreachable; the job waits (nothing sent)")
         }
-        if (st.committed + route.worst > st.ceilingCents - MARGIN) return res(j, GenAnswer.DEFERRED, "cap would be passed")
+        if (committedNow() + route.worst > ceilingNow() - MARGIN) return res(j, GenAnswer.DEFERRED, "cap would be passed")
         val step = st.script.firstOrNull() ?: "ok"
         val seq = st.seq
         val intent = "fint_" + sha(("intent:" + j.logicalKey).toByteArray()).take(32)
@@ -210,7 +269,7 @@ class MockGenGateway(
             "free_refusal" -> Rec(intent, route.id, "failed_free", null, 0, 0, seq)
             else -> Rec(intent, route.id, "held", null, 0, route.worst, seq)   // timeout: held at the worst case
         }
-        put(st.copy(records = st.records + (j.logicalKey to rec), script = st.script.drop(1), sends = st.sends + 1, seq = seq + 1))
+        put(st.copy(records = st.records + (j.logicalKey to rec.copy(month = month())), script = st.script.drop(1), sends = st.sends + 1, seq = seq + 1))
         return answer(b, j)
     }
 
@@ -223,6 +282,51 @@ class MockGenGateway(
         Cancelled.CANCELLED
     }
 
-    override fun open(sha256: String): InputStream =
-        ByteArrayInputStream(synchronized(lock) { persist.bytes(sha256) } ?: throw IOException("no such picture"))
+    override fun open(sha256: String): InputStream = synchronized(lock) {
+        persist.bytes(sha256)?.let { ByteArrayInputStream(it) }
+            // P5-PICa: a delivered picture whose copy was acked (or expired) is GONE: a clear "gone", never wrong bytes.
+            ?: if (st.records.values.any { it.sha == sha256 }) throw GoneException() else throw IOException("no such picture")
+    }
+
+    override suspend fun ack(logicalKey: String, sha256: String): Boolean = synchronized(lock) {
+        if (st.unreachable) throw IOException("gateway unreachable (test)")
+        val r = st.records[logicalKey] ?: return@synchronized false
+        if (r.outcome != "settled" || r.sha != sha256) return@synchronized false
+        // Like the real gateway (D305 as amended by review A-2): the copy is named by its hash and goes on the first ack. The
+        // phone's library keeps pictures by hash too, so the acking phone already holds (and backed up) those exact bytes.
+        put(st.copy(acked = st.acked + logicalKey))
+        persist.deleteBytes(sha256)
+        true
+    }
+
+    /** Closeout F05: like the journal: this month's cap (a raise only for its own month) and this month's committed amount. */
+    fun ceilingNow(): Long = synchronized(lock) { if (st.raisedMonth == month()) maxOf(st.raisedCents, st.ceilingCents) else st.ceilingCents }
+    fun committedNow(): Long = synchronized(lock) { val m = month(); st.records.values.filter { it.month == m || it.month.isEmpty() }.sumOf { it.spentCents + it.heldCents } }
+
+    /** "yyyy-MM" in Europe/Brussels (the journal's month). */
+    fun month(at: Long = now()): String =
+        java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.of("Europe/Brussels")).let { "%04d-%02d".format(it.year, it.monthValue) }
+
+    override fun budget(): GenBudget = synchronized(lock) {
+        val c = committedNow(); val ceil = ceilingNow()
+        val m = month(); val mine = st.records.values.filter { it.month == m || it.month.isEmpty() }
+        GenBudget(m, true, ceil, c, maxOf(ceil - MARGIN - c, 0), notice8 = c >= GenBudget.NOTICE_CENTS,
+            spentCents = mine.sumOf { it.spentCents }, heldCents = mine.sumOf { it.heldCents },
+            askRaise = ceil <= 1000 && c >= ceil - MARGIN, offers = GenBudget.offersAbove(ceil))
+    }
+
+    override suspend fun raise(newTotalCents: Long, shownMonth: String, tapAt: Long): GenRaise = synchronized(lock) {
+        if (st.unreachable) throw IOException("gateway unreachable (test)")
+        val t = now()
+        val why = when {
+            shownMonth != month(t) -> "the question was shown for another month; ask again"
+            tapAt < t - GenBudget.TAP_LIMIT_MS || tapAt > t + 60_000 -> "the tap is too old (or from the future); ask again"
+            newTotalCents !in GenBudget.OFFERS -> "the app may only offer 12, 15 or 20 EUR"
+            newTotalCents <= ceilingNow() -> "this month already allows that much"
+            else -> null
+        }
+        if (why != null) return@synchronized GenRaise.Refused(why, null)
+        put(st.copy(raisedMonth = month(t), raisedCents = newTotalCents))
+        GenRaise.Raised(null)
+    }.let { if (it is GenRaise.Raised) GenRaise.Raised(budget()) else (it as GenRaise.Refused).copy(budget = budget()) }
 }

@@ -1,0 +1,9 @@
+{
+ "note": "P5-PICa: one signed gateway request. The phone (HttpGenGatewayTest) and the gateway (p5-pic.test.mjs) both rebuild the canonical text and verify this signature with this public key. Throwaway key; no secret.",
+ "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZl9jfGWv586k4cn7YHwM/GctoZMDuIbORDiSA1kpw5vXSbIhmEM0mLOYxQrM/HCFYQM2KWiqDneVrwGrXD9+iw==",
+ "time": "1765800000000",
+ "nonce": "00112233445566778899aabbccddeeff",
+ "body": "{\"action\":\"budget\"}",
+ "canonical": "hobbies-pictures:v1\n1765800000000\n00112233445566778899aabbccddeeff\n2ca78313d2883ceb9b875c8f291300417b901e863150130b26da47041e718491",
+ "signature": "MEYCIQC07dPNkhF/Uf5dwSWD+YToL0eCL/kppsAyz/AngYdrawIhAOeAVpoRxhHF6ThIK65Hl0zyQwVXy0tIalUCM02oUuL/"
+}

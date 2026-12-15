@@ -564,6 +564,26 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - **B-C4 (closeout review, low):** a Start/Continue tapped in the same instant an import begins can still be handed a number
   the import reserves a moment later; the import then stops ("meanwhile"), nothing is corrupted.
 
+## P5-PICa dispositions (design §6b), 2026-12-15
+- **Done in P5-PICa:** P4-13a final closeout F04 (download outside the library lock, late bytes quarantined); P4-13a
+  review A-F4 (install key binds the app identity to the channel); closeout A-N2 (the backup's picture check no longer
+  waits for a download); P4-13a L-02 (a READY job whose server copy is gone is repaired from the backup folder or ends
+  "Lost"; never a paid try from missing bytes).
+- **Partly:** closeout A-N3 / B-3: generated pictures are repaired from the backup folder; other damaged library files
+  are still set aside (unchanged).
+- **Re-dated to P5-PICb (route approval):** L-03, N-1 and "trusted view": the app route uses the same runner core as the
+  lab (`runBatch`), unchanged here; re-check when the paid adapter and route approval land. P4-13a JOB_BIND growth,
+  L-01 index, N-2 / NULL-rights checks stay with P5-PICb as designed.
+- **New (P5-PICa, low):** a `DEFERRED_BUDGET` job resuming next month is proved by the existing queue tests, not at
+  database-clock level; the 8 EUR / pop-up flags follow the journal's notices (cap minus margin), so they can show a
+  little before the exact amount.
+- **Not touched by P5-PICa, stay Open as recorded:** P4-11 B-F7, N3-N5, A-N1 and P4-12a B-L2a (library schema,
+  rollback and quarantine details; G08 / rethink).
+- **P5-PICa review round 1, deferred (low):** nonce replay within the 5-minute window (all actions idempotent; add a
+  nonce store at P5-PICb); CI installs Deno 2.9.9 from npm without a checksum (P5-PICb: lockfile or checksum);
+  `HttpGenGateway.open` uses `runBlocking` (IO dispatcher only); no overall download deadline (per-read timeouts
+  only); `recover()` during an unlocked download only requeues (untested); a restored DISPATCHED job after its ack goes
+  to NEEDS_REVIEW instead of being repaired from the backup folder. | P5-PICb / first paid product run | Open
 ## P5-05a (wardrobe), 2026-12-15 (for P5-05b and later)
 - P5-05b: real evolution pictures through the lab route after the D204 envelope card; the request text = identity spec + sheet + body-shape words for strength looks (D202), never gym, visits, weeks or dates; the starting look's build follows the strength stage reached at activation.
 - P5-05b / VDES-03: stances (pose variants of the rig) and the auras' final look are taste choices; P5-05a draws two still glows only.
@@ -576,3 +596,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - D318 applies to P5-05b: real evolution looks are AI figure pictures, so they must arrive as clean cut-outs (transparent, soft edges).
 - ChatGPT F02 limit: a lost wardrobe gets its looks and the weapon/armour peaks they prove back, but not the home peak, pins or re-buy counts (the restore itself stays exact; the next Hero-page pump may then add back looks and peaks this hero's jobs prove, also after an older format-21 restore). Hobbies Test only: the closeout re-keyed look ids and job triggers (seed -> hero id) and strength-look records (now with the hero id), so looks made before it get new mock jobs; nothing released.
 - Review r1: no Compose UI test for the Wardrobe page's car/bedtime gate (AC 12) or the busy Buy button; covered by code review and `HeroCreator.calm`.
+- **P5-PICa ChatGPT closeout (7.4), known limits:** (1) **MUST before the P5-PICb deployment or any operational /
+  paid run:** a budget wait longer than the journal's 4-day exchange-rate
+  limit stays waiting under its key ("exchange rate too old"); needs an "unsent intent rate refresh" journal entry
+  (P5-PICb, Neon upgrade). (2) If the phone's queue table is lost (not a save restore), a re-ask whose server copy is
+  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb | Open
+- **P5-PICa closeout verification lows:** `PictureLibrary.remote()` is a deny-list (gen/http/https), better: sources
+  declare themselves; the ack pass lists and reads the backup folder per picture (list once per pass or read by id);
+  lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
+  that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb | Open
