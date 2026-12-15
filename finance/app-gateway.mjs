@@ -65,10 +65,11 @@ const refuse = (status, why) => json(status, { error: why });
 
 /** The month's read-out (D132/D133 notices: EUR 8 notice, the raise question when EUR 10 is full). Amounts only. */
 export async function budget(db) {
-  const n = (await db.query("select fin.notices(fin.brussels_month(now())) as n")).rows[0].n;
+  const n = (await db.query("select fin.app_budget() as n")).rows[0].n;
   if (!n.open) return { month: n.month, open: false };
   return { month: n.month, open: true, frozen: n.frozen, ceilingCents: Number(n.ceiling_cents), committedCents: Number(n.committed_cents),
-    usableLeftCents: Number(n.usable_left_cents), notice8: n.notice_8, askRaise: n.ask_raise_at_10, raised: n.raised,
+    usableLeftCents: Number(n.usable_left_cents), spentCents: Number(n.spent_cents), reservedCents: Number(n.reserved_cents),
+    heldCents: Number(n.held_cents), notice8: n.notice_8, askRaise: n.ask_raise_at_10, raised: n.raised,
     raised80: n.raised_80, raised100: n.raised_100, maxMonthCents: Number(n.max_month_cents), offers: [1200, 1500, 2000].filter((c) => c > Number(n.ceiling_cents)) };
 }
 

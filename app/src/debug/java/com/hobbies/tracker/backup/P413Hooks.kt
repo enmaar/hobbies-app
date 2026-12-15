@@ -182,7 +182,7 @@ object P413Hooks {
             line("STATE_" + s.name, jobs.count { it.state == s })
         }
         val st = mock.state
-        line("SENDS", st.sends); line("COMMITTED", st.committed); line("CEILING", st.ceilingCents)
+        line("SENDS", st.sends); line("COMMITTED", mock.committedNow()); line("CEILING", mock.ceilingNow())
         // The order the mock booked its tries in (the queue's priority order shows here), by category.
         line("SEND_ORDER", st.records.entries.sortedBy { it.value.seq }.joinToString(">") { it.key.split(':')[1] })
         val lib = Libraries.get(app)

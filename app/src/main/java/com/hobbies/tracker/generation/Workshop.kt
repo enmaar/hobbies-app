@@ -42,8 +42,13 @@ object Workshop {
     private fun eur(c: Long) = if (c % 100 == 0L) "€${c / 100}" else "€%d.%02d".format(c / 100, c % 100)
 
     /** P5-PICa (D132/D133): the calm EUR 8 line of the month (amounts only), or null. */
-    fun budgetNote(b: GenBudget?): String? =
-        if (b == null || !b.open || !b.notice8) null else "This month's pictures: ${eur(b.committedCents)} of ${eur(b.ceilingCents)} used."
+    fun budgetNote(b: GenBudget?): String? {
+        if (b == null || !b.open || !b.notice8) return null
+        // Closeout F06: say what part is not final yet (sent and not settled, or held while the bill is checked).
+        val open = b.reservedCents + b.heldCents
+        return "This month's pictures: ${eur(b.committedCents)} of ${eur(b.ceilingCents)} used" +
+            (if (open > 0) " (${eur(open)} of it still being settled)." else ".")
+    }
 
     /** P5-PICa (D306): ask "Allow up to EUR N this month?" when the month is full or a picture waits for the budget. */
     // Review B-3: waiting jobs alone never ask (e.g. December's jobs on 1 January, a fresh month): only with less than

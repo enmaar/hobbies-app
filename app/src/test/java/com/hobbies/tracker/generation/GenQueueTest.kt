@@ -498,10 +498,12 @@ class GenQueueTest {
     private val backed = HashSet<String>()
     private val acks = AckStore.Memory()
     private var repairs = 0
+    /** Closeout F02: whether the (test) backup folder holds an exact copy right now. */
+    private var copyEvidence = true
     private var repairWith: (suspend (String, Int) -> Boolean?) = { _, _ -> false }
     private fun picQueue() = GenQueue(jobs, Lossy(gw), lib, "com.hobbies.tracker.test", { history }, now = { ++clock },
         newJobId = { "job_" + "%032x".format(++n) }, backedUp = { it in backed }, acks = acks,
-        repair = { a, v -> repairs++; repairWith(a, v) })
+        repair = { a, v, _ -> repairs++; repairWith(a, v) }, backupCopy = { sha, _ -> sha in backed && copyEvidence })
 
     @Test fun `P5-PIC ack goes only after READY and a backup copy, the server copy then goes, asking again never re-sends`() = runBlocking {
         val q = picQueue()
@@ -676,5 +678,30 @@ class GenQueueTest {
         val after = jobs.all().single { it.logicalKey == key }
         assertEquals(GenState.READY, after.state)
         assertEquals(1, jobs.all().count { it.targetAsset == target })   // no new job, no new key
+    }
+
+    @Test fun `closeout F02 - no ack without an exact copy in the backup folder right now, even with an old backup mark`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val sha = job("lab.hero").asset!!.sha256
+        backed += sha; copyEvidence = false                    // marked once, but the folder copy is gone or damaged now
+        assertEquals(0, q.runOnce().acked); assertTrue(persist.blobs.containsKey(sha))
+        copyEvidence = true
+        assertEquals(1, q.runOnce().acked); assertFalse(persist.blobs.containsKey(sha))
+    }
+
+    @Test fun `closeout F06 - the read-out says what is not final yet, and a failed refresh never shows another month`() = runBlocking {
+        assertEquals("This month's pictures: €8.40 of €10 used (€0.40 of it still being settled).",
+            Workshop.budgetNote(GenBudget("2026-12", true, 1000, 840, 60, notice8 = true, spentCents = 800, heldCents = 40)))
+        var t = brussels(2026, 12, 31, 23)
+        val g = MockGenGateway(persist, now = { t })
+        val down = object : GenGateway by g { override suspend fun refreshBudget(): GenBudget? = throw IOException("offline") }
+        val q2 = GenQueue(jobs, down, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        val dec = g.budget()
+        assertEquals("2026-12", q2.refreshBudget()!!.month)     // offline, same month: the last read-out stays
+        t = brussels(2027, 1, 1, 1)
+        val stale = object : GenGateway by g { override fun budget(): GenBudget = dec; override suspend fun refreshBudget(): GenBudget? = throw IOException("offline") }
+        val q3 = GenQueue(jobs, stale, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        assertNull(q3.refreshBudget())                          // December's numbers are never shown in January
     }
 }

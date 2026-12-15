@@ -60,7 +60,9 @@ class GenQueue(
      */
     /** P5-PICa: put a gone picture back from the backup folder: true = repaired, false = no good copy there, null = the folder
      *  could not be read now (try again on a later pass; never "lost" because of a passing folder problem). */
-    private val repair: suspend (assetId: String, version: Int) -> Boolean? = { _, _ -> false },
+    private val repair: suspend (assetId: String, version: Int, stillOurs: () -> Boolean) -> Boolean? = { _, _, _ -> false },
+    /** Closeout F02: the backup folder holds a whole, exact copy of this picture right now (read back and hashed). */
+    private val backupCopy: suspend (sha256: String, bytes: Long) -> Boolean = { _, _ -> false },
 ) {
     private val lock = Mutex()
     /** The save this pass works for: the restore generation and the history it started with (F04). */
@@ -87,9 +89,13 @@ class GenQueue(
     /** Review B-3: asks the gateway again (the page opening); the last read-out when it can't be reached. */
     suspend fun refreshBudget(): GenBudget? = try { gateway.refreshBudget() } catch (e: Exception) {
         // Round 2 B-N3: any failure (also a key-store error) keeps the last read-out; the page never crashes on it.
+        // Closeout F06: but never a read-out of ANOTHER month (December's numbers on 1 January): then nothing is shown.
         if (e is kotlinx.coroutines.CancellationException) throw e
-        gateway.budget()
+        gateway.budget()?.takeIf { it.month == brusselsMonth(now()) }
     }
+
+    private fun brusselsMonth(at: Long): String =
+        java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.of("Europe/Brussels")).let { "%04d-%02d".format(it.year, it.monthValue) }
 
     /** P5-PICa (D306): the owner's tap on "Allow up to EUR N" for [month] (the month the question was shown for). */
     suspend fun raise(newTotalCents: Long, month: String): GenRaise =
@@ -152,8 +158,12 @@ class GenQueue(
         for (j in store.all().filter { it.state == GenState.READY && it.history == h && it.asset?.source?.startsWith("gen:") == true && !acks.has(it.logicalKey) }) {
             val a = j.asset!!
             if (!backedUp(a.sha256)) continue
-            val row = j.storedVersion?.let { library.row(j.targetAsset, it) }
-            if (row == null || row.state != DownloadState.READY || row.sha256 != a.sha256) continue
+            // Closeout F02: an old mark and a READY row are not proof. Right before the (destructive) ack, the phone's own
+            // file must read back with exactly these bytes AND the backup folder must hold an exact copy now.
+            val ver = j.storedVersion ?: continue
+            if (!library.fileVerified(j.targetAsset, ver, a.sha256)) continue
+            if (!stillOurs()) break
+            if (!backupCopy(a.sha256, a.bytes)) continue
             val ok = try { gateway.ack(j.logicalKey, a.sha256) } catch (e: IOException) { break }
             if (ok) { acks.add(j.logicalKey); store.event(GenEvent(now(), "gen-acked", j.jobId, "server copy may go")); run = run.copy(acked = run.acked + 1) }
         }
@@ -289,7 +299,7 @@ class GenQueue(
 
     private suspend fun lostOrRepaired(j: GenJob): GenState {
         if (repairTried.add(j.jobId)) {
-            when (repair(j.targetAsset, j.storedVersion!!)) {
+            when (repair(j.targetAsset, j.storedVersion!!) { history() == passHistory && j.history == passHistory }) {
                 true -> {
                     store.event(GenEvent(now(), "gen-repaired", j.jobId, "picture put back from the backup folder"))
                     return finish(j, again = true)

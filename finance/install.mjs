@@ -37,7 +37,7 @@ export const GRANTS = {
 };
 // P5-PICa (design §4): the app gateway's role has EXACTLY the lab gateway's product functions plus the capped in-app
 // month raise; never approve, transfer, unfreeze or dispose. Separate from fin_gateway so either can be revoked alone.
-export const P5PIC_FUNCTIONS = ["app_month_raise(bigint,text,timestamptz,text)"];
+export const P5PIC_FUNCTIONS = ["app_month_raise(bigint,text,timestamptz,text)", "app_budget()"];
 GRANTS.fin_app_gateway = [...GRANTS.fin_gateway, ...P5PIC_FUNCTIONS];
 
 /** The journal's install stages: "pre" = journal.sql (P4-09b/P4-10), "p413" = + journal-p4-13.sql, "post" = + journal-p5-pic.sql. */

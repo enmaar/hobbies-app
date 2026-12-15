@@ -136,6 +136,8 @@ class HttpGenGateway(
                 usableLeftCents = o["usableLeftCents"]?.jsonPrimitive?.longOrNull ?: 0, notice8 = o["notice8"]?.jsonPrimitive?.booleanOrNull ?: false,
                 askRaise = o["askRaise"]?.jsonPrimitive?.booleanOrNull ?: false,
                 offers = (o["offers"]?.jsonArray ?: emptyList()).mapNotNull { it.jsonPrimitive.longOrNull }.filter { it in GenBudget.OFFERS },
+                spentCents = o["spentCents"]?.jsonPrimitive?.longOrNull ?: 0, reservedCents = o["reservedCents"]?.jsonPrimitive?.longOrNull ?: 0,
+                heldCents = o["heldCents"]?.jsonPrimitive?.longOrNull ?: 0,
             )
         }.getOrNull()
     }

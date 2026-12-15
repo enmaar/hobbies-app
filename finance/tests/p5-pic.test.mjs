@@ -141,6 +141,19 @@ test("refusals: Hobbies Test's batch, a PRIVATE job, an unknown route, an oversi
   } finally { await t.j.close(); }
 });
 
+test("closeout F07: category and attempt limits: a category its route doesn't serve, an unknown category, a third try: nothing reserved, nothing sent", async () => {
+  const t = await setup();
+  try {
+    const wrong = await t.send({ action: "ask", batch: batchText([job({ category: "boss" })]) });          // boss on the hero route
+    ok(wrong.status !== 200 || ["REFUSED", "DEFERRED"].includes(wrong.results[0].answer), "category/route mismatch not sent: " + JSON.stringify(wrong.results?.[0] ?? wrong));
+    const unknown = await t.send({ action: "ask", batch: batchText([job({ category: "diary", route: "mock-hero" })]) });
+    ok(unknown.status !== 200 || ["REFUSED", "DEFERRED"].includes(unknown.results[0].answer), "unknown category not sent: " + JSON.stringify(unknown.results?.[0] ?? unknown));
+    const third = await t.send({ action: "ask", batch: batchText([job({ attempt: 3 })]) });
+    ok(third.status !== 200 || ["REFUSED", "DEFERRED"].includes(third.results[0].answer), "a third try is never sent: " + JSON.stringify(third.results?.[0] ?? third));
+    eq(t.calls(), 0, "nothing sent"); eq(await t.intents(), 0, "nothing reserved");
+  } finally { await t.j.close(); }
+});
+
 // ------------------------------------------------------------------------------------------------ duplicates (AC 3)
 
 test("duplicates: two phones, a restart, a restored old save and a repeated send for one logical key: one intent, one charge, one stored picture", async () => {
@@ -216,6 +229,45 @@ test("caps: EUR 8 notice, a full month defers (same key later), the owner's tap 
     eq((await raise(2000)).budget.ceilingCents, 2000, "up to EUR 20 total");
     await t.sound();
   } finally { await t.j.close(); }
+});
+
+test("closeout F05: the journal's month rollover: EUR 20 in this month is EUR 10 again next month, nothing committed; a waiting picture goes with its ORIGINAL key", async () => {
+  const t = await setup({ operational: true, routes: PRICEY, scripts: { "mock-provider": Array(8).fill({ kind: "ok", cost: "2.60" }) } });
+  // The journal's clock (fin._now, test mode only) goes to 22:00 on the LAST day of this month (Brussels), then to 02:00 on
+  // the 1st. (A wait longer than the journal's 4-day exchange-rate limit is a known limit: see the report.)
+  const shift = async (sql) => {
+    const off = (await t.db.query(`select (${sql}) - now() as o`)).rows[0].o;
+    const iv = typeof off === "string" ? off : Object.entries(off).map(([k, v]) => `${v} ${k}`).join(" ");
+    await t.db.query(`set fin.clock_offset = '${iv}'`);
+    return (await t.db.query("select to_char((now() + current_setting('fin.clock_offset')::interval) at time zone 'Europe/Brussels', 'YYYY-MM-DD') d")).rows[0].d;
+  };
+  try {
+    const lastDay = await shift(`(date_trunc('month', now() at time zone 'Europe/Brussels') + interval '1 month' - interval '2 hours') at time zone 'Europe/Brussels'`);
+    t.deps.fx = { ...t.deps.fx, date: lastDay };
+    const jobs = [job(), job(), job(), job()];
+    for (const j of jobs.slice(0, 3)) await t.send({ action: "ask", batch: batchText([j]) });
+    const full = await t.send({ action: "ask", batch: batchText([jobs[3]]) });
+    eq(full.results[0].answer, "DEFERRED", "this month is full: the fourth waits: " + JSON.stringify(full.results[0]));
+    const before = await t.send({ action: "budget" });
+    ok(before.budget.committedCents > 0, "money committed this month");
+    eq(before.budget.spentCents + before.budget.reservedCents + before.budget.heldCents, before.budget.committedCents, "F06: the breakdown adds up");
+    const r20 = await t.send({ action: "raise", newTotalCents: 2000, shownMonth: before.budget.month, tapAt: Date.now() + 0 });
+    eq(r20.status, 409, "the phone's tap time is checked against the journal clock (here 'now' is hours off): asks again");
+    const r20b = await t.send({ action: "raise", newTotalCents: 2000, shownMonth: before.budget.month,
+      tapAt: new Date((await t.db.query("select now() + current_setting('fin.clock_offset')::interval n")).rows[0].n).getTime() });
+    eq(r20b.budget.ceilingCents, 2000, "raised to EUR 20 for this month");
+    await shift(`(date_trunc('month', now() at time zone 'Europe/Brussels') + interval '1 month' + interval '2 hours') at time zone 'Europe/Brussels'`);
+    const next = await t.send({ action: "budget" });
+    ok(next.budget.month !== before.budget.month, "a new month: " + next.budget.month);
+    eq(next.budget.ceilingCents, 1000, "the standing EUR 10 again (a raise is for its own month only)");
+    eq(next.budget.committedCents, 0, "nothing committed yet");
+    eq((await t.send({ action: "raise", newTotalCents: 1500, shownMonth: before.budget.month, tapAt: Date.now() + 0 })).status, 409, "last month's pop-up asks again");
+    const later = await t.send({ action: "ask", batch: batchText([jobs[3]]) });
+    eq(later.results[0].answer, "DELIVERED", "the waiting picture goes in the new month: " + JSON.stringify(later.results[0]));
+    eq(await t.intents(), 4, "under its original key: no new intent");
+    eq((await t.send({ action: "budget" })).budget.committedCents > 0, true, "booked in the new month");
+    await t.sound();
+  } finally { await t.db.query("reset fin.clock_offset").catch(() => {}); await t.j.close(); }
 });
 
 test("the in-app raise: never before the operational start; the month always comes from the database clock", async () => {

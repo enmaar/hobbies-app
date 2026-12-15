@@ -51,6 +51,8 @@ class GoneException(msg: String = GONE) : IOException(msg) {
 data class GenBudget(
     val month: String, val open: Boolean, val ceilingCents: Long = 0, val committedCents: Long = 0, val usableLeftCents: Long = 0,
     val notice8: Boolean = false, val askRaise: Boolean = false, val offers: List<Long> = emptyList(),
+    /** Closeout F06: what the committed amount is: spent (settled), reserved (sent, not settled yet), held (being checked). */
+    val spentCents: Long = 0, val reservedCents: Long = 0, val heldCents: Long = 0,
 ) {
     companion object {
         val OFFERS = listOf(1200L, 1500L, 2000L)
@@ -137,7 +139,9 @@ class MockGenGateway(
     }
 
     @Serializable data class Rec(val intent: String, val route: String, val outcome: String, val sha: String? = null,
-                                 val spentCents: Long = 0, val heldCents: Long = 0, val seq: Long = 0)
+                                 val spentCents: Long = 0, val heldCents: Long = 0, val seq: Long = 0,
+                                 /** Closeout F05: the Brussels month the try was booked in ("" = before P5-PICa: counts now). */
+                                 val month: String = "")
     @Serializable data class State(
         val records: Map<String, Rec> = emptyMap(),
         val script: List<String> = emptyList(),
@@ -148,6 +152,9 @@ class MockGenGateway(
         val unreachable: Boolean = false,
         /** P5-PICa: the logical keys whose server copy the phone confirmed (acked); their bytes are gone from here. */
         val acked: Set<String> = emptySet(),
+        /** Closeout F05: an in-app raise applies to [raisedMonth] only; every other month is back at [ceilingCents]. */
+        val raisedMonth: String = "",
+        val raisedCents: Long = 0,
     ) {
         val committed: Long get() = records.values.sumOf { it.spentCents + it.heldCents }
     }
@@ -246,7 +253,7 @@ class MockGenGateway(
             val fb = route.fallback?.let { f -> ROUTES.first { it.id == f } }
             route = if (fb != null && fb.provider !in st.down) fb else return res(j, GenAnswer.OFFLINE, "the provider is unreachable; the job waits (nothing sent)")
         }
-        if (st.committed + route.worst > st.ceilingCents - MARGIN) return res(j, GenAnswer.DEFERRED, "cap would be passed")
+        if (committedNow() + route.worst > ceilingNow() - MARGIN) return res(j, GenAnswer.DEFERRED, "cap would be passed")
         val step = st.script.firstOrNull() ?: "ok"
         val seq = st.seq
         val intent = "fint_" + sha(("intent:" + j.logicalKey).toByteArray()).take(32)
@@ -262,7 +269,7 @@ class MockGenGateway(
             "free_refusal" -> Rec(intent, route.id, "failed_free", null, 0, 0, seq)
             else -> Rec(intent, route.id, "held", null, 0, route.worst, seq)   // timeout: held at the worst case
         }
-        put(st.copy(records = st.records + (j.logicalKey to rec), script = st.script.drop(1), sends = st.sends + 1, seq = seq + 1))
+        put(st.copy(records = st.records + (j.logicalKey to rec.copy(month = month())), script = st.script.drop(1), sends = st.sends + 1, seq = seq + 1))
         return answer(b, j)
     }
 
@@ -292,13 +299,19 @@ class MockGenGateway(
         true
     }
 
+    /** Closeout F05: like the journal: this month's cap (a raise only for its own month) and this month's committed amount. */
+    fun ceilingNow(): Long = synchronized(lock) { if (st.raisedMonth == month()) maxOf(st.raisedCents, st.ceilingCents) else st.ceilingCents }
+    fun committedNow(): Long = synchronized(lock) { val m = month(); st.records.values.filter { it.month == m || it.month.isEmpty() }.sumOf { it.spentCents + it.heldCents } }
+
     /** "yyyy-MM" in Europe/Brussels (the journal's month). */
     fun month(at: Long = now()): String =
         java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.of("Europe/Brussels")).let { "%04d-%02d".format(it.year, it.monthValue) }
 
     override fun budget(): GenBudget = synchronized(lock) {
-        val c = st.committed; val ceil = st.ceilingCents
-        GenBudget(month(), true, ceil, c, maxOf(ceil - MARGIN - c, 0), notice8 = c >= GenBudget.NOTICE_CENTS,
+        val c = committedNow(); val ceil = ceilingNow()
+        val m = month(); val mine = st.records.values.filter { it.month == m || it.month.isEmpty() }
+        GenBudget(m, true, ceil, c, maxOf(ceil - MARGIN - c, 0), notice8 = c >= GenBudget.NOTICE_CENTS,
+            spentCents = mine.sumOf { it.spentCents }, heldCents = mine.sumOf { it.heldCents },
             askRaise = ceil <= 1000 && c >= ceil - MARGIN, offers = GenBudget.offersAbove(ceil))
     }
 
@@ -309,11 +322,11 @@ class MockGenGateway(
             shownMonth != month(t) -> "the question was shown for another month; ask again"
             tapAt < t - GenBudget.TAP_LIMIT_MS || tapAt > t + 60_000 -> "the tap is too old (or from the future); ask again"
             newTotalCents !in GenBudget.OFFERS -> "the app may only offer 12, 15 or 20 EUR"
-            newTotalCents <= st.ceilingCents -> "this month already allows that much"
+            newTotalCents <= ceilingNow() -> "this month already allows that much"
             else -> null
         }
         if (why != null) return@synchronized GenRaise.Refused(why, null)
-        put(st.copy(ceilingCents = newTotalCents))
+        put(st.copy(raisedMonth = month(t), raisedCents = newTotalCents))
         GenRaise.Raised(null)
     }.let { if (it is GenRaise.Raised) GenRaise.Raised(budget()) else (it as GenRaise.Refused).copy(budget = budget()) }
 }

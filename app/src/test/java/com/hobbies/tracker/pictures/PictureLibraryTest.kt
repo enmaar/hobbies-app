@@ -629,6 +629,24 @@ class PictureLibraryTest {
         assertFalse("no file adopted for a save that is no longer current", lib.blobFile(e.sha256).exists())
     }
 
+    @Test fun closeout_F08_inside_a_restore_a_remote_picture_is_never_downloaded_under_the_lock() = runBlocking {
+        val b = png(64, 48, 47)
+        val e = entry("rem.a", b, ref = "gen:remote-a")
+        files["gen:remote-a"] = b
+        lib.register(e)
+        val before = opens
+        val during = lib.paused { lib.fetch("rem.a", 1) }
+        assertTrue("not now: $during", during is Fetched.Paused)
+        assertEquals("the server was never asked during the restore", before, opens)
+        assertEquals(DownloadState.QUEUED, store.get("rem.a", 1)!!.state)
+        assertEquals(0, stagingCount())
+        assertTrue(lib.fetch("rem.a", 1) is Fetched.Ready)          // afterwards, outside the lock, as normal
+        // A local source still works inside a restore (unchanged).
+        val l = png(64, 48, 48); files["test:loc.a"] = l
+        lib.register(entry("loc.a", l))
+        assertTrue(lib.paused { lib.fetch("loc.a", 1) } is Fetched.Ready)
+    }
+
     @Test fun f04_a_slow_download_never_holds_the_library_lock_and_a_restore_meanwhile_gets_no_late_bytes() = runBlocking {
         val b = png(64, 48, 41)
         lib.register(entry("f04.a", b))

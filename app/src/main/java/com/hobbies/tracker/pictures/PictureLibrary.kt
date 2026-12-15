@@ -164,11 +164,14 @@ class PictureLibrary(
      */
     private suspend fun fetchStaged(assetId: String, version: Int, guard: Guard?): Fetched? {
         val held = kotlin.coroutines.coroutineContext[Held]?.lib === this
-        if (held) return fetchSteps(assetId, version, guard)
-        return downloads.withLock { fetchSteps(assetId, version, guard) }
+        if (held) return fetchSteps(assetId, version, guard, held = true)
+        return downloads.withLock { fetchSteps(assetId, version, guard, held = false) }
     }
 
-    private suspend fun fetchSteps(assetId: String, version: Int, guard: Guard?): Fetched? {
+    /** Closeout F08: a source that goes over the network (a generated picture's server copy, an https link). */
+    private fun remote(source: String) = source.startsWith("gen:") || source.startsWith("http:") || source.startsWith("https:")
+
+    private suspend fun fetchSteps(assetId: String, version: Int, guard: Guard?, held: Boolean): Fetched? {
         val step: Step = locked {
             val g0 = generation() ?: return@locked Step.Done(Fetched.Paused)
             if (guard != null && (g0 != guard.g0 || !guard.ours())) return@locked Step.Done(null)
@@ -187,6 +190,10 @@ class PictureLibrary(
         if (step is Step.Done) return step.f
         val d = step as Step.Download
         val v = d.v; val part = d.part
+        // Closeout F08: inside a restore's own work ([paused]: the library lock is held by the caller) a picture is never
+        // downloaded over the network: that would make the restore wait on a slow server. It goes back to the queue (the
+        // next normal pass downloads it, outside the lock); local sources still work as before.
+        if (held && remote(v.source)) { cleanUp(v, part, "later: not during a restore"); return Fetched.Paused }
         // Step 2, outside the lock: the only place a picture's bytes are read from its source.
         val got: Result<Staged> = try {
             val src = source(v.source) ?: throw IOException("no source for this picture")
@@ -434,6 +441,14 @@ class PictureLibrary(
     /** One row, or null (P4-13a: the queue checks its delivered pictures are still attached). */
     suspend fun row(assetId: String, version: Int): AssetVersion? = store.get(assetId, version)
 
+    /** P5-PICa closeout F02: the row is READY with [sha] AND its file here reads back whole with exactly those bytes, now. */
+    suspend fun fileVerified(assetId: String, version: Int, sha: String): Boolean = locked {
+        val v = store.get(assetId, version)
+        if (v == null || v.state != DownloadState.READY || v.sha256 != sha) return@locked false
+        val f = blobFile(sha)
+        f.isFile && f.length() == v.bytes && sha256(f) == sha
+    }
+
     /** Free bytes on the library's disk, and the reserve that always stays free (D152). */
     fun freeSpace(): Long = freeBytes()
     fun reserveBytes(): Long = reserve()
@@ -617,6 +632,9 @@ class PictureLibrary(
 
         private const val HEAD = 64 * 1024
         fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+        fun sha256(b: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
         fun sha256(f: File): String {
             val md = MessageDigest.getInstance("SHA-256")
             FileInputStream(f).use { s ->

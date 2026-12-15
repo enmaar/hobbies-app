@@ -318,33 +318,51 @@ object PictureRepair {
     private const val SLACK = 64L * 1024
 
     /**
-     * True when the row [assetId]@[version] is READY afterwards, false when the folder holds no good copy, null when the
-     * folder could not be read now (review B-2: a passing folder problem is never "lost"). [copies]: the backup folder's
-     * picture subfolder, or null when no folder is chosen. Review B-1 (F04): the copy is READ FIRST, outside the library
-     * lock; only the checked adopt runs under it, so a slow folder never makes a restore wait.
+     * True when the row [assetId]@[version] is READY afterwards; false ONLY for a confirmed absence: no backup folder is
+     * chosen, or the folder listed completely and holds no good copy (every candidate read fine and was the wrong bytes);
+     * null for anything temporary (closeout F03): the row isn't here yet, the folder or a copy can't be read now, the
+     * listing may be incomplete, no space, or a restore / save change came in between (closeout F04). Never buys anything.
+     * The copy is read OUTSIDE the library lock (review B-1); adopting it and attaching it are each checked against the
+     * restore generation and [stillOurs] under the lock ([PictureLibrary.adoptIf], [PictureLibrary.fetchIf]).
      */
-    suspend fun one(lib: com.hobbies.tracker.pictures.PictureLibrary, assetId: String, version: Int, copies: DocStore?): Boolean? {
-        val row = lib.row(assetId, version) ?: return false
+    suspend fun one(lib: com.hobbies.tracker.pictures.PictureLibrary, assetId: String, version: Int, copies: DocStore?,
+                    stillOurs: () -> Boolean = { true }): Boolean? {
+        val g0 = lib.generationNow() ?: return null
+        val row = lib.row(assetId, version) ?: return null
         if (row.state == com.hobbies.tracker.pictures.DownloadState.READY) return true
         if (copies == null) return false
         val e = com.hobbies.tracker.pictures.PictureEntry.of(row)
-        val g0 = lib.generationNow() ?: return null
-        // Round 2 B-N1: a listing the provider says may be incomplete (Drive still loading, offline) is "can't read now".
         val all = runCatching { copies.listComplete() }.getOrNull() ?: return null
-        val found = all.filter { PictureCopies.shaOf(it.name) == row.sha256 }.sortedBy { it.name.length }
-        var unreadable = false
-        for (d in found) {
+        var temporary = false
+        for (d in all.filter { PictureCopies.shaOf(it.name) == row.sha256 }.sortedBy { it.name.length }) {
             val bytes = runCatching { copies.readBytes(d.id, e.bytes + SLACK) }.getOrNull()
-            if (bytes == null) { unreadable = true; continue }
-            val r = runCatching { lib.adopt(e) { java.io.ByteArrayInputStream(bytes) } }.getOrNull() ?: continue
-            if (r is com.hobbies.tracker.pictures.PictureLibrary.Adopted.Refused) continue
-            // Round 2 B-N2: a restore that ran during the slow folder read is "not now", never "lost".
-            if (lib.generationNow() != g0) return null
-            val f = lib.fetch(assetId, version)
-            if (f is com.hobbies.tracker.pictures.Fetched.Ready || f is com.hobbies.tracker.pictures.Fetched.AlreadyReady) return true
-            return if (f is com.hobbies.tracker.pictures.Fetched.Failed) false else null
+            if (bytes == null) { temporary = true; continue }
+            val r = runCatching { lib.adoptIf(e, g0, stillOurs) { java.io.ByteArrayInputStream(bytes) } }.getOrNull()
+            if (r == null) { temporary = true; continue }
+            if (r is com.hobbies.tracker.pictures.PictureLibrary.Adopted.Refused) {
+                if (r.why == com.hobbies.tracker.pictures.PictureLibrary.STALE) return null
+                if (r.why in com.hobbies.tracker.pictures.PictureLibrary.TEMPORARY_REFUSALS) temporary = true
+                continue
+            }
+            return when (lib.fetchIf(assetId, version, g0, stillOurs)) {
+                is com.hobbies.tracker.pictures.Fetched.Ready, is com.hobbies.tracker.pictures.Fetched.AlreadyReady -> true
+                else -> null   // a restore came in between, or anything unexpected: try again later
+            }
         }
-        if (lib.generationNow() != g0) return null
-        return if (unreadable) null else false
+        if (lib.generationNow() != g0 || !stillOurs()) return null
+        return if (temporary) null else false
+    }
+
+    /**
+     * Closeout F02: true only when the backup folder holds, right now, a copy of [sha] that reads back whole with exactly
+     * those bytes. Null/false = no proof (no ack). Reads the copy; never writes.
+     */
+    fun copyOk(copies: DocStore?, sha: String, bytes: Long): Boolean {
+        if (copies == null || bytes <= 0) return false
+        val all = runCatching { copies.listComplete() }.getOrNull() ?: return false
+        return all.filter { PictureCopies.shaOf(it.name) == sha }.any { d ->
+            val b = runCatching { copies.readBytes(d.id, bytes + 1) }.getOrNull()
+            b != null && b.size.toLong() == bytes && com.hobbies.tracker.pictures.PictureLibrary.sha256(b) == sha
+        }
     }
 }

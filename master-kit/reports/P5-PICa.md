@@ -107,3 +107,31 @@ verified internally (no third round, rule 19):
 - B-N2: a restore that runs during the slow folder read makes the repair answer "not now", never "lost".
 - B-N3: refreshing the money read-out never crashes the page (any error keeps the last read-out).
 Full `testDebugUnitTest` green after these; Deno storage tests 5/5.
+
+## External ChatGPT review (owner, 2026-12-15 18:07 UTC): 7.4, closeout required
+Failing-first: commit fbc53a4 added the F01-F05 regressions; on that code F02, F03, F04 and both F05 tests FAILED
+(list: `/mnt/project-files/p5-pica/closeout-failing-first.txt`), the two F01 tests already passed (the existing
+reattach + repair path) and now lock that behaviour in. All pass on the closeout code.
+
+| # | Fix | Proof |
+|---|---|---|
+| F01 | An older save restored after the ack: the job keeps its trusted delivery record (sha, size, type, pixels) in the queue's own table, which a save restore never rewinds; the picture is registered again from it and put back from the backup folder; nothing is bought. With no copy anywhere it ends LOST, and only the owner's Try again buys it again, under a new key. | `GenQueueTest` closeout F01 ×2 |
+| F02 | Right before the ack (which deletes the server copy) the phone's own file must read back with exactly the delivered bytes (`PictureLibrary.fileVerified`) AND the backup folder must hold an exact copy now (`PictureRepair.copyOk`: listed completely, read back, hashed). An old backup mark or a READY row alone never acks. | `GenQueueTest` closeout F02 ×2 |
+| F03 | `PictureRepair.one` answers "lost" (false) only for a confirmed absence: no folder chosen, or a complete listing whose candidates all read fine and were the wrong bytes. A missing row, an unreadable or incomplete folder, a copy that can't be read, no space, or a restore in between = "try later" (the job waits). | `PictureLibraryTest` closeout F03, review B2 tests |
+| F04 | Adopting the copy (`PictureLibrary.adoptIf`) and attaching it (`fetchIf`) are each checked against the restore generation and the job's save under the library lock; a restore during the slow folder read writes and attaches nothing. | `PictureLibraryTest` closeout F04 |
+| F05 | Mock: tries are booked per Brussels month; a raise belongs to its own month (EUR 20 in December is EUR 10 on 1 January). Journal: `fin.app_month_raise` and the new `fin.app_budget` use the journal clock `fin._now()`; test crosses a real month end (journal test clock): EUR 20 back to EUR 10, nothing committed, last month's pop-up refused, the waiting picture goes under its original key (no new intent). | `GenQueueTest` closeout F05 ×2; `p5-pic.test.mjs` "closeout F05" |
+| F06 | Read-out adds spent / reserved / held (adds up to committed; the page says how much is "still being settled"); a failed refresh never shows another month's numbers; a refused or failed raise changes nothing, shows the fresh read-out and may ask again (never "allowed"); "Not now" holds for the rest of that month, also after a restart. | `GenQueueTest` closeout F06; `p5-pic.test.mjs` F05 breakdown check |
+| F07 | Added: category its route doesn't serve, unknown category, third try → nothing reserved or sent. Already covered: concurrent first dispatch (`p5-pic.test.mjs` duplicates: two asks at once, one intent, one charge), restart (`restart.test.mjs` before/after a real Postgres restart; `GenQueueTest` crash-after-send tests), max attempts (bad output: at most 2 tries), PRIVATE refused on phone and gateway. | `p5-pic.test.mjs` closeout F07 |
+| F08 | Inside a restore's own work (`paused`, lock held by the caller) a network source (`gen:`, http/https) is never downloaded: the row goes back to the queue and the next normal pass downloads it outside the lock; local sources unchanged. | `PictureLibraryTest` closeout F08 |
+
+Kept: D303 30-day expiry; no automatic repurchase anywhere. No save-format or journal-structure change (two new
+functions in the not-yet-deployed P5 SQL; contract list updated).
+
+### Known limits (in DEFERRED)
+- A picture that waits for the budget longer than the journal's 4-day exchange-rate limit stays waiting ("exchange
+  rate too old") under its key: the end-of-month case (waiting on the 31st, going on the 1st) works and is tested.
+  A longer wait needs a journal entry that refreshes an unsent intent's rate: P5-PICb (Neon upgrade).
+- The trusted delivery record lives in the phone's queue table, which a save restore keeps. If that table itself is
+  lost (new phone without the old app data), the gateway answers "held" for a re-ask whose copy is gone; recovery then
+  needs the owner. P5-PICb: the gateway also returns the delivered metadata with a "gone" flag.
+- The EUR 8 line is a calm read-out on the AI Workshop page (shown while it applies), not a separate notification.

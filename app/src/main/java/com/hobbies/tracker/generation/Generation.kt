@@ -67,7 +67,8 @@ object Generation {
                 val db = Libraries.database(app)
                 GenQueue(RoomJobStore(db), gw, lib, app.packageName, history = { history(app) },
                     backedUp = { backedUp(app).has(it) }, acks = AckStore.FileBacked(File(app.filesDir, "gen-acks.txt")),
-                    repair = { a, v -> pictureCopies(app).let { (ok, copies) -> if (!ok) null else com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, copies) } }).also { queue = it }
+                    repair = { a, v, ours -> pictureCopies(app).let { (ok, copies) -> if (!ok) null else com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, copies, ours) } },
+                    backupCopy = { sha, n -> pictureCopies(app).let { (ok, copies) -> ok && com.hobbies.tracker.backup.PictureRepair.copyOk(copies, sha, n) } }).also { queue = it }
             }
         }
     }

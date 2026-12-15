@@ -66,6 +66,12 @@ object WorkshopState {
     /** P5-PICa: the month's money read-out, and the month whose raise question the owner answered "Not now". */
     var budget by mutableStateOf<com.hobbies.tracker.generation.GenBudget?>(null)
     var raiseDismissed by mutableStateOf<String?>(null)
+    /** Closeout F06: "Not now" holds for the rest of that month, also after the app restarts (a small local setting). */
+    fun notNow(month: String) {
+        raiseDismissed = month
+        WorkshopApp.context?.getSharedPreferences("gen-workshop", android.content.Context.MODE_PRIVATE)?.edit()?.putString("raiseNotNow", month)?.apply()
+    }
+    fun notNowMonth(c: android.content.Context): String? = c.getSharedPreferences("gen-workshop", android.content.Context.MODE_PRIVATE).getString("raiseNotNow", null)
     /** For the smoke test (Hobbies Test hook): the page was composed, and how many job lines it listed (built, not all drawn). */
     @Volatile var shown = false
     @Volatile var linesDrawn = 0
@@ -112,6 +118,7 @@ fun LazyListScope.aiWorkshopItems() {
                 val q = Generation.get(ctx)
                 WorkshopState.view = Workshop.view(q?.jobs().orEmpty(), Generation.history(ctx))
                 WorkshopState.budget = q?.refreshBudget()
+                if (WorkshopState.raiseDismissed == null) WorkshopState.raiseDismissed = WorkshopState.notNowMonth(ctx)
             }
         }
         SideEffect { WorkshopState.shown = true }
@@ -145,18 +152,23 @@ fun LazyListScope.aiWorkshopItems() {
 @Composable
 private fun RaiseDialog(b: com.hobbies.tracker.generation.GenBudget, scope: CoroutineScope) {
     AlertDialog(
-        onDismissRequest = { WorkshopState.raiseDismissed = b.month },
+        onDismissRequest = { WorkshopState.notNow(b.month) },
         title = { Text("Allow more pictures this month?") },
         text = {
             Column {
                 Text(Workshop.raiseText(b))
                 b.offers.forEach { cents ->
                     TextAction(Workshop.offerLabel(cents), {
-                        WorkshopState.raiseDismissed = b.month
+                        WorkshopState.raiseDismissed = b.month   // hidden while the answer comes
                         act(scope) { q ->
                             when (val r = q?.raise(cents, b.month)) {
                                 is com.hobbies.tracker.generation.GenRaise.Raised -> { WorkshopState.budget = r.budget; "Allowed. Waiting pictures go on." }
-                                is com.hobbies.tracker.generation.GenRaise.Refused -> "Not changed: ${r.why}."
+                                // Closeout F06: a refused or failed tap changes nothing: the page shows the fresh read-out and
+                                // may ask again (a stale tap or a new month asks with the right numbers), never "allowed".
+                                is com.hobbies.tracker.generation.GenRaise.Refused -> {
+                                    WorkshopState.budget = r.budget ?: q.refreshBudget(); WorkshopState.raiseDismissed = null
+                                    "Not changed: ${r.why}."
+                                }
                                 null -> "Not available here."
                             }
                         }
@@ -165,7 +177,7 @@ private fun RaiseDialog(b: com.hobbies.tracker.generation.GenBudget, scope: Coro
             }
         },
         confirmButton = {},
-        dismissButton = { TextAction("Not now", { WorkshopState.raiseDismissed = b.month }) },
+        dismissButton = { TextAction("Not now", { WorkshopState.notNow(b.month) }) },
     )
 }
 
