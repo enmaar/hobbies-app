@@ -536,15 +536,22 @@ class P504aTest {
         assertTrue("only numbers, never a draft", kept.identity.versions.isEmpty())
         assertNotNull(back.hero(third.identity.id))
         assertNull("not JSON: nothing to carry", IdentityAnchor.salvage("{ not json"))
+        // Review B-L4: the same hero twice (one reason a file can't be read): both copies' numbers are kept.
+        val twice = IdentityAnchor.encode(IdentityAnchorFile(heroes = listOf(good, good.copy(rounds = mapOf(1 to 3), sheetRounds = mapOf(1 to 2)))))
+        assertNull(IdentityAnchor.decode(twice))
+        val united = IdentityAnchor.salvage(twice)!!.heroes.single()
+        assertEquals(3, united.rounds[1]); assertEquals(2, united.sheetRounds[1])
     }
 
     // ------------------------------------------------------------------ P5-04b: hero pack (route A)
 
-    private fun pngBytes(seed: Int): ByteArray = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10) + ByteArray(40) { (it * seed).toByte() }
+    /** A PNG signature + IHDR of 64 x 96 (what [HeroPack.read] checks against the manifest), then filler. */
+    private fun pngBytes(seed: Int): ByteArray = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10,
+        0, 0, 0, 13, 'I'.code.toByte(), 'H'.code.toByte(), 'D'.code.toByte(), 'R'.code.toByte(), 0, 0, 0, 64, 0, 0, 0, 96) + ByteArray(40) { (it * seed + 1).toByte() }
 
     private fun packZip(route: String = HeroPack.ROUTE, slots: List<String> = listOf("c1") + Identity.SHEET + "pieces",
-        tamper: String? = null, extra: Pair<String, ByteArray>? = null, desc: String = words): ByteArray {
-        val pics = slots.mapIndexed { i, s -> val b = pngBytes(i + 3); HeroPack.Picture(s, "$s.png", HeroPack.sha256(b), b.size.toLong(), 64, 96, "image/png") to b }
+        tamper: String? = null, extra: Pair<String, ByteArray>? = null, desc: String = words, w: Int = 64): ByteArray {
+        val pics = slots.mapIndexed { i, s -> val b = pngBytes(i + 3); HeroPack.Picture(s, "$s.png", HeroPack.sha256(b), b.size.toLong(), w, 96, "image/png") to b }
         val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, route, desc, pics.map { it.first })
         val out = java.io.ByteArrayOutputStream()
         java.util.zip.ZipOutputStream(out).use { z ->
@@ -569,7 +576,13 @@ class P504aTest {
             "path in a name" to packZip(extra = "../evil.png" to pngBytes(1)),
             "a real person's name" to packZip(desc = "A hero who looks like Elon Musk."),
             "not a zip" to "hello".toByteArray(),
+            "size that isn't the picture's" to packZip(w = 65),
         )) assertTrue("accepted $why", runCatching { HeroPack.read(zip.inputStream()) }.isFailure)
+        // Review A-F3/B-M4: a pack made by scripts/hero-pack.py (synthetic pictures, made-up words) is read by the app.
+        val fx = listOf(File("../test-fixtures/p5-04b/synthetic-pack.zip"), File("test-fixtures/p5-04b/synthetic-pack.zip")).first { it.exists() }
+        val built = HeroPack.read(fx.inputStream())
+        assertEquals((listOf("c1", "pieces") + Identity.SHEET).sorted(), built.manifest.pictures.map { it.slot }.sorted())
+        assertEquals(48 to 64, built.picture("card").let { it.width to it.height })
         // keep(): content-addressed, idempotent, read back.
         val b = pngBytes(5)
         val f = HeroPack.keep(dir, b)

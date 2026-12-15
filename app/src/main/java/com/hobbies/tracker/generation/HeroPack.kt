@@ -84,7 +84,9 @@ object HeroPack {
         val bytes = LinkedHashMap<String, ByteArray>()
         for (p in m.pictures) {
             val b = files[p.file] ?: throw IOException("This hero pack is missing a picture (${p.slot}).")
-            if (b.size.toLong() != p.bytes || sha256(b) != p.sha256 || mimeOf(b) != p.mime) throw IOException("A picture in this hero pack doesn't match its check (${p.slot}).")
+            val head = com.hobbies.tracker.pictures.ImageHeader.read(b.copyOfRange(0, minOf(b.size, 64)))
+            if (b.size.toLong() != p.bytes || sha256(b) != p.sha256 || mimeOf(b) != p.mime ||
+                head == null || head.mime != p.mime || head.width != p.width || head.height != p.height) throw IOException("A picture in this hero pack doesn't match its check (${p.slot}).")
             bytes[p.slot] = b
         }
         if (files.keys.any { it != "manifest.json" && m.pictures.none { p -> p.file == it } }) throw IOException("This hero pack has an unexpected file in it.")
@@ -103,7 +105,7 @@ object HeroPack {
             slots.count { it == "c1" } != 1 || !slots.containsAll(sheet) || slots.any { it != "c1" && it != PIECES && it !in sheet } ->
                 "This hero pack must hold one chosen look and the six sheet pictures."
             m.pictures.any { !NAME.matches(it.file) || it.file == "manifest.json" || !Regex("^[0-9a-f]{64}$").matches(it.sha256) ||
-                it.bytes <= 0 || it.bytes > MAX_PICTURE || it.width !in 1..8192 || it.height !in 1..8192 || it.mime !in listOf("image/png", "image/webp") } ->
+                it.bytes <= 0 || it.bytes > MAX_PICTURE || it.width !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || it.height !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || it.mime !in listOf("image/png", "image/webp") } ->
                 "This hero pack is damaged (a picture's details are wrong)."
             else -> null
         }

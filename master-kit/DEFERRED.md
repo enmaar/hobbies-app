@@ -538,3 +538,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Living scene moves the figure as one piece; limbs, weapon tiers and evolution art are P5-05.
 - Web (`web/ids.js`) and connector (`supabase/functions/hobbies-mcp/ids.ts`) id kinds don't list `hid` (never minted/checked there); add with the next owner-merged connector change.
 - TalkBack / large-text check of the creator on a real phone: P5-04b taste session.
+
+## P5-04b (paid hero pictures), 2026-12-15
+- Review B-L2: a failed import can leave library rows that no save names yet (owned, backed up, harmless); a first hero gets a new id per retry, so these can add up. Clean-up view later (P5-PIC / library page).
+- Review B-L6: the rig-pieces picture is in the library but not in the save or the anchor's pictures, so "Bring back" doesn't register it again (re-import the pack). P5-05 decides where pieces live.
+- Review B-L7: `reservedFrom` writes the kept identity's approved versions to the anchor ahead of the replace; if the replace then fails, "Bring back newer versions" could offer a version whose pictures aren't on this phone (two phones only).
+- Review A-F7: a hero reduced to numbers by `IdentityAnchor.salvage` keeps no versions/pictures in the rebuilt anchor; the set-aside file keeps them (logged, not offered in the UI).
+- Review A-F8: library rows of a pack name the D196 model fixed; pack manifests carry no provider/model field yet. AC 5c log scan for description text not implemented (the words are the public Monk text).

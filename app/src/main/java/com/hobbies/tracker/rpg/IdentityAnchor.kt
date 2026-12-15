@@ -124,9 +124,10 @@ object IdentityAnchor {
         val fmt = (root["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
         if (fmt != FORMAT) return null
         val list = root["heroes"] as? kotlinx.serialization.json.JsonArray ?: return null
+        // Review B-L4: a hero id named twice (one reason a file can't be read) is united, never the second copy dropped.
         val heroes = list.mapNotNull { el ->
             runCatching { json.decodeFromJsonElement(AnchorHero.serializer(), el) }.getOrNull()?.takeIf(::wellFormed) ?: reservationsOnly(el)
-        }.distinctBy { it.identity.id }
+        }.fold(emptyList<AnchorHero>()) { acc, h -> merge(IdentityAnchorFile(FORMAT, acc), h).heroes }
         if (heroes.isEmpty()) return null
         val latest = (root["latest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { l -> heroes.any { it.identity.id == l } }
         return IdentityAnchorFile(FORMAT, heroes, latest)

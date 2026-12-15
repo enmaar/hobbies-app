@@ -132,7 +132,7 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
             } else if (draft == null || !Identity.stale(st, draft.v, a?.hero(id.id)))
                 PrimaryButton(if (draft != null) "Continue" else if (id.empty) "Create your hero" else "Change your hero", { open = true })
             // P5-04b: the pictures from the owner's lab run arrive as a hero pack file (nothing is downloaded or paid here).
-            if (draft == null) SecondaryButton("Import hero pictures", { importer.launch(arrayOf("application/zip", "application/octet-stream")) })
+            if (draft == null && !(id.empty && a?.lastApproved() != null)) SecondaryButton("Import hero pictures", { importer.launch(arrayOf("application/zip", "application/octet-stream")) })
             if (newer > 0) SecondaryButton("Bring back newer versions ($newer)", {
                 scope.launch {
                     val r = withContext(NonCancellable + Dispatchers.IO) { HeroCreator.recover(ctx, ctx.rpgStore.identityToken()) }

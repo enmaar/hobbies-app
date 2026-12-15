@@ -177,7 +177,6 @@ object HeroCreator {
     /** Registers [h]'s pictures again (the library finds the bytes it still has, or fetches them from their source). */
     private suspend fun register(c: Context, h: AnchorHero) {
         if (enabled) Generation.get(c) // its picture source must be registered before the library fetches from it
-        packSource(c) // P5-04b: pictures from an imported hero pack
         val lib = Libraries.get(c)
         val now = System.currentTimeMillis()
         for (p in h.pictures) runCatching {
@@ -212,27 +211,27 @@ object HeroCreator {
 
     // ------------------------------------------------------------------ P5-04b: hero pack import (route A)
 
-    /** The library reads an imported picture from the app-private `hero-packs/` folder (no network). */
-    fun packSource(c: Context) {
-        val dir = c.applicationContext.filesDir
-        Libraries.sources[HeroPack.SOURCE] = { _, ref -> com.hobbies.tracker.pictures.AssetSource { r -> HeroPack.file(dir, r.removePrefix(HeroPack.SOURCE + ":")).inputStream() } }
-    }
-
     /** What an import said: null = done (a new version waits for "Use this hero"), else a plain reason. */
     suspend fun importPack(c: Context, t: MarkGuard.Token?, open: () -> java.io.InputStream): String? {
         if (c.rpgStore.state.value.identity.let { Identity.open(it) } != null)
             return "Finish or cancel the hero you're making first (Continue, then Cancel draft)."
+        // Review A-F2/B-M1: after a restore of a save from before the hero, a pack never silently starts a second hero id.
+        if (c.rpgStore.state.value.identity.empty && anchor(c)?.lastApproved() != null)
+            return "Bring back your hero first, then import the pictures."
         // The pack is copied into app-private storage first (a slow Drive file is never read under a lock), then checked.
+        val staged = java.io.File.createTempFile("hero-pack-", ".zip", c.cacheDir)
         val pack = try {
-            val staged = java.io.File(c.cacheDir, "hero-pack-import.zip")
             open().use { i -> java.io.FileOutputStream(staged).use { o -> copyBounded(i, o) } }
-            try { staged.inputStream().use { HeroPack.read(it) } } finally { staged.delete() }
+            staged.inputStream().use { HeroPack.read(it) }
         } catch (e: java.io.IOException) {
             return e.message ?: "This hero pack couldn't be read."
-        }
+        } catch (e: Exception) {
+            CrashLog.error(c, "hero pack read", e); return "This hero pack couldn't be read."
+        } catch (e: OutOfMemoryError) {
+            return "This hero pack is too large for this phone."
+        } finally { staged.delete() }
         val dir = c.applicationContext.filesDir
         runCatching { pack.bytes.values.forEach { HeroPack.keep(dir, it) } }.onFailure { CrashLog.error(c, "hero pack keep", it); return "The pictures couldn't be kept. Nothing changed." }
-        packSource(c)
         val lib = Libraries.get(c)
         val now = System.currentTimeMillis()
         fun pic(hid: String, v: Int, slot: String, round: Int): IdentityPicture {
@@ -254,7 +253,11 @@ object HeroCreator {
         for (r in rows) {
             val reg = runCatching { lib.register(r) }.onFailure { CrashLog.error(c, "hero pack register", it) }.getOrNull()
             if (reg !is Registered.New && reg !is Registered.Same) return "The pictures couldn't be added to your picture library. Nothing changed."
-            runCatching { lib.fetch(r.assetId, r.version) }.onFailure { CrashLog.error(c, "hero pack fetch", it) }
+            // Review B-M2: the save names a picture only once its bytes are READY (never a hero whose pictures can't show).
+            val f = runCatching { lib.fetch(r.assetId, r.version) }.onFailure { CrashLog.error(c, "hero pack fetch", it) }.getOrNull()
+            if (f !is com.hobbies.tracker.pictures.Fetched.Ready && f !is com.hobbies.tracker.pictures.Fetched.AlreadyReady)
+                return if (f is com.hobbies.tracker.pictures.Fetched.WaitingSpace) "Not enough free space for the pictures. Nothing changed."
+                else "The pictures couldn't be added to your picture library. Nothing changed."
         }
         // The same id the probe minted: a new save takes exactly the id the library rows were made for.
         val hid = hid0

@@ -3669,11 +3669,11 @@ if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; 
 r=$(hook --es test_p504a "reset"); echo "$r" | grep -E "^(HID|CLASS|GOLD|CLAIMS)="
 g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS); cl0=$(val "$r" CLASS)
 r=$(hook --es test_p504a "pack:bad"); echo "$r" | grep -E "^(PACK|HID|VERSIONS)="
-p504b "a pack with a changed picture is refused and nothing changes" "$(val "$r" PACK | cut -c1-30)/$(val "$r" HID)/$(val "$r" VERSIONS)" "A picture in this hero pack doe/none/0"
+p504b "a pack with a changed picture is refused and nothing changes" "$(val "$r" PACK | cut -c1-27)/$(val "$r" HID)/$(val "$r" VERSIONS)" "A picture in this hero pack/none/0"
 r=$(hook --es test_p504a "pack"); echo "$r" | grep -E "^(PACK|HID|STATES|ROUTE|CANDS|SHEET|PACK_READY|JOBS|SHOWN)="
 p504b "the pack makes one chosen version, pictures READY, nothing planned" "$(val "$r" PACK)/$(val "$r" STATES)/$(val "$r" ROUTE)/$(val "$r" CANDS)/$(val "$r" SHEET)/$(val "$r" PACK_READY)/$(val "$r" JOBS)/$(val "$r" SHOWN)" "ok/chosen/lab-p5-04b/1/6/7/0/class"
 r=$(hook --es test_p504a "pack"); echo "$r" | grep -E "^(PACK|VERSIONS)="
-p504b "a second import waits for the open one" "$(val "$r" PACK | cut -c1-20)/$(val "$r" VERSIONS)" "Finish or cancel the/1"
+p504b "a second import waits for the open one" "$(val "$r" PACK | cut -c1-16)/$(val "$r" VERSIONS)" "Finish or cancel/1"
 r=$(hook --es test_p504a "pump,approve"); echo "$r" | grep -E "^(APPROVE|STATES|SHOWN|FIGURE|JOBS|ANCHOR)="
 p504b "Use this hero shows the imported hero; still nothing asked" "$(val "$r" APPROVE)/$(val "$r" STATES)/$(val "$r" SHOWN)/$(val "$r" FIGURE)/$(val "$r" JOBS)/$(val "$r" ANCHOR)" "SAVED/approved/1/true/0/same"
 p504b "nothing else changed" "$(val "$r" CLASS)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "$cl0/$g0/$c0"
