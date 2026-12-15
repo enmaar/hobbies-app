@@ -621,3 +621,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - P5-09: relax the `life` refusal in `Companions.problem` (with its own format bump or an explicit decision).
 - P7-09: legacy companions cost about 0.4 KB each in the hero file and online row; compact if a library with hundreds of finished titles makes rounds slow.
 - While driving the scene's rotation stops at the first group of three (minor).
+- Review r2: `forMerge` can switch companions on (online records from this phone's own rollout) before this phone made its own `p508a` copy, e.g. right after a pre-rollout restore (the restore made its own copy). Low.
+- Review r2: `changeCompanions` does not run `Companions.problem` on its result; today's callers (rename, clip seen) keep it valid. Add it when a new caller appears.
+- Review r2: smoke `oldrestore` does not compare `COPY_TAG_FILES` before the second rollout (safe by construction: token bound to the restore generation).
+- Review r2: restoring an older v23 backup can replay an already-seen clip (display only, nothing paid). No upper bound on times in `problem` (nit).
