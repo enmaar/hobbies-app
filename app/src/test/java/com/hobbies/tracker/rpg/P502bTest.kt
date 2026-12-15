@@ -131,14 +131,16 @@ class P502bTest {
         repeat(3) { s.log(1) }; s.process(); s.process()
         // D182: the all-quests bonus needs three quests until the numbers card (never cheaper than today).
         assertEquals(listOf("quest:2026-12-01:manga"), s.paid.filter { it.contains("2026-12-01") })
-        assertEquals(gold + 25, s.st.gold)
+        // D291: today is a sized day; its one (normal) quest pays 30.
+        assertEquals(gold + 30, s.st.gold)
         assertFalse(s.hero().questBonusOpen)
     }
 
     @Test fun threeHobbyDay_bonusPaysOnce() {
         val s = sim(manga(), game(), show())
         s.days(1); s.process()
-        repeat(5) { s.log(1) }; s.log(2, minutes = 60); s.log(3, minutes = 24); s.process(); s.process()
+        // D291: sized day without history: normal = today's size, easy below it, hard 1.25x (4 ch / 75 min / 2 ep).
+        repeat(5) { s.log(1) }; s.log(2, minutes = 90); s.log(3, minutes = 24); s.log(3, minutes = 24); s.process(); s.process()
         assertEquals(1, s.paid.count { it == "questall:2026-12-01" })
         assertEquals(4, s.paid.count { it.contains("2026-12-01") })
     }
@@ -297,7 +299,8 @@ class P502bTest {
         assertEquals(3, s.hero().raid.targetMoments)        // switch-over week: old rule
         s.days(7); s.process()                               // Monday 2026-12-07
         val w = s.st.stable.raids["2026-12-07"]!!
-        assertEquals(1, w.moments); assertEquals(360, w.minutes)
+        // D291 / ChatGPT F01: the first sized week with no hobby time in the 4 weeks before = the 3-hour floor.
+        assertEquals(1, w.moments); assertEquals(180, w.minutes)
         s.log(1, minutes = 361); s.process()
         assertTrue(s.paid.contains("raid:2026-12-07"))
         // A second hobby later that week never changes the saved targets.
@@ -532,7 +535,7 @@ class P502bTest {
         s.now = real + day; s.process()                      // corrected: the next real day
         val d = s.gameDay()
         assertNotNull("the next day is planned again", s.assign())
-        repeat(3) { s.log(1) }; s.log(3); s.log(2, minutes = 120); s.process()
+        repeat(5) { s.log(1) }; s.log(3); s.log(3); s.log(2, minutes = 120); s.process()
         assertEquals(3, s.paid.count { it.startsWith("quest:$d:") })
         assertTrue(s.paid.contains("questall:$d"))
         // The first raid week after the switch-over is still planned and judged.

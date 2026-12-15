@@ -68,6 +68,7 @@
 | 2026-12-14 23:02 | **P5-04 early design authorized** (owner "Yes" in the project thread, 23:02 UTC, to the coordinator's offer "Say 'yes' if you want the P5-04 plan started meanwhile"; beside the P5-02b build) | owner | P5-04 DESIGN only (read-only, paper) on `claude/project-thread-w4hr5x` from `integration` `1845fb0`: universal hero creator, identity record and reference sheet, picture route, proposed split P5-04a/b (`reports/P5-04_design.md`); G06/G11 design stage; owner cards before anything is built; no code, fixtures, builds, tests, AI requests or spending; D191–D197 reserved; the **build waits** for P5-03 accepted and integrated and its own owner GO; G06/G07/G11 stay OPEN |
 | 2026-12-14 23:17 | **P5-04 design approved** (owner cards 23:17 UTC: "Approve as proposed", "Lab route now, in-app later", "Words + app art only", "Phone only" → changed 23:18 UTC to "Also web and Claude") | owner | D191–D194 (`reports/P5-04_design.md` §6); paper only; split P5-04a (RISKY) then P5-04b (paid); VDES-03 creator-layout card D195 before any code; build NOT AUTHORIZED (needs P5-03 integrated + own GO); G06/G07/G11 stay OPEN |
 | 2026-12-15 00:35 | **P5-04 creator layout picked** (owner card: "B plus C's earlier-heroes row") | owner | D195 (VDES-03 creator-layout card done: 3 free mocks from app art, no spend); P5-04a build still NOT AUTHORIZED (needs P5-03 integrated + own GO); G06/G07/G11 stay OPEN |
+| 2026-12-15 00:04 | **P5-02b numbers follow-up authorized** (owner "Yes start it", 00:04 UTC; numbers card "Balanced" 00:11 UTC = D291) | owner | sized quests, busy day, sized raid, goal pay on `claude/project-thread-bls999` from `integration`; LOW-RISK, touches IDs (goal claim ids) → 2 internal reviewers + 1 ChatGPT review, owner-merged. Report `reports/P5-02b-numbers.md` |
 
 ## Status
 Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · ACCEPTED · BLOCKED. Gates are all OPEN unless noted (G01 CLOSED 2026-12-07) ([v1.1/GATES.md](v1.1/GATES.md)).
@@ -135,3 +136,38 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P7-11 | Final traceability and independent product audit | DESIGN | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G26, G27 |
 | P7-12 | Ultimate Bug Check and isolated release rehearsal | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G25, G27 |
 | P7-13 | Owner-controlled final production release gate | RELEASE | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G27 |
+| P5-07 | Boss stage art and active encounter UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G16 |
+| P5-08 | Companion creation, true sprite motion and evolutions | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17 |
+| P5-09 | Companion lifecycle, sanctuary, memorial and resurrection | RISKY | NOT STARTED, NOT AUTHORIZED | G17 |
+| P5-10 | Automatic companion expeditions and relationships | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G17 |
+| P5-11 | Card migration, ownership and milestone entitlements | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
+| P5-12 | Premium card book and rarity artwork | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G19 |
+| P5-13 | Acquisition history, favorites and spoiler protection | RISKY | NOT STARTED, NOT AUTHORIZED | G19 |
+| P5-14 | Crafting and fair collection completion | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
+| P5-14b | Secure versioned collectible content packs | RISKY | NOT STARTED, NOT AUTHORIZED | G19, G20 |
+| P5-15 | Phase 5 polish and progression acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
+| P6-01 | Story planning, branch preparation and literary engine | RISKY | NOT STARTED, NOT AUTHORIZED | G10, G14 |
+| P6-02 | Manga and novel readers with cinematic sequences | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G14, G16 |
+| P6-03 | Celebration presentation and reward vault UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15 |
+| P6-04 | Shared character dialogue and evolving memories | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G14, G21 |
+| P6-05 | Living world renderer and central village | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17, G22 |
+| P6-06 | Discoverable regions and optional light exploration | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G22 |
+| P6-07 | Sanctuary, expedition grounds and memorial presentation | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G17, G22 |
+| P6-08 | Unified trophy room, adventure journal and museum | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G14 |
+| P6-09 | Permanent themed collections and legendary monuments | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19, G22 |
+| P6-10 | Yearly goals, annual review and monthly adventure recap | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G14 |
+| P6-11 | Prestige, endgame and lifetime progression | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G11 |
+| P6-12 | Phase 6 polish and fantasy-world acceptance | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18 |
+| P7-01 | Discovery and ranked media recommendations | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G23 |
+| P7-02 | Intelligent rituals, reminders and minimum viable adventure | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G15, G23 |
+| P7-03 | Mihon supported integration feasibility and implementation | RISKY | NOT STARTED, NOT AUTHORIZED | G24 |
+| P7-04 | Hero sync architecture decision and secure staging | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G09, G25 |
+| P7-05 | Web and Claude tracker parity | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G25 |
+| P7-06 | Web fantasy and collection parity | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G09, G25 |
+| P7-07 | Widget themes, hero scenes and wording | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
+| P7-08 | Portable history import and asset export | RISKY | NOT STARTED, NOT AUTHORIZED | G08, G09, G20, G24 |
+| P7-09 | Performance, battery, accessibility and privacy hardening | LOW | NOT STARTED, NOT AUTHORIZED | G09, G18, G26 |
+| P7-10 | Phase 7 integrated visual and interaction polish | LOW | NOT STARTED, NOT AUTHORIZED | G06, G18, G26 |
+| P7-11 | Final traceability and independent product audit | DESIGN | NOT STARTED, NOT AUTHORIZED | G26, G27 |
+| P7-12 | Ultimate Bug Check and isolated release rehearsal | RISKY | NOT STARTED, NOT AUTHORIZED | G25, G27 |
+| P7-13 | Owner-controlled final production release gate | RELEASE | NOT STARTED, NOT AUTHORIZED | G27 |
