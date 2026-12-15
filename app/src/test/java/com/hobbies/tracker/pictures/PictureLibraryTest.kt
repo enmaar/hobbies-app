@@ -595,6 +595,8 @@ class PictureLibraryTest {
         val unreadable = object : MemFolder() { override fun readBytes(id: String, limit: Long): ByteArray = throw java.io.IOException("drive offline") }
         unreadable.docs["c1"] = e.sha256 to b
         assertEquals("a copy that can't be read now", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, unreadable))
+        val loading = MemFolder().apply { docs["c1"] = e.sha256 to b; incomplete = true }
+        assertEquals("a listing that may be incomplete (Drive loading)", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, loading))
         val unlisted = object : MemFolder() { override fun list(): List<DocStore.Doc> = throw java.io.IOException("drive offline") }
         assertEquals("a folder that can't be listed now", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, unlisted))
         assertTrue(store.get("rep.b", 1)!!.state != DownloadState.READY)

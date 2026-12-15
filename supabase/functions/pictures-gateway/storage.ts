@@ -6,14 +6,19 @@ const SHA = /^[0-9a-f]{64}$/;
 
 type Fetch = typeof fetch;
 
-/** True only for Supabase Storage's "object not found" answers (404, or 400 with statusCode "404" / not_found). */
+/**
+ * True only for Supabase Storage's "object not found" answers: status 404 or 400 WITH the object-not-found body
+ * (statusCode "404" + error "not_found", or message "Object not found"). Round 2 A-N1: a route 404 ("Route ... not
+ * found", "no Route matched") or "Bucket not found" is a gateway problem, never a gone picture.
+ */
 async function notFound(r: Response): Promise<boolean> {
-  if (r.status === 404) { await r.body?.cancel(); return true; }
-  if (r.status !== 400) { await r.body?.cancel(); return false; }
+  if (r.status !== 404 && r.status !== 400) { await r.body?.cancel(); return false; }
   const t = await r.text().catch(() => "");
   try {
     const j = JSON.parse(t);
-    return String(j?.statusCode) === "404" || /not[_ ]?found/i.test(String(j?.error ?? "")) || /not found/i.test(String(j?.message ?? ""));
+    const err = String(j?.error ?? ""), msg = String(j?.message ?? "");
+    if (/bucket/i.test(msg) || /bucket/i.test(err)) return false;
+    return (String(j?.statusCode) === "404" && /^not_found$/i.test(err)) || /^object not found$/i.test(msg.trim());
   } catch { return false; }
 }
 

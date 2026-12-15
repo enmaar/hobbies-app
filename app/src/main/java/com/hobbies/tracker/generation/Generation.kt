@@ -49,7 +49,10 @@ object Generation {
     /** P5-PICa: the backup folder's picture copies (null when no folder is chosen or it has none); first = false when the
      *  folder could not be read now (review B-2: then nothing is declared lost). */
     suspend fun pictureCopies(c: Context): Pair<Boolean, com.hobbies.tracker.backup.DocStore?> = runCatching {
-        true to com.hobbies.tracker.backup.Backups.chosenFolder(c)?.subfolder(com.hobbies.tracker.backup.PictureCopies.folderName(BuildConfig.IS_TEST), create = false)
+        val folder = com.hobbies.tracker.backup.Backups.chosenFolder(c) ?: return@runCatching true to null
+        val sub = folder.subfolder(com.hobbies.tracker.backup.PictureCopies.folderName(BuildConfig.IS_TEST), create = false)
+        // Round 2 B-N1: no pictures subfolder in a listing that may be incomplete = "can't read now", not "no copy".
+        if (sub == null) (folder.listComplete() != null) to null else true to sub
     }.getOrElse { false to null }
 
     fun get(c: Context): GenQueue? {

@@ -328,16 +328,23 @@ object PictureRepair {
         if (row.state == com.hobbies.tracker.pictures.DownloadState.READY) return true
         if (copies == null) return false
         val e = com.hobbies.tracker.pictures.PictureEntry.of(row)
-        val found = runCatching { PictureCopies.candidates(copies, row.sha256) }.getOrElse { return null }
+        val g0 = lib.generationNow() ?: return null
+        // Round 2 B-N1: a listing the provider says may be incomplete (Drive still loading, offline) is "can't read now".
+        val all = runCatching { copies.listComplete() }.getOrNull() ?: return null
+        val found = all.filter { PictureCopies.shaOf(it.name) == row.sha256 }.sortedBy { it.name.length }
         var unreadable = false
         for (d in found) {
             val bytes = runCatching { copies.readBytes(d.id, e.bytes + SLACK) }.getOrNull()
             if (bytes == null) { unreadable = true; continue }
             val r = runCatching { lib.adopt(e) { java.io.ByteArrayInputStream(bytes) } }.getOrNull() ?: continue
             if (r is com.hobbies.tracker.pictures.PictureLibrary.Adopted.Refused) continue
+            // Round 2 B-N2: a restore that ran during the slow folder read is "not now", never "lost".
+            if (lib.generationNow() != g0) return null
             val f = lib.fetch(assetId, version)
-            return f is com.hobbies.tracker.pictures.Fetched.Ready || f is com.hobbies.tracker.pictures.Fetched.AlreadyReady
+            if (f is com.hobbies.tracker.pictures.Fetched.Ready || f is com.hobbies.tracker.pictures.Fetched.AlreadyReady) return true
+            return if (f is com.hobbies.tracker.pictures.Fetched.Failed) false else null
         }
+        if (lib.generationNow() != g0) return null
         return if (unreadable) null else false
     }
 }

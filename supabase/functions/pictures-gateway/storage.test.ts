@@ -9,18 +9,20 @@ const answer = (status: number, body: string) => (() => Promise.resolve(new Resp
 
 Deno.test("get: bytes on 200; null only on a confirmed not-found (404, 400 statusCode 404, 400 not_found)", async () => {
   eq((await makeBucket("https://x", "k", "b", answer(200, "abc")).get(SHA))?.length, 3, "200");
-  eq(await makeBucket("https://x", "k", "b", answer(404, "")).get(SHA), null, "404");
+  eq(await makeBucket("https://x", "k", "b", answer(404, '{"statusCode":"404","error":"not_found","message":"Object not found"}')).get(SHA), null, "404");
   eq(await makeBucket("https://x", "k", "b", answer(400, '{"statusCode":"404","error":"not_found","message":"Object not found"}')).get(SHA), null, "400/404");
-  eq(await makeBucket("https://x", "k", "b", answer(400, '{"error":"not_found"}')).get(SHA), null, "400 not_found");
+  eq(await makeBucket("https://x", "k", "b", answer(400, '{"message":"Object not found"}')).get(SHA), null, "400 message");
 });
 
 Deno.test("get/exists: any other storage problem throws (never 'gone'): 503, 429, 500, 400 other, 400 junk", async () => {
-  for (const [s, b] of [[503, ""], [429, ""], [500, "{}"], [400, '{"error":"invalid_jwt"}'], [400, "junk"]] as const) {
+  for (const [s, b] of [[503, ""], [429, ""], [500, "{}"], [400, '{"error":"invalid_jwt"}'], [400, "junk"], [404, ""],
+    [404, '{"statusCode":404,"error":"Not Found","message":"Route GET:/storage/v1/object/info/x not found"}'], [404, '{"message":"no Route matched with those values"}'],
+    [400, '{"statusCode":"404","error":"Bucket not found","message":"Bucket not found"}']] as const) {
     await throws(makeBucket("https://x", "k", "b", answer(s, b)).get(SHA), `get ${s} ${b}`);
     await throws(makeBucket("https://x", "k", "b", answer(s, b)).exists(SHA), `exists ${s} ${b}`);
   }
   eq(await makeBucket("https://x", "k", "b", answer(200, "{}")).exists(SHA), true, "exists 200");
-  eq(await makeBucket("https://x", "k", "b", answer(404, "")).exists(SHA), false, "exists 404");
+  eq(await makeBucket("https://x", "k", "b", answer(404, '{"statusCode":"404","error":"not_found","message":"Object not found"}')).exists(SHA), false, "exists 404");
 });
 
 Deno.test("remove: a failed delete throws (the ack then fails and the phone asks again)", async () => {

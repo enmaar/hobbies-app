@@ -96,3 +96,14 @@ See `DEFERRED.md` section "P5-PICa dispositions".
   overall download deadline (per-read timeouts only), B-8 recover() during step 2 (safe requeue, untested), B-11
   restored DISPATCHED job after an ack goes to NEEDS_REVIEW.
 - A-7: DEFERRED dispositions completed (see `DEFERRED.md`).
+
+### Round 2 (final, fixes only): A 9.3, B 9.0 = ACCEPTED internally (lower governs: 9.0)
+All round-1 fixes verified on f254c2b (tests re-run by both reviewers). Their small new findings were applied and
+verified internally (no third round, rule 19):
+- A-N1: only Storage's object-not-found body counts as "gone"; a route 404 or "Bucket not found" is a gateway error
+  (`storage.test.ts` cases added).
+- B-N1: a backup-folder listing that may be incomplete (Drive loading/offline) counts as "can't read now", never "no
+  copy" (repair and `pictureCopies`; test added).
+- B-N2: a restore that runs during the slow folder read makes the repair answer "not now", never "lost".
+- B-N3: refreshing the money read-out never crashes the page (any error keeps the last read-out).
+Full `testDebugUnitTest` green after these; Deno storage tests 5/5.

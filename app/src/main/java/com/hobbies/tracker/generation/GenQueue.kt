@@ -85,7 +85,11 @@ class GenQueue(
     fun budget(): GenBudget? = gateway.budget()
 
     /** Review B-3: asks the gateway again (the page opening); the last read-out when it can't be reached. */
-    suspend fun refreshBudget(): GenBudget? = try { gateway.refreshBudget() } catch (e: IOException) { gateway.budget() }
+    suspend fun refreshBudget(): GenBudget? = try { gateway.refreshBudget() } catch (e: Exception) {
+        // Round 2 B-N3: any failure (also a key-store error) keeps the last read-out; the page never crashes on it.
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        gateway.budget()
+    }
 
     /** P5-PICa (D306): the owner's tap on "Allow up to EUR N" for [month] (the month the question was shown for). */
     suspend fun raise(newTotalCents: Long, month: String): GenRaise =
