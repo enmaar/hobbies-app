@@ -10,7 +10,8 @@ It merges a pull request ONLY when every check below passes; anything else stays
     touching save format / sync / IDs / migrations, or a PR without "Sync/IDs/save format: no" also needs a
     "ChatGPT: ..." line (the ChatGPT review is done; after a fix round the internal reviewers >= 9.0 suffice);
     "Build APK" AND a real (not skipped) emulator run green on the exact head commit; branch contains the latest
-    `integration`. No owner phone OK is needed any more (D310).
+    `integration`, or (D312) is behind only by commits that change none of its files and, when it touches save format /
+    sync / IDs, none of those either. No owner phone OK is needed any more (D310).
 Always: label `auto-merge` present, no `hold` label, base `integration`, head branch `claude/**` in this
 repository (never a fork), not a draft, and GitHub says it can merge cleanly.
 Owner switches: remove the label, add `hold`, or disable the "Auto-merge" workflow in the Actions tab.
@@ -97,6 +98,25 @@ def green_on(repo, sha, workflow_name, need_job=None):
     return True
 
 
+def behind_is_safe(repo, head_sha, pr_files):
+    """D312: a code PR that is behind integration may still merge when what landed on integration since the PR's
+    base cannot interact with it: no file changed on both sides, and if either side touches save format / sync /
+    IDs / migrations, the other side doesn't. GitHub's own `mergeable` check still guards against conflicts.
+    Returns None when safe, else the reason."""
+    newer = gh(f"repos/{repo}/compare/{head_sha}...integration")  # commits on integration the PR doesn't have
+    if len(newer.get("files", [])) >= 300:
+        return "integration moved a lot since this branch: bring it up to date and let the checks run again"
+    theirs = {f["filename"] for f in newer["files"]} | {f.get("previous_filename") for f in newer["files"] if f.get("previous_filename")}
+    both = sorted(f for f in set(pr_files) & theirs if not f.endswith(".md"))  # shared registers: text only, `mergeable` guards
+    if both:
+        return "behind integration and the newer commits change the same files (" + ", ".join(both[:3]) + "): update the branch"
+    def sensitive(fs):
+        return any(matches(f, CHATGPT_PATHS) and not matches(f, ["app/src/debug/*", "app/src/test/*"]) for f in fs)
+    if sensitive(pr_files) and sensitive(theirs):
+        return "behind integration and both sides touch save format / sync / IDs: update the branch and rerun the checks"
+    return None
+
+
 def check_pr(repo, number):
     pr = gh(f"repos/{repo}/pulls/{number}")
     labels = {l["name"] for l in pr["labels"]}
@@ -123,7 +143,9 @@ def check_pr(repo, number):
         # Code must be tested on exactly what lands. Docs PRs run no tests; a conflict shows up in `mergeable` below.
         cmp = gh(f"repos/{repo}/compare/integration...{pr['head']['sha']}")
         if cmp["behind_by"] != 0:
-            return None, "branch is behind integration: bring it up to date and let the checks run again"
+            why = behind_is_safe(repo, pr["head"]["sha"], files)
+            if why:
+                return None, why
         sha = pr["head"]["sha"]
         if not green_on(repo, sha, "Build APK"):
             return None, "Build APK (unit tests) is not green on the head commit yet"
