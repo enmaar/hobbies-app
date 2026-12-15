@@ -1,6 +1,6 @@
 # P5-06 design: encounters, rollout and the boss lifecycle (early, paper only)
 
-**Status:** DESIGN (read-only, paper), design-checked (§8), waiting for the owner's cards (§6). Owner "Both" 2026-12-14 23:42 UTC in the
+**Status:** DESIGN APPROVED 2026-12-15 00:00 UTC (D205–D208, §6). DESIGN (read-only, paper), design-checked (§8). Owner "Both" 2026-12-14 23:42 UTC in the
 project chat to the coordinator's offer to plan P5-05 and P5-06 ahead. No code, fixtures, builds, tests or spending. The
 **build waits** until P5-01, P5-03 and P5-05 are accepted and merged (kit dependencies); under D198 (5) approving this
 design is the build GO for P5-06a once P5-05b is merged. P5-06a is RISKY and owner-merged.
@@ -65,15 +65,16 @@ ACTIVE → WON → ARCHIVED, `wonAt`, `cause` (FINISH / CATCH_UP / BOUNDARY), `f
 
 - **Finite works** (a game, a book, a finished series): **one WHOLE encounter per run**, its victory = today's
   `kill:<item>[:r<k>]` (same id, so nothing pays twice and old saves need no migration of kills).
-- **Ongoing works** (manga, running series): SEGMENT encounters. Once segment 1 is WON, the title's old `BossRun`
-  **freezes**: it pays no more drops, also not on a later finish; later segments are the only loot source until the true
+- **Ongoing works** (manga, running series): SEGMENT encounters. For seasonal series, once segment 1 is WON, the
+  title's old `BossRun` **freezes**: it pays no more drops, also not on a later finish; later segments are the only loot source until the true
   finish, and the next reward bar (`NextReward.kt`) measures the open segment. The open segment's `to` is the latest released
   chapter / episode **as you reach it**; a catch-up ("Caught up?" → wait for more) **wins** the segment: claim
   `enc:<encId>:win`, state WON, shelf CAUGHT_UP as today (no FINISH log, no queue move, D66 unchanged).
-- **New releases** (G3 grouping, card D207): a new SEGMENT is opened only when enough new content is out to make a fair
-  fight (recommended: a new season, or at least 10 new chapters / 6 new episodes since the last win; no volume data exists, so
-volumes are not a boundary).
-  Below that, "New chapters out" shows as today and the new content waits for the next boundary. A provider correction
+- **New releases** (G3 grouping, owner **D208 "Only new seasons"**): a new SEGMENT is opened only by a **new season**
+  of a series (TVmaze season identity, P4-05). Titles without seasons (manga, books in progress) get **one catch-up
+  win** (segment 1, the first time you catch up) and then carry on exactly as today: segment 1 does **not** freeze for
+  them, its `BossRun` keeps growing with new chapters (D64 anchoring) and keeps paying its 10 % drops, and the true
+  finish pays `kill:` as today. Later catch-ups on them pay no new win. "New chapters out" shows as today. A provider correction
   (count goes down / up) never opens, revives or re-pays an encounter (C05: metadata never grants).
 - **True finish** of an ongoing work later: closes the open segment (or, if you were already caught up, the last
   segment stays WON) and pays the existing `kill:` as the title's final victory; **never any drop twice** (frozen
@@ -138,7 +139,13 @@ live counts, so a restore of an older backup followed by a second rollout gives 
 
 Each encounter gets a boss identity record (`name`, `kind`, `lore` short text, `spoilerSafe` flag), made **locally**
 for now from the family and media type (no AI, no money). Whether a boss may be a real antagonist from the work, when
-rights and spoilers allow, or is always an original creature inspired by it, is card D206. Pictures are P5-07.
+rights and spoilers allow, or is always an original creature inspired by it, was card D206: the owner chose **"Real
+villains when safe"**. Rule: a real antagonist only when (a) the provider's public character data names them, (b) the
+spoiler wall (P5-01) shows they are known at the owner's current progress, and (c) the art is an original painted
+interpretation (no copied commercial art or logos, P5-07); otherwise, and whenever unsure, an original creature. The
+record keeps `source` (REAL / ORIGINAL) and a REAL boss that later fails a check falls back to ORIGINAL without
+touching the encounter or its rewards. P5-06a ships ORIGINAL only (local, no character data yet); REAL bosses switch on
+with the boss pictures (P5-07). Pictures are P5-07.
 
 ### 3.6 Shared lifecycle and correction policy (G16 + G17 substage, card D207)
 
@@ -171,8 +178,8 @@ Order: P5-05b → P5-06a → P5-06b; P5-07 (boss pictures) after P5-06a.
 
 ## 5. Acceptance criteria and evidence (for the builds)
 
-1. **B30-T01:** fixtures for a long ongoing manga (catch up, 4 new chapters = no new fight, 12 = new segment, provider
-   count drops = nothing), an episodic series (new season = new segment), a game with unknown length (no % shown,
+1. **B30-T01:** fixtures for a long ongoing manga (first catch-up = one win, later chapters keep paying drops as today,
+   a second catch-up = no new win, provider count drops = nothing), an episodic series (new season = new segment), a game with unknown length (no % shown,
    victory only on finish).
    D66 exact: an ongoing title with an unknown or missing look-up asks no "Caught up?" and wins nothing; "Caught up"
    reached by editing progress by hand pays the win once, and Undo never pays it again.
@@ -199,6 +206,10 @@ Order: P5-05b → P5-06a → P5-06b; P5-07 (boss pictures) after P5-06a.
 | 2 | Who are the bosses? (look / story) | Always an original creature inspired by the title (no real villains, no spoiler risk) | D206 |
 | 3 | Gate G16 + G17: catch-up, companion lifecycle, finish vs fight, corrections | Catch-up = full fight win + chapter; companion final form only on the true finish; finish is its own event; mistakes fix forward | D207 |
 | 4 | Gate G16 (G3): when do new releases make a new fight? | A new season, or at least 10 chapters / 6 episodes | D208 |
+
+**Owner answers 2026-12-14 23:59 – 2026-12-15 00:00 UTC:** D205 "Approve as proposed", D206 **"Real villains when
+safe"** (not the recommended option; rule in §3.5), D207 "Approve as proposed", D208 **"Only new seasons"** (not the
+recommended option; seasonless titles in §3.1).
 
 Claude picks under D198, listed for the owner: family titles only, no number bonus; mastery is display only; legacy
 victories count for families but pay nothing. D209 = the P5-06b numbers card (bundle sizes, final bundle, the "long"

@@ -1,6 +1,6 @@
 # P5-05 design: the wardrobe and the hero's visual evolution (early, paper only)
 
-**Status:** DESIGN (read-only, paper), design-checked (§8), waiting for the owner's cards (§6). Owner "Both" 2026-12-14 23:42 UTC in the
+**Status:** DESIGN APPROVED 2026-12-14 23:59 UTC (D200–D203, §6). DESIGN (read-only, paper), design-checked (§8). Owner "Both" 2026-12-14 23:42 UTC in the
 project chat to the coordinator's offer to plan P5-05 and P5-06 ahead. No code, fixtures, builds, tests or spending. The
 **build waits** until P5-04 is accepted and merged (kit dependency); under D198 (5) approving this design is the build GO
 for P5-05a once P5-04b is merged.
@@ -127,10 +127,10 @@ baseline build (no celebration, no retro grant). A missed week (D162) never take
 (`bonus3`) is a reward, not a look: it makes no picture.
 
 **Privacy (FQ05 / G09, card D202):** fitness-triggered look records (trigger, stage, date) live **only in the P4-12b box**,
-never in the hero file. The hero file's `wardrobe.shown` may point at such a look only by its opaque `wlk_` id; the online
-row replaces a pointer to a box look with `null` (web / Claude see the plain look). Whether the build change may be sent
-to the picture provider at all, and whether web / Claude may see the fitness look, is card D202; if "no", fitness
-evolution stays a code-only body shape on the phone.
+never in the hero file. The hero file's `wardrobe.shown` may point at such a look only by its opaque `wlk_` id.
+**Owner D202 ("Also web and Claude"):** the picture maker gets body-shape words only (never gym, visits, weeks or dates),
+and the online row keeps the worn-look pointer, so web / Claude may show the stronger look; the trigger, stage and dates
+still never leave the box.
 
 ### 3.6 Auras and stances (B27-T03, gated)
 
@@ -151,8 +151,8 @@ wearable; buying a new home never removes the old picture.
 - `wardrobe` is a new hero field → **new backup format** (next free number at build time, after P5-03 / P5-04), older
   reader refuses it cleanly, automatic backup before the first write (D158 pattern). Pictures go through the P4-12
   picture backup.
-- Online row: worn-look pointers and owned tiers go online (web / Claude read only, rule 6); fitness looks never do
-  (§3.5). Cloud replace / `mergeRemote` keep the local `wardrobe.looks` like `keepLedger` (P5-04 F1 pattern).
+- Online row: worn-look pointers and owned tiers go online (web / Claude read only, rule 6), the fitness look's opaque
+  pointer included (D202); its trigger, stage and dates never do (§3.5). Cloud replace / `mergeRemote` keep the local `wardrobe.looks` like `keepLedger` (P5-04 F1 pattern).
 - An older app ignores `wardrobe` and shows today's class art.
 
 ### 3.9 Pictures and money (P5-05b)
@@ -186,10 +186,10 @@ Order: P5-04b → P5-05a → P5-05b. Never two save-format batches at once (rule
 7. Baseline at activation: one look, no celebration, no back-fill; later triggers one look each.
 8. **I02:** (a) a strength stage reached after activation → one look, once, no retro look for earlier stages; (b) the
    third visit of a week pays its `bonus3` once and makes no look; missed week → nothing removed.
-8b. Privacy: the hero file, the online row and the web / connector fixtures contain no fitness trigger, stage or date;
-   provider requests follow card D202.
+8b. Privacy: the hero file, the online row and the web / connector fixtures contain no fitness trigger, stage, week or
+   date (only an opaque `wlk_` pointer); provider requests carry body-shape words only (D202).
 9. Next tier text equals the P5-02 measure; locked tiers show no picture or name of a future look beyond the next.
-10. Older app and older backup format behaviour; online row strip per D202; cloud replace keeps local looks.
+10. Older app and older backup format behaviour; online row per D202; cloud replace keeps local looks.
 10b. I07: a worn older house shows in the scene under all four skies and in the hero widget; restore keeps ownership.
 12. Wardrobe page and Buy hidden in the car moment and at bedtime.
 11. Emulator: core set + a `P5-05` smoke section (wear old look, buy + Undo home, mock evolution job). Unit tests green.
@@ -202,6 +202,10 @@ Order: P5-04b → P5-05a → P5-05b. Never two save-format batches at once (rule
 | 2 | How many new hero pictures as he grows? (money + look) | A: a whole new picture at every upgrade he reaches (10 weapon, 4 armour, 5 strength, big achievements; about 20–25 over the years, about €1–2 in total). B: armour + strength + achievements only, weapon swapped by code (about 12; differs from the kit). C: no new pictures, code only (differs from the kit). Recommended A | D201 |
 | 3 | Fitness look: may the build change go to the picture maker, and may web / Claude see it? (privacy) | Picture maker yes, as body-shape words only (never gym, visits or dates); web / Claude no, phone only | D202 |
 | 4 | Earned auras and stances (drawn in code, free)? (look) | Yes, a few, earned by real milestones | D203 |
+
+**Owner answers 2026-12-14 23:58–23:59 UTC:** D200 "Approve as proposed", D201 "A: every upgrade", D202 **"Also web
+and Claude"** (not the recommended option: shape words to the picture maker and web / Claude may show the fitness look;
+records stay in the box), D203 "Yes, a few, earned".
 
 Claude picks under D198 (small rules, no money / privacy / taste), listed for the owner: locked tiers as silhouettes,
 no future preview; a pinned older look is never replaced; "owned" = highest tier ever reached.
