@@ -216,8 +216,8 @@ private fun Header(snap: Snapshot?, s: Settings) {
                 val freeze = if (snap?.freezeUsedThisWeek == true) " · ❄️ freeze used" else ""
                 Text(
                     when {
-                        streak > 0 && saved -> "🔥 $streak day streak · safe until ${resetTime(ctx)} ✓$freeze"
-                        streak > 0 -> "🔥 $streak day streak · one small step keeps it going$freeze"
+                        streak > 0 && saved -> "🔥 $streak day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)} · safe until ${resetTime(ctx)} ✓$freeze"
+                        streak > 0 -> "🔥 $streak day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)} · one small step keeps it going$freeze"
                         saved -> "✓ Today is saved. Nice."
                         else -> "Swap a scroll for a story today."
                     },

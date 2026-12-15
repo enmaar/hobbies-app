@@ -3357,7 +3357,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p501 get)
 p501 "the canon survives a restart" "$(val "$r" FP)" "$fp1"
 r=$(hook --es test_p501 backup); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_STORY)="
-p501 "the backup is format 16 and carries the story exactly" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_STORY)" "ok/16/$fp1"
+p501 "the backup is the current format (16+) and carries the story exactly" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_STORY)" "ok/$BACKUP_FORMAT_NOW/$fp1"
 r=$(hook --es test_p501 touch)
 p501 "the canon changed after the backup (so the restore check means something)" "$([ -n "$(val "$r" FP)" ] && [ "$(val "$r" FP)" != "$fp1" ] && echo yes || echo no)" "yes"
 r=$(hook --es test_p501 restore); echo "$r" | grep -E "^(RESTORE|FP|ENTS|LEAK)="
@@ -3434,7 +3434,8 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r2=$(hook --es test_p502b get)
 p502b "the saved day and goals survive a restart" "$(val "$r2" ASSIGNED_TODAY)/$(val "$r2" GOALS)/$(val "$r2" SKIPPED)" "$a/2/$(val "$r" SKIPPED)"
 r=$(hook --es test_p502b "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p502b "backup format 17 holds the saved quests, raids and goals; a format-16 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/17/true/true"
+# (P5-03a raised the current format to 18; a format-16 app still refuses it.)
+p502b "backup format 17+ holds the saved quests, raids and goals; a format-16 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p502b "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|GOALS|AUDIT)="
 p502b "restore brings them back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" GOALS)/$(val "$r" AUDIT)" "Restored/true/2/true"
 # Closeout F04: an older (unswitched) backup restored in the same app run needs its OWN checked safety copy to switch.
@@ -3445,6 +3446,36 @@ p502b "with its own copy it switches; the ledger stays clean" "$(val "$r" SWITCH
 check p502b
 echo "P5-02b device checks failed: $p502b_fail"
 crashes=$((crashes + p502b_fail))
+fi
+if smoke_want "P5-02n"; then
+step "P5-02b numbers (D291 Balanced): sized quests and busy day, Hobbies Test only"
+# Today becomes a sized day (normal / easy / hard from the owner's history; hook "pull-sized", test only); each quest
+# shows its pay by size (30 / 25 / 45); "Busy day" turns the open quests easy through the real store, changes no gold,
+# turns the all-quests bonus off and can't be used twice; the day survives a restart; the ledger audit stays clean.
+p502n_fail=0
+p502n() { if [ "$2" = "$3" ]; then echo "P5-02n ok: $1"; else echo "P5-02n FAILED: $1 (got '$2', expected '$3')"; p502n_fail=$((p502n_fail + 1)); fi; }
+if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
+r=$(hook --es test_p502b "round"); echo "$r" | grep -E "^(ROUND|SWITCHED|SAFETY)="
+p502n "switched with its safety copy" "$(val "$r" SWITCHED)" "true"
+r=$(hook --es test_p502b "pull-sized"); echo "$r" | grep -E "^(RULE|TIERS|QUEST_GOLD|BUSY_OPEN|BONUS_OPEN|HOBBIES|GOLD|AUDIT)="
+n=$(val "$r" HOBBIES); [ "${n:-0}" -gt 3 ] && n=3
+p502n "the device run has at least one hobby going" "$([ "${n:-0}" -ge 1 ] && echo yes || echo no)" "yes"; [ "${n:-0}" -ge 1 ] || n=1
+want_t=$(echo "adventure+easy+epic" | cut -d+ -f1-"$n"); want_g=$(echo "30+25+45" | cut -d+ -f1-"$n")
+p502n "today is sized: normal, easy, hard in order, paying 30 / 25 / 45" "$(val "$r" RULE)/$(val "$r" TIERS)/$(val "$r" QUEST_GOLD)" "2/$want_t/$want_g"
+g0=$(val "$r" GOLD)
+p502n "the device run has an open quest to make easy (proves the busy path)" "$(val "$r" BUSY_OPEN)" "true"
+r=$(hook --es test_p502b "busy"); echo "$r" | grep -E "^(BUSY|TIERS|BUSY_OPEN|BONUS_OPEN|GOLD|AUDIT)="
+p502n "busy day saved: no gold change, bonus off, nothing left to turn easy, ledger clean" "$(val "$r" BUSY)/$(val "$r" GOLD)/$(val "$r" BONUS_OPEN)/$(val "$r" BUSY_OPEN)/$(val "$r" AUDIT)" "true/$g0/false/false/true"
+p502n "at least one quest is now a busy-day easy one" "$(val "$r" TIERS | grep -c busy)" "1"
+t=$(val "$r" TIERS)
+r=$(hook --es test_p502b "busy"); echo "$r" | grep -E "^(BUSY|BUSY_OPEN)="
+p502n "a second busy tap changes nothing" "$(val "$r" BUSY)/$(val "$r" BUSY_OPEN)" "false/false"
+adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+r=$(hook --es test_p502b get)
+p502n "the busy day survives a restart" "$(val "$r" RULE)/$(val "$r" TIERS)/$(val "$r" AUDIT)" "2/$t/true"
+check p502n
+echo "P5-02n device checks failed: $p502n_fail"
+crashes=$((crashes + p502n_fail))
 fi
 if smoke_want "P5-02c"; then
 step "P5-02c local game master (D181), Hobbies Test only"
@@ -3479,6 +3510,43 @@ p502c "switched on again" "$(val "$r" GM_ON)" "true"
 check p502c
 echo "P5-02c device checks failed: $p502c_fail"
 crashes=$((crashes + p502c_fail))
+fi
+if smoke_want "P5-03a"; then
+step "P5-03a first win, combo and streak tier (D184-D186), Hobbies Test only"
+# Activation (D291): the app stamps first wins and combos from 04:00 of the NEXT game day after its safety copy, so a +1
+# today pays neither. The hook "on" pulls the stamp to now (test only; an emulator run can't wait for 04:00). Then the day's first win is paid once (a second +1 adds none), a
+# +1 in another moment pays the quiet combo, the ledger stays clean, and the backup (format 18, a format-17 app refuses
+# it) brings the stamp, the day record and the claims back exactly through the real restore engine without paying again.
+p503a_fail=0
+p503a() { if [ "$2" = "$3" ]; then echo "P5-03a ok: $1"; else echo "P5-03a FAILED: $1 (got '$2', expected '$3')"; p503a_fail=$((p503a_fail + 1)); fi; }
+if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
+r=$(hook --es test_p503a "off,plus"); echo "$r" | grep -E "^(PLUS|WINS_FROM_SET|ACTIVE_NOW|WINS_FROM_NEXT_DAY|FIRST_TODAY|TIER|TIER_VERSION|AUDIT)="
+p503a "not active yet: a +1 pays no first win; the app's activation stamps 04:00 of the NEXT game day" "$(val "$r" PLUS)/$(val "$r" ACTIVE_NOW)/$(val "$r" WINS_FROM_NEXT_DAY)/$(val "$r" FIRST_TODAY)" "ok/false/true/false"
+p503a "the streak tier is produced (version 1)" "$(val "$r" TIER_VERSION)" "1"
+# "freshday" (test only) gives today's surprise record room again and clears owed pity, so earlier sections' +1s can't
+# have filled the 3-a-day cap before the first win is checked (a full day correctly pays none).
+r=$(hook --es test_p503a "freshday,on,plus"); echo "$r" | grep -E "^(PLUS|ROOM|FIRST_TODAY|FIRSTS_TODAY|GOLD|AUDIT)="
+p503a "on: the first +1 of the day pays the first win once" "$(val "$r" PLUS)/$(val "$r" FIRST_TODAY)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "ok/true/1/true"
+r=$(hook --es test_p503a "plus"); echo "$r" | grep -E "^(PLUS|FIRSTS_TODAY|AUDIT)="
+p503a "a second +1 the same day pays no second first win" "$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "1/true"
+r=$(hook --es test_p503a "plus2"); echo "$r" | grep -E "^(PLUS2|COMBO2_TODAY|MOMENTS|AUDIT)="
+if [ "$(val "$r" MOMENTS)" -ge 2 ] 2>/dev/null; then
+  p503a "a +1 in another moment pays the quiet combo" "$(val "$r" PLUS2)/$(val "$r" COMBO2_TODAY)/$(val "$r" AUDIT)" "ok/true/true"
+else
+  echo "P5-03a note: only $(val "$r" MOMENTS) moment(s) with a current pick on this device: combo covered by the unit tests only"
+  p503a "no second moment: no combo, ledger clean" "$(val "$r" COMBO2_TODAY)/$(val "$r" AUDIT)" "false/true"
+fi
+c0=$(val "$r" CLAIMS)
+adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+r=$(hook --es test_p503a "round"); echo "$r" | grep -E "^(ROUND|FIRSTS_TODAY|CLAIMS|AUDIT)="
+p503a "after a restart nothing is paid again" "$(val "$r" FIRSTS_TODAY)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "1/$c0/true"
+r=$(hook --es test_p503a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
+p503a "backup format 18 (the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+r=$(hook --es test_p503a "touch,restore,round"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|WINS_FROM_SET|FIRSTS_TODAY|CLAIMS|AUDIT)="
+p503a "restore brings the stamp, day record and win claims back exactly and pays nothing again" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "Restored/true/true/1/true"
+hook --es test_p503a "off" > /dev/null
+echo "P5-03a device checks failed: $p503a_fail"
+crashes=$((crashes + p503a_fail))
 fi
 if smoke_want "P4-SAFE"; then
 step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"

@@ -486,7 +486,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("🔥 ${h.streak} day streak", color = C.Muted, fontSize = 12.sp)
+                        Text("🔥 ${h.streak} day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(h.streak)}", color = C.Muted, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -721,10 +721,17 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
     val readOnly by ctx.rpgStore.readOnly.collectAsState()
     Section("Daily quests") {
         GameMasterLine(h)
-        Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. Each gives 25 gold and a sticker (common to very rare). All three: +50 gold." +
+        val sized = h.questsSized
+        Text("Next daily quests at ${com.hobbies.tracker.system.resetTime(ctx)}. " +
+            (if (sized) "Sized to your own days: easy, normal and hard pay 25, 30 and 45 gold, each with a sticker (common to very rare). All three: +50 gold."
+            else "Each gives 25 gold and a sticker (common to very rare). All three: +50 gold.") +
             (if (h.quests.any { it.tier.isNotEmpty() } && h.quests.size < 3) " (The +50 needs three quests; days with fewer hobbies have none.)" else "") +
             if (h.quests.any { it.tier.isNotEmpty() }) " You can swap a quest once or skip it; nothing is lost." else "", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
+        // D291: one tap turns today's open quests easy (counting from now); the +50 is then out of reach.
+        if (!readOnly && h.questBusyOpen) com.hobbies.tracker.ui.components.TextAction("Busy day: make today's quests easy", {
+            scope.launch { if (!ctx.rpgStore.questAction("", replace = false, busy = true)) state.toast("Couldn't change today's quests.") }
+        }, description = "Busy day: make today's open quests easy, counting from now. The all-quests bonus is then off; nothing is lost.")
         if (h.quests.isEmpty()) Text("No quests today: start a title in one of your moments to get some tomorrow.", color = C.Faint, fontSize = 13.sp)
         h.quests.forEach { q ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -733,7 +740,11 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
                 Column(Modifier.weight(1f)) {
                     Text(q.text, color = if (q.done || q.skipped) C.Faint else C.Text)
                     if (q.skipped) Text("Skipped · no penalty", color = C.Faint, fontSize = 12.sp)
-                    else GlowBar((q.progress / q.target).toFloat().coerceIn(0f, 1f), C.Amber, height = 5.dp)
+                    else {
+                        // D291: size and pay on a sized day only (review A1/B3: the bar stays on every day).
+                        if (h.questsSized && q.gold > 0) Text("${tierWord(q.tier)} · ${q.gold} gold", color = C.Faint, fontSize = 12.sp)
+                        GlowBar((q.progress / q.target).toFloat().coerceIn(0f, 1f), C.Amber, height = 5.dp)
+                    }
                     // P5-02b: swap once or skip an open quest (not when it's done, not on a read-only hero).
                     if (!readOnly && !q.done && q.state == com.hobbies.tracker.rpg.QuestBook.OPEN) Row {
                         if (q.canReplace) com.hobbies.tracker.ui.components.TextAction("Swap", { scope.launch { if (!ctx.rpgStore.questAction(q.key, replace = true)) state.toast("Couldn't swap this quest.") } }, description = "Swap this quest for another one")
@@ -748,10 +759,10 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
     val r = h.raid
     Section("⚔️ Weekly raid") {
         val hobbies = if (r.targetMoments == 1) "1 hobby" else "at least ${r.targetMoments} different hobbies"
-        Text("Spend ${r.targetMinutes / 60} hours on $hobbies this week. Raids and boss kills are the only way to get epic, legendary and deity stickers.", color = C.Muted, fontSize = 12.sp)
+        Text("Spend ${hm(r.targetMinutes)} on $hobbies this week. Raids and boss kills are the only way to get epic, legendary and deity stickers.", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         GlowBar((r.minutes / r.targetMinutes.toFloat()).coerceIn(0f, 1f), Color(0xFFB57BFF), height = 8.dp)
-        Text("${r.minutes / 60}h ${r.minutes % 60}m of ${r.targetMinutes / 60}h · ${r.moments.coerceAtMost(r.targetMoments)}/${r.targetMoments} hobbies · ends ${r.endsOn.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}" + if (r.done) " · cleared ✅" else "", color = C.Muted, fontSize = 12.sp)
+        Text("${r.minutes / 60}h ${r.minutes % 60}m of ${hm(r.targetMinutes)} · ${r.moments.coerceAtMost(r.targetMoments)}/${r.targetMoments} hobbies · ends ${r.endsOn.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}" + if (r.done) " · cleared ✅" else "", color = C.Muted, fontSize = 12.sp)
     }
 }
 
@@ -935,4 +946,15 @@ private fun StickerDetail(s: Sticker, owned: Int, onClose: () -> Unit) {
             Text("Tilt your phone or drag across the sticker", color = C.Faint, fontSize = 12.sp)
         }
     }
+}
+
+/** D291 (review B2): a raid target that may end in a half hour ("5h 30m", "6h"). */
+private fun hm(min: Int) = if (min % 60 == 0) "${min / 60}h" else "${min / 60}h ${min % 60}m"
+
+/** D291: the size word shown under a quest. */
+private fun tierWord(t: String) = when (t) {
+    com.hobbies.tracker.rpg.QuestBook.EASY -> "Easy"
+    com.hobbies.tracker.rpg.QuestBook.BUSY -> "Easy (busy day)"
+    com.hobbies.tracker.rpg.QuestBook.EPIC -> "Hard"
+    else -> "Normal"
 }

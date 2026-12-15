@@ -187,6 +187,8 @@ Kit defaults D01–D19 are recommendations until the owner approves them for a b
 
 11. **D290 (owner, 2026-12-15).** RISKY save-format and migration PRs also merge automatically once ChatGPT and both internal reviewers are ≥ 9.0, the emulator run is green on the final code and the owner has said "phone ok" for it. Signing and release stay owner-merged.
 
+12. **D310 (owner, 2026-12-15).** All merges into `integration` are automatic once the checks pass (reviewers ≥ 9.0, green tests and emulator run, ChatGPT review done for RISKY or save-format/sync/IDs work). No owner phone OK is needed to merge; phone sessions are occasional. Owner-merged only: release/main, signing, secrets, money limits/servers and the merge rules.
+
 Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → Claude implements on a new branch, tests, writes the report, phone steps and a review prompt → owner phone test → ChatGPT review (score, defects, carry-forwards) → acceptance or one closeout → owner confirms → next batch. (After P4-03 acceptance, item 6 applies: internal reviewer subagents first, ChatGPT once per RISKY batch and at each phase end.)
 
 ## 8. How to update this file

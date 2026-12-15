@@ -160,4 +160,6 @@ Date | batch | commit/version | changes | tests/evidence | owner approval | deci
 - 2026-12-14: P5-02b build (saved quests/raid, personal goals, folded-ledger id set; RISKY, backup format 17): owner card D182 (numbers later), build rules D183.
 - 2026-12-14: P5-02c build (local game master, LOW-RISK, D181): display-only line above the daily quests, validator, phone-only switch on by default (owner card); reviews 9.3 / 8.4, fixes applied (`reports/P5-02c.md`).
 - 2026-12-14: P5-02c technically ACCEPTED (final 9.3 / 9.3, targeted emulator green, Hobbies Test 446); PR #53 waits for the owner's merge.
+- 2026-12-15: P5-03a build (first win, quiet combo, streak tiers; RISKY, backup format 18; pay features off until the numbers card + activation): internal round 1 9.1 / 8.7, fixes applied (`reports/P5-03a.md`).
+- 2026-12-15: P5-02b numbers follow-up built (D291 "Balanced": sized quests, busy day, sized raid, goal pay); simulator rpg/sim/QuestNumbersSimTest.kt.
 - 2026-12-15: P5-08p companion rig proof (LOW-RISK, Hobbies Test only, D217): two code-drawn puppet companions beside the hero (four-legged, bird), five actions, 3/4/5 forms, local evolution clip; reviews 8.8 / 8.4, one fix round, final 9.3 / 9.2 (`reports/P5-08p.md`). Paid lab pictures wait for a G07 envelope card; D222 taste card goes to the owner.

@@ -55,6 +55,14 @@ data class WeekAssign(
  */
 object QuestBook {
     const val RULE = 1
+    /**
+     * D291 (numbers card "Balanced"): a day or week planned from this rule on is sized from the owner's own history and
+     * pays by size. It is the "from" stamp of rule 5: days saved under [RULE] keep their fixed size and 25 gold forever.
+     */
+    const val SIZED = 2
+    /** D291: a slot turned easy by "Busy day" (sized and paid as easy; that day's all-quests bonus is then out of reach). */
+    const val BUSY = "busy"
+    const val EASY = "easy"
     const val ADVENTURE = "adventure"
     const val EPIC = "epic"
     const val OPEN = "open"
@@ -92,14 +100,43 @@ object QuestBook {
         return s.copy(questsFrom = Stable.dayKey(today.plusDays(1)), raidsFrom = Stable.dayKey(DayRules.weekStart(today).plusDays(7)))
     }
 
-    /** A fresh assignment for [d]: one slot per hobby going (favourite first when it is going), at most 3. */
-    fun assignDay(d: LocalDate, eligible: Set<Moment>, fav: Moment?): DayAssign {
+    /**
+     * A fresh assignment for [d]: one slot per hobby going (favourite first when it is going), at most 3. With [typ]
+     * (D291) the day is [SIZED]: the slots are normal, easy and hard in that order, each sized from its hobby's
+     * typical day before [d]; without it, today's fixed sizes ([RULE]).
+     */
+    fun assignDay(d: LocalDate, eligible: Set<Moment>, fav: Moment?, typ: ((Moment) -> Double?)? = null): DayAssign {
         val order = KEYS.keys.filter { it in eligible }.shuffled(java.util.Random(d.toEpochDay() * 7919 + 1))
         val moments = (listOfNotNull(fav?.takeIf { it in order }) + order).distinct().take(3)
+        if (typ != null) return DayAssign(rule = SIZED, slots = moments.mapIndexed { i, m ->
+            val tier = SIZED_TIERS[i]
+            QuestSlot(KEYS.getValue(m).first(), tier, QuestSizes.target(m, tier, typ(m), QuestSizes.BALANCED), m.name)
+        })
         return DayAssign(slots = moments.map { m ->
             val k = KEYS.getValue(m).first()
             QuestSlot(k, tierOf(k), def(k)!!.target, m.name)
         })
+    }
+
+    /** D291: the sizes of a [SIZED] day's slots, in slot order (favourite first). */
+    val SIZED_TIERS = listOf(ADVENTURE, EASY, EPIC)
+
+    /**
+     * D291: a hobby's typical day before [d]: the median amount (in its quest's unit) of its active game days among the
+     * [QuestSizes.WINDOW] days before [d]; null with fewer than [QuestSizes.MIN_DAYS] such days (then today's size).
+     */
+    fun typical(m: Moment, d: LocalDate, logs: List<LogEntry>, dayOf: (Long) -> LocalDate): Double? {
+        val q = def(KEYS[m]?.first() ?: return null) ?: return null
+        val from = d.minusDays(QuestSizes.WINDOW.toLong())
+        val byDay = logs.filter { l -> dayOf(l.at).let { !it.isBefore(from) && it.isBefore(d) } }.groupBy { dayOf(it.at) }
+        return QuestSizes.typical(byDay.values.map { q.measure(it) })
+    }
+
+    /** D291: the minutes of each of the 4 RPG weeks before the week starting [monday] (the raid's typical week). */
+    fun weekMinutes(monday: LocalDate, logs: List<LogEntry>, dayOf: (Long) -> LocalDate): List<Int> = (1..4).map { k ->
+        val s = monday.minusWeeks(k.toLong())
+        val e = s.plusDays(6)
+        logs.filter { l -> dayOf(l.at).let { !it.isBefore(s) && !it.isAfter(e) } }.sumOf { it.minutes }
     }
 
     private fun claimedKeys(claimed: Set<String>, d: LocalDate): List<String> {
@@ -111,7 +148,10 @@ object QuestBook {
      * Brings the saved days and weeks up to date (called by [Rpg.hero] on a migrated hero): drops closed days and weeks,
      * rebuilds a day or week that has claims but no record (closed), and writes the assignment of each open new day.
      */
-    fun fix(s: StableRewards, start: LocalDate, today: LocalDate, eligible: Set<Moment>, fav: Moment?, claimed: Set<String>): StableRewards {
+    fun fix(
+        s: StableRewards, start: LocalDate, today: LocalDate, eligible: Set<Moment>, fav: Moment?, claimed: Set<String>,
+        logs: List<LogEntry>? = null, dayOf: (Long) -> LocalDate = { Rpg.gameDay(it) },
+    ): StableRewards {
         val from = Stable.openQuestFrom(s, start, today)
         // Closeout F01 (+ final verification N1): a saved day dropped from the window is never planned again: the floor
         // moves just past the newest dropped record and never back, so a clock set back can't reopen it. It moves only
@@ -128,7 +168,8 @@ object QuestBook {
                 val got = claimedKeys(claimed, d)
                 when {
                     got.isNotEmpty() || "questall:$d" in claimed -> a[k] = DayAssign(slots = got.map { QuestSlot(it, tierOf(it), def(it)?.target ?: 0.0, def(it)?.moment?.name ?: "") }, closed = true)
-                    isNew(s, d) -> a[k] = assignDay(d, eligible, fav)
+                    // D291: only today is planned sized; a missed earlier day of the window keeps today's fixed rule.
+                    isNew(s, d) -> a[k] = assignDay(d, eligible, fav, if (logs != null && d == today) { m -> typical(m, d, logs, dayOf) } else null)
                 }
             }
             d = d.plusDays(1)
@@ -146,7 +187,12 @@ object QuestBook {
             val now = DayRules.weekStart(today)
             while (!w.isAfter(now)) {
                 val k = Stable.dayKey(w)
-                if (k !in r) r[k] = if ("raid:$w" in claimed) WeekAssign(closed = true) else WeekAssign(moments = eligible.count { it in KEYS }.coerceIn(1, 3))
+                if (k !in r) r[k] = when {
+                    "raid:$w" in claimed -> WeekAssign(closed = true)
+                    // D291: the current week (only) is sized from the 4 weeks before it.
+                    logs != null && w == now -> WeekAssign(rule = SIZED, minutes = QuestSizes.raidMinutes(weekMinutes(w, logs, dayOf), QuestSizes.BALANCED), moments = eligible.count { it in KEYS }.coerceIn(1, 3))
+                    else -> WeekAssign(moments = eligible.count { it in KEYS }.coerceIn(1, 3))
+                }
                 w = w.plusWeeks(1)
             }
             val rf = raidFloor?.let { Stable.dayKey(it) } ?: s.raidFloor
@@ -165,9 +211,10 @@ object QuestBook {
         return a.slots.filter { it.state != REPLACED }.mapNotNull { sl ->
             val q = def(sl.key) ?: return@mapNotNull null
             val title = q.moment?.let { titles[it] }
-            val text = if (title != null && q.story != null) q.story.invoke(Rpg.shortTitle(title)) else q.text
+            val text = if (a.rule >= SIZED) sizedText(sl, title?.let { Rpg.shortTitle(it) })
+                else if (title != null && q.story != null) q.story.invoke(Rpg.shortTitle(title)) else q.text
             Quest("quest:$d:${sl.key}", text, q.emoji, q.measure(dayLogs.filter { it.at >= sl.since }), sl.target,
-                state = if (shut) CLOSED else sl.state, tier = sl.tier)
+                state = if (shut) CLOSED else sl.state, tier = sl.tier, gold = goldOf(a, sl))
         }
     }
 
@@ -175,7 +222,7 @@ object QuestBook {
      * True when the all-quests bonus can still be earned on this day: not closed, no slot skipped, and (D182, until the
      * owner's numbers card) three quests to do, as today, so a day with fewer hobbies never makes the bonus cheaper.
      */
-    fun bonusPossible(a: DayAssign): Boolean = !closed(a) && a.slots.none { it.state == SKIPPED } && a.slots.count { it.state == OPEN } >= BONUS_QUESTS
+    fun bonusPossible(a: DayAssign): Boolean = !closed(a) && a.slots.none { it.state == SKIPPED || it.tier == BUSY } && a.slots.count { it.state == OPEN } >= BONUS_QUESTS
 
     /** D182: the all-quests bonus needs three quests (today's rule) until the numbers card. */
     const val BONUS_QUESTS = 3
@@ -194,11 +241,38 @@ object QuestBook {
         val room = (DAY_QUESTS - paid.size).coerceAtLeast(0)
         val done = qs.filter { it.done }
         val out = (done.filter { it.id in paid } + done.filter { it.id !in paid }.take(room))
-            .map { RpgEvent(it.id, "quest", g(25), 0, "daily", "Quest done: ${it.text}") }.toMutableList()
+            .map { RpgEvent(it.id, "quest", g(it.gold), 0, "daily", "Quest done: ${it.text}") }.toMutableList()
         // The bonus only when every quest of the saved day is done AND paid through this record (never on joined claims).
         val all = qs.isNotEmpty() && qs.all { it.done } && paid.all { p -> qs.any { it.id == p } } && qs.size <= DAY_QUESTS
         if (bonusPossible(a) && all) out += RpgEvent("questall:$d", "questall", g(50), 1, null, "All daily quests done")
         return out
+    }
+
+    /** D291: a slot's gold: by size on a [SIZED] day, today's 25 on a day saved under the fixed rule. */
+    fun goldOf(a: DayAssign, sl: QuestSlot): Int = if (a.rule >= SIZED) QuestSizes.BALANCED.tier(sl.tier).gold else 25
+
+    /** D291: the wording of a sized quest, from its hobby and target. */
+    fun sizedText(sl: QuestSlot, title: String?): String {
+        val n = sl.target
+        fun num(x: Double) = if (x % 1.0 == 0.0) x.toInt().toString() else String.format(java.util.Locale.ROOT, "%.1f", x)
+        fun time(min: Double): String {
+            val m = min.toInt()
+            return when {
+                m < 60 -> "$m minutes"
+                m % 60 == 0 -> "${m / 60} hour" + (if (m == 60) "" else "s")
+                else -> "${m / 60} h ${m % 60} min"
+            }
+        }
+        val of = title?.let { " of $it" } ?: ""
+        return when (Moment.entries.firstOrNull { it.name == sl.moment }) {
+            Moment.QUICK -> "Read ${num(n)} chapter${if (n == 1.0) "" else "s"}" + (title?.let { " of $it" } ?: " of manga")
+            Moment.CAR -> "Listen to ${time(n)}" + (title?.let { " of $it" } ?: " of your audiobook")
+            Moment.BEDTIME -> "Watch ${num(n)} episode${if (n == 1.0) "" else "s"}$of"
+            Moment.DECK -> "Play ${time(n)}" + (title?.let { " of $it" } ?: " on the Steam Deck")
+            Moment.BIG_SCREEN -> "Play ${time(n)}" + (title?.let { " of $it" } ?: " on the big screen")
+            Moment.KOBO -> "Read ${num(n)}%" + (title?.let { " of $it" } ?: " of your Kobo book")
+            null -> def(sl.key)?.text ?: ""
+        }
     }
 
     /** Closeout F02: the most quests one game day pays (plus one all-quests bonus, paid once by its id). */
@@ -216,13 +290,17 @@ object QuestBook {
      * Replaces today's open slot [key] once (free, deterministic from the day, not rerollable): another eligible quest of
      * the same size if there is one, else any other; it counts only logs made from [now]. Null when not allowed.
      */
-    fun replace(s: StableRewards, d: LocalDate, key: String, eligible: Set<Moment>, doneKeys: Set<String>, now: Long): StableRewards? {
+    fun replace(s: StableRewards, d: LocalDate, key: String, eligible: Set<Moment>, doneKeys: Set<String>, now: Long, typ: ((Moment) -> Double?)? = null): StableRewards? {
         val a = s.assign[Stable.dayKey(d)] ?: return null
         if (closed(a)) return null
         val sl = a.slots.firstOrNull { it.key == key && it.state == OPEN } ?: return null
         if (sl.swap || key in doneKeys) return null
         val c = candidate(d, a, sl, eligible) ?: return null
-        val slots = a.slots.map { if (it === sl) it.copy(state = REPLACED) else it } + QuestSlot(c, tierOf(c), def(c)!!.target, momentOf(c)!!.name, since = now, swap = true)
+        val m = momentOf(c)!!
+        // D291: on a sized day the replacement keeps the slot's size, measured on the new hobby's typical day.
+        val next = if (a.rule >= SIZED) QuestSlot(c, sl.tier, QuestSizes.target(m, sl.tier, typ?.invoke(m), QuestSizes.BALANCED), m.name, since = now, swap = true)
+            else QuestSlot(c, tierOf(c), def(c)!!.target, m.name, since = now, swap = true)
+        val slots = a.slots.map { if (it === sl) it.copy(state = REPLACED) else it } + next
         return s.copy(assign = s.assign + (Stable.dayKey(d) to a.copy(slots = slots)))
     }
 
@@ -235,13 +313,36 @@ object QuestBook {
         return s.copy(assign = s.assign + (Stable.dayKey(d) to a.copy(slots = slots)))
     }
 
+    /**
+     * D291 "Busy day": on today's [SIZED] day, turns every open slot that isn't done into its easy version ([BUSY]),
+     * counting only logs from [now]. Done slots keep their pay; the all-quests bonus of that day is then out of reach.
+     * No gold, XP, streak or HP change. Null when nothing would change.
+     */
+    fun busyDay(s: StableRewards, d: LocalDate, doneKeys: Set<String>, now: Long, typ: (Moment) -> Double?): StableRewards? {
+        val a = s.assign[Stable.dayKey(d)] ?: return null
+        if (closed(a) || a.rule < SIZED) return null
+        var changed = false
+        val slots = a.slots.map { sl ->
+            val m = Moment.entries.firstOrNull { it.name == sl.moment }
+            // Review A3/B7: a slot that is already easy keeps its progress (nothing to make smaller).
+            if (sl.state != OPEN || sl.key in doneKeys || sl.tier == BUSY || sl.tier == EASY || m == null) sl
+            else { changed = true; sl.copy(tier = BUSY, target = QuestSizes.target(m, BUSY, typ(m), QuestSizes.BALANCED), since = now) }
+        }
+        return if (!changed) null else s.copy(assign = s.assign + (Stable.dayKey(d) to a.copy(slots = slots)))
+    }
+
+    /** D291: true when "Busy day" can still change today's saved day. */
+    fun busyPossible(a: DayAssign, doneKeys: Set<String>): Boolean =
+        !closed(a) && a.rule >= SIZED && a.slots.any { it.state == OPEN && it.key !in doneKeys && it.tier != BUSY && it.tier != EASY }
+
     private fun momentOf(key: String): Moment? = KEYS.entries.firstOrNull { key in it.value }?.key
 
     /** The replacement for [sl]: a key not used that day, on a hobby going and not held by another open slot. */
     fun candidate(d: LocalDate, a: DayAssign, sl: QuestSlot, eligible: Set<Moment>): String? {
         val used = a.slots.map { it.key }.toSet()
         val held = a.slots.filter { it !== sl && it.state != REPLACED }.map { it.moment }.toSet()
-        val pool = KEYS.filterKeys { it in eligible && it.name !in held }.values.flatten().filter { it !in used }
+        // D291: a sized day offers each hobby's usual key only (the size comes from the slot, not the key).
+        val pool = KEYS.filterKeys { it in eligible && it.name !in held }.values.map { if (a.rule >= SIZED) it.take(1) else it }.flatten().filter { it !in used }
             .shuffled(java.util.Random(d.toEpochDay() * 7919 + 2))
         return pool.firstOrNull { tierOf(it) == sl.tier } ?: pool.firstOrNull()
     }

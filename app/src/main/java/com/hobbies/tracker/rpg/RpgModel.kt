@@ -98,6 +98,10 @@ data class SurpriseGift(
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val held: Int = 0,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val heldShards: Int = 0,
+    /** P5-03a (C05): a first win's or combo's paying log, so Undo finds it without parsing the day-keyed id. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val log: Long? = null,
+    /** P5-03a: the distinct moments a combo needs to stay earned (2 or 3; 0 = not a combo). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val need: Int = 0,
 )
 
 /** Everything about the hero that is chosen or earned once (the rest is worked out from your hobby history). */

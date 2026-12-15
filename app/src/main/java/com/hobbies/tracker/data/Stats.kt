@@ -38,6 +38,8 @@ data class Snapshot(
      * created or changed after it is never settled from this copy (a title added after the read is not missing).
      */
     val readAt: Long = 0,
+    /** P5-03a: the moments switched off while this copy was read (Kobo off, D100); a combo never counts them. */
+    val offMoments: Set<Moment> = emptySet(),
 ) {
     companion object {
         /** B03b: the day clock of a save without a hero: the phone's zone, and the switch-over moment kept in the settings. */

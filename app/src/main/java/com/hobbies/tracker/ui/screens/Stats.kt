@@ -123,7 +123,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                BigStat("🔥", "${s.currentStreak}", "day streak", C.Amber, Modifier.weight(1f))
+                BigStat("🔥", "${s.currentStreak}", "day streak" + com.hobbies.tracker.rpg.DayWins.tierOf(s.currentStreak).let { if (it.emoji.isEmpty()) "" else " ${it.emoji}" }, C.Amber, Modifier.weight(1f))
                 BigStat("🏅", "${s.bestStreak}", "best streak", C.Rose, Modifier.weight(1f))
                 BigStat("🏁", "${s.finished()}", "finished", Color(0xFF7BE495), Modifier.weight(1f))
             }

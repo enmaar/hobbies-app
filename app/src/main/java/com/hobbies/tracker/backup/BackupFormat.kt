@@ -90,9 +90,16 @@ import java.security.MessageDigest
  *   a word (saved days re-judged by the old rules, goals lost), so the version goes up and those apps refuse the file.
  *   v1–v16 files still restore exactly (empty fields are not written); they mean "not switched yet": the next reward
  *   round switches again from the next day, and days with claims but no record are rebuilt from the claims and closed.
+ * - v18 (P5-03a, D184–D186, owner GO 2026-12-14): the same layout; the hero may carry `stable.winsFrom` (first wins and
+ *   combos count from there; 0 = off, as P5-03a ships), per day `stable.surpriseDays.<day>.moms` / `.wins` (the moments
+ *   seen and the frozen first-win/combo gold) and per recent gift `log` / `need` (what Undo checks). A format-17 app would
+ *   drop them without a word (a redo could pay a different amount, Undo could not find a first win), so the version goes
+ *   up and those apps refuse the file. v1–v17 files still restore exactly (empty fields are not written) and mean "off".
+ *   ChatGPT closeout F02 (same format, unreleased): `stable.winsFloor` (days before it never pay a first win or combo;
+ *   never moved back) and `stable.undoShort` entries now kept 8 days (a win's also while its day is open).
  */
 object BackupFormat {
-    const val CURRENT = 17
+    const val CURRENT = 18
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

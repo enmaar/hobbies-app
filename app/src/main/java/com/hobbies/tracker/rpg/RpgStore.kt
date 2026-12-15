@@ -33,6 +33,8 @@ class RpgStore(private val context: Context) {
         const val SAFETY_TAG = "p414b"
         /** P5-02b: the safety copy made once before the switch-over to saved quests and raids. */
         const val SWITCH_TAG = "p502b"
+        /** P5-03a: the safety copy before first wins and combos are switched on (when the quests already switched). */
+        const val WINS_TAG = "p503a"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -151,7 +153,7 @@ class RpgStore(private val context: Context) {
      * Replaces (once) or skips today's open quest [key]. Nothing is paid or taken: no gold, XP, streak or HP change.
      * Checked again on the saved hero under the lock (a done slot is locked). True when saved.
      */
-    suspend fun questAction(key: String, replace: Boolean): Boolean {
+    suspend fun questAction(key: String, replace: Boolean, busy: Boolean = false): Boolean {
         if (!canMark()) return false
         // Closeout F03: bound to the save it starts on BEFORE anything is read; a restore or online replacement after this
         // point makes the whole action a no-op (checked again in the locked save).
@@ -173,7 +175,13 @@ class RpgStore(private val context: Context) {
             if (st.stable.assign[day] == null) return@update st
             val locked = QuestBook.lockedKeys(today, h.quests.filter { it.done }.map { it.key }.toSet(), st.claimed)
             val active = snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet()
-            val n = if (replace) QuestBook.replace(st.stable, today, key, active, locked, now) else QuestBook.skip(st.stable, today, key, locked)
+            // D291: a sized replacement or busy-day slot is measured on the hobby's typical day before today.
+            val typ = { m: com.hobbies.tracker.data.Moment -> QuestBook.typical(m, today, snap.logs, h.clock::gameDay) }
+            val n = when {
+                busy -> QuestBook.busyDay(st.stable, today, locked, now, typ)
+                replace -> QuestBook.replace(st.stable, today, key, active, locked, now, typ)
+                else -> QuestBook.skip(st.stable, today, key, locked)
+            }
             val a = n?.assign?.get(day)
             if (a == null) st else { ok = true; st.copy(stable = st.stable.copy(assign = st.stable.assign + (day to a))) }
         }
@@ -222,7 +230,7 @@ class RpgStore(private val context: Context) {
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
         val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return false
-        val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off))
+        val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off)
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
         runCatching { inbox?.reconcile(snap.items) }
@@ -238,9 +246,9 @@ class RpgStore(private val context: Context) {
         // Closeout F04: the copy counts only for the save it was made of (restore + replacement generation); the locked save
         // below refuses a round whose restore generation moved, and [switchSave] refuses one whose hero was replaced.
         val switchSave = markGuard.current()
-        val switchOk = switchSave != null && switchSave.restore == restoreGen && (switchCopyFor == switchSave || (!QuestBook.switched(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val switchOk = switchSave != null && switchSave.restore == restoreGen && (switchCopyFor == switchSave || ((!QuestBook.switched(_state.value.stable) || _state.value.stable.winsFrom == 0L) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
-            com.hobbies.tracker.backup.Backups.safetyCopy(context, SWITCH_TAG)
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, if (!QuestBook.switched(_state.value.stable)) SWITCH_TAG else WINS_TAG)
         }.onFailure { CrashLog.error(context, "P5-02b safety copy", it) }.isSuccess).also { if (it) switchCopyFor = switchSave })
         var stale = false
         val commit = book.update { start ->
@@ -330,6 +338,9 @@ class RpgStore(private val context: Context) {
             else -> "+${e.gold} gold"
         }
         return when (e.kind) {
+            // P5-03a: quiet lines (no nudge, D185); at night or in the car they wait like every surprise (D187, D188).
+            DayWins.FIRST -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "First win of the day!", what) to "First win · $what"
+            DayWins.COMBO -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, e.label, what) to "${e.label} · $what"
             "crit" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("boss_kill", 0xFFFF5A7A, "Critical hit!", "${e.label.removePrefix("Critical hit on ")} · $what") to "Critical hit · $what"
             "lucky" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("level_up", s?.rarity?.color ?: 0xFF50A0FF, "Lucky find!", what) to "Lucky find · $what"
             else -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "Mystery chest!", what) to "Mystery chest · $what"
