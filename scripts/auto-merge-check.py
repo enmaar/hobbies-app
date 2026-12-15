@@ -5,6 +5,10 @@ Runs in .github/workflows/auto-merge.yml, never in a Claude session (sessions st
 It merges a pull request ONLY when every check below passes; anything else stays for the owner to merge.
 
   * DOCS: every changed file is a .md file outside the never-auto list (rules, hooks, workflows, frozen files).
+  * RISKY (D290): only save-format or migration PRs ("Kind: save format|migration"), none of the always-owner files
+    (rules, CI, signing, build, release, online database, money, privacy); "Reviewers: a / b" and "ChatGPT: x" all
+    >= 9.0; the `phone-ok` label AND a "Phone OK:" comment quoting the owner, both added after the last commit; the
+    same green build + emulator run and up-to-date checks as LOW-RISK.
   * LOW-RISK: no changed file is on the never-auto list (save data, backups, sync, IDs, money, privacy, signing,
     build setup, rules); the PR body says "Risk: LOW-RISK", "Sync/IDs/save format: no" and
     "Reviewers: <a> / <b>" with both scores >= 9.0; the "Build APK" run AND a real (not skipped) emulator run
@@ -23,18 +27,25 @@ import re
 import subprocess
 import sys
 
-# Never merged automatically, whatever the label says (owner merges these).
-NEVER_AUTO = [
+# Never merged automatically, whatever the label or class (owner merges these): rules, CI, signing, build setup,
+# release, online database, permissions, money and private data.
+ALWAYS_OWNER = [
     "CLAUDE.md", "*/CLAUDE.md", ".claude/*", ".github/*",            # rules, safety locks, CI, signing checks
     "master-kit/prompts/B2[6-9].md", "master-kit/prompts/B[34]?.md",  # frozen (D94/D95)
     "master-kit/v1.1/MANIFEST.tsv", "*.pdf",
-    "app/schemas/*", "*Migration*", "*Database*.kt",                 # Room schema / data migrations (rule 7)
-    "*/backup/*", "*/sync/*", "*/cloud/*", "supabase/*",              # backup format, sync, online data (rules 8, 19)
-    "*/rpg/*Ledger*", "*Ids*.kt", "*Id.kt", "scripts/ids-check*",       # stable IDs and the reward ledger (rules 4, 5)
+    "supabase/*",                                                     # online data (rule 8)
     "*/generation/*", "*/privatebox/*", "*/prayer/*",                 # money gateway, encryption, private data (14, 16)
     "*.keystore", "*.jks", "*.gradle", "*.gradle.kts", "gradle/*", "gradle.properties",  # signing, build, libraries
     "*AndroidManifest.xml",                                           # permissions
 ]
+# Save format and migrations: never in the docs or LOW-RISK class; allowed only in the RISKY class (D290), which
+# also needs ChatGPT >= 9.0, both reviewers >= 9.0 and the owner's phone OK given after the last commit.
+RISKY_ONLY = [
+    "app/schemas/*", "*Migration*", "*Database*.kt",                 # Room schema / data migrations (rule 7)
+    "*/backup/*", "*/sync/*", "*/cloud/*",                            # backup format, sync (rule 19)
+    "*/rpg/*Ledger*", "*Ids*.kt", "*Id.kt", "scripts/ids-check*",       # stable IDs and the reward ledger (rules 4, 5)
+]
+NEVER_AUTO = ALWAYS_OWNER + RISKY_ONLY
 MIN_SCORE = 9.0
 
 
@@ -42,16 +53,33 @@ def matches(path, patterns):
     return any(fnmatch.fnmatch(path, p) for p in patterns)
 
 
+def scores_ok(body, name, count):
+    m = re.search(r"^\s*" + name + r":\s*(\d+(?:\.\d+)?)" + (r"\s*/\s*(\d+(?:\.\d+)?)" if count == 2 else ""),
+                  body, re.M | re.I)
+    return bool(m) and min(float(g) for g in m.groups()) >= MIN_SCORE
+
+
 def classify(files, body):
-    """Returns ("docs" | "low-risk", None) or (None, reason it stays with the owner)."""
+    """Returns ("docs" | "low-risk" | "risky", None) or (None, reason it stays with the owner)."""
     if not files:
         return None, "no changed files"
+    body = body or ""
+    if re.search(r"^\s*Risk:\s*RISKY\b", body, re.M | re.I):
+        owner = [f for f in files if matches(f, ALWAYS_OWNER)]
+        if owner:
+            return None, "RISKY PR touches owner-merge files (signing, build, release, rules, money, privacy): " + ", ".join(owner[:5])
+        if not re.search(r"^\s*Kind:\s*(save format|migration)\b", body, re.M | re.I):
+            return None, "RISKY auto-merge covers only save-format and migration PRs ('Kind: save format' or 'Kind: migration')"
+        if not scores_ok(body, "Reviewers", 2):
+            return None, "RISKY needs 'Reviewers: a / b' with both >= 9.0"
+        if not scores_ok(body, "ChatGPT", 1):
+            return None, "RISKY needs 'ChatGPT: x' >= 9.0"
+        return "risky", None
     blocked = [f for f in files if matches(f, NEVER_AUTO)]
     if all(f.endswith(".md") for f in files) and not blocked:
         return "docs", None
     if blocked:
         return None, "touches owner-merge files: " + ", ".join(blocked[:5])
-    body = body or ""
     if not re.search(r"^\s*Risk:\s*LOW-RISK\b", body, re.M | re.I):
         return None, "PR body has no 'Risk: LOW-RISK' line"
     if not re.search(r"^\s*Sync/IDs/save format:\s*no\b", body, re.M | re.I):
@@ -81,6 +109,22 @@ def green_on(repo, sha, workflow_name, need_job=None):
     return True
 
 
+def phone_ok_after_head(repo, number, sha, labels):
+    """D290: the owner's phone OK must be newer than the last commit. Claude adds the `phone-ok` label and a PR comment
+    starting 'Phone OK:' that quotes the owner's message, only after the owner said it; both must postdate the head."""
+    if "phone-ok" not in labels:
+        return "RISKY needs the `phone-ok` label (added only after the owner says the phone test is OK)"
+    head_time = gh(f"repos/{repo}/commits/{sha}")["commit"]["committer"]["date"]
+    events = gh(f"repos/{repo}/issues/{number}/events?per_page=100")
+    added = [e["created_at"] for e in events if e["event"] == "labeled" and e["label"]["name"] == "phone-ok"]
+    if not added or max(added) <= head_time:
+        return "`phone-ok` was added before the last commit: the phone test must cover the final code (remove and re-add it after a new OK)"
+    comments = gh(f"repos/{repo}/issues/{number}/comments?per_page=100")
+    if not any(c["body"].lstrip().lower().startswith("phone ok:") and c["created_at"] > head_time for c in comments):
+        return "no 'Phone OK:' comment quoting the owner after the last commit"
+    return None
+
+
 def check_pr(repo, number):
     pr = gh(f"repos/{repo}/pulls/{number}")
     labels = {l["name"] for l in pr["labels"]}
@@ -105,7 +149,11 @@ def check_pr(repo, number):
     kind, reason = classify(files, pr["body"])
     if not kind:
         return None, reason
-    if kind == "low-risk":
+    if kind == "risky":
+        why = phone_ok_after_head(repo, number, pr["head"]["sha"], labels)
+        if why:
+            return None, why
+    if kind in ("low-risk", "risky"):
         sha = pr["head"]["sha"]
         if not green_on(repo, sha, "Build APK"):
             return None, "Build APK (unit tests) is not green on the head commit yet"
@@ -117,6 +165,7 @@ def check_pr(repo, number):
 
 
 def self_test():
+    risky = "Risk: RISKY\nKind: save format\nReviewers: 9.1 / 9.3\nChatGPT: 9.2\n"
     ok_body = "Risk: LOW-RISK\nSync/IDs/save format: no\nReviewers: 9.3 / 9.1\n"
     cases = [
         (["master-kit/reports/P5-03_design.md", "master-kit/DECISIONS.md"], "", "docs"),
@@ -140,6 +189,17 @@ def self_test():
         (["supabase/migrations/1.sql"], ok_body, None),
         (["docs.md", "app/src/main/java/com/hobbies/tracker/ui/X.kt"], "", None),
         ([], ok_body, None),
+        # D290 RISKY class
+        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt", "app/schemas/x/31.json"], risky, "risky"),
+        (["app/src/main/java/com/hobbies/tracker/data/AppDatabase.kt"], risky.replace("save format", "migration"), "risky"),
+        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("Kind: save format", "Kind: signing"), None),
+        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("ChatGPT: 9.2", "ChatGPT: 8.8"), None),
+        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("ChatGPT: 9.2\n", ""), None),
+        (["app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt"], risky.replace("9.1 / 9.3", "9.1 / 8.9"), None),
+        (["app/build.gradle.kts", "app/src/main/java/com/hobbies/tracker/backup/B.kt"], risky, None),
+        ([".github/workflows/build.yml"], risky, None),
+        (["app/src/main/java/com/hobbies/tracker/generation/Gateway.kt"], risky, None),
+        (["supabase/migrations/2.sql"], risky, None),
     ]
     bad = 0
     for files, body, want in cases:
@@ -163,7 +223,7 @@ def main():
             continue
         gh("-X", "PUT", f"repos/{repo}/pulls/{n}/merge", "-f", "merge_method=merge", "-f", f"sha={info}")
         gh("-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f",
-           f"body=Merged automatically under D198 ({kind}): every auto-merge check passed on commit {info[:7]}. "
+           f"body=Merged automatically under D198/D290 ({kind}): every auto-merge check passed on commit {info[:7]}. "
            "The owner can stop this any time: remove the `auto-merge` label, add `hold`, or disable the Auto-merge workflow.")
         print(f"PR #{n}: merged ({kind})")
 

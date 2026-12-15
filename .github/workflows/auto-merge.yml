@@ -1,9 +1,10 @@
 name: Auto-merge
 
 # D198 (owner 2026-12-14): merges SAFE pull requests into integration without the owner pressing the button.
-# Only docs-only PRs and LOW-RISK batches that pass every check in scripts/auto-merge-check.py (read it: the
-# full list of what is never auto-merged is there). RISKY batches, rules, CI, signing, save data, backups,
-# sync, IDs, money and privacy always stay owner-merged. main is never touched (only claude/** -> integration).
+# Only docs-only PRs, LOW-RISK batches and (D290) save-format/migration RISKY batches with ChatGPT + both reviewers
+# >= 9.0 and the owner's phone OK after the last commit, when every check in scripts/auto-merge-check.py passes (read
+# it: the full list of what is never auto-merged is there). Rules, CI, signing, build setup, release, online database,
+# money and privacy always stay owner-merged. main is never touched (only claude/** -> integration).
 # Owner off-switches: remove the `auto-merge` label, add `hold`, or disable this workflow in the Actions tab.
 # Merges made with GITHUB_TOKEN start no other workflows (build.yml and smoke.yml don't run on integration anyway).
 
