@@ -413,6 +413,97 @@ class P503aTest {
 
     // ------------------------------------------------------------------ streak tiers (D186) and B26-T03
 
+    // ------------------------------------------------------------------ ChatGPT closeout F01, F02
+
+    private fun at(d: LocalDate, h: Int, m: Int = 0) = d.atTime(h, m).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
+
+    @Test fun closeoutF01_aLateWinStillInItsUndoWindowSurvivesTheDayBeingClosed() {
+        val s = sim(manga(), game(), show())
+        val today = LocalDate.parse("2026-12-10")
+        val late = today.minusDays(8) // at 03:55 the game day is the 9th, so the 2nd is the window's oldest day
+        s.now = at(today, 3, 55)
+        val a = s.log(1, at = at(late, 12)); val b = s.log(2, at = at(late, 12, 5)); s.process()
+        val f = "first:$late"; val c = "combo2:$late"
+        assertEquals(listOf(f, c), s.wins())
+        // 04:02: a new +1 closes the 2nd (out of the window) while both wins are 7 minutes old.
+        s.now = at(today, 4, 2); s.log(3); s.process()
+        assertTrue("the day record stays while its wins can still be undone", late.toString() in s.st.stable.surpriseDays)
+        s.reload() // restart
+        s.now = at(today, 4, 3); s.process()
+        assertTrue(f in s.st.claimed && c in s.st.claimed)
+        assertTrue(s.st.ledger.entries.none { it.cls == Ledger.CORRECTION && (it.link == f || it.link == c) })
+        // Without its record a win is never taken back (it can't be judged; the closed day can't pay it again).
+        val bare = s.st.copy(stable = s.st.stable.copy(surpriseDays = s.st.stable.surpriseDays - late.toString()))
+        val kept = Surprises.revokeUndone(bare, s.logs.map { it.id }.toSet() - a - b, s.now)
+        assertTrue(f in kept.claimed && c in kept.claimed)
+        // A legitimate Undo still works: the DECK log goes, the combo goes back, the first win stays with the QUICK log.
+        s.now = at(today, 4, 4); s.undo(b)
+        assertFalse(c in s.st.claimed); assertTrue(f in s.st.claimed)
+        // Once the gifts are settled, the next close drops the record; the first win stays paid.
+        s.now = at(today, 4, 20); s.log(3); s.process()
+        assertFalse(late.toString() in s.st.stable.surpriseDays)
+        assertTrue(f in s.st.claimed)
+        assertTrue(Ledger.audit(s.st).ok)
+    }
+
+    @Test fun closeoutF02_spendUndoThreeDaysLateLog_paysEachWinOnce_alsoAfterBackupRestore() {
+        for (restore in listOf(false, true)) {
+            val s = sim(manga(), game())
+            val d = s.date()
+            val a = s.log(1); val b = s.log(2); s.process()
+            val f = "first:$d"; val c = "combo2:$d"
+            val gf = s.paid.single { it.id == f }.gold; val gc = s.paid.single { it.id == c }.gold
+            // Spend everything (booked): top up to one freeze and buy it.
+            s.st = Ledger.post(s.st.copy(gold = Gear.FREEZE_COST), "fix:test:gold", Ledger.COMP, s.now, Bal(gold = Gear.FREEZE_COST - s.st.gold))
+            s.st = RewardRound.buyFreeze(s.st, s.now)!!
+            assertEquals(0, s.st.gold)
+            s.later(min); s.logs.removeAll { it.id == a || it.id == b }; s.process()
+            assertFalse(f in s.st.claimed || c in s.st.claimed)
+            assertEquals(gf, s.st.stable.undoShort.getValue(f).gold); assertEquals(gc, s.st.stable.undoShort.getValue(c).gold)
+            // Three days later an unrelated payment runs the shortfall cleanup: the wins' shortfalls stay (day still open).
+            s.later(3 * day); s.log(1); s.process()
+            assertTrue(f in s.st.stable.undoShort && c in s.st.stable.undoShort)
+            if (restore) {
+                val text = com.hobbies.tracker.backup.BackupFormat.encode(com.hobbies.tracker.backup.BackupFormat.make(
+                    s.items, s.logs, s.st, com.hobbies.tracker.backup.PortableSettings(streakFreeze = true), true, "test", s.now))
+                val ok = com.hobbies.tracker.backup.BackupCheck.inspect(text, true) as com.hobbies.tracker.backup.Inspection.Ok
+                val back = com.hobbies.tracker.backup.BackupFormat.decodeHero(ok.data.rpg!!)
+                assertEquals(s.st, back); s.st = back
+            }
+            // A late qualifying log for that day (inside the 7-day window) earns both again: claimed, worth 0 net.
+            val gold0 = s.st.gold; val earned0 = s.st.goldEarned
+            s.log(1, at = at(d, 18)); s.log(2, at = at(d, 18, 5)); s.process()
+            assertTrue("restore=$restore", f in s.st.claimed && c in s.st.claimed)
+            assertEquals("restore=$restore: no gold twice", gold0, s.st.gold)
+            assertEquals("restore=$restore: lifetime earned once", earned0, s.st.goldEarned)
+            assertFalse(f in s.st.stable.undoShort || c in s.st.stable.undoShort)
+            val rec = s.st.stable.surpriseDays.getValue(d.toString())
+            assertEquals("frozen amounts", gf, rec.wins[f]); assertEquals(gc, rec.wins[c])
+            assertTrue(Ledger.audit(s.st).ok)
+            assertEquals("one payment, one correction, one 0-gold payment each", 3, s.st.ledger.entries.count { it.ref == f || it.link == f })
+        }
+    }
+
+    @Test fun closeoutF02_aClockSetBackCannotReopenAClosedDay() {
+        val s = sim(manga())
+        val d = s.date()
+        val a = s.log(1); s.process()
+        val f = "first:$d"
+        s.st = Ledger.post(s.st.copy(gold = 0), "fix:test:gold", Ledger.COMP, s.now, Bal(gold = -s.st.gold)) // spent
+        s.later(min); s.undo(a)
+        assertFalse(f in s.st.claimed)
+        assertTrue(f in s.st.stable.undoShort)
+        // Nine days on: the day is closed (floor past it) and its shortfall is no longer needed.
+        s.later(9 * day); s.log(1); s.process()
+        assertTrue(s.st.stable.winsFloor > d.toString())
+        assertFalse(f in s.st.stable.undoShort)
+        val floor = s.st.stable.winsFloor
+        // The clock is set back 8 days: the day looks inside the window again, but it never pays a first win.
+        s.now -= 8 * day; s.log(1, at = at(d, 18)); s.process()
+        assertFalse(f in s.st.claimed)
+        assertEquals("never moves back", floor, s.st.stable.winsFloor)
+    }
+
     @Test fun tiers_3_7_30_displayOnly() {
         assertEquals(DayWins.Tier.NONE, DayWins.tierOf(0)); assertEquals(DayWins.Tier.NONE, DayWins.tierOf(2))
         assertEquals(DayWins.Tier.BRONZE, DayWins.tierOf(3)); assertEquals(DayWins.Tier.BRONZE, DayWins.tierOf(6))

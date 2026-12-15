@@ -101,7 +101,7 @@ object RewardRound {
         val st = base.copy(
             gold = gold, goldEarned = earned, shards = shards, freezesBought = freezes, stickers = stickers,
             claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
-            stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filterValues { now - it.at < UndoShort.KEEP_MS }), ledger = book.ledger,
+            stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filter { (id, sb) -> DayWins.keepShort(base.stable, id, sb, now) }), ledger = book.ledger,
         )
         // B21 (D67): the rewards just paid are listed in their run's completion record.
         return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got, refunds)

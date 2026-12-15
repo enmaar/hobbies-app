@@ -125,6 +125,12 @@ data class StableRewards(
      * itself never stamps it, so it ships switched off.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val winsFrom: Long = 0,
+    /**
+     * P5-03a closeout F02: the oldest game day (ISO) that can still pay a first win or combo; "" = none set yet. It is the
+     * surprise window's start each time days are closed, and never moves back, so a clock set back can't reopen a closed
+     * day. While a day is on or after it, the day's Undo shortfall ([undoShort]) is kept, so a late log can't pay it twice.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val winsFloor: String = "",
 )
 
 /** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */
@@ -142,7 +148,11 @@ data class ModeMark(val at: Long, val cozy: Boolean)
 /** P4-07 closeout: the part of a surprise its Undo could not take back ([at] = when). */
 @Serializable
 data class UndoShort(val at: Long, val gold: Int = 0, val shards: Int = 0) {
-    companion object { const val KEEP_MS = 2 * 24 * 3_600_000L }
+    /**
+     * P5-03a closeout F02: kept one day longer than the surprise window (was 2 days), so a late log that replays an undone
+     * roll inside the window can never be paid in full again. (First wins and combos: also while their day is open.)
+     */
+    companion object { const val KEEP_MS = (Stable.SURPRISE_WINDOW_DAYS + 1) * 24 * 3_600_000L }
 }
 
 /**
@@ -700,7 +710,7 @@ object Stable {
             // P5-03a (D184): the day's first win, while it is owed (not paid, or taken back by Undo). Frozen gold per id.
             val dk = dayKey(recDay)
             // (A redo reuses its undone log's time, so a redo just after the activation stamp can't make the day before pay.)
-            val winsOn = DayWins.on(s, l.at) && DayWins.on(s, root?.let { rec.times[it] } ?: l.at)
+            val winsOn = DayWins.on(s, l.at) && DayWins.on(s, root?.let { rec.times[it] } ?: l.at) && DayWins.open(s, dk)
             val firstId = DayWins.firstId(dk)
             val firstEv = if (winsOn && firstId !in claimed && firstId !in given)
                 DayWins.firstEvent(dk, rec.wins[firstId] ?: gold(DayWins.firstGold(st.seed, dk)), l.id) else null
@@ -745,7 +755,12 @@ object Stable {
         }
         // Keep only the window; older logs are closed.
         val windowStart = today.minusDays(SURPRISE_WINDOW_DAYS)
-        val kept = days.filterKeys { runCatching { !LocalDate.parse(it).isBefore(windowStart) }.getOrDefault(false) }
-        return s.copy(surpriseDays = kept, sinceChest = since, pityOwed = owed) to out
+        // P5-03a closeout F01: a day whose first win or combo is still inside its Undo window keeps its record until that
+        // gift is settled ([Surprises.revokeUndone] needs the day's moments), so closing the day never takes a valid win back.
+        val held = st.recentSurprises.filterKeys { DayWins.isWin(it) }.values.mapNotNullTo(HashSet()) { it.day }
+        val kept = days.filterKeys { it in held || runCatching { !LocalDate.parse(it).isBefore(windowStart) }.getOrDefault(false) }
+        // P5-03a closeout F02: days before the window are closed for wins for good (never moves back).
+        val floor = if (s.winsFrom > 0) maxOf(s.winsFloor, dayKey(windowStart)) else s.winsFloor
+        return s.copy(surpriseDays = kept, sinceChest = since, pityOwed = owed, winsFloor = floor) to out
     }
 }

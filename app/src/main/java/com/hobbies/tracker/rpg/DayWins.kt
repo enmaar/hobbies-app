@@ -55,6 +55,19 @@ object DayWins {
         return s.copy(winsFrom = at)
     }
 
+    /** P5-03a closeout F02: [day] (ISO) can still pay a first win or combo (not before [StableRewards.winsFloor]). */
+    fun open(s: StableRewards, day: String) = s.winsFloor.isEmpty() || day >= s.winsFloor
+
+    /** The game day (ISO) of a first-win or combo id. */
+    fun dayOf(id: String): String = id.substringAfter(':')
+
+    /**
+     * P5-03a closeout F02: an Undo shortfall is kept while its reward can still be paid again. Ordinary surprises keep the
+     * P4-07 two days; a first win or combo keeps it as long as its day is open ([open]), so a late log can't pay it twice.
+     */
+    fun keepShort(s: StableRewards, id: String, short: UndoShort, now: Long) =
+        now - short.at < UndoShort.KEEP_MS || (isWin(id) && open(s, dayOf(id)))
+
     /** True when rule 5's start has been stamped and [at] is on or after it. */
     fun on(s: StableRewards, at: Long) = s.winsFrom > 0 && at >= s.winsFrom
 

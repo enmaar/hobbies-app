@@ -218,7 +218,11 @@ object Surprises {
                 // P5-03a: a first win stays while any qualifying log of its day is live (it moves to that log); a combo
                 // while its day keeps enough distinct live moments. Found through the stored log, never the day id.
                 DayWins.isWin(id) -> {
-                    val live = DayWins.liveLog(id, gift, gift.day?.let { stable.surpriseDays[it] }, logIds)
+                    val rec = gift.day?.let { stable.surpriseDays[it] }
+                    // Closeout F01: without its day record (closed while the gift was new) a win can't be judged: it is
+                    // kept, never taken back for a missing record (the closed day can't pay it again: winsFloor).
+                    if (rec == null) { keep[id] = gift; continue }
+                    val live = DayWins.liveLog(id, gift, rec, logIds)
                     if (live != null) keep[id] = if (DayWins.isFirst(id)) gift.copy(log = live) else gift else takeBack(id, gift)
                 }
                 logId != null && logId !in logIds -> takeBack(id, gift)

@@ -501,5 +501,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 
 ## P5-03a (first win, combo, tiers), 2026-12-15
 - ~~Activation step~~: built in P5-03a after the owner's numbers card D291 (`DayWins.activate`).
+- ChatGPT closeout (8.2) deferred findings: F03 future-dated logs around the activation stamp; F04 combo eligibility uses
+  the moment switch at processing time (not at the log's time); F05 widen the emulator backup fingerprint (`test_p503a backup`)
+  to include `moms` and the gift `log`/`need` (unit tests already round-trip them exactly).
 - **Quiet routing proof:** the night/car stash routing of win lines is store code without a unit or device test (reviewer B F6); P5-03b's vault replaces the stash and must prove it.
 - **Banner cap:** more than 3 surprises+wins in one round show 3 banners (all paid) (reviewer B F9).
