@@ -112,20 +112,20 @@ sticker pack in the shop from P5-11 on (the kit forbids gold-bought random packs
 "a full gym week" as a story scene trigger, because D174 (later) says private habit milestones never trigger scenes.
 
 **Owner cards (money, privacy, taste, gate/number approvals).** Asked just in time, before the build that needs them;
-the Phase 5 ones that need no pictures or simulations are asked now.
+the six Phase 5 ones that needed no pictures or simulations were answered by the owner on 2026-12-15 (D213, D221, D223, D231 option A; D233 and D237 option C).
 
 | D | Question | Recommended | When |
 |---|---|---|---|
-| D213 | Boss stage picture schedule (money, G16) | ~15 % / 10 % steps, one stage prepared ahead | now |
+| D213 | Boss stage picture schedule (money, G16) | ~15 % / 10 % steps, one stage prepared ahead | **chosen 2026-12-15:** A |
 | D214 | Boss look on Home (taste, VDES-04) | face-and-shoulders card + full overview | before P5-07a, with mock pictures |
-| D221 | Companion art (money) | paid art for active/new titles; free local creature for older finishes | now |
+| D221 | Companion art (money) | paid art for active/new titles; free local creature for older finishes | **chosen 2026-12-15:** A |
 | D222 | Companion look and number of forms (taste, VDES-05/07) | painted puppet pieces, 4 forms | after P5-08p proof |
-| D223 | Title name in picture prompts (privacy) | title + genre only, never notes/ratings/dates/habits | now |
+| D223 | Title name in picture prompts (privacy) | title + genre only, never notes/ratings/dates/habits | **chosen 2026-12-15:** A |
 | D224 | Companion lifecycle and gift rules (G17 + G05 gate) | max 2 small gifts a game day | before P5-09+10 |
-| D231 | Where the card book lives (taste, D58) | keep the tile on Hero | now |
+| D231 | Where the card book lives (taste, D58) | keep the tile on Hero | **chosen 2026-12-15:** A |
 | D232 | Six-tier card look (taste) | metal/gem frames | before P5-12+13, with a mock |
-| D233 | Card art (money) | €0: local templates + existing sticker art | now |
-| D237 | Rights for pack art (privacy) | rights line required, owner confirms | now |
+| D233 | Card art (money) | €0: local templates + existing sticker art | **chosen 2026-12-15:** C |
+| D237 | Rights for pack art (privacy) | rights line required, owner confirms | **chosen 2026-12-15:** C |
 | — | Milestone rarity / odds / crafting numbers (G05/G19) | after the P5-14 simulation | before P5-11 activation and P5-14 |
 | D246, D247 | What paid story/chat may send; what is remembered (privacy) | minimal fields; bookmarks + big events | before P6-01b |
 | D248, D250 | AI text; manga prototype (money) | mock first, then small pilot; small paid sample run | before P6-01b / P6-02a |

@@ -117,7 +117,7 @@ batch at a time).
 | D | Question | Pick | Type |
 |---|---|---|---|
 | D236 | Pack format, limits, namespaces, storage | §3.1–3.3: strict manifest, limits above, reserved namespaces, P4-11 library + C03 journal | small (picked under D198; G20 still needs owner approval of the threat model) |
-| D237 | Rights policy for imported art | A: rights line required + owner confirms "I made, generated or may use this art", phone/own backups only (recommended); B: only the owner's own or AI-made art, no licensed third-party art; C: any personal-use file, rights line optional | OWNER CARD: privacy |
+| D237 | Rights policy for imported art | A: rights line required + owner confirms "I made, generated or may use this art", phone/own backups only (recommended); B: only the owner's own or AI-made art, no licensed third-party art; C: any personal-use file, rights line optional | OWNER CARD: privacy → **OWNER CHOSE C: rights line optional (pack art still stays on the phone and in own backups, never online or in the repo)** (card 2026-12-15 00:14 UTC) |
 | D238 | Rewards from packs | Opt-in "add to drops" at import, from that time only; craftable; set completion = cosmetic title only | small (picked under D198) |
 
 ## 7. Traceability

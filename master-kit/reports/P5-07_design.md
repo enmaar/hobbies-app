@@ -123,7 +123,7 @@ Emulator smoke section `P5-07` (core set + Home card, overview, gallery lock, un
 | D210 | Stage ids and storage | `bst:<item>:<run>:<enc>:<n>`, locked plan in the encounter record, fractions of run HP; `stagesFrom` baseline; art per identity version + stage, reused by replays | small (picked under D198) |
 | D211 | Undo/restore and the stage picture | reached stays in gallery; Home follows current HP; redo reuses id; stale jobs quarantined | small (picked under D198) |
 | D212 | Boss dialogue in P5-07 | local template line slots only; AI later (P6-04) | small (picked under D198) |
-| D213 | Stage schedule bound and stage art spending | A: about 15 % ordinary / 10 % long, long = tier 4+ (40 h+), one stage prepared ahead, envelope sized per boss (recommended); B: same steps, art made only on reach (cheaper, short wait); C: 25 % / 20 % steps (fewer pictures) | OWNER CARD: money (+ G16 bound) |
+| D213 | Stage schedule bound and stage art spending | A: about 15 % ordinary / 10 % long, long = tier 4+ (40 h+), one stage prepared ahead, envelope sized per boss (recommended); B: same steps, art made only on reach (cheaper, short wait); C: 25 % / 20 % steps (fewer pictures) | OWNER CARD: money (+ G16 bound) → **OWNER CHOSE A: about 15 % / 10 % (long), one stage prepared ahead** (card 2026-12-15 00:12 UTC) |
 | D214 | VDES-04 boss look on the phone | A: face-and-shoulders Home card + full-height overview (recommended); B: slim portrait strip on Home; C: no boss on Home, overview only. Shown with the same boss in all stages | OWNER CARD: taste |
 
 ## 7. Traceability
