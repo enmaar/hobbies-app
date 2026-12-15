@@ -26,7 +26,11 @@ data class CompanionEvo(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val asset: String? = null,
 )
 
-/** P5-09 (D218): one lifecycle event (`cml:<item>:<n>`: fell / revived). Empty in P5-08a; the field exists so P5-09 adds no save field. */
+/**
+ * P5-09 (D218): one lifecycle event, `cml:<item>:<n>` with n = 1, 2, 3… in order: [kind] "fell" (only after the owner
+ * confirmed Abandon on the phone) or "revived" (the title was resumed). A fall resumed inside the Undo window is marked
+ * [undone] instead (no memorial). Events are never removed; the field exists since P5-08a so P5-09 adds no save field.
+ */
 @Serializable
 data class CompanionLife(
     val id: String,
@@ -174,15 +178,22 @@ object Companions {
      * The companions' part of a reward round: the rollout (only with [copyOk], once) and new companions / forms after it.
      * A stable record not migrated yet (version 0) waits (progress reads the stable runs).
      */
-    fun round(x: RpgState, items: List<Item>, now: Long, copyOk: Boolean): RpgState {
+    fun round(x: RpgState, items: List<Item>, now: Long, copyOk: Boolean, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): RpgState {
         val sr = x.stable
         if (sr.version <= 0) return x
         val runs = sr.runs
         val progress = { i: Item -> Rpg.fraction(Runs.view(i, runs[i.id.toString()])) }
-        val n = when {
-            active(sr) -> advance(sr, items, x.seed, now, progress)
+        var n = when {
+            active(sr) -> settleLife(advance(sr, items, x.seed, now, progress), items, now)
             copyOk -> activate(sr, items, x.seed, now, progress)
             else -> sr
+        }
+        // P5-10 (D219, rule 5): expedition gifts count from 04:00 of the NEXT game day, stamped once, only in a round with
+        // a checked safety copy (fail closed), on companions already rolled out; never moved.
+        if (copyOk && active(n) && n.giftsFrom == 0L && sr.companionsFrom > 0) {
+            val clock = Stable.clockOf(x, zone)
+            val markAt = Stable.markTime(x, now, zone)
+            n = n.copy(giftsFrom = com.hobbies.tracker.data.DayRules.gameDayStart(clock.gameDay(markAt).plusDays(1), clock.zoneAt(markAt)))
         }
         return if (n === sr) x else x.copy(stable = n)
     }
@@ -237,12 +248,18 @@ object Companions {
         return if (n == c.name) sr else sr.copy(companions = sr.companions + (item.toString() to c.copy(name = n)))
     }
 
-    /** Where a companion is shown: with the hero (its title in play), in the sanctuary (finished), or nowhere for now. */
-    enum class Where { HERO, SANCTUARY, AWAY }
+    /**
+     * Where a companion is shown: with the hero (its title in play), in the sanctuary (finished), in the memorial (fell),
+     * waiting (its title was abandoned but nobody confirmed a fall on the phone yet: it waits, never dies by sync), or
+     * nowhere for now.
+     */
+    enum class Where { HERO, SANCTUARY, MEMORIAL, WAITING, AWAY }
 
     fun where(c: CompanionRec, item: Item?): Where = when {
         item == null -> Where.AWAY
+        fallen(c) -> Where.MEMORIAL
         item.status == Status.FINISHED -> Where.SANCTUARY
+        item.place == Place.ABANDONED -> Where.WAITING
         item.place == Place.NOW || item.place == Place.PAUSED || item.place == Place.CAUGHT_UP || item.place == Place.UP_NEXT -> Where.HERO
         else -> Where.AWAY
     }
@@ -263,6 +280,71 @@ object Companions {
         val byId = items.associateBy { it.id }
         return sr.companions.values.filter { drawable(it) }.distinctBy { it.id }.mapNotNull { c -> byId[c.item]?.let { c to it } }
             .filter { (c, i) -> where(c, i) == Where.SANCTUARY }.sortedByDescending { it.second.finishedAt ?: 0L }
+    }
+
+    // ------------------------------------------------------------------ P5-09: lifecycle (D218)
+
+    const val FELL = "fell"
+    const val REVIVED = "revived"
+    /** A resume this soon after a fall is the Undo of that fall (no memorial), like the surprise Undo window. */
+    const val UNDO_MS = Surprises.UNDO_WINDOW_MS
+
+    fun lifeId(item: Long, n: Int): String = Ids.derived("cml", item, n)
+    fun liveLife(c: CompanionRec): List<CompanionLife> = c.life.filter { !it.undone }
+    /** True while the companion has fallen (its last live event is a fall). */
+    fun fallen(c: CompanionRec): Boolean = liveLife(c).lastOrNull()?.kind == FELL
+    /** The memorial entries: every fall that stands (permanent, also after a revival). */
+    fun falls(c: CompanionRec): List<CompanionLife> = liveLife(c).filter { it.kind == FELL }
+
+    /** Places that count as resuming the title (D218: back to Current / Up next / Paused; a finish too). */
+    private fun resumed(i: Item) = i.status == Status.FINISHED || i.place == Place.NOW || i.place == Place.UP_NEXT || i.place == Place.PAUSED || i.place == Place.CAUGHT_UP
+
+    /**
+     * The owner confirmed Abandon on the phone (the dialog naming the companion): one fall, `cml:<item>:<n>`. Null = refused:
+     * no such companion, not drawable, or already fallen (a second confirm never makes a second fall or memorial).
+     */
+    fun fall(sr: StableRewards, item: Long, now: Long): StableRewards? {
+        val key = item.toString()
+        val c = sr.companions[key] ?: return null
+        if (!drawable(c) || fallen(c)) return null
+        val e = CompanionLife(lifeId(item, c.life.size + 1), FELL, maxOf(0L, now))
+        return sr.copy(companions = sr.companions + (key to c.copy(life = c.life + e)))
+    }
+
+    /**
+     * Each round: a fallen companion whose title was resumed comes back (same `cmp` id, the next ordinal "revived"); a
+     * resume inside [UNDO_MS] of the fall is its Undo (the fall is marked undone, no memorial). Nothing happens while the
+     * title stays abandoned, on Someday or archived, or is missing. Idempotent.
+     */
+    fun settleLife(sr: StableRewards, items: List<Item>, now: Long): StableRewards {
+        if (sr.companions.values.none { fallen(it) }) return sr
+        val byId = items.associateBy { it.id }
+        var changed = false
+        val book = sr.companions.toMutableMap()
+        for ((key, c) in sr.companions) {
+            if (!fallen(c)) continue
+            val i = byId[c.item] ?: continue
+            if (!resumed(i)) continue
+            val last = c.life.last()
+            val n = if (now - last.at in 0 until UNDO_MS) c.copy(life = c.life.dropLast(1) + last.copy(undone = true))
+                else c.copy(life = c.life + CompanionLife(lifeId(c.item, c.life.size + 1), REVIVED, maxOf(0L, now)))
+            book[key] = n; changed = true
+        }
+        return if (changed) sr.copy(companions = book) else sr
+    }
+
+    /** The companions whose title was abandoned (on the phone without a confirm, or by sync / web): they wait for the phone. */
+    fun waiting(sr: StableRewards, items: List<Item>): List<Pair<CompanionRec, Item>> {
+        val byId = items.associateBy { it.id }
+        return sr.companions.values.filter { drawable(it) }.mapNotNull { c -> byId[c.item]?.let { c to it } }
+            .filter { (c, i) -> where(c, i) == Where.WAITING }.sortedBy { it.first.item }
+    }
+
+    /** The memorial: every companion with a fall that stands (fallen now, or came back later), newest fall first. */
+    fun memorial(sr: StableRewards, items: List<Item>): List<Pair<CompanionRec, Item?>> {
+        val byId = items.associateBy { it.id }
+        return sr.companions.values.filter { drawable(it) && falls(it).isNotEmpty() }.map { it to byId[it.item] }
+            .sortedByDescending { falls(it.first).last().at }
     }
 
     /** Which of [n] companions stand in the scene at scene time [t]: groups of [ON_SCREEN], rotating every [ROTATE_S] s. */
@@ -291,8 +373,9 @@ object Companions {
      */
     fun problem(sr: StableRewards): String? {
         if (sr.companionsFrom < 0) return "an invalid start time"
-        // ChatGPT F03: gifts come with a later batch; until then the field stays 0.
-        if (sr.giftsFrom != 0L) return "companion gifts from a newer version of Hobbies"
+        // P5-10: gifts only after the rollout (stamped after it, never before).
+        if (sr.giftsFrom < 0) return "an invalid start time"
+        if (sr.giftsFrom > 0 && sr.companionsFrom <= 0) return "companion gifts without companions"
         if (sr.companions.isNotEmpty() && sr.companionsFrom <= 0) return "companions without a start time"
         val ids = HashSet<String>()
         for ((key, c) in sr.companions) {
@@ -318,8 +401,12 @@ object Companions {
             if (c.evos.take(baseN).any { it.at != c.born }) return "a companion with a broken history"
             // Times are wall-clock display data: no order check (a clock set back must never make backups fail).
             if (c.legacy && (c.form != c.forms - 1 || baseN != c.evos.size)) return "a companion with a broken history"
-            if (c.life.any { !it.id.startsWith("cml:$item:") || !Ids.isNewKindId(it.id) || it.at < 0 }) return "a companion with an invalid life event"
-            if (c.life.isNotEmpty()) return "a companion life event from a newer version of Hobbies"
+            // P5-09: life events numbered 1, 2, 3… in order; known kinds only; only a fall can be undone; the standing
+            // events alternate fell, revived, fell… (never two falls or a revival without a fall).
+            if (c.life.withIndex().any { (n, e) -> e.id != lifeId(item, n + 1) || e.at < 0 }) return "a companion with an invalid life event"
+            if (c.life.any { it.kind != FELL && it.kind != REVIVED }) return "a companion life event from a newer version of Hobbies"
+            if (c.life.any { it.undone && it.kind != FELL }) return "a companion with an invalid life event"
+            if (liveLife(c).withIndex().any { (n, e) -> e.kind != (if (n % 2 == 0) FELL else REVIVED) }) return "a companion with a broken life story"
             // Review r1 B-F5: paid pieces come with P5-08b; until then no form may point at a picture.
             if (c.evos.any { it.asset != null }) return "a companion picture from a newer version of Hobbies"
         }

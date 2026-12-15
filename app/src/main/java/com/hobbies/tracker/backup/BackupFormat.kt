@@ -131,6 +131,10 @@ import java.security.MessageDigest
  *   0 until then). A format-22 app would drop them without a word (renames and waiting clips lost), so the version goes up
  *   and those apps refuse the file. v1–v22 files still restore exactly (empty fields are not written) and mean "no
  *   companions yet": the next round makes the rollout again (after its own checked safety copy), all baseline, no clips.
+ *   P5-09 + P5-10 (D218, D219, D224) fill the two v23 fields reserved for them, `companions[*].life` (`cml:<item>:<n>`
+ *   fell / revived) and `stable.giftsFrom`, without a new number: the first v23 app already refuses a file carrying either
+ *   ("from a newer version of Hobbies", [com.hobbies.tracker.rpg.Companions.problem]), so no older app drops them silently.
+ *   Expedition gifts are ordinary claims (`exp:<log>`) and ledger entries (class "companion").
  */
 object BackupFormat {
     const val CURRENT = 23

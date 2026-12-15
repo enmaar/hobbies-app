@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Settings
@@ -93,7 +94,27 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * B18: moves a title to another place of its moment (Someday, Up next, Abandoned, Now…). When the current pick leaves,
      * the usual "what next?" suggestion appears (as for Pause); nothing is started or opened by itself.
      */
-    fun moveTo(item: Item, to: com.hobbies.tracker.data.Place) = scope.launch {
+    fun moveTo(item: Item, to: com.hobbies.tracker.data.Place) = scope.launch { moveToNow(item, to) }
+
+    /**
+     * P5-09 (D218): Abandon confirmed in the dialog that names the title's companion. The title moves first; then the
+     * companion falls, once (bound to the save the dialog was opened on: a restore or replacement in between voids it, and
+     * the companion simply waits). Cancel in the dialog never calls this, so nothing changes.
+     */
+    fun abandonWithFall(item: Item, token: com.hobbies.tracker.rpg.MarkGuard.Token?) = scope.launch {
+        moveToNow(item, com.hobbies.tracker.data.Place.ABANDONED)
+        letFallNow(item.id, token)
+    }
+
+    /** P5-09: a waiting companion (its title was abandoned elsewhere) falls after the owner confirmed it on the phone. */
+    fun letFall(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) = scope.launch { letFallNow(itemId, token) }
+
+    private suspend fun letFallNow(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) {
+        val r = context.rpgStore.changeCompanions(token) { com.hobbies.tracker.rpg.Companions.fall(it, itemId, System.currentTimeMillis()) }
+        com.hobbies.tracker.generation.HeroCreator.words(r)?.let { toast(it) }
+    }
+
+    private suspend fun moveToNow(item: Item, to: com.hobbies.tracker.data.Place) {
         val next = repo.moveTo(item.id, to)
         when {
             item.status == com.hobbies.tracker.data.Status.ACTIVE && to != com.hobbies.tracker.data.Place.NOW ->

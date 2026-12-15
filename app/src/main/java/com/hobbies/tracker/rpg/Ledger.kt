@@ -136,9 +136,11 @@ object Ledger {
     /** P5-03a (D184, C05): the day's first win (inside the surprise cap) and the quiet combo (own class). */
     const val FIRST_WIN = "first-win"
     const val COMBO = "combo"
+    /** P5-10 (D219, the D139 class reserved for companions): an expedition gift. */
+    const val COMPANION = "companion"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
-    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO)
+    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION)
 
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {
@@ -152,6 +154,7 @@ object Ledger {
         "goal" -> GOAL
         DayWins.FIRST -> FIRST_WIN
         DayWins.COMBO -> COMBO
+        Expeditions.KIND -> COMPANION
         else -> QUEST
     }
 

@@ -284,9 +284,10 @@ class RpgStore(private val context: Context) {
             com.hobbies.tracker.backup.Backups.safetyCopy(context, WARDROBE_TAG)
         }.onFailure { CrashLog.error(context, "P5-05a safety copy", it) }.isSuccess).also { if (it) wardrobeCopyFor = wardSave })
         // P5-08a: before the companions' rollout, one checked safety copy (fail closed: without it no companion is made and
-        // everything works as before). Bound to the save it was made of.
+        // everything works as before). Bound to the save it was made of. P5-10: the same copy (taken again if needed) before
+        // expedition gifts are switched on (`giftsFrom` stamped once).
         val compSave = markGuard.current()
-        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || (!Companions.active(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || ((!Companions.active(_state.value.stable) || _state.value.stable.giftsFrom == 0L) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCompanionCopyForTest) { failNextCompanionCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, COMPANION_TAG)
         }.onFailure { CrashLog.error(context, "P5-08a safety copy", it) }.isSuccess).also { if (it) companionCopyFor = compSave })
@@ -409,6 +410,8 @@ class RpgStore(private val context: Context) {
             DayWins.COMBO -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, e.label, what) to "${e.label} · $what"
             "crit" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("boss_kill", 0xFFFF5A7A, "Critical hit!", "${e.label.removePrefix("Critical hit on ")} · $what") to "Critical hit · $what"
             "lucky" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("level_up", s?.rarity?.color ?: 0xFF50A0FF, "Lucky find!", what) to "Lucky find · $what"
+            // P5-10: a calm line (a companion came back); at night or in the car it waits like every surprise.
+            Expeditions.KIND -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, "Back from an expedition", e.label) to e.label
             else -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "Mystery chest!", what) to "Mystery chest · $what"
         }
     }

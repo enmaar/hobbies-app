@@ -158,7 +158,7 @@ object Surprises {
         return out
     }
 
-    fun isSurprise(id: String) = id.startsWith("crit:") || id.startsWith("chest:") || id.startsWith("lucky:") || DayWins.isWin(id)
+    fun isSurprise(id: String) = id.startsWith("crit:") || id.startsWith("chest:") || id.startsWith("lucky:") || DayWins.isWin(id) || Expeditions.isExp(id)
 
     /** The log a surprise came from, so Undo can take it back. */
     fun logIdOf(id: String): Long? = id.substringAfter(':').toLongOrNull()
@@ -207,7 +207,8 @@ object Surprises {
             // (it was earned by the logs before, so Undo must not throw it away). The log stays "rolled".
             // P5-03a: a combo is outside the cap, so it frees no slot.
             if (gift.freezes > 0) stable = stable.copy(tokens = stable.tokens.filterNot { it.id == id })
-            if (!DayWins.isCombo(id)) gift.day?.let { d -> stable.surpriseDays[d]?.let { rec -> stable = stable.copy(surpriseDays = stable.surpriseDays + (d to rec.copy(count = (rec.count - 1).coerceAtLeast(0)))) } }
+            // P5-10: an expedition gift has its own cap (counted from claims), so it frees no surprise slot either.
+            if (!DayWins.isCombo(id) && !Expeditions.isExp(id)) gift.day?.let { d -> stable.surpriseDays[d]?.let { rec -> stable = stable.copy(surpriseDays = stable.surpriseDays + (d to rec.copy(count = (rec.count - 1).coerceAtLeast(0)))) } }
             if (gift.pity) stable = stable.copy(pityOwed = stable.pityOwed + 1)
         }
         for ((id, gift) in s.recentSurprises) {
