@@ -496,32 +496,42 @@ class PictureLibrary(
      * changes): staged, length/SHA-256/type/pixel size checked, fsynced, atomically renamed into `blobs/`. Wrong bytes are
      * set aside in quarantine. Harmless if the restore then stops: the file is content-addressed and simply unreferenced.
      */
-    suspend fun adopt(e: PictureEntry, open: () -> InputStream): Adopted = locked {
+    suspend fun adopt(e: PictureEntry, open: () -> InputStream): Adopted = locked { adoptBody(e, open) }
+
+    /**
+     * P5-PICa closeout F04: [adopt] only while no restore ran since [g0] and [stillOurs] holds (checked under the library
+     * lock, in the same step that writes the file); otherwise [Adopted.Refused] with [STALE] and nothing is written.
+     */
+    suspend fun adoptIf(e: PictureEntry, g0: Long, stillOurs: () -> Boolean, open: () -> InputStream): Adopted = locked {
+        if (generation() != g0 || !stillOurs()) Adopted.Refused(STALE) else adoptBody(e, open)
+    }
+
+    private suspend fun adoptBody(e: PictureEntry, open: () -> InputStream): Adopted {
         dirs()
         val v = e.toAsset(0)
         val blob = blobFile(e.sha256)
-        if (bytesGood(blob, v)) return@locked if (fileMetaProblem(blob, v) == null) Adopted.Here else Adopted.Refused("doesn't match its description")
-        if (!LibraryRules.roomFor(freeBytes(), e.bytes, reserve())) return@locked Adopted.Refused("not enough free space")
+        if (bytesGood(blob, v)) return if (fileMetaProblem(blob, v) == null) Adopted.Here else Adopted.Refused("doesn't match its description")
+        if (!LibraryRules.roomFor(freeBytes(), e.bytes, reserve())) return Adopted.Refused("not enough free space")
         val part = File(staging, "${e.sha256}-${now()}-${seq.incrementAndGet()}.part")
         val got = try {
             open().use { writeStaged(it, part, e.bytes) }
         } catch (x: TooLong) {
-            moveToQuarantine(part, "restore-rejected-${e.sha256}"); return@locked Adopted.Refused("longer than declared")
+            moveToQuarantine(part, "restore-rejected-${e.sha256}"); return Adopted.Refused("longer than declared")
         } catch (x: IOException) {
             deleteStaging(part)
-            return@locked Adopted.Refused(if (isNoSpace(x)) "not enough free space" else "couldn't be read")
+            return Adopted.Refused(if (isNoSpace(x)) "not enough free space" else "couldn't be read")
         }
         val problem = when {
             got.count != e.bytes -> "cut off"
             got.sha != e.sha256 -> "damaged"
             else -> headerProblem(got.head, v)
         }
-        if (problem != null) { moveToQuarantine(part, "restore-rejected-${e.sha256}"); return@locked Adopted.Refused(problem) }
+        if (problem != null) { moveToQuarantine(part, "restore-rejected-${e.sha256}"); return Adopted.Refused(problem) }
         if (blob.exists()) moveToQuarantine(blob, "damaged-${e.sha256}")
         Files.move(part.toPath(), blob.toPath(), StandardCopyOption.ATOMIC_MOVE)
         syncDir(blobs)
         store.event(now(), "restore-file", e.key, e.sha256)
-        Adopted.Added(e.bytes)
+        return Adopted.Added(e.bytes)
     }
 
     /** Closeout F05 (A-L3): like every other change, waits while the library is paused (a restore). */
@@ -600,6 +610,11 @@ class PictureLibrary(
     private val seq = java.util.concurrent.atomic.AtomicLong(0)
 
     companion object {
+        /** P5-PICa closeout: [adoptIf]'s answer when a restore (or a save change) came in between. */
+        const val STALE = "a restore ran meanwhile"
+        /** Adopt refusals that say nothing about the copy itself (try again later); every other refusal = a bad copy. */
+        val TEMPORARY_REFUSALS = setOf("not enough free space", "couldn't be read", STALE)
+
         private const val HEAD = 64 * 1024
         fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
         fun sha256(f: File): String {

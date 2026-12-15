@@ -597,4 +597,84 @@ class GenQueueTest {
         q.runOnce()
         assertTrue(jobs.all().count { it.state == GenState.DEFERRED_BUDGET } < waiting)
     }
+
+    // ---- P5-PICa ChatGPT closeout (7.4): failing-first regressions F01, F02, F05 ----
+
+    private fun copyFolder(sha: String, bytes: ByteArray) = com.hobbies.tracker.pictures.MemFolder().also { it.docs["c1"] = sha to bytes }
+
+    @Test fun `closeout F01 - an older save restored after the ack gets its picture back from the backup folder, nothing bought`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        val bytes = File(dir, "blobs/$sha").let { if (it.isFile) it.readBytes() else persist.blobs.getValue(sha).copyOf() }
+        val folder = copyFolder(sha, bytes)
+        repairWith = { a, v -> com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, folder) }
+        backed += sha; q.runOnce()
+        assertTrue(acks.has(j.logicalKey)); assertFalse(persist.blobs.containsKey(sha))   // the server copy is gone
+        // An older save comes back: its library has no row and no file for this picture.
+        gen = (gen ?: 0L) + 1; lib.replaceForRestore(emptyList()); File(dir, "blobs/$sha").delete()
+        repeat(2) { q.runOnce() }
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(DownloadState.READY, lib.row(j.targetAsset, job("lab.hero").storedVersion!!)!!.state)
+        assertEquals(1, gw.state.sends)                         // never bought again
+    }
+
+    @Test fun `closeout F01 - with no copy anywhere it is LOST, and only the owner's Try again buys it again, under a new key`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        backed += sha; q.runOnce()
+        gen = (gen ?: 0L) + 1; lib.replaceForRestore(emptyList()); File(dir, "blobs/$sha").delete()
+        repeat(3) { q.runOnce() }
+        val lost = job("lab.hero")
+        assertEquals(GenState.PERMANENT_FAILURE, lost.state); assertEquals(1, gw.state.sends)
+        val again = q.requeue(lost.jobId)
+        assertTrue(again is GenQueue.Planned.Added)
+        val nj = (again as GenQueue.Planned.Added).job
+        assertTrue(nj.logicalKey != lost.logicalKey)
+        q.runOnce()
+        assertEquals(2, gw.state.sends)                         // the one explicit repurchase
+    }
+
+    @Test fun `closeout F02 - no ack while the phone's own file is missing or damaged, even with a READY row and a backup mark`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        backed += sha
+        File(dir, "blobs/$sha").writeBytes(byteArrayOf(1, 2, 3))   // damaged on disk; the row still says READY
+        assertEquals(0, q.runOnce().acked)
+        assertTrue(persist.blobs.containsKey(sha))
+        File(dir, "blobs/$sha").delete()
+        assertEquals(0, q.runOnce().acked)
+        assertTrue(persist.blobs.containsKey(sha))
+    }
+
+    private fun brussels(y: Int, m: Int, d: Int, h: Int = 20) = java.time.ZonedDateTime.of(y, m, d, h, 0, 0, 0, java.time.ZoneId.of("Europe/Brussels")).toInstant().toEpochMilli()
+
+    @Test fun `closeout F05 - a new month starts at the standing cap again (EUR 20 back to EUR 10) with nothing spent`() = runBlocking {
+        var t = brussels(2026, 12, 31, 23)
+        val g = MockGenGateway(persist, now = { t })
+        assertTrue(g.raise(2000, g.month(), t) is GenRaise.Raised)
+        assertEquals(2000L, g.budget().ceilingCents)
+        t = brussels(2027, 1, 1, 0)
+        val b = g.budget()
+        assertEquals("2027-01", b.month); assertEquals(1000L, b.ceilingCents); assertEquals(0L, b.committedCents)
+    }
+
+    @Test fun `closeout F05 - a picture that waited for December's budget goes out in January under its ORIGINAL key`() = runBlocking {
+        var t = brussels(2026, 12, 20)
+        val g = MockGenGateway(persist, now = { t })
+        val q = GenQueue(jobs, g, lib, "com.hobbies.tracker.test", { history }, now = { t }, newJobId = { "job_" + "%032x".format(++n) })
+        g.setCeiling(150)
+        repeat(18) { i -> q.plan(req(target = "lab.p$i", cat = "boss")) }
+        q.runOnce()
+        val waiting = jobs.all().filter { it.state == GenState.DEFERRED_BUDGET }
+        assertTrue(waiting.isNotEmpty())
+        val key = waiting.first().logicalKey; val target = waiting.first().targetAsset
+        t = brussels(2027, 1, 2)
+        q.runOnce()
+        val after = jobs.all().single { it.logicalKey == key }
+        assertEquals(GenState.READY, after.state)
+        assertEquals(1, jobs.all().count { it.targetAsset == target })   // no new job, no new key
+    }
 }

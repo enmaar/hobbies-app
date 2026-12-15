@@ -602,6 +602,33 @@ class PictureLibraryTest {
         assertTrue(store.get("rep.b", 1)!!.state != DownloadState.READY)
     }
 
+    // ---- P5-PICa ChatGPT closeout (7.4): failing-first F03, F04 ----
+
+    @Test fun closeout_F03_a_temporary_adopt_failure_is_never_a_confirmed_absence() = runBlocking {
+        val b = png(64, 48, 45)
+        val e = entry("rep.c", b)
+        lib.register(e)
+        val folder = MemFolder().apply { docs["c1"] = e.sha256 to b }
+        free = 0L                                                   // no room right now
+        assertEquals("no space now = try later, never lost", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.c", 1, folder))
+        free = 10L shl 30
+        assertEquals("a row that isn't here (yet) = try later", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.missing", 1, folder))
+        assertEquals(true, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.c", 1, folder))
+    }
+
+    @Test fun closeout_F04_a_restore_during_the_folder_read_writes_nothing_and_attaches_nothing() = runBlocking {
+        val b = png(64, 48, 46)
+        val e = entry("rep.d", b)
+        lib.register(e)
+        val folder = object : MemFolder() {
+            override fun readBytes(id: String, limit: Long): ByteArray { gen = (gen ?: 0L) + 1; return super.readBytes(id, limit) }
+        }
+        folder.docs["c1"] = e.sha256 to b
+        assertEquals(null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.d", 1, folder))
+        assertTrue(store.get("rep.d", 1)!!.state != DownloadState.READY)
+        assertFalse("no file adopted for a save that is no longer current", lib.blobFile(e.sha256).exists())
+    }
+
     @Test fun f04_a_slow_download_never_holds_the_library_lock_and_a_restore_meanwhile_gets_no_late_bytes() = runBlocking {
         val b = png(64, 48, 41)
         lib.register(entry("f04.a", b))
