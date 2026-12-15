@@ -165,7 +165,11 @@ object P504aHooks {
         val slots = listOf("c1") + Identity.SHEET + HeroPack.PIECES
         val pics = slots.mapIndexed { i, slot ->
             val bmp = android.graphics.Bitmap.createBitmap(48, 64, android.graphics.Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(android.graphics.Color.rgb(40 + i * 20, 90, 160 - i * 10))
+            // D318: character pictures are cut-outs (see-through around the figure); portrait and card may be opaque.
+            if (slot in HeroPack.CUTOUT) {
+                bmp.eraseColor(android.graphics.Color.TRANSPARENT)
+                android.graphics.Canvas(bmp).drawRect(12f, 8f, 36f, 58f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(40 + i * 20, 90, 160 - i * 10) })
+            } else bmp.eraseColor(android.graphics.Color.rgb(40 + i * 20, 90, 160 - i * 10))
             val o = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o)
             // Closeout F04: one IDAT byte changed and its chunk CRC fixed, so only a real decode can see the damage.
             val b = o.toByteArray().let { if (damaged && i == 3) brokenInside(it) else it }
