@@ -95,8 +95,15 @@ object P701Hooks {
         acted?.let { k -> line("RANK_OF_ACTED", ranked[DiscoverProof.category]?.indexOfFirst { it.candidate.key == k } ?: -1) }
         line("FEEDBACK", DiscoverProof.state.feedback.joinToString("|") { "${it.verdict}:${it.reason ?: "-"}:${it.key}" }.ifEmpty { "none" })
         line("FILE", File(app.filesDir, DiscoveryStore.FILE).exists())
+        // A content digest (the saved JSON form), not hashCode(): a restart reloads the rows as new objects.
         val snap = app.repo.snapshotNow()
-        line("LIB", "${snap.items.size}:${snap.logs.size}:${snap.items.hashCode()}:${snap.logs.hashCode()}")
+        val j = kotlinx.serialization.json.Json
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(
+            (j.encodeToString(kotlinx.serialization.builtins.ListSerializer(com.hobbies.tracker.data.Item.serializer()), snap.items.sortedBy { it.id }) +
+                j.encodeToString(kotlinx.serialization.builtins.ListSerializer(com.hobbies.tracker.data.LogEntry.serializer()), snap.logs.sortedBy { it.id })).toByteArray(),
+        ).joinToString("") { "%02x".format(it) }.take(16)
+        line("LIB", "${snap.items.size}:${snap.logs.size}:$digest")
+        line("NOTES", com.hobbies.tracker.discovery.DiscoverySources.notes.take(6).joinToString(" | ").ifEmpty { "none" })
         line("HERO", app.rpgStore.state.value.hashCode())
     }
 }

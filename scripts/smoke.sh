@@ -3990,7 +3990,7 @@ p701 "the proof page is allowed in Hobbies Test" "$(val "$r" ALLOWED)" "true"
 p701 "Kobo off (default): no e-book category" "$(val "$r" CATS)" "GAME|MANGA|ANIME|SERIES|AUDIOBOOK"
 p701 "nothing fetched yet: an honest empty list, no file" "$(val "$r" TRACE)/$(val "$r" FILE)" "empty/false"
 r=$(hook --es test_p701 "refresh"); [ -z "$r" ] && r=$(hook_late 150)
-echo "$r" | grep -E "^(N_|STATUS_|TOP_|SAMPLE_|TRACE|SHOWN|FILE)"
+echo "$r" | grep -E "^(N_|STATUS_|TOP_|SAMPLE_|TRACE|SHOWN|FILE|NOTES)"
 if [ "$(val "$r" SHOWN)" -gt 0 ] 2>/dev/null; then
   p701 "every listed title traces to a stored source answer (key, source name, rating or 'No rating')" "$(val "$r" TRACE)" "true"
   p701 "the phone-only file was written" "$(val "$r" FILE)" "true"

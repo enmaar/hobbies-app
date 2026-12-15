@@ -54,7 +54,7 @@ class P701DiscoveryTest {
         ]}
     """.trimIndent()
 
-    private val steamFeatured = """{"top_sellers":{"items":[{"id":10,"name":"Lantern Keep"},{"id":1675200,"name":"Steam Deck"}]},"new_releases":{"items":[{"id":11,"name":"Moss Road"},{"id":10,"name":"Lantern Keep"},{"id":12,"name":"Unknown Details"}]}}"""
+    private val steamFeatured = """{"top_sellers":{"items":[{"id":10,"name":"Lantern Keep"},{"id":1675200,"name":"Steam Deck"}]},"new_releases":{"items":[{"id":11,"name":"Moss Road"},{"id":10,"name":"Lantern Keep"},{"id":12,"name":"Unknown Details"},{"id":13,"name":"Mature"}]}}"""
     private fun steamDetails(id: String, type: String, genres: List<String>) =
         """{"$id":{"success":true,"data":{"type":"$type","name":"x","genres":[${genres.joinToString(",") { "{\"id\":\"1\",\"description\":\"$it\"}" }}],"release_date":{"date":"3 Dec, 2026"}}}}"""
     private val steamReviews10 = """{"success":1,"query_summary":{"num_reviews":0,"review_score":8,"total_positive":900,"total_negative":100,"total_reviews":1000}}"""
@@ -121,14 +121,18 @@ class P701DiscoveryTest {
     }
 
     @Test fun steamParsesFrontListReviewsAndDetails() {
-        assertEquals(listOf("10", "1675200", "11", "12"), DiscoverySources.parseSteamFeatured(steamFeatured).map { it.id })
+        assertEquals(listOf("10", "1675200", "11", "12"), DiscoverySources.parseSteamFeatured(steamFeatured).map { it.id }.filter { it != "13" })
         // Review L1: bundles / packages (type != 0) are left out; the cover is the one Steam gives.
         val mixed = DiscoverySources.parseSteamFeatured("""{"top_sellers":{"items":[{"id":5,"type":2,"name":"Bundle"},{"id":6,"type":0,"name":"Game","large_capsule_image":"https://img.example/6.jpg"}]}}""")
         assertEquals(listOf("6"), mixed.map { it.id }); assertEquals("https://img.example/6.jpg", mixed[0].cover)
         assertEquals(90 to 1000, DiscoverySources.parseSteamReviews(steamReviews10))
         assertNull(DiscoverySources.parseSteamReviews(steamReviewsNone))
         val d = DiscoverySources.parseSteamDetails(steamDetails("10", "game", listOf("RPG", "Indie")), "10")!!
-        assertEquals("game", d.first); assertEquals(listOf("rpg", "indie"), d.second); assertEquals(2026, d.third)
+        assertEquals("game", d.type); assertEquals(listOf("rpg", "indie"), d.genres); assertEquals(2026, d.year); assertFalse(d.adult)
+        // Mature games are flagged by age, Steam's mature genres or its adult content descriptors, and left out.
+        assertTrue(DiscoverySources.parseSteamDetails("""{"9":{"success":true,"data":{"type":"game","required_age":"18","genres":[]}}}""", "9")!!.adult)
+        assertTrue(DiscoverySources.parseSteamDetails(steamDetails("9", "game", listOf("Casual", "Sexual Content")), "9")!!.adult)
+        assertTrue(DiscoverySources.parseSteamDetails("""{"9":{"success":true,"data":{"type":"game","required_age":0,"content_descriptors":{"ids":[3]}}}}""", "9")!!.adult)
         assertNull(DiscoverySources.parseSteamDetails("""{"10":{"success":false}}""", "10"))
     }
 
@@ -140,6 +144,7 @@ class P701DiscoveryTest {
                 "appdetails?appids=1675200&" in url -> steamDetails("1675200", "hardware", emptyList())
                 "appdetails?appids=11&" in url -> steamDetails("11", "game", listOf("Casual"))
                 "appdetails?appids=12&" in url -> throw java.io.IOException("429")
+                "appdetails?appids=13&" in url -> steamDetails("13", "game", listOf("Nudity"))
                 "appreviews/10" in url -> steamReviews10
                 "appreviews/11" in url -> steamReviewsNone
                 else -> error("unexpected $url")
@@ -147,7 +152,7 @@ class P701DiscoveryTest {
         }
         val a = DiscoverySources.fetchAll(net, koboOn = false).first { it.category == MediaType.GAME }
         assertNull(a.error)
-        assertEquals(listOf("10", "11"), a.candidates.map { it.sourceId }.sorted())  // hardware and unknown details left out
+        assertEquals(listOf("10", "11"), a.candidates.map { it.sourceId }.sorted())  // hardware, unknown details and mature games left out
         val moss = a.candidates.first { it.sourceId == "11" }
         assertNull(moss.rating); assertEquals("No rating on Steam", Discovery.ratingLine(moss))
         assertEquals("90% positive on Steam (1,000 reviews)", Discovery.ratingLine(a.candidates.first { it.sourceId == "10" }))

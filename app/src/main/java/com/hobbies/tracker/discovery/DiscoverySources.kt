@@ -39,6 +39,10 @@ data class SourceAnswer(val category: MediaType, val candidates: List<Candidate>
 object DiscoverySources {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Why a part of a source gave less (debug evidence only, in memory, last 20; public ids and error class names). */
+    val notes = java.util.concurrent.ConcurrentLinkedDeque<String>()
+    private fun note(s: String) { notes.addLast(s); while (notes.size > 20) notes.pollFirst() }
+
     /** Genre words kept from Open Library's long subject lists (the rest are shelf noise). */
     private val BOOK_GENRES = listOf(
         "fantasy", "science fiction", "mystery", "romance", "horror", "thriller", "historical fiction", "humor",
@@ -160,14 +164,23 @@ object DiscoverySources {
         return ((pos * 100.0) / total).roundToInt() to total
     }
 
-    /** appdetails: (type, genres, year) or null when Steam answers "success": false. */
-    fun parseSteamDetails(text: String, id: String): Triple<String?, List<String>, Int?>? {
+    /** What appdetails says about one app. [adult]: 18+ or sexual content / nudity (never shown in Discover). */
+    data class SteamDetails(val type: String?, val genres: List<String>, val year: Int?, val adult: Boolean)
+
+    /** Genres Steam uses for mature content; such games are left out (the proof shows no adult titles). */
+    private val ADULT_GENRES = setOf("sexual content", "nudity")
+
+    /** appdetails, or null when Steam answers "success": false. */
+    fun parseSteamDetails(text: String, id: String): SteamDetails? {
         val e = json.parseToJsonElement(text).obj?.get(id)?.obj ?: return null
         if ((e["success"] as? JsonPrimitive)?.content != "true") return null
         val d = e["data"]?.obj ?: return null
         val genres = (d["genres"] as? JsonArray).orEmpty().mapNotNull { it.obj?.str("description")?.lowercase() }
         val year = d["release_date"]?.obj?.str("date")?.let { Regex("(19|20)\\d\\d").find(it)?.value?.toIntOrNull() }
-        return Triple(d.str("type"), genres, year)
+        val age = (d["required_age"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+        val descriptors = (d["content_descriptors"]?.obj?.get("ids") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+        val adult = age >= 18 || genres.any { it in ADULT_GENRES } || descriptors.any { it == 3 || it == 4 }
+        return SteamDetails(d.str("type"), genres.filter { it !in ADULT_GENRES }, year, adult)
     }
 
     private suspend fun steam(net: Fetch): List<Candidate> {
@@ -178,14 +191,17 @@ object DiscoverySources {
                 async {
                     gate.withPermit {
                         // Review L1: only what Steam confirms is a game (unknown details = left out, never guessed).
-                        val details = runCatching { parseSteamDetails(net.get("https://store.steampowered.com/api/appdetails?appids=$id&filters=basic,genres,release_date&cc=US&l=english"), id) }.getOrNull()
-                        if (details?.first != "game") return@withPermit null
+                        val details = runCatching { parseSteamDetails(net.get("https://store.steampowered.com/api/appdetails?appids=$id&filters=basic,genres,release_date,content_descriptors&cc=US&l=english"), id) }
+                            .onFailure { note("steam details $id: ${it.javaClass.simpleName}") }.getOrNull()
+                        if (details?.type != "game" || details.adult) return@withPermit null
                         // Review L4: Steam purchases only, the number the store page shows by default.
-                        val reviews = runCatching { parseSteamReviews(net.get("https://store.steampowered.com/appreviews/$id?json=1&num_per_page=0&language=all&purchase_type=steam")) }.getOrNull()
+                        val reviews = runCatching { parseSteamReviews(net.get("https://store.steampowered.com/appreviews/$id?json=1&filter=all&num_per_page=1&language=all&purchase_type=steam")) }
+                            .onFailure { note("steam reviews $id: ${it.javaClass.simpleName} ${it.message?.take(60)}") }.getOrNull()
+                            ?: null.also { note("steam reviews $id: no summary") }
                         Candidate(
                             key = Discovery.key("steam", id), category = MediaType.GAME, source = "steam", sourceId = id, title = name,
-                            year = details.third, coverUrl = cover,
-                            rating = reviews?.first, ratingCount = reviews?.second, tags = details.second,
+                            year = details.year, coverUrl = cover,
+                            rating = reviews?.first, ratingCount = reviews?.second, tags = details.genres,
                         )
                     }
                 }
@@ -215,7 +231,7 @@ object DiscoverySources {
                 .getOrNull()?.takeIf { it.isNotEmpty() }?.let { out[itemId] = it }
         }
         library.mapNotNull { i -> idOf(i, "steam")?.let { i.id to it } }.take(maxPerSource).forEach { (itemId, id) ->
-            runCatching { parseSteamDetails(net.get("https://store.steampowered.com/api/appdetails?appids=$id&filters=genres&cc=US&l=english"), id)?.second }
+            runCatching { parseSteamDetails(net.get("https://store.steampowered.com/api/appdetails?appids=$id&filters=genres&cc=US&l=english"), id)?.genres }
                 .getOrNull()?.takeIf { it.isNotEmpty() }?.let { out[itemId] = it }
         }
         out
