@@ -104,8 +104,15 @@ import java.security.MessageDigest
  *   played again), so the version goes up and those apps refuse the file. v1–v18 files still restore exactly (an empty
  *   vault is not written); their night stash and big-moment queue move into the vault once, after a checked safety copy.
  */
+/*
+ * - v20 (P5-04a, D191–D195, build GO under D198 after P5-03b merged): the same layout; the hero may carry `identity` (the
+ *   universal hero: `hid_` id, append-only versions with words, spec, candidate and sheet picture ids + SHA-256, and the
+ *   `shown` pointer). A format-19 app would drop it without a word (the hero id would be lost, so a new one could be made
+ *   and paid for again), so the version goes up and those apps refuse the file. v1–v19 files still restore exactly (an
+ *   empty identity is not written); the sheet pictures themselves travel in the picture part (P4-12) as before.
+ */
 object BackupFormat {
-    const val CURRENT = 19
+    const val CURRENT = 20
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

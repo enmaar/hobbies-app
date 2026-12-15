@@ -352,7 +352,10 @@ object Ledger {
         return m.filterValues { it != 0 }.map { (h, n) -> if (n == 1) h else "$h:$n" }.sorted()
     }
 
-    /** D141: the hero as the online profile gets it (no ledger: phone only). */
+    /**
+     * D141: the hero as the online profile gets it (no ledger, no vault: phone only). P5-04a (D194): the identity text and
+     * its pictures' asset ids + SHA-256 stay in (read-only for web and Claude); picture bytes are never in the hero file.
+     */
     fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger(), vault = RewardVault())
 
     /**

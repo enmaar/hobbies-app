@@ -70,8 +70,10 @@ object Ids {
     // P5-01 (D170): the story canon's kinds (story.db and the Hobbies backup only, never synced; the web and Claude
     // lists carry them too, so no other record reuses the names): arc / sent / choice / unlock derived, snd (story node) / fact minted.
     // P5-02b (D180, D183): goal = a personal goal (minted `goal_<32 hex>`, in the hero file, read-only for web and Claude).
+    // P5-04a (D191): hid = the universal hero's identity (minted `hid_<32 hex>` once per save, in the hero file; web and
+    // Claude only read it, so their id modules don't mint or check it).
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
-        "arc", "sent", "snd", "fact", "choice", "unlock", "goal")
+        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid")
 
     private val partRegex = Regex("[a-z0-9-]{1,64}")
     private val mintedRegex = Regex("([a-z]{2,4})_([0-9a-f]{32})")

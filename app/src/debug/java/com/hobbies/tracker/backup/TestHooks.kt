@@ -69,6 +69,7 @@ import java.io.File
  *   P5-01 (D170): test_p501 <commands> (the story rails: on, seed, finish, reconcile, backup, restore, get; see P501Hooks)
  *   P5-02b (D182): test_p502b <commands> (saved quests and raids, switch-over copy, swap/skip, goals, format 17; see P502bHooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
+ *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
  *   P5-03b (D184, D187-D189): test_p503b <commands> (reward vault, one-time move, reveal, format 19; see P503bHooks)
  *   P5-03a (D184-D186): test_p503a <commands> (first win, combo, streak tier, format 18; see P503aHooks)
  *   P5-02c (D181): test_p502c <commands> (the local game master on the real hero: gm:on|off, get; see P502cHooks)
@@ -162,13 +163,15 @@ object TestHooks {
         // P5-03a (D184): first win, combo and streak tier on the device (see P503aHooks).
         val p503a = intent.getStringExtra("test_p503a")
         val p503b = intent.getStringExtra("test_p503b")
+        // P5-04a (D191-D195): the hero creator on the device (see P504aHooks).
+        val p504a = intent.getStringExtra("test_p504a")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -269,6 +272,7 @@ object TestHooks {
                 if (p502c != null) P502cHooks.step(app, p502c, out)
                 if (p503a != null) P503aHooks.step(app, p503a, out)
                 if (p503b != null) P503bHooks.step(app, p503b, out)
+                if (p504a != null) P504aHooks.step(app, p504a, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

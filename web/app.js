@@ -268,7 +268,18 @@ function viewNow() {
   const streak = state.status?.streak?.current;
   return `
     <p class="muted" style="margin-top:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
-    <div class="grid">${Object.entries(MOMENTS).filter(([key]) => !momentOff(state.prefs, key)).map(([key, m]) => momentCard(key, m)).join("")}</div>`;
+    <div class="grid">${Object.entries(MOMENTS).filter(([key]) => !momentOff(state.prefs, key)).map(([key, m]) => momentCard(key, m)).join("")}</div>
+    ${heroCard()}`;
+}
+
+// P5-04a (D194): the universal hero's words, read only (made and changed on the phone only).
+function heroCard() {
+  const h = state.heroText;
+  if (!h) return "";
+  const who = [h.personality, h.relationship].filter(Boolean).join(" · ");
+  return `<section class="card" style="margin-top:16px"><h2>🧑‍🎨 ${esc(h.name || "Your hero")}</h2>
+    <p class="small">${esc(h.description)}</p>${who ? `<p class="muted small">${esc(who)}</p>` : ""}
+    <p class="muted small">Made on your phone. Shown here read-only.</p></section>`;
 }
 
 function momentCard(key, m) {

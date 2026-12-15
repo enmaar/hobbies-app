@@ -127,7 +127,7 @@ class StableRewardsBackupTest {
         )
         val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(19, ok.data.version) // P5-03b: 19; P5-03a: 18
+        assertEquals(20, ok.data.version) // P5-04a: 20; P5-03b: 19; P5-03a: 18
         assertEquals(src.hero, BackupFormat.decodeHero(ok.data.rpg!!))
         val target = Stores(emptyList(), emptyList(), RpgState(heroClass = "KNIGHT", gold = 5))
         assertTrue(engine(target).restore(ok.data) is RestoreResult.Restored)
@@ -186,7 +186,7 @@ class StableRewardsBackupTest {
         val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
         // B03b raised the format to 5 (new day-rule fields), B04b to 6 (operations). The guarantees below are unchanged:
         // build 101 refuses the current format, the new reader still reads every older one, and a later format is refused.
-        assertEquals(19, BackupFormat.decode(text).version) // P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals); P5-01: 16 (story); P4-14b: 15 (marks); P4-12a: 14 (pictures); B17 closeout: 7, B18: 8 (shelf, favourite), B20: 9 (length), B21: 10 (runs), B22: 11 (tags), P4-03: 12 (kobo), P4-07: 13 (ledger)
+        assertEquals(20, BackupFormat.decode(text).version) // P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals); P5-01: 16 (story); P4-14b: 15 (marks); P4-12a: 14 (pictures); B17 closeout: 7, B18: 8 (shelf, favourite), B20: 9 (length), B21: 10 (runs), B22: 11 (tags), P4-03: 12 (kobo), P4-07: 13 (ledger)
         // The reader of build 101 (verbatim copy) refuses it at the first check. In that app a restore only starts after
         // this check says Ok (Backups.inspectFile -> preview -> restore), so nothing on the phone changes.
         val old = com.hobbies.tracker.backup.build101.BackupCheck.inspect(text, true)
@@ -204,7 +204,7 @@ class StableRewardsBackupTest {
         assertTrue("a v4 file from the B03a builds still opens", BackupCheck.inspect(v4, true) is Inspection.Ok)
         // (The current format is 8 since B18, so the "later" format is now 9.)
         val later = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(text).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
-        assertEquals(20, BackupFormat.CURRENT + 1) // P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16; P4-14b: 15; B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
+        assertEquals(21, BackupFormat.CURRENT + 1) // P5-04a: 20 (+1 = 21); P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16; P4-14b: 15; B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
         assertFalse(BackupCheck.inspect(later, true) is Inspection.Ok)
     }
 

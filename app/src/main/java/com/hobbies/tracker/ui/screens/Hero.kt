@@ -204,7 +204,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
@@ -415,15 +415,22 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
     // it stops at once, its temporary picture is cleared, and it is not replayed when motion comes back.
     var flyDone by remember(h.weaponTier) { mutableStateOf(false) }
     var glowDone by remember(h.level) { mutableStateOf(false) }
-    val flyNow = com.hobbies.tracker.ui.fx.HeroMotion.weaponFlies(weaponBefore, h.weaponTier, motion) && !flyDone
+    // P5-04a (D191–D195): the shown universal hero's scene figure, once its picture is READY on this phone (Hobbies Test
+    // only, C06). Missing / not yet arrived: the class look stays, with a small note below; never an empty scene.
+    val shownIdentity = com.hobbies.tracker.rpg.Identity.shown(h.state.identity)
+    val figure by produceState<android.graphics.Bitmap?>(null, shownIdentity) {
+        value = if (shownIdentity == null || !com.hobbies.tracker.generation.HeroCreator.enabled) null
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state) }
+    }
+    val flyNow = com.hobbies.tracker.ui.fx.HeroMotion.weaponFlies(weaponBefore, h.weaponTier, motion) && !flyDone && figure == null
     val glowNow = com.hobbies.tracker.ui.fx.HeroMotion.levelGlow(levelBefore, h.level, motion) && !glowDone
     val fly = remember(h.weaponTier) { androidx.compose.animation.core.Animatable(if (flyNow) 0f else 1f) }
     var pose by remember(h.weaponTier) { mutableStateOf<HeroArt.WeaponPose?>(null) }
     // While the weapon is flying, the picture is drawn without it; once it has landed, the full picture takes over.
     val flying = flyNow && fly.value < 1f
-    val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, flying, living) {
+    val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, flying, living, figure) {
         if (living) return@produceState // the living scene builds its own layers
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HeroArt.render(ctx, h, frame = frame, sky = sky, withWeapon = !flying).asImageBitmap() }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HeroArt.render(ctx, h, frame = frame, sky = sky, withWeapon = !flying, figure = figure).asImageBitmap() }
     }
     LaunchedEffect(h.weaponTier, flyNow) {
         if (!flyNow) { fly.snapTo(1f); pose = null; flyDone = true; return@LaunchedEffect }
@@ -460,7 +467,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
                 if (living) {
                     Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430))) {
                         LivingHeroPicture(h, frame, sky, withWeapon = !flying, motion = motion, style = sceneStyle,
-                            fadeMs = com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion))
+                            fadeMs = com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion), figure = figure)
                     }
                 } else androidx.compose.animation.Crossfade(art, animationSpec = androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion)), label = "hero art") { a ->
                     if (a != null) Image(a, contentDescription = "Your hero and home", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(720f / 400f))
@@ -478,6 +485,9 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
             }
             HeroSceneTestPicker()
             if (living) CompanionProofPicker()
+            if (shownIdentity != null && figure == null && com.hobbies.tracker.generation.HeroCreator.enabled) {
+                Text("Your hero's pictures are on their way. Your class look is shown meanwhile.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            }
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
