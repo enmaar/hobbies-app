@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import * as heroes from "../lab-p5-04b.mjs";
-import { RUNS, VARIANT_NAMES, MODEL, HERO_PICK, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf } from "../lab-p5-paid.mjs";
+import { RUNS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -17,7 +17,7 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -36,7 +36,12 @@ async function labJournal() { const j = await freshJournal(dbName()); return { j
 const sent = (c, k) => c.json?.[k] ?? c.form?.get(k);
 /** Never a title, note, rating, date, habit or the owner in a public prompt (D223, hobbies-privacy-guard). */
 const PRIVATE = /personality|relationship|gym|fitness|prayer|salat|rating|note|owner|202\d|chapter|episode|season \d/i;
-const withPick = (dir) => writeFileSync(join(dir, `hero-${HERO_PICK}.png`), Buffer.concat([PNG, randomBytes(16)]));
+const PICK_PNG = Buffer.concat([PNG, randomBytes(16)]);
+const PICK_SHA = createHash("sha256").update(PICK_PNG).digest("hex");
+const withPick = (dir) => writeFileSync(join(dir, `hero-${HERO_PICK}.png`), PICK_PNG);
+const CREATURES = ["Echo Sphinx", "Whispering Owlbear", "Murmur Leviathan", "Chorus Gryphon", "Ink Wyrm", "Paper Oni", "Brushstroke Kitsune", "Scroll Golem",
+  "Neon Tengu", "Frame Phantom", "Cel Dragon", "Starlit Kappa", "Cliffhanger Hydra", "Reel Wraith", "Twilight Chimera", "Season Basilisk",
+  "Glyph Serpent", "Page Revenant", "Margin Imp", "Lantern Golem", "Pixel Behemoth", "Save-Point Warden", "Respawn Wraith", "Boss-Rush Minotaur"];
 
 test("the committed jobs are the card plans: 3 + 3 wardrobe, 12 boss, 30 companion; cheap model, medium, opaque, grey for the cut-out", () => {
   const n = Object.fromEntries(Object.keys(RUNS).map((k) => [k, 0]));
@@ -47,25 +52,33 @@ test("the committed jobs are the card plans: 3 + 3 wardrobe, 12 boss, 30 compani
     ok(jobs.every((x) => !PRIVATE.test(x.prompt)), v + ": no private words in a public prompt");
   }
   eq(`${n.wardrobe}/${n.boss}/${n.companion}`, "6/12/30", "planned pictures");
+  // Review A5: an allow-list, not a deny-list. Bosses are the app's own kinds (Encounters.CREATURES); companions are
+  // "an original ..." creatures; wardrobe words are the app's own gear.
+  ok(loadJobs(".", undefined, { variant: "p5-07b" }).every((x) => CREATURES.some((c) => x.prompt.includes(`the ${c}: a`))), "every boss is one of the app's own kinds");
+  ok(["p5-08b-1", "p5-08b-2"].every((v) => loadJobs(".", undefined, { variant: v }).every((x) => /(sheet of|evolution sheet:) an original /.test(x.prompt))), "every companion is an original creature");
+  eq(HERO_PICK_SHA256.length, 64, "the approved look is pinned by its hash");
   for (const [k, r] of Object.entries(RUNS)) ok(n[k] <= r.requests, k + " within its envelope");
   eq(`${RUNS.wardrobe.amountCents}/${RUNS.boss.amountCents}/${RUNS.companion.amountCents}`, "200/300/700", "the card amounts");
   const w = loadJobs(".", undefined, { variant: "p5-05b-r1" });
   ok(w.every((x) => x.refs[0] === `@output:hero-${HERO_PICK}` && x.refs.length === 2), "every wardrobe look draws on the chosen hero + one app art piece");
   const b = loadJobs(".", undefined, { variant: "p5-07b" });
   ok(b.filter((x) => x.key.endsWith("-st2")).every((x) => x.refs[0] === `@output:${x.key.replace("-st2", "-st1")}`), "stage 2 draws on its stage 1");
-  const c = loadJobs(".", undefined, { variant: "p5-08b" });
+  const c = ["p5-08b-1", "p5-08b-2"].flatMap((v) => loadJobs(".", undefined, { variant: v }));
   ok(c.filter((x) => /form/.test(x.key)).every((x) => x.refs[0] === `@output:${x.key.split("-")[0]}-look`), "piece sheets draw on their own evolution sheet");
   const raw = (v) => JSON.parse(readFileSync(runOf(v).v.file, "utf8")).jobs;
   for (const [why, bad, v] of [
     ["2 jobs", raw("p5-05b-r1").slice(1), "p5-05b-r1"], ["other model", raw("p5-07b").map((x, i) => i ? x : { ...x, model: "gpt-image-2.6-sunburst" }), "p5-07b"],
-    ["high", raw("p5-08b").map((x, i) => i ? x : { ...x, quality: "high" }), "p5-08b"], ["round 2 keys in round 1", raw("p5-05b-r2"), "p5-05b-r1"],
+    ["high", raw("p5-08b-1").map((x, i) => i ? x : { ...x, quality: "high" }), "p5-08b"], ["round 2 keys in round 1", raw("p5-05b-r2"), "p5-05b-r1"],
     ["no pick", raw("p5-05b-r1").map((x, i) => i ? x : { ...x, refs: x.refs.slice(1) }), "p5-05b-r1"],
     ["outside art", raw("p5-05b-r1").map((x, i) => i ? x : { ...x, refs: ["@pick", "web/x.png"] }), "p5-05b-r1"],
     ["escape art", raw("p5-05b-r1").map((x, i) => i ? x : { ...x, refs: ["@pick", "app/src/main/assets/hero/../../x"] }), "p5-05b-r1"],
     ["boss repo ref", raw("p5-07b").map((x, i) => i ? x : { ...x, refs: ["app/src/main/assets/hero/monk/body_a.webp"] }), "p5-07b"],
     ["stage 2 from another boss", raw("p5-07b").map((x, i) => i === 3 ? { ...x, refs: ["@output:" + raw("p5-07b")[0].key] } : x), "p5-07b"],
-    ["piece sheet from another look", raw("p5-08b").map((x, i) => i === 6 ? { ...x, refs: ["@output:c1-look"] } : x), "p5-08b"],
-    ["no grey", raw("p5-08b").map((x, i) => i ? x : { ...x, prompt: "a creature" }), "p5-08b"],
+    ["piece sheet from another look", raw("p5-08b-1").map((x, i) => i === 6 ? { ...x, refs: ["@output:c1-look"] } : x), "p5-08b-1"],
+    ["no key colour", raw("p5-08b-1").map((x, i) => i ? x : { ...x, prompt: "a creature" }), "p5-08b-1"],
+    ["other key colour", raw("p5-08b-1").map((x, i) => i ? x : { ...x, prompt: x.prompt.replace("#C8C8C8", "#FFFFFF") }), "p5-08b-1"],
+    ["no border", raw("p5-08b-1").map((x, i) => i ? x : { ...x, prompt: x.prompt.replace("inside the frame with a clear empty border", "big") }), "p5-08b-1"],
+    ["creature 4 in run 1", raw("p5-08b-2"), "p5-08b-1"],
     ["duplicate", raw("p5-07b").map((x, i) => i === 2 ? { ...x, key: raw("p5-07b")[0].key } : x), "p5-07b"]]) {
     let threw = false; try { checkJobs(bad, v); } catch { threw = true; }
     ok(threw, "accepted " + why);
@@ -105,9 +118,9 @@ test("no run pays from another run's envelope (nor from D196's hero envelope): n
   try {
     await heroes.approveEnvelope(j.admin, { ownerWords: heroes.DECISION.words, source: "test" });
     await approveEnvelope(j.admin, { ownerWords: WORDS.boss, source: "test", variant: "p5-07b" });
-    for (const v of ["p5-05b-r1", "p5-08b"]) {
+    for (const v of ["p5-05b-r1", "p5-08b-1"]) {
       const f = fakeOpenAI(); const dir = out(); withPick(dir);
-      await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: v }), variant: v, apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV }), /exactly one live/, v + " without its envelope");
+      await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: v }), variant: v, apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV, pickSha256: PICK_SHA }), /exactly one live/, v + " without its envelope");
       eq(f.calls.length, 0, v + ": nothing sent");
     }
   } finally { await j.close(); }
@@ -121,12 +134,15 @@ test("wardrobe: without the chosen look on the runner nothing is sent; with it e
     await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-05b-r1" }), variant: "p5-05b-r1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /cache missing/, "no pick");
     eq(none.calls.length, 0, "nothing sent without the pick");
     const dir = out(); withPick(dir);
+    const wrong = fakeOpenAI();
+    await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-05b-r1" }), variant: "p5-05b-r1", apiKey: KEY, fetchImpl: wrong, fx: FX, outDir: dir, env: LAB_ENV }), /isn't the approved one/, "another look than the pinned one");
+    eq(wrong.calls.length, 0, "nothing sent with a look that isn't the approved one");
     const f = fakeOpenAI();
-    const res = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-05b-r1" }), variant: "p5-05b-r1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV });
+    const res = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-05b-r1" }), variant: "p5-05b-r1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV, pickSha256: PICK_SHA });
     eq(res.filter((r) => r.status === "settled").length, 3, "3 looks");
     ok(f.calls.every((c) => c.form && c.form.getAll("image[]").length === 2 && sent(c, "model") === MODEL), "pick + art attached, cheap model");
     const again = fakeOpenAI();
-    await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-05b-r1" }), variant: "p5-05b-r1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: dir, env: LAB_ENV });
+    await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-05b-r1" }), variant: "p5-05b-r1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: dir, env: LAB_ENV, pickSha256: PICK_SHA });
     eq(again.calls.length, 0, "not paid again");
     const p = JSON.parse(readFileSync(join(dir, "paid-provenance.json"), "utf8"));
     const h = (f2) => createHash("sha256").update(readFileSync(f2)).digest("hex");
@@ -134,30 +150,82 @@ test("wardrobe: without the chosen look on the runner nothing is sent; with it e
   } finally { await j.close(); }
 });
 
-test("companions: 30 through the journal, each piece sheet with its sheet attached, provenance matches; a refusal stops the run", async () => {
+test("companions: both runs share D331 (30 pictures), piece sheets carry their sheet, provenance matches", async () => {
   const { j, gw } = await labJournal();
   try {
-    await approveEnvelope(j.admin, { ownerWords: WORDS.companion, source: "test", variant: "p5-08b" });
-    const dir = out(); const f = fakeOpenAI();
-    const res = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-08b" }), variant: "p5-08b", apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV });
-    eq(res.filter((r) => r.status === "settled").length, 30, "30 settled");
-    eq(f.calls.filter((c) => c.form && c.form.getAll("image[]").length === 1).length, 24, "24 piece sheets with their evolution sheet");
-    const p = JSON.parse(readFileSync(join(dir, "paid-provenance.json"), "utf8"));
-    ok(p.outputs.length === 30 && p.outputs.every((o) => o.journalSha256 === o.fileSha256), "each file is what the journal recorded");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.companion, source: "test", variant: "p5-08b-1" });
+    let settled = 0, withSheet = 0;
+    for (const v of ["p5-08b-1", "p5-08b-2"]) {
+      const dir = out(); const f = fakeOpenAI();
+      const res = await generate(gw, { jobs: loadJobs(".", undefined, { variant: v }), variant: v, apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV });
+      settled += res.filter((r) => r.status === "settled").length;
+      withSheet += f.calls.filter((c) => c.form && c.form.getAll("image[]").length === 1).length;
+      const p = JSON.parse(readFileSync(join(dir, "paid-provenance.json"), "utf8"));
+      ok(p.outputs.length === 15 && p.outputs.every((o) => o.journalSha256 === o.fileSha256), v + ": each file is what the journal recorded");
+    }
+    eq(`${settled}/${withSheet}`, "30/24", "30 settled, 24 piece sheets with their evolution sheet");
     const used = (await gw.query("select a.categories, count(*)::int n from fin.v_intent i join fin.v_approval_limits a on a.id = i.approval group by a.categories")).rows;
     eq(used.map((r) => `${r.categories.join(",")}=${r.n}`).join(" "), "lab_companion_real=30", "only the companion envelope used");
   } finally { await j.close(); }
-  const b = await labJournal();
+});
+
+test("bosses end to end: a stop, then a re-run on a fresh runner resumes from the encrypted cache and pays nothing twice", async () => {
+  const { j, gw } = await labJournal();
   try {
-    await approveEnvelope(b.j.admin, { ownerWords: WORDS.boss, source: "test", variant: "p5-07b" });
-    const f = fakeOpenAI([{ status: 200 }, { status: 400 }]);
-    const res = await generate(b.gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
-    eq(res.length, 2, "stops after the refused picture"); eq(f.calls.length, 2, "nothing more sent");
-    // A re-run on a fresh runner: stage 1 is done, but stage 2's earlier picture is not on this runner, so nothing is sent.
+    await approveEnvelope(j.admin, { ownerWords: WORDS.boss, source: "test", variant: "p5-07b" });
+    const jobs = loadJobs(".", undefined, { variant: "p5-07b" });
+    const cache = out(), d1 = out();
+    // The first runner ends after boss 1 (cancelled or timed out between pictures).
+    const f = fakeOpenAI();
+    const r1 = await generate(gw, { jobs: jobs.slice(0, 2), variant: "p5-07b", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d1, env: LAB_ENV });
+    eq(r1.filter((r) => r.status === "settled").length, 2, "boss 1 stage 1 + 2 settled");
+    ok(f.calls.every((c, i) => (c.form?.getAll("image[]").length ?? 0) === i), "stage 2 carries stage 1");
+    eq(cacheOut(d1, cache, KEY), 2, "both settled pictures sealed");
+    // Fresh runner: the cache brings boss 1 back; the rest is made, boss 1 is not paid again.
+    const d2 = out();
+    eq(cacheIn(cache, d2, KEY), 2, "two pictures back");
     const f2 = fakeOpenAI();
-    const r2 = await generate(b.gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: out(), env: LAB_ENV });
-    ok(r2.some((r) => r.status === "stopped"), "stopped"); eq(f2.calls.length, 0, "nothing sent without the earlier picture");
-  } finally { await b.j.close(); }
+    const r2 = await generate(gw, { jobs, variant: "p5-07b", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(r2.filter((r) => r.status === "already_done").length, 2, "boss 1 not paid again");
+    eq(r2.filter((r) => r.status === "settled").length, 10, "the other 10 made");
+    eq(f2.calls.length, 10, "10 requests");
+    const p = (await gw.query("select count(*)::int n from fin.v_intent")).rows[0].n;
+    eq(p, 12, "12 intents, never a second one per picture");
+    // A re-run without the cache: every remaining dependent job is skipped unsent.
+    const d3 = out(); const f3 = fakeOpenAI();
+    const r3 = await generate(gw, { jobs, variant: "p5-07b", apiKey: KEY, fetchImpl: f3, fx: FX, outDir: d3, env: LAB_ENV });
+    eq(f3.calls.length, 0, "everything already done");
+    ok(r3.every((r) => r.status === "already_done"), "all done");
+  } finally { await j.close(); }
+});
+
+test("a missing earlier picture skips only that creature; the others still run", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.companion, source: "test", variant: "p5-08b-1" });
+    const jobs = loadJobs(".", undefined, { variant: "p5-08b-1" }).map((x) => x.key === "c1-look" ? { ...x, refs: [] } : x);
+    // Pretend c1-look was made on an earlier runner and is not here: mark it DONE by running it alone, then drop its file.
+    const d0 = out();
+    await generate(gw, { jobs: jobs.slice(0, 1), variant: "p5-08b-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d0, env: LAB_ENV });
+    const f = fakeOpenAI();
+    const res = await generate(gw, { jobs, variant: "p5-08b-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(res.filter((r) => r.status === "skipped").length, 4, "c1's 4 piece sheets skipped");
+    eq(res.filter((r) => r.status === "settled").length, 10, "c2 and c3 made");
+    eq(f.calls.length, 10, "nothing sent for the skipped ones");
+  } finally { await j.close(); }
+});
+
+test("the output cache: sealed, only lab-send's key opens it, a changed file is refused, only run pictures are kept", () => {
+  const png = Buffer.concat([PNG, randomBytes(64)]);
+  const box = seal(png, KEY);
+  ok(!box.includes(png.subarray(0, 16)), "no plain bytes");
+  eq(open(box, KEY).toString("hex"), png.toString("hex"), "opens");
+  let threw = false; try { open(box, "other"); } catch { threw = true; } ok(threw, "another key can't open it");
+  const bad = Buffer.from(box); bad[bad.length - 1] ^= 1;
+  threw = false; try { open(bad, KEY); } catch { threw = true; } ok(threw, "a changed file is refused");
+  const o = out(), c = out();
+  for (const n of ["b-ink-wyrm-st1.png", "c2-form3.png", `hero-${HERO_PICK}.png`, "results.json", "paid-provenance.json"]) writeFileSync(join(o, n), png);
+  eq(cacheOut(o, c, KEY), 2, "only boss/companion pictures are cached (never the hero look or the records)");
 });
 
 await run("p5-paid");

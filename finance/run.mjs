@@ -219,6 +219,8 @@ async function generatePaid(pv) {
   const fx = await ecbUsdRate();
   const outDir = need("LAB_OUT_DIR");
   if (paid.usesPick(pv)) heroes.pickIn(need("LAB_CACHE_DIR"), outDir, paid.HERO_PICK, process.env.OPENAI_API_KEY);
+  const cached = paid.runOf(pv).v.cache;
+  if (cached) say(`earlier pictures back from the encrypted cache: ${paid.cacheIn(need("LAB_PAID_CACHE_DIR"), outDir, process.env.OPENAI_API_KEY)}`);
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const gateways = [];
   let results = [];
@@ -231,13 +233,18 @@ async function generatePaid(pv) {
     clearTimeout(t);
     const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
+    // Every settled picture reaches the cache, also when the run stopped early; a cache failure never skips c.end().
+    if (cached) {
+      try { say(`pictures kept in the encrypted cache: ${paid.cacheOut(outDir, need("LAB_PAID_CACHE_DIR"), process.env.OPENAI_API_KEY)}`); }
+      catch (e) { say(`pictures NOT kept in the cache (${e.message}); tell Claude`); }
+    }
     await c.end();
   }
   const settled = results.filter((r) => r.status === "settled").length;
   const early = results.length < jobs.length || results.some((r) => !["settled", "already_done"].includes(r.status));
   say(`images settled this run: ${settled}; already done before: ${results.filter((r) => r.status === "already_done").length}; ` +
-    `jobs planned: ${jobs.length}; stopped early: ${early ? "YES" : "no"}`);
-  if (early) throw new Error("the run stopped early (see the line above); nothing after that point was sent. Tell Claude.");
+    `jobs planned: ${jobs.length}; stopped or skipped: ${early ? "YES" : "no"}`);
+  if (early) throw new Error("not every picture was made (see the lines above); a skipped or stopped picture was not sent. Tell Claude.");
 }
 
 async function cmdReconcileTotal() {

@@ -7,8 +7,8 @@
 // app's own creature kinds (Encounters.CREATURES); companions = original creatures by genre, never a title, a note, a
 // rating, a date or a habit. Which companion slot belongs to which title is kept outside this public repository.
 // Pictures never public: the workflow encrypts every output to the lab viewing key; no artifact.
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
+import { createHash, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { Gateway } from "./gateway.mjs";
 import { openaiProvider, dims, OPENAI_PROVIDER_ACCOUNT, QUOTE_VERSION, QUOTE_DATE, safeName, promptFits } from "./openai-provider.mjs";
@@ -23,6 +23,10 @@ export const SIZES = ["1024x1024", "1024x1536", "1536x1024"];
 export const ART_DIR = "app/src/main/assets/hero/";
 /** D197: the owner's chosen hero look (P5-04b round c1, look 1); kept only in the encrypted P5-04b cache. */
 export const HERO_PICK = "c1-r1";
+/** Review A4: the approved look's exact bytes (sha256 from the P5-04b sheet run's encrypted provenance, run 49579213957). */
+export const HERO_PICK_SHA256 = "33ed78735d20556499283558013b5f5e8a16346f306f732852f0371774f57954";
+/** Review B3 (D318): the flat key colour each figure is painted on, so the cut-out can find it (grey or green). */
+export const KEY_COLOURS = Object.freeze({ grey: "#C8C8C8", green: "#00B140" });
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -39,13 +43,17 @@ export const RUNS = Object.freeze({
     decision: Object.freeze({ id: "D330", words: "A: up to EUR 3, 12 pictures" }),
     category: "lab_boss", requests: 12, amountCents: 300, lock: 507330, tag: "p5-07b",
     // 6 boss kinds x (stage 1 + stage 2 painted ahead); stage 2 draws on stage 1 (same creature).
-    variants: Object.freeze({ "p5-07b": { file: "lab/p5-07b/jobs.json", count: 12, key: /^b-[a-z]+(-[a-z]+)*-st[12]$/ } }),
+    variants: Object.freeze({ "p5-07b": { file: "lab/p5-07b/jobs.json", count: 12, key: /^b-[a-z]+(-[a-z]+)*-st[12]$/, cache: true } }),
   }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
     category: "lab_companion_real", requests: 30, amountCents: 700, lock: 508331, tag: "p5-08b",
-    // 6 companions x (1 evolution sheet + 4 piece sheets that draw on it), D314 epic forms.
-    variants: Object.freeze({ "p5-08b": { file: "lab/p5-08b/jobs.json", count: 30, key: /^c[1-6]-(look|form[1-4])$/ } }),
+    // 6 companions x (1 evolution sheet + 4 piece sheets that draw on it), D314 epic forms; two runs of 3 creatures
+    // each (review B6: run time and log size), sharing the one D331 envelope.
+    variants: Object.freeze({
+      "p5-08b-1": { file: "lab/p5-08b/jobs-1.json", count: 15, key: /^c[1-3]-(look|form[1-4])$/, cache: true },
+      "p5-08b-2": { file: "lab/p5-08b/jobs-2.json", count: 15, key: /^c[4-6]-(look|form[1-4])$/, cache: true },
+    }),
   }),
 });
 
@@ -82,7 +90,9 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
     if (j.quality !== "medium") throw new Error("jobs: quality outside the plan in " + j.key);
     if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
-    if (!/flat, plain, even light grey/.test(j.prompt)) throw new Error("jobs: a figure needs the flat grey background for its cut-out (D318) in " + j.key);
+    const kc = /Background: one flat, plain, even (?:light grey|green) colour \((#[0-9A-F]{6})\) everywhere/.exec(j.prompt)?.[1];
+    if (!Object.values(KEY_COLOURS).includes(kc)) throw new Error("jobs: a figure needs a flat key colour background for its cut-out (D318) in " + j.key);
+    if (!/inside the frame with a clear empty border/.test(j.prompt)) throw new Error("jobs: a figure must stay inside the frame (cut-out) in " + j.key);
     const refs = j.refs ?? [];
     if (refs.length > 2) throw new Error("jobs: more than 2 references in " + j.key);
     if (name === "wardrobe") {
@@ -137,7 +147,7 @@ async function approvalId(gw, category) {
 
 /** lab-send: one pass; settled jobs are skipped (never paid twice); stops at the first unclear answer. */
 export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = globalThis.fetch, fx, outDir, repoRoot = ".", env = process.env,
-  timeoutMs = 300000, log = () => {}, gateways = [] }) {
+  timeoutMs = 300000, log = () => {}, gateways = [], pickSha256 = HERO_PICK_SHA256 }) {
   const { run } = runOf(variant);
   const results = [];
   try {
@@ -145,18 +155,25 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
     for (const j of jobs) for (const r of j.refs ?? []) {
       if (r === `@output:hero-${HERO_PICK}` && !existsSync(join(outDir ?? "", safeName(r.slice(8)) + ".png")))
         throw new Error("the chosen hero look isn't on this runner (cache missing); nothing was sent. Tell Claude.");
+      if (r === `@output:hero-${HERO_PICK}` && sha(join(outDir, `hero-${HERO_PICK}.png`)) !== pickSha256)
+        throw new Error("the look on this runner isn't the approved one (D197); nothing was sent. Tell Claude.");
     }
+    const blocked = new Set();
     const approval = await approvalId(gwDb, run.category);
     for (const job of jobs) {
       const key = logicalKey(job, variant);
       const intent = (await gwDb.query("select fin.intent_by_key($1) as i", [key])).rows[0].i;
       if (intent && intent.status === "DONE") { results.push({ key: job.key, status: "already_done" }); log(`${job.key}: already done, skipped`); continue; }
       if (intent && intent.status !== "ACTIVE") { results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status }); break; }
-      // A job that draws on an earlier output needs that file on this runner: a re-run on a new runner stops unsent.
-      for (const r of job.refs ?? []) if (r.startsWith("@output:") && !existsSync(join(outDir ?? "", safeName(r.slice(8)) + ".png"))) {
-        results.push({ key: job.key, status: "stopped", reason: "the earlier picture it draws on isn't on this runner" });
-        log(`${job.key}: stopped, the earlier picture it draws on isn't on this runner; nothing sent. Tell Claude.`);
-        return results;
+      // Review A1/B1: a job whose earlier picture isn't on this runner (not settled, or not in the cache) is skipped
+      // unsent, and so is the rest of that creature; the other creatures still run (they never depend on it).
+      const missing = (job.refs ?? []).some((r) => r.startsWith("@output:") && r !== `@output:hero-${HERO_PICK}`
+        && (blocked.has(r.slice(8)) || !existsSync(join(outDir ?? "", safeName(r.slice(8)) + ".png"))));
+      if (missing) {
+        blocked.add(job.key);
+        results.push({ key: job.key, status: "skipped", reason: "the earlier picture it draws on isn't on this runner" });
+        log(`${job.key}: skipped, the earlier picture it draws on isn't on this runner; nothing sent. Tell Claude.`);
+        continue;
       }
       const provider = openaiProvider(job, { apiKey, fetchImpl, outDir, repoRoot });
       const id = intent ? intent.id : (await gwDb.query(
@@ -172,6 +189,8 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       results.push({ key: job.key, status, ms, why: r.why ?? r.reason ?? null, sha256: att?.output_sha256 ?? null,
         file: status === "settled" ? safeName(job.key) + ".png" : null });
       log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
+      // Anything but settled (held, refused by the gateway, timeout) stops the run; a re-run retries it (at most 2 tries)
+      // and resumes from the encrypted cache.
       if (status !== "settled") break;
     }
   } finally {
@@ -186,6 +205,49 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
 }
 
 const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
+
+// ------------------------------------------------- the encrypted output cache (review A1/B1: a re-run can resume)
+
+const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
+const MAGIC = Buffer.from("P5C1");
+const CACHED = /^(b-[a-z-]+-st[12]|c[1-6]-(look|form[1-4]))\.png$/;
+
+/** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
+export function seal(png, apiKey) {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", cacheKey(apiKey), iv);
+  const data = Buffer.concat([c.update(png), c.final()]);
+  return Buffer.concat([MAGIC, iv, c.getAuthTag(), data]);
+}
+export function open(buf, apiKey) {
+  if (buf.length < 32 || !buf.subarray(0, 4).equals(MAGIC)) throw new Error("not a paid-picture cache file");
+  const d = createDecipheriv("aes-256-gcm", cacheKey(apiKey), buf.subarray(4, 16));
+  d.setAuthTag(buf.subarray(16, 32));
+  return Buffer.concat([d.update(buf.subarray(32)), d.final()]);
+}
+/** Before a boss/companion run: earlier settled pictures back onto this runner (a changed file is refused). */
+export function cacheIn(cacheDir, outDir, apiKey) {
+  mkdirSync(outDir, { recursive: true });
+  let n = 0;
+  for (const name of existsSync(cacheDir) ? readdirSync(cacheDir) : []) {
+    const png = name.replace(/\.p5c$/, "");
+    if (!name.endsWith(".p5c") || !CACHED.test(png)) continue;
+    writeFileSync(join(outDir, png), open(readFileSync(join(cacheDir, name)), apiKey));
+    n++;
+  }
+  return n;
+}
+/** After it (also after an early stop): every settled picture sealed into the cache. */
+export function cacheOut(outDir, cacheDir, apiKey) {
+  mkdirSync(cacheDir, { recursive: true });
+  let n = 0;
+  for (const name of existsSync(outDir) ? readdirSync(outDir) : []) {
+    if (!CACHED.test(name)) continue;
+    writeFileSync(join(cacheDir, name + ".p5c"), seal(readFileSync(join(outDir, name)), apiKey));
+    n++;
+  }
+  return n;
+}
 
 /** What this run made: per settled picture its key, journal key, journal hash and file hash (hashes and keys only). */
 export function provenance(jobs, results, outDir, variant, env = process.env) {

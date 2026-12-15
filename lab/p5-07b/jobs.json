@@ -4,122 +4,122 @@
   {
    "key": "b-chorus-gryphon-st1",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [],
-   "prompt": "Full-body boss creature portrait of the Chorus Gryphon: a huge original gryphon whose feathers are layered like singing throats, bronze and dusk-violet plumage, sound rings rippling from its open beak. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "Full-body boss creature portrait of the Chorus Gryphon: a huge original gryphon whose feathers are layered like singing throats, bronze and dusk-violet plumage, sound rings rippling from its open beak. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-chorus-gryphon-st2",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [
     "@output:b-chorus-gryphon-st1"
    ],
-   "prompt": "The same boss creature as in the reference picture: the Chorus Gryphon: a huge original gryphon whose feathers are layered like singing throats, bronze and dusk-violet plumage, sound rings rippling from its open beak. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "The same boss creature as in the reference picture: the Chorus Gryphon: a huge original gryphon whose feathers are layered like singing throats, bronze and dusk-violet plumage, sound rings rippling from its open beak. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-brushstroke-kitsune-st1",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [],
-   "prompt": "Full-body boss creature portrait of the Brushstroke Kitsune: a towering original fox spirit painted in living black ink strokes, crimson brush accents, several tails that trail wet ink and paper scraps. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "Full-body boss creature portrait of the Brushstroke Kitsune: a towering original fox spirit painted in living black ink strokes, crimson brush accents, several tails that trail wet ink and paper scraps. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-brushstroke-kitsune-st2",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [
     "@output:b-brushstroke-kitsune-st1"
    ],
-   "prompt": "The same boss creature as in the reference picture: the Brushstroke Kitsune: a towering original fox spirit painted in living black ink strokes, crimson brush accents, several tails that trail wet ink and paper scraps. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "The same boss creature as in the reference picture: the Brushstroke Kitsune: a towering original fox spirit painted in living black ink strokes, crimson brush accents, several tails that trail wet ink and paper scraps. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-page-revenant-st1",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [],
-   "prompt": "Full-body boss creature portrait of the Page Revenant: a gaunt original undead knight made of yellowed book pages and leather bindings, a lantern of pale green light inside its open ribcage, a quill-like sword. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "Full-body boss creature portrait of the Page Revenant: a gaunt original undead knight made of yellowed book pages and leather bindings, a lantern of pale green light inside its open ribcage, a quill-like sword. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-page-revenant-st2",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [
     "@output:b-page-revenant-st1"
    ],
-   "prompt": "The same boss creature as in the reference picture: the Page Revenant: a gaunt original undead knight made of yellowed book pages and leather bindings, a lantern of pale green light inside its open ribcage, a quill-like sword. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "The same boss creature as in the reference picture: the Page Revenant: a gaunt original undead knight made of yellowed book pages and leather bindings, a lantern of pale green light inside its open ribcage, a quill-like sword. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-save-point-warden-st1",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [],
-   "prompt": "Full-body boss creature portrait of the Save-Point Warden: a massive original stone-and-crystal guardian golem with a glowing blue crystal core in its chest, runic armour plates, a great tower shield. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "Full-body boss creature portrait of the Save-Point Warden: a massive original stone-and-crystal guardian golem with a glowing blue crystal core in its chest, runic armour plates, a great tower shield. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-save-point-warden-st2",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [
     "@output:b-save-point-warden-st1"
    ],
-   "prompt": "The same boss creature as in the reference picture: the Save-Point Warden: a massive original stone-and-crystal guardian golem with a glowing blue crystal core in its chest, runic armour plates, a great tower shield. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "The same boss creature as in the reference picture: the Save-Point Warden: a massive original stone-and-crystal guardian golem with a glowing blue crystal core in its chest, runic armour plates, a great tower shield. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-pixel-behemoth-st1",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [],
-   "prompt": "Full-body boss creature portrait of the Pixel Behemoth: an enormous original horned beast whose hide breaks into glowing square tiles at the edges, molten orange eyes, heavy stepped armour. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "Full-body boss creature portrait of the Pixel Behemoth: an enormous original horned beast whose hide breaks into glowing square tiles at the edges, molten orange eyes, heavy stepped armour. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-pixel-behemoth-st2",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [
     "@output:b-pixel-behemoth-st1"
    ],
-   "prompt": "The same boss creature as in the reference picture: the Pixel Behemoth: an enormous original horned beast whose hide breaks into glowing square tiles at the edges, molten orange eyes, heavy stepped armour. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "The same boss creature as in the reference picture: the Pixel Behemoth: an enormous original horned beast whose hide breaks into glowing square tiles at the edges, molten orange eyes, heavy stepped armour. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-season-basilisk-st1",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [],
-   "prompt": "Full-body boss creature portrait of the Season Basilisk: a long original serpent-lizard whose scales shift from spring green to autumn amber to winter white along its body, a crown of frost horns. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "Full-body boss creature portrait of the Season Basilisk: a long original serpent-lizard whose scales shift from spring green to autumn amber to winter white along its body, a crown of frost horns. Stage 1 of its fight: at full power, imposing and calm, towering, facing three-quarter left as if looking down at a hero. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   },
   {
    "key": "b-season-basilisk-st2",
    "model": "gpt-image-2.5-flare",
-   "size": "1024x1024",
+   "size": "1024x1536",
    "quality": "medium",
    "background": "opaque",
    "refs": [
     "@output:b-season-basilisk-st1"
    ],
-   "prompt": "The same boss creature as in the reference picture: the Season Basilisk: a long original serpent-lizard whose scales shift from spring green to autumn amber to winter white along its body, a crown of frost horns. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+   "prompt": "The same boss creature as in the reference picture: the Season Basilisk: a long original serpent-lizard whose scales shift from spring green to autumn amber to winter white along its body, a crown of frost horns. Keep its design, colours and style exactly. Stage 2 of its fight: wounded and angry, a few cracks and torn scales, its glow flaring brighter, a more aggressive crouched stance, still clearly the same creature. Whole creature visible. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
   }
  ]
 }
