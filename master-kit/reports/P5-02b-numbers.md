@@ -1,6 +1,6 @@
 # P5-02b numbers follow-up: sized quests, busy day, sized raid, goal pay (D291)
 
-**Status:** ChatGPT review 8.0 → CLOSEOUT (F01–F07) done, see "ChatGPT closeout"; internal verification of the closeout and the targeted emulator run on the final code follow; then the owner's phone check and merge. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
+**Status:** ChatGPT review 8.0 → CLOSEOUT (F01–F07) done and verified internally (A **9.3**, B **9.2**); targeted emulator run on the final code **green** (P5-02n 8/8 + core set, head b4190cf, Hobbies Test 469). Waits for the owner's phone check and merge. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
 **Numbers card:** "Balanced", 2026-12-15 00:11 UTC = **D291** (one combined card with P5-03a's first win and combos).
 **Branch:** `claude/project-thread-bls999` from `integration`. **Risk:** LOW-RISK (no backup format, no migration, no new
 saved fields). **Sync/IDs/save format: yes** — it activates the goal reward claim ids designed in D180 (`goal:<hex>`,
