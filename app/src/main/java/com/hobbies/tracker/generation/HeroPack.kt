@@ -30,6 +30,27 @@ object HeroPack {
     const val SOURCE = "pack"
     /** The optional rig sheet (P5-05 cuts it into pieces); kept in the library, not part of [com.hobbies.tracker.rpg.Identity.SHEET]. */
     const val PIECES = "pieces"
+    /**
+     * D318 (owner 2026-12-15): every AI picture of a character is a clean cut-out (transparent background, soft edges),
+     * never a box. In a pack that is the look, the four views, the scene figure and the puppet pieces; only the portrait
+     * and the card (framed close-ups) may be opaque.
+     */
+    val CUTOUT = setOf("c1", "front", "side", "back", "scene", PIECES)
+
+    /** D318: a PNG that can hold transparency (an alpha channel, or a tRNS chunk). */
+    fun hasAlpha(b: ByteArray): Boolean {
+        if (mimeOf(b) != "image/png" || b.size < 33) return false
+        val colour = b[25].toInt() and 0xff
+        if (colour == 4 || colour == 6) return true
+        var o = 8
+        while (o + 12 <= b.size) {
+            val len = u32(b, o)
+            if (String(b, o + 4, 4, Charsets.US_ASCII) == "tRNS") return true
+            if (len > b.size - o - 12) return false
+            o += 12 + len.toInt()
+        }
+        return false
+    }
     const val MAX_FILES = 12
     const val MAX_PICTURE = 12L * 1024 * 1024
     const val MAX_TOTAL = 64L * 1024 * 1024
@@ -189,6 +210,8 @@ object HeroPack {
                 head == null || head.mime != p.mime || head.width != p.width || head.height != p.height) throw IOException("A picture in this hero pack doesn't match its check (${p.slot}).")
             if (decodeProblem(b, p.mime) != null || !runCatching { decodes(b, p) }.getOrDefault(false))
                 throw IOException("A picture in this hero pack is damaged and can't be shown (${p.slot}).")
+            if (p.slot in CUTOUT && !hasAlpha(b))
+                throw IOException("A character picture in this hero pack isn't cut out: it would show in a box (${p.slot}). Build the pack again.")
             bytes[p.slot] = b
         }
         if (files.keys.any { it != "manifest.json" && m.pictures.none { p -> p.file == it } }) throw IOException("This hero pack has an unexpected file in it.")
