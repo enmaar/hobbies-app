@@ -41,6 +41,8 @@ class RpgStore(private val context: Context) {
         const val IDENTITY_TAG = "p504a"
         /** P5-05a: the safety copy before the wardrobe is started (the first wardrobe write, D158 pattern). */
         const val WARDROBE_TAG = "p505a"
+        /** P5-06b: the safety copy before boss fights are switched on (`encountersFrom` stamped once, D209). */
+        const val ENCOUNTERS_TAG = "p506b"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -279,6 +281,13 @@ class RpgStore(private val context: Context) {
             if (failNextWardrobeCopyForTest) { failNextWardrobeCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, WARDROBE_TAG)
         }.onFailure { CrashLog.error(context, "P5-05a safety copy", it) }.isSuccess).also { if (it) wardrobeCopyFor = wardSave })
+        // P5-06b (D209): before boss fights are switched on (`encountersFrom` stamped once), one checked safety copy (fail
+        // closed: without it nothing is stamped and everything works as before). Bound to the save it was made of.
+        val encSave = markGuard.current()
+        val encOk = encSave != null && encSave.restore == restoreGen && (encCopyFor == encSave || (_state.value.stable.encountersFrom <= 0L && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
+        }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
@@ -297,7 +306,9 @@ class RpgStore(private val context: Context) {
             val base = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
             // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
             // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
-            fun ward(x: RpgState): RpgState {
+            fun ward(x0: RpgState): RpgState {
+                // P5-06b: boss fights switch on in this save (with this save's copy), on a hero already on the reward rules.
+                val x = Encounters.switchOn(x0, now, if (encOk) encSave else null, markGuard)
                 val on = if (!Wardrobe.active(x) && wardOk && markGuard.still(wardSave!!)) Wardrobe.activate(x, hero.level, now) else x
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
@@ -335,7 +346,8 @@ class RpgStore(private val context: Context) {
                 firstTime = firstTime, level = hero.level, clsLabel = st.cls!!.label,
                 levelUp = hero.level > st0.lastLevel && st0.lastLevel > 0 && !split.levelFolded,
                 startText = "Your past progress counts: ${events.count { it.kind == "kill" }} bosses defeated, ${pulled.size} stickers and ${gold} gold to start with.",
-                kills = otherKills, comp = events.firstOrNull { it.kind == "comp" },
+                // P5-06b: a catch-up win gets its big moment like a boss kill ("Fight won!").
+                kills = otherKills + events.filter { it.kind == Encounters.WIN_KIND }, comp = events.firstOrNull { it.kind == "comp" },
                 rare = payout.got.filter { (e, stk) -> e.id !in recapped && stk != null && stk.rarity.ordinal >= Rarity.EPIC.ordinal }.map { it.first to it.second!! },
             ).forEach { (ids, m) -> moments += m; momentIds += ids }
             if (!firstTime) {
@@ -542,6 +554,9 @@ class RpgStore(private val context: Context) {
     /** Hobbies Test only (P505aHooks): the next wardrobe safety copy fails (fail closed: the wardrobe is not started). */
     @Volatile internal var failNextWardrobeCopyForTest = false
     @Volatile internal var wardrobeCopyFor: MarkGuard.Token? = null
+    /** Hobbies Test only (P506aHooks `failcopy` / `okcopy`): boss-fight safety copies fail until cleared (fail closed). */
+    @Volatile internal var failEncounterCopyForTest = false
+    @Volatile internal var encCopyFor: MarkGuard.Token? = null
 
     /** Design §3.4: the home bought in the last 2 minutes goes back (gold back, linked ledger CORRECTION). */
     suspend fun undoHome(): Buy {

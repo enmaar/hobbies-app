@@ -744,6 +744,10 @@ object Rpg {
             }
             if (b.dead && b.seg <= 1) out += RpgEvent(Runs.killId(b.item.id, b.run), "kill", g(100 * t), 3 + st.perk(Perk.LOOT), "kill$t", "Defeated ${b.item.title}", t)
         }
+        // P5-06b (D209): a catch-up win pays like a boss kill of its size (fixed at the win), once per `enc:…:win`.
+        if (st.stable.version >= Stable.VERSION) for (e in Encounters.paidWins(st.stable)) {
+            out += RpgEvent(Encounters.winId(e), Encounters.WIN_KIND, g(100 * e.tier), 3 + st.perk(Perk.LOOT), "kill${e.tier}", "Defeated ${e.boss.name.ifEmpty { "your boss" }}", e.tier)
+        }
         // Quests and raids count from the day the hero was made. B03a: each day's quests are the ones fixed for it, and days
         // before the migration (or more than 35 days ago) are closed, so old days never pay out again.
         val clock = hero.clock
