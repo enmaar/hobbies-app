@@ -1,6 +1,6 @@
 # P5-03a ChatGPT implementation review (IDs and save format; one round)
 
-Paste into a fresh ChatGPT chat in the "Hobbies APK" project, with the PR diff link (PR number in the PR thread).
+Paste into a fresh ChatGPT chat in the "Hobbies APK" project, with the PR diff link https://github.com/enmaar/hobbies-app/pull/62/files .
 
 > Please review the P5-03a pull request of the public repo enmaar/hobbies-app (branch `claude/project-thread-1sllq0`, stacked
 > on P5-02b). Batch P5-03a: the day's first win (`first:<gameDay>`, inside the 3-a-day surprise cap, after an owed pity
