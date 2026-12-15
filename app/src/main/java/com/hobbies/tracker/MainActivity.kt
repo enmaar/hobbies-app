@@ -200,8 +200,10 @@ class MainActivity : ComponentActivity() {
         val inbox by ctx.completions.state.collectAsState()
         val held = remember(inbox.recaps) { inbox.recaps.map { it.itemId }.toSet() }
         val queue = remember { androidx.compose.runtime.mutableStateListOf<com.hobbies.tracker.rpg.BigMoment>() }
-        LaunchedEffect(rpgState.pending, held) {
-            if (!com.hobbies.tracker.rpg.RecapRewards.needsSettle(rpgState.pending, held)) return@LaunchedEffect
+        // P5-03b: the vault's unseen big moments (level-ups, bosses, rare stickers, new homes) play the same way.
+        val vaultBig = rpgState.vault.entries.count { it.big && com.hobbies.tracker.rpg.Vault.unseen(it) }
+        LaunchedEffect(rpgState.pending, held, vaultBig) {
+            if (vaultBig == 0 && !com.hobbies.tracker.rpg.RecapRewards.needsSettle(rpgState.pending, held)) return@LaunchedEffect
             // At night the rewards are already saved; the big celebration waits until morning.
             // While driving too: nothing pops up on the screen in the car.
             // (B12 closeout: the same rule with the Motion choice, so it can never make a pop-up appear in the car.)
@@ -209,17 +211,25 @@ class MainActivity : ComponentActivity() {
             // B17: boss rewards kept for a Boss defeated recap that is still waiting stay for that recap.
             queue += ctx.rpgStore.takePending(ctx.completions.heldItems())
         }
-        // Surprises found at night or in the car (the night stash): one chest banner the next time the app is lively.
+        // Surprises found at night or in the car (P5-03b: waiting in the vault, D187/D188): one chest banner the next time
+        // the app is lively. With reduced motion no banner plays: they just become "ready" in the vault on the Hero tab.
         val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
-        LaunchedEffect(rpgState.stash.size, motion) {
-            if (rpgState.stash.isEmpty() || motion != com.hobbies.tracker.ui.fx.MotionLevel.FULL) return@LaunchedEffect
-            val lines = ctx.rpgStore.takeStash()
+        val quietN = rpgState.stash.size + rpgState.vault.entries.count { !it.big && com.hobbies.tracker.rpg.Vault.unseen(it) }
+        val waitingN = rpgState.vault.entries.count { it.state == com.hobbies.tracker.rpg.Vault.WAITING }
+        LaunchedEffect(quietN, waitingN, motion) {
+            if (quietN == 0 && waitingN == 0) return@LaunchedEffect
+            if (motion != com.hobbies.tracker.ui.fx.MotionLevel.FULL) {
+                if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) != com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) ctx.rpgStore.wakeVault()
+                return@LaunchedEffect
+            }
+            if (quietN == 0) return@LaunchedEffect
+            val lines = ctx.rpgStore.takeQuiet()
             if (lines.isEmpty()) return@LaunchedEffect
             com.hobbies.tracker.ui.fx.FxBus.emit(
                 com.hobbies.tracker.ui.fx.FxEvent.Surprise(
                     "chest", 0xFFFFB454,
                     if (lines.size == 1) "Saved for you: 1 surprise" else "Saved for you: ${lines.size} surprises",
-                    lines.joinToString(" · ") { it.substringAfter(" · ") },
+                    lines.joinToString(" · ") { it.second.ifEmpty { it.first } },
                 )
             )
         }

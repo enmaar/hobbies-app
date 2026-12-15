@@ -103,7 +103,7 @@ object P402Hooks {
     /**
      * The screen's clean-up, done here deterministically by the app's own steps (MainActivity.BigMoments): the big moments
      * to play now ([com.hobbies.tracker.rpg.RpgStore.takePending] with the recaps that still wait) and, only when the
-     * screen's motion level is Full, the night stash handed over ([com.hobbies.tracker.rpg.RpgStore.takeStash]). The
+     * screen's motion level is Full, the night stash handed over ([com.hobbies.tracker.rpg.RpgStore.takeQuiet]). The
      * inputs are read BEFORE anything changes, so the expected result never depends on the result itself (closeout F01).
      */
     private class CleanUp(val held: Set<Long>, val readOnly: Boolean, val stashHandedOver: Boolean, val shown: Int)
@@ -117,7 +117,8 @@ object P402Hooks {
         val handOver = P402Expect.stashHandedOver(level)
         val shown = c.rpgStore.takePending(held).size
         // If the screen already handed the stash over, this finds it empty and changes nothing: same end state.
-        if (handOver) c.rpgStore.takeStash()
+        // P5-03b: the vault's quiet lines are handed over by the same step (takeQuiet = old stash + vault lines).
+        if (handOver) c.rpgStore.takeQuiet()
         return CleanUp(held, readOnly, handOver, shown)
     }
 
@@ -402,6 +403,9 @@ object P402Expect {
             pending = com.hobbies.tracker.rpg.RecapRewards.settle(exact.pending, held).keep,
             stash = if (stashHandedOver) emptyList() else exact.stash,
             ledger = ledger,
+            // P5-03b: takePending plays the vault's unseen big moments (waking waiting lines); takeQuiet the small ones.
+            vault = com.hobbies.tracker.rpg.Vault.takeBig(com.hobbies.tracker.rpg.Vault.wake(exact.vault)).first.let { v ->
+                if (stashHandedOver) com.hobbies.tracker.rpg.Vault.takeQuiet(v).first else v },
         )
     }
 

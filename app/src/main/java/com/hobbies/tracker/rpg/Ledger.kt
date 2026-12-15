@@ -353,7 +353,7 @@ object Ledger {
     }
 
     /** D141: the hero as the online profile gets it (no ledger: phone only). */
-    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger())
+    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger(), vault = RewardVault())
 
     /**
      * After an exact restore or a profile recovery ([why]): D142 (DEF-20) the untagged celebrations that came with the
@@ -363,7 +363,9 @@ object Ledger {
     fun afterRestore(st: RpgState, at: Long, why: String): RpgState {
         // P4-07 closeout (finding 6): only celebrations from before the restore moment; one earned after it stays.
         val kept = st.pending.filter { it.item != null || it.at > at }
-        return ensure(if (kept.size == st.pending.size) st else st.copy(pending = kept), at, why)
+        // P5-03b: the same for the vault's big moments (kept as revealed lines; never played again).
+        val v = Vault.afterRestore(st.vault, at)
+        return ensure(if (kept.size == st.pending.size && v === st.vault) st else st.copy(pending = kept, vault = v), at, why)
     }
 
     /** The read-only line for Settings › Backup & recovery, or null without a hero. */

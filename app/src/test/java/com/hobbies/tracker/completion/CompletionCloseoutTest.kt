@@ -335,7 +335,7 @@ class CompletionCloseoutTest {
         assertFalse(RecapRewards.needsSettle(emptyList(), emptySet()))
         // The screen that plays rewards watches both the pending list and the waiting recaps.
         val src = File("src/main/java/com/hobbies/tracker/MainActivity.kt").readText()
-        assertTrue("LaunchedEffect(rpgState.pending, held)" in src && "ctx.completions.state.collectAsState()" in src)
+        assertTrue("LaunchedEffect(rpgState.pending, held, vaultBig)" in src && "ctx.completions.state.collectAsState()" in src)
     }
 
     // ------------------------------------------------------------------ F05: linked-app questions
@@ -450,9 +450,9 @@ class CompletionCloseoutTest {
     private val logs = listOf(LogEntry(1, 1, Moment.DECK, MediaType.GAME, at(14), 0, 0.0, "FINISH"))
 
     @Test fun f06_newBackupsAreFormat7_andAnOlderAppRefusesThemBeforeChangingAnything() = runBlocking {
-        assertEquals(18, BackupFormat.CURRENT) // P5-03a: 18; P5-02b: 17 (saved quests, goals, D182); P5-01: 16 (story, D170); P4-14b: 15 (marks, D158); P4-12a: 14 (pictures, D153); B18 raised it to 8 (shelf, favourite), B20 to 9 (length, D63), B21 to 10 (runs, D70), B22 to 11 (tags, D77), P4-03 to 12 (kobo), P4-07 to 13 (ledger, D141); an app from before B17 (6) still refuses
+        assertEquals(19, BackupFormat.CURRENT) // P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals, D182); P5-01: 16 (story, D170); P4-14b: 15 (marks, D158); P4-12a: 14 (pictures, D153); B18 raised it to 8 (shelf, favourite), B20 to 9 (length, D63), B21 to 10 (runs, D70), B22 to 11 (tags, D77), P4-03 to 12 (kobo), P4-07 to 13 (ledger, D141); an app from before B17 (6) still refuses
         val text = BackupFormat.encode(engine(BackupRestoreTest.FakeStores(library(), logs, PortableSettings(dailyGoal = 2), RpgState())).snapshot())
-        assertEquals(18, BackupFormat.decode(text).version) // P5-03a: 18; P5-02b: 17; P5-01: 16; P4-14b: 15; P4-03: format 12; P4-07: 13; P4-12a: 14
+        assertEquals(19, BackupFormat.decode(text).version) // P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16; P4-14b: 15; P4-03: format 12; P4-07: 13; P4-12a: 14
         val asOldApp = BackupCheck.inspect(text, true, current = 6)
         assertTrue(asOldApp is Inspection.Problem)
         assertTrue((asOldApp as Inspection.Problem).reason.contains("newer version"))

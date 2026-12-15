@@ -1,0 +1,192 @@
+package com.hobbies.tracker.rpg
+
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.Serializable
+
+/**
+ * P5-03b (D184, D187, D188, D189; I08 producer, G15): one line of the reward vault. The reward itself was paid when it was
+ * earned (hero + ledger, as always); this line only says how and whether it has been shown. One line per paid reward id
+ * ([id] = `vault:<rewardId>`), or per shown-only moment (`vault:level:<n>`, `vault:shop:…`, `vault:legacy:<n>`).
+ */
+@Serializable
+data class VaultEntry(
+    val id: String,
+    /** The paid reward id (a key of `RpgState.claimed`), or null for a moment that pays nothing itself (level-up, legacy line). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reward: String? = null,
+    /** surprise | first-win | combo | level | kill | sticker | home | freeze | legacy | story… */
+    val cls: String,
+    /** When it was earned (or moved in, for a legacy line). */
+    val at: Long,
+    /** [Vault.WAITING] → [Vault.READY] → [Vault.REVEALED]; [Vault.REVOKED] when Undo took the reward back. */
+    val state: String,
+    /** How much shows before it is revealed: [Vault.SECRET] 1, [Vault.HINT] 2, [Vault.PREVIEW] 3, [Vault.FULL] 4. */
+    val level: Int = Vault.PREVIEW,
+    val title: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val text: String = "",
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val rarity: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val sticker: String? = null,
+    /** True for a full-screen big moment (level-up, boss, rare sticker, new home); false for a small banner line. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val big: Boolean = false,
+    val v: Int = Vault.ENTRY_VERSION,
+)
+
+/** P5-03b: the reward vault (phone only: never in the online hero row; in every Hobbies backup from format 19). */
+@Serializable
+data class RewardVault(
+    /** 0 = the old night stash and big-moment queue have not been moved in yet; [Vault.VERSION] once they have. */
+    val version: Int = 0,
+    val entries: List<VaultEntry> = emptyList(),
+    /** Revealed or revoked lines older than [Vault.KEEP_DAYS] days, folded into a count (bounded storage). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val folded: Int = 0,
+)
+
+/**
+ * P5-03b: the vault rules, pure (unit-tested). Nothing here pays, re-rolls or takes anything (C05): revealing only
+ * changes [VaultEntry.state]. A line is never made twice (one per id), so a restore, a stale callback or a second round
+ * can't make a second line, and a redo after Undo brings the same line back.
+ */
+object Vault {
+    const val VERSION = 1
+    const val ENTRY_VERSION = 1
+    const val WAITING = "waiting"
+    const val READY = "ready"
+    const val REVEALED = "revealed"
+    const val REVOKED = "revoked"
+    const val SECRET = 1
+    const val HINT = 2
+    const val PREVIEW = 3
+    const val FULL = 4
+    const val KEEP_DAYS = 90
+    /** Hard bound on kept lines (oldest revealed/revoked fold first; unseen lines are never folded). */
+    const val MAX_KEPT = 500
+    const val LEGACY = "legacy"
+    private const val DAY_MS = 86_400_000L
+
+    fun idOf(rewardId: String) = "vault:$rewardId"
+
+    /** D184 defaults: Preview for ordinary rewards, Secret for story-linked ones (never above P5-01's wall level). */
+    fun levelFor(cls: String): Int = if (cls.startsWith("story")) SECRET else PREVIEW
+
+    fun unseen(e: VaultEntry) = e.state == WAITING || e.state == READY
+
+    /** Adds [e] once. An existing line keeps its state, except a revoked one, which a redo brings back as [e]'s state. */
+    fun put(v: RewardVault, e: VaultEntry): RewardVault {
+        val i = v.entries.indexOfFirst { it.id == e.id }
+        if (i < 0) return v.copy(entries = v.entries + e)
+        val old = v.entries[i]
+        if (old.state != REVOKED) return v
+        return v.copy(entries = v.entries.toMutableList().also { it[i] = old.copy(state = e.state) })
+    }
+
+    /** Undo took these reward ids back: their lines become [REVOKED] (kept, so a redo reuses them). */
+    fun revoke(v: RewardVault, rewardIds: Set<String>): RewardVault {
+        if (rewardIds.isEmpty() || v.entries.none { it.reward in rewardIds && it.state != REVOKED }) return v
+        return v.copy(entries = v.entries.map { if (it.reward in rewardIds && it.state != REVOKED) it.copy(state = REVOKED) else it })
+    }
+
+    /** [ids] (all unseen lines when null) are revealed. Revealing twice, or a revoked line, changes nothing. */
+    fun reveal(v: RewardVault, ids: Set<String>? = null): RewardVault {
+        if (v.entries.none { unseen(it) && (ids == null || it.id in ids) }) return v
+        return v.copy(entries = v.entries.map { if (unseen(it) && (ids == null || it.id in ids)) it.copy(state = REVEALED) else it })
+    }
+
+    /** The unseen small lines (night/car surprises), revealed together; the vault and what to show. */
+    fun takeQuiet(v: RewardVault): Pair<RewardVault, List<VaultEntry>> {
+        val out = v.entries.filter { !it.big && unseen(it) }
+        return (if (out.isEmpty()) v else reveal(v, out.map { it.id }.toSet())) to out
+    }
+
+    /** The unseen big moments, revealed; the vault and the moments to play (oldest first). */
+    fun takeBig(v: RewardVault): Pair<RewardVault, List<VaultEntry>> {
+        val out = v.entries.filter { it.big && unseen(it) }.sortedBy { it.at }
+        return (if (out.isEmpty()) v else reveal(v, out.map { it.id }.toSet())) to out
+    }
+
+    /** Waiting lines become ready (called when the app is lively again: not at night, not driving). */
+    fun wake(v: RewardVault): RewardVault =
+        if (v.entries.none { it.state == WAITING }) v else v.copy(entries = v.entries.map { if (it.state == WAITING) it.copy(state = READY) else it })
+
+    /** Revealed/revoked lines older than [KEEP_DAYS] (and the oldest past [MAX_KEPT]) fold into [RewardVault.folded]. */
+    fun fold(v: RewardVault, now: Long): RewardVault {
+        val cut = now - KEEP_DAYS * DAY_MS
+        var drop = v.entries.filter { !unseen(it) && it.at < cut }.map { it.id }.toSet()
+        val left = v.entries.size - drop.size
+        if (left > MAX_KEPT) drop = drop + v.entries.filter { !unseen(it) && it.id !in drop }.sortedBy { it.at }.take(left - MAX_KEPT).map { it.id }
+        if (drop.isEmpty()) return v
+        return v.copy(entries = v.entries.filter { it.id !in drop }, folded = v.folded + drop.size)
+    }
+
+    /**
+     * The vault part of a reward round, before paying ([start] = the hero as the round found it, [h] = after the round's
+     * preparation): rewards Undo took back in this round ([start] claims that [h] no longer has) turn [REVOKED]; the
+     * one-time move runs (when there is nothing to move it needs no copy; otherwise only with [moveOk], the checked safety
+     * copy of this save); old shown lines fold.
+     */
+    fun prepare(start: RpgState, h: RpgState, now: Long, moveOk: Boolean): RpgState {
+        var v = revoke(h.vault, start.claimed - h.claimed)
+        var b = if (v === h.vault) h else h.copy(vault = v)
+        if (b.vault.version < VERSION && b.cls != null && (!needsMove(b) || moveOk)) b = migrate(b, now)
+        v = fold(b.vault, now)
+        return if (v === b.vault) b else b.copy(vault = v)
+    }
+
+    /** A paid surprise / first win / combo: shown now ([calm] false: revealed with its banner) or waiting (night, car). */
+    fun surprise(v: RewardVault, rewardId: String, kind: String, title: String, sub: String, calm: Boolean, now: Long): RewardVault {
+        val cls = if (kind == DayWins.FIRST || kind == DayWins.COMBO) kind else "surprise"
+        return put(v, VaultEntry(idOf(rewardId), rewardId, cls, now, if (calm) WAITING else REVEALED, levelFor(cls), title, sub))
+    }
+
+    /** A big moment to play ([calm]: waiting until the next lively moment; otherwise ready). */
+    fun big(v: RewardVault, id: String, rewardId: String?, m: BigMoment, calm: Boolean, now: Long): RewardVault =
+        put(v, VaultEntry(id, rewardId, m.kind, now, if (calm) WAITING else READY, levelFor(m.kind), m.title, m.text, m.rarity, m.sticker, big = true))
+
+    /** After an exact restore or a recovery (D142): big moments that came with the file are not played again. */
+    fun afterRestore(v: RewardVault, at: Long): RewardVault =
+        if (v.entries.none { it.big && unseen(it) && it.at <= at }) v
+        else v.copy(entries = v.entries.map { if (it.big && unseen(it) && it.at <= at) it.copy(state = REVEALED) else it })
+
+    /** Whether the one-time move of the old night stash and untagged big moments still has something to move. */
+    fun needsMove(st: RpgState) = st.vault.version < VERSION && (st.stash.isNotEmpty() || st.pending.any { it.item == null })
+
+    /**
+     * The one-time move (after a checked safety copy when [needsMove]): every old night-stash line and every untagged big
+     * moment becomes a [READY] line `vault:legacy:<n>` (never seen, so not revealed). Tagged recap rewards (B17) stay in
+     * `pending` for their recap. Nothing is paid or taken. Done once ([RewardVault.version]).
+     */
+    fun migrate(st: RpgState, now: Long): RpgState {
+        if (st.vault.version >= VERSION) return st
+        var v = st.vault
+        var n = v.entries.mapNotNull { e -> e.id.removePrefix("vault:legacy:").takeIf { it != e.id }?.toIntOrNull() }.maxOrNull() ?: 0
+        for (line in st.stash) {
+            v = put(v, VaultEntry("vault:legacy:${++n}", null, LEGACY, now, READY, PREVIEW, line.substringBefore(" · "), line.substringAfter(" · ", "")))
+        }
+        for (m in st.pending.filter { it.item == null }) {
+            v = put(v, VaultEntry("vault:legacy:${++n}", null, m.kind, m.at, READY, PREVIEW, m.title, m.text, m.rarity, m.sticker, big = true))
+        }
+        return st.copy(stash = emptyList(), pending = st.pending.filter { it.item != null }, vault = v.copy(version = VERSION))
+    }
+
+    /** The two lines to show for [e] before it is revealed, by its level (after reveal: everything). */
+    fun shown(e: VaultEntry): Pair<String, String> {
+        if (e.state == REVOKED) return "Taken back" to "Undo took this reward back."
+        if (e.state == REVEALED) return e.title to e.text
+        return when (e.level) {
+            SECRET -> "Something is waiting" to "Reveal it when you like."
+            HINT -> kindName(e.cls) to (e.rarity?.let { r -> Rarity.entries.firstOrNull { it.name == r }?.label } ?: "")
+            else -> e.title to e.text
+        }
+    }
+
+    fun kindName(cls: String): String = when (cls) {
+        "first-win" -> "First win"
+        "combo" -> "Combo"
+        "level" -> "Level up"
+        "kill" -> "Boss reward"
+        "sticker" -> "Sticker"
+        "home" -> "New home"
+        "freeze" -> "Streak freeze"
+        else -> if (cls.startsWith("story")) "Story" else "Surprise"
+    }
+
+    fun toMoment(e: VaultEntry) = BigMoment(e.cls, e.title, e.text, e.rarity, e.at, e.sticker)
+}

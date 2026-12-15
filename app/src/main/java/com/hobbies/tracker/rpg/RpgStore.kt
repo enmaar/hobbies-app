@@ -35,6 +35,8 @@ class RpgStore(private val context: Context) {
         const val SWITCH_TAG = "p502b"
         /** P5-03a: the safety copy before first wins and combos are switched on (when the quests already switched). */
         const val WINS_TAG = "p503a"
+        /** P5-03b: the safety copy before the one-time move of the night stash and big-moment queue into the vault. */
+        const val VAULT_TAG = "p503b"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -116,6 +118,11 @@ class RpgStore(private val context: Context) {
      * online replacement the restored hero needs its own checked copy before it can switch.
      */
     @Volatile internal var switchCopyFor: MarkGuard.Token? = null
+
+    /** P5-03b: the same for the vault move's safety copy (bound to the save it was made of, like [switchCopyFor]). */
+    @Volatile internal var vaultCopyFor: MarkGuard.Token? = null
+    /** Hobbies Test only (P503bHooks): the next vault-move safety copy fails (its own flag: other copies in the round stay). */
+    @Volatile internal var failNextVaultCopyForTest = false
 
     /** True while the favourite picker and the Cozy switch can be used (not during a restore or on a read-only hero). */
     fun canMark(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && Stable.canMark(_state.value)
@@ -236,6 +243,8 @@ class RpgStore(private val context: Context) {
         runCatching { inbox?.reconcile(snap.items) }
         val held = inbox?.heldItems().orEmpty()
         val moments = mutableListOf<BigMoment>()
+        // P5-03b: the vault line id (and paid reward id) of each big moment, same order as [moments].
+        val momentIds = mutableListOf<Pair<String, String?>>()
         val notify = mutableListOf<BigMoment>()
         var loot: com.hobbies.tracker.ui.fx.FxEvent.Loot? = null
         val surpriseBanners = mutableListOf<com.hobbies.tracker.ui.fx.FxEvent.Surprise>()
@@ -250,6 +259,13 @@ class RpgStore(private val context: Context) {
             if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, if (!QuestBook.switched(_state.value.stable)) SWITCH_TAG else WINS_TAG)
         }.onFailure { CrashLog.error(context, "P5-02b safety copy", it) }.isSuccess).also { if (it) switchCopyFor = switchSave })
+        // P5-03b (D189): before the one-time move of the old night stash and big-moment queue into the vault, one checked
+        // safety copy (fail closed: without it nothing moves and the old lines keep working as before). Bound to the save.
+        val vaultSave = markGuard.current()
+        val vaultOk = vaultSave != null && vaultSave.restore == restoreGen && (vaultCopyFor == vaultSave || (Vault.needsMove(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failNextVaultCopyForTest) { failNextVaultCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, VAULT_TAG)
+        }.onFailure { CrashLog.error(context, "P5-03b safety copy", it) }.isSuccess).also { if (it) vaultCopyFor = vaultSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
@@ -262,7 +278,10 @@ class RpgStore(private val context: Context) {
             val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, protect = book.paidAfter(readTick), switchOk = switchOk)
             // P4-07 closeout (finding 5): an event id is paid (and celebrated) once, also if it came twice.
             val events = events0.distinctBy { it.id }
-            val base = hero.state
+            // P5-03b: rewards Undo took back in this round turn their vault lines to "revoked" (a redo brings the same line
+            // back); the one-time move runs here (nothing to move needs no copy; otherwise only with this save's copy);
+            // old revealed lines fold. All in this same save.
+            val base = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
             // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
             if (events.isEmpty() && hero.level == base.lastLevel) return@update then?.invoke(base) ?: base
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
@@ -271,14 +290,17 @@ class RpgStore(private val context: Context) {
             book.notePaid(payout.got.map { it.first.id }.filter { Surprises.isSurprise(it) }, readTick)
             val pulled = payout.got.mapNotNull { it.second }
             val kills = events.filter { it.kind == "kill" }
-            val stash = base.stash.toMutableList()
+            // P5-03b (D187, D188): every surprise, first win and combo gets its vault line in this same save: shown now as
+            // a banner (revealed), or at night / in the car kept waiting until the next lively moment. Nothing is dropped.
+            var vault = payout.state.vault
             for ((e, got) in payout.got) {
                 if (Surprises.isSurprise(e.id) && !firstTime) {
-                    val line = surpriseLine(e, got)
-                    if (calm) stash += line.second else surpriseBanners += line.first
+                    val line = surpriseLine(e, got).first
+                    if (!calm) surpriseBanners += line
+                    vault = Vault.surprise(vault, e.id, e.kind, line.title, line.sub, calm, now)
                 }
             }
-            var st = payout.state.copy(stash = stash.takeLast(10))
+            var st = payout.state.copy(vault = vault)
             // B21 (D67): each run's completion record lists its boss rewards (RewardRound.prepare and pay, closeout F03).
             val gold = st.gold
             val st0 = base
@@ -291,16 +313,20 @@ class RpgStore(private val context: Context) {
             val recapped = split.recapped
             if (firstTime) {
                 moments += BigMoment("level", "Level ${hero.level} ${st.cls!!.label}", "Your past progress counts: ${events.count { it.kind == "kill" }} bosses defeated, ${pulled.size} stickers and ${gold} gold to start with.")
+                momentIds += "vault:start" to null
             } else {
-                if (hero.level > st0.lastLevel && st0.lastLevel > 0 && !split.levelFolded) moments += BigMoment("level", "Level ${hero.level}!", "You reached level ${hero.level}. +1 skill point.")
+                if (hero.level > st0.lastLevel && st0.lastLevel > 0 && !split.levelFolded) { moments += BigMoment("level", "Level ${hero.level}!", "You reached level ${hero.level}. +1 skill point."); momentIds += "vault:level:${hero.level}" to null }
                 val otherKills = kills.filter { it.id !in recapped }
-                if (otherKills.size > 3) moments += BigMoment("kill", "${otherKills.size} bosses defeated!", "Big loot drop: ${otherKills.sumOf { it.gold }} gold.")
-                else otherKills.forEach { moments += BigMoment("kill", "Boss defeated!", "${it.label.removePrefix("Defeated ")} · ${Rpg.tierNames[it.tier - 1]} · +${it.gold} gold") }
+                if (otherKills.size > 3) { moments += BigMoment("kill", "${otherKills.size} bosses defeated!", "Big loot drop: ${otherKills.sumOf { it.gold }} gold."); momentIds += "vault:kills:${otherKills.first().id}" to null }
+                else otherKills.forEach { moments += BigMoment("kill", "Boss defeated!", "${it.label.removePrefix("Defeated ")} · ${Rpg.tierNames[it.tier - 1]} · +${it.gold} gold"); momentIds += Vault.idOf(it.id) to it.id }
                 events.firstOrNull { it.kind == "comp" }?.let {
                     moments += BigMoment("freeze", "${it.label.replaceFirstChar { c -> c.uppercase() }} ❄️", "A fix in the app: freezes that an old bug spent on days before you bought them are yours again. They protect missed days from today on.")
+                    momentIds += Vault.idOf(it.id) to it.id
                 }
-                payout.got.filter { (e, stk) -> e.id !in recapped && stk != null && stk.rarity.ordinal >= Rarity.EPIC.ordinal }.mapNotNull { it.second }.forEach {
+                payout.got.filter { (e, stk) -> e.id !in recapped && stk != null && stk.rarity.ordinal >= Rarity.EPIC.ordinal }.forEach { (e, stk) ->
+                    val it = stk!!
                     moments += BigMoment("sticker", "${it.rarity.label} sticker!", "${it.name} · ${it.set.short}", it.rarity.name, sticker = it.id)
+                    momentIds += Vault.idOf(e.id) to e.id
                 }
                 notify += moments
                 // Loot drops (every 10%) get a small chest banner. A kill has its own big moment, so not then.
@@ -316,7 +342,13 @@ class RpgStore(private val context: Context) {
             }
             // Tagged recap rewards are kept apart from the 12-moment cap, so a recap never loses its rewards.
             val keptTagged = st.pending.filter { it.item != null }
-            val done = st.copy(lastLevel = hero.level, pending = keptTagged + tagged + (st.pending.filter { it.item == null } + moments).takeLast(12))
+            // P5-03b: big moments go to the vault (waiting at night / in the car, ready otherwise); played by [takePending].
+            // Untagged lines still in `pending` (only before the one-time move) are left as they were.
+            moments.forEachIndexed { i, m ->
+                val (vid, rid) = momentIds[i]
+                vault = Vault.big(vault, vid, rid, m, calm, now)
+            }
+            val done = st.copy(lastLevel = hero.level, vault = vault, pending = keptTagged + tagged + st.pending.filter { it.item == null }.takeLast(12))
             then?.invoke(done) ?: done
         }
         // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
@@ -347,12 +379,38 @@ class RpgStore(private val context: Context) {
         }
     }
 
-    /** Surprises found at night or in the car, handed over once and cleared. */
-    suspend fun takeStash(): List<String> {
-        var out = emptyList<String>()
-        // P4-07 round 2 (C-1): nothing is handed over when the save fails (it stays for the next time).
-        update(onFail = { out = emptyList() }) { out = it.stash; it.copy(stash = emptyList()) }
+    /**
+     * P5-03b (D187, D188): the vault's unseen small lines (night / car surprises, first wins, combos), revealed and handed
+     * over once, plus any old stash lines not moved yet. Nothing on a failed save (they stay for the next time).
+     */
+    suspend fun takeQuiet(): List<Pair<String, String>> {
+        var out = emptyList<Pair<String, String>>()
+        update(onFail = { out = emptyList() }) { st ->
+            val (v, lines) = Vault.takeQuiet(Vault.wake(st.vault))
+            out = st.stash.map { it.substringBefore(" · ") to it.substringAfter(" · ") } + lines.map { Vault.shown(it.copy(state = Vault.READY)) }
+            st.copy(stash = emptyList(), vault = v)
+        }
         return out
+    }
+
+    /** P5-03b: waiting lines become ready (the app is lively again but plays no banner: reduced motion). */
+    suspend fun wakeVault() { if (_state.value.vault.entries.any { it.state == Vault.WAITING }) update { st -> st.copy(vault = Vault.wake(st.vault)) } }
+
+    /** P5-03b: the save a vault reveal belongs to (null while a restore or a hero replacement runs). */
+    fun vaultToken(): MarkGuard.Token? = markGuard.current()
+
+    /**
+     * P5-03b: reveals [ids] (all unseen lines when null) from the vault card. Bound to the save it was read from ([token],
+     * the MarkGuard pattern): a reveal from before a restore or an online replacement changes nothing. Never pays.
+     */
+    suspend fun revealVault(ids: Set<String>?, token: MarkGuard.Token?): Boolean {
+        if (token == null || _readOnly.value) return false
+        var ok = false
+        val c = book.update { st ->
+            if (com.hobbies.tracker.backup.RestoreGuard.active || !markGuard.still(token)) st
+            else Vault.reveal(st.vault, ids).let { v -> ok = true; if (v === st.vault) st else st.copy(vault = v) }
+        }
+        return ok && c.ok
     }
 
     /**
@@ -365,8 +423,10 @@ class RpgStore(private val context: Context) {
         var out = emptyList<BigMoment>()
         update(onFail = { out = emptyList() }) { st ->
             val s = RecapRewards.settle(st.pending, held)
-            out = s.show
-            st.copy(pending = s.keep)
+            // P5-03b: the vault's unseen big moments are played too (revealed in the same save; never twice).
+            val (v, big) = Vault.takeBig(Vault.wake(st.vault))
+            out = s.show + big.map(Vault::toMoment)
+            st.copy(pending = s.keep, vault = v)
         }
         // P4-07 closeout (finding 7): every hand-over is noted (the whole moment, last 50, in memory only) for the Hobbies
         // Test check. P4-17a (DEFERRED P4-07 final B-F6): kept whole, so the check compares moments, not only titles.
@@ -411,7 +471,8 @@ class RpgStore(private val context: Context) {
                 bought == null -> { r = Buy.No("You need $cost gold."); st }
                 else -> {
                     r = Buy.Ok("Upgraded to ${Gear.homes[st.home + 1]}!")
-                    bought.copy(pending = bought.pending + BigMoment("home", "New home!", "You moved into your ${Gear.homes[st.home + 1]}."))
+                    // P5-03b: shown through the vault (one line per new home).
+                    bought.copy(vault = Vault.put(bought.vault, VaultEntry("vault:shop:home:${st.home + 1}", null, "home", System.currentTimeMillis(), Vault.READY, Vault.PREVIEW, "New home!", "You moved into your ${Gear.homes[st.home + 1]}.", big = true)))
                 }
             }
         }
@@ -430,7 +491,9 @@ class RpgStore(private val context: Context) {
             val refund = bought.ledger.entries.lastOrNull()?.takeIf { it.ref == "shop:pack:${st.packsOpened + 1}" }?.refund ?: 0
             val big = got.filter { it.rarity == Rarity.VERY_RARE }.map { BigMoment("sticker", "Very rare sticker!", "${it.name} · ${it.set.short}", it.rarity.name, sticker = it.id) }
             r = Buy.Ok(if (refund > 0) "Duplicates gave back $refund gold." else "New stickers!", got)
-            bought.copy(pending = bought.pending + big)
+            // P5-03b: shown through the vault (one line per sticker of this pack).
+            val now = System.currentTimeMillis()
+            bought.copy(vault = big.foldIndexed(bought.vault) { i, v, m -> Vault.put(v, VaultEntry("vault:shop:pack:${st.packsOpened + 1}:$i", null, "sticker", now, Vault.READY, Vault.PREVIEW, m.title, m.text, m.rarity, m.sticker, big = true)) })
         }
         return r
     }
