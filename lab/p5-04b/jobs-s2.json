@@ -1,0 +1,71 @@
+{
+ "note": "P5-04b sheet round 2 (D196): 6 pictures of the picked candidate ('@pick' = the owner's pick, run input hero_pick).",
+ "jobs": [
+  {
+   "key": "hero-s-portrait-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick"
+   ],
+   "prompt": "The hero from the reference picture: an original adult male monk hero in his early thirties: warm tan skin, dark brown hair tied in a topknot with a rose-pink ribbon, kind dark eyes, a calm confident face with light stubble, an athletic build; a sleeveless cream-beige wrap tunic with a subtle cloud pattern at the hem, a wide rose-pink sash knotted at the waist with long tails, dark plum baggy trousers, cream cloth wraps laced criss-cross up the shins, dark cloth slippers, cream cloth wraps on the forearms and hands, a faint jade-green spirit glow around his fists. Keep his face, hair, build, clothes, colours and painting style exactly as in the reference. Head-and-shoulders portrait of the same hero, facing the viewer at a slight three-quarter angle, calm expression. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "hero-s-front-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick"
+   ],
+   "prompt": "The hero from the reference picture: an original adult male monk hero in his early thirties: warm tan skin, dark brown hair tied in a topknot with a rose-pink ribbon, kind dark eyes, a calm confident face with light stubble, an athletic build; a sleeveless cream-beige wrap tunic with a subtle cloud pattern at the hem, a wide rose-pink sash knotted at the waist with long tails, dark plum baggy trousers, cream cloth wraps laced criss-cross up the shins, dark cloth slippers, cream cloth wraps on the forearms and hands, a faint jade-green spirit glow around his fists. Keep his face, hair, build, clothes, colours and painting style exactly as in the reference. Full body, straight front view, standing upright in a neutral pose with arms slightly away from the body, whole body visible from head to feet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "hero-s-side-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick"
+   ],
+   "prompt": "The hero from the reference picture: an original adult male monk hero in his early thirties: warm tan skin, dark brown hair tied in a topknot with a rose-pink ribbon, kind dark eyes, a calm confident face with light stubble, an athletic build; a sleeveless cream-beige wrap tunic with a subtle cloud pattern at the hem, a wide rose-pink sash knotted at the waist with long tails, dark plum baggy trousers, cream cloth wraps laced criss-cross up the shins, dark cloth slippers, cream cloth wraps on the forearms and hands, a faint jade-green spirit glow around his fists. Keep his face, hair, build, clothes, colours and painting style exactly as in the reference. Full body, exact side view facing right, standing upright in a neutral pose, whole body visible from head to feet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "hero-s-back-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick"
+   ],
+   "prompt": "The hero from the reference picture: an original adult male monk hero in his early thirties: warm tan skin, dark brown hair tied in a topknot with a rose-pink ribbon, kind dark eyes, a calm confident face with light stubble, an athletic build; a sleeveless cream-beige wrap tunic with a subtle cloud pattern at the hem, a wide rose-pink sash knotted at the waist with long tails, dark plum baggy trousers, cream cloth wraps laced criss-cross up the shins, dark cloth slippers, cream cloth wraps on the forearms and hands, a faint jade-green spirit glow around his fists. Keep his face, hair, build, clothes, colours and painting style exactly as in the reference. Full body, straight back view, standing upright in a neutral pose, whole body visible from head to feet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "hero-s-scene-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick"
+   ],
+   "prompt": "The hero from the reference picture: an original adult male monk hero in his early thirties: warm tan skin, dark brown hair tied in a topknot with a rose-pink ribbon, kind dark eyes, a calm confident face with light stubble, an athletic build; a sleeveless cream-beige wrap tunic with a subtle cloud pattern at the hem, a wide rose-pink sash knotted at the waist with long tails, dark plum baggy trousers, cream cloth wraps laced criss-cross up the shins, dark cloth slippers, cream cloth wraps on the forearms and hands, a faint jade-green spirit glow around his fists. Keep his face, hair, build, clothes, colours and painting style exactly as in the reference. Full body, three-quarter view facing right, a relaxed calm idle stance, whole body visible from head to feet, as the hero standing in a game scene (the scene itself not drawn). Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "hero-s-pieces-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick"
+   ],
+   "prompt": "The hero from the reference picture: an original adult male monk hero in his early thirties: warm tan skin, dark brown hair tied in a topknot with a rose-pink ribbon, kind dark eyes, a calm confident face with light stubble, an athletic build; a sleeveless cream-beige wrap tunic with a subtle cloud pattern at the hem, a wide rose-pink sash knotted at the waist with long tails, dark plum baggy trousers, cream cloth wraps laced criss-cross up the shins, dark cloth slippers, cream cloth wraps on the forearms and hands, a faint jade-green spirit glow around his fists. Keep his face, hair, build, clothes, colours and painting style exactly as in the reference. His separate puppet pieces for a 2D rig, all facing right in side view, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the HEAD with hair and topknot ribbon, the TORSO with tunic and sash (no arms, no legs, no head), one UPPER ARM, one FOREARM with its wrapped hand. Bottom row from left to right: one THIGH with trouser, one LOWER LEG with shin wraps and slipper, the long SASH TAILS as one piece. Where a piece joins the body its end is cleanly rounded, with no flat cut face and no grey disc. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  }
+ ]
+}
