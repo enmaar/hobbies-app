@@ -219,7 +219,7 @@ object HeroCreator {
         if (c.rpgStore.state.value.identity.empty && anchor(c)?.lastApproved() != null)
             return "Bring back your hero first, then import the pictures."
         // The pack is copied into app-private storage first (a slow Drive file is never read under a lock), then checked.
-        val staged = java.io.File.createTempFile("hero-pack-", ".zip", c.cacheDir)
+        val staged = try { java.io.File.createTempFile("hero-pack-", ".zip", c.cacheDir) } catch (e: Exception) { return "This hero pack couldn't be read." }
         val pack = try {
             open().use { i -> java.io.FileOutputStream(staged).use { o -> copyBounded(i, o) } }
             staged.inputStream().use { HeroPack.read(it) }
