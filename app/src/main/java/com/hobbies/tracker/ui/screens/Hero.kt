@@ -477,6 +477,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null) {
                 )
             }
             HeroSceneTestPicker()
+            if (living) CompanionProofPicker()
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

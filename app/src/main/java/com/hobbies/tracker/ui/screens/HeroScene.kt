@@ -114,7 +114,7 @@ internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Bo
                     val n = c.nativeCanvas
                     n.save()
                     n.scale(size.width / L.w, size.height / L.h)
-                    LivingScene.draw(n, L, time, tun)
+                    LivingScene.draw(n, L, time, tun, if (CompanionProof.active) { cv, st -> CompanionProof.paint(cv, st, time, tun.speed == 0f) } else null)
                     n.restore()
                 }
                 if (L === layers) {
@@ -147,7 +147,7 @@ internal fun HeroSceneTestPicker() {
 }
 
 @Composable
-private fun Chip(label: String, on: Boolean, click: () -> Unit) {
+internal fun Chip(label: String, on: Boolean, click: () -> Unit) {
     FilterChip(
         selected = on, onClick = click, label = { Text(label, fontSize = 12.sp) },
         shape = RoundedCornerShape(12.dp),
