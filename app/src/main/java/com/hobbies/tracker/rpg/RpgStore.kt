@@ -123,6 +123,8 @@ class RpgStore(private val context: Context) {
     @Volatile internal var vaultCopyFor: MarkGuard.Token? = null
     /** Hobbies Test only (P503bHooks): the next vault-move safety copy fails (its own flag: other copies in the round stay). */
     @Volatile internal var failNextVaultCopyForTest = false
+    /** Hobbies Test only (P503bHooks): the screen's own vault hand-over waits, so device checks can't race it. */
+    @Volatile var screenHandOverPausedForTest = false
 
     /** True while the favourite picker and the Cozy switch can be used (not during a restore or on a read-only hero). */
     fun canMark(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && Stable.canMark(_state.value)

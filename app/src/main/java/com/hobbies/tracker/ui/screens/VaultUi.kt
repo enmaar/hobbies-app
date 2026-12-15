@@ -59,8 +59,10 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
         }
         if (unseen.size > 20) Text("…and ${unseen.size - 20} more", color = C.Muted, fontSize = 12.sp)
         if (unseen.isNotEmpty() && !readOnly && !busy) Row(Modifier.padding(top = 6.dp)) {
-            TextAction("Reveal all", {
-                scope.launch { if (!ctx.rpgStore.revealVault(null, token)) state.toast("Couldn't open the vault right now. Nothing is lost.") }
+            TextAction(if (unseen.size > 20) "Reveal these" else "Reveal all", {
+                // Review round 2 (B-3): only the lines this card shows (never lines past the list or added since).
+                val shownIds = unseen.take(20).map { it.id }.toSet()
+                scope.launch { if (!ctx.rpgStore.revealVault(shownIds, token)) state.toast("Couldn't open the vault right now. Nothing is lost.") }
             })
             TextAction("Later", { state.toast("They stay in the vault.") })
         }
@@ -71,6 +73,6 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
                 Text("• $t${if (s.isNotEmpty()) " · $s" else ""}", color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (v.folded > 0) Text("${v.folded} older shown rewards are kept as a count.", color = C.Muted, fontSize = 12.sp)
+        if (v.folded > 0) Text("${v.folded} older rewards are kept as a count (already yours).", color = C.Muted, fontSize = 12.sp)
     }
 }

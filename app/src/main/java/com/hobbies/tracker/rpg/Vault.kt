@@ -62,6 +62,8 @@ object Vault {
     const val LEGACY = "legacy"
     /** Review B-4: unseen small lines kept (the newest); older ones are revealed into the count. Showing only, never pay. */
     const val MAX_UNSEEN_SMALL = 100
+    /** Review round 2 (A-1): the same for unseen big moments (the old queue kept 12); the newest are played. */
+    const val MAX_UNSEEN_BIG = 30
     private const val DAY_MS = 86_400_000L
 
     fun idOf(rewardId: String) = "vault:$rewardId"
@@ -94,7 +96,8 @@ object Vault {
 
     /** The unseen small lines (night/car surprises), revealed together; the vault and what to show. */
     fun takeQuiet(v: RewardVault): Pair<RewardVault, List<VaultEntry>> {
-        val out = v.entries.filter { !it.big && unseen(it) }
+        // Review round 2 (B-4): Secret and Hint lines are never revealed by a banner that can't show them; they wait for the card.
+        val out = v.entries.filter { !it.big && unseen(it) && it.level >= PREVIEW }
         return (if (out.isEmpty()) v else reveal(v, out.map { it.id }.toSet())) to out
     }
 
@@ -114,6 +117,8 @@ object Vault {
         val small = v.entries.filter { !it.big && unseen(it) }
         var drop = v.entries.filter { !unseen(it) && it.at < cut }.map { it.id }.toSet()
         if (small.size > MAX_UNSEEN_SMALL) drop = drop + small.sortedBy { it.at }.take(small.size - MAX_UNSEEN_SMALL).map { it.id }
+        val bigs = v.entries.filter { it.big && unseen(it) }
+        if (bigs.size > MAX_UNSEEN_BIG) drop = drop + bigs.sortedBy { it.at }.take(bigs.size - MAX_UNSEEN_BIG).map { it.id }
         val left = v.entries.size - drop.size
         if (left > MAX_KEPT) drop = drop + v.entries.filter { !unseen(it) && it.id !in drop }.sortedBy { it.at }.take(left - MAX_KEPT).map { it.id }
         if (drop.isEmpty()) return v

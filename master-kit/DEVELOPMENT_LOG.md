@@ -162,3 +162,4 @@ Date | batch | commit/version | changes | tests/evidence | owner approval | deci
 - 2026-12-14: P5-02c technically ACCEPTED (final 9.3 / 9.3, targeted emulator green, Hobbies Test 446); PR #53 waits for the owner's merge.
 - 2026-12-15: P5-03a build (first win, quiet combo, streak tiers; RISKY, backup format 18; pay features off until the numbers card + activation): internal round 1 9.1 / 8.7, fixes applied (`reports/P5-03a.md`).
 - 2026-12-15: P5-02b numbers follow-up built (D291 "Balanced": sized quests, busy day, sized raid, goal pay); simulator rpg/sim/QuestNumbersSimTest.kt.
+- 2026-12-15: P5-03b reward vault (RISKY, one-time move + backup format 19, D189): rounds 8.4 / 8.4 → 9.2 / 9.0 accept (`reports/P5-03b.md`).

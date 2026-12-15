@@ -181,6 +181,20 @@ class P503bTest {
         assertTrue(f.entries.any { it.id == "vault:b" } && f.entries.none { it.id == "vault:s1" })
     }
 
+    @Test fun unseenBigLinesAreCapped_newestKept() {
+        val v = RewardVault(1, (1..Vault.MAX_UNSEEN_BIG + 2).map { line("vault:b$it", Vault.READY, t0 + it, big = true) })
+        val f = Vault.fold(v, t0 + 10_000)
+        assertEquals(Vault.MAX_UNSEEN_BIG, f.entries.size)
+        assertTrue(f.entries.none { it.id == "vault:b1" || it.id == "vault:b2" })
+    }
+
+    @Test fun theQuietBannerNeverRevealsSecretOrHintLines() {
+        val v = RewardVault(1, listOf(line("vault:s", Vault.READY, level = Vault.SECRET), line("vault:h", Vault.READY, level = Vault.HINT), line("vault:p", Vault.READY)))
+        val (after, shown) = Vault.takeQuiet(v)
+        assertEquals(listOf("vault:p"), shown.map { it.id })
+        assertEquals(2, after.entries.count { Vault.unseen(it) })
+    }
+
     @Test fun aProfileRecoveryKeepsThePhonesUnseenBigLines() {
         val v = RewardVault(1, listOf(line("vault:k", Vault.READY, t0 - 5, big = true)))
         assertEquals(Vault.READY, Ledger.afterRestore(hero().copy(vault = v), t0, "recovery").vault.entries.single().state)

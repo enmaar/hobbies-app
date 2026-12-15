@@ -97,8 +97,6 @@ import java.security.MessageDigest
  *   up and those apps refuse the file. v1–v17 files still restore exactly (empty fields are not written) and mean "off".
  *   ChatGPT closeout F02 (same format, unreleased): `stable.winsFloor` (days before it never pay a first win or combo;
  *   never moved back) and `stable.undoShort` entries now kept 8 days (a win's also while its day is open).
- */
-/*
  * - v19 (P5-03b, D184/D187–D189, build GO under D198 after P5-03a merged): the same layout; the hero may carry `vault`
  *   (the reward vault: one line per shown reward, `vault:<rewardId>` / `vault:level:<n>` / `vault:shop:…` /
  *   `vault:legacy:<n>`, its state waiting / ready / revealed / revoked, its visibility level 1–4, and a folded count).

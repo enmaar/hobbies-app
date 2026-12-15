@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
         val vaultBig = rpgState.vault.entries.count { it.big && com.hobbies.tracker.rpg.Vault.unseen(it) }
         LaunchedEffect(rpgState.pending, held, vaultBig) {
             if (vaultBig == 0 && !com.hobbies.tracker.rpg.RecapRewards.needsSettle(rpgState.pending, held)) return@LaunchedEffect
+            while (ctx.rpgStore.screenHandOverPausedForTest) kotlinx.coroutines.delay(1_000)
             // At night the rewards are already saved; the big celebration waits until morning.
             // While driving too: nothing pops up on the screen in the car.
             // (B12 closeout: the same rule with the Motion choice, so it can never make a pop-up appear in the car.)
@@ -218,6 +219,7 @@ class MainActivity : ComponentActivity() {
         val waitingN = rpgState.vault.entries.count { it.state == com.hobbies.tracker.rpg.Vault.WAITING }
         LaunchedEffect(quietN, waitingN, motion) {
             if (quietN == 0 && waitingN == 0) return@LaunchedEffect
+            while (ctx.rpgStore.screenHandOverPausedForTest) kotlinx.coroutines.delay(1_000)
             if (motion != com.hobbies.tracker.ui.fx.MotionLevel.FULL) {
                 if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) != com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) ctx.rpgStore.wakeVault()
                 return@LaunchedEffect

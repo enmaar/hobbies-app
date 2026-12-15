@@ -13,6 +13,7 @@ import java.io.File
 /**
  * P5-03b (D184, D187–D189), Hobbies Test only: the reward vault on the real hero, store and backup. KEY=value lines; never
  * prints titles. Commands, comma-separated, in order:
+ *   pause/resume TEST ONLY: the screen's own hand-over (MainActivity) waits / goes on (no race with these checks)
  *   legacy      TEST ONLY: makes the hero look like one from before this build (vault not moved yet, two night-stash lines,
  *               one untagged big moment) and forgets this app run's vault copy, so the next round must make its own
  *   fault:copy  the next safety copy fails (fail closed: nothing moves)
@@ -44,6 +45,8 @@ object P503bHooks {
                 store.updateForTest { st -> st.copy(vault = st.vault.copy(version = 0), stash = listOf("Mystery chest · +12 gold", "Critical hit · +5 gold"),
                     pending = st.pending + BigMoment("level", "Level test!", "smoke", at = now)) }
             }
+"pause" -> store.screenHandOverPausedForTest = true
+            "resume" -> store.screenHandOverPausedForTest = false
             "fault:copy" -> store.failNextVaultCopyForTest = true
             "round" -> line("ROUND", store.process())
             "waitline" -> { val now = System.currentTimeMillis()
