@@ -46,6 +46,12 @@ data class Encounter(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val frozenDrops: Int = -1,
     /** Made by the rollout from history (a finish before activation, or a title already caught up): pays nothing. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val legacy: Boolean = false,
+    /**
+     * Segments 2+: the fight's size in episodes, fixed when it opens (review F2): the episodes announced for the rest of the
+     * show, else the average earlier season, at least what had aired. Its run's denominator is never below this, so a new
+     * season's first aired episode can't pay all ten drops at once.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val size: Double = 0.0,
     val boss: EncounterBoss = EncounterBoss(),
     val rule: Int = Encounters.RULE,
     val at: Long = 0,
@@ -200,8 +206,9 @@ object Encounters {
                     i.place == Place.CAUGHT_UP -> base.copy(state = WON, cause = CATCH_UP, wonAt = now, legacy = true, scope = SEGMENT,
                         to = CaughtUp.done(i)?.toDouble(), family = family(i.type, tier), tier = tier)
                     // Finished without ever having an encounter (added and finished at once, or finished before a replay began).
-                    i.status == Status.FINISHED -> base.copy(state = WON, cause = FINISH, wonAt = tr?.latest?.takeIf { it.run == run }?.finishedAt ?: now,
-                        family = family(i.type, tier), tier = tier, legacy = (tr?.latest?.finishedAt ?: now) < from)
+                    // Review F4: without a live record the title's own finish date decides (unknown = before activation = legacy).
+                    i.status == Status.FINISHED -> (tr?.latest?.takeIf { it.run == run }?.finishedAt ?: i.finishedAt ?: 0L).let { at ->
+                        base.copy(state = WON, cause = FINISH, wonAt = at, family = family(i.type, tier), tier = tier, legacy = at < from) }
                     else -> base
                 }
                 book[key] = (list + e).sortedWith(compareBy({ it.run }, { it.ord }))
@@ -226,9 +233,9 @@ object Encounters {
                     val frozen = cur.copy(frozenDrops = if (cur.frozenDrops >= 0) cur.frozenDrops else reached(cur).coerceIn(0, 9))
                     val ord = cur.ord + 1
                     val eid = id(i.id, run, ord)
-                    val den = out - done
-                    bosses[runKey(i.id, run, ord)] = BossRun(Rpg.maxHpOfMinutes(den * Rpg.minutesPerUnit(i)), SEG, den, 0.0)
-                    val next = Encounter(id = eid, item = i.id, run = run, ord = ord, scope = SEGMENT, from = done, moment = i.moment.name,
+                    val size = segSize(i, done, out)
+                    bosses[runKey(i.id, run, ord)] = BossRun(Rpg.maxHpOfMinutes(size * Rpg.minutesPerUnit(i)), SEG, size, 0.0)
+                    val next = Encounter(id = eid, item = i.id, run = run, ord = ord, scope = SEGMENT, from = done, size = size, moment = i.moment.name,
                         stagePct = stagePlan(i, tier), seasons = seasonsOut(i), boss = originalBoss(i, eid, tier), at = now)
                     book[key] = (list.filter { it.id != cur.id } + frozen + next).sortedWith(compareBy({ it.run }, { it.ord }))
                     continue
@@ -238,6 +245,15 @@ object Encounters {
             if (cur != mine.last()) book[key] = list.map { if (it.id == cur.id) cur else it }
         }
         return sr.copy(encounters = book, bosses = bosses)
+    }
+
+    /** Review F2: a new fight's size: announced episodes left, else the average earlier season; never below what aired. */
+    fun segSize(i: Item, done: Double, out: Double): Double {
+        val aired = i.length?.episodes?.takeIf { l -> l.isNotEmpty() && l.all { it > 0 } } ?: i.seasonCounts
+        val earlier = aired.dropLast(1)
+        val avg = if (earlier.isEmpty()) 0.0 else earlier.sum().toDouble() / earlier.size
+        val planned = i.length?.planned?.takeIf { it > out }?.let { it - done } ?: 0.0
+        return maxOf(out - done, if (planned > 0) planned else avg, 1.0)
     }
 
     /** The unit of segment runs (chapters or episodes from the segment's start). */
@@ -256,7 +272,7 @@ object Encounters {
             val r = bosses[k] ?: continue
             val done = CaughtUp.done(i)?.toDouble() ?: continue
             val out = CaughtUp.outNow(i)?.toDouble() ?: continue
-            val pt = Rpg.Parts(SEG, (done - e.from).coerceAtLeast(0.0), (out - e.from).coerceAtLeast(1.0))
+            val pt = Rpg.Parts(SEG, (done - e.from).coerceAtLeast(0.0), maxOf(out - e.from, e.size, 1.0))
             bosses[k] = if (kotlin.math.abs(r.den - pt.den) < 1e-6) (if (r.p != pt.p) r.copy(p = pt.p) else r) else Rpg.reanchor(r, pt, pt.p)
         }
         return sr.copy(bosses = bosses)

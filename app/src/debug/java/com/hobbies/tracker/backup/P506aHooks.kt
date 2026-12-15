@@ -21,7 +21,8 @@ import java.io.File
  *   add       adds the made-up series as the bedtime pick at episode 2 of 3
  *   ep:<n>    sets its episode (its own logged position)
  *   catchup   moves it to the Caught up shelf (the "Caught up?" answer)
- *   season    the look-up now says season 2 has 4 aired episodes; the series is resumed as the bedtime pick
+ *   season    the look-up now says season 2 has 4 aired episodes (the series stays on the Caught up shelf, as in real life)
+ *   resume    the series is resumed as the bedtime pick
  *   plus      a real +1 on it (the +1 button's path), then the reward round
  *   round     one reward round
  *   again     two more rounds; SAME = the encounters didn't change (idempotent rollout and round)
@@ -30,7 +31,7 @@ import java.io.File
  *   restore   restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
  * Always printed last: ON, ROLLED (every title that is not Someday / abandoned / archived has a fight), FIGHTS (the made-up
  * series' fights as `s<ord>:<state>:<cause>`), FROZEN (segment 1's frozen drop cap, -1 = none), S2_RUN (its segment 2 has a
- * boss run), S2_CLAIMS (segment 2 drops paid), S1_OVER_CAP (segment 1 drops paid past its cap; must be 0), STAGES (stage
+ * boss run), S1_CLAIMS (segment 1 drops paid), S2_CLAIMS (segment 2 drops paid), S1_OVER_CAP (segment 1 drops paid past its cap; must be 0), STAGES (stage
  * plan step of the open fight), ENC_CLAIMS (encounter bundles paid; 0 until D209), CLAIMS, AUDIT (ledger clean).
  */
 object P506aHooks {
@@ -71,8 +72,8 @@ object P506aHooks {
             cmd == "season" -> mine()?.let { id ->
                 val i = repo.get(id)!!
                 repo.save(i.copy(length = i.length!!.copy(episodes = listOf(3, 4), at = System.currentTimeMillis())))
-                repo.moveTo(id, Place.NOW)
             }
+            cmd == "resume" -> mine()?.let { id -> repo.moveTo(id, Place.NOW) }
             cmd == "plus" -> mine()?.let { id -> line("PLUS", if (repo.plusOne(id) != null) "ok" else "none"); runCatching { store.process() } }
             cmd == "round" -> line("ROUND", store.process())
             cmd == "again" -> {
@@ -108,6 +109,7 @@ object P506aHooks {
         val cap = fights.firstOrNull()?.frozenDrops ?: -1
         line("FROZEN", cap)
         line("S2_RUN", id != null && st.stable.bosses.containsKey("$id:s2"))
+        line("S1_CLAIMS", id?.let { i -> st.claimed.count { it.startsWith("drop:$i:") && !it.startsWith("drop:$i:s") } } ?: 0)
         line("S2_CLAIMS", id?.let { i -> st.claimed.count { it.startsWith("drop:$i:s2:") } } ?: 0)
         line("S1_OVER_CAP", if (id == null || cap < 0) 0 else st.claimed.count { c -> c.startsWith("drop:$id:") && !c.startsWith("drop:$id:s") &&
             (c.substringAfterLast(':').toIntOrNull() ?: 0) > cap })

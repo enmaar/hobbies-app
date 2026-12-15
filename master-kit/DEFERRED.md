@@ -582,3 +582,4 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - **Cap-exhausted day (AC 6)** and the encounter bundle / final bundle sizes: D209 numbers card; pay the `enc:<id>:win` claim only for wins at or after the numbers' own from-stamp (rule 5).
 - **Stage threshold** (15 % / 10 %) is provisional (D321 pick 3); D209 decides it for fights created after the card.
 - Next reward bar: a replay's new-season fight shows no number (as replays today).
+- Review lows (P5-06a round 1): the HP bar is still drawn when the length is unknown (text hidden; cosmetic); no web/connector golden hero fixture carrying `encounters` (they ignore the field; add with P5-07 when the web shows fights); `stable.encounters` gets no meaning checks on import beyond the seal, like other `stable` fields.

@@ -173,7 +173,7 @@ class P506aTest {
         p.set(p.items[1]!!.copy(length = running(listOf(4, 4)), status = Status.ACTIVE, shelf = null)); p.later(); p.round()
         val (f1, f2) = p.fights(1)
         assertEquals("s1 frozen, s2 open", "WON/ACTIVE", "${f1.state}/${f2.state}")
-        assertTrue(f1.frozenDrops >= 0)
+        assertEquals("episode 3 of an estimated 12 = 25 %", 2, f1.frozenDrops)
         assertEquals("enc:1:s2", f2.id); assertEquals(3.0, f2.from, 0.0)
         assertNotNull(p.st.stable.bosses["1:s2"])
         // The shown boss is fight 2; fight 1 is hidden, capped.
@@ -196,6 +196,81 @@ class P506aTest {
         assertEquals(p.paid.size, p.paid.map { it.id }.toSet().size)
         p.later(); val again = p.round()
         assertTrue(again.none { it.id.startsWith("drop:1") || it.id.startsWith("kill:1") })
+    }
+
+    @Test fun reviewF1_newSeasonSeenOnTheCaughtUpShelf_freezesAtTheReachedDrops_whichThenPayOnce() {
+        // Own season counts (3, 12 eps) size segment 1: episode 1 = 8 %, episode 6 = 50 %.
+        val s = series(1, 1, listOf(3)).copy(seasonEpisodes = "3,9")
+        val p = Phone(s); p.on(); p.round()
+        val paidBefore = p.st.claimed.count { it.startsWith("drop:1:") }
+        // Watched to the newest episode and caught up in one edit (no round in between, e.g. from the web).
+        p.set(s.copy(season = 2, episode = 3, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP, length = running(listOf(3, 3)))); p.later(); p.round()
+        assertEquals(paidBefore, p.st.claimed.count { it.startsWith("drop:1:") })
+        // Season 3 airs while it waits on the shelf.
+        p.set(p.items[1]!!.copy(length = running(listOf(3, 3, 2)))); p.later(); p.round()
+        val f1 = p.fights(1).first()
+        assertEquals(5, f1.frozenDrops) // 6 of 12 episodes reached = 50 % = 5 drops
+        // Resumed: exactly the reached drops pay, once; never one past the cap, also not after more episodes.
+        p.set(p.items[1]!!.copy(status = Status.ACTIVE, shelf = null)); p.later(); p.round()
+        assertEquals((1..5).map { "drop:1:$it" }.toSet(), p.st.claimed.filter { it.startsWith("drop:1:") && !it.startsWith("drop:1:s") }.toSet())
+        p.set(p.items[1]!!.copy(season = 3, episode = 2, seasonEpisodes = "3,9,2")); p.later(); p.round()
+        assertEquals(5, p.st.claimed.count { it.startsWith("drop:1:") && !it.startsWith("drop:1:s") })
+    }
+
+    @Test fun reviewF2_aNewSeasonIsSizedFromEarlierSeasons_oneAiredEpisodeNeverPaysAllDrops() {
+        val s = series(1, 10, listOf(10)).copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)
+        val p = Phone(series(1, 9, listOf(10))); p.on(); p.round()
+        p.set(s); p.later(); p.round()
+        p.set(s.copy(length = running(listOf(10, 1)), status = Status.ACTIVE, shelf = null)); p.later(); p.round()
+        val f2 = p.fights(1)[1]
+        assertEquals(10.0, f2.size, 0.0)
+        p.set(p.items[1]!!.copy(episode = 11)); p.later(); p.round()
+        assertEquals(1, p.st.claimed.count { it.startsWith("drop:1:s2:") })
+        // The rest of the season airs: the run keeps its size, so each later episode still pays its step.
+        p.set(p.items[1]!!.copy(length = running(listOf(10, 10)), episode = 15)); p.later(); p.round()
+        assertEquals(5, p.st.claimed.count { it.startsWith("drop:1:s2:") })
+    }
+
+    @Test fun reviewF3F4_missingSegmentRunKeepsTheCap_finishWithoutRecordUsesItsOwnDate() {
+        val s = series(1, 2, listOf(3))
+        val p = Phone(s); p.on(); p.round()
+        p.set(s.copy(episode = 3, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        p.set(p.items[1]!!.copy(length = running(listOf(3, 4)), status = Status.ACTIVE, shelf = null)); p.later(); p.round()
+        val cap = p.fights(1).first().frozenDrops
+        p.st = p.st.copy(stable = p.st.stable.copy(bosses = p.st.stable.bosses - "1:s2"))
+        val h = p.hero()
+        assertTrue(h.bosses.all { it.dropCap == cap })
+        // F4: a finished title first seen after activation with no live record and an old finish date is legacy.
+        val old = Item(id = 9, title = "Made-up Game", type = MediaType.GAME, moment = Moment.DECK, status = Status.FINISHED, percent = 100, finishedAt = t0 - 9 * day, addedAt = t0 - 30 * day)
+        val e = Encounters.advance(p.st.stable.copy(runs = p.st.stable.runs - "9"), listOf(old), p.now, { 0 }, { 1 }).encounters["9"]!!.single()
+        assertTrue(e.legacy); assertEquals(t0 - 9 * day, e.wonAt)
+    }
+
+    @Test fun ac2_aLengthChangeNeverMovesALockedPlanOrAWonResult() {
+        val g = Item(id = 1, title = "Made-up Game", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE, percent = 20, addedAt = t0)
+        val p = Phone(g); p.on(); p.round()
+        val plan = p.fights(1).single().stagePct
+        val hp = p.st.stable.bosses["1"]!!.maxHp
+        p.set(g.copy(percent = 30, length = LengthEstimate(minutes = 200 * 60, source = "manual", confidence = "HIGH", at = t0))); p.later(); p.round()
+        assertEquals(plan, p.fights(1).single().stagePct)
+        assertEquals(hp, p.st.stable.bosses["1"]!!.maxHp)
+    }
+
+    @Test fun ac7_theCatchUpEntitlementIsMadeOnce_staysOwed_andSurvivesARestore() {
+        val r = manga(2, 10, 30)
+        val p = Phone(r); p.on(); p.round()
+        p.set(r.copy(chapter = 30, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        val story0 = com.hobbies.tracker.story.StoryState(storyFrom = t0 - day)
+        val (s1, ev1) = StoryRules.reconcile(story0, StoryRules.triggers(p.st), emptyList(), p.now)
+        val ent = s1.ents.single { it.trigger == "enc" }
+        assertEquals(StoryRules.OWED, ent.state); assertTrue(ev1.isEmpty())
+        val (s2, _) = StoryRules.reconcile(s1, StoryRules.triggers(p.st), emptyList(), p.now + hour)
+        assertEquals(s1.ents, s2.ents)
+        // The hero restored from its own format-22 backup gives the same trigger and entitlement.
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), p.st, PortableSettings(), true, "test", t0))
+        val back = BackupFormat.decodeHero((BackupCheck.inspect(text, true) as Inspection.Ok).data.rpg!!)
+        assertEquals(s1.ents, StoryRules.reconcile(story0, StoryRules.triggers(back), emptyList(), p.now).first.ents)
+        assertEquals(null, StoryRules.problem(s1))
     }
 
     @Test fun unknownGame_noStages_wonOnlyOnFinish_byTheKill() {

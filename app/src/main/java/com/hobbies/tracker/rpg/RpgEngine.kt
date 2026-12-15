@@ -511,9 +511,19 @@ object Rpg {
         var hidden = emptyList<Boss>()
         val bosses = if (!stable || !Encounters.on(sr, now)) bosses1 else {
             val seg1 = bosses1.associateBy { it.item.id }
+            // Review F1: segment 1's reached drops whatever the title's status (a new season is usually seen while the title
+            // waits on the Caught up shelf, ON_HOLD, outside `bosses1`), and never below the highest drop already paid.
+            fun seg1Reached(v: Item, run: Int): Int {
+                val k = keyOf(v)
+                val b0 = boss(v, sr.tiers[k], sr.bosses[k])
+                val tr = runs[v.id.toString()]
+                val b = if (tr == null || tr.run <= 1) b0 else replayBoss(b0, Runs.runProgress(logs, v, tr, sr.speedFrom), tr.goal, tr.run)
+                val paid = (1..9).lastOrNull { Runs.dropId(v.id, run, it) in st1.claimed } ?: 0
+                return max(if (b.dead) 9 else b.drops, paid)
+            }
             val allViews = items.map { Runs.view(it, runs[it.id.toString()]) }
             sr = Encounters.advance(sr, allViews, now,
-                reached = { e -> if (e.ord <= 1) seg1[e.item]?.drops ?: 0 else allViews.firstOrNull { it.id == e.item }
+                reached = { e -> if (e.ord <= 1) allViews.firstOrNull { it.id == e.item }?.let { seg1Reached(it, e.run) } ?: 0 else allViews.firstOrNull { it.id == e.item }
                     ?.let { v -> Encounters.segmentBoss(v, e, sr.bosses[Encounters.runKey(v.id, e.run, e.ord)], 1)?.drops } ?: 0 },
                 tierOf = { v -> seg1[v.id]?.tier ?: effectiveTier(v, sr.tiers[keyOf(v)]) })
             sr = Encounters.advanceSegRuns(sr, allViews, now)
@@ -529,7 +539,9 @@ object Rpg {
                         else Encounters.segmentBoss(b1.item, e, sr.bosses[Encounters.runKey(b1.item.id, e.run, e.ord)], b1.tier)?.let { hide += it }
                     }
                     val last = fights.last()
-                    Encounters.segmentBoss(b1.item, last, sr.bosses[Encounters.runKey(b1.item.id, last.run, last.ord)], b1.tier) ?: b1
+                    // Review F3: a missing segment run never lifts segment 1's frozen cap.
+                    Encounters.segmentBoss(b1.item, last, sr.bosses[Encounters.runKey(b1.item.id, last.run, last.ord)], b1.tier)
+                        ?: b1.copy(dropCap = fights.first().frozenDrops.takeIf { it >= 0 } ?: 9)
                 }
             }
             hidden = hide

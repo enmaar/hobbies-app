@@ -3791,10 +3791,14 @@ p506a "switched on: every title has a fight, the new series' fight 1 is open wit
 r=$(hook --es test_p506a "ep:3,catchup,round"); echo "$r" | grep -E "^(FIGHTS|ENC_CLAIMS)="
 p506a "catching up wins fight 1 and pays nothing yet" "$(val "$r" FIGHTS)/$(val "$r" ENC_CLAIMS)" "s1:WON:CATCH_UP/0"
 r=$(hook --es test_p506a "again"); p506a "more rounds change nothing" "$(val "$r" SAME)" "true"
+# Review F1: the new season is seen while the series waits on the Caught up shelf (as in real life); fight 1 freezes at
+# the drops it had reached (at least 1 here), and after resuming exactly those are paid, never one past the cap.
 r=$(hook --es test_p506a "season,round"); echo "$r" | grep -E "^(FIGHTS|FROZEN|S2_RUN)="
-p506a "a new season opens fight 2 with its own boss run; fight 1 is frozen" "$(val "$r" FIGHTS)/$([ "$(val "$r" FROZEN)" -ge 0 ] && echo frozen || echo open)/$(val "$r" S2_RUN)" "s1:WON:CATCH_UP|s2:ACTIVE:-/frozen/true"
-r=$(hook --es test_p506a "plus"); echo "$r" | grep -E "^(PLUS|S2_CLAIMS|S1_OVER_CAP|AUDIT)="
-p506a "a +1 pays fight 2's own drops, never fight 1's past its cap" "$(val "$r" PLUS)/$([ "$(val "$r" S2_CLAIMS)" -ge 1 ] && echo paid || echo none)/$(val "$r" S1_OVER_CAP)/$(val "$r" AUDIT)" "ok/paid/0/true"
+fz=$(val "$r" FROZEN)
+p506a "a new season (title still caught up) opens fight 2 with its own boss run; fight 1 frozen at its reached drops" "$(val "$r" FIGHTS)/$([ "${fz:--1}" -ge 1 ] && echo frozen || echo "cap:$fz")/$(val "$r" S2_RUN)" "s1:WON:CATCH_UP|s2:ACTIVE:-/frozen/true"
+r=$(hook --es test_p506a "resume,round,plus"); echo "$r" | grep -E "^(PLUS|S1_CLAIMS|S2_CLAIMS|S1_OVER_CAP|AUDIT)="
+p506a "resumed: fight 1 pays exactly its reached drops, a +1 pays fight 2's own drops" "$(val "$r" PLUS)/$(val "$r" S1_CLAIMS)/$([ "$(val "$r" S2_CLAIMS)" -ge 1 ] && echo paid || echo none)/$(val "$r" S1_OVER_CAP)/$(val "$r" AUDIT)" "ok/$fz/paid/0/true"
+
 r=$(hook --es test_p506a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
 p506a "backup format 22 holds the fights; a format-21 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p506a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ON|FIGHTS)="
