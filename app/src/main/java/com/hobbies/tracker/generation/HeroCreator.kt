@@ -17,6 +17,7 @@ import com.hobbies.tracker.rpg.IdentityPicture
 import com.hobbies.tracker.rpg.IdentitySpec
 import com.hobbies.tracker.rpg.MarkGuard
 import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.RpgStore
 import com.hobbies.tracker.rpg.RpgStore.IdentityResult
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.system.CrashLog
@@ -31,6 +32,9 @@ import com.hobbies.tracker.system.CrashLog
  */
 object HeroCreator {
     val enabled: Boolean get() = Generation.enabled
+    /** Hobbies Test faults (closeout F02): the next pack import stops right after its reservation / its first picture. */
+    @Volatile var failAfterReserveForTest = false
+    @Volatile var failAfterRegisterForTest = false
 
     /** Design §3.1: never in the car, at bedtime or in quiet hours (night covers bedtime), and no notification ever. */
     fun calm(prefs: Settings): Boolean = com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs)
@@ -71,19 +75,20 @@ object HeroCreator {
         }.onFailure { CrashLog.error(c, "hero anchor pictures", it) }.getOrDefault(emptyList())
     }
 
-    /** This save's hero in the anchor (its reservations), or null. */
-    private fun reserved(c: Context): AnchorHero? = c.rpgStore.state.value.identity.id.takeIf { it.isNotEmpty() }?.let { anchor(c)?.hero(it) }
+    /**
+     * This save's hero in the anchor (its reservations), or null. Closeout F01: read from [IdentityAnchor.current] (a
+     * damaged anchor salvaged, set-aside copies united) and, for a change, inside the hero's write lock (the change's own
+     * lambda), so the numbers handed out are checked against the reservations as they are at that moment.
+     */
+    private fun reserved(c: Context, st: RpgState = c.rpgStore.state.value): AnchorHero? =
+        st.identity.id.takeIf { it.isNotEmpty() }?.let { anchor(c)?.hero(it) }
 
-    suspend fun start(c: Context, t: MarkGuard.Token?): IdentityResult {
-        val a = reserved(c)
-        return change(c, t) { Identity.startDraft(it, System.currentTimeMillis(), { Ids.minted("hid") }, a) }
-    }
+    suspend fun start(c: Context, t: MarkGuard.Token?): IdentityResult =
+        change(c, t) { Identity.startDraft(it, System.currentTimeMillis(), { Ids.minted("hid") }, reserved(c, it)) }
 
     /** Review N1: a draft the anchor holds as approved since is refused (only "Bring back newer versions" moves it on). */
-    private suspend fun onDraft(c: Context, t: MarkGuard.Token?, v: Int, f: (RpgState, AnchorHero?) -> RpgState?): IdentityResult {
-        val a = reserved(c)
-        return change(c, t) { if (Identity.stale(it, v, a)) null else f(it, a) }
-    }
+    private suspend fun onDraft(c: Context, t: MarkGuard.Token?, v: Int, f: (RpgState, AnchorHero?) -> RpgState?): IdentityResult =
+        change(c, t) { val a = reserved(c, it); if (Identity.stale(it, v, a)) null else f(it, a) }
 
     suspend fun edit(c: Context, t: MarkGuard.Token?, v: Int, d: String, p: String, r: String, spec: IdentitySpec?): IdentityResult =
         onDraft(c, t, v) { st, _ -> Identity.edit(st, v, d, p, r, spec) }
@@ -162,7 +167,7 @@ object HeroCreator {
 
     // ------------------------------------------------------------------ the anchor (AC 2b)
 
-    fun anchor(c: Context): IdentityAnchorFile? = IdentityAnchor.read(c.applicationContext.filesDir)
+    fun anchor(c: Context): IdentityAnchorFile? = IdentityAnchor.current(c.applicationContext.filesDir)
 
     /**
      * Brings the anchor up to date with the save's identity (opening the hero card; best effort, logged). Every change
@@ -222,7 +227,7 @@ object HeroCreator {
         val staged = try { java.io.File.createTempFile("hero-pack-", ".zip", c.cacheDir) } catch (e: Exception) { return "This hero pack couldn't be read." }
         val pack = try {
             open().use { i -> java.io.FileOutputStream(staged).use { o -> copyBounded(i, o) } }
-            staged.inputStream().use { HeroPack.read(it) }
+            staged.inputStream().use { HeroPack.read(it, ::decodes) }
         } catch (e: java.io.IOException) {
             return e.message ?: "This hero pack couldn't be read."
         } catch (e: Exception) {
@@ -232,7 +237,14 @@ object HeroCreator {
         } finally { staged.delete() }
         val dir = c.applicationContext.filesDir
         runCatching { pack.bytes.values.forEach { HeroPack.keep(dir, it) } }.onFailure { CrashLog.error(c, "hero pack keep", it); return "The pictures couldn't be kept. Nothing changed." }
+        // Closeout F02: the whole import is bound to the save it started on: no restore (library generation, restore
+        // epoch, save history) and no other hero change since. Checked again under the library lock for every picture.
+        if (t == null || !RpgStore.markGuard.still(t)) return words(IdentityResult.BLOCKED)
         val lib = Libraries.get(c)
+        val g0 = lib.generationNow() ?: return words(IdentityResult.BLOCKED)
+        val h0 = Generation.history(c)
+        val st0 = c.rpgStore.state.value
+        fun ours() = RpgStore.markGuard.still(t) && Generation.history(c) == h0 && c.rpgStore.state.value.identity == st0.identity
         val now = System.currentTimeMillis()
         fun pic(hid: String, v: Int, slot: String, round: Int): IdentityPicture {
             val p = pack.picture(slot)
@@ -240,29 +252,53 @@ object HeroCreator {
         }
         fun row(assetId: String, p: HeroPack.Picture, ref: String) = AssetVersion(assetId, 1, "hero", p.sha256, p.bytes, p.mime, p.width, p.height,
             HeroPack.SOURCE + ":" + p.sha256, provider = "openai", model = "gpt-image-2.5-flare", jobRef = HeroPack.ROUTE, createdAt = now, refs = setOf(ref))
-        // The ids the change will use (the anchor's reservations included), so the library rows exist before the save names them.
-        val a = reserved(c)
-        val probe = Identity.fromPack(c.rpgStore.state.value, now, { Ids.minted("hid") }, a, pack.description, ::pic)
+        // The ids the change will use (the anchor's reservations included, F01), so the library rows exist before the save names them.
+        val a = reserved(c, st0)
+        val probe = Identity.fromPack(st0, now, { Ids.minted("hid") }, a, pack.description, ::pic)
             ?: return "That can't be done right now."
         val ver = Identity.open(probe.identity) ?: return "That can't be done right now."
-        val hid0 = probe.identity.id
-        val rows = (ver.candidates + ver.sheet).map { row(it.assetId, pack.picture(it.slot), IdentityJobs.entitlement(hid0, ver.v, it.slot)) } +
+        val hid = probe.identity.id
+        // Closeout F02: the hero id, version and rounds are reserved in the anchor BEFORE any picture is registered. An
+        // import that stops after this (app killed, restore, full disk) leaves only that reservation: the next import
+        // takes the next version and so fresh picture ids, never this one's rows (no conflict, nothing blocked).
+        val entry = IdentityAnchor.entry(probe.identity, emptyList(), now) ?: return "That can't be done right now."
+        runCatching { IdentityAnchor.keep(dir, entry, now, noted(c)) }.onFailure { CrashLog.error(c, "hero pack reserve", it); return "Couldn't save. Nothing changed." }
+        if (failAfterReserveForTest) { failAfterReserveForTest = false; return "Stopped after the reservation (Hobbies Test fault)." }
+        val rows = (ver.candidates + ver.sheet).map { row(it.assetId, pack.picture(it.slot), IdentityJobs.entitlement(hid, ver.v, it.slot)) } +
             (pack.manifest.pictures.firstOrNull { it.slot == HeroPack.PIECES }?.let {
-                listOf(row(IdentityJobs.target(hid0, ver.v, HeroPack.PIECES, ver.sheetRound), it, IdentityJobs.entitlement(hid0, ver.v, HeroPack.PIECES)))
+                listOf(row(IdentityJobs.target(hid, ver.v, HeroPack.PIECES, ver.sheetRound), it, IdentityJobs.entitlement(hid, ver.v, HeroPack.PIECES)))
             } ?: emptyList())
-        for (r in rows) {
-            val reg = runCatching { lib.register(r) }.onFailure { CrashLog.error(c, "hero pack register", it) }.getOrNull()
-            if (reg !is Registered.New && reg !is Registered.Same) return "The pictures couldn't be added to your picture library. Nothing changed."
+        val meanwhile = "Your hero changed or a restore ran meanwhile. Nothing changed; import the pack again."
+        for ((i, r) in rows.withIndex()) {
+            // F02: registered and downloaded only for this save (registerIf/fetchIf: same library generation and still ours,
+            // checked under the library lock in the same step), never into a save restored meanwhile.
+            val reg = runCatching { lib.registerIf(r, g0, ::ours) }.onFailure { CrashLog.error(c, "hero pack register", it) }
+            if (reg.isSuccess && reg.getOrNull() == null) return meanwhile
+            if (reg.getOrNull() !is Registered.New && reg.getOrNull() !is Registered.Same) return "The pictures couldn't be added to your picture library. Nothing changed."
+            if (i == 0 && failAfterRegisterForTest) { failAfterRegisterForTest = false; return "Stopped after one picture (Hobbies Test fault)." }
             // Review B-M2: the save names a picture only once its bytes are READY (never a hero whose pictures can't show).
-            val f = runCatching { lib.fetch(r.assetId, r.version) }.onFailure { CrashLog.error(c, "hero pack fetch", it) }.getOrNull()
+            val fr = runCatching { lib.fetchIf(r.assetId, r.version, g0, ::ours) }.onFailure { CrashLog.error(c, "hero pack fetch", it) }
+            if (fr.isSuccess && fr.getOrNull() == null) return meanwhile
+            val f = fr.getOrNull()
             if (f !is com.hobbies.tracker.pictures.Fetched.Ready && f !is com.hobbies.tracker.pictures.Fetched.AlreadyReady)
                 return if (f is com.hobbies.tracker.pictures.Fetched.WaitingSpace) "Not enough free space for the pictures. Nothing changed."
                 else "The pictures couldn't be added to your picture library. Nothing changed."
         }
-        // The same id the probe minted: a new save takes exactly the id the library rows were made for.
-        val hid = hid0
-        val r = change(c, t) { Identity.fromPack(it, now, { hid }, a, pack.description, ::pic)?.takeIf { n -> n.identity.id == hid && Identity.open(n.identity)?.v == ver.v } }
-        return words(r)
+        // Exactly the probe: the same save identity it was made from and the same reservations (captured before this
+        // import reserved its own numbers), so the save names exactly the rows registered above.
+        val r = change(c, t) { st -> if (st.identity != st0.identity) null
+            else Identity.fromPack(st, now, { hid }, a, pack.description, ::pic)?.takeIf { n -> n.identity == probe.identity } }
+        return if (r == IdentityResult.REFUSED) meanwhile else words(r)
+    }
+
+    /**
+     * Closeout F04: the phone really decodes every pack picture (at a quarter of its size, so it stays small in memory);
+     * a picture Android can't show is refused before anything is kept (its size was checked against the header already).
+     */
+    private fun decodes(b: ByteArray, p: HeroPack.Picture): Boolean {
+        val o = BitmapFactory.Options().apply { inSampleSize = 4 }
+        val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, o) ?: return false
+        try { return bmp.width > 0 && bmp.height > 0 && p.width > 0 } finally { bmp.recycle() }
     }
 
     private fun copyBounded(i: java.io.InputStream, o: java.io.OutputStream) {

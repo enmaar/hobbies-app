@@ -7,7 +7,13 @@ front, side, back, scene and (optional) pieces. The `card` picture is cut from t
 Output: a zip the app's "Import hero pictures" reads (app/.../generation/HeroPack.kt): manifest.json + flat PNG files,
 each with its exact length, SHA-256, type and pixel size.
 
-  python3 scripts/hero-pack.py --dir <pictures> --pick c2-r1 --sheet 1 --words <file with the description> --out hero-pack.zip
+  python3 scripts/hero-pack.py --dir <pictures> --pick c2-r1 --sheet 1 --words <file with the description> \
+      --provenance <the sheet run's hero-provenance.json> [--look-provenance <the look run's>] --out hero-pack.zip
+
+External review closeout F05: a pack is built only when the sheet run's provenance record (written by the lab run, in the
+same encrypted log) says that run drew on exactly this look (same pick name AND the same bytes: SHA-256), and every sheet
+picture is exactly the file that run made from that pick (its journal key names the pick). With --look-provenance the look
+must also be exactly a picture of that look run. F04: every picture must decode whole (Pillow loads every pixel).
   python3 scripts/hero-pack.py --self-test
 """
 import argparse, hashlib, io, json, os, struct, sys, tempfile, zipfile
@@ -22,6 +28,46 @@ def png_size(b):
     return struct.unpack(">II", b[16:24])
 
 
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def decodes(b, what):
+    """Closeout F04: the whole picture decodes (not only its header)."""
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(b)) as im:
+            im.load()
+    except Exception as e:
+        raise ValueError(f"{what} doesn't decode whole: {e}")
+
+
+def check_provenance(prov, look_prov, pick, sheet_round, files):
+    """Closeout F05: the sheet run drew on exactly this look, and these are exactly the pictures it made from it."""
+    if prov.get("kind") != "p5-04b-provenance" or prov.get("format") != 1:
+        raise ValueError("not a P5-04b provenance record")
+    if prov.get("pick") != pick:
+        raise ValueError(f"the sheet run drew on the look {prov.get('pick')}, not {pick}")
+    if prov.get("pickSha256") != sha(files["c1"]):
+        raise ValueError("the look file is not the exact picture the sheet run drew on")
+    made = {o["key"]: o for o in prov.get("outputs", [])}
+    for slot, b in files.items():
+        if slot in ("c1", "card"):
+            continue
+        key = f"hero-s-{slot}-r{sheet_round}"
+        o = made.get(key)
+        if o is None:
+            raise ValueError(f"{key} was not made by this sheet run")
+        if o.get("fileSha256") != sha(b):
+            raise ValueError(f"{key} is not the exact file the sheet run made")
+        if not str(o.get("logicalKey", "")).endswith(f"-from-{pick}:s1#1"):
+            raise ValueError(f"{key}'s journal key doesn't name the pick {pick}")
+    if look_prov is not None:
+        o = {x["key"]: x for x in look_prov.get("outputs", [])}.get(f"hero-{pick}")
+        if look_prov.get("kind") != "p5-04b-provenance" or o is None or o.get("fileSha256") != sha(files["c1"]):
+            raise ValueError("the look file is not exactly the picture its look run made")
+
+
 def card_from(portrait_bytes):
     from PIL import Image
     im = Image.open(io.BytesIO(portrait_bytes)).convert("RGB")
@@ -34,7 +80,7 @@ def card_from(portrait_bytes):
     return out.getvalue()
 
 
-def build(folder, pick, sheet_round, words, out_path):
+def build(folder, pick, sheet_round, words, out_path, prov, look_prov=None):
     words = " ".join(words.split())
     if not words or len(words) > 600:
         raise ValueError("the description must be 1-600 characters")
@@ -47,6 +93,9 @@ def build(folder, pick, sheet_round, words, out_path):
             files[slot] = open(p, "rb").read()
         elif slot != "pieces":
             raise FileNotFoundError(p)
+    for slot, b in files.items():
+        decodes(b, slot)
+    check_provenance(prov, look_prov, pick, sheet_round, files)
     files["card"] = card_from(files["portrait"])
     pictures = []
     for slot, b in files.items():
@@ -55,7 +104,8 @@ def build(folder, pick, sheet_round, words, out_path):
             raise ValueError(f"{slot} is larger than 4096 px")
         pictures.append({"slot": slot, "file": f"{slot}.png", "sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b),
                          "width": w, "height": h, "mime": "image/png"})
-    manifest = {"format": 1, "kind": "hobbies-hero-pack", "route": ROUTE, "description": words, "pictures": pictures}
+    manifest = {"format": 1, "kind": "hobbies-hero-pack", "route": ROUTE, "description": words, "pictures": pictures,
+                "provenance": {"pick": pick, "pickSha256": prov["pickSha256"], "sheetRun": prov.get("run")}}
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps(manifest, indent=1))
         for p in pictures:
@@ -69,12 +119,24 @@ def self_test():
     def img(name, size, colour):
         Image.new("RGB", size, colour).save(os.path.join(d, name), "PNG")
     img("hero-c2-r1.png", (64, 96), (40, 90, 160))
-    for i, s in enumerate(["portrait", "front", "side", "back", "scene", "pieces"]):
+    img("hero-c1-r1.png", (64, 96), (41, 90, 160))
+    slots = ["portrait", "front", "side", "back", "scene", "pieces"]
+    for i, s in enumerate(slots):
         img(f"hero-s-{s}-r1.png", (64, 64) if s == "portrait" else (64, 96), (60 + i * 20, 90, 120))
+    rd = lambda n: open(os.path.join(d, n), "rb").read()
+    def prov(pick="c2-r1", look="hero-c2-r1.png", tweak=None):
+        p = {"kind": "p5-04b-provenance", "format": 1, "run": "1", "variant": "p5-04b-s1", "pick": pick, "pickSha256": sha(rd(look)),
+             "outputs": [{"key": f"hero-s-{s}-r1", "logicalKey": f"lab_hero:p5-04b/hero-s-{s}-r1-from-{pick}:s1#1", "journalSha256": "x",
+                          "fileSha256": sha(rd(f"hero-s-{s}-r1.png"))} for s in slots]}
+        if tweak:
+            tweak(p)
+        return p
+    looks = {"kind": "p5-04b-provenance", "format": 1, "outputs": [{"key": "hero-c2-r1", "fileSha256": sha(rd("hero-c2-r1.png"))}]}
     out = os.path.join(d, "pack.zip")
-    m = build(d, "c2-r1", 1, "A broad-shouldered wanderer in a blue coat with a silver clasp.", out)
-    slots = sorted(p["slot"] for p in m["pictures"])
-    assert slots == sorted(["c1", "pieces"] + SHEET), slots
+    words = "A broad-shouldered wanderer in a blue coat with a silver clasp."
+    m = build(d, "c2-r1", 1, words, out, prov(), looks)
+    got = sorted(p["slot"] for p in m["pictures"])
+    assert got == sorted(["c1", "pieces"] + SHEET), got
     card = next(p for p in m["pictures"] if p["slot"] == "card")
     assert (card["width"], card["height"]) == (48, 64), card
     with zipfile.ZipFile(out) as z:
@@ -82,10 +144,34 @@ def self_test():
             assert hashlib.sha256(z.read(p["file"])).hexdigest() == p["sha256"]
     for bad in ["", "x" * 601, "café"]:
         try:
-            build(d, "c2-r1", 1, bad, out + ".bad")
+            build(d, "c2-r1", 1, bad, out + ".bad", prov())
             raise AssertionError("accepted bad words")
         except ValueError:
             pass
+    # F05: a sheet that drew on another look, another look's bytes, a sheet file not from that run, a key without the pick.
+    def other_output(p):
+        p["outputs"][2]["fileSha256"] = "0" * 64
+    def other_key(p):
+        p["outputs"][0]["logicalKey"] = "lab_hero:p5-04b/hero-s-portrait-r1-from-c1-r1:s1#1"
+    for why, pr, lp in [("other pick", prov(pick="c1-r1", look="hero-c1-r1.png"), None),
+                        ("same name, other bytes", prov(look="hero-c1-r1.png"), None),
+                        ("sheet file not from that run", prov(tweak=other_output), None),
+                        ("journal key of another pick", prov(tweak=other_key), None),
+                        ("look not from its look run", prov(), {"kind": "p5-04b-provenance", "format": 1, "outputs": [{"key": "hero-c2-r1", "fileSha256": "1" * 64}]})]:
+        try:
+            build(d, "c2-r1", 1, words, out + ".bad", pr, lp)
+            raise AssertionError("accepted: " + why)
+        except ValueError:
+            pass
+    # F04: a picture that doesn't decode whole (cut off) is refused.
+    b = rd("hero-s-side-r1.png")
+    open(os.path.join(d, "hero-s-side-r1.png"), "wb").write(b[: len(b) - 30])
+    try:
+        build(d, "c2-r1", 1, words, out + ".bad", prov())
+        raise AssertionError("accepted a cut-off picture")
+    except ValueError:
+        pass
+    open(os.path.join(d, "hero-s-side-r1.png"), "wb").write(b)
     print("hero-pack self-test: ok")
     return out
 
@@ -95,11 +181,16 @@ if __name__ == "__main__":
     a.add_argument("--dir"); a.add_argument("--pick"); a.add_argument("--sheet", type=int, default=1)
     a.add_argument("--words"); a.add_argument("--out"); a.add_argument("--self-test", action="store_true")
     a.add_argument("--fixture", help="with --self-test: also copy the synthetic pack here")
+    a.add_argument("--provenance", help="the sheet run's hero-provenance.json (required)")
+    a.add_argument("--look-provenance", help="the look run's hero-provenance.json (recommended)")
     x = a.parse_args()
     if x.self_test:
         p = self_test()
         if x.fixture:
             import shutil; shutil.copyfile(p, x.fixture)
         sys.exit(0)
-    m = build(x.dir, x.pick, x.sheet, open(x.words).read(), x.out)
+    if not x.provenance:
+        sys.exit("--provenance (the sheet run's hero-provenance.json) is required")
+    lp = json.load(open(x.look_provenance)) if x.look_provenance else None
+    m = build(x.dir, x.pick, x.sheet, open(x.words).read(), x.out, json.load(open(x.provenance)), lp)
     print("pack written:", x.out, "pictures:", len(m["pictures"]))

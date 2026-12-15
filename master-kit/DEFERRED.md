@@ -545,3 +545,6 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Review B-L7: `reservedFrom` writes the kept identity's approved versions to the anchor ahead of the replace; if the replace then fails, "Bring back newer versions" could offer a version whose pictures aren't on this phone (two phones only).
 - Review A-F7: a hero reduced to numbers by `IdentityAnchor.salvage` keeps no versions/pictures in the rebuilt anchor; the set-aside file keeps them (logged, not offered in the UI).
 - Review A-F8: library rows of a pack name the D196 model fixed; pack manifests carry no provider/model field yet. AC 5c log scan for description text not implemented (the words are the public Monk text).
+- **B-C1 (closeout F02, low):** an import stopped after its reservation keeps the reserved hero id/version in the anchor,
+  and one stopped after registering keeps those library rows and `hero-packs/` files (unused, never shown, never paid).
+  Harmless; a later library clean-up may remove rows no save names.

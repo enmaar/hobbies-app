@@ -3670,6 +3670,12 @@ r=$(hook --es test_p504a "reset"); echo "$r" | grep -E "^(HID|CLASS|GOLD|CLAIMS)
 g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS); cl0=$(val "$r" CLASS)
 r=$(hook --es test_p504a "pack:bad"); echo "$r" | grep -E "^(PACK|HID|VERSIONS)="
 p504b "a pack with a changed picture is refused and nothing changes" "$(val "$r" PACK | cut -c1-27)/$(val "$r" HID)/$(val "$r" VERSIONS)" "A picture in this hero pack/none/0"
+# Closeout F04: a picture whose checksums all match but whose data can't be decoded is refused too.
+r=$(hook --es test_p504a "pack:damaged"); echo "$r" | grep -E "^(PACK|HID|VERSIONS)="
+p504b "a pack with an undecodable picture (checksums matching) is refused" "$(val "$r" PACK | cut -c1-38)/$(val "$r" HID)/$(val "$r" VERSIONS)" "A picture in this hero pack is damaged/none/0"
+# Closeout F02: an import that stops right after reserving its numbers changes nothing in the save and blocks nothing.
+r=$(hook --es test_p504a "pack:stop-reserve"); echo "$r" | grep -E "^(PACK|HID|VERSIONS)="
+p504b "an import stopped after its reservation changes nothing" "$(val "$r" PACK | cut -c1-7)/$(val "$r" HID)/$(val "$r" VERSIONS)" "Stopped/none/0"
 r=$(hook --es test_p504a "pack"); echo "$r" | grep -E "^(PACK|HID|STATES|ROUTE|CANDS|SHEET|PACK_READY|JOBS|SHOWN)="
 p504b "the pack makes one chosen version, pictures READY, nothing planned" "$(val "$r" PACK)/$(val "$r" STATES)/$(val "$r" ROUTE)/$(val "$r" CANDS)/$(val "$r" SHEET)/$(val "$r" PACK_READY)/$(val "$r" JOBS)/$(val "$r" SHOWN)" "ok/chosen/lab-p5-04b/1/6/7/0/class"
 r=$(hook --es test_p504a "pack"); echo "$r" | grep -E "^(PACK|VERSIONS)="
@@ -3678,9 +3684,14 @@ r=$(hook --es test_p504a "pump,approve"); echo "$r" | grep -E "^(APPROVE|STATES|
 p504b "Use this hero shows the imported hero; still nothing asked" "$(val "$r" APPROVE)/$(val "$r" STATES)/$(val "$r" SHOWN)/$(val "$r" FIGURE)/$(val "$r" JOBS)/$(val "$r" ANCHOR)" "SAVED/approved/1/true/0/same"
 p504b "nothing else changed" "$(val "$r" CLASS)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "$cl0/$g0/$c0"
 r=$(hook --es test_p504a "anchor:garbage,show:class"); echo "$r" | grep -E "^(SHOW|ANCHOR|ANCHOR_ASIDE|ANCHOR_HEROES)="
-p504b "an unreadable anchor is set aside and its hero carried over" "$(val "$r" SHOW)/$(val "$r" ANCHOR)/$(val "$r" ANCHOR_ASIDE)/$(val "$r" ANCHOR_HEROES)" "SAVED/same/1/1"
-r=$(hook --es test_p504a "pack"); echo "$r" | grep -E "^(PACK|VERSIONS|STATES)="
-p504b "importing the same pack again (a lost draft) makes a new version, never a reused number" "$(val "$r" PACK)/$(val "$r" VERSIONS)/$(val "$r" STATES)" "ok/2/approved|chosen"
+# Two heroes: the stopped import's reserved id and the imported hero.
+p504b "an unreadable anchor is set aside and its hero carried over" "$(val "$r" SHOW)/$(val "$r" ANCHOR)/$(val "$r" ANCHOR_ASIDE)/$(val "$r" ANCHOR_HEROES)" "SAVED/same/1/2"
+# Closeout F02: an import of the existing hero stopped after its first picture; the next import skips that version
+# (fresh picture ids, no conflict with the stopped one's library rows).
+r=$(hook --es test_p504a "pack:stop-register"); echo "$r" | grep -E "^(PACK|VERSIONS)="
+p504b "an import stopped after one picture changes nothing" "$(val "$r" PACK | cut -c1-7)/$(val "$r" VERSIONS)" "Stopped/1"
+r=$(hook --es test_p504a "pack"); echo "$r" | grep -E "^(PACK|VERSIONS|STATES|V|PACK_READY)="
+p504b "importing the same pack again makes a new version past the stopped one, never a reused number" "$(val "$r" PACK)/$(val "$r" VERSIONS)/$(val "$r" STATES)/$(val "$r" V)/$(val "$r" PACK_READY)" "ok/2/approved|chosen/3/7"
 hook --es test_p504a "cancel,show:class" > /dev/null
 echo "P5-04b device checks failed: $p504b_fail"
 crashes=$((crashes + p504b_fail))
