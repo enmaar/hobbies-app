@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.rpg.BodyPlan
+import com.hobbies.tracker.rpg.CompanionArt
 import com.hobbies.tracker.rpg.CompanionAction
 import com.hobbies.tracker.rpg.CompanionPainter
 import com.hobbies.tracker.rpg.CompanionRig
@@ -40,6 +41,11 @@ object CompanionProof {
     val looks = mapOf(BodyPlan.QUAD to CompanionRig.look(SEED_QUAD), BodyPlan.BIRD to CompanionRig.look(SEED_BIRD))
 
     var on by mutableStateOf(true)
+    /** Painted pieces from the D313 lab run when the Hobbies Test has them; false = the code-drawn pieces. */
+    var painted by mutableStateOf(true)
+    /** Compose state, so a scene that is not animating (Motion Off) still redraws once the pieces are loaded (review). */
+    var artLoaded by mutableStateOf(false); internal set
+    val paintedShown: Boolean get() = painted && artLoaded && CompanionArt.ready
     var action by mutableStateOf(CompanionAction.IDLE)
     var forms by mutableIntStateOf(4); private set
     var form by mutableIntStateOf(0); private set
@@ -57,6 +63,8 @@ object CompanionProof {
     @Volatile var clipsDone: Int = 0; private set
     @Volatile var lastPose: String = "none"; private set
     @Volatile var lastClip: String = "none"; private set
+    /** Whether the last frame used the painted pieces. */
+    @Volatile var lastPainted: Boolean = false; private set
     /** Where the two companions stood in the last frame, as fractions of the picture width (left edge, right edge of reach). */
     @Volatile var lastReach: String = "none"; private set
 
@@ -105,10 +113,16 @@ object CompanionProof {
         val birdX = CompanionRig.place(st.feetX, st.heroH, 0.95f, st.w, birdUnit)
         val quad = CompanionRig.pose(BodyPlan.QUAD, action, t)
         val bird = CompanionRig.pose(BodyPlan.BIRD, action, t + 1.3f)
-        CompanionPainter.draw(c, looks.getValue(BodyPlan.QUAD), BodyPlan.QUAD, shape, quad, quadX, st.feetY, unit, st.lightLeft, clip, fromShape)
-        CompanionPainter.draw(c, looks.getValue(BodyPlan.BIRD), BodyPlan.BIRD, shape, bird, birdX, st.feetY, birdUnit, st.lightLeft, clip, fromShape)
+        val art = paintedShown
+        fun pieces(plan: BodyPlan, i: Int) = if (art) CompanionArt.piecesFor(plan, i, n) else null
+        CompanionPainter.draw(c, looks.getValue(BodyPlan.QUAD), BodyPlan.QUAD, shape, quad, quadX, st.feetY, unit, st.lightLeft, clip, fromShape,
+            pieces(BodyPlan.QUAD, now), if (clip != null) pieces(BodyPlan.QUAD, from) else null)
+        CompanionPainter.draw(c, looks.getValue(BodyPlan.BIRD), BodyPlan.BIRD, shape, bird, birdX, st.feetY, birdUnit, st.lightLeft, clip, fromShape,
+            pieces(BodyPlan.BIRD, now), if (clip != null) pieces(BodyPlan.BIRD, from) else null)
+        lastPainted = art
         frames++
-        lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.2f", quad.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: 0f, bird.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, quad.dx)
+        // Turns plus the body's lift and squash: a jump's crouch and landing move no limb, only the body (smoke JUMP check).
+        lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.2f,%.3f,%.3f", quad.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: 0f, bird.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, quad.dx, quad.dy, quad.sy)
         lastClip = clip?.let { String.format(java.util.Locale.ROOT, "glow=%.2f,mix=%.2f", it.glow, it.mix) } ?: "none"
         lastReach = String.format(java.util.Locale.ROOT, "%.3f,%.3f", (quadX - CompanionRig.REACH * unit) / st.w, (birdX + CompanionRig.REACH * birdUnit) / st.w)
     }
@@ -118,10 +132,15 @@ object CompanionProof {
 @Composable
 internal fun CompanionProofPicker() {
     if (!CompanionProof.allowed) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        CompanionProof.artLoaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CompanionArt.load(ctx) }
+    }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Companions", color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.width(8.dp))
         Chip(if (CompanionProof.on) "Shown" else "Hidden", CompanionProof.on) { CompanionProof.on = !CompanionProof.on }
+        Chip(if (!CompanionProof.painted) "Code" else if (CompanionProof.artLoaded) "Painted" else "Painted (loading)", CompanionProof.painted) { CompanionProof.painted = !CompanionProof.painted }
         CompanionAction.entries.forEach { a -> Chip(a.label, CompanionProof.action == a) { CompanionProof.action = a } }
         Spacer(Modifier.width(10.dp))
         CompanionRig.FORM_COUNTS.forEach { n -> Chip("$n forms", CompanionProof.forms == n) { CompanionProof.pickForms(n) } }

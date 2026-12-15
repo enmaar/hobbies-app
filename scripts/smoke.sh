@@ -2581,7 +2581,7 @@ for k in animator_duration_scale transition_animation_scale window_animation_sca
 hook --es test_ui set: > /dev/null
 r=$(hook --es test_create_hero MONK); echo "$r" | head -3
 hook --es test_scene set:style=CINEMATIC,sky=dusk > /dev/null
-r=$(hook --es test_p508p set:on=1,action=IDLE,forms=4,form=0)
+r=$(hook --es test_p508p set:on=1,painted=1,action=IDLE,forms=4,form=0)
 p508p "the Hobbies Test may show the companions" "$(val "$r" ALLOWED)" "true"
 p508p "four forms are set (D222 recommended option)" "$(val "$r" FORMS)" "4"
 adb shell am force-stop $PKG
@@ -2591,6 +2591,13 @@ p508p "companions are painted while the Hero scene is shown" "$([ "$(val "$b" FR
 p508p "the scene itself is built without an error" "$(val "$(hook --es test_scene get)" ERROR)" "none"
 reach=$(val "$b" REACH)
 p508p "both companions, walk range and final size included, stay inside the picture ($reach)" "$(echo "$reach" | awk -F, '{print (NF == 2 && $1 + 0 >= 0 && $2 + 0 <= 1) ? "yes" : "no"}')" "yes"
+# D313 lab part: the painted pieces (Hobbies Test assets) are loaded and drawn; the Code chip switches back.
+p508p "the painted pieces are loaded (D313)" "$(val "$b" ART_READY)" "true"
+p508p "the companions are drawn with the painted pieces" "$(val "$b" PAINTED_SHOWN)" "true"
+hook --es test_p508p set:painted=0 > /dev/null; sleep 1
+p508p "Code: back to the code-drawn pieces" "$(val "$(hook --es test_p508p get)" PAINTED_SHOWN)" "false"
+hook --es test_p508p set:painted=1 > /dev/null; sleep 1
+p508p "Painted again" "$(val "$(hook --es test_p508p get)" PAINTED_SHOWN)" "true"
 for act in WALK SIGNATURE JUMP; do
   hook --es test_p508p set:action=$act > /dev/null; sleep 1
   a=$(hook --es test_p508p get); sleep 1; b=$(hook --es test_p508p get)
