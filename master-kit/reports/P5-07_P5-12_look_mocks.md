@@ -18,6 +18,6 @@ the app's theme colours (`ui/theme/Theme.kt`). They show the look only: names, n
 | D | Question | Recommended | Result |
 |---|---|---|---|
 | D214 | Boss look on Home | A: face-and-shoulders card + full overview | **owner chose A** (16:10 UTC) |
-| D232 | Six-tier card look | A: metal/gem frames, silver to prismatic | waiting for owner |
+| D232 | Six-tier card look | A: metal/gem frames, silver to prismatic | **owner chose A, richer, from their own reference picture; all existing stickers to be remade with AI** (16:11 UTC, see DECISIONS) |
 
 The owner's picks are recorded in `DECISIONS.md` and in the design files' §6 rows when they are made.
