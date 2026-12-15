@@ -99,6 +99,38 @@ class StableRewardsBackupTest {
         assertFalse(BackupCheck.inspect(tampered, true) is Inspection.Ok)
     }
 
+    /** P5-02b closeout: an exact format-17 backup and restore with every new field filled in (all states and flags). */
+    @Test fun p502b_format17_everyNewFieldRestoresExactly() = runBlocking {
+        val src = played()
+        val h = src.hero
+        val cp = h.ledger.cp ?: com.hobbies.tracker.rpg.LedgerCheckpoint(at = t0, why = "update")
+        val slots = listOf(
+            com.hobbies.tracker.rpg.QuestSlot("manga", "adventure", 3.0, "QUICK", state = "replaced"),
+            com.hobbies.tracker.rpg.QuestSlot("deck", "adventure", 60.0, "DECK", state = "skipped"),
+            com.hobbies.tracker.rpg.QuestSlot("manga5", "epic", 5.0, "QUICK", since = t0 + 7, swap = true),
+        )
+        val goal = com.hobbies.tracker.rpg.PersonalGoal("goal_" + "a".repeat(32), "time", name = "x", item = 1, moment = "QUICK", amount = 90.0,
+            period = "week", due = "2026-12-31", created = t0, version = 2, vfrom = t0 + 1, state = "paused", doneAt = 0, pinned = true)
+        src.hero = h.copy(
+            stable = h.stable.copy(
+                assign = mapOf("2026-12-01" to com.hobbies.tracker.rpg.DayAssign(slots = slots), "2026-12-02" to com.hobbies.tracker.rpg.DayAssign(slots = slots.take(1), closed = true)),
+                raids = mapOf("2026-11-30" to com.hobbies.tracker.rpg.WeekAssign(moments = 1), "2026-12-07" to com.hobbies.tracker.rpg.WeekAssign(closed = true)),
+                questsFrom = "2026-12-01", raidsFrom = "2026-12-07", questFloor = "2026-11-28", raidFloor = "2026-11-23", goals = listOf(goal),
+            ),
+            ledger = h.ledger.copy(cp = cp.copy(foldedIds = listOf("0123456789abcdef", "fedcba9876543210:2").sorted())),
+        )
+        val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
+        val ok = BackupCheck.inspect(text, true) as Inspection.Ok
+        assertEquals(17, ok.data.version)
+        assertEquals(src.hero, BackupFormat.decodeHero(ok.data.rpg!!))
+        val target = Stores(emptyList(), emptyList(), RpgState(heroClass = "KNIGHT", gold = 5))
+        assertTrue(engine(target).restore(ok.data) is RestoreResult.Restored)
+        assertEquals(src.hero, target.hero)
+        assertEquals(src.fp(), target.fp())
+        // A format-16 app refuses the file before anything changes.
+        assertFalse(BackupCheck.inspect(text, true, current = 16) is Inspection.Ok)
+    }
+
     @Test fun t18_olderBackupsWithoutTheNewDataStillRestoreAndMigrateOnce() = runBlocking {
         val src = played()
         // What build 101 wrote: the same hero without "stable" (an older app doesn't know the field).
@@ -147,7 +179,7 @@ class StableRewardsBackupTest {
         val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
         // B03b raised the format to 5 (new day-rule fields), B04b to 6 (operations). The guarantees below are unchanged:
         // build 101 refuses the current format, the new reader still reads every older one, and a later format is refused.
-        assertEquals(16, BackupFormat.decode(text).version) // P5-01: 16 (story); P4-14b: 15 (marks); P4-12a: 14 (pictures); B17 closeout: 7, B18: 8 (shelf, favourite), B20: 9 (length), B21: 10 (runs), B22: 11 (tags), P4-03: 12 (kobo), P4-07: 13 (ledger)
+        assertEquals(17, BackupFormat.decode(text).version) // P5-02b: 17 (saved quests, goals); P5-01: 16 (story); P4-14b: 15 (marks); P4-12a: 14 (pictures); B17 closeout: 7, B18: 8 (shelf, favourite), B20: 9 (length), B21: 10 (runs), B22: 11 (tags), P4-03: 12 (kobo), P4-07: 13 (ledger)
         // The reader of build 101 (verbatim copy) refuses it at the first check. In that app a restore only starts after
         // this check says Ok (Backups.inspectFile -> preview -> restore), so nothing on the phone changes.
         val old = com.hobbies.tracker.backup.build101.BackupCheck.inspect(text, true)
@@ -165,7 +197,7 @@ class StableRewardsBackupTest {
         assertTrue("a v4 file from the B03a builds still opens", BackupCheck.inspect(v4, true) is Inspection.Ok)
         // (The current format is 8 since B18, so the "later" format is now 9.)
         val later = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(text).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
-        assertEquals(17, BackupFormat.CURRENT + 1) // P5-01: 16; P4-14b: 15; B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
+        assertEquals(18, BackupFormat.CURRENT + 1) // P5-02b: 17; P5-01: 16; P4-14b: 15; B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
         assertFalse(BackupCheck.inspect(later, true) is Inspection.Ok)
     }
 

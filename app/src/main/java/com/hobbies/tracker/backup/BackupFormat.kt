@@ -83,9 +83,16 @@ import java.security.MessageDigest
  *   story). A format-15 app would ignore the section (and a restore would keep a story the save doesn't have), so the
  *   version goes up and those apps refuse the file. v1–v15 files still restore exactly; they hold no story: the story goes
  *   back to empty (only its switch-on moment stays) and owed chapters are rebuilt from the restored hero's triggers.
+ * - v17 (P5-02b, D182/D183, owner GO 2026-12-14): the same layout; the hero may carry `stable.assign` / `stable.raids`
+ *   (saved daily quests and weekly raids), `stable.questsFrom` / `stable.raidsFrom` (the switch-over) and `stable.goals`
+ *   (personal goals, ids `goal_<32 hex>`), `stable.questFloor` / `stable.raidFloor` (past the newest dropped day / week, never moved back; closeout F01),
+ *   and the ledger checkpoint `foldedIds` (`hash` = paid once net, `hash:n` = any other net count; closeout F05). A format-16 app would drop them without
+ *   a word (saved days re-judged by the old rules, goals lost), so the version goes up and those apps refuse the file.
+ *   v1–v16 files still restore exactly (empty fields are not written); they mean "not switched yet": the next reward
+ *   round switches again from the next day, and days with claims but no record are rebuilt from the claims and closed.
  */
 object BackupFormat {
-    const val CURRENT = 16
+    const val CURRENT = 17
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -249,6 +256,8 @@ object BackupFormat {
             xp = stable.xp.toSortedMap(), quests = stable.quests.toSortedMap(), golden = stable.golden.toSortedMap(),
             tiers = stable.tiers.toSortedMap(), surpriseDays = stable.surpriseDays.toSortedMap(),
             bosses = stable.bosses.toSortedMap(), runs = stable.runs.toSortedMap(),
+            // P5-02b review F5: the saved quest days and raid weeks get a fixed order too.
+            assign = stable.assign.toSortedMap(), raids = stable.raids.toSortedMap(),
         ),
     )
 }

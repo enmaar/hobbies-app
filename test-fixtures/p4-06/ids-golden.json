@@ -349,6 +349,18 @@
   {
    "id": "kill:12",
    "ok": false
+  },
+  {
+   "id": "goal_0123456789abcdef0123456789abcdef",
+   "ok": true
+  },
+  {
+   "id": "goal:7",
+   "ok": true
+  },
+  {
+   "id": "goals_0123456789abcdef0123456789abcdef",
+   "ok": false
   }
  ],
  "legacyKept": [

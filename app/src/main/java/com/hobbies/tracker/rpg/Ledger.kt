@@ -80,6 +80,12 @@ data class LedgerCheckpoint(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val foldedLast: Long = 0,
     /** SHA-256 chain over every folded batch: sha256(previous hash + the batch's entries as JSON). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val foldedHash: String = "",
+    /**
+     * P5-02b (Phase 4 audit item 7, P4-07 A-F3): the reward ids whose payment was folded into this checkpoint and still
+     * stands (net once), each as [Ledger.idHash], sorted. A second payment of such an id after the fold is caught by
+     * invariant 2 ("twice:"), and a later correction of it nets against it. Only folds from P5-02b on fill it.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val foldedIds: List<String> = emptyList(),
 )
 
 /** P4-07 (D139, D141): the audit ledger in the hero file. [version] 0 = not started yet (any older file). */
@@ -125,9 +131,11 @@ object Ledger {
     const val SPEND = "spend"
     const val CORRECTION = "correction"
     const val DRIFT = "drift"
+    /** P5-02b (D180, C05): a personal goal's one-time reward (pays nothing until the owner's numbers card). */
+    const val GOAL = "goal"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
-    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP)
+    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL)
 
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {
@@ -138,6 +146,7 @@ object Ledger {
         "crit", "lucky", "chest" -> SURPRISE
         "level" -> LEVEL
         "comp" -> COMP
+        "goal" -> GOAL
         else -> QUEST
     }
 
@@ -190,14 +199,57 @@ object Ledger {
     /** Net payments per reward id among the entries kept (payments minus corrections). */
     fun net(st: RpgState): Map<String, Int> {
         val out = mutableMapOf<String, Int>()
+        // P5-02b (audit item 7): payments folded into the checkpoint that still stand, by hash, with their net count.
+        val folded = foldedNet(st.ledger.cp?.foldedIds.orEmpty())
+        val foldedFix = mutableMapOf<String, Int>()
         for (e in st.ledger.entries) {
-            if (e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")) out[e.ref] = (out[e.ref] ?: 0) + 1
-            // P4-07 closeout: a correction of a payment made before the checkpoint (or folded into it) has no payment
-            // entry to net against; its money is still in the balances check (invariant 1), not in this one.
-            if (e.cls == CORRECTION && e.link != null && e.link in out) out[e.link] = (out[e.link] ?: 0) - 1
+            if (isPayment(e)) out[e.ref] = (out[e.ref] ?: 0) + 1
+            // P4-07 closeout: a correction of a payment made before the checkpoint has no payment entry to net against; its
+            // money is still in the balances check (invariant 1), not in this one. P5-02b: one of a folded payment nets
+            // against that folded payment.
+            if (e.cls == CORRECTION && e.link != null) {
+                if (e.link in out) out[e.link] = (out[e.link] ?: 0) - 1
+                else if (idHash(e.link) in folded) foldedFix[e.link] = (foldedFix[e.link] ?: 0) + 1
+            }
+        }
+        if (folded.isNotEmpty()) for (ref in out.keys + foldedFix.keys) {
+            val n = folded[idHash(ref)] ?: continue
+            out[ref] = (out[ref] ?: 0) + n - (foldedFix[ref] ?: 0)
         }
         return out
     }
+
+    /**
+     * P5-02b closeout F05: the folded-id entries as hash -> net count. "h" = paid once net (every entry written before
+     * the closeout), "h:n" = any other count (paid twice, or corrected below zero), so repeated folds keep the exact count.
+     */
+    internal fun foldedNet(ids: List<String>): Map<String, Int> = ids.associate { v ->
+        val i = v.indexOf(':')
+        if (i < 0) v to 1 else v.substring(0, i) to (v.substring(i + 1).toIntOrNull() ?: 1)
+    }
+
+    /**
+     * P5-02b closeout F05: rewards whose payment was folded and still stands (net once or more) but whose claim is gone
+     * are claimed again and noted, before anything is paid, so they are never paid a second time. A folded payment that
+     * was corrected (net zero) is not touched: earning it again stays allowed.
+     */
+    fun reclaimFolded(st: RpgState, ids: Collection<String>): RpgState {
+        val cp = st.ledger.cp ?: return st
+        if (cp.foldedIds.isEmpty()) return st
+        val todo = ids.filter { it !in st.claimed }.distinct()
+        if (todo.isEmpty()) return st
+        val n = net(st)
+        val folded = foldedNet(cp.foldedIds)
+        val found = todo.filter { id -> (n[id] ?: folded[idHash(id)] ?: 0) >= 1 }
+        if (found.isEmpty()) return st
+        val notes = found.map { "unclaimed:$it" }.filter { it !in st.ledger.issues }
+        return st.copy(claimed = st.claimed + found, ledger = st.ledger.copy(issues = (st.ledger.issues + notes).takeLast(ISSUES_KEEP)))
+    }
+
+    private fun isPayment(e: LedgerEntry) = e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")
+
+    /** P5-02b: a folded reward id as kept in the checkpoint (first 16 hex of its SHA-256; never the id itself). */
+    fun idHash(ref: String): String = sha256(ref).take(16)
 
     class Audit(val ok: Boolean, val diff: Bal, val overPaid: List<String>, val unclaimed: List<String>)
 
@@ -271,8 +323,28 @@ object Ledger {
             foldedFirst = if (cp.folded == 0) out.first().seq else cp.foldedFirst,
             foldedLast = out.last().seq,
             foldedHash = sha256(cp.foldedHash + batch),
+            foldedIds = foldIds(cp.foldedIds, out),
         )
         return st.copy(ledger = l.copy(cp = folded, entries = keep))
+    }
+
+    /**
+     * P5-02b (audit item 7): the folded-id set after folding [out]: a reward id whose payments in the batch (plus an
+     * earlier folded one) still stand net once or more is in it; one corrected back to zero leaves it.
+     */
+    internal fun foldIds(before: List<String>, out: List<LedgerEntry>): List<String> {
+        // Closeout F05: exact net counts per id (the earlier folded count plus this batch); a correction counts only
+        // against a payment known here (in the batch or folded before), as in [net].
+        val m = foldedNet(before).toMutableMap()
+        val seen = HashSet<String>()
+        for (e in out) {
+            if (isPayment(e)) { val h = idHash(e.ref); m[h] = (m[h] ?: 0) + 1; seen += h }
+            if (e.cls == CORRECTION && e.link != null) {
+                val h = idHash(e.link)
+                if (h in m || h in seen) m[h] = (m[h] ?: 0) - 1
+            }
+        }
+        return m.filterValues { it != 0 }.map { (h, n) -> if (n == 1) h else "$h:$n" }.sorted()
     }
 
     /** D141: the hero as the online profile gets it (no ledger: phone only). */

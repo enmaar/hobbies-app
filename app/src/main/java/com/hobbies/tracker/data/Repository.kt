@@ -68,8 +68,9 @@ class Repository(
         val hero = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.state.value }.getOrNull()
         // Final closeout C01: titles, logs and the replay operation records are read in ONE database transaction, so the
         // reward round never sees a replay's operation record without its title reset (or the other way round).
+        val readAt = System.currentTimeMillis()
         val (all, history, replays) = db.withTransaction { Triple(items.allOnce(), logs.allOnce(), opDao.replayOps().toSet()) }
-        val s = Snapshot(all, history, p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = replays)
+        val s = Snapshot(all, history, p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = replays, readAt = readAt)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withSavedDays(s, hero, p.dayRuleAt) }
     }
 
