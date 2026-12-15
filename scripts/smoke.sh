@@ -2586,6 +2586,8 @@ p508p "the Hobbies Test may show the companions" "$(val "$r" ALLOWED)" "true"
 p508p "four forms are set (D222 recommended option)" "$(val "$r" FORMS)" "4"
 adb shell am force-stop $PKG
 hero_route 7
+# P5-08a: the proof is off by default (in memory), so the restart above cleared it; switch it on again.
+hook --es test_p508p set:on=1,painted=1,action=IDLE,forms=4,form=0 > /dev/null; sleep 2
 a=$(hook --es test_p508p get); sleep 3; b=$(hook --es test_p508p get)
 p508p "companions are painted while the Hero scene is shown" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 10 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
 p508p "the scene itself is built without an error" "$(val "$(hook --es test_scene get)" ERROR)" "none"
