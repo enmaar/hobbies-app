@@ -58,7 +58,9 @@ class GenQueue(
      * P5-PICa (§2.9, closes P4-12a A-N3 for generated pictures): puts a picture's bytes back from the backup folder's
      * copies (checked like a restore) when its server copy is gone. True when the library now has them.
      */
-    private val repair: suspend (assetId: String, version: Int) -> Boolean = { _, _ -> false },
+    /** P5-PICa: put a gone picture back from the backup folder: true = repaired, false = no good copy there, null = the folder
+     *  could not be read now (try again on a later pass; never "lost" because of a passing folder problem). */
+    private val repair: suspend (assetId: String, version: Int) -> Boolean? = { _, _ -> false },
 ) {
     private val lock = Mutex()
     /** The save this pass works for: the restore generation and the history it started with (F04). */
@@ -81,6 +83,9 @@ class GenQueue(
 
     /** P5-PICa: the month's read-out from the gateway's last answer (null until it answered once). */
     fun budget(): GenBudget? = gateway.budget()
+
+    /** Review B-3: asks the gateway again (the page opening); the last read-out when it can't be reached. */
+    suspend fun refreshBudget(): GenBudget? = try { gateway.refreshBudget() } catch (e: IOException) { gateway.budget() }
 
     /** P5-PICa (D306): the owner's tap on "Allow up to EUR N" for [month] (the month the question was shown for). */
     suspend fun raise(newTotalCents: Long, month: String): GenRaise =
@@ -111,6 +116,7 @@ class GenQueue(
 
     /** One pass: stale check, finish delivered pictures, then ask the gateway about every askable job. Safe to repeat. */
     suspend fun runOnce(): Run = lock.withLock {
+        repairTried.clear()
         var run = Run()
         // A restore is running: nothing now (the next pass works for whichever save it leaves). F04: the generation is read
         // BEFORE the history, so a restore that finishes in between shows as a changed generation at registration.
@@ -261,7 +267,7 @@ class GenQueue(
                     f.v.state == DownloadState.FAILED -> failedTry(j, "the delivered picture's bytes were damaged")
                     // P5-PICa (§2.9): the server copy is gone. Missing bytes NEVER start a paid try: the picture comes back from
                     // the backup folder's copy, or the job tells the owner it is lost (only their "Try again" buys it again).
-                    f.reason.contains(GoneException.GONE) -> lostOrRepaired(j, again)
+                    f.reason.contains(GoneException.GONE) -> lostOrRepaired(j)
                     else -> save(j.copy(reason = "download: ${f.reason}"), null).state
                 }
                 // Its row vanished (a restore ran in between): store it again once from the job's record (B-F1).
@@ -274,10 +280,20 @@ class GenQueue(
         return j.state
     }
 
-    private suspend fun lostOrRepaired(j: GenJob, again: Boolean): GenState {
-        if (!again && repair(j.targetAsset, j.storedVersion!!)) {
-            store.event(GenEvent(now(), "gen-repaired", j.jobId, "picture put back from the backup folder"))
-            return finish(j, again = true)
+    /** Jobs whose repair was already tried in this pass (review B-5: the reattach path must not skip it, nor loop). */
+    private val repairTried = HashSet<String>()
+
+    private suspend fun lostOrRepaired(j: GenJob): GenState {
+        if (repairTried.add(j.jobId)) {
+            when (repair(j.targetAsset, j.storedVersion!!)) {
+                true -> {
+                    store.event(GenEvent(now(), "gen-repaired", j.jobId, "picture put back from the backup folder"))
+                    return finish(j, again = true)
+                }
+                // Review B-2: the folder can't be read right now: the job waits (STORED) and the next pass tries again.
+                null -> { repairTried.remove(j.jobId); return save(j.copy(reason = "waiting for the backup folder to put the picture back"), null).state }
+                false -> Unit
+            }
         }
         return save(j.copy(state = GenState.PERMANENT_FAILURE, reason = LOST), "gen-lost").state
     }

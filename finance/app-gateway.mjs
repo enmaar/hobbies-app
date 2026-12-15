@@ -131,7 +131,7 @@ export async function handle(req, deps) {
         if (!KEY_RX.test(body.logicalKey ?? "") || !SHA_RX.test(body.sha256 ?? "")) return refuse(400, "bad status");
         const { shas } = await deliveredShas(db, body.logicalKey);
         if (!shas.includes(body.sha256)) return refuse(404, "no such picture for this job");
-        if (!(await deps.bucket.get(body.sha256))) return json(410, { error: "the server copy is gone", gone: true });
+        if (!(await deps.bucket.exists(body.sha256))) return json(410, { error: "the server copy is gone", gone: true });
         return json(200, { url: await deps.bucket.signedUrl(body.sha256, LINK_SECONDS), seconds: LINK_SECONDS });
       }
       case "ack": {

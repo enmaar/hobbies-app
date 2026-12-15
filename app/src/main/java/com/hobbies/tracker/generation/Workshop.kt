@@ -46,7 +46,11 @@ object Workshop {
         if (b == null || !b.open || !b.notice8) null else "This month's pictures: ${eur(b.committedCents)} of ${eur(b.ceilingCents)} used."
 
     /** P5-PICa (D306): ask "Allow up to EUR N this month?" when the month is full or a picture waits for the budget. */
-    fun askRaise(b: GenBudget?, v: View): Boolean = b != null && b.open && b.offers.isNotEmpty() && (b.askRaise || v.waitingBudget > 0)
+    // Review B-3: waiting jobs alone never ask (e.g. December's jobs on 1 January, a fresh month): only with less than
+    // EUR 1 usable left this month (a waiting picture's worst-case price no longer fits).
+    fun askRaise(b: GenBudget?, v: View): Boolean = b != null && b.open && b.offers.isNotEmpty() &&
+        (b.askRaise || (v.waitingBudget > 0 && b.usableLeftCents < ASK_BELOW_CENTS))
+    const val ASK_BELOW_CENTS = 100L
 
     fun raiseText(b: GenBudget): String =
         "This month's picture budget (${eur(b.ceilingCents)}) is used up. Allow more this month? Only this month; next month starts at €10 again."

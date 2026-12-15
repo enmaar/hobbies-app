@@ -133,6 +133,7 @@ jobs:
           (cd finance && npm install --no-save --no-audit --no-fund --ignore-scripts deno@2.9.9 > /dev/null)
           DENO_NO_UPDATE_CHECK=1 finance/node_modules/.bin/deno run -A finance/tests/p5-pic.test.mjs
           DENO_NO_UPDATE_CHECK=1 finance/node_modules/.bin/deno check --config supabase/functions/pictures-gateway/deno.json supabase/functions/pictures-gateway/index.ts
+          DENO_NO_UPDATE_CHECK=1 finance/node_modules/.bin/deno test --config supabase/functions/pictures-gateway/deno.json supabase/functions/pictures-gateway/storage.test.ts
           # The journal survives a database restart (same chain, same state, in-flight held, spending continues).
           node finance/tests/restart.test.mjs before
           docker restart ${{ job.services.postgres.id }} > /dev/null

@@ -178,7 +178,8 @@ class PictureLibrary(
             try {
                 prepare(v, g0, part)
             } catch (e: Throwable) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                // Review B-6: a cancel after the row turned DOWNLOADING puts it back in the queue (lock already held here).
+                if (e is kotlinx.coroutines.CancellationException) { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { cleanUp(v, part, "cancelled") }; throw e }
                 cleanUp(v, part, "error: ${e.javaClass.simpleName}")
                 Step.Done(Fetched.Failed(store.get(v.assetId, v.version) ?: v, "error: ${e.javaClass.simpleName}"))
             }

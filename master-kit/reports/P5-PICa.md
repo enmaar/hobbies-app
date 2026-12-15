@@ -73,4 +73,26 @@ See `DEFERRED.md` section "P5-PICa dispositions".
 - CI build + targeted emulator run (`P5-PIC`): see the PR.
 
 ## Reviews
-(filled in after the reviews)
+### Round 1 (2 internal reviewers, high effort): A 8.4, B 8.4, both BLOCK on one finding each. All fixed:
+- A-1 (high): a storage outage was answered as "gone" (410) and could make a paid picture "Lost". Storage code moved to
+  `supabase/functions/pictures-gateway/storage.ts`: only a confirmed not-found is "gone", everything else is a gateway
+  error (the phone waits); `status` uses a cheap existence check. Tests: `storage.test.ts` (Deno, real code against a
+  stand-in fetch) + p5-pic "storage outage on status is 500, never 410".
+- B-1 (high, F04): the backup-folder repair read the folder inside the library lock. Now read first, adopt after;
+  test: a restore completes during the folder read.
+- B-2 (medium): a folder that can't be read now no longer makes a picture "Lost": the job waits (STORED) and retries
+  each pass; LOST only when the folder was read and holds no good copy. Tests in PictureLibraryTest + GenQueueTest.
+- B-3 (medium): the raise pop-up asks only on the gateway's 10 EUR flag, or with pictures waiting AND less than 1 EUR
+  usable left; the read-out is refreshed when the AI Workshop page opens (no December read-out in January).
+- A-2 / B-4 (medium): ack contract: the copy (named by hash) goes on the first ack, in the gateway and the mock alike;
+  D305 row amended with the reason.
+- A-3 (medium): the journal connection opens only after the off switch, login and install key (`lazyDb`, tested).
+- A-4 (low): `fin.app_month_raise` takes the journal lock first (two taps at once never lower the cap).
+- B-5 (low): the reattach path no longer skips the repair try (per-pass "repair tried" set, not the `again` flag).
+- B-6 (low): a cancel right after the row turned DOWNLOADING puts it back in the queue.
+- B-9 (low): unused `PictureRepair.broken` removed; repair tests added.
+- Deferred (low, to P5-PICb / DEFERRED.md): A-5/B-10 nonce replay inside the 5-minute window (all actions idempotent),
+  A-6 Deno install without a checksum in CI, A-9 `runBlocking` in the download source (IO dispatcher only), B-7 no
+  overall download deadline (per-read timeouts only), B-8 recover() during step 2 (safe requeue, untested), B-11
+  restored DISPATCHED job after an ack goes to NEEDS_REVIEW.
+- A-7: DEFERRED dispositions completed (see `DEFERRED.md`).

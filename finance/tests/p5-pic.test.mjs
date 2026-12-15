@@ -37,9 +37,12 @@ function installKey() {
 /** An in-memory storage bucket with object ages (the Supabase private bucket in the real function). */
 function memoryBucket(now) {
   const m = new Map();
+  let failing = false;
   return {
     m,
     async get(sha) { return m.get(sha)?.bytes ?? null; },
+    async exists(sha) { if (failing) throw new Error("storage 503 (test)"); return m.has(sha); },
+    fail(v) { failing = v; },
     async put(sha, bytes) { m.set(sha, { bytes, at: now() }); },
     async remove(sha) { m.delete(sha); },
     async signedUrl(sha, s) { return `https://storage.invalid/sign/gen-results/${sha}?token=SIGNED${randomBytes(8).toString("hex")}&s=${s}`; },
@@ -263,6 +266,19 @@ test("server copy: a 5-minute link only for this job's picture; ack removes it; 
     eq(r2.answer, "UNCERTAIN", "try 2 waits for try 1's picture"); ok(/try 2 waits/.test(r2.reason), "says so");
     eq(t.calls(), 1, "one provider call ever"); eq(await t.intents(), 1, "no new intent");
     await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("review A-1: a storage outage on status is a gateway error (500), never 'gone' (410)", async () => {
+  const t = await setup();
+  try {
+    const a = job();
+    const sha = (await t.send({ action: "ask", batch: batchText([a]) })).results[0].asset.sha256;
+    t.bucket.fail(true);
+    const st = await t.send({ action: "status", logicalKey: a.logicalKey, sha256: sha });
+    eq(st.status, 500, "an error, so the phone waits"); eq(st.gone, undefined, "never gone");
+    t.bucket.fail(false);
+    eq((await t.send({ action: "status", logicalKey: a.logicalKey, sha256: sha })).status, 200, "the copy is still there");
   } finally { await t.j.close(); }
 });
 

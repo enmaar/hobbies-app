@@ -32,6 +32,9 @@ interface GenGateway {
     /** P5-PICa (D132/D133): this month's money read-out from the gateway's last answer, or null when none is known yet. */
     fun budget(): GenBudget?
 
+    /** P5-PICa (review B-3): a fresh read-out when the AI Workshop page opens (default: the last one). */
+    suspend fun refreshBudget(): GenBudget? = budget()
+
     /** P5-PICa (D306): the owner's tap raises THIS month's cap to [newTotalCents] (EUR 12/15/20 only). */
     suspend fun raise(newTotalCents: Long, shownMonth: String, tapAt: Long): GenRaise
 }
@@ -282,9 +285,10 @@ class MockGenGateway(
         if (st.unreachable) throw IOException("gateway unreachable (test)")
         val r = st.records[logicalKey] ?: return@synchronized false
         if (r.outcome != "settled" || r.sha != sha256) return@synchronized false
-        // Another delivered key may share the same bytes (the same picture twice): the copy stays until every one is acked.
+        // Like the real gateway (D305 as amended by review A-2): the copy is named by its hash and goes on the first ack. The
+        // phone's library keeps pictures by hash too, so the acking phone already holds (and backed up) those exact bytes.
         put(st.copy(acked = st.acked + logicalKey))
-        if (st.records.none { (k, v) -> v.sha == sha256 && v.outcome == "settled" && k !in st.acked }) persist.deleteBytes(sha256)
+        persist.deleteBytes(sha256)
         true
     }
 

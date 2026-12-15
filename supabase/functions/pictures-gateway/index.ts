@@ -12,54 +12,13 @@ import { handle } from "../../../finance/app-gateway.mjs";
 import { checkRoutes, productMock } from "../../../finance/product.mjs";
 import routesJson from "../../../finance/routes.json" with { type: "json" };
 
+import { lazyDb, makeBucket, makeUserOf } from "./storage.ts";
+
 const env = (k: string) => Deno.env.get(k) ?? "";
 const BASE = env("SUPABASE_URL");
-const SERVICE = env("SUPABASE_SERVICE_ROLE_KEY");
-const BUCKET = "gen-results";
-const SHA = /^[0-9a-f]{64}$/;
 const routes = checkRoutes(routesJson);
-const svc = { Authorization: "Bearer " + SERVICE, apikey: SERVICE };
-
-const bucket = {
-  async get(sha: string): Promise<Uint8Array | null> {
-    if (!SHA.test(sha)) return null;
-    const r = await fetch(`${BASE}/storage/v1/object/authenticated/${BUCKET}/${sha}`, { headers: svc });
-    if (!r.ok) { await r.body?.cancel(); return null; }
-    return new Uint8Array(await r.arrayBuffer());
-  },
-  async put(sha: string, bytes: Uint8Array) {
-    if (!SHA.test(sha)) throw new Error("bad name");
-    const r = await fetch(`${BASE}/storage/v1/object/${BUCKET}/${sha}`, { method: "POST", body: bytes as unknown as BodyInit,
-      headers: { ...svc, "content-type": "application/octet-stream", "x-upsert": "false" } });
-    await r.body?.cancel();
-    if (!r.ok && r.status !== 409) throw new Error("storage write failed: " + r.status);   // 409: the same bytes are already there
-  },
-  async remove(sha: string) {
-    if (!SHA.test(sha)) return;
-    const r = await fetch(`${BASE}/storage/v1/object/${BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: [sha] }),
-      headers: { ...svc, "content-type": "application/json" } });
-    await r.body?.cancel();
-  },
-  async signedUrl(sha: string, seconds: number): Promise<string> {
-    const r = await fetch(`${BASE}/storage/v1/object/sign/${BUCKET}/${sha}`, { method: "POST", body: JSON.stringify({ expiresIn: seconds }),
-      headers: { ...svc, "content-type": "application/json" } });
-    if (!r.ok) { await r.body?.cancel(); throw new Error("sign failed: " + r.status); }
-    return BASE + "/storage/v1" + (await r.json()).signedURL;
-  },
-  async expired(days: number): Promise<string[]> {
-    const r = await fetch(`${BASE}/storage/v1/object/list/${BUCKET}`, { method: "POST",
-      body: JSON.stringify({ prefix: "", limit: 1000, sortBy: { column: "created_at", order: "asc" } }), headers: { ...svc, "content-type": "application/json" } });
-    if (!r.ok) { await r.body?.cancel(); return []; }
-    const cut = Date.now() - days * 86_400_000;
-    return (await r.json()).filter((o: { name: string; created_at: string }) => SHA.test(o.name) && Date.parse(o.created_at) < cut).map((o: { name: string }) => o.name);
-  },
-};
-
-async function userOf(token: string): Promise<string | null> {
-  const r = await fetch(`${BASE}/auth/v1/user`, { headers: { Authorization: "Bearer " + token, apikey: env("SUPABASE_ANON_KEY") } });
-  if (!r.ok) { await r.body?.cancel(); return null; }
-  return (await r.json())?.id ?? null;
-}
+const bucket = makeBucket(BASE, env("SUPABASE_SERVICE_ROLE_KEY"));
+const userOf = makeUserOf(BASE, env("SUPABASE_ANON_KEY"));
 
 function providerFor(route: { provider_account: string; model: string; paid: boolean }) {
   // Mock only (P5-PICa). A paid route never reaches here: runBatch defers it (paidLab false) before any provider is built.
@@ -70,9 +29,12 @@ function providerFor(route: { provider_account: string; model: string; paid: boo
 }
 
 Deno.serve(async (req: Request) => {
-  const db = new pg.Client({ connectionString: env("FIN_APP_GATEWAY_URL"), ssl: { rejectUnauthorized: true } });
+  const db = lazyDb(async () => {
+    const c = new pg.Client({ connectionString: env("FIN_APP_GATEWAY_URL"), ssl: { rejectUnauthorized: true } });
+    await c.connect();
+    return c;
+  });
   try {
-    await db.connect();
     let approvals = {};
     try { approvals = JSON.parse(env("APP_APPROVALS") || "{}"); } catch { approvals = {}; }
     return await handle(req, {
@@ -86,6 +48,6 @@ Deno.serve(async (req: Request) => {
   } catch {
     return new Response(JSON.stringify({ error: "gateway error" }), { status: 500, headers: { "content-type": "application/json" } });
   } finally {
-    await db.end().catch(() => {});
+    await db.end();
   }
 });

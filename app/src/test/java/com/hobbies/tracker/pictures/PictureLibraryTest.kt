@@ -10,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import com.hobbies.tracker.backup.DocStore
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -565,6 +566,38 @@ class PictureLibraryTest {
     private fun duringDownload(block: suspend () -> Unit): (ByteArray) -> InputStream = { bytes ->
         runBlocking { kotlinx.coroutines.withTimeout(5_000) { block() } }
         ByteArrayInputStream(bytes)
+    }
+
+    @Test fun review_B1_repair_from_the_backup_folder_reads_the_copy_outside_the_library_lock() = runBlocking {
+        val b = png(64, 48, 43)
+        val e = entry("rep.a", b)
+        lib.register(e)
+        var restored = false
+        val folder = object : MemFolder() {
+            override fun readBytes(id: String, limit: Long): ByteArray {
+                // A slow folder (Drive): a restore must be able to finish meanwhile (would time out under the lock).
+                runBlocking { kotlinx.coroutines.withTimeout(5_000) { lib.paused { restored = true } } }
+                return super.readBytes(id, limit)
+            }
+        }
+        folder.docs["c1"] = e.sha256 to b
+        assertEquals(true, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.a", 1, folder))
+        assertTrue("the restore finished during the folder read", restored)
+        assertEquals(DownloadState.READY, store.get("rep.a", 1)!!.state)
+    }
+
+    @Test fun review_B2_repair_says_unavailable_only_when_the_folder_cannot_be_read() = runBlocking {
+        val b = png(64, 48, 44)
+        val e = entry("rep.b", b)
+        lib.register(e)
+        assertEquals("no folder chosen", false, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, null))
+        assertEquals("no copy in the folder", false, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, MemFolder()))
+        val unreadable = object : MemFolder() { override fun readBytes(id: String, limit: Long): ByteArray = throw java.io.IOException("drive offline") }
+        unreadable.docs["c1"] = e.sha256 to b
+        assertEquals("a copy that can't be read now", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, unreadable))
+        val unlisted = object : MemFolder() { override fun list(): List<DocStore.Doc> = throw java.io.IOException("drive offline") }
+        assertEquals("a folder that can't be listed now", null, com.hobbies.tracker.backup.PictureRepair.one(lib, "rep.b", 1, unlisted))
+        assertTrue(store.get("rep.b", 1)!!.state != DownloadState.READY)
     }
 
     @Test fun f04_a_slow_download_never_holds_the_library_lock_and_a_restore_meanwhile_gets_no_late_bytes() = runBlocking {

@@ -317,24 +317,27 @@ object PictureRestore {
 object PictureRepair {
     private const val SLACK = 64L * 1024
 
-    /** True when the row [assetId]@[version] is READY afterwards. [copies]: the backup folder's picture subfolder, or null. */
-    suspend fun one(lib: com.hobbies.tracker.pictures.PictureLibrary, assetId: String, version: Int, copies: DocStore?): Boolean {
+    /**
+     * True when the row [assetId]@[version] is READY afterwards, false when the folder holds no good copy, null when the
+     * folder could not be read now (review B-2: a passing folder problem is never "lost"). [copies]: the backup folder's
+     * picture subfolder, or null when no folder is chosen. Review B-1 (F04): the copy is READ FIRST, outside the library
+     * lock; only the checked adopt runs under it, so a slow folder never makes a restore wait.
+     */
+    suspend fun one(lib: com.hobbies.tracker.pictures.PictureLibrary, assetId: String, version: Int, copies: DocStore?): Boolean? {
         val row = lib.row(assetId, version) ?: return false
         if (row.state == com.hobbies.tracker.pictures.DownloadState.READY) return true
         if (copies == null) return false
         val e = com.hobbies.tracker.pictures.PictureEntry.of(row)
-        for (d in runCatching { PictureCopies.candidates(copies, row.sha256) }.getOrDefault(emptyList())) {
-            val r = runCatching { lib.adopt(e) { java.io.ByteArrayInputStream(copies.readBytes(d.id, e.bytes + SLACK)) } }.getOrNull() ?: continue
+        val found = runCatching { PictureCopies.candidates(copies, row.sha256) }.getOrElse { return null }
+        var unreadable = false
+        for (d in found) {
+            val bytes = runCatching { copies.readBytes(d.id, e.bytes + SLACK) }.getOrNull()
+            if (bytes == null) { unreadable = true; continue }
+            val r = runCatching { lib.adopt(e) { java.io.ByteArrayInputStream(bytes) } }.getOrNull() ?: continue
             if (r is com.hobbies.tracker.pictures.PictureLibrary.Adopted.Refused) continue
             val f = lib.fetch(assetId, version)
             return f is com.hobbies.tracker.pictures.Fetched.Ready || f is com.hobbies.tracker.pictures.Fetched.AlreadyReady
         }
-        return false
-    }
-
-    /** Every BROKEN row (a missing or damaged file) that has a good copy in the folder. Returns how many came back. */
-    suspend fun broken(lib: com.hobbies.tracker.pictures.PictureLibrary, copies: DocStore?): Int {
-        if (copies == null) return 0
-        return lib.rows().filter { it.state == com.hobbies.tracker.pictures.DownloadState.BROKEN }.count { one(lib, it.assetId, it.version, copies) }
+        return if (unreadable) null else false
     }
 }

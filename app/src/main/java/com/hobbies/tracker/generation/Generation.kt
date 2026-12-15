@@ -46,10 +46,11 @@ object Generation {
         backed ?: com.hobbies.tracker.pictures.BackedUp(File(c.applicationContext.filesDir, "gen-backed-up.txt")).also { backed = it }
     }
 
-    /** P5-PICa: the backup folder's picture copies, or null when no folder is chosen (or it has none). */
-    suspend fun pictureCopies(c: Context): com.hobbies.tracker.backup.DocStore? = runCatching {
-        com.hobbies.tracker.backup.Backups.chosenFolder(c)?.subfolder(com.hobbies.tracker.backup.PictureCopies.folderName(BuildConfig.IS_TEST), create = false)
-    }.getOrNull()
+    /** P5-PICa: the backup folder's picture copies (null when no folder is chosen or it has none); first = false when the
+     *  folder could not be read now (review B-2: then nothing is declared lost). */
+    suspend fun pictureCopies(c: Context): Pair<Boolean, com.hobbies.tracker.backup.DocStore?> = runCatching {
+        true to com.hobbies.tracker.backup.Backups.chosenFolder(c)?.subfolder(com.hobbies.tracker.backup.PictureCopies.folderName(BuildConfig.IS_TEST), create = false)
+    }.getOrElse { false to null }
 
     fun get(c: Context): GenQueue? {
         if (!enabled) return null
@@ -63,7 +64,7 @@ object Generation {
                 val db = Libraries.database(app)
                 GenQueue(RoomJobStore(db), gw, lib, app.packageName, history = { history(app) },
                     backedUp = { backedUp(app).has(it) }, acks = AckStore.FileBacked(File(app.filesDir, "gen-acks.txt")),
-                    repair = { a, v -> com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, pictureCopies(app)) }).also { queue = it }
+                    repair = { a, v -> pictureCopies(app).let { (ok, copies) -> if (!ok) null else com.hobbies.tracker.backup.PictureRepair.one(lib, a, v, copies) } }).also { queue = it }
             }
         }
     }

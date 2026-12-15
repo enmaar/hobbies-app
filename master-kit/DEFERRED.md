@@ -577,3 +577,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - **New (P5-PICa, low):** a `DEFERRED_BUDGET` job resuming next month is proved by the existing queue tests, not at
   database-clock level; the 8 EUR / pop-up flags follow the journal's notices (cap minus margin), so they can show a
   little before the exact amount.
+- **Not touched by P5-PICa, stay Open as recorded:** P4-11 B-F7, N3-N5, A-N1 and P4-12a B-L2a (library schema,
+  rollback and quarantine details; G08 / rethink).
+- **P5-PICa review round 1, deferred (low):** nonce replay within the 5-minute window (all actions idempotent; add a
+  nonce store at P5-PICb); CI installs Deno 2.9.9 from npm without a checksum (P5-PICb: lockfile or checksum);
+  `HttpGenGateway.open` uses `runBlocking` (IO dispatcher only); no overall download deadline (per-read timeouts
+  only); `recover()` during an unlocked download only requeues (untested); a restored DISPATCHED job after its ack goes
+  to NEEDS_REVIEW instead of being repaired from the backup folder. | P5-PICb / first paid product run | Open

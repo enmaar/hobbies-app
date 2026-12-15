@@ -498,7 +498,7 @@ class GenQueueTest {
     private val backed = HashSet<String>()
     private val acks = AckStore.Memory()
     private var repairs = 0
-    private var repairWith: (suspend (String, Int) -> Boolean) = { _, _ -> false }
+    private var repairWith: (suspend (String, Int) -> Boolean?) = { _, _ -> false }
     private fun picQueue() = GenQueue(jobs, Lossy(gw), lib, "com.hobbies.tracker.test", { history }, now = { ++clock },
         newJobId = { "job_" + "%032x".format(++n) }, backedUp = { it in backed }, acks = acks,
         repair = { a, v -> repairs++; repairWith(a, v) })
@@ -549,6 +549,23 @@ class GenQueueTest {
         assertEquals(Workshop.LOST_TEXT, line.status); assertTrue(line.canTryAgain)   // only the owner's Try again buys it again
     }
 
+    @Test fun `review B-2 a backup folder that can't be read now keeps the job waiting, never lost, and it is repaired later`() = runBlocking {
+        val q = picQueue()
+        q.plan(req()); q.runOnce()
+        val j = job("lab.hero"); val sha = j.asset!!.sha256
+        val bytes = persist.blobs.getValue(sha).copyOf()
+        backed += sha; q.runOnce()
+        File(dir, "blobs/$sha").delete(); lib.recover()
+        repairWith = { _, _ -> null }                           // Drive offline
+        repeat(2) { q.runOnce() }
+        assertEquals(GenState.STORED, job("lab.hero").state)
+        assertTrue(repairs >= 2)                                // tried again on each pass
+        repairWith = { a, v -> lib.adopt(com.hobbies.tracker.pictures.PictureEntry.of(lib.row(a, v)!!)) { ByteArrayInputStream(bytes) }; lib.fetch(a, v) is com.hobbies.tracker.pictures.Fetched.Ready }
+        q.runOnce()
+        assertEquals(GenState.READY, job("lab.hero").state)
+        assertEquals(1, gw.state.sends)
+    }
+
     @Test fun `P5-PIC a full month waits, the raise question appears, stale, other-month and too big taps are refused, a tap lets it go`() = runBlocking {
         var t = java.time.ZonedDateTime.of(2026, 12, 15, 20, 0, 0, 0, java.time.ZoneId.of("Europe/Brussels")).toInstant().toEpochMilli()
         val g = MockGenGateway(persist, now = { t })
@@ -565,6 +582,8 @@ class GenQueueTest {
         assertNull(Workshop.budgetNote(b))   // under EUR 8: no notice line
         assertEquals("This month's pictures: €8.40 of €10 used.", Workshop.budgetNote(GenBudget("2026-12", true, 1000, 840, 60, notice8 = true)))
         assertFalse(Workshop.askRaise(GenBudget("2026-12", true, 2000, 1990, 0, askRaise = true, offers = emptyList()), Workshop.view(jobs.all(), history)))
+        // Review B-3: December's waiting pictures on 1 January (a fresh month with room) never ask for a raise.
+        assertFalse(Workshop.askRaise(GenBudget("2027-01", true, 1000, 0, 900, offers = listOf(1200L, 1500L, 2000L)), Workshop.view(jobs.all(), history)))
         assertTrue(g.raise(2500, b.month, t) is GenRaise.Refused)
         assertTrue(g.raise(1500, b.month, t - 11 * 60_000) is GenRaise.Refused)
         assertTrue(g.raise(1500, "2027-01", t) is GenRaise.Refused)

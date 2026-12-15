@@ -17,6 +17,8 @@ create function fin.app_month_raise(p_new_total bigint, p_shown_win text, p_tap_
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
 declare v_win text := fin.brussels_month(now()); v_ceil bigint;
 begin
+  -- Review A-4: one raise at a time (two taps at once can never end in a LOWER cap); transaction-scoped, re-taken below.
+  perform fin._lock();
   if p_shown_win is null or p_shown_win !~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then raise exception 'fin: month must be yyyy-mm'; end if;
   if p_shown_win <> v_win then raise exception 'fin: the question was shown for another month; ask again'; end if;
   if p_tap_at is null or p_tap_at < now() - interval '10 minutes' or p_tap_at > now() + interval '1 minute' then

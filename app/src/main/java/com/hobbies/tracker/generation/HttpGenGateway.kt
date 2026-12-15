@@ -121,7 +121,7 @@ class HttpGenGateway(
     }
 
     /** Asks only for the read-out (the AI Workshop page). */
-    suspend fun refreshBudget(): GenBudget? { call(buildJsonObject { put("action", "budget") }); return lastBudget }
+    override suspend fun refreshBudget(): GenBudget? { call(buildJsonObject { put("action", "budget") }); return lastBudget }
 
     companion object {
         const val PREFIX = "hobbies-pictures:v1"
