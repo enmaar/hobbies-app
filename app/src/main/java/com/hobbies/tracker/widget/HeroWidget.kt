@@ -68,13 +68,13 @@ class HeroWidget : GlanceAppWidget() {
     private fun build(c: Context, hero: Hero?): HeroWidgetState {
         if (hero?.cls == null) return HeroWidgetState(null, null)
         val frame = hero.completedSets.lastOrNull()?.frame?.toInt()
-        return runCatching { HeroWidgetState(hero, HeroArt.render(c, hero, 432, 240, frame)) }
+        return runCatching { HeroWidgetState(hero, HeroArt.render(c, com.hobbies.tracker.rpg.Wardrobe.dressed(hero), 432, 240, frame)) }
             .getOrElse { CrashLog.error(c, "hero widget picture", it); HeroWidgetState(hero, null) }
     }
 
     private fun flow(c: Context): Flow<HeroWidgetState> =
         combine(c.rpgStore.state, c.repo.snapshot, c.repo.prefs.flow, skyTicker()) { st, snap, p, sky -> (if (st.cls == null) null else Rpg.hero(snap, st, p.unlocked, p.streakFreeze)) to sky }
-            .distinctUntilChangedBy { (h, sky) -> sky to h?.let { listOf(it.level, it.xpThisLevel, it.hp, it.state.gold, it.state.home, it.weaponTier, it.armorTier, it.homeDamaged, it.dayDone, it.titleText, it.state.name, it.cls, it.completedSets.size) } }
+            .distinctUntilChangedBy { (h, sky) -> sky to h?.let { listOf(it.level, it.xpThisLevel, it.hp, it.state.gold, it.state.home, it.state.wardrobe.shown, it.state.wardrobe.peak, it.weaponTier, it.armorTier, it.homeDamaged, it.dayDone, it.titleText, it.state.name, it.cls, it.completedSets.size) } }
             .map { (h, _) -> build(c, h) }
             .catch { e -> CrashLog.error(c, "hero widget", e); emit(HeroWidgetState(null, null)) }
             .flowOn(Dispatchers.Default)

@@ -39,6 +39,8 @@ class RpgStore(private val context: Context) {
         const val VAULT_TAG = "p503b"
         /** P5-04a: the safety copy before the first hero identity is written. */
         const val IDENTITY_TAG = "p504a"
+        /** P5-05a: the safety copy before the wardrobe is started (the first wardrobe write, D158 pattern). */
+        const val WARDROBE_TAG = "p505a"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -270,6 +272,13 @@ class RpgStore(private val context: Context) {
             if (failNextVaultCopyForTest) { failNextVaultCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, VAULT_TAG)
         }.onFailure { CrashLog.error(context, "P5-03b safety copy", it) }.isSuccess).also { if (it) vaultCopyFor = vaultSave })
+        // P5-05a (design §3.8): before the wardrobe is started, one checked safety copy (fail closed: without it the
+        // wardrobe is not started and everything works as before). Bound to the save it was made of.
+        val wardSave = markGuard.current()
+        val wardOk = wardSave != null && wardSave.restore == restoreGen && (wardrobeCopyFor == wardSave || (!Wardrobe.active(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failNextWardrobeCopyForTest) { failNextWardrobeCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, WARDROBE_TAG)
+        }.onFailure { CrashLog.error(context, "P5-05a safety copy", it) }.isSuccess).also { if (it) wardrobeCopyFor = wardSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
@@ -287,7 +296,12 @@ class RpgStore(private val context: Context) {
             // old revealed lines fold. All in this same save.
             val base = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
             // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
-            if (events.isEmpty() && hero.level == base.lastLevel) return@update then?.invoke(base) ?: base
+            // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
+            fun ward(x: RpgState): RpgState {
+                val on = if (!Wardrobe.active(x) && wardOk && markGuard.still(wardSave!!)) Wardrobe.activate(x, hero.level, now) else x
+                return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
+            }
+            if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
             }
@@ -346,7 +360,7 @@ class RpgStore(private val context: Context) {
                 vault = Vault.big(vault, vid, rid, m, calm, now)
             }
             val done = st.copy(lastLevel = hero.level, vault = vault, pending = keptTagged + tagged + st.pending.filter { it.item == null }.takeLast(12))
-            then?.invoke(done) ?: done
+            ward(then?.invoke(done) ?: done)
         }
         // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
         if (!commit.ok || stale) return false
@@ -500,23 +514,72 @@ class RpgStore(private val context: Context) {
 
     sealed interface Buy { data class Ok(val text: String, val stickers: List<Sticker> = emptyList()) : Buy; data class No(val why: String) : Buy }
 
-    suspend fun buyHome(): Buy {
+    /** Review r1: [expectHome] = the home the button showed; a second tap (the home already changed) buys nothing. */
+    suspend fun buyHome(expectHome: Int? = null): Buy {
         var r: Buy = Buy.No("")
+        // P5-05a: one purchase per write (a double tap sees the new home and its price); one time for ledger, Undo and vault.
+        val now = System.currentTimeMillis()
         update(onFail = { r = Buy.No(SAVE_FAILED) }) { st ->
             val cost = Gear.homeCost.getOrNull(st.home)
-            val bought = Shop.home(st, System.currentTimeMillis())
+            val bought = Shop.home(st, now)
             when {
+                expectHome != null && st.home != expectHome -> { r = Buy.No("Your home already changed."); st }
                 cost == null -> { r = Buy.No("Your home is already the biggest castle."); st }
                 bought == null -> { r = Buy.No("You need $cost gold."); st }
                 else -> {
                     r = Buy.Ok("Upgraded to ${Gear.homes[st.home + 1]}!")
-                    // P5-03b: shown through the vault (one line per new home).
-                    bought.copy(vault = Vault.put(bought.vault, VaultEntry("vault:shop:home:${st.home + 1}:${System.currentTimeMillis()}", null, "home", System.currentTimeMillis(), Vault.READY, Vault.PREVIEW, "New home!", "You moved into your ${Gear.homes[st.home + 1]}.", big = true)))
+                    // P5-03b: shown through the vault (one line per new home). P5-05a: Undo removes it while unseen.
+                    bought.copy(vault = Vault.put(bought.vault, VaultEntry("vault:shop:home:${st.home + 1}:$now", null, "home", now, Vault.READY, Vault.PREVIEW, "New home!", "You moved into your ${Gear.homes[st.home + 1]}.", big = true)))
                 }
             }
         }
         WidgetUpdater.update(context)
         return r
+    }
+
+    // ------------------------------------------------------------------ P5-05a: the wardrobe (D200–D203)
+
+    /** Hobbies Test only (P505aHooks): the next wardrobe safety copy fails (fail closed: the wardrobe is not started). */
+    @Volatile internal var failNextWardrobeCopyForTest = false
+    @Volatile internal var wardrobeCopyFor: MarkGuard.Token? = null
+
+    /** Design §3.4: the home bought in the last 2 minutes goes back (gold back, linked ledger CORRECTION). */
+    suspend fun undoHome(): Buy {
+        var r: Buy = Buy.No("")
+        if (!canChangeIdentity()) return Buy.No("Your hero can't change right now (a restore or another phone). Nothing is lost.")
+        val now = System.currentTimeMillis()
+        update(onFail = { r = Buy.No(SAVE_FAILED) }) { st ->
+            when (val u = Wardrobe.undoHome(st, now)) {
+                is Wardrobe.Undo.No -> { r = Buy.No(u.why); st }
+                is Wardrobe.Undo.Ok -> { r = Buy.Ok("Back in your ${Gear.homes[u.st.home]}. Your gold is back."); u.st }
+            }
+        }
+        WidgetUpdater.update(context)
+        return r
+    }
+
+    /**
+     * Every other wardrobe change (wear a look, evolution looks): bound to [token] (a restore or an online replacement
+     * voids it); [f] returns null = refused. Only `wardrobe` may change (B27-T02: no number, claim, class or ledger).
+     */
+    suspend fun changeWardrobe(token: MarkGuard.Token?, f: (RpgState) -> RpgState?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity()) return IdentityResult.BLOCKED
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            val n = f(st) ?: run { refused = true; return@update st }
+            if (n.copy(wardrobe = st.wardrobe) != st) { refused = true; return@update st }
+            n
+        }
+        WidgetUpdater.update(context)
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
     }
 
     /** A sticker pack: three stickers, common to very rare. */
@@ -721,6 +784,8 @@ class RpgStore(private val context: Context) {
             Stat.entries.forEach { put(it.label.lowercase(), h.stats[it] ?: 0) }
             // P5-04a (D194): the shown (else newest approved) hero's words, read-only for web and Claude. Never pictures.
             Identity.summary(st.identity)?.forEach { (k, v) -> put(k, v) }
+            // P5-05a (D202, I07): worn tiers, owned house tier and the worn look's opaque id, read-only for web and Claude.
+            Wardrobe.summary(st, Tiers(h.weaponTier, h.armorTier, st.home))?.forEach { (k, v) -> put(k, v) }
         }))
     }
 

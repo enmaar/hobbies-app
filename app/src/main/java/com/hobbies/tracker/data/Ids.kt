@@ -72,8 +72,10 @@ object Ids {
     // P5-02b (D180, D183): goal = a personal goal (minted `goal_<32 hex>`, in the hero file, read-only for web and Claude).
     // P5-04a (D191): hid = the universal hero's identity (minted `hid_<32 hex>` once per save, in the hero file; web and
     // Claude only read it, so their id modules don't mint or check it).
+    // P5-05a (D200): wlk = a wardrobe evolution look (minted `wlk_<32 hex>`, in the hero file, or for a fitness look only in
+    // the private box; web and Claude only read the worn pointer, so their id modules don't mint or check it).
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
-        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid")
+        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk")
 
     private val partRegex = Regex("[a-z0-9-]{1,64}")
     private val mintedRegex = Regex("([a-z]{2,4})_([0-9a-f]{32})")
