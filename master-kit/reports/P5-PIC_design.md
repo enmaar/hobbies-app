@@ -1,6 +1,6 @@
 # P5-PIC: design (buying pictures inside the app, the in-app route promised by D192)
 
-Status: **EARLY DESIGN, read-only.** No code, no deploy, no spending, no live Supabase change. Owner cards: §8. Design check (1 fresh reviewer, high effort): 7.3, 10 findings, all taken (§10).
+Status: **EARLY DESIGN, read-only.** No code, no deploy, no spending, no live Supabase change. Owner cards: §8 (answered 2026-12-15 00:35–00:36 UTC: all recommended options = D301–D304, D306; D300 design approval pending). Design check (1 fresh reviewer, high effort): 7.3, 10 findings, all taken (§10).
 Decision numbers **D300–D309 reserved** for this design (D291–D299 left free for threads already running).
 
 ## 0. In short
