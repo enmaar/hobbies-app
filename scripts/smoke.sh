@@ -3786,7 +3786,7 @@ step "P5-06a encounters (D205-D208): rollout, catch-up win, new-season fight, fr
 p506a_fail=0
 p506a() { if [ "$2" = "$3" ]; then echo "P5-06a ok: $1"; else echo "P5-06a FAILED: $1 (got '$2', expected '$3')"; p506a_fail=$((p506a_fail + 1)); fi; }
 r=$(hook --es test_p506a "reset,round"); p506a "shipped switched off: no fights after a round" "$(val "$r" ON)/$(val "$r" FIGHTS)" "false/none"
-r=$(hook --es test_p506a "on,add,round"); echo "$r" | grep -E "^(ON|ROLLED|FIGHTS|STAGES|AUDIT)="
+r=$(hook --es test_p506a "on,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|DIAG|ROLLED|FIGHTS|STAGES|AUDIT)="
 p506a "switched on: every title has a fight, the new series' fight 1 is open with a stage plan" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" FIGHTS)/$(val "$r" STAGES)/$(val "$r" AUDIT)" "true/true/s1:ACTIVE:-/15/true"
 r=$(hook --es test_p506a "ep:3,catchup,round"); echo "$r" | grep -E "^(FIGHTS|ENC_CLAIMS)="
 p506a "catching up wins fight 1 and pays nothing yet" "$(val "$r" FIGHTS)/$(val "$r" ENC_CLAIMS)" "s1:WON:CATCH_UP/0"

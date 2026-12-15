@@ -100,6 +100,9 @@ object P506aHooks {
         }
         val st = store.state.value
         line("ON", Encounters.on(st.stable, System.currentTimeMillis()))
+        // Diagnostics (read when a check fails): the hero's class and reward-rules version, and a dry round on this save.
+        line("DIAG", "cls=${st.cls?.name} v=${st.stable.version}/${com.hobbies.tracker.rpg.Stable.VERSION} from=${st.stable.encountersFrom} " +
+            runCatching { com.hobbies.tracker.rpg.Rpg.hero(repo.snapshotNow(), st, emptySet(), true).state.stable.encounters.size }.fold({ "dry=$it" }, { "dry=${it.javaClass.simpleName}:${it.message?.take(160)}" }))
         val lazy = setOf(Place.SOMEDAY, Place.ABANDONED)
         line("ROLLED", repo.allItemsOnce().filter { !(it.status == Status.ON_HOLD && (it.place in lazy || it.place.name.startsWith("ARCHIVED"))) }
             .all { st.stable.encounters[it.id.toString()].orEmpty().isNotEmpty() })
