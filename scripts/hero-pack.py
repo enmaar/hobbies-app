@@ -61,6 +61,8 @@ def check_provenance(provs, look_prov, pick, sheet_round, files):
         if prov.get("pickSha256") != sha(files["c1"]):
             raise ValueError("the look file is not the exact picture the sheet run drew on")
         for o in prov.get("outputs", []):
+            if not isinstance(o, dict) or not o.get("key"):
+                raise ValueError("a provenance output without a key")
             if o.get("journalSha256") != o.get("fileSha256"):
                 raise ValueError(f"{o.get('key')}: the file is not what the journal recorded")
             if o["key"] in made and made[o["key"]].get("fileSha256") != o.get("fileSha256"):

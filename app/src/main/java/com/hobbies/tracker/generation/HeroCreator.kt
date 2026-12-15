@@ -277,7 +277,7 @@ object HeroCreator {
         // takes the next version and so fresh picture ids, never this one's rows (no conflict, nothing blocked).
         // Review B-N7: a reservation never moves the anchor's shown pointer (it follows the save only on a real change).
         val entry = IdentityAnchor.entry(probe.identity, emptyList(), now)
-            ?.let { e -> e.copy(identity = e.identity.copy(shown = anchor(c)?.hero(hid)?.identity?.shown)) } ?: return "That can't be done right now."
+            ?.let { e -> anchor(c)?.hero(hid)?.let { h -> e.copy(identity = e.identity.copy(shown = h.identity.shown)) } ?: e } ?: return "That can't be done right now."
         runCatching { IdentityAnchor.keep(dir, entry, now, noted(c)) }.onFailure { CrashLog.error(c, "hero pack reserve", it); return "Couldn't save. Nothing changed." }
         if (failAfterReserveForTest) { failAfterReserveForTest = false; return "Stopped after the reservation (Hobbies Test fault)." }
         afterReserveForTest?.let { afterReserveForTest = null; it() }
