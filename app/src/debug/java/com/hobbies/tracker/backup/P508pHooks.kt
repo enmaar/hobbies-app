@@ -10,11 +10,18 @@ import com.hobbies.tracker.ui.screens.CompanionProof
  *                                                      CLIP_RUNNING, REACH (both companions' outer edges as fractions of the picture width).
  *   test_p508p set:on=1|0,action=WALK,forms=3|4|5,form=0..4 : the same in-memory choice the chips make (nothing saved).
  *   test_p508p evolve                                : the Evolve chip (next form with the local clip; again = skip).
+ *   test_p508p probe                                 : Evolve, then the clip 1 s later (MID_CLIP), read inside the app.
  *   test_p508p skip                                  : Evolve, 0.8 s of the clip (MID_CLIP), then Evolve again (= skip).
  */
 object P508pHooks {
     /** The proof's state is changed on the main thread, between frames (review M1). */
     suspend fun step(arg: String, out: StringBuilder) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        if (arg == "probe") {
+            // Evolve, then read the clip 1 s later inside the app (the hook round trip itself can take longer than the clip).
+            CompanionProof.evolve()
+            kotlinx.coroutines.delay(1000)
+            out.append("MID_CLIP=").append(CompanionProof.lastClip).append('\n')
+        }
         if (arg == "skip") {
             // Evolve, let the clip play for 0.8 s (frames keep drawing: delay suspends, it doesn't block), then Evolve again.
             CompanionProof.evolve()

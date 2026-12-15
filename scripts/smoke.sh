@@ -2599,10 +2599,10 @@ done
 r=$(hook --es test_p508p set:action=SLEEP); p508p "sleep can be picked" "$(val "$r" ACTION)" "SLEEP"
 # Evolution: the local clip plays (glow and cross-fade), then the next form stays.
 hook --es test_p508p set:action=IDLE,form=0 > /dev/null; sleep 1
-r=$(hook --es test_p508p evolve); started=$(val "$r" CLIPS_STARTED)
+# (Read inside the app 1 s after Evolve: a hook round trip can take about as long as the 3 s clip.)
+r=$(hook --es test_p508p probe)
 p508p "evolve moves to form 2" "$(val "$r" FORM)" "1"
-sleep 1; r=$(hook --es test_p508p get)
-p508p "the evolution clip is playing a second later" "$([ "$(val "$r" CLIP)" != none ] && echo yes || echo "$(val "$r" CLIP)")" "yes"
+p508p "the evolution clip is playing a second later ($(val "$r" MID_CLIP))" "$([ "$(val "$r" MID_CLIP)" != none ] && echo yes || echo no)" "yes"
 sleep 4; r=$(hook --es test_p508p get)
 p508p "the clip ends by itself after about 3 s" "$(val "$r" CLIP)" "none"
 p508p "the new form stays" "$(val "$r" FORM)" "1"
