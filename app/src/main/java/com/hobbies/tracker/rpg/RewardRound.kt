@@ -44,8 +44,11 @@ object RewardRound {
         // counted from the markTime floor (review F3), so a clock set back can't land the stamp on a day or week already
         // judged.
         if (!switchOk) return hero to events
-        val floor = h.clock.gameDay(Stable.markTime(hero.state, now, zone))
-        return hero.copy(state = hero.state.copy(stable = QuestBook.switchOver(stable, floor))) to events
+        val markAt = Stable.markTime(hero.state, now, zone)
+        val floor = h.clock.gameDay(markAt)
+        // P5-03a activation (D184, D291 numbers): first wins and combos count from the start (04:00) of the NEXT game day,
+        // stamped once after the same checked safety copy (rule 5: from a moment on, never at install; this round pays none).
+        return hero.copy(state = hero.state.copy(stable = DayWins.activate(QuestBook.switchOver(stable, floor), floor, h.clock.zoneAt(markAt)))) to events
     }
 
     class Payout(val state: RpgState, val got: List<Pair<RpgEvent, Sticker?>>, val refunds: Map<String, Int> = emptyMap())
@@ -87,7 +90,7 @@ object RewardRound {
             s?.let { st -> stickers[st.id] = (stickers[st.id] ?: 0) + 1 }
             if (Surprises.isSurprise(e.id) && !firstTime) {
                 gifts[e.id] = SurpriseGift(now, gold = e.gold + refund, shards = e.shards, freezes = e.freezes, sticker = s?.id, day = e.day, pity = e.pity,
-                    held = cut, heldShards = e0.shards - e1.shards)
+                    held = cut, heldShards = e0.shards - e1.shards, log = e.log, need = DayWins.need(e.id))
             }
             if (refund > 0) refunds[e.id] = refund
             val d = Bal(gold = e.gold + refund, earned = e.gold + refund, shards = e.shards, freezes = e.freezes, stickers = s?.let { mapOf(it.id to 1) } ?: emptyMap())
@@ -98,7 +101,7 @@ object RewardRound {
         val st = base.copy(
             gold = gold, goldEarned = earned, shards = shards, freezesBought = freezes, stickers = stickers,
             claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
-            stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filterValues { now - it.at < UndoShort.KEEP_MS }), ledger = book.ledger,
+            stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filter { (id, sb) -> DayWins.keepShort(base.stable, id, sb, now) }), ledger = book.ledger,
         )
         // B21 (D67): the rewards just paid are listed in their run's completion record.
         return Payout(st.copy(stable = Runs.noteRewards(st.stable, st.claimed)), got, refunds)

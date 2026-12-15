@@ -82,7 +82,12 @@ object Surprises {
      *   instead of breaking the cap. That log's own chest roll is then skipped (one chest per log); its crit and lucky
      *   rolls still happen if there is room left.
      */
-    fun rollOne(r: Roll, count: Int, sinceChest: Int, pityOwed: Int, gold: (Int) -> Int = { it }): Rolled {
+    /*
+     * P5-03a (D184, C05 cap order): [first] is the day's first win when it is still owed. It is paid after an owed pity
+     * chest and before this log's own chest / crit / lucky rolls, inside the same cap of [DAILY_CAP]. Without it (null,
+     * and always while first wins are off) the roll is exactly the B03a/D05 roll.
+     */
+    fun rollOne(r: Roll, count: Int, sinceChest: Int, pityOwed: Int, gold: (Int) -> Int = { it }, first: RpgEvent? = null): Rolled {
         val l = r.log
         val rr = rnd(r.seed, "s:${l.id}")
         val goldenBoost = if (r.golden == l.moment) 2.0 else 1.0
@@ -101,8 +106,10 @@ object Surprises {
                 Prize.FREEZE -> RpgEvent("chest:${l.id}", "chest", 0, 0, null, "Mystery chest: a streak freeze", t, freezes = 1, day = r.day, pity = pity)
             }
         }
-        when {
-            owed > 0 && room() -> { owed--; chest(pity = true) }
+        val pityPaid = owed > 0 && room()
+        if (pityPaid) { owed--; chest(pity = true) }
+        if (first != null && room()) { n++; out += first }
+        if (!pityPaid) when {
             xChest < CHEST * goldenBoost && room() -> chest(pity = false)
             since + 1 >= PITY -> if (room()) chest(pity = true) else { owed++; since = 0 }
             else -> since++
@@ -151,7 +158,7 @@ object Surprises {
         return out
     }
 
-    fun isSurprise(id: String) = id.startsWith("crit:") || id.startsWith("chest:") || id.startsWith("lucky:")
+    fun isSurprise(id: String) = id.startsWith("crit:") || id.startsWith("chest:") || id.startsWith("lucky:") || DayWins.isWin(id)
 
     /** The log a surprise came from, so Undo can take it back. */
     fun logIdOf(id: String): Long? = id.substringAfter(':').toLongOrNull()
@@ -174,39 +181,51 @@ object Surprises {
         val keep = mutableMapOf<String, SurpriseGift>()
         val dropped = mutableSetOf<String>()
         var stable = s.stable
+        fun takeBack(id: String, gift: SurpriseGift) {
+            val before = s
+            val stickers = s.stickers.toMutableMap()
+            gift.sticker?.let { sid -> val n = (stickers[sid] ?: 0) - 1; if (n > 0) stickers[sid] = n else stickers.remove(sid) }
+            // Final verification 1: lifetime gold earned goes down by the gold really taken back (the part already
+            // spent stays earned; the redo then pays only the rest), so one surprise adds its value exactly once.
+            val takenGold = minOf(gift.gold, s.gold)
+            s = s.copy(
+                gold = s.gold - takenGold, goldEarned = (s.goldEarned - takenGold).coerceAtLeast(0),
+                shards = (s.shards - gift.shards).coerceAtLeast(0), freezesBought = (s.freezesBought - gift.freezes).coerceAtLeast(0),
+                stickers = stickers,
+            )
+            // P4-07 closeout (finding 1): what was already spent and couldn't be taken back is kept off a redo.
+            // (Plus what this payment itself held back for an earlier short Undo: still owed.)
+            val shortGold = gift.gold - (before.gold - s.gold) + gift.held
+            val shortShards = gift.shards - (before.shards - s.shards) + gift.heldShards
+            if (shortGold > 0 || shortShards > 0) stable = stable.copy(undoShort = stable.undoShort + (id to UndoShort(now, shortGold, shortShards)))
+            // P4-07 (D140): the take-back is a correction entry linked to the surprise it undoes (its exact change,
+            // never below 0). A later redo reuses the frozen roll and is a new payment of the same id.
+            val nth = before.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == id } + 1
+            s = Ledger.record(before, s, "undo:$id:$nth", Ledger.CORRECTION, now, link = id)
+            dropped += id
+            // B03a: the freeze from the chest goes, the day's slot is free again, and a guaranteed chest is owed again
+            // (it was earned by the logs before, so Undo must not throw it away). The log stays "rolled".
+            // P5-03a: a combo is outside the cap, so it frees no slot.
+            if (gift.freezes > 0) stable = stable.copy(tokens = stable.tokens.filterNot { it.id == id })
+            if (!DayWins.isCombo(id)) gift.day?.let { d -> stable.surpriseDays[d]?.let { rec -> stable = stable.copy(surpriseDays = stable.surpriseDays + (d to rec.copy(count = (rec.count - 1).coerceAtLeast(0)))) } }
+            if (gift.pity) stable = stable.copy(pityOwed = stable.pityOwed + 1)
+        }
         for ((id, gift) in s.recentSurprises) {
             val logId = Surprises.logIdOf(id)
             when {
                 now - gift.at >= UNDO_WINDOW_MS -> Unit // old enough: it is yours to keep
                 id in protect -> keep[id] = gift // paid after this round's history was read
-                logId != null && logId !in logIds -> {
-                    val before = s
-                    val stickers = s.stickers.toMutableMap()
-                    gift.sticker?.let { sid -> val n = (stickers[sid] ?: 0) - 1; if (n > 0) stickers[sid] = n else stickers.remove(sid) }
-                    // Final verification 1: lifetime gold earned goes down by the gold really taken back (the part already
-                    // spent stays earned; the redo then pays only the rest), so one surprise adds its value exactly once.
-                    val takenGold = minOf(gift.gold, s.gold)
-                    s = s.copy(
-                        gold = s.gold - takenGold, goldEarned = (s.goldEarned - takenGold).coerceAtLeast(0),
-                        shards = (s.shards - gift.shards).coerceAtLeast(0), freezesBought = (s.freezesBought - gift.freezes).coerceAtLeast(0),
-                        stickers = stickers,
-                    )
-                    // P4-07 closeout (finding 1): what was already spent and couldn't be taken back is kept off a redo.
-                    // (Plus what this payment itself held back for an earlier short Undo: still owed.)
-                    val shortGold = gift.gold - (before.gold - s.gold) + gift.held
-                    val shortShards = gift.shards - (before.shards - s.shards) + gift.heldShards
-                    if (shortGold > 0 || shortShards > 0) stable = stable.copy(undoShort = stable.undoShort + (id to UndoShort(now, shortGold, shortShards)))
-                    // P4-07 (D140): the take-back is a correction entry linked to the surprise it undoes (its exact change,
-                    // never below 0). A later redo reuses the frozen roll and is a new payment of the same id.
-                    val nth = before.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == id } + 1
-                    s = Ledger.record(before, s, "undo:$id:$nth", Ledger.CORRECTION, now, link = id)
-                    dropped += id
-                    // B03a: the freeze from the chest goes, the day's slot is free again, and a guaranteed chest is owed again
-                    // (it was earned by the logs before, so Undo must not throw it away). The log stays "rolled".
-                    if (gift.freezes > 0) stable = stable.copy(tokens = stable.tokens.filterNot { it.id == id })
-                    gift.day?.let { d -> stable.surpriseDays[d]?.let { rec -> stable = stable.copy(surpriseDays = stable.surpriseDays + (d to rec.copy(count = (rec.count - 1).coerceAtLeast(0)))) } }
-                    if (gift.pity) stable = stable.copy(pityOwed = stable.pityOwed + 1)
+                // P5-03a: a first win stays while any qualifying log of its day is live (it moves to that log); a combo
+                // while its day keeps enough distinct live moments. Found through the stored log, never the day id.
+                DayWins.isWin(id) -> {
+                    val rec = gift.day?.let { stable.surpriseDays[it] }
+                    // Closeout F01: without its day record (closed while the gift was new) a win can't be judged: it is
+                    // kept, never taken back for a missing record (the closed day can't pay it again: winsFloor).
+                    if (rec == null) { keep[id] = gift; continue }
+                    val live = DayWins.liveLog(id, gift, rec, logIds)
+                    if (live != null) keep[id] = if (DayWins.isFirst(id)) gift.copy(log = live) else gift else takeBack(id, gift)
                 }
+                logId != null && logId !in logIds -> takeBack(id, gift)
                 else -> keep[id] = gift
             }
         }
