@@ -630,3 +630,9 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+
+## P6-02p (cinematic proof), review lows, 2026-12-15 (for the real P6-02b/P6-03 build)
+- The confetti decision reads the burst animation during composition (whole reveal recomposes for 1.4 s); read it in a layer.
+- The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
+- The reveal's `drawWithCache` captures changing values, so it rebuilds on recomposition (rare now).
+- Product build: host full-screen views at screen level (never inside a lazy list item), as the proof's fix did.
