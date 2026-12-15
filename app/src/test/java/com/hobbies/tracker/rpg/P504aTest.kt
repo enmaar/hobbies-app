@@ -98,7 +98,7 @@ class P504aTest {
         assertTrue(Ids.isNewKindId(hid))
         assertEquals("a double tap reuses the open draft", st, Identity.startDraft(st, t0 + 1, ::mint))
         st = Identity.cancel(st, 1)!!
-        st = Identity.startDraft(st, t0 + 2) { error("never minted twice") }
+        st = Identity.startDraft(st, t0 + 2, { error("never minted twice") })
         assertEquals(hid, st.identity.id)
         assertEquals(listOf(Identity.CANCELLED, Identity.DRAFT), st.identity.versions.map { it.state })
         assertEquals(listOf(1, 2), st.identity.versions.map { it.v })
@@ -321,7 +321,7 @@ class P504aTest {
         assertEquals(listOf(1), anchor.versions.map { it.v })
         assertEquals(2, anchor.usedV)
         val back = Identity.bringBack(base(), anchor)!!
-        val next = Identity.startDraft(back, t0 + 3) { error("never minted") }
+        val next = Identity.startDraft(back, t0 + 3, { error("never minted") })
         assertEquals("v2 was used by the cancelled draft", 3, Identity.open(next.identity)!!.v)
         val ver = Identity.nextRound(Identity.edit(next, 3, words, "", "")!!, 3, IdentityJobs.MOCK_ROUTE)!!.identity
         assertTrue(IdentityJobs.candidates(ver.id, Identity.version(ver, 3)!!).all { it.targetAsset.contains(".v3.") })
@@ -340,5 +340,34 @@ class P504aTest {
         assertEquals("an approved version never goes back to a draft", moved, Identity.forReplace(moved, draft))
         val noted = moved.copy(otherOnline = mint())
         assertNull(Identity.forReplace(noted, moved).otherOnline)
+    }
+
+    @Test fun r2N1_restoringAnOlderSaveOfTheSameHeroNeverReusesAVersion() {
+        val v1 = approved(base())
+        var st = Identity.startDraft(v1, t0 + 1, ::mint)
+        st = Identity.cancel(st, 2)!!
+        val anchor = Identity.anchored(st.identity)!!
+        assertEquals(2, anchor.usedV)
+        // The older save (only v1) comes back: without the anchor it would pick v2 again.
+        assertEquals(2, Identity.open(Identity.startDraft(v1, t0 + 2, ::mint).identity)!!.v)
+        assertEquals("the anchor of the same hero lifts the number", 3, Identity.open(Identity.startDraft(v1, t0 + 2, ::mint, anchor).identity)!!.v)
+        val otherAnchor = anchor.copy(id = mint(), usedV = 9)
+        assertEquals("another hero's anchor is ignored", 2, Identity.open(Identity.startDraft(v1, t0 + 2, ::mint, otherAnchor).identity)!!.v)
+    }
+
+    @Test fun r2N2_aLaggingOnlineCopyNeverWinsOrGoesBack() {
+        var st = Identity.startDraft(base(), t0, ::mint)
+        val early = st.identity
+        st = Identity.edit(st, 1, words, "calm", "mentor")!!
+        val later = st.identity
+        assertEquals("equal state, older words: local stays", later, Identity.forReplace(later, early))
+        st = Identity.nextRound(st, 1, IdentityJobs.MOCK_ROUTE)!!
+        val v = Identity.version(st.identity, 1)!!
+        val chosen = st.identity.copy(versions = listOf(v.copy(state = Identity.CHOSEN)))
+        assertEquals("chosen never goes back to draft", chosen, Identity.forReplace(chosen, st.identity))
+        assertEquals("draft moves on to chosen", chosen, Identity.forReplace(st.identity, chosen))
+        val bumped = chosen.copy(usedV = 5)
+        assertEquals("usedV keeps the higher side", 5, Identity.forReplace(bumped, chosen).usedV)
+        assertEquals("usedV keeps the higher side", 5, Identity.forReplace(chosen, bumped).usedV)
     }
 }

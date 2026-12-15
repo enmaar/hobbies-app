@@ -534,6 +534,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Classless hero: rules support it; the Hero tab still asks for a class first (creator reached after a class is picked).
 - Drafts are not anchored (only approved versions come back after an older-save restore; version numbers are kept via `usedV`). **P5-04b entry condition** (review A-F2): paid drafts must be safe from a second payment: lab journal dedup by `hid` + version + slot (design §3.4), or anchor the open draft's hid.
 - Anchor write failure is only logged (review A-F7); it is retried on every identity change.
+- The anchor holds one hero: restoring an older save with hero A, then approving/keeping it, replaces hero B in the anchor; the merged anchor's shown pointer doesn't follow a "class look" choice (review round 2, A-N3). Look at it with P5-04b's multi-hero/earlier-heroes work.
 - Living scene moves the figure as one piece; limbs, weapon tiers and evolution art are P5-05.
 - Web (`web/ids.js`) and connector (`supabase/functions/hobbies-mcp/ids.ts`) id kinds don't list `hid` (never minted/checked there); add with the next owner-merged connector change.
 - TalkBack / large-text check of the creator on a real phone: P5-04b taste session.

@@ -158,12 +158,14 @@ object Identity {
      * Starts (or returns) the open draft. A save without an identity gets its id now ([newId], minted once); an open draft
      * is reused, never a second one (double tap, restore mid-creation). Returns the hero unchanged when nothing is needed.
      */
-    fun startDraft(st: RpgState, now: Long, newId: () -> String): RpgState {
+    fun startDraft(st: RpgState, now: Long, newId: () -> String, anchor: HeroIdentity? = null): RpgState {
         val cur = st.identity
         if (open(cur) != null) return st
         val id = cur.id.ifEmpty { newId() }
         require(ID.matches(id)) { "bad hero id" }
-        val v = maxOf(cur.versions.maxOfOrNull { it.v } ?: 0, cur.usedV) + 1
+        // Round-2 N1: a restored older save of the SAME hero may not know versions used since; the anchor does.
+        val floor = anchor?.takeIf { it.id == id }?.usedV ?: 0
+        val v = maxOf(cur.versions.maxOfOrNull { it.v } ?: 0, cur.usedV, floor) + 1
         val base = active(cur)
         // A new version of an approved hero starts from its words (the owner changes what differs).
         val draft = IdentityVersion(v, now, DRAFT, base?.description.orEmpty(), base?.personality.orEmpty(), base?.relationship.orEmpty(),
@@ -245,25 +247,33 @@ object Identity {
 
     /**
      * A hero replaced by the online profile (profile recovery, "hero lives elsewhere"): an empty phone takes the online
-     * identity; the same id keeps the local one unless the online one holds strictly more versions (another phone wrote
-     * newer ones); a different online id is never taken: the local one stays and the other id is kept for the owner to see.
+     * identity; the same id keeps the local one unless the online one strictly continues it (more versions, or a version
+     * moved on to a later state; never an equal state with other words, never backwards); `usedV` keeps the higher of both;
+     * a different online id is never taken: the local one stays and the other id is kept for the owner to see.
      */
     fun forReplace(local: HeroIdentity, remote: HeroIdentity): HeroIdentity = when {
         local.empty -> remote
         remote.empty -> local
         // Review B-F4: also newer states of the same versions (a draft approved on the writer phone); B-F8: the same id again
         // clears an earlier "other hero online" note.
-        remote.id == local.id -> (if (newer(local, remote)) remote else local).copy(otherOnline = null)
+        remote.id == local.id -> (if (newer(local, remote)) remote else local).copy(otherOnline = null, usedV = maxOf(local.usedV, remote.usedV))
         else -> local.copy(otherOnline = remote.id)
     }
 
-    /** [remote] continues [local]: the same versions first (by number), each the same or moved on from an open state, and more of them or a moved state. */
+    private fun rank(state: String) = when (state) { DRAFT -> 0; CHOSEN -> 1; else -> 2 }
+
+    /**
+     * [remote] continues [local] (round-2 N2): the same versions first (by number); each either identical, or moved from an
+     * open state to a strictly later one; and more versions or at least one moved. An equal state with other content is a
+     * lagging copy, not a newer one.
+     */
     private fun newer(local: HeroIdentity, remote: HeroIdentity): Boolean {
         if (remote.versions.size < local.versions.size) return false
         val shared = remote.versions.take(local.versions.size)
         if (shared.map { it.v } != local.versions.map { it.v }) return false
-        val ok = shared.zip(local.versions).all { (r, l) -> r.state == l.state || open(l.state) }
-        return ok && (remote.versions.size > local.versions.size || shared != local.versions)
+        val pairs = shared.zip(local.versions)
+        val ok = pairs.all { (r, l) -> r == l || (open(l.state) && rank(r.state) > rank(l.state)) }
+        return ok && (remote.versions.size > local.versions.size || pairs.any { (r, l) -> r != l })
     }
 
     /** The online summary fields (D194) of the shown (else newest approved) version, or null: what web and Claude read. */

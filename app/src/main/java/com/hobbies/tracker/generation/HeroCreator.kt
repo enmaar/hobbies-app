@@ -43,7 +43,7 @@ object HeroCreator {
     }
 
     suspend fun start(c: Context, t: MarkGuard.Token?): IdentityResult =
-        c.rpgStore.changeIdentity(t) { Identity.startDraft(it, System.currentTimeMillis()) { Ids.minted("hid") } }
+        anchor(c)?.identity.let { a -> c.rpgStore.changeIdentity(t) { Identity.startDraft(it, System.currentTimeMillis(), { Ids.minted("hid") }, a) } }
 
     suspend fun edit(c: Context, t: MarkGuard.Token?, v: Int, d: String, p: String, r: String, spec: IdentitySpec?): IdentityResult =
         c.rpgStore.changeIdentity(t) { Identity.edit(it, v, d, p, r, spec) }
