@@ -217,10 +217,17 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     numbers = [n for n in os.environ.get("PR_NUMBERS", "").split() if n.isdigit()]
     for n in numbers:
+        try:
+            merge_if_ready(repo, n)
+        except subprocess.CalledProcessError as e:  # one bad PR never stops the others; it simply stays unmerged
+            print(f"PR #{n}: stays with the owner: GitHub call failed ({(e.stderr or '').strip()[:200]})")
+
+
+def merge_if_ready(repo, n):
         kind, info = check_pr(repo, n)
         if not kind:
             print(f"PR #{n}: stays with the owner: {info}")
-            continue
+            return
         gh("-X", "PUT", f"repos/{repo}/pulls/{n}/merge", "-f", "merge_method=merge", "-f", f"sha={info}")
         gh("-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f",
            f"body=Merged automatically under D198/D290 ({kind}): every auto-merge check passed on commit {info[:7]}. "
