@@ -14,8 +14,8 @@ It merges a pull request ONLY when every check below passes; anything else stays
     "Reviewers: <a> / <b>" with both scores >= 9.0; the "Build APK" run AND a real (not skipped) emulator run
     of "Smoke test on an emulator" are green on the exact head commit.
 Always: label `auto-merge` present, no `hold` label, base `integration`, head branch `claude/**` in this
-repository (never a fork), not a draft, the branch already contains the latest `integration` (so the tests ran
-on what gets merged), and GitHub says it can merge cleanly.
+repository (never a fork), not a draft, GitHub says it can merge cleanly, and for code (LOW-RISK, RISKY) the branch
+already contains the latest `integration`, so the tests ran on what gets merged.
 Owner switches: remove the label, add `hold`, or disable the "Auto-merge" workflow in the Actions tab.
 
 `python3 scripts/auto-merge-check.py --self-test` checks the rules without GitHub.
@@ -31,6 +31,7 @@ import sys
 # release, online database, permissions, money and private data.
 ALWAYS_OWNER = [
     "CLAUDE.md", "*/CLAUDE.md", ".claude/*", ".github/*",            # rules, safety locks, CI, signing checks
+    "scripts/auto-merge-check.py", "scripts/lab-workflow-check*",     # these merge rules themselves
     "master-kit/prompts/B2[6-9].md", "master-kit/prompts/B[34]?.md",  # frozen (D94/D95)
     "master-kit/v1.1/MANIFEST.tsv", "*.pdf",
     "supabase/*",                                                     # online data (rule 8)
@@ -136,9 +137,6 @@ def check_pr(repo, number):
         return None, "only claude/** -> integration"
     if pr["head"]["repo"] is None or pr["head"]["repo"]["full_name"] != repo:
         return None, "pull requests from forks are never auto-merged"
-    cmp = gh(f"repos/{repo}/compare/integration...{pr['head']['sha']}")
-    if cmp["behind_by"] != 0:
-        return None, "branch is behind integration: bring it up to date and let the checks run again"
     files, page = [], 1
     while True:
         batch = gh(f"repos/{repo}/pulls/{number}/files?per_page=100&page={page}")
@@ -154,6 +152,10 @@ def check_pr(repo, number):
         if why:
             return None, why
     if kind in ("low-risk", "risky"):
+        # Code must be tested on exactly what lands. Docs PRs run no tests; a conflict shows up in `mergeable` below.
+        cmp = gh(f"repos/{repo}/compare/integration...{pr['head']['sha']}")
+        if cmp["behind_by"] != 0:
+            return None, "branch is behind integration: bring it up to date and let the checks run again"
         sha = pr["head"]["sha"]
         if not green_on(repo, sha, "Build APK"):
             return None, "Build APK (unit tests) is not green on the head commit yet"
@@ -170,6 +172,7 @@ def self_test():
     cases = [
         (["master-kit/reports/P5-03_design.md", "master-kit/DECISIONS.md"], "", "docs"),
         (["CLAUDE.md"], "", None),
+        (["scripts/auto-merge-check.py"], ok_body, None),
         (["master-kit/CLAUDE.md"], "", None),
         (["master-kit/prompts/B30.md"], "", None),
         (["app/src/main/java/com/hobbies/tracker/ui/HomeScreen.kt"], ok_body, "low-risk"),
