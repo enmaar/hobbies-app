@@ -21,11 +21,11 @@ on:
         type: choice
         options: [selfcheck, export, install, approve, generate, reconcile_total]
       variant:
-        description: "approve and generate only: main (the 18 test images) or compare (the cheaper comparison run)"
+        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run) or p5-08p (the companion pieces, D313)"
         required: false
         type: choice
         default: main
-        options: [main, compare]
+        options: [main, compare, p5-08p]
       owner_words:
         description: "approve only: your exact words from the decision card"
         required: false
@@ -203,6 +203,16 @@ jobs:
         run: |
           set -o pipefail
           node finance/run.mjs generate 2>&1 | tee run.log
+      - name: P5-08p companion pieces into the log (base64; the cloud session can't download artifacts)
+        if: inputs.variant == 'p5-08p'
+        env:
+          OUT: ${{ runner.temp }}/p4-10-images
+        run: |
+          for f in "$OUT"/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            echo "=====PNG $n"; base64 -w 4000 "$f"; echo "=====END $n"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

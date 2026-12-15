@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
+import * as companions from "./lab-p5-08p.mjs";
 import { paidLabAllowed } from "./openai-provider.mjs";
 
 const require = createRequire(import.meta.url);
@@ -141,8 +142,8 @@ async function cmdExport() {
   } finally { await c.end(); }
 }
 
-/** P4-10 run variant: "main" (D148) or "compare" (D149, the cheaper comparison). */
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare"].includes(v)) throw new Error("unknown run variant"); return v; };
+/** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), or "p5-08p" (D313, the companion pieces). */
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p"].includes(v)) throw new Error("unknown run variant"); return v; };
 
 async function cmdApprove() {
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
@@ -150,23 +151,26 @@ async function cmdApprove() {
   try {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
-    const ids = await approveEnvelope(c, { ownerWords: words, source, variant: variant() });
+    const ids = variant() === "p5-08p"
+      ? await companions.approveEnvelope(c, { ownerWords: words, source })
+      : await approveEnvelope(c, { ownerWords: words, source, variant: variant() });
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
     await c.query("reset role");
-    say(`envelope written: ${ids.length} approvals (P4-10 stage 1); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+    say(`envelope written: ${ids.length} approvals (${variant() === "p5-08p" ? "P5-08p companions, D313" : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
   } finally { await c.end(); }
 }
 
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
-  const jobs = loadJobs(".", undefined, { variant: variant() });
+  const lab = variant() === "p5-08p" ? companions : null;
+  const jobs = lab ? lab.loadJobs(".") : loadJobs(".", undefined, { variant: variant() });
   const fx = await ecbUsdRate();
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const outDir = need("LAB_OUT_DIR");
   const gateways = [];
   let results = [];
   try {
-    results = await generate(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways });
+    results = await (lab ? lab.generate : generate)(c, { jobs, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways });
   } finally {
     // Late answers after a timeout are still recorded (as LATE_ANSWER) before the connection closes; bounded wait.
     const late = gateways.flatMap((g) => g.lateAnswers);

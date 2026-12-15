@@ -1,0 +1,113 @@
+{
+  "stage": "P5-08p lab part (D313)",
+  "note": "Original synthetic companions for the rig proof. No title names, no personal data. Prompt version 1.",
+  "prompt_version": 1,
+  "jobs": [
+    {
+      "key": "quad-look",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [],
+      "prompt": "Character design sheet of an original small four-legged spirit creature, fox-like with a cat's softness: soft teal-blue fur, cream belly and muzzle, a row of glowing amber spots along its back, a bushy tail with a cream tip, large friendly amber eyes, small rounded ears. Show the same creature in its four growth forms side by side from small to large, side view facing right, standing, whole body visible: a round baby, a young one, a grown one and a majestic final form. The colours, markings and eyes stay exactly the same in every form; it only grows. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "quad-form1",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:quad-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small four-legged spirit creature, fox-like with a cat's softness: soft teal-blue fur, cream belly and muzzle, a row of glowing amber spots along its back, a bushy tail with a cream tip, large friendly amber eyes, small rounded ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1 of 4, the baby: small, round and fluffy, short legs, big head, no horns, short tail. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, facing right), the TAIL. Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Each piece has a slightly rounded, softly overlapping end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "quad-form2",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:quad-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small four-legged spirit creature, fox-like with a cat's softness: soft teal-blue fur, cream belly and muzzle, a row of glowing amber spots along its back, a bushy tail with a cream tip, large friendly amber eyes, small rounded ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2 of 4, the young one: a little taller and leaner, longer legs, two tiny horn nubs, fuller tail. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, facing right), the TAIL. Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Each piece has a slightly rounded, softly overlapping end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "quad-form3",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:quad-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small four-legged spirit creature, fox-like with a cat's softness: soft teal-blue fur, cream belly and muzzle, a row of glowing amber spots along its back, a bushy tail with a cream tip, large friendly amber eyes, small rounded ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3 of 4, the grown one: strong and graceful, two short curved golden horns, a soft cream neck mane, long flowing tail. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, facing right), the TAIL. Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Each piece has a slightly rounded, softly overlapping end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "quad-form4",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:quad-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small four-legged spirit creature, fox-like with a cat's softness: soft teal-blue fur, cream belly and muzzle, a row of glowing amber spots along its back, a bushy tail with a cream tip, large friendly amber eyes, small rounded ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4 of 4, the final form: majestic, ornate curved golden horns, a full cream mane, a long flowing tail, the amber spots glow brighter with a faint warm aura. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, facing right), the TAIL. Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Each piece has a slightly rounded, softly overlapping end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "bird-look",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [],
+      "prompt": "Character design sheet of an original small round songbird spirit: plum-violet feathers, soft lilac belly, jade-green wing tips and tail tips, a short golden beak, golden legs, large friendly dark eyes with a gold ring. Show the same creature in its four growth forms side by side from small to large, side view facing right, standing, whole body visible: a round baby, a young one, a grown one and a majestic final form. The colours, markings and eyes stay exactly the same in every form; it only grows. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "bird-form1",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:bird-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small round songbird spirit: plum-violet feathers, soft lilac belly, jade-green wing tips and tail tips, a short golden beak, golden legs, large friendly dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1 of 4, the chick: very small and round, tiny wings, no crest, short tail. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (round body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (the tail feathers as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Each piece has a slightly rounded end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "bird-form2",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:bird-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small round songbird spirit: plum-violet feathers, soft lilac belly, jade-green wing tips and tail tips, a short golden beak, golden legs, large friendly dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2 of 4, the fledgling: a little bigger, longer wings, a small two-feather crest, longer tail. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (round body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (the tail feathers as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Each piece has a slightly rounded end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "bird-form3",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:bird-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small round songbird spirit: plum-violet feathers, soft lilac belly, jade-green wing tips and tail tips, a short golden beak, golden legs, large friendly dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3 of 4, the grown bird: elegant, wide wings, a three-feather crest, long tail feathers with jade tips. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (round body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (the tail feathers as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Each piece has a slightly rounded end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    },
+    {
+      "key": "bird-form4",
+      "model": "gpt-image-2.5-flare",
+      "size": "1536x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "refs": [
+        "@output:bird-look"
+      ],
+      "prompt": "The creature from the reference sheet: an original small round songbird spirit: plum-violet feathers, soft lilac belly, jade-green wing tips and tail tips, a short golden beak, golden legs, large friendly dark eyes with a gold ring. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4 of 4, the final form: majestic, large ornate wings, a tall crest, long flowing tail plumes, jade tips glowing with a faint warm aura. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (round body only, no head, no wings, no legs, no tail), the HEAD (with beak and crest, facing right), the TAIL (the tail feathers as one fan). Bottom row from left to right: one WING spread out sideways, and one LEG with its foot. Each piece has a slightly rounded end where it joins the body, like a paper puppet. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching a cozy HD-2D game, soft painterly brushwork with crisp clean edges, warm side light from the upper left, rich but calm colours, cute but not childish, no text, no letters, no logos, no watermark, no frame."
+    }
+  ]
+}
