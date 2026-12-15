@@ -116,7 +116,7 @@ object LivingScene {
      * Where the companions stand (P5-08p): the hero's feet and height in picture pixels, and the light's side.
      * [companions] gets the canvas already moved with the middle layer (home and hero), so they share its parallax.
      */
-    data class Stage(val feetX: Float, val feetY: Float, val heroH: Float, val lightLeft: Boolean)
+    data class Stage(val w: Float, val feetX: Float, val feetY: Float, val heroH: Float, val lightLeft: Boolean)
 
     /**
      * Paints the scene at motion time [t] (seconds) into [c], which is [Layers.w] x [Layers.h] pixels.
@@ -172,7 +172,7 @@ object LivingScene {
         if (companions != null) {
             mc.reset(); camera(L, t, tun, SceneMotion.MID, mc)
             c.save(); c.concat(mc)
-            companions(c, Stage(L.feetX, L.feetY, L.heroH, L.light.x < 0.5f))
+            companions(c, Stage(L.w.toFloat(), L.feetX, L.feetY, L.heroH, L.light.x < 0.5f))
             c.restore()
             p.reset(); p.isAntiAlias = true; p.isFilterBitmap = true
         }

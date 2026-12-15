@@ -15,7 +15,7 @@ import kotlin.math.sin
 
 /**
  * P5-08p rig proof (D217): paints a companion from code-drawn pieces on its rig ([CompanionRig]), in the scene's light
- * (soft ground shadow, shading from the light's side, a rim of light, glow for the final form and the evolution clip).
+ * (soft ground shadow cast away from the light, shading from the light's side, glow for the final form and the evolution clip).
  * Free local art only: later batches swap these shapes for painted piece pictures on the same joints.
  * Called on the main thread from the living Hero scene; it keeps its own paints and shader cache.
  */
@@ -120,7 +120,7 @@ object CompanionPainter {
     }
 
     private fun shade(key: String, cx: Float, cy: Float, r: Float, light: Int, mid: Int, dark: Int, lightSide: Float): Shader =
-        shaders.getOrPut("$key|$lightSide|$light") {
+        shaders.getOrPut("$key|$lightSide|$light|$cx|$cy|$r") {
             RadialGradient(cx + 0.35f * r * lightSide, cy - 0.45f * r, r * 1.6f, intArrayOf(light, mid, dark), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }.also { if (shaders.size > 200) shaders.clear() }
 

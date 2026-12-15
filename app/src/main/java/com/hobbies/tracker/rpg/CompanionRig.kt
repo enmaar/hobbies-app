@@ -157,6 +157,18 @@ object CompanionRig {
         return best
     }
 
+    /** Half the width a companion can take up, in rig units at scale 1: the walk range plus the final form's body. */
+    const val REACH = WALK_RANGE / 2 + 0.75f * 1.2f
+
+    /**
+     * Where a companion stands (its ground point x, in picture pixels): [offset] hero heights from the hero's feet,
+     * clamped so the whole walk range and the final form stay inside the picture of width [w] (review H1: never cut off).
+     */
+    fun place(feetX: Float, heroH: Float, offset: Float, w: Float, unit: Float): Float {
+        val margin = REACH * unit + w * 0.04f
+        return if (margin * 2 >= w) w / 2 else (feetX + offset * heroH).coerceIn(margin, w - margin)
+    }
+
     /** The rig at motion time [t] (seconds) doing [action]. Deterministic: the same inputs give the same pose. */
     fun pose(plan: BodyPlan, action: CompanionAction, t: Float): RigPose {
         val turn = HashMap<Part, Float>()

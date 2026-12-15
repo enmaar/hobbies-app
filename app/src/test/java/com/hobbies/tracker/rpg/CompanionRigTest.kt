@@ -15,8 +15,9 @@ class CompanionRigTest {
             val poses = times.map { CompanionRig.pose(plan, action, it) }
             val moving = CompanionRig.parts(plan).count { part -> poses.map { it.turn[part] ?: 0f }.let { v -> (v.max() - v.min()) > 1f } }
             val bodyMoves = poses.map { listOf(it.dx, it.dy, it.sx, it.sy, it.tilt) }.distinct().size > 1
-            assertTrue("$plan $action: at least one piece turns or the body moves", moving >= 1 || bodyMoves)
-            assertTrue("$plan $action: the body itself moves too (never a floating still)", bodyMoves)
+            assertTrue("$plan $action: the body moves (never a floating still)", bodyMoves)
+            // Pieces turn on their joints too; sleep only breathes, every other action moves limbs.
+            if (action != CompanionAction.SLEEP) assertTrue("$plan $action: at least two pieces turn", moving >= 2)
         }
     }
 
@@ -89,5 +90,18 @@ class CompanionRigTest {
         assertTrue(CompanionRig.clip(CompanionRig.CLIP_S).done)
         assertEquals(1f, CompanionRig.clip(CompanionRig.CLIP_S * 0.9f).mix, 0f)
         assertEquals(3f, CompanionRig.CLIP_S, 0f)
+    }
+
+    @Test fun companions_stay_inside_the_picture() {
+        // Painted hero (feet 0.24 w, height 0.74 h) and the fallback hero (0.30 w, 0.56 h) in a 720 x 400 picture.
+        for ((feetX, heroH) in listOf(0.24f * 720 to 0.74f * 400, 0.30f * 720 to 0.56f * 400, 0f to 296f)) {
+            for (offset in listOf(-0.62f, 0.45f, 0.95f, 3f)) {
+                val unit = heroH * 0.34f
+                val x = CompanionRig.place(feetX, heroH, offset, 720f, unit)
+                assertTrue("left edge inside ($feetX, $offset)", x - CompanionRig.REACH * unit >= 0f)
+                assertTrue("right edge inside ($feetX, $offset)", x + CompanionRig.REACH * unit <= 720f)
+            }
+        }
+        assertEquals(50f, CompanionRig.place(0f, 1000f, 0f, 100f, 400f), 0f)
     }
 }

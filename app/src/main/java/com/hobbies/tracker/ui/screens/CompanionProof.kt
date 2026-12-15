@@ -41,12 +41,15 @@ object CompanionProof {
 
     var on by mutableStateOf(true)
     var action by mutableStateOf(CompanionAction.IDLE)
-    var forms by mutableIntStateOf(4)
-    var form by mutableIntStateOf(0)
-    /** The form an evolution clip starts from, and its start in motion time (set on the first frame after Evolve). */
-    @Volatile private var clipFrom: Int = -1
-    @Volatile private var clipStartT: Float = Float.NaN
-    @Volatile private var clipPending = false
+    var forms by mutableIntStateOf(4); private set
+    var form by mutableIntStateOf(0); private set
+    /**
+     * The evolution clip: the form it starts from (-1 = none) and its start in motion time (NaN = starts on the next
+     * frame). Changed only on the main thread (the chips, and the test hook switches to it), and [paint] reads each
+     * value once per frame (review M1).
+     */
+    private var clipFrom: Int = -1
+    private var clipStartT: Float = Float.NaN
 
     /** Hobbies Test hook: frames painted with companions, clips started and finished, the last pose's leg and wing turn. */
     @Volatile var frames: Long = 0; private set
@@ -54,42 +57,60 @@ object CompanionProof {
     @Volatile var clipsDone: Int = 0; private set
     @Volatile var lastPose: String = "none"; private set
     @Volatile var lastClip: String = "none"; private set
+    /** Where the two companions stood in the last frame, as fractions of the picture width (left edge, right edge of reach). */
+    @Volatile var lastReach: String = "none"; private set
 
     val active: Boolean get() = allowed && on
 
-    fun pickForms(n: Int) { forms = n.coerceIn(CompanionRig.FORM_COUNTS.first(), CompanionRig.FORM_COUNTS.last()); form = form.coerceAtMost(forms - 1); cancelClip() }
-    fun pickForm(i: Int) { form = i.coerceIn(0, forms - 1); cancelClip() }
+    /** Number of forms (3, 4 or 5); the current form is lowered first so a frame never sees form >= forms. */
+    fun pickForms(n: Int) {
+        val k = n.coerceIn(CompanionRig.FORM_COUNTS.first(), CompanionRig.FORM_COUNTS.last())
+        cancelClip(); form = form.coerceAtMost(k - 1); forms = k
+    }
+    fun pickForm(i: Int) { cancelClip(); form = i.coerceIn(0, forms - 1) }
+    val clipRunning: Boolean get() = clipFrom >= 0
 
     /** Next form with the local clip; tapping again while it plays skips it (D217: skippable). Final form: back to start. */
     fun evolve() {
         if (clipFrom >= 0) { cancelClip(); return }
         if (form >= forms - 1) { form = 0; return }
-        clipFrom = form; form += 1; clipPending = true; clipsStarted++
+        clipStartT = Float.NaN; clipFrom = form; form += 1; clipsStarted++
     }
 
-    private fun cancelClip() { if (clipFrom >= 0) clipsDone++; clipFrom = -1; clipPending = false; clipStartT = Float.NaN }
+    private fun cancelClip() { if (clipFrom >= 0) clipsDone++; clipFrom = -1; clipStartT = Float.NaN }
 
-    /** Paints both companions at motion time [t]; [still] = Motion Off / Remove animations (no clip, one pose). */
+    /**
+     * Paints both companions at motion time [t]; [still] = Motion Off / Remove animations (no clip, one pose).
+     * The clip runs on motion time, so in calm hours (half speed) it lasts about 6 s instead of 3 s, like all motion.
+     */
     fun paint(c: Canvas, st: LivingScene.Stage, t: Float, still: Boolean) {
-        val shape = CompanionRig.form(form, forms)
+        val n = forms
+        val now = form.coerceIn(0, n - 1)
+        var from = clipFrom
         var clip: CompanionRig.Clip? = null
-        if (clipFrom >= 0) {
-            if (still) cancelClip()
+        if (from >= 0) {
+            if (still || from >= n) { cancelClip(); from = -1 }
             else {
-                if (clipPending) { clipStartT = t; clipPending = false }
+                // A new clip, or a card rebuilt with its motion clock back at 0 (review F3): start the clip now.
+                if (clipStartT.isNaN() || t < clipStartT) clipStartT = t
                 val k = CompanionRig.clip(t - clipStartT)
-                if (k.done) cancelClip() else clip = k
+                if (k.done) { cancelClip(); from = -1 } else clip = k
             }
         }
-        val from = if (clip != null) CompanionRig.form(clipFrom, forms) else null
+        val shape = CompanionRig.form(now, n)
+        val fromShape = if (clip != null) CompanionRig.form(from, n) else null
         val unit = st.heroH * 0.34f
+        val birdUnit = unit * 0.85f
+        val quadX = CompanionRig.place(st.feetX, st.heroH, 0.45f, st.w, unit)
+        val birdX = CompanionRig.place(st.feetX, st.heroH, 0.95f, st.w, birdUnit)
         val quad = CompanionRig.pose(BodyPlan.QUAD, action, t)
         val bird = CompanionRig.pose(BodyPlan.BIRD, action, t + 1.3f)
-        CompanionPainter.draw(c, looks.getValue(BodyPlan.QUAD), BodyPlan.QUAD, shape, quad, st.feetX - st.heroH * 0.62f, st.feetY, unit, st.lightLeft, clip, from)
-        CompanionPainter.draw(c, looks.getValue(BodyPlan.BIRD), BodyPlan.BIRD, shape, bird, st.feetX + st.heroH * 0.55f, st.feetY, unit * 0.85f, st.lightLeft, clip, from)
+        CompanionPainter.draw(c, looks.getValue(BodyPlan.QUAD), BodyPlan.QUAD, shape, quad, quadX, st.feetY, unit, st.lightLeft, clip, fromShape)
+        CompanionPainter.draw(c, looks.getValue(BodyPlan.BIRD), BodyPlan.BIRD, shape, bird, birdX, st.feetY, birdUnit, st.lightLeft, clip, fromShape)
         frames++
         lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.2f", quad.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: 0f, bird.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, quad.dx)
         lastClip = clip?.let { String.format(java.util.Locale.ROOT, "glow=%.2f,mix=%.2f", it.glow, it.mix) } ?: "none"
+        lastReach = String.format(java.util.Locale.ROOT, "%.3f,%.3f", (quadX - CompanionRig.REACH * unit) / st.w, (birdX + CompanionRig.REACH * birdUnit) / st.w)
     }
 }
 
