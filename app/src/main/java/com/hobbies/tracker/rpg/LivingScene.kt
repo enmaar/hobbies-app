@@ -92,6 +92,7 @@ object LivingScene {
     private val screen = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
     private val m = Matrix()
     private val r = RectF()
+    private val mc = Matrix()
 
     /** The hero's pose at time [t] (breathing scale and sway around the feet, plus the camera), in layer pixels. */
     fun heroMatrix(L: Layers, t: Float, tun: SceneTuning, out: Matrix = Matrix()): Matrix {
@@ -111,9 +112,18 @@ object LivingScene {
         out.postScale(z, z, L.w / 2f, L.h / 2f)
     }
 
-    /** Paints the scene at motion time [t] (seconds) into [c], which is [Layers.w] x [Layers.h] pixels. */
+    /**
+     * Where the companions stand (P5-08p): the hero's feet and height in picture pixels, and the light's side.
+     * [companions] gets the canvas already moved with the middle layer (home and hero), so they share its parallax.
+     */
+    data class Stage(val w: Float, val feetX: Float, val feetY: Float, val heroH: Float, val lightLeft: Boolean)
+
+    /**
+     * Paints the scene at motion time [t] (seconds) into [c], which is [Layers.w] x [Layers.h] pixels.
+     * [companions] (P5-08p, Hobbies Test only) paints in front of the hero and behind the fireflies and foreground.
+     */
     @Synchronized
-    fun draw(c: Canvas, L: Layers, t: Float, tun: SceneTuning) {
+    fun draw(c: Canvas, L: Layers, t: Float, tun: SceneTuning, companions: ((Canvas, Stage) -> Unit)? = null) {
         val p = paint
         p.reset(); p.isAntiAlias = true; p.isFilterBitmap = true
         c.save(); c.clipRect(0f, 0f, L.w.toFloat(), L.h.toFloat())
@@ -157,6 +167,15 @@ object LivingScene {
         p.alpha = (255 * tun.rim * (0.85f + 0.15f * b) * L.light.strength).roundToInt().coerceIn(0, 255)
         c.drawBitmap(L.rim, m, p)
         p.xfermode = null; p.alpha = 255
+
+        // 5b. Companions (P5-08p proof), on the same ground and in the same light as the hero.
+        if (companions != null) {
+            mc.reset(); camera(L, t, tun, SceneMotion.MID, mc)
+            c.save(); c.concat(mc)
+            companions(c, Stage(L.w.toFloat(), L.feetX, L.feetY, L.heroH, L.light.x < 0.5f))
+            c.restore()
+            p.reset(); p.isAntiAlias = true; p.isFilterBitmap = true
+        }
 
         // 6. Fireflies (dusk, night) or dust in the light (dawn, day); the front ones move faster and are bigger.
         p.xfermode = if (SceneMotion.fireflies(L.sky)) add else screen
