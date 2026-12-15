@@ -310,12 +310,21 @@ object HeroCreator {
 
     /**
      * Closeout F04: the phone really decodes every pack picture (at a quarter of its size, so it stays small in memory);
-     * a picture Android can't show is refused before anything is kept (its size was checked against the header already).
+     * a picture Android can't show is refused before anything is kept (its size was checked against the header already),
+     * and so is a character picture whose corners aren't see-through (D318: never a box).
      */
     private fun decodes(b: ByteArray, p: HeroPack.Picture): Boolean {
         val o = BitmapFactory.Options().apply { inSampleSize = 4 }
         val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, o) ?: return false
-        try { return bmp.width > 0 && bmp.height > 0 && p.width > 0 } finally { bmp.recycle() }
+        try {
+            if (bmp.width <= 0 || bmp.height <= 0 || p.width <= 0) return false
+            // D318: a character picture really is cut out (its four corners are see-through), never a box.
+            if (p.slot in HeroPack.CUTOUT) {
+                val xs = listOf(0, bmp.width - 1); val ys = listOf(0, bmp.height - 1)
+                if (xs.any { x -> ys.any { y -> android.graphics.Color.alpha(bmp.getPixel(x, y)) > 8 } }) return false
+            }
+            return true
+        } finally { bmp.recycle() }
     }
 
     private fun copyBounded(i: java.io.InputStream, o: java.io.OutputStream) {
