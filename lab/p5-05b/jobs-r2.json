@@ -1,0 +1,41 @@
+{
+ "note": "P5-05b wardrobe round 2 (D204): the look reached now (weapon tier 3, armour band 1) + the next weapon tier + the next armour band; the chosen hero look (D197) + the app's own Monk art.",
+ "jobs": [
+  {
+   "key": "w-base-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick",
+    "app/src/main/assets/hero/monk/body_b.webp"
+   ],
+   "prompt": "The same original adult male monk hero as in the first reference picture: keep his face, hair with the rose-pink ribbon, skin, build, clothing colours and painting style exactly, redrawn fresh as a new full-body painting. He now wears light armour: a fitted dark chainmail vest worn under the cream wrap tunic, leather bracers and a studded leather belt under the rose-pink sash. On his hands: Tiger Claws: curved steel claw blades over cream hand wraps, striped orange-and-black leather bindings. This is his look today. Front three-quarter view, whole body visible from head to feet, a calm, confident expression, standing in a relaxed ready stance. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "w-w4-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick",
+    "app/src/main/assets/hero/monk/weapon_4.webp"
+   ],
+   "prompt": "The same original adult male monk hero as in the first reference picture: keep his face, hair with the rose-pink ribbon, skin, build, clothing colours and painting style exactly, redrawn fresh as a new full-body painting. He now wears light armour: a fitted dark chainmail vest worn under the cream wrap tunic, leather bracers and a studded leather belt under the rose-pink sash. On his hands: Jade Fists: polished carved green jade knuckle guards bound with gold cord, a soft jade-green spirit glow. His weapon has just evolved: the new fists are clearly grander than steel claws. Front three-quarter view, whole body visible from head to feet, a calm, confident expression, standing in a relaxed ready stance. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "w-a2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@pick",
+    "app/src/main/assets/hero/monk/body_c.webp"
+   ],
+   "prompt": "The same original adult male monk hero as in the first reference picture: keep his face, hair with the rose-pink ribbon, skin, build, clothing colours and painting style exactly, redrawn fresh as a new full-body painting. He now wears heavier armour: polished steel shoulder guards and steel bracers over a reinforced quilted plum gi with silver knightly trim, the rose-pink sash kept. On his hands: Tiger Claws: curved steel claw blades over cream hand wraps, striped orange-and-black leather bindings. His armour has just evolved to a clearly sturdier, more distinguished set. Front three-quarter view, whole body visible from head to feet, a calm, confident expression, standing in a relaxed ready stance. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and grounded fantasy tone, not chibi, not cute, no text, no letters, no logos, no watermark, no frame."
+  }
+ ]
+}

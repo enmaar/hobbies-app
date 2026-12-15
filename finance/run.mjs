@@ -19,6 +19,7 @@ import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
 import * as companions from "./lab-p5-08p.mjs";
 import * as heroes from "./lab-p5-04b.mjs";
+import * as paid from "./lab-p5-paid.mjs";
 import { paidLabAllowed } from "./openai-provider.mjs";
 
 const require = createRequire(import.meta.url);
@@ -146,10 +147,12 @@ async function cmdExport() {
 /** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), "p5-08p" (D313, the companion pieces)
  * or "p5-08p-epic" (D315, the epic repaint per D314). */
 const companionVariant = () => ({ "p5-08p": "first", "p5-08p-epic": "epic" })[variant()] ?? null;
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS].includes(v)) throw new Error("unknown run variant"); return v; };
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES].includes(v)) throw new Error("unknown run variant"); return v; };
 /** P5-04b (D196): the hero rounds; approve with any of them writes the one shared hero envelope. */
 const HERO_VARIANTS = ["p5-04b-c1", "p5-04b-c2", "p5-04b-c3", "p5-04b-s1", "p5-04b-s2"];
 const heroVariant = () => (HERO_VARIANTS.includes(variant()) ? variant().slice(7) : null);
+/** P5-05b / P5-07b / P5-08b (D204, D330, D331): the first real paid pictures, one envelope per run. */
+const paidVariant = () => (paid.VARIANT_NAMES.includes(variant()) ? variant() : null);
 
 async function cmdApprove() {
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
@@ -157,19 +160,23 @@ async function cmdApprove() {
   try {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
-    const ids = heroVariant()
+    const ids = paidVariant()
+      ? await paid.approveEnvelope(c, { ownerWords: words, source, variant: paidVariant() })
+      : heroVariant()
       ? await heroes.approveEnvelope(c, { ownerWords: words, source })
       : companionVariant()
       ? await companions.approveEnvelope(c, { ownerWords: words, source, variant: companionVariant() })
       : await approveEnvelope(c, { ownerWords: words, source, variant: variant() });
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
     await c.query("reset role");
-    say(`envelope written: ${ids.length} approvals (${heroVariant() ? "P5-04b hero pictures" : companionVariant() ? `P5-08p companions, ${variant()}` : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+    say(`envelope written: ${ids.length} approvals (${paidVariant() ? `${paid.runOf(paidVariant()).run.decision.id} ${paidVariant()}` : heroVariant() ? "P5-04b hero pictures" : companionVariant() ? `P5-08p companions, ${variant()}` : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
   } finally { await c.end(); }
 }
 
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
+  const pv = paidVariant();
+  if (pv) return generatePaid(pv);
   const hv = heroVariant();
   const cv = companionVariant();
   const lab = hv ? heroes : cv ? companions : null;
@@ -195,6 +202,33 @@ async function cmdGenerate() {
       try { say(`looks kept in the encrypted cache: ${heroes.looksOut(outDir, need("LAB_CACHE_DIR"), process.env.OPENAI_API_KEY)}`); }
       catch (e) { say(`looks NOT kept in the cache (${e.message}); tell Claude`); }
     }
+    const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
+    if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
+    await c.end();
+  }
+  const settled = results.filter((r) => r.status === "settled").length;
+  const early = results.length < jobs.length || results.some((r) => !["settled", "already_done"].includes(r.status));
+  say(`images settled this run: ${settled}; already done before: ${results.filter((r) => r.status === "already_done").length}; ` +
+    `jobs planned: ${jobs.length}; stopped early: ${early ? "YES" : "no"}`);
+  if (early) throw new Error("the run stopped early (see the line above); nothing after that point was sent. Tell Claude.");
+}
+
+/** P5-05b / P5-07b / P5-08b: one pass through the journal; the wardrobe first takes the chosen look (D197) from the cache. */
+async function generatePaid(pv) {
+  const jobs = paid.loadJobs(".", undefined, { variant: pv });
+  const fx = await ecbUsdRate();
+  const outDir = need("LAB_OUT_DIR");
+  if (paid.usesPick(pv)) heroes.pickIn(need("LAB_CACHE_DIR"), outDir, paid.HERO_PICK, process.env.OPENAI_API_KEY);
+  const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
+  const gateways = [];
+  let results = [];
+  try {
+    results = await paid.generate(c, { jobs, variant: pv, apiKey: process.env.OPENAI_API_KEY, fx, outDir, log: say, gateways });
+  } finally {
+    const late = gateways.flatMap((g) => g.lateAnswers);
+    let t;
+    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => { t = setTimeout(r, 120000); })]);
+    clearTimeout(t);
     const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
     await c.end();

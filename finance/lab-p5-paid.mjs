@@ -1,0 +1,200 @@
+// P5-05b / P5-07b / P5-08b lab part (owner cards 2026-12-15 23:10 UTC): the first real paid pictures for the wardrobe
+// (D204 "A: up to EUR 2, 8 pictures"), the boss stages (D330 "A: up to EUR 3, 12 pictures") and the companions (D331
+// "A: up to EUR 7, 30 pictures"), through the same journal, gateway and adapter as P4-10, P5-08p and P5-04b. Each run has
+// its own category, envelope and decision, written into the journal ONCE ever (like D196 after its closeout F03), so no
+// approval can pay for another run and an expired or revoked one never turns into fresh money.
+// Words (hobbies-privacy-guard, D223): generic and public. Wardrobe = the app's own Monk art + gear names; bosses = the
+// app's own creature kinds (Encounters.CREATURES); companions = original creatures by genre, never a title, a note, a
+// rating, a date or a habit. Which companion slot belongs to which title is kept outside this public repository.
+// Pictures never public: the workflow encrypts every output to the lab viewing key; no artifact.
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { Gateway } from "./gateway.mjs";
+import { openaiProvider, dims, OPENAI_PROVIDER_ACCOUNT, QUOTE_VERSION, QUOTE_DATE, safeName, promptFits } from "./openai-provider.mjs";
+
+export const MODEL = "gpt-image-2.5-flare";
+export const MAX_ATTEMPTS = 2;
+export const VALID_DAYS = 14;
+/** Worst case per request as in P4-10 (60 cents); the envelope amount is the real cap. */
+export const MAX_REQUEST_CENTS = 60;
+export const SIZES = ["1024x1024", "1024x1536", "1536x1024"];
+/** The app's own hero art (public in this repository) that a wardrobe job may show the model. */
+export const ART_DIR = "app/src/main/assets/hero/";
+/** D197: the owner's chosen hero look (P5-04b round c1, look 1); kept only in the encrypted P5-04b cache. */
+export const HERO_PICK = "c1-r1";
+
+export const RUNS = Object.freeze({
+  wardrobe: Object.freeze({
+    decision: Object.freeze({ id: "D204", words: "A: up to EUR 2, 8 pictures" }),
+    category: "lab_wardrobe", requests: 8, amountCents: 200, lock: 505204, tag: "p5-05b",
+    // Round 1 = the look reached now (base) + the next weapon tier + the next armour band; round 2 = one redo of the
+    // three if the owner's taste card asks for it. 2 x 3 = 6 of the 8 requests; the rest stays unused.
+    variants: Object.freeze({
+      "p5-05b-r1": { file: "lab/p5-05b/jobs-r1.json", count: 3, key: /^w-(base|w4|a2)-r1$/ },
+      "p5-05b-r2": { file: "lab/p5-05b/jobs-r2.json", count: 3, key: /^w-(base|w4|a2)-r2$/ },
+    }),
+  }),
+  boss: Object.freeze({
+    decision: Object.freeze({ id: "D330", words: "A: up to EUR 3, 12 pictures" }),
+    category: "lab_boss", requests: 12, amountCents: 300, lock: 507330, tag: "p5-07b",
+    // 6 boss kinds x (stage 1 + stage 2 painted ahead); stage 2 draws on stage 1 (same creature).
+    variants: Object.freeze({ "p5-07b": { file: "lab/p5-07b/jobs.json", count: 12, key: /^b-[a-z]+(-[a-z]+)*-st[12]$/ } }),
+  }),
+  companion: Object.freeze({
+    decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
+    category: "lab_companion_real", requests: 30, amountCents: 700, lock: 508331, tag: "p5-08b",
+    // 6 companions x (1 evolution sheet + 4 piece sheets that draw on it), D314 epic forms.
+    variants: Object.freeze({ "p5-08b": { file: "lab/p5-08b/jobs.json", count: 30, key: /^c[1-6]-(look|form[1-4])$/ } }),
+  }),
+});
+
+export const VARIANT_NAMES = Object.values(RUNS).flatMap((r) => Object.keys(r.variants));
+export function runOf(variant) {
+  const e = Object.entries(RUNS).find(([, r]) => r.variants[variant]);
+  if (!e) throw new Error("unknown paid picture variant");
+  return { name: e[0], run: e[1], v: e[1].variants[variant] };
+}
+export const usesPick = (variant) => runOf(variant).name === "wardrobe";
+
+export function loadJobs(repoRoot = ".", file, { variant } = {}) {
+  const { v } = runOf(variant);
+  const jobs = JSON.parse(readFileSync(join(repoRoot, file ?? v.file), "utf8")).jobs;
+  checkJobs(jobs, variant, repoRoot);
+  return jobs.map((j) => ({ ...j, refs: (j.refs ?? []).map((r) => (r === "@pick" ? `@output:hero-${HERO_PICK}` : r)) }));
+}
+
+/**
+ * Exactly the planned jobs: cheap model, medium, opaque (the flat grey is cut out later, D318). References: a wardrobe
+ * job draws on the pick plus at most one piece of the app's own art; a boss stage 2 or a companion piece sheet draws only
+ * on an EARLIER output of this run.
+ */
+export function checkJobs(jobs, variant, repoRoot = ".") {
+  const { name, v } = runOf(variant);
+  if (!Array.isArray(jobs)) throw new Error("jobs: not a list");
+  if (jobs.length !== v.count) throw new Error(`jobs: ${jobs.length} jobs, this run allows exactly ${v.count}`);
+  const keys = new Set();
+  for (const j of jobs) {
+    if (!v.key.test(j.key ?? "")) throw new Error("jobs: key outside this run " + j.key);
+    if (keys.has(j.key)) throw new Error("jobs: duplicate key " + j.key);
+    if (j.model !== MODEL) throw new Error("jobs: model outside the plan in " + j.key);
+    if (!SIZES.includes(j.size)) throw new Error("jobs: size outside the plan in " + j.key);
+    if (j.quality !== "medium") throw new Error("jobs: quality outside the plan in " + j.key);
+    if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
+    if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
+    if (!/flat, plain, even light grey/.test(j.prompt)) throw new Error("jobs: a figure needs the flat grey background for its cut-out (D318) in " + j.key);
+    const refs = j.refs ?? [];
+    if (refs.length > 2) throw new Error("jobs: more than 2 references in " + j.key);
+    if (name === "wardrobe") {
+      if (refs[0] !== "@pick") throw new Error("jobs: a wardrobe look must draw on the chosen hero first, in " + j.key);
+      for (const r of refs.slice(1))
+        if (!r.startsWith(ART_DIR) || r.includes("..") || !existsSync(join(repoRoot, r))) throw new Error("jobs: a second reference must be the app's own hero art, in " + j.key);
+    } else {
+      for (const r of refs)
+        if (!r.startsWith("@output:") || !keys.has(r.slice(8))) throw new Error("jobs: a reference must name an EARLIER job of this run in " + j.key);
+      if (name === "boss" && j.key.endsWith("-st2") && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2$/, "-st1")}`))
+        throw new Error("jobs: stage 2 must draw on its own stage 1, in " + j.key);
+      if (name === "companion" && /-form[1-4]$/.test(j.key) && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-form[1-4]$/, "-look")}`))
+        throw new Error("jobs: a piece sheet must draw on its own evolution sheet, in " + j.key);
+    }
+    keys.add(j.key);
+  }
+}
+
+export const logicalKey = (job, variant) => { const { run } = runOf(variant); return `${run.category}:${run.tag}/${job.key}:s1#1`; };
+
+/** lab-admin: the run's decision with the owner's exact card words, written ONCE ever for its category. */
+export async function approveEnvelope(admin, { ownerWords, source, variant, now = new Date() }) {
+  const { run } = runOf(variant);
+  const d = run.decision;
+  if (!ownerWords || !ownerWords.trim() || !source || !source.trim()) throw new Error("the owner's exact words and their source are required");
+  if (ownerWords.trim() !== d.words) throw new Error(`these aren't the owner's ${d.id} words ("${d.words}"); a new envelope needs a new owner decision`);
+  const from = now.toISOString(), until = new Date(now.getTime() + VALID_DAYS * 86400000).toISOString();
+  await admin.query("begin");
+  try {
+    await admin.query("select pg_advisory_xact_lock($1)", [run.lock]);
+    const ever = (await admin.query("select count(*)::int n from fin.v_approval where $1 = any(categories)", [run.category])).rows[0];
+    if (ever.n) throw new Error(`${d.id} was already written into the journal (${ever.n} approval(s) for ${run.category}); it is never written again. A new envelope needs a new owner decision.`);
+    const r = await admin.query(
+      "select fin.approve('INITIAL/LAB', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false) as id",
+      [run.amountCents, OPENAI_PROVIDER_ACCOUNT, MODEL, [run.category], MAX_REQUEST_CENTS, run.requests, MAX_ATTEMPTS, from, until,
+        d.words, `${d.id}: ${source.trim()}`]);
+    await admin.query("commit");
+    return [r.rows[0].id];
+  } catch (err) {
+    await admin.query("rollback").catch(() => {});
+    throw err;
+  }
+}
+
+async function approvalId(gw, category) {
+  const r = (await gw.query(
+    `select id from fin.v_approval_limits where provider_account = $1 and model = $2 and $3 = any(categories) and not revoked
+       and valid_from <= now() and valid_until > now() and account = 'INITIAL/LAB'`, [OPENAI_PROVIDER_ACCOUNT, MODEL, category])).rows;
+  if (r.length !== 1) throw new Error(`expected exactly one live ${category} approval, found ${r.length}`);
+  return r[0].id;
+}
+
+/** lab-send: one pass; settled jobs are skipped (never paid twice); stops at the first unclear answer. */
+export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = globalThis.fetch, fx, outDir, repoRoot = ".", env = process.env,
+  timeoutMs = 300000, log = () => {}, gateways = [] }) {
+  const { run } = runOf(variant);
+  const results = [];
+  try {
+    // A reference to the pick must be on this runner before anything is reserved (cache missing: nothing sent).
+    for (const j of jobs) for (const r of j.refs ?? []) {
+      if (r === `@output:hero-${HERO_PICK}` && !existsSync(join(outDir ?? "", safeName(r.slice(8)) + ".png")))
+        throw new Error("the chosen hero look isn't on this runner (cache missing); nothing was sent. Tell Claude.");
+    }
+    const approval = await approvalId(gwDb, run.category);
+    for (const job of jobs) {
+      const key = logicalKey(job, variant);
+      const intent = (await gwDb.query("select fin.intent_by_key($1) as i", [key])).rows[0].i;
+      if (intent && intent.status === "DONE") { results.push({ key: job.key, status: "already_done" }); log(`${job.key}: already done, skipped`); continue; }
+      if (intent && intent.status !== "ACTIVE") { results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status }); break; }
+      // A job that draws on an earlier output needs that file on this runner: a re-run on a new runner stops unsent.
+      for (const r of job.refs ?? []) if (r.startsWith("@output:") && !existsSync(join(outDir ?? "", safeName(r.slice(8)) + ".png"))) {
+        results.push({ key: job.key, status: "stopped", reason: "the earlier picture it draws on isn't on this runner" });
+        log(`${job.key}: stopped, the earlier picture it draws on isn't on this runner; nothing sent. Tell Claude.`);
+        return results;
+      }
+      const provider = openaiProvider(job, { apiKey, fetchImpl, outDir, repoRoot });
+      const id = intent ? intent.id : (await gwDb.query(
+        "select fin.create_intent($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, 'synthetic-lab-art', null) as id",
+        [key, approval, run.category, OPENAI_PROVIDER_ACCOUNT, job.model, QUOTE_VERSION, QUOTE_DATE, JSON.stringify(dims()), fx.rate, fx.date])).rows[0].id;
+      const gw = new Gateway({ db: gwDb, provider, worker: `${run.tag}-lab`, timeoutMs, env });
+      gateways.push(gw);
+      const t0 = Date.now();
+      const r = await gw.run(id);
+      const ms = Date.now() - t0;
+      const att = r.attempt ? (await gwDb.query("select output_sha256 from fin.v_attempt where id = $1", [r.attempt])).rows[0] : null;
+      const status = r.status === "settled" && !att?.output_sha256 ? "settled_without_image" : r.status;
+      results.push({ key: job.key, status, ms, why: r.why ?? r.reason ?? null, sha256: att?.output_sha256 ?? null,
+        file: status === "settled" ? safeName(job.key) + ".png" : null });
+      log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
+      if (status !== "settled") break;
+    }
+  } finally {
+    if (outDir) {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, "results.json"), JSON.stringify({ quote: QUOTE_VERSION, fxDate: fx?.date, results }, null, 2));
+      try { writeFileSync(join(outDir, "paid-provenance.json"), JSON.stringify(provenance(jobs, results, outDir, variant, env), null, 1)); }
+      catch (e) { log(`provenance NOT written (${e.message}); tell Claude`); }
+    }
+  }
+  return results;
+}
+
+const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
+
+/** What this run made: per settled picture its key, journal key, journal hash and file hash (hashes and keys only). */
+export function provenance(jobs, results, outDir, variant, env = process.env) {
+  const pickFile = join(outDir, `hero-${HERO_PICK}.png`);
+  return {
+    kind: "p5-paid-provenance", format: 1, run: env.GITHUB_RUN_ID ?? null, variant,
+    pickSha256: usesPick(variant) && existsSync(pickFile) ? sha(pickFile) : null,
+    outputs: results.filter((r) => r.status === "settled" && r.file && existsSync(join(outDir, r.file))).map((r) => ({
+      key: r.key, logicalKey: logicalKey(jobs.find((j) => j.key === r.key), variant), journalSha256: r.sha256, fileSha256: sha(join(outDir, r.file)),
+    })),
+  };
+}
