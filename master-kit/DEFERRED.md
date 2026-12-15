@@ -498,3 +498,9 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - The visible story is re-read when the hero changes, not on every story change: a choice picked in the story may still read "waiting" until the next hero refresh. Key it on a story-change signal when the story UI lands.
 - The story rows appear one frame after the line (Room read); reserve space if it shows on the phone.
 - The AI game master (P6-04) must pass the same `GameMaster.validate`, banned words included.
+
+## P5-08p (companion rig proof), review lows, 2026-12-15 (for the product renderer P5-08a)
+- Per-frame allocations in the proof painter (glow RadialGradient per call, cache-key strings, String.format for the hook): cache or pre-build in the product renderer.
+- `CompanionRig.REACH` is an estimate (true final reach incl. snout, tail, sleep marks and squash is ~1.6 units vs 1.45) and `place()` ignores the camera zoom: measure real extents per plan when the clamp matters.
+- Calm hours, driving (clips wait in the vault, D187) and bedtime (sleep pose, clips wait, D188) for companions are product-renderer rules, not in the proof; in calm hours the clip runs on motion time (~6 s).
+- One global proof state: two scenes drawing at once with different clocks would restart a clip each frame (proof only).

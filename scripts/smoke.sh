@@ -2590,7 +2590,7 @@ a=$(hook --es test_p508p get); sleep 3; b=$(hook --es test_p508p get)
 p508p "companions are painted while the Hero scene is shown" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 10 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
 p508p "the scene itself is built without an error" "$(val "$(hook --es test_scene get)" ERROR)" "none"
 reach=$(val "$b" REACH)
-p508p "both companions, walk range and final size included, stay inside the picture ($reach)" "$(echo "$reach" | awk -F, '{print ($1 >= 0 && $2 <= 1) ? "yes" : "no"}')" "yes"
+p508p "both companions, walk range and final size included, stay inside the picture ($reach)" "$(echo "$reach" | awk -F, '{print (NF == 2 && $1 + 0 >= 0 && $2 + 0 <= 1) ? "yes" : "no"}')" "yes"
 for act in WALK SIGNATURE JUMP; do
   hook --es test_p508p set:action=$act > /dev/null; sleep 1
   a=$(hook --es test_p508p get); sleep 1; b=$(hook --es test_p508p get)
