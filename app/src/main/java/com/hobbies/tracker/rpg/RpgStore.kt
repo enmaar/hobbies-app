@@ -31,6 +31,8 @@ class RpgStore(private val context: Context) {
         const val SAVE_FAILED = "Couldn't save. Nothing was spent."
         /** P4-14b: the safety copy written before the hero's first favourite, look or Cozy mark. */
         const val SAFETY_TAG = "p414b"
+        /** P5-02b: the safety copy made once before the switch-over to saved quests and raids. */
+        const val SWITCH_TAG = "p502b"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -106,6 +108,13 @@ class RpgStore(private val context: Context) {
     /** Hobbies Test only (P414bHooks): the next safety copy fails, to prove the fail-closed path on a device. */
     @Volatile internal var failNextCopyForTest = false
 
+    /**
+     * P5-02b: the save (restore generation + hero replacement generation) the switch-over safety copy was made for in this
+     * app run, so a round that fails to save doesn't copy again. Closeout F04: bound to that save: after a restore or an
+     * online replacement the restored hero needs its own checked copy before it can switch.
+     */
+    @Volatile internal var switchCopyFor: MarkGuard.Token? = null
+
     /** True while the favourite picker and the Cozy switch can be used (not during a restore or on a read-only hero). */
     fun canMark(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && Stable.canMark(_state.value)
 
@@ -134,6 +143,60 @@ class RpgStore(private val context: Context) {
         )
         WidgetUpdater.update(context)
         return r
+    }
+
+    // ------------------------------------------------------------------ P5-02b: replace / skip a quest, personal goals
+
+    /**
+     * Replaces (once) or skips today's open quest [key]. Nothing is paid or taken: no gold, XP, streak or HP change.
+     * Checked again on the saved hero under the lock (a done slot is locked). True when saved.
+     */
+    suspend fun questAction(key: String, replace: Boolean): Boolean {
+        if (!canMark()) return false
+        // Closeout F03: bound to the save it starts on BEFORE anything is read; a restore or online replacement after this
+        // point makes the whole action a no-op (checked again in the locked save).
+        val gen = markGuard.current() ?: return false
+        runCatching { process(expectGen = gen) }
+        val repo = context.repo
+        val prefs = repo.prefs.get()
+        val snap = repo.snapshotNow().let { it.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(it.items, prefs.ui.offMoments)) }
+        if (!markGuard.still(gen)) return false
+        var ok = false
+        val c = book.update { st ->
+            if (!Stable.canMark(st) || com.hobbies.tracker.backup.RestoreGuard.active || !markGuard.still(gen)) return@update st
+            val now = System.currentTimeMillis()
+            // Review F1/F4: only today's saved slots change. The hero is worked out only to know which quests are done;
+            // nothing else it computes (surprise rolls, XP book, bosses) is saved here: that is the reward round's job.
+            val h = Rpg.hero(snap, st, prefs.unlocked, prefs.streakFreeze, now)
+            val today = h.clock.gameDay(now)
+            val day = Stable.dayKey(today)
+            if (st.stable.assign[day] == null) return@update st
+            val locked = QuestBook.lockedKeys(today, h.quests.filter { it.done }.map { it.key }.toSet(), st.claimed)
+            val active = snap.items.filter { it.status == com.hobbies.tracker.data.Status.ACTIVE }.map { it.moment }.toSet()
+            val n = if (replace) QuestBook.replace(st.stable, today, key, active, locked, now) else QuestBook.skip(st.stable, today, key, locked)
+            val a = n?.assign?.get(day)
+            if (a == null) st else { ok = true; st.copy(stable = st.stable.copy(assign = st.stable.assign + (day to a))) }
+        }
+        WidgetUpdater.update(context)
+        return ok && c.outcome == HeroBook.Outcome.SAVED
+    }
+
+    /** Adds a personal goal (D180). True when saved. */
+    suspend fun addGoal(g: PersonalGoal): Boolean = goalWrite { st -> if (st.stable.goals.any { it.id == g.id }) null else st.copy(stable = st.stable.copy(goals = st.stable.goals + g)) }
+
+    /** Changes one goal ([GoalBook.pause], [GoalBook.skip], [GoalBook.edit]…). True when saved. */
+    suspend fun changeGoal(id: String, f: (PersonalGoal) -> PersonalGoal?): Boolean = goalWrite { st -> GoalBook.update(st, id, f) }
+
+    private suspend fun goalWrite(f: (RpgState) -> RpgState?): Boolean {
+        if (!canMark()) return false
+        // Closeout F03: bound to the save it started on; a restore or online replacement in between changes nothing.
+        val gen = markGuard.current() ?: return false
+        var ok = false
+        val c = book.update { st ->
+            if (!Stable.canMark(st) || com.hobbies.tracker.backup.RestoreGuard.active || !markGuard.still(gen)) st
+            else f(st)?.also { ok = true } ?: st
+        }
+        return ok && c.outcome == HeroBook.Outcome.SAVED
     }
 
     // ------------------------------------------------------------------ rewards
@@ -171,14 +234,24 @@ class RpgStore(private val context: Context) {
         // Surprises wait quietly at night and while driving; they're shown together later.
         val calm = com.hobbies.tracker.system.QuietHours.isQuiet() || com.hobbies.tracker.ui.fx.Motion.driving(prefs)
         val now = System.currentTimeMillis()
+        // P5-02b (D182): before the switch-over to saved quests and raids, one checked safety copy (fail closed).
+        // Closeout F04: the copy counts only for the save it was made of (restore + replacement generation); the locked save
+        // below refuses a round whose restore generation moved, and [switchSave] refuses one whose hero was replaced.
+        val switchSave = markGuard.current()
+        val switchOk = switchSave != null && switchSave.restore == restoreGen && (switchCopyFor == switchSave || (!QuestBook.switched(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, SWITCH_TAG)
+        }.onFailure { CrashLog.error(context, "P5-02b safety copy", it) }.isSuccess).also { if (it) switchCopyFor = switchSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
             if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) { stale = true; return@update start }
             // P4-14b closeout F01-R: a mark's round saves nothing once its save is gone (restore, or the hero replaced online).
             if (expectGen != null && !markGuard.still(expectGen)) { stale = true; return@update start }
+            // Closeout F04: a switch-over copy made of another save (hero replaced online since) never switches this one.
+            val switchOk = switchOk && markGuard.still(switchSave!!)
             // B03a: the hero comes back migrated (once) and with its stable inputs brought up to date; that is saved too.
-            val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, protect = book.paidAfter(readTick))
+            val (hero, events0) = RewardRound.prepare(start, snap, prefs.unlocked, prefs.streakFreeze, now, protect = book.paidAfter(readTick), switchOk = switchOk)
             // P4-07 closeout (finding 5): an event id is paid (and celebrated) once, also if it came twice.
             val events = events0.distinctBy { it.id }
             val base = hero.state

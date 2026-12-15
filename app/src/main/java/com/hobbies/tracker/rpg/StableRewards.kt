@@ -98,6 +98,27 @@ data class StableRewards(
      * so dropping a mark would bring old penalties back. Empty = Adventure since the start.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val modes: List<ModeMark> = emptyList(),
+    /**
+     * P5-02b (D179, D182): the saved daily quests from [questsFrom] on, game day (ISO) -> its slots. Written once, at the
+     * first reward round that sees the day; never rewritten by later hobby, title, favourite or Cozy changes. Days before
+     * [questsFrom] keep using [quests] exactly as before. Same 35-day window.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val assign: Map<String, DayAssign> = emptyMap(),
+    /** P5-02b: the saved weekly raids from [raidsFrom] on, Monday (ISO) -> its targets. Kept 6 weeks. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val raids: Map<String, WeekAssign> = emptyMap(),
+    /** P5-02b switch-over: the first game day (ISO) on the new quest rules ("" = not switched yet). Set once. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val questsFrom: String = "",
+    /** P5-02b switch-over: the first RPG week (its Monday, ISO) on the new raid rules ("" = not switched yet). Set once. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val raidsFrom: String = "",
+    /** P5-02b (D180): the owner's personal goals (ids `goal_<32 hex>`, D128 kind `goal`). Never hard-deleted. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val goals: List<PersonalGoal> = emptyList(),
+    /**
+     * P5-02b closeout F01: the day after the newest saved quest day dropped from the 35-day window, never moved back (ISO
+     * day; "" = none yet): a clock set back can't reopen a day whose saved record was already dropped.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val questFloor: String = "",
+    /** P5-02b closeout F01: the same for raid weeks (the Monday after the newest dropped week; never moved back). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val raidFloor: String = "",
 )
 
 /** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */
@@ -397,7 +418,7 @@ object Stable {
      */
     fun markTime(st: RpgState, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
         val s = st.stable
-        val questDay = s.quests.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.maxOrNull()
+        val questDay = (s.quests.keys + s.assign.keys).mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.maxOrNull()
         val questStart = questDay?.atTime(DayRules.RESET_HOUR, 0)?.atZone(zone)?.toInstant()?.toEpochMilli() ?: 0L
         return maxOf(
             maxOf(now, s.favs.lastOrNull()?.at ?: 0L, s.looks.lastOrNull()?.at ?: 0L, s.modes.lastOrNull()?.at ?: 0L, s.zones.lastOrNull()?.from ?: 0L),
@@ -561,13 +582,16 @@ object Stable {
         val from = openQuestFrom(s, start, today)
         val q = s.quests.filterKeys { runCatching { !LocalDate.parse(it).isBefore(from) }.getOrDefault(false) }.toMutableMap()
         var d = from
-        while (!d.isAfter(today)) { q.getOrPut(dayKey(d)) { Rpg.questKeys(d, active) }; d = d.plusDays(1) }
+        // P5-02b (D182): a day with a saved assignment (from the switch-over on, or rebuilt from its claims) gets no
+        // `quests` entry: the assignment is the only record read for it.
+        while (!d.isAfter(today)) { if (dayKey(d) !in s.assign) q.getOrPut(dayKey(d)) { Rpg.questKeys(d, active) }; d = d.plusDays(1) }
         return if (q == s.quests) s else s.copy(quests = q)
     }
 
     fun openQuestFrom(s: StableRewards, start: LocalDate, today: LocalDate): LocalDate {
         val fromDay = runCatching { LocalDate.parse(s.fromDay) }.getOrDefault(today)
-        return listOf(start, fromDay, today.minusDays(QUEST_WINDOW_DAYS)).max()
+        val floor = runCatching { LocalDate.parse(s.questFloor) }.getOrNull()
+        return listOfNotNull(start, fromDay, today.minusDays(QUEST_WINDOW_DAYS), floor).max()
     }
 
     /** Fixes the golden day of [day]'s week once that day has come (or a log on it is rolled). */

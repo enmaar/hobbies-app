@@ -33,6 +33,11 @@ data class Snapshot(
      * opens a new run.
      */
     val replays: Set<String> = emptySet(),
+    /**
+     * P5-02b closeout F03: when the history was read (wall clock; 0 = not known, as in tests built by hand). A personal goal
+     * created or changed after it is never settled from this copy (a title added after the read is not missing).
+     */
+    val readAt: Long = 0,
 ) {
     companion object {
         /** B03b: the day clock of a save without a hero: the phone's zone, and the switch-over moment kept in the settings. */

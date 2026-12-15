@@ -137,7 +137,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P4-07 (auditable reward ledger) internal reviews, 2026-12-09
 | Source | Item | Proposed home | Status |
 |---|---|---|---|
-| P4-07 review A-F3 / C / D | After a fold, a second payment of an id whose first payment was folded is not caught by the audit (invariant 2); `claimed` still blocks it in practice. Possible fix: keep a hash set of folded reward ids in the checkpoint | rethink (before the ledger reaches 4,000 entries) | Open |
+| P4-07 review A-F3 / C / D | After a fold, a second payment of an id whose first payment was folded is not caught by the audit (invariant 2); `claimed` still blocks it in practice. Possible fix: keep a hash set of folded reward ids in the checkpoint | rethink (before the ledger reaches 4,000 entries) | Done in P5-02b (D183, Phase 4 audit item 7): `foldedIds`; folds made before P5-02b stay uncovered (their entries are gone) |
 | P4-07 review C-3 | A correction whose linked payment is not among the kept entries (before the checkpoint or folded) is left out of invariant 2; its money still counts in invariant 1 | rethink | Open (accepted limit) |
 | P4-07 review A-F5 | Heroes from before B03a get checkpoint peakLevel / XP book 0 (the checkpoint is made before that round's migration); records only, no money | rethink | Open |
 | P4-07 review A-F6 | DEF-19 uses a 60-second grace ("finished within 60 s of being added" = added already finished), a refinement of the approved D142 wording | owner note at review | **Done (P4-07 closeout, `34cc41b`)**: strict D142 boundary `finishedAt <= addedAt` |
@@ -473,6 +473,26 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Frontier sampled on hero/title changes, not per log entry (safe side).
 - Wall script is a text fence (aliases or `with(Story)` could pass); Kotlin `internal` can't fence packages in one module. Revisit if story UI grows.
 - P5-01 closeout lows: `unlockIdOf` on a crafted negative id part fails closed with a generic code; `ent-bound-node` / trigger-mismatch refusals have no dedicated test.
+
+## P5-02b (saved quests, raid, goals) deferred, 2026-12-14
+
+| Source | Finding | When | Status |
+|---|---|---|---|
+| D182 | Adaptive quest sizes, easy tier, busy day, goal reward / minimum work / weekly cap: simulator + owner numbers card | P5-02b follow-up | Open |
+| D183 (4) | Quest eligibility is the picks going when a day is first assigned, not a reconstructed start-of-day state (no pick history exists); harmless while sizes are fixed, revisit with adaptive sizes | numbers follow-up | Open |
+| design 3.5 | "Series" goals need a series field the items don't have | rethink | Open |
+| design 3.1 | The next reward bar shows no personal goals while goals pay nothing | numbers follow-up | Open |
+| P5-02b review A-F5 | After the switch-over the week before the switch-over week is never judged again: a late or offline log for it arriving after the update's first round can no longer clear that raid (design §3.2) | rethink | Open (accepted by design) |
+| P5-02b review A-F8 | The ledger checkpoint's `foldedIds` grows by about 19 bytes per folded reward id (same order as `claimed`) | rethink | Open |
+| P5-02b review B-F4 note | After an in-app restore of a pre-switch backup in the same app run, the switch-over is stamped again without a new safety copy (the restore made its own) | rethink | Done in the ChatGPT closeout (F04): the copy is bound to the save it was made of |
+| P5-02b review r2 B-N1 | A quest paid and then undone still shows Skip; tapping it only says "Couldn't skip" (nothing changes) | numbers follow-up | Open |
+| P5-02b review r2 A-N4 | A +1 landing in the same instant as a Swap tap can make a just-finished quest look unlocked; at worst that one quest's pay is lost, never paid twice | rethink | Open |
+| P5-02b review r2 A-N3 | The device check builds today's saved day through the test hook; the reward round's own first assignment is proved by unit tests only (the emulator can't wait for 04:00) | rethink | Open (accepted) |
+| P5-02b closeout final B | A clock set more than 35 days forward for one round, then corrected, closes today and the current raid week (their records were dropped); the app can't tell a mistaken jump from real time passing | rethink | Open |
+| P5-02b closeout A-2 / B | Old-rule days (before `questsFrom`) still pay their 3 fixed keys even if claims for other keys of that day were joined; unchanged legacy path, reaches back 35 days only | rethink | Open |
+| P5-02b closeout A-3 | `addGoal` builds the goal from lists the screen read earlier; a restore in that gap can add a goal for a title that is gone (it is then skipped; goals pay nothing) | numbers follow-up | Open |
+| P5-02b closeout A-4/A-5 | A second correction of a folded id already at net 0 is ignored (never written today); a `hash:n` entry is read as a plain hash by the never-released f7350c8 Hobbies Test build | rethink | Open |
+| P5-02b closeout final note | A day never recorded during a real gap of more than 35 days can still be planned if the clock is later set back into that gap | rethink | Open |
 
 ## P5-02c (local game master), review lows
 - The visible story is re-read when the hero changes, not on every story change: a choice picked in the story may still read "waiting" until the next hero refresh. Key it on a story-change signal when the story UI lands.

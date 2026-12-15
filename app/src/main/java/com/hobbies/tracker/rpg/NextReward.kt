@@ -22,7 +22,8 @@ import kotlin.math.max
  * The default line is the exact candidate with the smallest share left; the owner's pin (a device display setting,
  * [com.hobbies.tracker.data.RewardBarPrefs]) wins while it exists. The wording never says "almost", "so close" or
  * "one more"; nothing is rounded to look closer (amounts left are rounded UP).
- * Not here yet: personal goals (P5-02b) and owed story chapters (after P5-01).
+ * Not here yet: personal goals (P5-02b: they pay nothing until the owner's numbers card, so they are not rewards yet)
+ * and owed story chapters (after P5-01).
  */
 object NextReward {
     enum class Confidence { EXACT, ABOUT, UNKNOWN, REACHED, AFFORD }
@@ -114,7 +115,8 @@ object NextReward {
                 if (left == 0) Confidence.AFFORD else Confidence.EXACT, share(left.toDouble(), cost.toDouble())))
         }
         // Today's quests: units left per open quest; done but not yet paid = reached.
-        h.quests.filter { it.id !in claimed }.forEach { q ->
+        // P5-02b: skipped and closed quests can't pay, so they are not candidates.
+        h.quests.filter { it.id !in claimed && !it.skipped && it.state != QuestBook.CLOSED }.forEach { q ->
             val key = q.id.substringAfterLast(':')
             val unit = questUnit(key)
             val left = (q.target - q.progress).coerceAtLeast(0.0)
@@ -122,14 +124,14 @@ object NextReward {
                 if (left <= 0.0) Confidence.REACHED else Confidence.EXACT, share(left, q.target)))
         }
         val questAllId = h.quests.firstOrNull()?.id?.split(':')?.getOrNull(1)?.let { "questall:$it" }
-        if (h.quests.isNotEmpty() && questAllId != null && questAllId !in claimed) {
+        if (h.quests.isNotEmpty() && h.questBonusOpen && questAllId != null && questAllId !in claimed) {
             val open = h.quests.count { !it.done }
             add(Candidate("questall", "🏅", "the all-quests bonus", open.toDouble(), UNIT_QUESTS,
                 if (open == 0) Confidence.REACHED else Confidence.EXACT, share(open.toDouble(), h.quests.size.toDouble())))
         }
         // This week's raid: time and different hobbies; the larger share left decides.
         val r = h.raid
-        if (r.id !in claimed) {
+        if (r.id !in claimed && !r.closed) {
             val minLeft = (r.targetMinutes - r.minutes).coerceAtLeast(0)
             val hobLeft = (r.targetMoments - r.moments).coerceAtLeast(0)
             val s = max(share(minLeft.toDouble(), r.targetMinutes.toDouble()) ?: 0.0, share(hobLeft.toDouble(), r.targetMoments.toDouble()) ?: 0.0)
