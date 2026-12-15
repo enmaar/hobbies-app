@@ -58,16 +58,16 @@ object LivingScene {
     }
 
     /** Builds the layers for [hero] at [w] x [h] pixels (the scene keeps the 720 x 400 shape). Slow: call off the main thread. */
-    fun build(ctx: Context, hero: Hero, w: Int, h: Int, sky: String, style: SceneStyle, frameColor: Int?, withWeapon: Boolean): Layers {
+    fun build(ctx: Context, hero: Hero, w: Int, h: Int, sky: String, style: SceneStyle, frameColor: Int?, withWeapon: Boolean, figure: android.graphics.Bitmap? = null): Layers {
         val tun = SceneMotion.tuning(style, com.hobbies.tracker.ui.fx.MotionLevel.FULL) ?: error("STILL has no layers")
         val light = SceneMotion.light(sky)
         val bg = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.BACKGROUND), tun.tone, far = true)
         val far = depthOfField(bg, (w * tun.farBlur).roundToInt(), cinematic = tun.tone > 0f)
         if (tun.haze > 0f) haze(far, light, tun.haze)
         val home = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HOME), tun.tone)
-        val heroLayer = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HERO, heroShadow = false), tun.tone)
+        val heroLayer = toned(HeroArt.render(ctx, hero, w, h, null, sky, withWeapon, parts = HeroArt.HERO, heroShadow = false, figure = figure), tun.tone)
         val frame = frameColor?.let { HeroArt.render(ctx, hero, w, h, it, sky, withWeapon, parts = HeroArt.FRAME) }
-        val feet = HeroArt.heroFeet(ctx, hero, w, h, sky)
+        val feet = HeroArt.heroFeet(ctx, hero, w, h, sky, figure != null)
         val rim = rimLight(heroLayer, light, w)
         val front = if (tun.foreground) foreground(bg, w, h, tun.frontTop) else null
         bg.recycle()

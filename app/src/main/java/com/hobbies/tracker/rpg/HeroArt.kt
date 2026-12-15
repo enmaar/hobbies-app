@@ -43,6 +43,8 @@ object HeroArt {
     fun render(
         ctx: Context?, h: Hero, w: Int = 720, ht: Int = 400, frame: Int? = null, sky: String = currentSky(), withWeapon: Boolean = true,
         parts: Int = ALL, heroShadow: Boolean = true,
+        /** P5-04a: the shown universal hero's scene figure (one whole-body picture at the Monk's place), or null = class look. */
+        figure: Bitmap? = null,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, ht, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -61,7 +63,8 @@ object HeroArt {
         }
 
         if (parts and HERO != 0) {
-            if (heroArt != null) drawHeroImage(c, p, h, heroArt, w, ht, ground, withWeapon, heroShadow)
+            if (figure != null) drawFigure(c, p, figure, w, ht, ground, heroShadow)
+            else if (heroArt != null) drawHeroImage(c, p, h, heroArt, w, ht, ground, withWeapon, heroShadow)
             else drawHero(c, p, h, w * 0.30f, ground, ht * 0.56f)
         }
 
@@ -82,9 +85,9 @@ object HeroArt {
     const val ALL = BACKGROUND or HOME or HERO or FRAME
 
     /** D146: where the hero stands in a [render] of [w] x [ht]: feet x, ground y, and the hero's height. */
-    fun heroFeet(ctx: Context?, h: Hero, w: Int, ht: Int, sky: String): FloatArray {
+    fun heroFeet(ctx: Context?, h: Hero, w: Int, ht: Int, sky: String, figure: Boolean = false): FloatArray {
         val art = ctx?.let { HeroArtAssets.get(it) }
-        val painted = h.cls?.let { art?.hero(it) } != null
+        val painted = figure || h.cls?.let { art?.hero(it) } != null
         val ground = if (art?.background(sky) != null) ht * 0.90f else ht * 0.80f
         return if (painted) floatArrayOf(w * 0.24f, ground + ht * 0.01f, ht * 0.74f) else floatArrayOf(w * 0.30f, ground, ht * 0.56f)
     }
@@ -143,6 +146,21 @@ object HeroArt {
         val m = Matrix()
         m.setPolyToPoly(floatArrayOf(wa[0], wa[1], wa[2], wa[3]), 0, floatArrayOf(fx, fy, ex, ey), 0, 2)
         return WeaponPose(weapon, m, fx, fy)
+    }
+
+    /**
+     * P5-04a (design §3.3): the universal hero as one whole-body figure, at the painted Monk's place and height (feet at
+     * x 24 %, 74 % of the height), keeping its own proportions. Gear stays in the gear list; no weapon is laid over it.
+     */
+    private fun drawFigure(c: Canvas, p: Paint, fig: Bitmap, w: Int, ht: Int, ground: Float, shadow: Boolean) {
+        val bh = ht * 0.74f; val s = bh / fig.height.coerceAtLeast(1); val bw = fig.width * s
+        val cx = w * 0.24f
+        val left = cx - bw / 2; val top = ground + ht * 0.01f - bh
+        if (shadow) {
+            p.shader = RadialGradient(cx, ground + ht * 0.005f, bw * 0.42f, 0x77000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.save(); c.scale(1f, 0.16f, cx, ground + ht * 0.005f); c.drawCircle(cx, ground + ht * 0.005f, bw * 0.42f, p); c.restore(); p.shader = null
+        }
+        c.drawBitmap(fig, null, RectF(left, top, left + bw, top + bh), p)
     }
 
     private fun drawHeroImage(c: Canvas, p: Paint, h: Hero, art: HeroArtAssets.ClassArt, w: Int, ht: Int, ground: Float, withWeapon: Boolean = true, shadow: Boolean = true) {

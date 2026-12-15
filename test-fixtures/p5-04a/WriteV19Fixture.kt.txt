@@ -1,0 +1,29 @@
+package com.hobbies.tracker.gen
+
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.rpg.RewardVault
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.Vault
+import com.hobbies.tracker.rpg.VaultEntry
+import org.junit.Test
+import java.io.File
+
+/** One-off: a synthetic backup written by the FORMAT-19 code (integration before P5-04a): a hero with a vault, no identity. */
+class WriteV19Fixture {
+    @Test fun write() {
+        val t0 = 1_796_040_000_000L
+        val item = Item(1, "Synthetic Manga", MediaType.MANGA, Moment.QUICK, Status.ACTIVE, chapter = 3, totalChapters = 100, addedAt = t0 - 86_400_000L)
+        val log = LogEntry(1, 1, Moment.QUICK, MediaType.MANGA, t0 - 3_600_000L, 6, 1.0, "PLUS")
+        val hero = RpgState(heroClass = "PALADIN", name = "Synthetic", startedAt = t0 - 86_400_000L, seed = 4242L, gold = 77, goldEarned = 77, lastLevel = 2,
+            home = 2, perks = mapOf("SCHOLAR" to 1), claimed = setOf("chest:1"),
+            vault = RewardVault(Vault.VERSION, listOf(VaultEntry("vault:chest:1", "chest:1", "surprise", t0 - 60_000, Vault.READY, Vault.PREVIEW, "Mystery chest", "+12 gold"))))
+        val text = BackupFormat.encode(BackupFormat.make(listOf(item), listOf(log), hero, PortableSettings(), true, "hobbies-test-format19", t0))
+        File("/tmp/v19-before-identity.json").writeText(text)
+    }
+}

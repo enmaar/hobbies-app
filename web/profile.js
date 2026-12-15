@@ -139,7 +139,16 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
     else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
     else if (r.kind === "status" && r.id === "phone") state.status = r.deleted ? null : { ...r.data, reportedAt: r.updated_at };
-    else if (r.kind === "rpg" && r.id === "hero") state.zones = r.deleted ? null : (r.data?.stable?.zones ?? null); // read only
+    else if (r.kind === "rpg" && r.id === "hero") {
+      state.zones = r.deleted ? null : (r.data?.stable?.zones ?? null); // read only
+      // P5-04a (D194): the hero's own words, read only (plain strings from the phone's summary; never written back).
+      const s = r.deleted ? null : r.data?.summary;
+      state.heroText = s && typeof s.heroDescription === "string" && s.heroDescription
+        ? { name: typeof r.data?.name === "string" ? r.data.name : "", description: s.heroDescription,
+            personality: typeof s.heroPersonality === "string" ? s.heroPersonality : "",
+            relationship: typeof s.heroRelationship === "string" ? s.heroRelationship : "" }
+        : null;
+    }
   }
 
   async function loadAll() {

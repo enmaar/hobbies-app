@@ -528,3 +528,13 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - `CompanionRig.REACH` is an estimate (true final reach incl. snout, tail, sleep marks and squash is ~1.6 units vs 1.45) and `place()` ignores the camera zoom: measure real extents per plan when the clamp matters.
 - Calm hours, driving (clips wait in the vault, D187) and bedtime (sleep pose, clips wait, D188) for companions are product-renderer rules, not in the proof; in calm hours the clip runs on motion time (~6 s).
 - One global proof state: two scenes drawing at once with different clocks would restart a clip each frame (proof only).
+
+## P5-04a (hero creator), 2026-12-15
+- P5-03b C08 item (golden v19 file before the next bump): DONE in P5-04a (`test-fixtures/p5-04a/v19-before-identity.json`).
+- Classless hero: rules support it; the Hero tab still asks for a class first (creator reached after a class is picked).
+- Draft content is not anchored (numbers are: version + rounds reserved, closeout F01, so no key repeats). **P5-04b entry condition** (review A-F2): a paid draft lost by a restore is re-asked in a NEW round (paid again, bounded by MAX_ROUNDS); decide in P5-04b whether lab journal dedup by `hid` + version + slot should reuse it instead.
+- Closeout reviews (2026-12-15), deferred: (a) online replacement keeps the local copy but not the online copy's higher per-version rounds (only matters after a writer-phone handover; P5-04b, before paid rounds); (b) `continues` rejects a writer phone's draft whose words were edited before pictures (local kept; writer phone's anchor still holds it); (c) `replaceFromCloud` doesn't write the anchor ahead (next change or opening the hero card does; two phones only); (d) an unreadable anchor is set aside (kept on disk, never read back) and rebuilt from the save, without a message: log + offer it in P5-04b.
+- "Bring back your hero" offers only the last hero worked on; other heroes are kept in the anchor (closeout F03) but need a picker (P5-04b earlier-heroes UI).
+- Living scene moves the figure as one piece; limbs, weapon tiers and evolution art are P5-05.
+- Web (`web/ids.js`) and connector (`supabase/functions/hobbies-mcp/ids.ts`) id kinds don't list `hid` (never minted/checked there); add with the next owner-merged connector change.
+- TalkBack / large-text check of the creator on a real phone: P5-04b taste session.

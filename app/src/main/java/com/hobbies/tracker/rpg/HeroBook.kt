@@ -202,14 +202,16 @@ class HeroBook(
      */
     suspend fun replaceFromCloud(s: RpgState): Boolean = lock.withLock {
         val cur = _state.value
-        if (cur.ledger.version >= Ledger.VERSION) {
+        // P5-04a: also a hero with an identity gets its checked copy first (design-check F1: "with a checked copy first").
+        if (cur.ledger.version >= Ledger.VERSION || !cur.identity.empty) {
             try { keepLedger(cur) } catch (e: Exception) {
                 report("hero ledger copy", e)
                 return@withLock false
             }
         }
         // P5-03b: the online row never carries the vault; this phone's vault stays (it was in the checked copy above).
-        try { replaceLocked(s.copy(vault = cur.vault), "recovery", imported = true) } catch (e: Exception) {
+        // P5-04a: the online identity never wipes or silently replaces this phone's (Identity.forReplace).
+        try { replaceLocked(s.copy(vault = cur.vault, identity = Identity.forReplace(cur.identity, s.identity)), "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.
             dropMark()

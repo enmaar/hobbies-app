@@ -1,0 +1,220 @@
+package com.hobbies.tracker.generation
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.hobbies.tracker.data.Ids
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.pictures.AssetVersion
+import com.hobbies.tracker.pictures.Libraries
+import com.hobbies.tracker.pictures.Registered
+import com.hobbies.tracker.rpg.AnchorHero
+import com.hobbies.tracker.rpg.AnchorPicture
+import com.hobbies.tracker.rpg.Identity
+import com.hobbies.tracker.rpg.IdentityAnchor
+import com.hobbies.tracker.rpg.IdentityAnchorFile
+import com.hobbies.tracker.rpg.IdentityPicture
+import com.hobbies.tracker.rpg.IdentitySpec
+import com.hobbies.tracker.rpg.MarkGuard
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.RpgStore.IdentityResult
+import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.system.CrashLog
+
+/**
+ * P5-04a (D191–D195): the hero creator's actions on the phone (the rules are [Identity] and [IdentityJobs]).
+ *
+ * C06: Hobbies Test only in this batch ([enabled]): the pictures come from the free mock gateway. The real app shows no
+ * creator and asks nothing until P5-04b's approved route, envelope (G07) and the owner's taste approval (G06 VDES-03).
+ * Every change goes through [com.hobbies.tracker.rpg.RpgStore.changeIdentity], bound to the save the creator was opened
+ * on (a restore or an online replacement voids it), with the safety copy before the first identity.
+ */
+object HeroCreator {
+    val enabled: Boolean get() = Generation.enabled
+
+    /** Design §3.1: never in the car, at bedtime or in quiet hours (night covers bedtime), and no notification ever. */
+    fun calm(prefs: Settings): Boolean = com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs)
+
+    fun words(r: IdentityResult): String? = when (r) {
+        IdentityResult.SAVED, IdentityResult.UNCHANGED -> null
+        IdentityResult.REFUSED -> "That can't be done right now."
+        IdentityResult.BLOCKED -> "Your hero can't change right now (a restore or another phone). Nothing is lost."
+        IdentityResult.NO_BACKUP -> "The safety copy couldn't be made, so nothing was changed. Try again later."
+        IdentityResult.FAILED -> "Couldn't save. Nothing is lost."
+    }
+
+    /**
+     * Every identity change: the anchor outside the save is written AHEAD inside the hero's write lock (external review
+     * F02); when it can't be, nothing is saved (FAILED). The library rows of the approved pictures are read first.
+     */
+    private suspend fun change(c: Context, t: MarkGuard.Token?, f: (RpgState) -> RpgState?): IdentityResult {
+        val probe = f(c.rpgStore.state.value)
+        val pics = probe?.let { pictures(c, it) }.orEmpty()
+        val dir = c.applicationContext.filesDir
+        return c.rpgStore.changeIdentity(t, keep = { n ->
+            IdentityAnchor.entry(n.identity, pics, System.currentTimeMillis())?.let { IdentityAnchor.keep(dir, it) }
+        }, f = f)
+    }
+
+    /** The library rows of the approved versions' chosen candidate and sheet pictures (what "Bring back" registers again). */
+    private suspend fun pictures(c: Context, st: RpgState): List<AnchorPicture> {
+        val approved = st.identity.versions.filter { it.state == Identity.APPROVED }
+        if (approved.isEmpty() || !Libraries.exists(c)) return emptyList()
+        return runCatching {
+            val lib = Libraries.get(c)
+            approved.flatMap { v -> v.sheet + v.candidates.filter { it.assetId == v.chosen } }
+                .mapNotNull { p -> lib.row(p.assetId, p.version) }.distinctBy { it.key }
+                .map { AnchorPicture(it.assetId, it.version, it.kind, it.sha256, it.bytes, it.mime, it.width, it.height, it.source, it.refs.sorted()) }
+        }.onFailure { CrashLog.error(c, "hero anchor pictures", it) }.getOrDefault(emptyList())
+    }
+
+    /** This save's hero in the anchor (its reservations), or null. */
+    private fun reserved(c: Context): AnchorHero? = c.rpgStore.state.value.identity.id.takeIf { it.isNotEmpty() }?.let { anchor(c)?.hero(it) }
+
+    suspend fun start(c: Context, t: MarkGuard.Token?): IdentityResult {
+        val a = reserved(c)
+        return change(c, t) { Identity.startDraft(it, System.currentTimeMillis(), { Ids.minted("hid") }, a) }
+    }
+
+    /** Review N1: a draft the anchor holds as approved since is refused (only "Bring back newer versions" moves it on). */
+    private suspend fun onDraft(c: Context, t: MarkGuard.Token?, v: Int, f: (RpgState, AnchorHero?) -> RpgState?): IdentityResult {
+        val a = reserved(c)
+        return change(c, t) { if (Identity.stale(it, v, a)) null else f(it, a) }
+    }
+
+    suspend fun edit(c: Context, t: MarkGuard.Token?, v: Int, d: String, p: String, r: String, spec: IdentitySpec?): IdentityResult =
+        onDraft(c, t, v) { st, _ -> Identity.edit(st, v, d, p, r, spec) }
+
+    /** Plans [reqs] (an existing request is found again, never doubled) and runs the queue so mock pictures arrive. */
+    private suspend fun plan(c: Context, reqs: List<GenRequest>) {
+        val q = Generation.get(c) ?: return
+        // Review A-F1: a failed write never crashes the screen; the next pump plans the same requests again.
+        reqs.forEach { r -> runCatching { q.plan(r) }.onFailure { CrashLog.error(c, "hero creator plan", it) } }
+    }
+
+    /** "Make pictures" / "Try again": the next candidate round, then its four requests. */
+    suspend fun makeCandidates(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
+        val r = onDraft(c, t, v) { st, a -> Identity.nextRound(st, v, IdentityJobs.MOCK_ROUTE, a) }
+        if (r != IdentityResult.SAVED) return r
+        val st = c.rpgStore.state.value
+        Identity.version(st.identity, v)?.let { plan(c, IdentityJobs.candidates(st.identity.id, it)) }
+        pump(c, t, v)
+        return r
+    }
+
+    /** The owner picks a candidate: CHOSEN, then the six sheet requests of the sheet round. */
+    suspend fun choose(c: Context, t: MarkGuard.Token?, v: Int, assetId: String): IdentityResult {
+        val r = onDraft(c, t, v) { st, a -> Identity.choose(st, v, assetId, a) }
+        if (r != IdentityResult.SAVED && r != IdentityResult.UNCHANGED) return r
+        val st = c.rpgStore.state.value
+        Identity.version(st.identity, v)?.let { plan(c, IdentityJobs.sheet(st.identity.id, it)) }
+        pump(c, t, v)
+        return r
+    }
+
+    suspend fun sheetAgain(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
+        val r = onDraft(c, t, v) { st, a -> Identity.nextSheetRound(st, v, a) }
+        if (r != IdentityResult.SAVED) return r
+        val st = c.rpgStore.state.value
+        Identity.version(st.identity, v)?.let { plan(c, IdentityJobs.sheet(st.identity.id, it)) }
+        pump(c, t, v)
+        return r
+    }
+
+    /**
+     * Runs the queue (a few passes: the mock answers at once) and attaches every READY picture of version [v]. Safe to
+     * repeat: the same picture is never attached twice; nothing is asked again.
+     */
+    suspend fun pump(c: Context, t: MarkGuard.Token?, v: Int): Int {
+        val q = Generation.get(c) ?: return 0
+        if (Identity.stale(c.rpgStore.state.value, v, reserved(c))) return 0 // review N1: nothing is asked for it
+        // Review A-F1: a round saved before its requests were planned (app killed in between) gets them now. Planning a
+        // request that exists finds it again (same key = same job), so this never makes a second job.
+        c.rpgStore.state.value.identity.let { id -> Identity.version(id, v)?.takeIf { it.state == Identity.DRAFT || it.state == Identity.CHOSEN }
+            ?.let { ver -> plan(c, IdentityJobs.candidates(id.id, ver) + IdentityJobs.sheet(id.id, ver)) } }
+        repeat(3) { runCatching { q.runOnce() }.onFailure { CrashLog.error(c, "hero creator queue", it) } }
+        val st = c.rpgStore.state.value
+        if (st.identity.id.isEmpty()) return 0
+        val (cands, sheet) = IdentityJobs.collect(q.jobs(), st.identity.id, v, Generation.history(c))
+        onDraft(c, t, v) { s, _ -> Identity.attach(Identity.attach(s, v, cands, sheet = false), v, sheet, sheet = true) }
+        return cands.size + sheet.size
+    }
+
+    /** "Use this hero": APPROVED and shown; the anchor holds it before the save does (F02). */
+    suspend fun approve(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
+        val now = System.currentTimeMillis()
+        return onDraft(c, t, v) { st, _ -> Identity.approve(st, v, now) }
+    }
+
+    /** Cancel the draft: its waiting jobs are cancelled too (anything already sent stays in the journal, rule 14). */
+    suspend fun cancel(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
+        val r = onDraft(c, t, v) { st, _ -> Identity.cancel(st, v) }
+        if (r != IdentityResult.SAVED) return r
+        val q = Generation.get(c) ?: return r
+        IdentityJobs.open(q.jobs(), c.rpgStore.state.value.identity.id, v).forEach { runCatching { q.cancel(it.jobId) } }
+        return r
+    }
+
+    suspend fun show(c: Context, t: MarkGuard.Token?, v: Int?): IdentityResult = change(c, t) { Identity.show(it, v) }
+
+    // ------------------------------------------------------------------ the anchor (AC 2b)
+
+    fun anchor(c: Context): IdentityAnchorFile? = IdentityAnchor.read(c.applicationContext.filesDir)
+
+    /**
+     * Brings the anchor up to date with the save's identity (opening the hero card; best effort, logged). Every change
+     * already wrote it ahead (F02); this only adds pictures that became READY in the library later.
+     */
+    suspend fun keepAnchor(c: Context) {
+        val st = c.rpgStore.state.value
+        val e = IdentityAnchor.entry(st.identity, pictures(c, st), System.currentTimeMillis()) ?: return
+        runCatching { IdentityAnchor.keep(c.applicationContext.filesDir, e) }.onFailure { CrashLog.error(c, "hero anchor", it) }
+    }
+
+    /** Registers [h]'s pictures again (the library finds the bytes it still has, or fetches them from their source). */
+    private suspend fun register(c: Context, h: AnchorHero) {
+        if (enabled) Generation.get(c) // its picture source must be registered before the library fetches from it
+        val lib = Libraries.get(c)
+        val now = System.currentTimeMillis()
+        for (p in h.pictures) runCatching {
+            val reg = lib.register(AssetVersion(p.assetId, p.version, p.kind, p.sha256, p.bytes, p.mime, p.width, p.height, p.source,
+                createdAt = now, refs = p.refs.toSet()))
+            if (reg is Registered.New || reg is Registered.Same) lib.fetch(p.assetId, p.version)
+        }.onFailure { CrashLog.error(c, "hero bring back", it) }
+    }
+
+    /**
+     * "Bring back your hero" after a restore of a save from before the hero: the SAME id and approved versions of the last
+     * hero this phone worked on come back (every other hero stays kept in the anchor, F03), and their pictures are
+     * registered again. Nothing is planned or asked: no new job, no new journal intent.
+     */
+    suspend fun bringBack(c: Context, t: MarkGuard.Token?): IdentityResult {
+        val h = anchor(c)?.lastApproved() ?: return IdentityResult.REFUSED
+        if (!c.rpgStore.state.value.identity.empty) return IdentityResult.REFUSED
+        register(c, h)
+        return change(c, t) { Identity.bringBack(it, h.identity) }
+    }
+
+    /** How many approved versions of this save's hero the anchor holds that the save lacks (closeout F03). */
+    fun recoverable(c: Context, st: RpgState): Int = Identity.recoverable(st, anchor(c)?.hero(st.identity.id)).size
+
+    /** "Bring back newer versions" after a restore of an older save of the same hero (closeout F03). */
+    suspend fun recover(c: Context, t: MarkGuard.Token?): IdentityResult {
+        val h = reserved(c) ?: return IdentityResult.REFUSED
+        if (Identity.recoverable(c.rpgStore.state.value, h).isEmpty()) return IdentityResult.REFUSED
+        register(c, h)
+        return change(c, t) { Identity.recover(it, h) }
+    }
+
+    // ------------------------------------------------------------------ pictures on screen
+
+    /** The picture's bitmap when it is READY in the library, else null (the class look is shown instead). */
+    suspend fun bitmap(c: Context, p: IdentityPicture?): Bitmap? {
+        if (p == null || !Libraries.exists(c)) return null
+        val f = runCatching { Libraries.get(c).openReady(p.assetId, p.version) }.getOrNull() ?: return null
+        return runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull()
+    }
+
+    /** The shown hero's scene figure, or null (class look). */
+    suspend fun figure(c: Context, st: RpgState): Bitmap? = Identity.shown(st.identity)?.let { bitmap(c, Identity.picture(it, "scene")) }
+}
