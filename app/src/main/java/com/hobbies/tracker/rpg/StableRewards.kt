@@ -127,8 +127,8 @@ data class StableRewards(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val winsFrom: Long = 0,
     /**
      * P5-03a closeout F02: the oldest game day (ISO) that can still pay a first win or combo; "" = none set yet. It is the
-     * surprise window's start each time days are closed, and never moves back, so a clock set back can't reopen a closed
-     * day. While a day is on or after it, the day's Undo shortfall ([undoShort]) is kept, so a late log can't pay it twice.
+     * day after the newest surprise-day record dropped from the window, and never moves back, so a clock set back can't
+     * reopen a closed day. While a day is on or after it, the day's Undo shortfall ([undoShort]) is kept, so a late log can't pay it twice.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val winsFloor: String = "",
 )
@@ -757,10 +757,15 @@ object Stable {
         val windowStart = today.minusDays(SURPRISE_WINDOW_DAYS)
         // P5-03a closeout F01: a day whose first win or combo is still inside its Undo window keeps its record until that
         // gift is settled ([Surprises.revokeUndone] needs the day's moments), so closing the day never takes a valid win back.
-        val held = st.recentSurprises.filterKeys { DayWins.isWin(it) }.values.mapNotNullTo(HashSet()) { it.day }
+        // (Also the wins this call paid: one paid for the day just before the window, by a redo across 04:00.)
+        val held = st.recentSurprises.filterKeys { DayWins.isWin(it) }.values.mapNotNullTo(HashSet()) { it.day } +
+            out.filter { DayWins.isWin(it.id) }.mapNotNull { it.day }
         val kept = days.filterKeys { it in held || runCatching { !LocalDate.parse(it).isBefore(windowStart) }.getOrDefault(false) }
-        // P5-03a closeout F02: days before the window are closed for wins for good (never moves back).
-        val floor = if (s.winsFrom > 0) maxOf(s.winsFloor, dayKey(windowStart)) else s.winsFloor
+        // P5-03a closeout F02: a day whose record is dropped is closed for wins for good: the floor moves to the day after
+        // the newest dropped record and never back (only past records actually dropped, like questFloor, so a clock once
+        // set forward can't close real days that never had a record).
+        val dropped = days.keys.filter { it !in kept }.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.maxOrNull()
+        val floor = if (s.winsFrom > 0 && dropped != null) maxOf(s.winsFloor, dayKey(dropped.plusDays(1))) else s.winsFloor
         return s.copy(surpriseDays = kept, sinceChest = since, pityOwed = owed, winsFloor = floor) to out
     }
 }

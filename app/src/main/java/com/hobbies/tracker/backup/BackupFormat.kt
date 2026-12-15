@@ -95,6 +95,8 @@ import java.security.MessageDigest
  *   seen and the frozen first-win/combo gold) and per recent gift `log` / `need` (what Undo checks). A format-17 app would
  *   drop them without a word (a redo could pay a different amount, Undo could not find a first win), so the version goes
  *   up and those apps refuse the file. v1–v17 files still restore exactly (empty fields are not written) and mean "off".
+ *   ChatGPT closeout F02 (same format, unreleased): `stable.winsFloor` (days before it never pay a first win or combo;
+ *   never moved back) and `stable.undoShort` entries now kept 8 days (a win's also while its day is open).
  */
 object BackupFormat {
     const val CURRENT = 18

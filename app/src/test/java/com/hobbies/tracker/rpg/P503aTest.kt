@@ -484,6 +484,28 @@ class P503aTest {
         }
     }
 
+    @Test fun closeoutF02_aWinShortfallOutlivesItsTimerWhileTheDayIsOpen_anOrdinaryOneDoesNot() {
+        val st = StableRewards(winsFloor = "2026-12-01")
+        val old = UndoShort(at = 0, gold = 12)
+        val now = 30 * day
+        assertTrue("day open: kept past 8 days", DayWins.keepShort(st, "first:2026-12-01", old, now))
+        assertTrue(DayWins.keepShort(st, "combo2:2026-12-05", old, now))
+        assertFalse("day closed: dropped", DayWins.keepShort(st, "first:2026-11-30", old, now))
+        assertFalse("ordinary surprise: 8 days only", DayWins.keepShort(st, "chest:42", old, now))
+        assertTrue(DayWins.keepShort(st, "chest:42", old, UndoShort.KEEP_MS - 1))
+    }
+
+    @Test fun closeoutF02_aClockOnceSetForwardDoesNotCloseRealDays() {
+        val s = sim(manga(), game())
+        val real = s.now
+        // The clock jumps 20 days forward: a +1 is rolled there, then undone; the clock is corrected.
+        s.now = real + 20 * day; val x = s.log(1); s.process(); s.later(min); s.undo(x)
+        s.now = real + day
+        val d = s.date()
+        s.log(1); s.log(2); s.process()
+        assertTrue("first:$d" in s.st.claimed && "combo2:$d" in s.st.claimed)
+    }
+
     @Test fun closeoutF02_aClockSetBackCannotReopenAClosedDay() {
         val s = sim(manga())
         val d = s.date()
