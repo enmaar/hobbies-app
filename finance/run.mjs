@@ -18,6 +18,7 @@ import { install } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
 import * as companions from "./lab-p5-08p.mjs";
+import * as heroes from "./lab-p5-04b.mjs";
 import { paidLabAllowed } from "./openai-provider.mjs";
 
 const require = createRequire(import.meta.url);
@@ -145,7 +146,10 @@ async function cmdExport() {
 /** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), "p5-08p" (D313, the companion pieces)
  * or "p5-08p-epic" (D315, the epic repaint per D314). */
 const companionVariant = () => ({ "p5-08p": "first", "p5-08p-epic": "epic" })[variant()] ?? null;
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic"].includes(v)) throw new Error("unknown run variant"); return v; };
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS].includes(v)) throw new Error("unknown run variant"); return v; };
+/** P5-04b (D196): the hero rounds; approve with any of them writes the one shared hero envelope. */
+const HERO_VARIANTS = ["p5-04b-c1", "p5-04b-c2", "p5-04b-c3", "p5-04b-s1", "p5-04b-s2"];
+const heroVariant = () => (HERO_VARIANTS.includes(variant()) ? variant().slice(7) : null);
 
 async function cmdApprove() {
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
@@ -153,23 +157,29 @@ async function cmdApprove() {
   try {
     await c.query("grant fin_owner_admin to current_user with set true, inherit false");
     await c.query("set role fin_owner_admin");
-    const ids = companionVariant()
+    const ids = heroVariant()
+      ? await heroes.approveEnvelope(c, { ownerWords: words, source })
+      : companionVariant()
       ? await companions.approveEnvelope(c, { ownerWords: words, source, variant: companionVariant() })
       : await approveEnvelope(c, { ownerWords: words, source, variant: variant() });
     const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
     await c.query("reset role");
-    say(`envelope written: ${ids.length} approvals (${companionVariant() ? `P5-08p companions, ${variant()}` : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+    say(`envelope written: ${ids.length} approvals (${heroVariant() ? "P5-04b hero pictures" : companionVariant() ? `P5-08p companions, ${variant()}` : "P4-10 stage 1"}); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
   } finally { await c.end(); }
 }
 
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
+  const hv = heroVariant();
   const cv = companionVariant();
-  const lab = cv ? companions : null;
-  const jobs = lab ? lab.loadJobs(".", undefined, { variant: cv }) : loadJobs(".", undefined, { variant: variant() });
+  const lab = hv ? heroes : cv ? companions : null;
+  const jobs = hv ? heroes.loadJobs(".", undefined, { variant: hv, heroPick: process.env.FIN_HERO_PICK })
+    : lab ? lab.loadJobs(".", undefined, { variant: cv }) : loadJobs(".", undefined, { variant: variant() });
   const fx = await ecbUsdRate();
-  const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const outDir = need("LAB_OUT_DIR");
+  // P5-04b: the picked look onto this runner BEFORE anything is reserved (missing or changed: nothing sent).
+  if (hv && heroes.isSheet(hv)) heroes.pickIn(need("LAB_CACHE_DIR"), outDir, process.env.FIN_HERO_PICK, process.env.OPENAI_API_KEY);
+  const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const gateways = [];
   let results = [];
   try {
@@ -180,6 +190,7 @@ async function cmdGenerate() {
     let t;
     if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => { t = setTimeout(r, 120000); })]);
     clearTimeout(t);
+    if (hv && !heroes.isSheet(hv)) say(`looks kept in the encrypted cache: ${heroes.looksOut(outDir, need("LAB_CACHE_DIR"), process.env.OPENAI_API_KEY)}`);
     const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
     await c.end();

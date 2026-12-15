@@ -21,11 +21,15 @@ on:
         type: choice
         options: [selfcheck, export, install, approve, generate, reconcile_total]
       variant:
-        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313) or p5-08p-epic (the epic repaint, D315)"
+        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313), p5-08p-epic (the epic repaint, D315), or the hero pictures (D196): p5-04b-c1/c2/c3 = 4 looks each, p5-04b-s1/s2 = the 6-picture sheet of your pick"
         required: false
         type: choice
         default: main
-        options: [main, compare, p5-08p, p5-08p-epic]
+        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2]
+      hero_pick:
+        description: "p5-04b-s1/s2 only: the look you picked, like c2-r1"
+        required: false
+        type: string
       owner_words:
         description: "approve only: your exact words from the decision card"
         required: false
@@ -192,8 +196,20 @@ jobs:
           node-version: 22
       - name: Database driver (exact versions and hashes from the committed lockfile)
         run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      # P5-04b (D196, D194 pictures never public): the looks are kept between runs ONLY in a workflow cache, encrypted by
+      # finance/lab-p5-04b.mjs inside the generate step (AES-256-GCM, key derived from the provider key that only this
+      # environment holds), so the sheet run can draw on the pick.
+      - name: P5-04b earlier looks (encrypted cache)
+        if: startsWith(inputs.variant, 'p5-04b')
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/hero-cache
+          key: p5-04b-hero-none
+          restore-keys: p5-04b-hero-
       - name: P4-10 stage 1, every image through the journal (stops at the first unclear answer)
         env:
+          FIN_HERO_PICK: ${{ inputs.hero_pick }}
+          LAB_CACHE_DIR: ${{ runner.temp }}/hero-cache
           FIN_DB_HOST: ${{ secrets.FIN_DB_HOST }}
           FIN_GATEWAY_PASSWORD: ${{ secrets.FIN_GATEWAY_PASSWORD }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -213,8 +229,29 @@ jobs:
             n=$(basename "$f" .png)
             echo "=====PNG $n"; base64 -w 4000 "$f"; echo "=====END $n"
           done
+      - name: P5-04b save the cache
+        if: always() && startsWith(inputs.variant, 'p5-04b-c')
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/hero-cache
+          key: p5-04b-hero-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: P5-04b pictures into the log, encrypted to Claude's lab viewing key (never readable in public)
+        if: always() && startsWith(inputs.variant, 'p5-04b')
+        env:
+          OUT: ${{ runner.temp }}/p4-10-images
+          # Public key; its private half is kept only in the owner's private project files.
+          RECIPIENT: age1qk8aj54dq7x6ggxy483f2gx6tp766y4ggadrsafgg5fpd5t0tczst06k6p
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          for f in "$OUT"/hero-*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            age -r "$RECIPIENT" -o "$RUNNER_TEMP/$n.age" "$f"
+            echo "=====AGE $n"; base64 -w 4000 "$RUNNER_TEMP/$n.age"; echo "=====END $n"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        # P5-04b: no artifact (anyone signed in could download plain pictures from a public repository).
+        if: always() && !startsWith(inputs.variant, 'p5-04b')
         with:
           name: p4-10-images
           path: ${{ runner.temp }}/p4-10-images
