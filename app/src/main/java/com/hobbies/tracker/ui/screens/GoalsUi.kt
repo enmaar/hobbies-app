@@ -74,7 +74,7 @@ internal fun GoalsCard(h: Hero, state: AppState) = Column {
                             if (g.kind == GoalBook.AMOUNT || g.kind == GoalBook.TIME) TextAction("Change", { editing = g })
                             TextAction("Pause", { change(g.id, GoalBook::pause) })
                         }
-                        GoalBook.PAUSED -> TextAction("Resume", { change(g.id, GoalBook::resume) })
+                        GoalBook.PAUSED -> TextAction("Resume", { change(g.id) { GoalBook.resume(it, System.currentTimeMillis()) } })
                     }
                     if (g.state != GoalBook.DONE) {
                         TextAction(if (g.pinned) "Unpin" else "Pin", { change(g.id) { GoalBook.pin(it, !g.pinned) } })

@@ -176,6 +176,8 @@ object GoalBook {
 
     fun pause(g: PersonalGoal) = if (g.state == ACTIVE) g.copy(state = PAUSED) else null
     fun resume(g: PersonalGoal) = if (g.state == PAUSED) g.copy(state = ACTIVE) else null
+    /** D291 (final review A1/B): a weekly goal resumed at [now] counts only work from then on, so paused weeks never pay later. */
+    fun resume(g: PersonalGoal, now: Long) = resume(g)?.let { if (it.period == WEEK) it.copy(vfrom = maxOf(it.vfrom, now)) else it }
     fun skip(g: PersonalGoal) = if (g.state == ACTIVE || g.state == PAUSED) g.copy(state = SKIPPED, pinned = false) else null
     fun pin(g: PersonalGoal, on: Boolean) = if (g.state == ACTIVE || g.state == PAUSED || !on) g.copy(pinned = on) else null
     /** Custom goals only: ticked by hand (pays nothing, D180). */

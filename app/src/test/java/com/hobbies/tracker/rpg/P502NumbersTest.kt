@@ -253,6 +253,9 @@ class P502NumbersTest {
         val w = DayRules.weekStart(dayOf(after))
         assertEquals(listOf("goal:" + "5".padStart(32, '0') + ":$w"), ev.map { it.id })
         assertTrue("paused: nothing while paused", pay(listOf(g.copy(state = GoalBook.PAUSED)), listOf(log(1, 1, after + hour, 130))).isEmpty())
+        // ... and the paused week never pays later: resuming counts only work from the resume on.
+        val resumed = GoalBook.resume(g.copy(state = GoalBook.PAUSED), after + 2 * hour)!!
+        assertTrue(pay(listOf(resumed), listOf(log(1, 1, after + hour, 130))).isEmpty())
         assertTrue("below an hour a week never pays", pay(listOf(goal(5, kind = GoalBook.TIME, period = GoalBook.WEEK, amount = 30.0)), listOf(log(1, 1, after + hour, 130))).isEmpty())
     }
 }

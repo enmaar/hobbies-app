@@ -498,3 +498,6 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - The visible story is re-read when the hero changes, not on every story change: a choice picked in the story may still read "waiting" until the next hero refresh. Key it on a story-change signal when the story UI lands.
 - The story rows appear one frame after the line (Room read); reserve space if it shows on the phone.
 - The AI game master (P6-04) must pass the same `GameMaster.validate`, banned words included.
+
+## P5-02b numbers (D291) final reviews, 2026-12-15
+- Goal week cap: a goal claim whose goal is missing from this copy (only possible after restoring an older copy that holds claims without their goals) uses room in every week, so goal pay can only be lower, never higher; two such claims stop goal pay for that copy. Safe; revisit if it ever shows up.

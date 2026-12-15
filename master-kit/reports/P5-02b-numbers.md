@@ -1,6 +1,6 @@
 # P5-02b numbers follow-up: sized quests, busy day, sized raid, goal pay (D291)
 
-**Status:** BUILT; internal reviews round 1 (A 8.7, B 8.8) → fixes applied → verification on the final code; then the targeted emulator run and one external ChatGPT review. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
+**Status:** technically accepted internally (A 8.7 → **9.2**, B 8.8 → **9.3** on the final code); waits for the targeted emulator run, one external ChatGPT review (rule 19: IDs) and the owner's merge. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
 **Numbers card:** "Balanced", 2026-12-15 00:11 UTC = **D291** (one combined card with P5-03a's first win and combos).
 **Branch:** `claude/project-thread-bls999` from `integration`. **Risk:** LOW-RISK (no backup format, no migration, no new
 saved fields). **Sync/IDs/save format: yes** — it activates the goal reward claim ids designed in D180 (`goal:<hex>`,
@@ -27,7 +27,7 @@ sized. Goals made before the card never pay (`PAY_FROM`), claim ids are paid onc
 
 ## Tests
 
-- Unit: full suite green locally (`./gradlew testDebugUnitTest`, 1,445 tests). The three P5-02b tests that pinned D182's
+- Unit: full suite green locally on the final code (`./gradlew testDebugUnitTest`, 1,446 tests, 0 failures). The three P5-02b tests that pinned D182's
   "today's sizes and 25 gold" now pin D291's numbers (one-hobby day pays 30; the three-hobby and N1 days log the hard
   quest's size); their intent (pay once, bonus needs three, the next day is planned again) is unchanged.
 - Simulator (`HOBBIES_SIM=1`, 5 seeds × 8 profiles, 1 year each; behaviour drawn without knowing the quests, so completion
@@ -63,4 +63,11 @@ edited P502bTest tests judged a legitimate update). Fixed on the final code:
 - Tests: replace test can't pass silently and checks the size; swap after busy keeps busy pay; a day saved on the old rule
   pays 25 through a full round and is never resized. Smoke: `pull-sized` counts from now; guard for zero hobbies.
 - Removed a stray `scripts/__pycache__` file from the branch; `__pycache__/` in `.gitignore`.
+
+## Final verification (round 2)
+
+Both reviewers re-checked the fix commit on fresh context: A **9.2**, B **9.3**, accept. Their one remaining point (a
+paused weekly goal could pay a paused week after resuming) was fixed right after: resuming a weekly goal moves its count
+start to the resume (`GoalBook.resume(g, now)`, with a test). The other note (unknown-goal claims lower the cap) is safe
+(pays only less) and is in `DEFERRED.md`.
 
