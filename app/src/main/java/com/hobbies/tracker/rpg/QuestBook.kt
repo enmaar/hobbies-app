@@ -117,7 +117,8 @@ object QuestBook {
         // moves just past the newest dropped record and never back, so a clock set back can't reopen it. It moves only
         // past records really dropped (not to the window's edge), so a clock set far FORWARD by mistake and corrected
         // costs at most the days whose records it dropped (today), never the days after.
-        val dropped = s.assign.keys.mapNotNull { parse(it) }.filter { it.isBefore(from) }.maxOrNull()
+        // Once switched, old-rule days (`quests`, read before [Stable.fixQuests] drops them) count too.
+        val dropped = (s.assign.keys + (if (switched(s)) s.quests.keys else emptySet())).mapNotNull { parse(it) }.filter { it.isBefore(from) }.maxOrNull()
         val floor = listOfNotNull(parse(s.questFloor), dropped?.plusDays(1)).maxOrNull()?.let { Stable.dayKey(it) } ?: s.questFloor
         val a = s.assign.filterKeys { k -> parse(k)?.let { !it.isBefore(from) } ?: false }.toMutableMap()
         var d = from

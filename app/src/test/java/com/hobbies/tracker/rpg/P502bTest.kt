@@ -539,4 +539,16 @@ class P502bTest {
         s.now = real + 6 * day; s.process()
         assertNotNull(s.st.stable.raids["2026-12-07"])
     }
+
+    @Test fun f01_clockSetBack_neverReplansAnOldRuleDayDroppedFromTheWindow() {
+        val s = sim(manga())
+        val old = Stable.dayKey(s.gameDay())
+        val before = s.st.stable.quests[old]!!
+        repeat(36) { s.days(1); s.process() }
+        assertNull(s.st.stable.quests[old])
+        s.items += game(); s.items += show()
+        s.now -= 20 * day; s.process()
+        val back = s.st.stable.quests[old]
+        assertTrue("a dropped old-rule day is never planned again with today's hobbies", back == null || back == before)
+    }
 }

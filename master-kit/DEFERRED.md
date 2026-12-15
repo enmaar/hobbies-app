@@ -484,10 +484,15 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | design 3.1 | The next reward bar shows no personal goals while goals pay nothing | numbers follow-up | Open |
 | P5-02b review A-F5 | After the switch-over the week before the switch-over week is never judged again: a late or offline log for it arriving after the update's first round can no longer clear that raid (design §3.2) | rethink | Open (accepted by design) |
 | P5-02b review A-F8 | The ledger checkpoint's `foldedIds` grows by about 19 bytes per folded reward id (same order as `claimed`) | rethink | Open |
-| P5-02b review B-F4 note | After an in-app restore of a pre-switch backup in the same app run, the switch-over is stamped again without a new safety copy (the restore made its own) | rethink | Open (accepted) |
+| P5-02b review B-F4 note | After an in-app restore of a pre-switch backup in the same app run, the switch-over is stamped again without a new safety copy (the restore made its own) | rethink | Done in the ChatGPT closeout (F04): the copy is bound to the save it was made of |
 | P5-02b review r2 B-N1 | A quest paid and then undone still shows Skip; tapping it only says "Couldn't skip" (nothing changes) | numbers follow-up | Open |
 | P5-02b review r2 A-N4 | A +1 landing in the same instant as a Swap tap can make a just-finished quest look unlocked; at worst that one quest's pay is lost, never paid twice | rethink | Open |
 | P5-02b review r2 A-N3 | The device check builds today's saved day through the test hook; the reward round's own first assignment is proved by unit tests only (the emulator can't wait for 04:00) | rethink | Open (accepted) |
+| P5-02b closeout final B | A clock set more than 35 days forward for one round, then corrected, closes today and the current raid week (their records were dropped); the app can't tell a mistaken jump from real time passing | rethink | Open |
+| P5-02b closeout A-2 / B | Old-rule days (before `questsFrom`) still pay their 3 fixed keys even if claims for other keys of that day were joined; unchanged legacy path, reaches back 35 days only | rethink | Open |
+| P5-02b closeout A-3 | `addGoal` builds the goal from lists the screen read earlier; a restore in that gap can add a goal for a title that is gone (it is then skipped; goals pay nothing) | numbers follow-up | Open |
+| P5-02b closeout A-4/A-5 | A second correction of a folded id already at net 0 is ignored (never written today); a `hash:n` entry is read as a plain hash by the never-released f7350c8 Hobbies Test build | rethink | Open |
+| P5-02b closeout final note | A day never recorded during a real gap of more than 35 days can still be planned if the clock is later set back into that gap | rethink | Open |
 
 ## P5-02c (local game master), review lows
 - The visible story is re-read when the hero changes, not on every story change: a choice picked in the story may still read "waiting" until the next hero refresh. Key it on a story-change signal when the story UI lands.
