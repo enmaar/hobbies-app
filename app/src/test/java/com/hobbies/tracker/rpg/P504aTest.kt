@@ -552,13 +552,19 @@ class P504aTest {
         return java.nio.ByteBuffer.allocate(12 + data.size).putInt(data.size).put(t).put(data).putInt(crc.toInt()).array()
     }
     private val pngSig = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
-    /** A real, whole PNG (RGB 8-bit); [filter] is every row's filter byte, [cut] bytes are cut off the zlib data. */
-    private fun realPng(w: Int = 64, h: Int = 96, seed: Int = 1, filter: Int = 0, cut: Int = 0, tail: ByteArray = ByteArray(0)): ByteArray {
+    /**
+     * A real, whole PNG (RGBA 8-bit, a see-through border = a D318 cut-out; [alpha] false: opaque RGB); [filter] is every
+     * row's filter byte, [cut] bytes are cut off the zlib data.
+     */
+    private fun realPng(w: Int = 64, h: Int = 96, seed: Int = 1, filter: Int = 0, cut: Int = 0, tail: ByteArray = ByteArray(0), alpha: Boolean = true): ByteArray {
         val raw = java.io.ByteArrayOutputStream()
-        repeat(h) { y -> raw.write(filter); repeat(w * 3) { x -> raw.write((x * seed + y) and 0xff) } }
+        repeat(h) { y -> raw.write(filter); repeat(w) { x ->
+            repeat(3) { c -> raw.write((x * seed + y + c) and 0xff) }
+            if (alpha) raw.write(if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) 0 else 255)
+        } }
         val z = java.io.ByteArrayOutputStream(); java.util.zip.DeflaterOutputStream(z).use { it.write(raw.toByteArray()) }
         val idat = z.toByteArray().let { it.copyOf(it.size - cut) }
-        val ihdr = java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(8).put(2).put(0).put(0).put(0).array()
+        val ihdr = java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(8).put(if (alpha) 6 else 2).put(0).put(0).put(0).array()
         return pngSig + chunk("IHDR", ihdr) + chunk("IDAT", idat) + chunk("IEND", ByteArray(0)) + tail
     }
     private fun pngBytes(seed: Int): ByteArray = realPng(seed = seed)
@@ -724,6 +730,12 @@ class P504aTest {
         // The phone's real decode refuses too (the hook answers false): nothing is kept.
         try { HeroPack.read(packZip().inputStream()) { _, p -> p.slot != "side" }; error("accepted an undecodable side") }
         catch (e: java.io.IOException) { assertTrue(e.message!!.contains("side")) }
+        // D318: a character picture without transparency (a box) is refused; the portrait may stay opaque.
+        assertNull(HeroPack.decodeProblem(realPng(alpha = false), "image/png"))
+        try { HeroPack.read(packZip(swap = "scene" to realPng(alpha = false)).inputStream()); error("accepted a boxed scene figure") }
+        catch (e: java.io.IOException) { assertTrue(e.message!!, e.message!!.contains("isn't cut out") && e.message!!.contains("scene")) }
+        assertEquals(8, HeroPack.read(packZip(swap = "portrait" to realPng(alpha = false)).inputStream()).bytes.size)
+        assertTrue(HeroPack.hasAlpha(realPng())); assertFalse(HeroPack.hasAlpha(realPng(alpha = false)))
         // WebP: the container must be whole.
         fun webp(chunkLen: Int, body: Int): ByteArray {
             val inner = "WEBP".toByteArray() + "VP8L".toByteArray() + java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(chunkLen).array() + ByteArray(body)
