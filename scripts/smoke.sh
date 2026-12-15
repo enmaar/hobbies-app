@@ -2774,7 +2774,7 @@ r=$(hook --es test_p602p tap:next); p602p "a press with no view open is dropped"
 # Review F1: the real buttons work after scrolling the page (found by text in a UI dump, then tapped).
 cinema_route 4
 for i in 1 2 3; do adb shell input swipe 360 1200 360 300 600; sleep 1; done
-adb shell uiautomator dump /sdcard/p602p.xml > /dev/null 2>&1
+timeout 30 adb shell uiautomator dump /sdcard/p602p.xml > /dev/null 2>&1
 xy=$(adb shell cat /sdcard/p602p.xml | tr '>' '\n' | grep 'text="Read as novel"' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9' ' ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
 if [ -n "$xy" ]; then adb shell input tap $xy; sleep 2; else echo "P6-02p info: Read as novel not found in the UI dump"; fi
 r=$(hook --es test_p602p get); p602p "after scrolling, Read as novel opens the reader (real tap)" "$(val "$r" OPEN)" "novel"

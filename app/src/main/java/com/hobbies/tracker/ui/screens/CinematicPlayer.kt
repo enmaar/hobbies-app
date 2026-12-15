@@ -108,7 +108,8 @@ internal fun CinematicProofHost() {
     if (!CinematicProof.allowed) return
     val ctx = LocalContext.current
     val settings by ctx.repo.prefs.flow.collectAsState(initial = com.hobbies.tracker.data.Settings())
-    SideEffect { CinematicProof.drivingNow = Motion.driving(settings) }
+    // Once the settings flow has a real value it keeps drivingNow current (it starts from the value read on open).
+    LaunchedEffect(settings) { if (settings != com.hobbies.tracker.data.Settings()) CinematicProof.drivingNow = Motion.driving(settings) }
     val view = CinematicProof.open ?: return
     val close = { CinematicProof.open = null }
     // Review F6: a Dialog gets its own LocalDensity, which would drop the app's text size; hand the app's one on.

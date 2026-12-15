@@ -197,6 +197,7 @@ object CinematicProof {
         if (show == Show.WAIT && (view == "scene" || view == "reveal")) { waits++; return false }
         openShow = if (show == Show.WAIT) Show.STILL else show
         if (view == "reveal" && RevealSteps.start(entry) == null) { waits++; return false }
+        drivingNow = drivingAtRequest
         if (view == "scene") plays++
         if (view == "manga") missingSeen.clear()
         if (view == "reveal") revealOpens++
@@ -207,7 +208,10 @@ object CinematicProof {
     /** The real situation for settings [s], as the app's celebration rule sees it. */
     fun realStyle(ctx: Context, s: Settings): CelebrationStyle = Motion.celebration(Motion.level(ctx, s), s.ui.motionPref, Motion.nightOrDriving(s))
 
-    fun showNow(ctx: Context, s: Settings): Show = show(situation, realStyle(ctx, s), Motion.systemOff(ctx), stillChosen,
+    /** Real driving as last read by [showNow] (the settings the page or hook just read), handed to the view on open. */
+    @Volatile private var drivingAtRequest: Boolean = false
+
+    fun showNow(ctx: Context, s: Settings): Show = also { drivingAtRequest = Motion.driving(s) }.show(situation, realStyle(ctx, s), Motion.systemOff(ctx), stillChosen,
         Motion.driving(s), s.ui.motionPref == com.hobbies.tracker.data.MotionPref.FULL)
 
     /** Real driving (car Bluetooth in the last 4 h) when the view opened: sound and buzz stay off (review F2). */
@@ -256,7 +260,7 @@ internal fun CinematicProofPage() {
     if (!CinematicProof.allowed) return
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { CinemaArt.load(ctx.applicationContext) }; CinemaArt.version++ }
-    DisposableEffect(Unit) { onDispose { CinematicProof.open = null; CinematicProof.command = null; CinemaArt.clear() } }
+    DisposableEffect(Unit) { onDispose { CinematicProof.open = null; CinematicProof.command = null; CinemaArt.clear(); CinemaArt.version = 0 } }
     CinematicProofHost()
 }
 
