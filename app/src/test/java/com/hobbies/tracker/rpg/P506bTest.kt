@@ -185,6 +185,7 @@ class P506bTest {
         a.st = a.st.copy(stable = merged, claimed = a.st.claimed + b.st.claimed)
         a.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); a.later(); a.round(); a.later(); a.round()
         assertTrue("the win B already paid is never paid again on A", a.wins().isEmpty())
+        assertTrue(Ledger.audit(a.st).let { it.ok && it.overPaid.isEmpty() })
         // A phone without a stamp takes the other copy's.
         assertEquals(b.st.stable.encountersFrom, Encounters.forMerge(a.st.stable.copy(encountersFrom = 0, encounters = emptyMap()), b.st.stable).encountersFrom)
     }
@@ -217,6 +218,48 @@ class P506bTest {
         assertTrue(Encounters.problem(sr(good.copy(wonAt = 0))) != null)
         assertTrue(Encounters.problem(sr(good.copy(scope = Encounters.WHOLE))) != null)
         assertEquals("a legacy catch-up may have no range", null, Encounters.problem(sr(good.copy(legacy = true, to = null, wonAt = 0))))
+    }
+
+    // ------------------------------------------------------------------ closeout verification (A-1, A-2, B-1)
+
+    @Test fun a1_titlesOnlyRestoreOfABackupMadeAfterTheSwitchOn_neverWinsALaterFight() {
+        val s = series(1, 2, listOf(3))
+        val p = Phone(s); p.on(); p.round()
+        p.later(); p.set(s.copy(episode = 3)); p.later(); p.set(p.items[1]!!.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        assertEquals(listOf("enc:1:s1:win"), p.wins().map { it.id })
+        val backupTitle = p.items[1]!! // a titles-only backup made now: caught up, its last activity after the switch-on
+        // Season 2 opens fight 2 (the title still waits on the shelf).
+        p.later(); p.items[1] = p.items[1]!!.copy(length = running(listOf(3, 4))); p.round()
+        assertEquals(2, p.fights(1).size)
+        // The older titles-only backup comes back (hero kept): season 1 only, caught up, old dates.
+        p.later(); p.items[1] = backupTitle; p.round(); p.later(); p.round()
+        assertEquals("fight 2 is not won by the restored old progress", listOf("enc:1:s1:win"), p.wins().map { it.id })
+        assertEquals("ACTIVE", p.fights(1)[1].state)
+        assertEquals(null, Encounters.problem(p.st.stable))
+    }
+
+    @Test fun a2_loweredCountBelowAFightsStart_winsNothing_andTheSaveStaysValid() {
+        val s = series(1, 2, listOf(3))
+        val p = Phone(s); p.on(); p.round()
+        p.set(s.copy(episode = 3, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        p.set(p.items[1]!!.copy(length = running(listOf(3, 4)), status = Status.ACTIVE, shelf = null)); p.later(); p.round()
+        assertEquals(3.0, p.fights(1)[1].from, 0.0)
+        // The owner corrects the show down to 2 episodes and moves it to Caught up.
+        p.set(p.items[1]!!.copy(episode = 2, length = running(listOf(2)), status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); p.later(); p.round()
+        assertEquals("ACTIVE", p.fights(1)[1].state)
+        assertTrue(p.wins().none { it.id == "enc:1:s2:win" })
+        assertEquals("every save the app writes passes its own restore check", null, Encounters.problem(p.st.stable))
+    }
+
+    @Test fun b1_readToTheEndBeforeTheSwitchOn_shelfMoveAfter_waitsForNewProgress() {
+        val m = manga(1, 50, 50).copy(totalChapters = 50, lastActivityAt = t0 - day)
+        val p = Phone(m); p.on(); p.round()
+        // A shelf-only move (as Repository.moveTo: no new activity) after the switch-on.
+        p.items[1] = p.items[1]!!.copy(status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP); p.later(); p.round()
+        assertTrue(p.wins().isEmpty())
+        // The next chapter read (+1 stamps the activity): one win.
+        p.later(); p.set(p.items[1]!!.copy(chapter = 51, totalChapters = 51, length = m.length!!.copy(chapters = 51))); p.later(); p.round()
+        assertEquals(listOf("enc:1:s1:win"), p.wins().map { it.id })
     }
 
     @Test fun newSeasonFight_hasItsOwnWin() {

@@ -97,17 +97,17 @@ object Encounters {
     fun on(sr: StableRewards, now: Long): Boolean = sr.encountersFrom > 0 && (sr.encountersFrom <= now || sr.encounters.isNotEmpty())
 
     /**
-     * P5-06b (D209): switch boss fights on: stamp `encountersFrom` once, only on a hero already on the reward rules (a hero
-     * still on stable version 0 is migrated by the round first). A stamp is never moved; the caller has made the checked
-     * safety copy of this save.
-     */
-    /**
      * P5-06b ChatGPT closeout F03: the store's switch-on step. [copiedFor] = the save the checked safety copy was made of
      * (null = no copy); a restore or an online hero replacement since then ([MarkGuard.still] fails) switches nothing on.
      */
     fun switchOn(st: RpgState, now: Long, copiedFor: MarkGuard.Token?, guard: MarkGuard): RpgState =
         if (copiedFor != null && guard.still(copiedFor)) activate(st, now) else st
 
+    /**
+     * P5-06b (D209): switch boss fights on: stamp `encountersFrom` once, only on a hero already on the reward rules (a hero
+     * still on stable version 0 is migrated by the round first). A stamp is never moved; the caller has made the checked
+     * safety copy of this save.
+     */
     fun activate(st: RpgState, now: Long): RpgState =
         if (st.stable.encountersFrom > 0 || st.stable.version < Stable.VERSION || st.heroClass == null) st
         else st.copy(stable = st.stable.copy(encountersFrom = now))
@@ -341,8 +341,11 @@ object Encounters {
                 // ChatGPT closeout F02: only progress made after the switch-on wins (the title's own last activity), so a
                 // titles-only restore of an older backup (the hero kept) or an older online copy never wins a fight with
                 // caught-up progress from the past. Such a fight simply stays open until new progress catches it up.
+                // Closeout verification A-1: measured from when THIS fight opened too, so a titles-only restore of a backup made
+                // after the switch-on can't win a later fight with that earlier progress. A-2: never a win below the fight's
+                // own start (a lowered count), so every win the app writes keeps a valid range (`problem`).
                 cur.state == ACTIVE && i.place == Place.CAUGHT_UP && CaughtUp.ongoing(i) && done != null && out != null && done >= out &&
-                    (i.lastActivityAt ?: 0L) >= from ->
+                    done >= cur.from && (i.lastActivityAt ?: 0L) >= maxOf(from, cur.at) ->
                     cur = cur.copy(state = WON, cause = CATCH_UP, wonAt = maxOf(now, from), scope = SEGMENT, to = done, seasons = maxOf(cur.seasons, seasonsOut(i)),
                         family = family(i.type, tier), tier = tier)
                 // D208: a new season opens the next fight (seasonal titles only; never revives a won one).
