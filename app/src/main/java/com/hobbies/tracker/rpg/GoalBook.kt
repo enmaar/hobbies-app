@@ -105,17 +105,13 @@ object GoalBook {
                 if (x.state != DONE || x.doneAt <= 0) continue
                 if (logs.filter { mine(x, it) && it.at <= x.doneAt }.sumOf { it.minutes } < MIN_MINUTES) continue
                 cands += C("goal:$hex", DayRules.weekStart(dayOf(x.doneAt)), x.doneAt, "Personal goal reached")
-            } else if (x.kind == TIME && x.period == WEEK && x.amount >= MIN_MINUTES) {
-                var w = DayRules.weekStart(dayOf(maxOf(x.created, x.vfrom)))
-                val now = DayRules.weekStart(today)
-                while (!w.isAfter(now)) {
-                    val e = w.plusDays(6)
-                    if (!today.isAfter(e.plusDays(Stable.QUEST_WINDOW_DAYS))) {
-                        val got = logs.filter { mine(x, it) && dayOf(it.at).let { d -> !d.isBefore(w) && !d.isAfter(e) } }.sumOf { it.minutes }
-                        if (got >= x.amount) cands += C("goal:$hex:$w", w, DayRules.gameDayStart(w.plusDays(7), java.time.ZoneId.systemDefault()), "Weekly goal reached")
-                    }
-                    w = w.plusWeeks(1)
-                }
+            } else if (x.kind == TIME && x.period == WEEK) {
+                // D292: only the current RPG week is judged (a missed week is gone); ChatGPT F04: the minimum is on the
+                // work actually logged that week, whatever the goal's own target.
+                val w = DayRules.weekStart(today)
+                val e = w.plusDays(6)
+                val got = logs.filter { mine(x, it) && dayOf(it.at).let { d -> !d.isBefore(w) && !d.isAfter(e) } }.sumOf { it.minutes }
+                if (got >= x.amount && got >= MIN_MINUTES) cands += C("goal:$hex:$w", w, DayRules.gameDayStart(w.plusDays(7), java.time.ZoneId.systemDefault()), "Weekly goal reached")
             }
         }
         // The week of every goal claim already paid, also one no longer earned (undone logs): it keeps using its room.
@@ -131,7 +127,10 @@ object GoalBook {
         // cap can only pay less, never more.
         val unknown = goalClaims.count { weekOf(it) == null }
         val out = mutableListOf<RpgEvent>()
-        for ((week, list) in cands.groupBy { it.week }) {
+        // D292 (owner card "Only this week counts"): goals pay only in the RPG week they are reached, which is the week
+        // the reward round pays them, so no RPG week ever pays more than [WEEK_CAP] goals and nothing piles up late.
+        val thisWeek = DayRules.weekStart(today)
+        for ((week, list) in cands.filter { it.week == thisWeek }.groupBy { it.week }) {
             val paid = list.filter { it.id in claimed }.map { it.id }.toSet()
             val room = (WEEK_CAP - (claimedWeeks[week] ?: 0) - unknown).coerceAtLeast(0)
             val pick = list.filter { it.id in paid } + list.filter { it.id !in paid }.sortedWith(compareBy({ it.at }, { it.id })).take(room)
@@ -176,8 +175,15 @@ object GoalBook {
 
     fun pause(g: PersonalGoal) = if (g.state == ACTIVE) g.copy(state = PAUSED) else null
     fun resume(g: PersonalGoal) = if (g.state == PAUSED) g.copy(state = ACTIVE) else null
-    /** D291 (final review A1/B): a weekly goal resumed at [now] counts only work from then on, so paused weeks never pay later. */
-    fun resume(g: PersonalGoal, now: Long) = resume(g)?.let { if (it.period == WEEK) it.copy(vfrom = maxOf(it.vfrom, now)) else it }
+    /**
+     * D291 / ChatGPT F05: a weekly goal resumed at [now] counts work from the start of the current RPG week (or its own
+     * later start): progress already logged this week is kept, and only the current week is ever judged (D292), so a
+     * paused week can't pay later. No new saved field.
+     */
+    fun resume(g: PersonalGoal, now: Long, dayOf: (Long) -> LocalDate = { Rpg.gameDay(it) }) = resume(g)?.let {
+        if (it.period != WEEK) it
+        else it.copy(vfrom = maxOf(it.vfrom, DayRules.gameDayStart(DayRules.weekStart(dayOf(now)), java.time.ZoneId.systemDefault())))
+    }
     fun skip(g: PersonalGoal) = if (g.state == ACTIVE || g.state == PAUSED) g.copy(state = SKIPPED, pinned = false) else null
     fun pin(g: PersonalGoal, on: Boolean) = if (g.state == ACTIVE || g.state == PAUSED || !on) g.copy(pinned = on) else null
     /** Custom goals only: ticked by hand (pays nothing, D180). */

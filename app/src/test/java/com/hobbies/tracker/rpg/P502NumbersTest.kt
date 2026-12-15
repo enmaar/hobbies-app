@@ -79,7 +79,11 @@ class P502NumbersTest {
         assertEquals(7.0, QuestSizes.target(Moment.QUICK, QuestBook.EPIC, 5.0, p), 0.0)
         assertEquals(3.0, QuestSizes.target(Moment.QUICK, QuestBook.EASY, 5.0, p), 0.0)    // easy cap = today's size
         assertEquals(6.0, QuestSizes.target(Moment.QUICK, QuestBook.ADVENTURE, 100.0, p), 0.0)
-        assertEquals(8.0, QuestSizes.target(Moment.QUICK, QuestBook.EPIC, 100.0, p), 0.0)
+        // ChatGPT F03: rounding never passes the cap: hard manga cap 7.5 -> 7, hard bedtime cap 2.5 -> 2.
+        assertEquals(7.0, QuestSizes.target(Moment.QUICK, QuestBook.EPIC, 100.0, p), 0.0)
+        assertEquals(2.0, QuestSizes.target(Moment.BEDTIME, QuestBook.EPIC, 100.0, p), 0.0)
+        for (m in QuestSizes.FIXED.keys) for (tier in listOf(QuestBook.EASY, QuestBook.ADVENTURE, QuestBook.EPIC)) for (typ in listOf(null, 0.1, 1.0, 7.0, 50.0, 1e4))
+            assertTrue("$m $tier $typ", QuestSizes.target(m, tier, typ, p) <= maxOf(QuestSizes.FIXED.getValue(m) * p.tier(tier).cap, QuestSizes.STEP.getValue(m)) + 1e-9)
         // Normal never below today's size; minutes move in quarter hours.
         assertEquals(30.0, QuestSizes.target(Moment.CAR, QuestBook.ADVENTURE, 10.0, p), 0.0)
         assertEquals(75.0, QuestSizes.target(Moment.DECK, QuestBook.EPIC, null, p), 0.0)
@@ -93,7 +97,10 @@ class P502NumbersTest {
 
     @Test fun raid_isThreeQuartersOfTheTypicalWeek_3to10Hours() {
         val p = QuestSizes.BALANCED
-        assertEquals(QuestBook.RAID_MINUTES, QuestSizes.raidMinutes(listOf(0, 0, 100, 200), p))   // too little history
+        // ChatGPT F01: quiet weeks count as 0 in the median (no minimum number of active weeks).
+        assertEquals(180, QuestSizes.raidMinutes(listOf(0, 0, 100, 200), p))
+        assertEquals(180, QuestSizes.raidMinutes(listOf(0, 0, 0, 0), p))
+        assertEquals(450, QuestSizes.raidMinutes(listOf(0, 600, 600, 600), p))
         assertEquals(180, QuestSizes.raidMinutes(listOf(60, 90, 100, 120), p))
         assertEquals(450, QuestSizes.raidMinutes(listOf(600, 600, 600, 600), p))
         assertEquals(600, QuestSizes.raidMinutes(listOf(5000, 5000, 5000, 5000), p))
@@ -155,9 +162,13 @@ class P502NumbersTest {
 
     @Test fun sizedRaid_onlyFromItsOwnWeek_oldWeekKeeps6Hours() {
         val s = sim(manga(), show())
+        s.days(7)
+        // ChatGPT F06: a week genuinely saved by the old app (rule 1, 6 h) before the update keeps its target and rule.
+        val old = WeekAssign(minutes = QuestBook.RAID_MINUTES, moments = 2)
+        s.st = s.st.copy(stable = s.st.stable.copy(raids = s.st.stable.raids + ("2026-12-07" to old)))
         repeat(30) { s.days(1); s.log(1, minutes = 60); s.process() }
         val weeks = s.st.stable.raids
-        assertEquals(QuestBook.RAID_MINUTES, weeks["2026-12-07"]!!.minutes)
+        assertEquals(old, weeks["2026-12-07"])
         val now = weeks[Stable.dayKey(DayRules.weekStart(s.gameDay()))]!!
         assertEquals(QuestBook.SIZED, now.rule)
         assertEquals(330, now.minutes)  // 7 x 60 x 0.75 = 315 -> 330 in half hours
@@ -211,6 +222,66 @@ class P502NumbersTest {
         assertEquals(25, QuestBook.goldOf(a2, a2.slots.last()))
     }
 
+    // ------------------------------------------------------------------ goals through the full reward round (ChatGPT F06)
+
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private fun reload(s: Sim) { s.st = json.decodeFromString(RpgState.serializer(), json.encodeToString(RpgState.serializer(), s.st)) }
+    /** A hero whose clock starts after the goal pay stamp (Thursday 2026-12-17 12:00 UTC). */
+    private fun goalSim(): Sim {
+        val start = GoalBook.PAY_FROM + 2 * day + 12 * hour
+        val items = listOf(manga().copy(addedAt = start - 60 * day), show().copy(addedAt = start - 60 * day))
+        return Sim(items, RpgState(heroClass = "MONK", name = "Test", startedAt = start - 3 * day, seed = 4242L, gold = 0), start)
+            .also { it.process(firstTime = true); it.process() }
+    }
+    private fun add(s: Sim, g: PersonalGoal) { s.st = s.st.copy(stable = s.st.stable.copy(goals = s.st.stable.goals + g)) }
+
+    @Test fun round_goalPaysOnce_acrossRoundsReloadAndRestore_editsNeverPayAgain() {
+        val s = goalSim()
+        val g = GoalBook.create(GoalBook.AMOUNT, "", s.items[0], null, 10.0, GoalBook.ONCE, null, s.now + 1, emptyList())!!
+        add(s, g)
+        s.now += hour
+        repeat(10) { s.log(1, minutes = 7) }
+        s.process(); s.process()
+        val id = "goal:" + g.id.removePrefix("goal_")
+        assertEquals(1, s.paid.count { it == id })
+        assertTrue(id in s.st.claimed)
+        val gold = s.st.gold
+        val before = s.st
+        reload(s); s.process()                                        // a restart / restored copy of the same save
+        s.st = before; reload(s); s.process(); s.process()            // restoring the older copy again
+        assertEquals(1, s.paid.count { it == id })
+        assertEquals(gold, s.st.gold)
+        // A done goal can't be edited (so it can never pay again under another version).
+        val done = s.st.stable.goals.single()
+        assertEquals(GoalBook.DONE, done.state)
+        assertNull(GoalBook.edit(done, 20.0, s.now))
+        // An open goal: raising keeps the progress start, lowering restarts it (no farming).
+        val open = GoalBook.create(GoalBook.AMOUNT, "", s.items[0], null, 10.0, GoalBook.ONCE, null, s.now, emptyList())!!
+        assertEquals(open.vfrom, GoalBook.edit(open, 20.0, s.now + 5)!!.vfrom)
+        assertEquals(s.now + 5, GoalBook.edit(open, 5.0, s.now + 5)!!.vfrom)
+    }
+
+    @Test fun round_mixedOnceAndWeeklyGoals_payAtMostTwoInTheWeek_customNever() {
+        val s = goalSim()
+        val a = GoalBook.create(GoalBook.AMOUNT, "", s.items[0], null, 5.0, GoalBook.ONCE, null, s.now + 1, emptyList())!!
+        val b = GoalBook.create(GoalBook.AMOUNT, "", s.items[1], null, 2.0, GoalBook.ONCE, null, s.now + 2, emptyList())!!
+        val w = GoalBook.create(GoalBook.TIME, "", s.items[0], null, 60.0, GoalBook.WEEK, null, s.now + 3, emptyList())!!
+        val c = GoalBook.create(GoalBook.CUSTOM, "x", null, null, 1.0, GoalBook.ONCE, null, s.now + 4, emptyList())!!
+        listOf(a, b, w, c).forEach { add(s, it) }
+        s.st = GoalBook.update(s.st, c.id) { GoalBook.tick(it, s.now + 5) }!!
+        s.now += hour
+        repeat(5) { s.log(1, minutes = 15) }                           // a: 5 chapters, 75 min; w: 75 min this week
+        repeat(2) { s.log(3, minutes = 35) }                           // b: 2 episodes, 70 min
+        s.process(); s.process(); reload(s); s.process()
+        assertEquals(2, s.st.claimed.count { it.startsWith("goal:") })
+        assertTrue(s.st.claimed.none { it == "goal:" + c.id.removePrefix("goal_") })
+        // D292: the next week starts with fresh room; the weekly goal can pay there again, the old week never more.
+        s.days(7)
+        repeat(4) { s.log(1, minutes = 20) }
+        s.process(); s.process()
+        assertEquals(3, s.st.claimed.count { it.startsWith("goal:") })
+    }
+
     // ------------------------------------------------------------------ goals
 
     private val after = GoalBook.PAY_FROM + 7 * day
@@ -253,9 +324,14 @@ class P502NumbersTest {
         val w = DayRules.weekStart(dayOf(after))
         assertEquals(listOf("goal:" + "5".padStart(32, '0') + ":$w"), ev.map { it.id })
         assertTrue("paused: nothing while paused", pay(listOf(g.copy(state = GoalBook.PAUSED)), listOf(log(1, 1, after + hour, 130))).isEmpty())
-        // ... and the paused week never pays later: resuming counts only work from the resume on.
-        val resumed = GoalBook.resume(g.copy(state = GoalBook.PAUSED), after + 2 * hour)!!
-        assertTrue(pay(listOf(resumed), listOf(log(1, 1, after + hour, 130))).isEmpty())
-        assertTrue("below an hour a week never pays", pay(listOf(goal(5, kind = GoalBook.TIME, period = GoalBook.WEEK, amount = 30.0)), listOf(log(1, 1, after + hour, 130))).isEmpty())
+        // ChatGPT F05: resuming keeps this week's progress (logged before the pause) and only this week is judged (D292).
+        val resumed = GoalBook.resume(g.copy(state = GoalBook.PAUSED), after + 2 * hour, dayOf)!!
+        assertEquals(1, pay(listOf(resumed), listOf(log(1, 1, after + hour, 130))).size)
+        // D292: a week that is over never pays (no late pile-up).
+        assertTrue(GoalBook.events(listOf(g), listOf(log(1, 1, after + hour, 130)), emptySet(), dayOf(after + 8 * day), dayOf) { it }.isEmpty())
+        // ChatGPT F04: the hour minimum is on the work logged, not on the goal's own target.
+        val small = goal(5, kind = GoalBook.TIME, period = GoalBook.WEEK, amount = 30.0)
+        assertTrue("below an hour logged never pays", pay(listOf(small), listOf(log(1, 1, after + hour, 50))).isEmpty())
+        assertEquals(1, pay(listOf(small), listOf(log(1, 1, after + hour, 70))).size)
     }
 }

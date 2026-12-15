@@ -1,6 +1,6 @@
 # P5-02b numbers follow-up: sized quests, busy day, sized raid, goal pay (D291)
 
-**Status:** technically accepted internally (A 8.7 → **9.2**, B 8.8 → **9.3** on the final code); waits for the targeted emulator run, one external ChatGPT review (rule 19: IDs) and the owner's merge. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
+**Status:** ChatGPT review 8.0 → CLOSEOUT (F01–F07) done, see "ChatGPT closeout"; internal verification of the closeout and the targeted emulator run on the final code follow; then the owner's phone check and merge. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
 **Numbers card:** "Balanced", 2026-12-15 00:11 UTC = **D291** (one combined card with P5-03a's first win and combos).
 **Branch:** `claude/project-thread-bls999` from `integration`. **Risk:** LOW-RISK (no backup format, no migration, no new
 saved fields). **Sync/IDs/save format: yes** — it activates the goal reward claim ids designed in D180 (`goal:<hex>`,
@@ -70,4 +70,18 @@ Both reviewers re-checked the fix commit on fresh context: A **9.2**, B **9.3**,
 paused weekly goal could pay a paused week after resuming) was fixed right after: resuming a weekly goal moves its count
 start to the resume (`GoalBook.resume(g, now)`, with a test). The other note (unknown-goal claims lower the cap) is safe
 (pays only less) and is in `DEFERRED.md`.
+
+## ChatGPT closeout (review 8.0, 2026-12-15 08:37 UTC)
+
+| Finding | Disposition |
+|---|---|
+| F01 HIGH raid median must include quiet weeks | **Fixed.** `QuestSizes.raidMinutes` takes the median of all 4 weeks (quiet weeks = 0), no minimum of active weeks; the simulator uses the same function. A first sized week with no history = the 3-hour floor (P502bTest raid test pins 180, intent unchanged). |
+| F02 HIGH cap by earning week vs payout week | **Owner card D292 "Only this week counts".** Goals pay only in the current RPG week (weekly goals judged for the current week only; once-goals in the week they were done), so no week ever pays more than 2. Full-round test. |
+| F03 MED rounding past the caps | **Fixed.** After rounding to a whole step the target is held at the last step under the cap (hard manga 7, hard bedtime 2); a test sweeps every hobby, tier and typical day. |
+| F04 MED minimum on logged work | **Fixed.** Weekly goals need ≥ 60 minutes actually logged that week (and their own target); a 30-minute goal with 70 minutes logged pays, with 50 it doesn't. |
+| F05 MED resume drops pre-pause progress | **Fixed without new fields.** Resume moves the count start to the start of the current week (this week's progress kept); only the current week is ever judged (D292), so a paused week can't pay later. Goals screen says so. |
+| F06 MED reclassify as RISKY + full-round tests + evidence | **Tests added:** goal paid once across rounds, a reload and re-restoring an older copy; done goals can't be edited, raise keeps / lower restarts; mixed once + weekly + custom goals pay at most 2 in a week and fresh room next week; a week genuinely saved by the old app keeps 6 h and rule 1. **Label:** stays LOW-RISK under D144 (RISKY = new backup format, migration, signing, release; none here, no new fields, no format bump), but it already follows the stricter path: two internal rounds, one ChatGPT review, owner phone check, owner merge (no auto-merge). Final targeted emulator + core set evidence on the final commit in the PR. |
+| F07 LOW busy day and easy progress | **Owner card D293 "Leave easy quests as they are"** (documented exception to D291). |
+
+Unit tests: full suite 1,448, 0 failures (local, final code). Simulator re-run with the final sizes: Balanced quest gold per week ordinary 172, five hobbies 259, busy one-hobby 95, high 546; raid won ordinary 73 %, one-hobby 10–44 %.
 

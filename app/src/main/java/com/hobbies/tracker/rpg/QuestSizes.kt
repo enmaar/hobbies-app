@@ -2,6 +2,7 @@ package com.hobbies.tracker.rpg
 
 import com.hobbies.tracker.data.Moment
 import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * P5-02b numbers follow-up (D182, G05): adaptive quest and raid sizes from the owner's own history. Pure.
@@ -58,12 +59,19 @@ object QuestSizes {
         val t = p.tier(tier)
         val raw = (typ ?: fixed) * t.scale
         val v = raw.coerceIn(fixed * t.floor, fixed * t.cap)
-        return (ceil(v / step - 1e-6) * step).coerceAtLeast(step)
+        // ChatGPT F03: rounding up to a whole step never goes past the cap (rounds down to the last step under it).
+        val top = (floor(fixed * t.cap / step + 1e-6) * step).coerceAtLeast(step)
+        return (ceil(v / step - 1e-6) * step).coerceAtMost(top).coerceAtLeast(step)
     }
 
-    /** The raid's hobby-time target: typical week (median of the past weeks' minutes) scaled, floored and capped. */
+    /**
+     * The raid's hobby-time target: the typical week (median of the past weeks' minutes, quiet weeks included as 0,
+     * ChatGPT F01) scaled, floored and capped; in half hours, never past the cap.
+     */
     fun raidMinutes(weeks: List<Int>, p: Params): Int {
-        val typ = typical(weeks.map { it.toDouble() }) ?: return QuestBook.RAID_MINUTES
+        if (weeks.isEmpty()) return QuestBook.RAID_MINUTES
+        val a = weeks.sorted()
+        val typ = if (a.size % 2 == 1) a[a.size / 2].toDouble() else (a[a.size / 2 - 1] + a[a.size / 2]) / 2.0
         val v = (typ * p.raidScale).coerceIn(p.raidFloorMin.toDouble(), p.raidCapMin.toDouble())
         return (ceil(v / 30 - 1e-9) * 30).toInt()
     }

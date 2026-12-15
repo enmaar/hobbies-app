@@ -299,7 +299,8 @@ class P502bTest {
         assertEquals(3, s.hero().raid.targetMoments)        // switch-over week: old rule
         s.days(7); s.process()                               // Monday 2026-12-07
         val w = s.st.stable.raids["2026-12-07"]!!
-        assertEquals(1, w.moments); assertEquals(360, w.minutes)
+        // D291 / ChatGPT F01: the first sized week with no hobby time in the 4 weeks before = the 3-hour floor.
+        assertEquals(1, w.moments); assertEquals(180, w.minutes)
         s.log(1, minutes = 361); s.process()
         assertTrue(s.paid.contains("raid:2026-12-07"))
         // A second hobby later that week never changes the saved targets.
