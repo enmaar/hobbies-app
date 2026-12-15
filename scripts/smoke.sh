@@ -2619,9 +2619,11 @@ for combo in IDLE:0 WALK:1 SIGNATURE:3 JUMP:2 SLEEP:0 EVOLVE:0; do
   act=${combo%%:*}; fm=${combo##*:}; name="p508p-$(echo "$act-$fm" | tr 'A-Z' 'a-z')"
   if [ "$act" = EVOLVE ]; then hook --es test_p508p set:action=IDLE,form=0 > /dev/null; else hook --es test_p508p set:action=$act,form=$fm > /dev/null; fi
   hero_route 4
-  [ "$act" = EVOLVE ] && { (sleep 1; hook --es test_p508p evolve > /dev/null; sleep 3.6; hook --es test_p508p evolve > /dev/null; sleep 3.6; hook --es test_p508p evolve > /dev/null) & }
+  evo_pid=""
+  [ "$act" = EVOLVE ] && { (sleep 1; hook --es test_p508p evolve > /dev/null; sleep 3.6; hook --es test_p508p evolve > /dev/null; sleep 3.6; hook --es test_p508p evolve > /dev/null) & evo_pid=$!; }
   adb shell screenrecord --time-limit $([ "$act" = EVOLVE ] && echo 12 || echo 6) --bit-rate 2500000 /sdcard/p508p.mp4 > /dev/null 2>&1
-  wait
+  # Wait only for this helper: a bare `wait` would also wait for the log readers that run for the whole job.
+  [ -n "$evo_pid" ] && wait "$evo_pid"
   if adb pull /sdcard/p508p.mp4 "smoke/$name.mp4" > /dev/null 2>&1; then
     echo "=====MP4 $name"; base64 -w 4000 "smoke/$name.mp4"; echo "=====END $name"
   else echo "P5-08p info: no recording for $combo"; fi
