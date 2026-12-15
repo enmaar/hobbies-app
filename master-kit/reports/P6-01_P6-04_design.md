@@ -12,6 +12,10 @@ B41, B45, B47 are checked at build (C11 A15). **Amendment:** AM-02 (both are PAI
 `registers/INTEGRATION_ACTIVATION.md`, `registers/ORIGINAL_ACCEPTANCE_CASES.md`. Not read: `ORIGINAL_BATCH_CROSSWALK.md`
 (needed at build for exact clauses). **D-numbers:** D240–D248 (this file); builds on D128, D154, D170–D174, D181, D191–D194.
 
+**Content prep (2026-12-15):** tone dark epic (D341); style guide, synthetic literary sample, generic scenes and the local
+dialogue bank are drafted in [`master-kit/content/story/`](../content/story/README.md) for the P6-01a mock writer and
+fixtures, the G14 literary sample and the G21 sample dialogue.
+
 ## 1. Goal
 P6-01 turns the P5-01 story rails into a real story: one adventure per title that feeds one main story, planned ahead,
 written as an original fantasy novel (and the panel script the manga in P6-02 draws from), with rare owner choices that
