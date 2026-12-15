@@ -67,7 +67,10 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
   }
 }
 
-export const logicalKey = (job) => `${CATEGORY}:p5-04b/${job.key}:s1#1`;
+/** Review A-F4: a sheet picture's key names the pick it draws on (a sheet round is made from ONE look). */
+const pickOf = (job) => (job.refs ?? []).map((r) => /^@output:hero-(c[1-4]-r[1-3])$/.exec(r)?.[1]).find(Boolean) ?? null;
+export const logicalKey = (job) => { const p = pickOf(job); return `${CATEGORY}:p5-04b/${job.key}${p ? "-from-" + p : ""}:s1#1`; };
+export const ALL_PICKS = [1, 2, 3, 4].flatMap((c) => [1, 2, 3].map((r) => `c${c}-r${r}`));
 
 /** lab-admin: the D196 approval with the owner's exact card words; one per category (all five rounds share it). */
 export async function approveEnvelope(admin, { ownerWords, source, now = new Date() }) {
@@ -103,6 +106,16 @@ export async function generate(gwDb, { jobs, apiKey, fetchImpl = globalThis.fetc
     for (const j of jobs) for (const r of j.refs ?? []) {
       if (r.startsWith("@output:") && !existsSync(join(outDir ?? "", safeName(r.slice(8)) + ".png")))
         throw new Error("the picked candidate isn't on this runner (cache missing); nothing was sent. Tell Claude.");
+    }
+    // Review A-F4: a sheet round already started from another look is never finished from this one (no mixed sheet).
+    for (const j of jobs) {
+      const p = pickOf(j);
+      if (!p) continue;
+      for (const other of ALL_PICKS.filter((x) => x !== p)) {
+        const k = logicalKey({ ...j, refs: [`@output:hero-${other}`] });
+        if ((await gwDb.query("select fin.intent_by_key($1) as i", [k])).rows[0].i)
+          throw new Error(`this sheet round was started from the look ${other}; nothing was sent. Tell Claude.`);
+      }
     }
     const approval = await approvalId(gwDb);
     for (const job of jobs) {

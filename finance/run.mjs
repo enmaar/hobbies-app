@@ -190,7 +190,11 @@ async function cmdGenerate() {
     let t;
     if (late.length) await Promise.race([Promise.allSettled(late), new Promise((r) => { t = setTimeout(r, 120000); })]);
     clearTimeout(t);
-    if (hv && !heroes.isSheet(hv)) say(`looks kept in the encrypted cache: ${heroes.looksOut(outDir, need("LAB_CACHE_DIR"), process.env.OPENAI_API_KEY)}`);
+    // Every paid look reaches the cache, also when the run stopped early (review A-F5); a cache failure never skips c.end().
+    if (hv && !heroes.isSheet(hv)) {
+      try { say(`looks kept in the encrypted cache: ${heroes.looksOut(outDir, need("LAB_CACHE_DIR"), process.env.OPENAI_API_KEY)}`); }
+      catch (e) { say(`looks NOT kept in the cache (${e.message}); tell Claude`); }
+    }
     const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
     await c.end();

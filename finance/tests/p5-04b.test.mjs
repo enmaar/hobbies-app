@@ -111,6 +111,12 @@ test("looks then sheet: settled through the journal, the pick is attached, re-ru
     const again = fakeOpenAI();
     await generate(gw, { jobs: loadJobs(".", undefined, { variant: "c1" }), apiKey: KEY, fetchImpl: again, fx: FX, outDir: dir, env: LAB_ENV });
     eq(again.calls.length, 0, "the looks are not paid again");
+    ok(logicalKey(loadJobs(".", undefined, { variant: "s1", heroPick: "c2-r1" })[0]).includes("-from-c2-r1"), "the sheet key names its pick");
+    // The same sheet round from another look: refused before anything is sent (never a mixed sheet).
+    copyFileSync(join(dir, "hero-c3-r1.png"), join(sheetDir, "hero-c3-r1.png"));
+    const mix = fakeOpenAI();
+    await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "s1", heroPick: "c3-r1" }), apiKey: KEY, fetchImpl: mix, fx: FX, outDir: sheetDir, env: LAB_ENV }), /started from the look c2-r1/, "other pick");
+    eq(mix.calls.length, 0, "nothing sent for another pick");
   } finally { await j.close(); }
 });
 
