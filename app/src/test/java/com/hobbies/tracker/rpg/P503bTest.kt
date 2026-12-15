@@ -372,8 +372,12 @@ class P503bTest {
 
     @Test fun f05_aRealFormat18BackupWithOldQueues_restoresExactly_thenMovesOnceAfterTheCopy() = kotlinx.coroutines.runBlocking {
         val f = listOf(java.io.File("../test-fixtures/p5-03b/v18-legacy-queues.json"), java.io.File("test-fixtures/p5-03b/v18-legacy-queues.json")).first { it.exists() }
+        // Pinned: the committed file is never resealed or rewritten.
+        assertEquals("966c51a39ecc10546fe5f95ea224d969b2d61941b33b19974795a698be619377",
+            java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) })
         val ok = BackupCheck.inspect(f.readText(), true) as Inspection.Ok
         assertEquals("written by the format-18 code (integration before P5-03b)", 18, ok.data.version)
+        assertTrue("a format-18 app reads it too", BackupCheck.inspect(f.readText(), true, current = 18) is Inspection.Ok)
         val fileHero = BackupFormat.decodeHero(ok.data.rpg!!)
         assertEquals(3, fileHero.stash.size)
         assertEquals(RewardVault(), fileHero.vault)
@@ -399,6 +403,13 @@ class P503bTest {
         assertTrue(moved.stash.isEmpty())
         assertEquals(h.gold to h.claimed, moved.gold to moved.claimed)
         assertEquals("once", moved, Vault.prepare(moved, moved, t0 + 2 * day, moveOk = true))
+        // What the phone really does after this restore (review B-M1): the restore step (D142) first drops the file's old
+        // untagged celebrations (earned before the restore; paid, never replayed), then the move takes the 3 stash lines.
+        val device = Ledger.afterRestore(h, t0, "restore")
+        val dm = Vault.prepare(device, device, t0 + day, moveOk = true)
+        assertEquals(listOf("Mystery chest", "Critical hit", "First win"), dm.vault.entries.map { it.title })
+        assertEquals(listOf(1L), dm.pending.map { it.item })
+        assertEquals(h.gold to h.claimed, dm.gold to dm.claimed)
         // Format 19 keeps the moved vault exactly.
         val again = BackupCheck.inspect(BackupFormat.encode(BackupFormat.make(target.items, target.logs, moved, target.settings, true, "test", t0)), true) as Inspection.Ok
         assertEquals(19, again.data.version)

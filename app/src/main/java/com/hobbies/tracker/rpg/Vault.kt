@@ -36,7 +36,7 @@ data class RewardVault(
     /** 0 = the old night stash and big-moment queue have not been moved in yet; [Vault.VERSION] once they have. */
     val version: Int = 0,
     val entries: List<VaultEntry> = emptyList(),
-    /** Revealed or revoked lines older than [Vault.KEEP_DAYS] days, folded into a count (bounded storage). */
+    /** Lines folded into a count (bounded storage): shown ones older than [Vault.KEEP_DAYS] days, and any past the caps of [Vault.cap]. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val folded: Int = 0,
 )
 
@@ -57,7 +57,7 @@ object Vault {
     const val PREVIEW = 3
     const val FULL = 4
     const val KEEP_DAYS = 90
-    /** Hard bound on kept lines (oldest revealed/revoked fold first; unseen lines are never folded). */
+    /** Hard bound on kept lines (oldest revealed/revoked fold first; unseen ones only past their own caps, [Vault.cap]). */
     const val MAX_KEPT = 500
     const val LEGACY = "legacy"
     /** Review B-4: unseen small lines kept (the newest); older ones are revealed into the count. Showing only, never pay. */
@@ -194,7 +194,6 @@ object Vault {
         if (v.entries.none { it.big && unseen(it) && it.at <= at }) v
         else v.copy(entries = v.entries.map { if (it.big && unseen(it) && it.at <= at) it.copy(state = REVEALED) else it })
 
-    /** Whether the one-time move of the old night stash and untagged big moments still has something to move. */
     /**
      * ChatGPT F04: a line moved from the old stash or big-moment queue. The old queues kept only display text, never the
      * reward id, so such a line has no reward link ([VaultEntry.reward] null) and an undo can never take it back: it is a
@@ -203,6 +202,7 @@ object Vault {
      */
     fun isLegacy(e: VaultEntry) = e.reward == null && e.id.startsWith("vault:legacy:")
 
+    /** Whether the one-time move of the old night stash and untagged big moments still has something to move. */
     fun needsMove(st: RpgState) = st.vault.version < VERSION && (st.stash.isNotEmpty() || st.pending.any { it.item == null })
 
     /**

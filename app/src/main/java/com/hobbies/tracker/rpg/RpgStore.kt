@@ -382,7 +382,7 @@ class RpgStore(private val context: Context) {
         var out = emptyList<Pair<String, String>>()
         update(onFail = { out = emptyList() }) { st ->
             val (v, lines) = Vault.takeQuiet(Vault.wake(st.vault))
-            out = st.stash.map { it.substringBefore(" · ") to it.substringAfter(" · ") } + lines.map { Vault.shown(it.copy(state = Vault.READY)) }
+            out = st.stash.map { it.substringBefore(" · ") to it.substringAfter(" · ", "") } + lines.map { Vault.shown(it.copy(state = Vault.READY)) }
             st.copy(stash = emptyList(), vault = v)
         }
         return out
@@ -393,8 +393,11 @@ class RpgStore(private val context: Context) {
      * (null, text)), read only. The screen shows the banner first and then calls [markQuiet] with exactly these.
      */
     fun peekQuiet(): List<Pair<String?, Pair<String, String>>> {
+        // Closeout review (A-1/B-M2): nothing while this phone can't mark lines shown (read-only, a restore or a hero
+        // replacement running), or they would replay at every start.
+        if (!canMarkShown()) return emptyList()
         val st = _state.value
-        return st.stash.map { null to (it.substringBefore(" · ") to it.substringAfter(" · ")) } +
+        return st.stash.map { null to (it.substringBefore(" · ") to it.substringAfter(" · ", "")) } +
             Vault.peekQuiet(st.vault).map { it.id to Vault.shown(it.copy(state = Vault.READY)) }
     }
 
@@ -405,7 +408,7 @@ class RpgStore(private val context: Context) {
     suspend fun markQuiet(lines: List<Pair<String?, Pair<String, String>>>, token: MarkGuard.Token?): Boolean {
         if (token == null || _readOnly.value || lines.isEmpty()) return false
         val ids = lines.mapNotNull { it.first }.toSet()
-        val stashShown = lines.filter { it.first == null }.map { "${it.second.first} · ${it.second.second}" }
+        val stashShown = lines.filter { it.first == null }.map { if (it.second.second.isEmpty()) it.second.first else "${it.second.first} · ${it.second.second}" }
         var ok = false
         val c = book.update { st ->
             if (com.hobbies.tracker.backup.RestoreGuard.active || !markGuard.still(token)) st
@@ -419,7 +422,10 @@ class RpgStore(private val context: Context) {
     }
 
     /** ChatGPT F02: the vault's unseen big moments (vault id, moment), oldest first, read only. */
-    fun peekBig(): List<Pair<String, BigMoment>> = Vault.peekBig(_state.value.vault).map { it.id to Vault.toMoment(it) }
+    fun peekBig(): List<Pair<String, BigMoment>> = if (!canMarkShown()) emptyList() else Vault.peekBig(_state.value.vault).map { it.id to Vault.toMoment(it) }
+
+    /** Whether a line shown now could be saved as shown (this phone writes the hero; no restore or replacement runs). */
+    private fun canMarkShown(): Boolean = !_readOnly.value && !com.hobbies.tracker.backup.RestoreGuard.active && markGuard.current() != null
 
     /** ChatGPT F02: the big moment [id] has played on screen: its line becomes revealed (bound to [token]). */
     suspend fun markShown(id: String, token: MarkGuard.Token?): Boolean = revealVault(setOf(id), token)

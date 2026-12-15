@@ -515,6 +515,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Fold uses the earned time (`at`), not the reveal time.
 - (Fixed by the ChatGPT closeout F02: a vault moment is marked only after it played; the old `pending` list keeps its old rule.)
 - ChatGPT closeout F02 limit: a line whose "shown" save fails after it played can play once more later (never lost; the safer side).
+- Closeout reviews (LOW): day surprises are saved as shown when paid (their banner can be dropped in Calm or a full banner queue; the vault card lists them); a banner dropped by FxHost waits until the next app start (not retried in-session); the big-moment effect is keyed on a count; P402 cleanUp no longer marks vault big moments (a lively screen could mark one mid-check in the phase-end full run); peekBig relies on takePending's save to apply afterRestore first; a restored over-cap vault is capped at the next round; one possible double banner if the one-time move runs between banner read and mark; banner can still show up to ~60 s after quiet hours start (motion level refresh), then counted as shown.
 - ChatGPT closeout F04: legacy lines from the old queues stay unlinked history (the old queues never kept reward ids).
 - A failing vault safety copy is retried every round (same as P5-02b's switch copy).
 - Phase-end full run: watch fingerprint checks on restored v<=18 heroes (first round writes vault version 1).
