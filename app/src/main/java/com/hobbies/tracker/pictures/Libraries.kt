@@ -49,6 +49,11 @@ object Libraries {
     private fun sourceFor(c: Context, ref: String): AssetSource? {
         if (ref.startsWith("https://")) return HttpsSource
         val prefix = ref.substringBefore(':', "")
+        // P5-04b (review B-M3): imported hero-pack pictures are always readable (app start, retries), not only after an import.
+        if (prefix == "pack") return AssetSource { r ->
+            val f = runCatching { com.hobbies.tracker.generation.HeroPack.file(c.filesDir, r.removePrefix("pack:")) }.getOrNull() ?: throw IOException("bad picture id")
+            f.inputStream()
+        }
         return sources[prefix]?.invoke(c, ref)
     }
 

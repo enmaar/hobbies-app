@@ -211,7 +211,16 @@ class HeroBook(
         }
         // P5-03b: the online row never carries the vault; this phone's vault stays (it was in the checked copy above).
         // P5-04a: the online identity never wipes or silently replaces this phone's (Identity.forReplace).
-        try { replaceLocked(s.copy(vault = cur.vault, identity = Identity.forReplace(cur.identity, s.identity)), "recovery", imported = true) } catch (e: Exception) {
+        val kept = Identity.forReplace(cur.identity, s.identity)
+        // P5-04b (DEFERRED "P5-04a" (a)): the online copy's higher rounds of the same hero are reserved in the anchor
+        // AHEAD of the replace (like every identity change); when that can't be written, nothing is replaced.
+        IdentityAnchor.reservedFrom(kept, s.identity, clock())?.let { r ->
+            try { IdentityAnchor.keep(dir, r, clock()) { report("hero anchor", java.io.IOException(it)) } } catch (e: Exception) {
+                report("hero anchor reserve", e)
+                return@withLock false
+            }
+        }
+        try { replaceLocked(s.copy(vault = cur.vault, identity = kept), "recovery", imported = true) } catch (e: Exception) {
             report("hero replace", e)
             // Internal review A-F2: the mark was written for a hero that never arrived.
             dropMark()

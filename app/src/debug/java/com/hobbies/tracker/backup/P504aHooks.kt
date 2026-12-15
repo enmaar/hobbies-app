@@ -3,6 +3,7 @@ package com.hobbies.tracker.backup
 import android.content.Context
 import com.hobbies.tracker.generation.Generation
 import com.hobbies.tracker.generation.HeroCreator
+import com.hobbies.tracker.generation.HeroPack
 import com.hobbies.tracker.generation.IdentityJobs
 import com.hobbies.tracker.rpg.HeroIdentity
 import com.hobbies.tracker.rpg.Identity
@@ -35,6 +36,11 @@ import java.io.File
  *   touch        empties the identity locally (the restore must bring it back)
  *   restore      restores the newest backup: RESTORE, RESTORED_SAME
  *   merge        an online copy WITHOUT the identity arrives through the app's own merge (applyRemote): MERGE_KEEPS
+ *   pack / pack:bad   P5-04b: imports a synthetic hero pack (bad = one picture changed, must be refused): PACK=ok|<reason>
+ *   pack:damaged      closeout F04: one picture whose data can't be decoded, its checksum MATCHING (must be refused)
+ *   pack:stop-reserve / pack:stop-register   closeout F02: the import stops right after its reservation / first picture
+ *   pack:replace-mid  closeout F02: a hero replacement (the restore guard's generation) runs right after the reservation
+ *   anchor:garbage    P5-04b: makes the anchor unreadable (the next change sets it aside and carries its numbers over)
  *   recover / recover:other   the real online replacement (replaceFromCloud) with no identity / another hero id: RECOVER, RECOVER_KEEPS
  * Always printed last: HID, VERSIONS, STATES, SHOWN, ROUND, CANDS, SHEET, JOBS (this hero's queue jobs), KEYS (distinct
  * logical keys), CLASS, LOOKS, FAV, GOLD, CLAIMS, AUDIT, SAFETY_N, ANCHOR, CLOUD_TEXT, CLOUD_BYTES, OTHER, FIGURE.
@@ -55,6 +61,7 @@ object P504aHooks {
                 store.identityCopyFor = null
                 store.updateForTest { it.copy(identity = HeroIdentity()) }
                 IdentityAnchor.file(app.filesDir).delete()
+                IdentityAnchor.setAside(app.filesDir).forEach { it.delete() } // review N4/N5: a clean start on a used device
             }
             cmd == "fault:copy" -> store.failNextIdentityCopyForTest = true
             cmd == "fault:anchor" -> com.hobbies.tracker.rpg.IdentityAnchor.failNextKeepForTest = true
@@ -101,15 +108,34 @@ object P504aHooks {
                 line("RECOVER", store.replaceFromCloud(e))
                 line("RECOVER_KEEPS", store.state.value.identity.copy(otherOnline = null) == before.copy(otherOnline = null))
             }
+            // P5-04b: a synthetic hero pack (made-up words, generated plain pictures) through the real import.
+            cmd == "pack" || cmd == "pack:bad" || cmd == "pack:damaged" -> line("PACK", HeroCreator.importPack(app, tok()) {
+                java.io.ByteArrayInputStream(syntheticPack(cmd == "pack:bad", cmd == "pack:damaged")) } ?: "ok")
+            cmd == "pack:replace-mid" -> {
+                HeroCreator.afterReserveForTest = { RpgStore.markGuard.replacing { } }
+                line("PACK", HeroCreator.importPack(app, tok()) { java.io.ByteArrayInputStream(syntheticPack(false)) } ?: "ok")
+                HeroCreator.afterReserveForTest = null
+            }
+            cmd == "pack:stop-reserve" || cmd == "pack:stop-register" -> {
+                if (cmd == "pack:stop-reserve") HeroCreator.failAfterReserveForTest = true else HeroCreator.failAfterRegisterForTest = true
+                line("PACK", HeroCreator.importPack(app, tok()) { java.io.ByteArrayInputStream(syntheticPack(false)) } ?: "ok")
+                HeroCreator.failAfterReserveForTest = false; HeroCreator.failAfterRegisterForTest = false
+            }
+            cmd == "anchor:garbage" -> IdentityAnchor.file(app.filesDir).writeText(IdentityAnchor.file(app.filesDir).takeIf { it.isFile }?.readText()?.replace("\"approved\"", "\"draft\"") ?: "{}")
         }
         val st = store.state.value
         val id = st.identity
+        line("ROUTE", (Identity.open(id) ?: id.versions.lastOrNull())?.route ?: "none")
+        line("ANCHOR_ASIDE", IdentityAnchor.setAside(app.filesDir).size)
+        line("PACK_READY", (Identity.open(id) ?: id.versions.lastOrNull())?.let { v -> (v.candidates + v.sheet).count { p ->
+            runCatching { com.hobbies.tracker.pictures.Libraries.get(app).openReady(p.assetId, p.version) != null }.getOrDefault(false) } } ?: 0)
         line("HID", if (id.id.isEmpty()) "none" else if (Identity.ID.matches(id.id)) "ok:" + id.id.takeLast(6) else "bad")
         line("VERSIONS", id.versions.size)
         line("STATES", id.versions.joinToString("|") { it.state }.ifEmpty { "none" })
         line("SHOWN", id.shown ?: "class")
         val v = Identity.open(id) ?: id.versions.lastOrNull()
         line("ROUND", v?.round ?: 0)
+        line("V", v?.v ?: 0)
         line("CANDS", v?.candidates?.size ?: 0)
         line("SHEET", v?.sheet?.size ?: 0)
         val jobs = Generation.get(app)?.jobs().orEmpty().filter { id.id.isNotEmpty() && it.targetAsset.startsWith("hero.${id.id}.") }
@@ -132,5 +158,43 @@ object P504aHooks {
         line("CLOUD_BYTES", cloud.contains("base64") || cloud.contains("iVBORw0KGgo"))
         line("OTHER", id.otherOnline != null)
         line("FIGURE", HeroCreator.figure(app, st) != null)
+    }
+
+    /** A pack of 8 small real PNGs (look, six sheet pictures, pieces) with made-up words; [bad] changes one picture's bytes. */
+    private fun syntheticPack(bad: Boolean, damaged: Boolean = false): ByteArray {
+        val slots = listOf("c1") + Identity.SHEET + HeroPack.PIECES
+        val pics = slots.mapIndexed { i, slot ->
+            val bmp = android.graphics.Bitmap.createBitmap(48, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(android.graphics.Color.rgb(40 + i * 20, 90, 160 - i * 10))
+            val o = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o)
+            // Closeout F04: one IDAT byte changed and its chunk CRC fixed, so only a real decode can see the damage.
+            val b = o.toByteArray().let { if (damaged && i == 3) brokenInside(it) else it }
+            HeroPack.Picture(slot, "$slot.png", HeroPack.sha256(b), b.size.toLong(), 48, 64, "image/png") to b
+        }
+        val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, HeroPack.ROUTE, "A broad-shouldered wanderer in a blue coat with a silver clasp.", pics.map { it.first })
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("manifest.json")); z.write(kotlinx.serialization.json.Json.encodeToString(HeroPack.Manifest.serializer(), m).toByteArray())
+            pics.forEachIndexed { i, (p, b) -> z.putNextEntry(java.util.zip.ZipEntry(p.file)); z.write(if (bad && i == 2) b.copyOf().also { c: ByteArray -> c[c.size - 5] = (c[c.size - 5] + 1).toByte() } else b) }
+        }
+        return out.toByteArray()
+    }
+
+    /** [png] with a byte in the middle of its first IDAT changed and that chunk's CRC recomputed (checksums all valid). */
+    private fun brokenInside(png: ByteArray): ByteArray {
+        val b = png.copyOf()
+        var o = 8
+        while (o + 12 <= b.size) {
+            val len = java.nio.ByteBuffer.wrap(b, o, 4).int
+            if (String(b, o + 4, 4, Charsets.US_ASCII) == "IDAT" && len > 4) {
+                val k = o + 8 + len / 2
+                b[k] = (b[k].toInt() xor 0x5a).toByte()
+                val crc = java.util.zip.CRC32().apply { update(b, o + 4, 4 + len) }.value
+                java.nio.ByteBuffer.wrap(b, o + 8 + len, 4).putInt(crc.toInt())
+                return b
+            }
+            o += 12 + len
+        }
+        error("no IDAT")
     }
 }

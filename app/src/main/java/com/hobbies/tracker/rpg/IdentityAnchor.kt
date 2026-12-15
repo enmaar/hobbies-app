@@ -48,6 +48,8 @@ object IdentityAnchor {
     private val LOCK = Any()
     /** Hobbies Test fault (smoke): the next [keep] fails as a full disk would. */
     @Volatile var failNextKeepForTest = false
+    /** Unit tests (closeout F01): the next set-aside stops right after the copy, as a crash would. */
+    @Volatile var failAfterAsideForTest = false
 
     fun file(dir: File) = File(dir, "hero-identity-anchor.json")
 
@@ -99,7 +101,103 @@ object IdentityAnchor {
         return IdentityAnchorFile(FORMAT, others + merged, e.identity.id)
     }
 
+    /**
+     * P5-04b (DEFERRED "P5-04a" (a)): an online replacement keeps this phone's identity ([Identity.forReplace]), but the
+     * online copy of the SAME hero may have asked higher candidate or sheet rounds (another writer phone). Those numbers
+     * are reserved here, so a round, and with it a picture key, is never handed out twice. Null: nothing to reserve.
+     */
+    fun reservedFrom(kept: HeroIdentity, remote: HeroIdentity, now: Long): AnchorHero? {
+        if (kept.id != remote.id || !Identity.ID.matches(kept.id)) return null
+        val e = entry(kept, emptyList(), now) ?: return null
+        val r = remote.versions.filter { it.round > 0 }.associate { it.v to it.round }
+        val s = remote.versions.filter { it.sheetRound > 0 }.associate { it.v to it.sheetRound }
+        val top = maxOf(e.identity.usedV, remote.usedV, remote.versions.maxOfOrNull { it.v } ?: 0)
+        val out = e.copy(identity = e.identity.copy(usedV = top), rounds = maxMap(e.rounds, r), sheetRounds = maxMap(e.sheetRounds, s))
+        return out.takeIf { wellFormed(it) }
+    }
+
+    /**
+     * P5-04b (DEFERRED "P5-04a" (d)): what can still be used of an anchor that can't be read whole: every hero that is
+     * well formed, and of any other hero at least its reserved numbers (id, highest version, rounds), so a rebuilt anchor
+     * never hands a number out again. Null when nothing can be read (not JSON, another format).
+     */
+    fun salvage(text: String): IdentityAnchorFile? {
+        val root = runCatching { json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
+        val fmt = (root["format"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        if (fmt != FORMAT) return null
+        val list = root["heroes"] as? kotlinx.serialization.json.JsonArray ?: return null
+        // Review B-L4: a hero id named twice (one reason a file can't be read) is united, never the second copy dropped.
+        val heroes = list.mapNotNull { el ->
+            runCatching { json.decodeFromJsonElement(AnchorHero.serializer(), el) }.getOrNull()?.takeIf(::wellFormed) ?: reservationsOnly(el)
+        }.fold(emptyList<AnchorHero>()) { acc, h -> merge(IdentityAnchorFile(FORMAT, acc), h).heroes }
+        if (heroes.isEmpty()) return null
+        val latest = (root["latest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { l -> heroes.any { it.identity.id == l } }
+        return IdentityAnchorFile(FORMAT, heroes, latest)
+    }
+
+    private fun reservationsOnly(el: kotlinx.serialization.json.JsonElement): AnchorHero? = runCatching {
+        fun num(e: kotlinx.serialization.json.JsonElement?) = (e as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        fun nums(e: kotlinx.serialization.json.JsonElement?): Map<Int, Int> = (e as? kotlinx.serialization.json.JsonObject).orEmpty()
+            .mapNotNull { (k, v) -> val a = k.toIntOrNull(); val b = num(v); if (a != null && b != null && a >= 1 && b >= 0) a to b else null }.toMap()
+        val h = el as kotlinx.serialization.json.JsonObject
+        val id = h["identity"] as kotlinx.serialization.json.JsonObject
+        val hid = (id["id"] as kotlinx.serialization.json.JsonPrimitive).content
+        val versions = (id["versions"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { num((it as? kotlinx.serialization.json.JsonObject)?.get("v")) }
+        val rounds = nums(h["rounds"]); val sheets = nums(h["sheetRounds"])
+        val top = listOfNotNull(num(id["usedV"]), versions.maxOrNull(), rounds.keys.maxOrNull(), sheets.keys.maxOrNull()).maxOrNull() ?: 0
+        AnchorHero(HeroIdentity(hid, emptyList(), null, usedV = top), emptyList(), rounds, sheets, num(h["touchedAt"])?.toLong() ?: 0)
+    }.getOrNull()?.takeIf(::wellFormed)
+
     fun read(dir: File): IdentityAnchorFile? = file(dir).takeIf { it.isFile }?.let { f -> runCatching { decode(f.readText()) }.getOrNull() }
+
+    /**
+     * P5-04b closeout F01 (unites [b] into [a], the same hero): approved versions and pictures are united, reservations
+     * only grow; [a]'s shown pointer and time stay. Used to fold salvaged copies in without moving what [a] shows.
+     */
+    private fun unite(a: AnchorHero, b: AnchorHero): AnchorHero {
+        val versions = (a.identity.versions + b.identity.versions.filter { n -> a.identity.versions.none { it.v == n.v } }).sortedBy { it.v }
+        return AnchorHero(
+            a.identity.copy(versions = versions, usedV = maxOf(a.identity.usedV, b.identity.usedV)),
+            a.pictures + b.pictures.filter { n -> a.pictures.none { it.assetId == n.assetId && it.version == n.version } },
+            maxMap(a.rounds, b.rounds), maxMap(a.sheetRounds, b.sheetRounds), a.touchedAt,
+        )
+    }
+
+    /** [base] with every hero of [more] united in (a hero [base] lacks is added; nothing is ever dropped). */
+    fun unite(base: IdentityAnchorFile?, more: IdentityAnchorFile?): IdentityAnchorFile? {
+        if (more == null) return base
+        if (base == null) return more
+        var heroes = base.heroes
+        for (h in more.heroes) {
+            val o = heroes.firstOrNull { it.identity.id == h.identity.id }
+            heroes = if (o == null) heroes + h else heroes.map { if (it === o) unite(o, h) else it }
+        }
+        return IdentityAnchorFile(FORMAT, heroes, base.latest ?: more.latest)
+    }
+
+    /**
+     * P5-04b closeout F01: the anchor as every reader must see it BEFORE reading a reservation or handing out a number:
+     * the anchor file (or, when it can't be read whole, what can be salvaged of it) united with every set-aside copy.
+     * So a damaged anchor, or a crash in the middle of setting one aside, never hands a version or round out again.
+     */
+    fun current(dir: File): IdentityAnchorFile? {
+        val f = file(dir)
+        var a = read(dir) ?: f.takeIf { it.isFile }?.let { runCatching { salvage(it.readText()) }.getOrNull() }
+        for (s in setAside(dir)) a = unite(a, runCatching { s.readText().let { decode(it) ?: salvage(it) } }.getOrNull())
+        return a
+    }
+
+    /** A byte-for-byte copy of [b] as [f]: temporary file, flushed, read back, renamed (atomic), folder flushed. */
+    private fun copyAside(b: ByteArray, f: File) {
+        val tmp = File(f.path + ".tmp")
+        try {
+            java.io.FileOutputStream(tmp).use { it.write(b); it.flush(); it.fd.sync() }
+            if (!tmp.readBytes().contentEquals(b) || !tmp.renameTo(f)) throw java.io.IOException("The unreadable hero anchor couldn't be set aside.")
+            runCatching { HeroFile.syncDir(f.parentFile!!) }
+        } catch (e: Exception) {
+            tmp.delete(); throw if (e is java.io.IOException) e else java.io.IOException("The unreadable hero anchor couldn't be set aside.", e)
+        }
+    }
 
     /** Writes [a] (atomic) and reads it back; throws when the copy doesn't check out. An unchanged anchor isn't rewritten. */
     fun write(dir: File, a: IdentityAnchorFile) {
@@ -112,15 +210,26 @@ object IdentityAnchor {
     }
 
     /**
-     * Read, merge [e], write, read back: one step under [LOCK]. A file that exists but can't be read is set aside first
-     * (`hero-identity-anchor.unreadable-<time>.json`), never overwritten. Throws when anything fails.
+     * Read, merge [e], write, read back: one step under [LOCK]. P5-04b closeout F01: a file that exists but can't be read
+     * is first COPIED aside byte for byte (`hero-identity-anchor.unreadable-<time>.json`, flushed), and only then replaced
+     * by the rebuilt anchor in one atomic rename. A crash at any point leaves either the damaged file (salvaged again by
+     * [current]) or its copy, never neither. The rebuilt anchor starts from [current], so no reserved number is lost.
+     * Throws when anything fails.
      */
-    fun keep(dir: File, e: AnchorHero, now: Long = System.currentTimeMillis()) = synchronized(LOCK) {
+    fun keep(dir: File, e: AnchorHero, now: Long = System.currentTimeMillis(), noted: (String) -> Unit = {}) = synchronized(LOCK) {
         if (failNextKeepForTest) { failNextKeepForTest = false; throw java.io.IOException("anchor write refused (Hobbies Test fault)") }
         val f = file(dir)
-        val old = read(dir)
-        if (old == null && f.isFile && !f.renameTo(File(dir, "hero-identity-anchor.unreadable-$now.json")))
-            throw java.io.IOException("The unreadable hero anchor couldn't be set aside.")
-        write(dir, merge(old, e))
+        if (read(dir) == null && f.isFile) {
+            val b = f.readBytes()
+            val have = setAside(dir).firstOrNull { runCatching { it.readBytes().contentEquals(b) }.getOrDefault(false) }
+            val aside = have ?: generateSequence(0) { it + 1 }.map { File(dir, "hero-identity-anchor.unreadable-$now${if (it == 0) "" else "-$it"}.json") }.first { !it.exists() }
+            if (have == null) copyAside(b, aside)
+            if (failAfterAsideForTest) { failAfterAsideForTest = false; throw java.io.IOException("crash after the copy (Hobbies Test fault)") }
+            noted("hero anchor unreadable: set aside as ${aside.name}; ${current(dir)?.heroes?.size ?: 0} hero(es) carried over")
+        }
+        write(dir, merge(current(dir), e))
     }
+
+    /** Every set-aside anchor still on this phone (never deleted; the owner's log names them). */
+    fun setAside(dir: File): List<File> = dir.listFiles()?.filter { it.name.startsWith("hero-identity-anchor.unreadable-") && it.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
 }

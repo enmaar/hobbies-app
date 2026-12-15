@@ -540,9 +540,26 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-04a (hero creator), 2026-12-15
 - P5-03b C08 item (golden v19 file before the next bump): DONE in P5-04a (`test-fixtures/p5-04a/v19-before-identity.json`).
 - Classless hero: rules support it; the Hero tab still asks for a class first (creator reached after a class is picked).
-- Draft content is not anchored (numbers are: version + rounds reserved, closeout F01, so no key repeats). **P5-04b entry condition** (review A-F2): a paid draft lost by a restore is re-asked in a NEW round (paid again, bounded by MAX_ROUNDS); decide in P5-04b whether lab journal dedup by `hid` + version + slot should reuse it instead.
-- Closeout reviews (2026-12-15), deferred: (a) online replacement keeps the local copy but not the online copy's higher per-version rounds (only matters after a writer-phone handover; P5-04b, before paid rounds); (b) `continues` rejects a writer phone's draft whose words were edited before pictures (local kept; writer phone's anchor still holds it); (c) `replaceFromCloud` doesn't write the anchor ahead (next change or opening the hero card does; two phones only); (d) an unreadable anchor is set aside (kept on disk, never read back) and rebuilt from the save, without a message: log + offer it in P5-04b.
+- Draft content is not anchored (numbers are: version + rounds reserved, closeout F01, so no key repeats). **P5-04b entry condition** (review A-F2): a paid draft lost by a restore is re-asked in a NEW round (paid again, bounded by MAX_ROUNDS); decide in P5-04b whether lab journal dedup by `hid` + version + slot should reuse it instead. **DECIDED in P5-04b (D317):** the paid pictures live in the hero pack; a lost draft is re-imported, never re-asked or paid again.
+- Closeout reviews (2026-12-15), deferred: **(a) DONE in P5-04b** (the online copy's higher rounds are reserved in the anchor ahead of the replace); (a, original) online replacement keeps the local copy but not the online copy's higher per-version rounds (only matters after a writer-phone handover; P5-04b, before paid rounds); (b) `continues` rejects a writer phone's draft whose words were edited before pictures (local kept; writer phone's anchor still holds it); (c) `replaceFromCloud` doesn't write the anchor ahead (next change or opening the hero card does; two phones only); (d) an unreadable anchor is set aside (kept on disk, never read back) and rebuilt from the save, without a message: log + offer it in P5-04b. **(d) DONE in P5-04b** (salvaged: readable heroes whole, others as reserved numbers; logged).
 - "Bring back your hero" offers only the last hero worked on; other heroes are kept in the anchor (closeout F03) but need a picker (P5-04b earlier-heroes UI).
 - Living scene moves the figure as one piece; limbs, weapon tiers and evolution art are P5-05.
 - Web (`web/ids.js`) and connector (`supabase/functions/hobbies-mcp/ids.ts`) id kinds don't list `hid` (never minted/checked there); add with the next owner-merged connector change.
 - TalkBack / large-text check of the creator on a real phone: P5-04b taste session.
+
+## P5-04b (paid hero pictures), 2026-12-15
+- Review B-L2: a failed import can leave library rows that no save names yet (owned, backed up, harmless); a first hero gets a new id per retry, so these can add up. Clean-up view later (P5-PIC / library page).
+- Review B-L6: the rig-pieces picture is in the library but not in the save or the anchor's pictures, so "Bring back" doesn't register it again (re-import the pack). P5-05 decides where pieces live.
+- Review B-L7: `reservedFrom` writes the kept identity's approved versions to the anchor ahead of the replace; if the replace then fails, "Bring back newer versions" could offer a version whose pictures aren't on this phone (two phones only).
+- Review A-F7: a hero reduced to numbers by `IdentityAnchor.salvage` keeps no versions/pictures in the rebuilt anchor; the set-aside file keeps them (logged, not offered in the UI).
+- Review A-F8: library rows of a pack name the D196 model fixed; pack manifests carry no provider/model field yet. AC 5c log scan for description text not implemented (the words are the public Monk text).
+- **B-C1 (closeout F02, low):** an import stopped after its reservation keeps the reserved hero id/version in the anchor,
+  and one stopped after registering keeps those library rows and `hero-packs/` files (unused, never shown, never paid).
+  Harmless; a later library clean-up may remove rows no save names.
+- **B-C2 (closeout review N6, low):** D196's "once ever" rule lives in the lab code (`approveEnvelope`), not as a database
+  constraint; a direct `fin.approve(..., ['lab_hero'])` by the owner's admin role would bypass it. A journal-level unique
+  decision id needs a money-server change (owner-only, one shared contract at a time).
+- **B-C3 (closeout review B-N9, pre-existing, low):** an anchor damaged so badly it is no longer JSON salvages nothing when no
+  set-aside copy exists (its reservations are then lost; the save still holds its own versions).
+- **B-C4 (closeout review, low):** a Start/Continue tapped in the same instant an import begins can still be handed a number
+  the import reserves a moment later; the import then stops ("meanwhile"), nothing is corrupted.

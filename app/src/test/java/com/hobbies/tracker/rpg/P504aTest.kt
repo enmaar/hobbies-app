@@ -13,6 +13,7 @@ import com.hobbies.tracker.generation.GenPrivacy
 import com.hobbies.tracker.generation.GenRules
 import com.hobbies.tracker.generation.GenState
 import com.hobbies.tracker.generation.IdentityJobs
+import com.hobbies.tracker.generation.HeroPack
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -493,5 +494,247 @@ class P504aTest {
         val back = Identity.recover(openV2, anchor)!!
         assertFalse(Identity.stale(back, 2, anchor))
         assertEquals(Identity.version(two.identity, 2), Identity.version(back.identity, 2))
+    }
+
+    // ------------------------------------------------------------------ P5-04b entry conditions (DEFERRED "P5-04a")
+
+    @Test fun p504bA_anOnlineReplaceReservesTheOnlineCopysHigherRounds() = runBlocking {
+        val older = v2Round1()
+        val hid = older.identity.id
+        var later = Identity.nextRound(older, 2, IdentityJobs.MOCK_ROUTE)!!
+        later = Identity.attach(later, 2, (1..4).map { pic(hid, 2, "c$it", 2) }, sheet = false)
+        later = Identity.choose(later, 2, IdentityJobs.target(hid, 2, "c1", 2))!!
+        val r = IdentityAnchor.reservedFrom(older.identity, later.identity, t0)!!
+        assertEquals(2, r.rounds[2]); assertEquals(1, r.sheetRounds[2])
+        assertNull("another hero's numbers are never taken", IdentityAnchor.reservedFrom(older.identity, later.identity.copy(id = mint()), t0))
+        // The phone keeps its own copy (other words: not a continuation), but the online rounds are reserved ahead.
+        val b = HeroBook(dir, clock = { t0 })
+        b.replaceExact(older, "restore", imported = false)
+        val remote = later.identity.copy(versions = later.identity.versions.map { if (it.v == 2) it.copy(description = "Other words on the writer phone.") else it })
+        assertTrue(b.replaceFromCloud(older.copy(identity = remote)))
+        assertEquals(older.identity.versions, b.state.value.identity.versions)
+        val a = IdentityAnchor.read(dir)!!.hero(hid)!!
+        assertEquals(2, a.rounds[2]); assertEquals(1, a.sheetRounds[2])
+        assertEquals("the next round skips the online one", 3, Identity.version(Identity.nextRound(b.state.value, 2, IdentityJobs.MOCK_ROUTE, a)!!.identity, 2)!!.round)
+    }
+
+    @Test fun p504bD_anUnreadableAnchorIsSetAside_itsNumbersCarriedOver_andLogged() {
+        val good = entry(approved(base()))
+        val bad = """{"identity":{"id":"${mint()}","versions":[{"v":3,"createdAt":1,"state":"draft"}],"usedV":3},"rounds":{"3":2},"sheetRounds":{"2":1},"touchedAt":7}"""
+        val text = IdentityAnchor.encode(IdentityAnchorFile(heroes = listOf(good), latest = good.identity.id)).replace("]," + "\"latest\"", ",$bad],\"latest\"")
+        IdentityAnchor.file(dir).writeText(text)
+        assertNull("a hero that isn't well formed makes the whole file unreadable", IdentityAnchor.read(dir))
+        val notes = mutableListOf<String>()
+        val third = entry(approved(base()))
+        IdentityAnchor.keep(dir, third, now = t0 + 9) { notes += it }
+        assertEquals(1, IdentityAnchor.setAside(dir).size)
+        assertTrue(notes.single().contains("2 hero(es) carried over"))
+        val back = IdentityAnchor.read(dir)!!
+        assertEquals("the readable hero is kept whole", good, back.hero(good.identity.id))
+        val kept = back.heroes.single { it.identity.id != good.identity.id && it.identity.id != third.identity.id }
+        assertEquals(3, kept.identity.usedV); assertEquals(2, kept.rounds[3]); assertEquals(1, kept.sheetRounds[2])
+        assertTrue("only numbers, never a draft", kept.identity.versions.isEmpty())
+        assertNotNull(back.hero(third.identity.id))
+        assertNull("not JSON: nothing to carry", IdentityAnchor.salvage("{ not json"))
+        // Review B-L4: the same hero twice (one reason a file can't be read): both copies' numbers are kept.
+        val twice = IdentityAnchor.encode(IdentityAnchorFile(heroes = listOf(good, good.copy(rounds = mapOf(1 to 3), sheetRounds = mapOf(1 to 2)))))
+        assertNull(IdentityAnchor.decode(twice))
+        val united = IdentityAnchor.salvage(twice)!!.heroes.single()
+        assertEquals(3, united.rounds[1]); assertEquals(2, united.sheetRounds[1])
+    }
+
+    // ------------------------------------------------------------------ P5-04b: hero pack (route A)
+
+    /** A PNG signature + IHDR of 64 x 96 (what [HeroPack.read] checks against the manifest), then filler. */
+    private fun chunk(type: String, data: ByteArray): ByteArray {
+        val t = type.toByteArray(Charsets.US_ASCII)
+        val crc = java.util.zip.CRC32().apply { update(t); update(data) }.value
+        return java.nio.ByteBuffer.allocate(12 + data.size).putInt(data.size).put(t).put(data).putInt(crc.toInt()).array()
+    }
+    private val pngSig = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
+    /** A real, whole PNG (RGB 8-bit); [filter] is every row's filter byte, [cut] bytes are cut off the zlib data. */
+    private fun realPng(w: Int = 64, h: Int = 96, seed: Int = 1, filter: Int = 0, cut: Int = 0, tail: ByteArray = ByteArray(0)): ByteArray {
+        val raw = java.io.ByteArrayOutputStream()
+        repeat(h) { y -> raw.write(filter); repeat(w * 3) { x -> raw.write((x * seed + y) and 0xff) } }
+        val z = java.io.ByteArrayOutputStream(); java.util.zip.DeflaterOutputStream(z).use { it.write(raw.toByteArray()) }
+        val idat = z.toByteArray().let { it.copyOf(it.size - cut) }
+        val ihdr = java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(8).put(2).put(0).put(0).put(0).array()
+        return pngSig + chunk("IHDR", ihdr) + chunk("IDAT", idat) + chunk("IEND", ByteArray(0)) + tail
+    }
+    private fun pngBytes(seed: Int): ByteArray = realPng(seed = seed)
+
+    private fun packZip(route: String = HeroPack.ROUTE, slots: List<String> = listOf("c1") + Identity.SHEET + "pieces",
+        tamper: String? = null, extra: Pair<String, ByteArray>? = null, desc: String = words, w: Int = 64,
+        swap: Pair<String, ByteArray>? = null): ByteArray {
+        // [swap]: that slot gets these bytes, with a manifest whose length and SHA-256 MATCH them (closeout F04).
+        val pics = slots.mapIndexed { i, s -> val b = if (swap?.first == s) swap.second else pngBytes(i + 3); HeroPack.Picture(s, "$s.png", HeroPack.sha256(b), b.size.toLong(), w, 96, "image/png") to b }
+        val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, route, desc, pics.map { it.first })
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("manifest.json")); z.write(Json.encodeToString(HeroPack.Manifest.serializer(), m).toByteArray())
+            for ((p, b) in pics) { z.putNextEntry(java.util.zip.ZipEntry(p.file)); val w: ByteArray = if (p.slot == tamper) b.copyOf().also { c: ByteArray -> c[20] = 9.toByte() } else b; z.write(w) }
+            extra?.let { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(b) }
+        }
+        return out.toByteArray()
+    }
+
+    @Test fun p504b_heroPackIsCheckedBeforeAnythingIsKept() {
+        val p = HeroPack.read(packZip().inputStream())
+        assertEquals(8, p.bytes.size)
+        assertEquals(words, p.description)
+        for ((why, zip) in listOf(
+            "changed picture" to packZip(tamper = "front"),
+            "other route" to packZip(route = "openai-direct"),
+            "missing sheet slot" to packZip(slots = listOf("c1") + Identity.SHEET.drop(1)),
+            "two looks" to packZip(slots = listOf("c1", "c2") + Identity.SHEET),
+            "unknown slot" to packZip(slots = listOf("c1") + Identity.SHEET + "x"),
+            "extra file" to packZip(extra = "notes.json" to "{}".toByteArray()),
+            "path in a name" to packZip(extra = "../evil.png" to pngBytes(1)),
+            "a real person's name" to packZip(desc = "A hero who looks like Elon Musk."),
+            "not a zip" to "hello".toByteArray(),
+            "size that isn't the picture's" to packZip(w = 65),
+        )) assertTrue("accepted $why", runCatching { HeroPack.read(zip.inputStream()) }.isFailure)
+        // Review A-F3/B-M4: a pack made by scripts/hero-pack.py (synthetic pictures, made-up words) is read by the app.
+        val fx = listOf(File("../test-fixtures/p5-04b/synthetic-pack.zip"), File("test-fixtures/p5-04b/synthetic-pack.zip")).first { it.exists() }
+        val built = HeroPack.read(fx.inputStream())
+        assertEquals((listOf("c1", "pieces") + Identity.SHEET).sorted(), built.manifest.pictures.map { it.slot }.sorted())
+        assertEquals(48 to 64, built.picture("card").let { it.width to it.height })
+        // keep(): content-addressed, idempotent, read back.
+        val b = pngBytes(5)
+        val f = HeroPack.keep(dir, b)
+        assertEquals(HeroPack.sha256(b), f.name)
+        assertEquals(f, HeroPack.keep(dir, b))
+        assertTrue(runCatching { HeroPack.file(dir, "../x") }.isFailure)
+    }
+
+    private fun packPic(hid: String, v: Int, slot: String, round: Int) = IdentityPicture(slot, round, IdentityJobs.target(hid, v, slot, round), 1, "%064x".format(slot.hashCode().toLong() and 0xffffff))
+
+    @Test fun p504b_aPackMakesAChosenVersionThatStillNeedsTheOwnersYes_andIsNeverPlannedOrRedone() {
+        val st0 = approved(base())
+        val st = Identity.fromPack(st0, t0 + 5, ::mint, null, words, ::packPic)!!
+        assertEquals("only the identity changes", st0.copy(identity = st.identity), st)
+        val ver = Identity.open(st.identity)!!
+        assertEquals(2, ver.v); assertEquals(Identity.CHOSEN, ver.state); assertEquals(Identity.PACK_ROUTE, ver.route)
+        assertEquals(ver.candidates.single().assetId, ver.chosen)
+        assertTrue(Identity.sheetComplete(ver))
+        assertTrue("nothing is planned on the phone's queue", IdentityJobs.candidates(st.identity.id, ver).isEmpty() && IdentityJobs.sheet(st.identity.id, ver).isEmpty())
+        assertNull("its sheet is never re-asked", Identity.nextSheetRound(st, ver.v))
+        assertNull("one draft at a time", Identity.fromPack(st, t0 + 6, ::mint, null, words, ::packPic))
+        val ok = Identity.approve(st, ver.v, t0 + 7)!!
+        assertEquals(ver.v, ok.identity.shown)
+        // A restore lost it: the same pack again skips every reserved number (never a reused key), and pays nothing.
+        val a = entry(st)
+        val again = Identity.open(Identity.fromPack(st0, t0 + 8, ::mint, a, words, ::packPic)!!.identity)!!
+        assertEquals("version 2 was used before the restore: the next one is 3", 3, again.v)
+        assertTrue(again.candidates.single().assetId != ver.candidates.single().assetId)
+        // A brand-new save gets its id now, like the first draft.
+        val fresh = Identity.fromPack(base(), t0, ::mint, null, words, ::packPic)!!
+        assertTrue(Identity.ID.matches(fresh.identity.id))
+        assertNull("words that fail the local check", Identity.fromPack(base(), t0, ::mint, null, "", ::packPic))
+    }
+
+    // ------------------------------------------------------------------ P5-04b external review closeout (F01, F02, F04)
+
+    /** A hero with v1 approved, v2 reserved (rounds 2, sheet round 1) in an anchor that can't be read whole. */
+    private fun damagedAnchor(): Pair<RpgState, String> {
+        val st = approved(base())
+        val h = entry(st).let { it.copy(identity = it.identity.copy(usedV = 2), rounds = it.rounds + (2 to 2), sheetRounds = mapOf(2 to 1)) }
+        val bad = """{"identity":{"id":"${mint()}","versions":[{"v":3,"createdAt":1,"state":"draft"}],"usedV":3},"touchedAt":7}"""
+        val text = IdentityAnchor.encode(IdentityAnchorFile(heroes = listOf(h), latest = h.identity.id)).replace("]," + "\"latest\"", ",$bad],\"latest\"")
+        IdentityAnchor.file(dir).writeText(text)
+        assertNull(IdentityAnchor.read(dir))
+        return st to text
+    }
+
+    @Test fun p504bF01_aDamagedAnchorIsSalvagedBeforeAnyNumberIsHandedOut() {
+        val (st, _) = damagedAnchor()
+        val a = IdentityAnchor.current(dir)!!.hero(st.identity.id)!!
+        assertEquals("the reservation is read from the damaged file", 2, a.identity.usedV)
+        assertEquals(2, a.rounds[2])
+        val next = Identity.open(Identity.startDraft(st, t0 + 1, ::mint, a).identity)!!
+        assertEquals("version 2 was reserved: never handed out again", 3, next.v)
+        val pack = Identity.open(Identity.fromPack(st, t0 + 1, ::mint, a, words, ::packPic)!!.identity)!!
+        assertEquals(3, pack.v)
+        assertNotNull("Bring back still finds the approved hero", IdentityAnchor.current(dir)!!.lastApproved())
+    }
+
+    @Test fun p504bF01_settingADamagedAnchorAsideIsCrashSafe() {
+        val (st, text) = damagedAnchor()
+        val hid = st.identity.id
+        // A crash right after the copy: the damaged file is still there, its copy too; nothing reserved is lost.
+        IdentityAnchor.failAfterAsideForTest = true
+        try { IdentityAnchor.keep(dir, entry(approved(base())), now = t0 + 2); error("should stop") } catch (e: java.io.IOException) { }
+        assertEquals(text, IdentityAnchor.file(dir).readText())
+        assertEquals(text, IdentityAnchor.setAside(dir).single().readText())
+        assertEquals(2, IdentityAnchor.current(dir)!!.hero(hid)!!.identity.usedV)
+        // The next write finishes it: the same copy is not made twice, the rebuilt anchor carries the numbers.
+        val other = entry(approved(base()))
+        IdentityAnchor.keep(dir, other, now = t0 + 3)
+        assertEquals(1, IdentityAnchor.setAside(dir).size)
+        val back = IdentityAnchor.read(dir)!!
+        assertEquals(2, back.hero(hid)!!.identity.usedV); assertEquals(2, back.hero(hid)!!.rounds[2]); assertEquals(1, back.hero(hid)!!.sheetRounds[2])
+        assertNotNull(back.hero(other.identity.id))
+        // Only the set-aside copy left (an older build moved the file away and stopped): still read before any number.
+        IdentityAnchor.file(dir).delete()
+        assertEquals(2, IdentityAnchor.current(dir)!!.hero(hid)!!.identity.usedV)
+        IdentityAnchor.keep(dir, entry(st), now = t0 + 4)
+        assertEquals("rebuilt from the copy", 2, IdentityAnchor.read(dir)!!.hero(hid)!!.identity.usedV)
+        assertEquals("the save's shown pointer wins over a salvaged copy's", st.identity.shown, IdentityAnchor.read(dir)!!.hero(hid)!!.identity.shown)
+    }
+
+    @Test fun p504bF02_anImportReservesItsNumbersFirst_soAStoppedImportNeverBlocksTheNextOne() {
+        // An existing hero: the probe's numbers are reserved before any picture is registered.
+        val st0 = approved(base())
+        val probe = Identity.fromPack(st0, t0 + 5, ::mint, null, words, ::packPic)!!
+        IdentityAnchor.keep(dir, IdentityAnchor.entry(probe.identity, emptyList(), t0 + 5)!!, t0 + 5)
+        // The import stopped there (app killed, restore, full disk). The save never changed; the next import:
+        val a = IdentityAnchor.current(dir)!!.hero(st0.identity.id)
+        val next = Identity.open(Identity.fromPack(st0, t0 + 6, ::mint, a, words, ::packPic)!!.identity)!!
+        val first = Identity.open(probe.identity)!!
+        assertEquals(first.v + 1, next.v)
+        val ids = { v: IdentityVersion -> (v.candidates + v.sheet).map { it.assetId }.toSet() }
+        assertTrue("fresh picture ids: never the stopped import's rows (no conflict)", ids(first).intersect(ids(next)).isEmpty())
+        // A new hero: the reserved id never makes "Bring back your hero first" block the next import.
+        val fresh = Identity.fromPack(base(), t0 + 7, ::mint, null, words, ::packPic)!!
+        IdentityAnchor.keep(dir, IdentityAnchor.entry(fresh.identity, emptyList(), t0 + 7)!!, t0 + 7)
+        assertTrue(IdentityAnchor.current(dir)!!.hero(fresh.identity.id)!!.identity.versions.isEmpty())
+        assertEquals("only an approved hero is offered back", st0.identity.id, IdentityAnchor.current(dir)!!.lastApproved()?.identity?.id)
+    }
+
+    @Test fun p504bF04_aPictureMustDecodeWhole_evenWhenItsChecksumMatches() {
+        assertNull(HeroPack.decodeProblem(realPng(), "image/png"))
+        // A real encoder's PNGs pass too (the pack builder's fixture, made with PIL).
+        java.util.zip.ZipFile(File("../test-fixtures/p5-04b/synthetic-pack.zip").takeIf { it.isFile } ?: File("test-fixtures/p5-04b/synthetic-pack.zip")).use { z ->
+            for (e in z.entries().toList().filter { it.name.endsWith(".png") }) assertNull(e.name, HeroPack.decodeProblem(z.getInputStream(e).readBytes(), "image/png"))
+        }
+        val brokenCrc = realPng().also { it[60] = (it[60] + 1).toByte() }
+        val cases = listOf(
+            "IDAT byte changed (CRC wrong)" to brokenCrc,
+            "zlib data cut off (CRC right)" to realPng(cut = 40),
+            "unknown row filter" to realPng(filter = 7),
+            "data after IEND" to realPng(tail = byteArrayOf(1, 2, 3)),
+            "cut in the middle" to realPng().let { it.copyOf(it.size - 20) },
+            "more rows than the header" to realPng(h = 96).let { p -> val q = realPng(h = 97); p.copyOfRange(0, 33) + q.copyOfRange(33, q.size) },
+        )
+        for ((why, b) in cases) {
+            assertNotNull(why, HeroPack.decodeProblem(b, "image/png"))
+            try { HeroPack.read(packZip(swap = "front" to b).inputStream()); error("accepted: $why") }
+            catch (e: java.io.IOException) { assertTrue(why + ": " + e.message, e.message!!.contains("front")) }
+        }
+        // The phone's real decode refuses too (the hook answers false): nothing is kept.
+        try { HeroPack.read(packZip().inputStream()) { _, p -> p.slot != "side" }; error("accepted an undecodable side") }
+        catch (e: java.io.IOException) { assertTrue(e.message!!.contains("side")) }
+        // WebP: the container must be whole.
+        fun webp(chunkLen: Int, body: Int): ByteArray {
+            val inner = "WEBP".toByteArray() + "VP8L".toByteArray() + java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(chunkLen).array() + ByteArray(body)
+            return "RIFF".toByteArray() + java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(inner.size).array() + inner
+        }
+        assertNull(HeroPack.decodeProblem(webp(10, 10), "image/webp"))
+        assertNotNull(HeroPack.decodeProblem(webp(30, 10), "image/webp"))
+        assertNotNull(HeroPack.decodeProblem(webp(10, 10).let { it.copyOf(it.size - 2) }, "image/webp"))
+        // Review N2/N5: a pack holds PNG pictures only (a WebP's image data can't be checked whole here).
+        val m = HeroPack.Manifest(HeroPack.FORMAT, HeroPack.KIND, HeroPack.ROUTE, words,
+            (listOf("c1") + Identity.SHEET).map { HeroPack.Picture(it, "$it.webp", "0".repeat(64), 10, 64, 96, "image/webp") })
+        assertNotNull(HeroPack.problem(m))
     }
 }
