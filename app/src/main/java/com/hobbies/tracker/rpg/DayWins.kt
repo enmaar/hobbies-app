@@ -12,8 +12,8 @@ import com.hobbies.tracker.data.Moment
  *   full day it waits for the next qualifying log with room that same day; a day that ends full has no first win.
  * - **Combo** `combo2:<gameDay>` / `combo3:<gameDay>` (D185: on, quiet, never nudges): 2 and then 3 different switched-on
  *   moments with qualifying activity that game day. Own class, outside the surprise cap. Nothing ever asks for one.
- * - Both start only from [StableRewards.winsFrom] (rule 5), which is stamped at ACTIVATION (after the owner's numbers
- *   card and a checked safety copy), never at install: until then (0) nothing is paid (D182 pattern). Amounts are frozen
+ * - Both start only from [StableRewards.winsFrom] (rule 5), stamped at ACTIVATION ([activate]: 04:00 of the next game day,
+ *   after a checked safety copy; owner numbers card D291), never retroactively: until then (0) nothing is paid. Amounts are frozen
  *   per id in the day record ([SurpriseDay.wins]), so an Undo and redo pays exactly the same.
  * - Undo: the gift keeps its paying log ([SurpriseGift.log]); a first win stays while any qualifying log of its day is
  *   live (it moves to that log), a combo while its day still has enough live distinct moments ([SurpriseGift.need]).
@@ -25,10 +25,7 @@ object DayWins {
     const val COMBO = "combo"
     const val RULE_VERSION = 1
 
-    /**
-     * Candidate amounts (NOT active: [StableRewards.winsFrom] stays 0 until the owner's numbers card after the P4-14
-     * simulator run, D182 pattern). Gold perks apply once, when the amount is first frozen.
-     */
+    /** Amounts, owner numbers card D291 "Balanced" (2026-12-15). Gold perks apply once, when the amount is first frozen. */
     const val FIRST_GOLD_MIN = 10
     const val FIRST_GOLD_SPREAD = 11
     const val COMBO2_GOLD = 15
@@ -45,6 +42,17 @@ object DayWins {
         id.startsWith("${COMBO}2:") -> 2
         id.startsWith("${COMBO}3:") -> 3
         else -> 0
+    }
+
+    /**
+     * P5-03a activation (D184, owner numbers card D291 "Balanced"): stamps [StableRewards.winsFrom] once, at 04:00 of the
+     * game day after [today] (so the day it switches never pays a "first" win for a later log). Only on a migrated hero;
+     * a stamp is never moved. The caller passes only a round whose checked safety copy succeeded (fail closed).
+     */
+    fun activate(s: StableRewards, today: java.time.LocalDate, zone: java.time.ZoneId): StableRewards {
+        if (s.winsFrom > 0 || s.version < Stable.VERSION) return s
+        val at = today.plusDays(1).atTime(com.hobbies.tracker.data.DayRules.RESET_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+        return s.copy(winsFrom = at)
     }
 
     /** True when rule 5's start has been stamped and [at] is on or after it. */

@@ -75,7 +75,7 @@ class P503aTest {
 
     // ------------------------------------------------------------------ switched off until activation
 
-    @Test fun shipsOff_noFirstWinOrComboWithoutTheActivationStamp() {
+    @Test fun offUntilActivated_noFirstWinOrComboWithoutTheStamp() {
         val s = sim(manga(), game(), show(), on = false)
         assertEquals(0L, s.st.stable.winsFrom)
         repeat(3) { d -> s.log(1); s.log(2); s.log(3); s.process(); s.later(day) ; assertTrue("day $d", s.wins().isEmpty()) }
@@ -83,6 +83,27 @@ class P503aTest {
         // The JSON of an off hero carries none of the new fields (older files and seals unchanged).
         val text = json.encodeToString(RpgState.serializer(), s.st)
         assertFalse(text.contains("winsFrom") || text.contains("\"moms\"") || text.contains("\"wins\"") || text.contains("\"need\""))
+    }
+
+    @Test fun activation_stampsTheNextGameDayOnce_onlyWithTheSafetyCopy() {
+        val s = sim(manga(), game(), on = false)
+        // Without the safety copy (switchOk false) nothing is stamped (fail closed).
+        s.log(1); s.process()
+        assertEquals(0L, s.st.stable.winsFrom)
+        // With it: 04:00 of the next game day (UTC here), once.
+        val (h, _) = RewardRound.prepare(s.st, s.snap(), emptySet(), true, s.now, switchOk = true)
+        s.st = h.state
+        val expect = s.date().plusDays(1).atTime(4, 0).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
+        assertEquals(expect, s.st.stable.winsFrom)
+        s.log(1); s.log(2); s.process()
+        assertTrue("the switching day pays nothing", s.wins().isEmpty())
+        s.later(day); s.st = RewardRound.prepare(s.st, s.snap(), emptySet(), true, s.now, switchOk = true).first.state
+        assertEquals("never moved", expect, s.st.stable.winsFrom)
+        s.log(1); s.log(2); s.process()
+        val d = s.date().toString()
+        assertEquals(listOf("first:$d", "combo2:$d"), s.wins())
+        assertEquals("D291 Balanced: combo2 15 gold", 15, s.paid.first { it.id == "combo2:$d" }.gold)
+        assertTrue(s.paid.first { it.id == "first:$d" }.gold in 10..20)
     }
 
     // ------------------------------------------------------------------ B31-T01: once per game day, every source

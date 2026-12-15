@@ -5,7 +5,7 @@ Paste into a fresh ChatGPT chat in the "Hobbies APK" project, with the PR diff l
 > Please review the P5-03a pull request of the public repo enmaar/hobbies-app (branch `claude/project-thread-1sllq0`, stacked
 > on P5-02b). Batch P5-03a: the day's first win (`first:<gameDay>`, inside the 3-a-day surprise cap, after an owed pity
 > chest), a quiet combo (`combo2:/combo3:<gameDay>`, outside the cap), display-only streak tiers 3/7/30, and backup format 18.
-> Everything that pays is switched off until a later activation step (`stable.winsFrom` stays 0). Design:
+> First wins and combos switch on from 04:00 of the next game day after a checked safety copy (`DayWins.activate`; amounts D291). Design:
 > `master-kit/reports/P5-03_design.md` (D184–D188); report `master-kit/reports/P5-03a.md`. Code: `rpg/DayWins.kt`,
 > `rpg/Surprises.kt` (rollOne, revokeUndone), `rpg/StableRewards.kt` (rollSurprises), `rpg/RewardRound.kt` (pay),
 > `rpg/Ledger.kt`, `backup/BackupFormat.kt`.

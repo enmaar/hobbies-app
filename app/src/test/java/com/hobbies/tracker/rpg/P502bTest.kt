@@ -130,8 +130,11 @@ class P502bTest {
         val gold = s.st.gold
         repeat(3) { s.log(1) }; s.process(); s.process()
         // D182: the all-quests bonus needs three quests until the numbers card (never cheaper than today).
-        assertEquals(listOf("quest:2026-12-01:manga"), s.paid.filter { it.contains("2026-12-01") })
-        assertEquals(gold + 25, s.st.gold)
+        // (P5-03a: the same switch-over round activates first wins from 2026-12-01, so that day's first win is paid too;
+        // these checks are about quest rewards.)
+        assertEquals(listOf("quest:2026-12-01:manga"), s.paid.filter { it.contains("2026-12-01") && !DayWins.isWin(it) })
+        assertEquals(listOf("first:2026-12-01"), s.paid.filter { DayWins.isWin(it) })
+        assertEquals(gold + 25 + s.st.ledger.entries.filter { it.ref == "first:2026-12-01" }.sumOf { it.d.gold }, s.st.gold)
         assertFalse(s.hero().questBonusOpen)
     }
 
@@ -140,7 +143,8 @@ class P502bTest {
         s.days(1); s.process()
         repeat(5) { s.log(1) }; s.log(2, minutes = 60); s.log(3, minutes = 24); s.process(); s.process()
         assertEquals(1, s.paid.count { it == "questall:2026-12-01" })
-        assertEquals(4, s.paid.count { it.contains("2026-12-01") })
+        assertEquals(4, s.paid.count { it.contains("2026-12-01") && !DayWins.isWin(it) })
+        assertEquals("P5-03a: plus that day's first win and both combos", 3, s.paid.count { it.contains("2026-12-01") && DayWins.isWin(it) })
     }
 
     @Test fun emptyDay_noQuests_noClaims() {
@@ -280,7 +284,7 @@ class P502bTest {
         val a = s.st.stable.assign["2026-12-01"]!!
         assertTrue(a.closed)
         repeat(10) { s.log(1) }; s.process()
-        assertTrue(s.paid.none { it.contains("2026-12-01") })
+        assertTrue(s.paid.none { it.contains("2026-12-01") && !DayWins.isWin(it) })
     }
 
     @Test fun unknownSavedKey_closesTheDay() {

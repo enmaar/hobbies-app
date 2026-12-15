@@ -33,6 +33,8 @@ class RpgStore(private val context: Context) {
         const val SAFETY_TAG = "p414b"
         /** P5-02b: the safety copy made once before the switch-over to saved quests and raids. */
         const val SWITCH_TAG = "p502b"
+        /** P5-03a: the safety copy before first wins and combos are switched on (when the quests already switched). */
+        const val WINS_TAG = "p503a"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -238,9 +240,9 @@ class RpgStore(private val context: Context) {
         // Closeout F04: the copy counts only for the save it was made of (restore + replacement generation); the locked save
         // below refuses a round whose restore generation moved, and [switchSave] refuses one whose hero was replaced.
         val switchSave = markGuard.current()
-        val switchOk = switchSave != null && switchSave.restore == restoreGen && (switchCopyFor == switchSave || (!QuestBook.switched(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val switchOk = switchSave != null && switchSave.restore == restoreGen && (switchCopyFor == switchSave || ((!QuestBook.switched(_state.value.stable) || _state.value.stable.winsFrom == 0L) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCopyForTest) { failNextCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
-            com.hobbies.tracker.backup.Backups.safetyCopy(context, SWITCH_TAG)
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, if (!QuestBook.switched(_state.value.stable)) SWITCH_TAG else WINS_TAG)
         }.onFailure { CrashLog.error(context, "P5-02b safety copy", it) }.isSuccess).also { if (it) switchCopyFor = switchSave })
         var stale = false
         val commit = book.update { start ->

@@ -3389,15 +3389,15 @@ crashes=$((crashes + p502c_fail))
 fi
 if smoke_want "P5-03a"; then
 step "P5-03a first win, combo and streak tier (D184-D186), Hobbies Test only"
-# First wins and combos ship OFF: without the activation stamp a +1 pays neither. The hook "on" stamps it (test only,
-# the app never does before the owner's numbers card). Then the day's first win is paid once (a second +1 adds none), a
+# Activation (D291): the app stamps first wins and combos from 04:00 of the NEXT game day after its safety copy, so a +1
+# today pays neither. The hook "on" pulls the stamp to now (test only; an emulator run can't wait for 04:00). Then the day's first win is paid once (a second +1 adds none), a
 # +1 in another moment pays the quiet combo, the ledger stays clean, and the backup (format 18, a format-17 app refuses
 # it) brings the stamp, the day record and the claims back exactly through the real restore engine without paying again.
 p503a_fail=0
 p503a() { if [ "$2" = "$3" ]; then echo "P5-03a ok: $1"; else echo "P5-03a FAILED: $1 (got '$2', expected '$3')"; p503a_fail=$((p503a_fail + 1)); fi; }
 if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
-r=$(hook --es test_p503a "off,plus"); echo "$r" | grep -E "^(PLUS|WINS_FROM_SET|FIRST_TODAY|TIER|TIER_VERSION|AUDIT)="
-p503a "switched off: a +1 pays no first win" "$(val "$r" PLUS)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRST_TODAY)" "ok/false/false"
+r=$(hook --es test_p503a "off,plus"); echo "$r" | grep -E "^(PLUS|WINS_FROM_SET|ACTIVE_NOW|WINS_FROM_NEXT_DAY|FIRST_TODAY|TIER|TIER_VERSION|AUDIT)="
+p503a "not active yet: a +1 pays no first win; the app's activation stamps 04:00 of the NEXT game day" "$(val "$r" PLUS)/$(val "$r" ACTIVE_NOW)/$(val "$r" WINS_FROM_NEXT_DAY)/$(val "$r" FIRST_TODAY)" "ok/false/true/false"
 p503a "the streak tier is produced (version 1)" "$(val "$r" TIER_VERSION)" "1"
 # "freshday" (test only) gives today's surprise record room again and clears owed pity, so earlier sections' +1s can't
 # have filled the 3-a-day cap before the first win is checked (a full day correctly pays none).

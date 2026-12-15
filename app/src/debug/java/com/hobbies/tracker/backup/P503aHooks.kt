@@ -11,8 +11,8 @@ import java.io.File
 /**
  * P5-03a (D184–D186), Hobbies Test only: first win, combo and the streak tier on the real hero, store and backup. KEY=value
  * lines; never prints titles. Commands, comma-separated, in order:
- *   on          stamps `stable.winsFrom` = now (TEST ONLY: the app itself never stamps it before the numbers card)
- *   off         sets it back to 0
+ *   on          stamps `stable.winsFrom` = now (TEST ONLY: the app itself stamps 04:00 of the NEXT game day)
+ *   off         sets it back to 0 (the next reward round with its safety copy stamps the next game day again)
  *   freshday    TEST ONLY: today's surprise record gets room again (count 0) and owed pity is cleared, so earlier smoke
  *               sections' +1s can't have filled the 3-a-day cap before the first win is checked
  *   plus        a real +1 (the +1 button's path) on the first current pick of a switched-on moment, then the reward round
@@ -22,7 +22,8 @@ import java.io.File
  *   touch       clears winsFrom, today's first-win/combo claims and today's frozen amounts locally (the restore must bring
  *               all three back)
  *   restore     restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
- * Always printed last: ROOM (slots left today in the 3-a-day cap), WINS_FROM_SET, FIRST_TODAY (claimed), FIRSTS_TODAY (count, never > 1), COMBO2_TODAY, MOMENTS
+ * Always printed last: ACTIVE_NOW (winsFrom set and not in the future), WINS_FROM_NEXT_DAY (stamped at 04:00 of a later
+ * game day, the app's own activation), ROOM (slots left today in the 3-a-day cap), WINS_FROM_SET, FIRST_TODAY (claimed), FIRSTS_TODAY (count, never > 1), COMBO2_TODAY, MOMENTS
  * (distinct switched-on moments with a current pick), CLAIMS, GOLD, TIER (bronze/silver/gold/none of the visible streak),
  * TIER_VERSION, AUDIT (ledger clean).
  */
@@ -47,7 +48,7 @@ object P503aHooks {
             return if (r != null) "ok" else "none"
         }
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
-            "on" -> store.updateForTest { st -> if (st.stable.winsFrom > 0) st else st.copy(stable = st.stable.copy(winsFrom = System.currentTimeMillis())) }
+            "on" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(winsFrom = System.currentTimeMillis())) }
             "off" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(winsFrom = 0)) }
             "freshday" -> { val d = today(); store.updateForTest { st -> st.copy(stable = st.stable.copy(pityOwed = 0,
                 surpriseDays = st.stable.surpriseDays + (d to (st.stable.surpriseDays[d] ?: com.hobbies.tracker.rpg.SurpriseDay()).copy(count = 0)))) } }
@@ -78,6 +79,9 @@ object P503aHooks {
         val active = app.repo.activeNow().filter { !it.setAside && it.moment !in off }
         line("ROOM", com.hobbies.tracker.rpg.Surprises.DAILY_CAP - (st.stable.surpriseDays[d]?.count ?: 0))
         line("WINS_FROM_SET", st.stable.winsFrom > 0)
+        val nowMs = System.currentTimeMillis()
+        line("ACTIVE_NOW", st.stable.winsFrom in 1..nowMs)
+        line("WINS_FROM_NEXT_DAY", st.stable.winsFrom > nowMs && java.time.Instant.ofEpochMilli(st.stable.winsFrom).atZone(java.time.ZoneId.systemDefault()).let { it.hour == com.hobbies.tracker.data.DayRules.RESET_HOUR && it.minute == 0 })
         line("FIRST_TODAY", DayWins.firstId(d) in st.claimed)
         line("FIRSTS_TODAY", st.ledger.entries.count { it.ref == DayWins.firstId(d) && it.cls == Ledger.FIRST_WIN } -
             st.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == DayWins.firstId(d) })
