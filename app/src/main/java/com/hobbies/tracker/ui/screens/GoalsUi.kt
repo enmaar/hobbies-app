@@ -57,7 +57,8 @@ internal fun GoalsCard(h: Hero, state: AppState) = Column {
     fun change(id: String, f: (PersonalGoal) -> PersonalGoal?) = scope.launch { if (!ctx.rpgStore.changeGoal(id, f)) state.toast("Couldn't save the goal.") }
     Spacer(Modifier.height(14.dp))
     Section("🎯 Personal goals") {
-        Text("Your own goals for a title or a hobby. Only time and progress you log from now on count. Pause or skip any time: nothing is lost.", color = C.Muted, fontSize = 12.sp)
+        Text("Your own goals for a title or a hobby. Only time and progress you log from now on count. Pause or skip any time: nothing is lost." +
+            (if (GoalBook.PAYS) " A reached goal pays ${GoalBook.GOLD} gold + ${GoalBook.SHARDS} shard once (at least 1 hour logged for it, up to ${GoalBook.WEEK_CAP} a week; goals you tick yourself pay nothing)." else ""), color = C.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         if (goals.isEmpty()) Text("No goals yet.", color = C.Faint, fontSize = 13.sp)
         goals.forEach { g ->

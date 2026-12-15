@@ -133,3 +133,4 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P7-11 | Final traceability and independent product audit | DESIGN | NOT STARTED, NOT AUTHORIZED | G26, G27 |
 | P7-12 | Ultimate Bug Check and isolated release rehearsal | RISKY | NOT STARTED, NOT AUTHORIZED | G25, G27 |
 | P7-13 | Owner-controlled final production release gate | RELEASE | NOT STARTED, NOT AUTHORIZED | G27 |
+| 2026-12-15 00:04 | **P5-02b numbers follow-up authorized** (owner "Yes start it", 00:04 UTC; numbers card "Balanced" 00:11 UTC = D291) | owner | sized quests, busy day, sized raid, goal pay on `claude/project-thread-bls999` from `integration`; LOW-RISK, touches IDs (goal claim ids) → 2 internal reviewers + 1 ChatGPT review, owner-merged. Report `reports/P5-02b-numbers.md` |

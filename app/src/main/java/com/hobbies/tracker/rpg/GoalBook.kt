@@ -56,8 +56,17 @@ object GoalBook {
     const val PAUSED = "paused"
     const val DONE = "done"
     const val SKIPPED = "skipped"
-    /** Off until the owner's numbers card (G05); switching it on needs a "from" stamp (rule 5). */
-    const val PAYS = false
+    /**
+     * D291 (numbers card "Balanced", 2026-12-15 00:11 UTC): measured goals pay [GOLD] gold + [SHARDS] shard, once by id,
+     * with at least [MIN_MINUTES] of logged work since the version start and at most [WEEK_CAP] paid goals per RPG
+     * week. Rule 5 "from" stamp: only goals created from [PAY_FROM] on pay, so no goal made before the card ever does.
+     */
+    const val PAYS = true
+    const val PAY_FROM = 1_797_292_800_000L // 2026-12-15T00:00:00Z
+    const val GOLD = 40
+    const val SHARDS = 1
+    const val MIN_MINUTES = 60
+    const val WEEK_CAP = 2
     const val MAX_GOALS = 30
     val KINDS = setOf(FINISH, AMOUNT, TIME, CUSTOM)
 
@@ -72,6 +81,57 @@ object GoalBook {
         }
         val p = if (g.kind == TIME) mine.sumOf { it.minutes }.toDouble() else mine.sumOf { it.units }
         return p to g.amount
+    }
+
+    private fun mine(g: PersonalGoal, l: LogEntry) = l.at >= g.vfrom && l.kind != "FINISH" &&
+        (if (g.item != null) l.itemId == g.item else l.moment.name == g.moment)
+
+    /**
+     * D291: the goal rewards earned so far, each once by id: `goal:<hex>` for a done once-goal, `goal:<hex>:<monday>`
+     * for a week a weekly time goal was reached (judged up to [Stable.QUEST_WINDOW_DAYS] days after the week, like the
+     * raid). Custom goals never pay. A week pays at most [WEEK_CAP]: rewards already claimed in it use the room first
+     * (claims are never removed), the rest go in order.
+     */
+    fun events(goals: List<PersonalGoal>, logs: List<LogEntry>, claimed: Set<String>, today: LocalDate, dayOf: (Long) -> LocalDate, g: (Int) -> Int): List<RpgEvent> {
+        if (!PAYS) return emptyList()
+        data class C(val id: String, val week: LocalDate, val at: Long, val label: String)
+        val cands = mutableListOf<C>()
+        for (x in goals) {
+            if (x.kind == CUSTOM || x.created < PAY_FROM || x.state == SKIPPED) continue
+            val hex = x.id.removePrefix("goal_")
+            if (x.period == ONCE) {
+                if (x.state != DONE || x.doneAt <= 0) continue
+                if (logs.filter { mine(x, it) && it.at <= x.doneAt }.sumOf { it.minutes } < MIN_MINUTES) continue
+                cands += C("goal:$hex", DayRules.weekStart(dayOf(x.doneAt)), x.doneAt, "Personal goal reached")
+            } else if (x.kind == TIME && x.period == WEEK && x.amount >= MIN_MINUTES) {
+                var w = DayRules.weekStart(dayOf(maxOf(x.created, x.vfrom)))
+                val now = DayRules.weekStart(today)
+                while (!w.isAfter(now)) {
+                    val e = w.plusDays(6)
+                    if (!today.isAfter(e.plusDays(Stable.QUEST_WINDOW_DAYS))) {
+                        val got = logs.filter { mine(x, it) && dayOf(it.at).let { d -> !d.isBefore(w) && !d.isAfter(e) } }.sumOf { it.minutes }
+                        if (got >= x.amount) cands += C("goal:$hex:$w", w, w.toEpochDay(), "Weekly goal reached")
+                    }
+                    w = w.plusWeeks(1)
+                }
+            }
+        }
+        // The week of every goal claim already paid, also one no longer earned (undone logs): it keeps using its room.
+        fun weekOf(id: String): LocalDate? {
+            val parts = id.split(':')
+            if (parts.size == 3) return runCatching { LocalDate.parse(parts[2]) }.getOrNull()
+            val x = goals.firstOrNull { it.id == "goal_" + parts.getOrNull(1) } ?: return null
+            return if (x.doneAt > 0) DayRules.weekStart(dayOf(x.doneAt)) else null
+        }
+        val claimedWeeks = claimed.filter { it.startsWith("goal:") }.mapNotNull { weekOf(it) }.groupingBy { it }.eachCount()
+        val out = mutableListOf<RpgEvent>()
+        for ((week, list) in cands.groupBy { it.week }) {
+            val paid = list.filter { it.id in claimed }.map { it.id }.toSet()
+            val room = (WEEK_CAP - (claimedWeeks[week] ?: 0)).coerceAtLeast(0)
+            val pick = list.filter { it.id in paid } + list.filter { it.id !in paid }.sortedWith(compareBy({ it.at }, { it.id })).take(room)
+            pick.forEach { out += RpgEvent(it.id, "goal", g(GOLD), SHARDS, null, it.label) }
+        }
+        return out
     }
 
     /** A new goal, or null when its fields are not valid. Minted id; progress starts now. */
