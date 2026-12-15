@@ -28,6 +28,7 @@ import java.io.File
  *   backup    a real backup now: FILE_VERSION, FILE_SAME (companions), OLDER_APP_REFUSES (format 22)
  *   touch     clears the companions and `companionsFrom` locally (the restore must bring both back)
  *   restore   restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
+ *   oldrestore  the newest backup as a format-22 save from before the rollout (no companions), restored: OLD_RESTORE
  * Always printed last: ON, COPY_TAG_FILES (safety copies with the p508a tag), ROLLED (every started title has a companion),
  * BASE_ONLY (every form from the rollout is baseline), MINE (`<form>:<waiting clips>:<name length>` of the made-up manga's
  * companion, or none), MINE_ID, COUNT, WITH_HERO, SCENE_FRAMES, SCENE_DRAWN (companions in the last scene frame), SCENE_ACTION,
@@ -61,12 +62,13 @@ object P508aHooks {
             cmd == "add" -> {
                 oldPick = repo.activeNow().firstOrNull { it.moment == Moment.QUICK }?.id
                 val id = repo.add("$PREFIX ${System.currentTimeMillis()}", MediaType.MANGA, Moment.QUICK)
-                repo.save(repo.get(id)!!.copy(chapter = 10, totalChapters = 100))
+                // Review r1 F3: as if read just now, so it is the newest title with the hero (first in the scene).
+                repo.save(repo.get(id)!!.copy(chapter = 10, totalChapters = 100, lastActivityAt = System.currentTimeMillis()))
                 repo.moveTo(id, Place.NOW)
                 item = id
                 line("ADD", "ok")
             }
-            cmd.startsWith("ch:") -> mine()?.let { id -> repo.save(repo.get(id)!!.copy(chapter = cmd.removePrefix("ch:").toInt())) }
+            cmd.startsWith("ch:") -> mine()?.let { id -> repo.save(repo.get(id)!!.copy(chapter = cmd.removePrefix("ch:").toInt(), lastActivityAt = System.currentTimeMillis())) }
             cmd == "finish" -> mine()?.let { id -> line("FINISH", if (repo.finish(id) != null) "ok" else "none") }
             cmd == "round" -> { line("ROUND", store.process()); if (rollout == 0L) rollout = store.state.value.stable.companionsFrom }
             cmd == "again" -> {
@@ -92,6 +94,19 @@ object P508aHooks {
                 line("OLDER_APP_REFUSES", f != null && runCatching { BackupCheck.inspect(f.readText(), true, current = 22) !is Inspection.Ok }.getOrDefault(false))
             }
             cmd == "touch" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0)) }
+            cmd == "oldrestore" -> {
+                // AC12: a save from before the rollout (format 22, no companions) restored through the real restore engine.
+                val i = newest()?.let { Backups.inspectFile(it) } as? Inspection.Ok
+                val data = i?.data
+                val hero = data?.rpg?.let { BackupFormat.decodeHero(it) }
+                if (data == null || hero == null) line("OLD_RESTORE", "no-file") else {
+                    val bare = hero.copy(stable = hero.stable.copy(companions = emptyMap(), companionsFrom = 0))
+                    val canon = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
+                    val old = BackupFormat.seal(data.copy(version = 22, rpg = canon.encodeToJsonElement(com.hobbies.tracker.rpg.RpgState.serializer(), bare), checksum = null))
+                    val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok
+                    line("OLD_RESTORE", if (ok != null) P402Hooks.restoreExact(app, ok.data, StringBuilder()).javaClass.simpleName else "refused")
+                }
+            }
             cmd == "restore" -> {
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")

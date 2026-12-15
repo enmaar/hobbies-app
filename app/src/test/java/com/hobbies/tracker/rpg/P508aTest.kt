@@ -233,6 +233,22 @@ class P508aTest {
         val forms = (0 until Companions.FORMS).map { CompanionRig.form(it, Companions.FORMS) }
         forms.zipWithNext().forEach { (x, y) -> assertTrue(y.scale > x.scale && y.tail > x.tail && y.span > x.span && y.horns >= x.horns) }
         assertTrue(forms.last().aura > 0f && forms.dropLast(1).all { it.aura == 0f })
+        // D314 (review r1 B-F2): every form adds a new feature, never only size.
+        val feats = forms.map { CompanionRig.features(it) }
+        feats.zipWithNext().forEach { (x, y) -> assertTrue("$y adds to $x", y.containsAll(x) && y.size > x.size) }
+        assertEquals(setOf("horns", "mane", "spines", "crown", "tailglow", "aura"), feats.last())
+    }
+
+    @Test fun reviewR1_lonePiecesOfAnEmojiAndPicturesAreRefused_badOnlineRecordsAreNotDrawn() {
+        assertNull("a split emoji", Companions.cleanName("Ab\uD83D"))
+        assertNull(Companions.cleanName("\uDE00x"))
+        assertEquals("A\uD83D\uDE00", Companions.cleanName("A\uD83D\uDE00"))
+        val p = Phone(manga(1, 50), manga(2, 10))
+        p.round()
+        val c = p.c(1)!!
+        assertNotNull(Companions.problem(p.st.stable.copy(companions = mapOf("1" to c.copy(evos = c.evos.map { it.copy(asset = "pic.x") })))))
+        val bad = p.st.stable.copy(companions = p.st.stable.companions + ("2" to p.c(2)!!.copy(forms = 1)))
+        assertEquals(listOf(1L), Companions.withHero(bad, p.items.values.toList()).map { it.first.item })
     }
 
     // ------------------------------------------------------------------ save format 23

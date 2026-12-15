@@ -203,6 +203,14 @@ object Companions {
     fun cleanName(raw: String): String? {
         val n = raw.trim().replace(Regex("\\s+"), " ")
         if (n.isEmpty() || n.length > NAME_MAX || n.any { it.isISOControl() }) return null
+        // Review r1 A-F9: a split emoji (a lone surrogate) would fail the hero file's read-back; refuse it here.
+        var i = 0
+        while (i < n.length) {
+            val ch = n[i]
+            if (Character.isHighSurrogate(ch)) { if (i + 1 >= n.length || !Character.isLowSurrogate(n[i + 1])) return null; i += 2; continue }
+            if (Character.isLowSurrogate(ch)) return null
+            i++
+        }
         return n
     }
 
@@ -226,9 +234,19 @@ object Companions {
     /** The companions with the hero, newest activity first (all reachable in the list; [ON_SCREEN] stand in the scene). */
     fun withHero(sr: StableRewards, items: List<Item>): List<Pair<CompanionRec, Item>> {
         val byId = items.associateBy { it.id }
-        return sr.companions.values.mapNotNull { c -> byId[c.item]?.let { c to it } }
+        return sr.companions.values.filter { drawable(it) }.mapNotNull { c -> byId[c.item]?.let { c to it } }
             .filter { (c, i) -> where(c, i) == Where.HERO }
             .sortedWith(compareByDescending<Pair<CompanionRec, Item>> { it.second.place == Place.NOW }.thenByDescending { it.second.lastActivityAt ?: 0L }.thenBy { it.first.item })
+    }
+
+    /** Review r1 A-F8: a record the painter can draw (an online copy is not checked like a backup); others are left out. */
+    fun drawable(c: CompanionRec): Boolean = c.forms == FORMS && c.form in 0 until FORMS
+
+    /** The finished titles' companions (the sanctuary), newest finish first. */
+    fun sanctuary(sr: StableRewards, items: List<Item>): List<Pair<CompanionRec, Item>> {
+        val byId = items.associateBy { it.id }
+        return sr.companions.values.filter { drawable(it) }.mapNotNull { c -> byId[c.item]?.let { c to it } }
+            .filter { (c, i) -> where(c, i) == Where.SANCTUARY }.sortedByDescending { it.second.finishedAt ?: 0L }
     }
 
     /** Which of [n] companions stand in the scene at scene time [t]: groups of [ON_SCREEN], rotating every [ROTATE_S] s. */
@@ -274,6 +292,8 @@ object Companions {
             if (c.evos.first().base.not()) return "a companion without its start form"
             if (c.life.any { !it.id.startsWith("cml:$item:") || !Ids.isNewKindId(it.id) || it.at < 0 }) return "a companion with an invalid life event"
             if (c.life.isNotEmpty()) return "a companion life event from a newer version of Hobbies"
+            // Review r1 B-F5: paid pieces come with P5-08b; until then no form may point at a picture.
+            if (c.evos.any { it.asset != null }) return "a companion picture from a newer version of Hobbies"
         }
         return null
     }

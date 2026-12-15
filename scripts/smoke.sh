@@ -3864,14 +3864,15 @@ r=$(hook --es test_p508a "reset,failcopy,add,round"); echo "$r" | grep -E "^(ADD
 copies0=$(val "$r" COPY_TAG_FILES)
 p508a "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNT)" "false/0"
 r=$(hook --es test_p508a "round"); echo "$r" | grep -E "^(ROUND|ON|ROLLED|BASE_ONLY|MINE|COUNT|COPY_TAG_FILES|AUDIT)="
-gold0=$(val "$r" GOLD); claims0=$(val "$r" CLAIMS)
 p508a "rolled out after a checked safety copy: every started title has a companion, all baseline" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" BASE_ONLY)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/copy/true"
 p508a "the made-up manga's companion starts in form 1, no clip waiting" "$(val "$r" MINE | cut -d: -f1-2)/$(val "$r" MINE_ID | cut -d: -f1)" "0:0/cmp"
 r=$(hook --es test_p508a "again"); p508a "more rounds change nothing" "$(val "$r" SAME)" "true"
 r=$(hook --es test_p508a "ch:50,round"); p508a "50 %: form 2 with its clip waiting" "$(val "$r" MINE | cut -d: -f1-2)" "1:1"
 r=$(hook --es test_p508a "ch:20,round"); p508a "back to 20 % (an Undo): the form stays" "$(val "$r" MINE | cut -d: -f1)" "1"
-r=$(hook --es test_p508a "rename:Biscuit"); p508a "rename through the store" "$(val "$r" RENAME)/$(val "$r" MINE | cut -d: -f3)" "SAVED/7"
-p508a "companions paid nothing (gold and claims as before the forms)" "$(val "$r" GOLD)/$(val "$r" AUDIT)" "$gold0/true"
+# Review r1 A-F1: the forms above came with real progress (its boss drops pay); companion writes alone pay nothing.
+r=$(hook --es test_p508a get); gold0=$(val "$r" GOLD); claims0=$(val "$r" CLAIMS)
+r=$(hook --es test_p508a "rename:Biscuit,again"); p508a "rename through the store" "$(val "$r" RENAME)/$(val "$r" MINE | cut -d: -f3)" "SAVED/7"
+p508a "companion writes and rounds pay nothing (gold, claims, ledger)" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$gold0/$claims0/true"
 # The living scene: the real companions are drawn around the hero and move (sleep at night, D188).
 adb shell am force-stop $PKG
 hero_route8a 7
@@ -3888,12 +3889,20 @@ r=$(hook --es test_p508a get)
 if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r" MINE | cut -d: -f2)" "1"; hook --es test_p508a "shown" > /dev/null
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
+# Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
+hero_route8a 3
 r=$(hook --es test_p508a "finish,round"); echo "$r" | grep -E "^(FINISH|MINE|WITH_HERO)="
 p508a "finished: the final form (4 of 4), its clip waiting, now in the sanctuary" "$(val "$r" FINISH)/$(val "$r" MINE | cut -d: -f1-2)" "ok/3:2"
 r=$(hook --es test_p508a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
 p508a "backup format 23 holds the companions; a format-22 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p508a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ON|MINE)="
 p508a "restore brings the companions back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ON)/$(val "$r" MINE | cut -d: -f1)" "Restored/true/true/3"
+# AC12: a save from before the rollout (format 22) restores with no companions; the next round rolls out again, baseline
+# only, paying nothing.
+r=$(hook --es test_p508a "oldrestore"); echo "$r" | grep -E "^(OLD_RESTORE|ON|COUNT)="
+g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS)
+p508a "a pre-rollout save restores with no companions" "$(val "$r" OLD_RESTORE)/$(val "$r" ON)/$(val "$r" COUNT)" "Restored/false/0"
+r=$(hook --es test_p508a "round"); p508a "then the rollout again: baseline only, nothing paid" "$(val "$r" ON)/$(val "$r" BASE_ONLY)/$(val "$r" MINE | cut -d: -f2)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "true/true/0/$g1/$c1"
 hero_route8a 4
 r=$(hook --es test_plus_one 1)
 p508a "core: +1 with the companions on screen" "$(val "$r" PLUS)" "ok"

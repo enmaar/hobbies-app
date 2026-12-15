@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -62,8 +63,9 @@ import java.util.Date
  * Motion Off / Remove animations: one still pose. The frame loop belongs to the scene, so it stops off screen.
  */
 object CompanionScene {
-    @Volatile var shown: List<CompanionRec> = emptyList()
-    @Volatile var driving: Boolean = false
+    /** Compose state (review r1 A-F7): with Motion Off a changed list still redraws the still scene. */
+    var shown: List<CompanionRec> by mutableStateOf(emptyList())
+    var driving: Boolean by mutableStateOf(false)
     /** Hobbies Test hook: frames painted with real companions, which ones stood in the last frame, the last action. */
     @Volatile var frames: Long = 0; private set
     @Volatile var lastDrawn: String = "none"; private set
@@ -77,7 +79,7 @@ object CompanionScene {
         if (list.isEmpty()) return
         val night = com.hobbies.tracker.system.QuietHours.isQuiet()
         val frozen = still || driving
-        val range = Companions.rotation(list.size, t)
+        val range = Companions.rotation(list.size, if (frozen) 0f else t)
         val unit = st.heroH * 0.34f
         val drawn = StringBuilder()
         for ((slot, k) in range.withIndex()) {
@@ -94,7 +96,7 @@ object CompanionScene {
             drawn.append(comp.id).append(":f").append(comp.form)
             if (slot == 0) {
                 lastAction = action.name
-                lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.3f,%.3f", pose.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: pose.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, pose.dx, pose.dy)
+                lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.3f,%.3f,%.4f", pose.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: pose.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, pose.dx, pose.dy, pose.sy)
             }
         }
         lastDrawn = drawn.toString()
@@ -119,83 +121,104 @@ internal fun CompanionLine(sr: com.hobbies.tracker.rpg.StableRewards, items: Lis
     Text(text, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable(onClickLabel = "Open companions", onClick = open))
 }
 
+/** P5-08a: the rename dialog's companion and the save it was opened on (review r1 A-F10: bound to that save). */
+private object CompanionRename { var who: Pair<CompanionRec, com.hobbies.tracker.rpg.MarkGuard.Token?>? by mutableStateOf(null) }
+
 /**
  * P5-08a: the Companions part of the Hero screen: every companion (the full list behind "+N"), its form, history, name and
- * signature move; a waiting evolution clip plays here when the moment is calm enough to show it. Display only.
+ * signature move. One lazy row per companion (review r1 F4): only rows on screen are built, so a waiting evolution clip
+ * plays only where it can be seen, and the sanctuary's companions stand still. Display only.
  */
-@Composable
-internal fun CompanionsCard(sr: com.hobbies.tracker.rpg.StableRewards, items: List<Item>, state: AppState, prefs: Settings, readOnly: Boolean) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewards, items: List<Item>, state: AppState, prefs: Settings, readOnly: Boolean) {
     if (!Companions.active(sr)) {
-        Section("🐾 Companions") { Text("Your companions arrive after the next reward round.", color = C.Muted, fontSize = 13.sp) }
+        item(key = "companions") { Section("🐾 Companions") { Text("Your companions arrive after the next reward round.", color = C.Muted, fontSize = 13.sp) } }
         return
     }
-    val byId = remember(items) { items.associateBy { it.id } }
-    val with = remember(sr.companions, items) { Companions.withHero(sr, items) }
-    val sanctuary = remember(sr.companions, items) {
-        sr.companions.values.filter { Companions.where(it, byId[it.item]) == Companions.Where.SANCTUARY }.sortedByDescending { byId[it.item]?.finishedAt ?: 0L }
-    }
-    val calm = HeroCreator.calm(prefs)
-    var renaming by remember { mutableStateOf<CompanionRec?>(null) }
-    fun write(f: (com.hobbies.tracker.rpg.StableRewards) -> com.hobbies.tracker.rpg.StableRewards?) = scope.launch {
-        val r = ctx.rpgStore.changeCompanions(ctx.rpgStore.identityToken(), f)
-        HeroCreator.words(r)?.let { state.toast(it) }
-    }
-    Section("🐾 Companions") {
-        Text("Every title you start brings its own companion. It grows as you go, and its last form comes only when you truly finish. Companions never change gold, XP or rewards.", color = C.Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(8.dp))
-        if (with.isEmpty() && sanctuary.isEmpty()) Text("No companions yet. Start a title and one joins you.", color = C.Muted, fontSize = 13.sp)
-        if (with.isNotEmpty()) Text("With you (${with.size})", color = C.Text, fontWeight = FontWeight.Bold)
-        with.forEach { (c, i) ->
-            CompanionRow(c, i, calm, readOnly, onRename = { renaming = c }) { ids -> write { Companions.markShown(it, ids) } }
+    val with = Companions.withHero(sr, items)
+    val sanctuary = Companions.sanctuary(sr, items)
+    item(key = "companions") {
+        Section("🐾 Companions") {
+            Text("Every title you start brings its own companion. It grows as you go, and its last form comes only when you truly finish. Companions never change gold, XP or rewards.", color = C.Muted, fontSize = 12.sp)
+            if (with.isEmpty() && sanctuary.isEmpty()) Text("No companions yet. Start a title and one joins you.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            if (with.isNotEmpty()) Text("With you (${with.size})", color = C.Text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         }
-        if (sanctuary.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+        CompanionRenameDialog(state, readOnly)
+    }
+    with.forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = true) } }
+    if (sanctuary.isNotEmpty()) item(key = "companions-sanctuary") {
+        Column {
             Text("Sanctuary (${sanctuary.size})", color = C.Text, fontWeight = FontWeight.Bold)
             Text("Companions of finished titles rest here in their final form.", color = C.Muted, fontSize = 12.sp)
-            sanctuary.forEach { c -> CompanionRow(c, byId[c.item], calm, readOnly, onRename = { renaming = c }) { ids -> write { Companions.markShown(it, ids) } } }
         }
     }
-    renaming?.let { c ->
-        var text by remember(c.id) { mutableStateOf(c.name) }
-        val clean = Companions.cleanName(text)
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Rename ${c.name}") },
-            text = { OutlinedTextField(text, { text = it.take(Companions.NAME_MAX) }, singleLine = true, label = { Text("Name") }) },
-            confirmButton = { TextButton({ renaming = null; write { Companions.rename(it, c.item, text) } }, enabled = clean != null && !readOnly) { Text("Save") } },
-            dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } },
-        )
-    }
+    sanctuary.forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = false) } }
 }
 
 @Composable
-private fun CompanionRow(c: CompanionRec, item: Item?, calm: Boolean, readOnly: Boolean, onRename: () -> Unit, onClipsShown: (Set<String>) -> Unit) {
+private fun CompanionRenameDialog(state: AppState, readOnly: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val (c, token) = CompanionRename.who ?: return
+    var text by remember(c.id) { mutableStateOf(c.name) }
+    val clean = Companions.cleanName(text)
+    AlertDialog(
+        onDismissRequest = { CompanionRename.who = null },
+        title = { Text("Rename ${c.name}") },
+        text = { OutlinedTextField(text, { text = it.take(Companions.NAME_MAX) }, singleLine = true, label = { Text("Name") }) },
+        confirmButton = {
+            TextButton({
+                CompanionRename.who = null
+                scope.launch { HeroCreator.words(ctx.rpgStore.changeCompanions(token) { Companions.rename(it, c.item, text) })?.let { state.toast(it) } }
+            }, enabled = clean != null && !readOnly) { Text("Save") }
+        },
+        dismissButton = { TextButton({ CompanionRename.who = null }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: Settings, readOnly: Boolean, lively: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     val pending = Companions.pendingClips(c)
     val still = motion == MotionLevel.OFF
-    val canPlay = pending.isNotEmpty() && !readOnly && Companions.clipMayPlay(driving = calm, night = calm, still = still)
+    val driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
+    val night = com.hobbies.tracker.system.QuietHours.isQuiet()
+    val canPlay = pending.isNotEmpty() && !readOnly && Companions.clipMayPlay(driving = driving, night = night, still = still)
+    // Lively rows move; a sanctuary row stands still unless its evolution clip plays. Driving: still (D187).
+    val speed = when {
+        still || driving -> 0f
+        !lively && !canPlay -> 0f
+        motion == MotionLevel.CALM -> 0.5f
+        else -> 1f
+    }
     var signature by remember(c.id) { mutableStateOf(0) }
-    Surface(shape = RoundedCornerShape(16.dp), color = C.Surface2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    fun markShown() {
+        val token = ctx.rpgStore.identityToken()
+        val ids = pending.map { it.id }.toSet()
+        scope.launch { HeroCreator.words(ctx.rpgStore.changeCompanions(token) { Companions.markShown(it, ids) })?.let { state.toast(it) } }
+    }
+    Surface(shape = RoundedCornerShape(16.dp), color = C.Surface2, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(120.dp).height(96.dp)) {
-                    CompanionView(c, motion, night = calm, signature = signature, clipFrom = if (canPlay) pending.first().form - 1 else -1) {
-                        if (canPlay) onClipsShown(pending.map { it.id }.toSet())
-                    }
+                    CompanionView(c, speed, sleep = night, signature = signature, clipFrom = if (canPlay) pending.first().form - 1 else -1) { markShown() }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.name, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text("Form ${c.form + 1} of ${c.forms}" + (item?.let { " · ${it.title}" } ?: ""), color = C.Muted, fontSize = 12.sp)
                     if (c.legacy) Text("Joined from a title you finished earlier.", color = C.Muted, fontSize = 12.sp)
-                    if (pending.isNotEmpty() && !canPlay) Text("✨ A new form is waiting. It shows at a calmer moment.", color = C.Muted, fontSize = 12.sp)
+                    if (pending.isNotEmpty() && !canPlay) Text(
+                        if (still) "✨ A new form. Animations are off, so it shows as it is now." else "✨ A new form is waiting. It shows at a calmer moment.",
+                        color = C.Muted, fontSize = 12.sp)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton({ signature++ }, enabled = !still) { Text("Signature move") }
-                TextButton(onRename, enabled = !readOnly) { Text("Rename") }
+                // Review r1 B-F4: with animations off the clip never plays, so the new form can simply be marked seen.
+                if (pending.isNotEmpty() && still && !readOnly) TextButton({ markShown() }) { Text("Seen") }
+                TextButton({ signature++ }, enabled = speed > 0f || lively && !still && !driving) { Text("Signature move") }
+                TextButton({ CompanionRename.who = c to ctx.rpgStore.identityToken() }, enabled = !readOnly) { Text("Rename") }
                 TextButton({}, enabled = false) { Text("Talk (later)") }
             }
             val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
@@ -207,16 +230,18 @@ private fun CompanionRow(c: CompanionRec, item: Item?, calm: Boolean, readOnly: 
 }
 
 /**
- * One companion drawn on its own (the Companions list): idle, a signature move after [signature] changes, and the local
- * evolution clip from form [clipFrom] when >= 0 (about 3 s; tapping the picture skips it). [onClipDone] once it ends.
+ * One companion drawn on its own (the Companions list): idle (or asleep), a signature move after [signature] changes, and
+ * the local evolution clip from form [clipFrom] when >= 0 (about 3 s at full speed; tapping the picture skips it).
+ * [onClipDone] once it ends. The motion clock is read only while drawing (review r1 F4: no recomposition per frame);
+ * [speed] 0 = one still pose and no frame loop.
  */
 @Composable
-internal fun CompanionView(c: CompanionRec, motion: MotionLevel, night: Boolean, signature: Int, clipFrom: Int, onClipDone: () -> Unit) {
-    val speed = when (motion) { MotionLevel.FULL -> 1f; MotionLevel.CALM -> 0.5f; MotionLevel.OFF -> 0f }
+internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signature: Int, clipFrom: Int, onClipDone: () -> Unit) {
     var t by remember { mutableFloatStateOf(0f) }
     var sigAt by remember(c.id) { mutableFloatStateOf(-99f) }
     var clipAt by remember(c.id, clipFrom) { mutableFloatStateOf(Float.NaN) }
     var clipDone by remember(c.id, clipFrom) { mutableStateOf(false) }
+    val done = androidx.compose.runtime.rememberUpdatedState(onClipDone)
     LaunchedEffect(signature) { if (signature > 0) sigAt = t }
     LaunchedEffect(speed) {
         if (speed == 0f) return@LaunchedEffect
@@ -233,20 +258,22 @@ internal fun CompanionView(c: CompanionRec, motion: MotionLevel, night: Boolean,
             kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
         }
     }
+    val playing = clipFrom >= 0 && !clipDone && speed > 0f
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        clipAt = t
+        kotlinx.coroutines.delay((CompanionRig.CLIP_S / speed * 1000f).toLong() + 100L)
+        clipDone = true
+        done.value()
+    }
     val plan = Companions.plan(c)
     val look = remember(c.seed) { CompanionRig.look(c.seed) }
-    val playing = clipFrom >= 0 && !clipDone && speed > 0f
-    LaunchedEffect(playing, t) {
-        if (!playing) return@LaunchedEffect
-        if (clipAt.isNaN()) clipAt = t
-        if (CompanionRig.clip(t - clipAt).done) { clipDone = true; onClipDone() }
-    }
     val skip = Modifier.semantics { contentDescription = "${c.name}, form ${c.form + 1} of ${c.forms}" }
-        .then(if (playing) Modifier.clickable(onClickLabel = "Skip") { clipDone = true; onClipDone() } else Modifier)
+        .then(if (playing) Modifier.clickable(onClickLabel = "Skip") { clipDone = true; done.value() } else Modifier)
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize().then(skip)) {
         val time = t
         val action = when {
-            night -> CompanionAction.SLEEP
+            sleep -> CompanionAction.SLEEP
             time - sigAt in 0f..2.4f -> CompanionAction.SIGNATURE
             else -> CompanionAction.IDLE
         }
