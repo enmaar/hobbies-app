@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
             quickFromShare = false
             pendingQuick = com.hobbies.tracker.ui.screens.QuickAddSession.start(com.hobbies.tracker.net.ShareInput(emptyList()), Moment.QUICK)
         }
-        intent.data?.takeIf { it.scheme == "hobbies" && it.host == "login" }?.let { uri ->
+        intent.data?.takeIf { it.scheme == com.hobbies.tracker.BuildConfig.LOGIN_SCHEME && it.host == "login" }?.let { uri ->
             lifecycleScope.launch {
                 val msg = runCatching { cloud.auth.handleRedirect(uri) }
                     .fold({ "Signed in to your online profile ✓" }, { it.message ?: "Sign-in didn't work" })

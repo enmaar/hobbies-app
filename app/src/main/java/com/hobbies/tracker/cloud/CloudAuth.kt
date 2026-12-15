@@ -56,6 +56,8 @@ class CloudAuth(private val context: Context) {
         val refresh = stringPreferencesKey("refresh")
         val exp = longPreferencesKey("expires_at")
         val pending = stringPreferencesKey("pending_email")
+        // When "Send link" was pressed on this phone (LoginLink.precheck); kept and cleared with pending_email.
+        val pendingAt = longPreferencesKey("pending_at")
     }
 
     val flow: Flow<CloudSession> = context.cloudStore.data.map {
@@ -65,6 +67,7 @@ class CloudAuth(private val context: Context) {
     suspend fun get(): CloudSession = flow.first()
 
     private val refreshLock = Mutex()
+    private val linkLock = Mutex()
 
     private fun base() = CloudConfig.url
     private fun headers() = mapOf("apikey" to CloudConfig.key)
@@ -80,7 +83,7 @@ class CloudAuth(private val context: Context) {
         val url = "${base()}/auth/v1/otp?redirect_to=" + URLEncoder.encode(CloudConfig.REDIRECT, "UTF-8")
         val r = io { Http.postJson(url, body, headers()) }
         if (r.code !in 200..299) throw CloudError(message(r.body, "Couldn't send the email"))
-        context.cloudStore.edit { it[K.pending] = e }
+        context.cloudStore.edit { it[K.pending] = e; it[K.pendingAt] = System.currentTimeMillis() }
     }
 
     /** The 6-digit code from the email, for when the link was opened on another device. */
@@ -95,20 +98,40 @@ class CloudAuth(private val context: Context) {
         saveSession(Http.json.parseToJsonElement(r.body).jsonObject)
     }
 
-    /** hobbies://login#access_token=…&refresh_token=…&expires_in=… (or ?error=… / #error=…). */
+    /**
+     * <scheme>://login#access_token=…&refresh_token=…&expires_in=… (or ?error=… / #error=…).
+     *
+     * Taken only when this phone asked for a link (LoginLink.precheck), and only after the server confirms that the
+     * link's account has the email that was asked for. The link's own access token is never stored: its refresh token
+     * is exchanged with the server once and the session the server returns is saved. A refused link changes nothing.
+     */
     suspend fun handleRedirect(uri: Uri): Boolean {
-        if (uri.scheme != "hobbies" || uri.host != "login") return false
-        val params = (uri.encodedFragment ?: uri.encodedQuery ?: "").split('&').mapNotNull {
-            val p = it.split('=', limit = 2)
-            if (p.size == 2) p[0] to Uri.decode(p[1]) else null
-        }.toMap()
-        params["error_description"]?.let { throw CloudError(it.replace('+', ' ')) }
-        val access = params["access_token"] ?: throw CloudError("The sign-in link was incomplete. Try the 6-digit code instead.")
-        val refresh = params["refresh_token"] ?: throw CloudError("The sign-in link was incomplete.")
-        val expiresIn = params["expires_in"]?.toLongOrNull() ?: 3600
-        val claims = jwtClaims(access)
-        store(claims["sub"] ?: "", claims["email"] ?: get().pendingEmail, access, refresh, expiresIn)
+        if (uri.scheme != BuildConfig.LOGIN_SCHEME || uri.host != "login") return false
+        val params = LoginLink.params(uri.encodedFragment ?: uri.encodedQuery)
+        params["error_description"]?.let { throw CloudError(it) }
+        val refresh = params["refresh_token"]?.takeIf { it.isNotBlank() } ?: throw CloudError(LoginLink.INCOMPLETE)
+        linkLock.withLock {
+            refuseUnlessRequested()
+            if (!CloudConfig.isSetUp) throw CloudError("This build has no online profile")
+            val body = buildJsonObject { put("refresh_token", refresh) }.toString()
+            val r = io { Http.postJson("${base()}/auth/v1/token?grant_type=refresh_token", body, headers()) }
+            if (r.code !in 200..299) throw CloudError(message(r.body, "That sign-in link didn't work. Try the 6-digit code instead."))
+            val o = Http.json.parseToJsonElement(r.body).jsonObject
+            val confirmed = o["user"]?.jsonObject?.get("email")?.jsonPrimitive?.content
+            // Read again after the network call: the owner may have cancelled or changed the email meanwhile.
+            val pendingEmail = refuseUnlessRequested()
+            if (!LoginLink.sameEmail(pendingEmail, confirmed)) throw CloudError(LoginLink.OTHER_ACCOUNT)
+            saveSession(o)
+        }
         return true
+    }
+
+    /** Throws the LoginLink reason when a link may not be taken now; returns the email this phone asked a link for. */
+    private suspend fun refuseUnlessRequested(): String {
+        val prefs = context.cloudStore.data.first()
+        val s = get()
+        LoginLink.precheck(s, prefs[K.pendingAt] ?: 0L, System.currentTimeMillis())?.let { throw CloudError(it) }
+        return s.pendingEmail
     }
 
     private suspend fun saveSession(o: JsonObject) {
@@ -129,11 +152,11 @@ class CloudAuth(private val context: Context) {
         context.cloudStore.edit {
             it[K.user] = user; it[K.email] = email; it[K.access] = access; it[K.refresh] = refresh
             it[K.exp] = System.currentTimeMillis() + expiresIn * 1000
-            it.remove(K.pending)
+            it.remove(K.pending); it.remove(K.pendingAt)
         }
     }
 
-    suspend fun cancelPending() = context.cloudStore.edit { it.remove(K.pending) }
+    suspend fun cancelPending() = context.cloudStore.edit { it.remove(K.pending); it.remove(K.pendingAt) }
 
     suspend fun signOut() = context.cloudStore.edit { it.clear() }
 

@@ -4004,6 +4004,22 @@ check psafe
 echo "P4-SAFE device checks failed: $psafe_fail"
 crashes=$((crashes + psafe_fail))
 fi
+if smoke_want "SIGNIN"; then
+step "SIGNIN sign-in link check (D340): an unrequested sign-in link is refused and stores nothing, Hobbies Test only"
+# Hobbies Test has no online profile, so this proves the device side only: a made-up link sent to the app's own login
+# scheme (as any web page or app could) neither crashes the app nor leaves a session in the cloud store. The rules
+# (no request on this phone, too old, already signed in, other email) are unit-tested (LoginLinkTest).
+signin_fail=0
+signin() { if [ "$2" = "$3" ]; then echo "SIGNIN ok: $1"; else echo "SIGNIN FAILED: $1 (got '$2', expected '$3')"; signin_fail=$((signin_fail + 1)); fi; }
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
+timeout 30 adb shell "am start -W -a android.intent.action.VIEW -d 'hobbies-test://login#access_token=x.y.z&refresh_token=made-up&expires_in=3600' $PKG" > /dev/null
+sleep 5
+signin "the app is still running after the link" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
+signin "no session was stored from the link" "$(adb shell "run-as $PKG cat files/datastore/cloud.preferences_pb 2>/dev/null" | grep -c -a 'refresh')" "0"
+check signin
+echo "SIGNIN device checks failed: $signin_fail"
+crashes=$((crashes + signin_fail))
+fi
 if smoke_want "Screenshots"; then
 step "Screenshots"
 # Screenshots of the Backup & recovery screen and the restore preview, printed into the log (base64) for the report.
