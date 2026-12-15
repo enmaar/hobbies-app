@@ -31,7 +31,8 @@ object P602pHooks {
             }
         }
         if (arg.startsWith("play:")) line("PLAYED", CinematicProof.request(arg.removePrefix("play:"), CinematicProof.showNow(app, settings)))
-        if (arg.startsWith("tap:")) CinematicProof.command = arg.removePrefix("tap:")
+        // Review F4: a press with no view open is dropped, so it can never fire in the next view.
+        if (arg.startsWith("tap:")) line("TAPPED", if (CinematicProof.open != null) { CinematicProof.command = arg.removePrefix("tap:"); true } else false)
         if (arg == "close") CinematicProof.open = null
         if (arg == "reset") CinematicProof.resetVault()
         if (arg == "revoke") CinematicProof.revoke()

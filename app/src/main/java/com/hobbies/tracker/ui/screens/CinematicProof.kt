@@ -80,17 +80,18 @@ object CinematicProof {
 
     /**
      * Pure: how a scene or a reveal shows. Car and bedtime always wait (D187/D188). AUTO follows the app's own
-     * celebration rule ([real]); DAY ignores the clock (for daytime-looking recordings) but still honours Android's
-     * "Remove animations" ([systemOff]). The proof's Still choice ([stillChosen]) can only make it calmer.
+     * celebration rule ([real]); DAY ignores only the clock (for daytime-looking recordings): real driving still waits,
+     * and Android's "Remove animations" ([systemOff]) or the app's Motion setting below Full ([motionFull] false) still
+     * give still panels (review F2/F5). The proof's Still choice ([stillChosen]) can only make it calmer.
      */
-    fun show(situation: Situation, real: CelebrationStyle, systemOff: Boolean, stillChosen: Boolean): Show = when (situation) {
+    fun show(situation: Situation, real: CelebrationStyle, systemOff: Boolean, stillChosen: Boolean, driving: Boolean = false, motionFull: Boolean = true): Show = when (situation) {
         Situation.CAR, Situation.BEDTIME -> Show.WAIT
         Situation.AUTO -> when (real) {
             CelebrationStyle.WAIT -> Show.WAIT
             CelebrationStyle.QUIET -> Show.STILL
             CelebrationStyle.FULL -> if (stillChosen) Show.STILL else Show.FULL
         }
-        Situation.DAY -> if (systemOff || stillChosen) Show.STILL else Show.FULL
+        Situation.DAY -> if (driving) Show.WAIT else if (systemOff || stillChosen || !motionFull) Show.STILL else Show.FULL
     }
 
     // ------------------------------------------------------------------ in-memory choices (the page's chips)
@@ -126,6 +127,8 @@ object CinematicProof {
     @Volatile var novelShown: Int = 0
     @Volatile var sounds: Int = 0
     @Volatile var lastAlt: String = ""
+    /** Manga panels whose missing-art frame has been on screen (counted once per panel per opening, review F5). */
+    val missingSeen: MutableSet<Int> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     const val ENTRY_ID = "vault:proof:dawnlight"
     const val REWARD_ID = "proof:dawnlight"
@@ -195,6 +198,7 @@ object CinematicProof {
         openShow = if (show == Show.WAIT) Show.STILL else show
         if (view == "reveal" && RevealSteps.start(entry) == null) { waits++; return false }
         if (view == "scene") plays++
+        if (view == "manga") missingSeen.clear()
         if (view == "reveal") revealOpens++
         open = view
         return true
@@ -203,7 +207,11 @@ object CinematicProof {
     /** The real situation for settings [s], as the app's celebration rule sees it. */
     fun realStyle(ctx: Context, s: Settings): CelebrationStyle = Motion.celebration(Motion.level(ctx, s), s.ui.motionPref, Motion.nightOrDriving(s))
 
-    fun showNow(ctx: Context, s: Settings): Show = show(situation, realStyle(ctx, s), Motion.systemOff(ctx), stillChosen)
+    fun showNow(ctx: Context, s: Settings): Show = show(situation, realStyle(ctx, s), Motion.systemOff(ctx), stillChosen,
+        Motion.driving(s), s.ui.motionPref == com.hobbies.tracker.data.MotionPref.FULL)
+
+    /** Real driving (car Bluetooth in the last 4 h) when the view opened: sound and buzz stay off (review F2). */
+    @Volatile var drivingNow: Boolean = false
 }
 
 /** The decoded pictures (sharp, plus a soft blurred copy for tilt-shift and hidden reveals), kept while the page is open. */
@@ -211,6 +219,8 @@ internal object CinemaArt {
     private val sharp = ConcurrentHashMap<String, ImageBitmap>()
     private val soft = ConcurrentHashMap<String, ImageBitmap>()
     @Volatile var missing: Int = 0; private set
+    /** Compose state: bumped (on the main thread) once pictures are loaded, so cards redraw with them (review F3). */
+    var version by mutableIntStateOf(0)
 
     fun get(key: String): ImageBitmap? = sharp[key]
     fun soft(key: String): ImageBitmap? = soft[key]
@@ -237,16 +247,26 @@ internal object CinemaArt {
     fun clear() { sharp.clear(); soft.clear() }
 }
 
+/**
+ * Hobbies Test only: what the Cinematic proof page owns for as long as it is open (outside its scrolling list, review
+ * F1): the pictures (loaded on open, freed on leave) and the full-screen view host.
+ */
+@Composable
+internal fun CinematicProofPage() {
+    if (!CinematicProof.allowed) return
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { CinemaArt.load(ctx.applicationContext) }; CinemaArt.version++ }
+    DisposableEffect(Unit) { onDispose { CinematicProof.open = null; CinematicProof.command = null; CinemaArt.clear() } }
+    CinematicProofHost()
+}
+
 /** Hobbies Test only: the Cinematic proof page (Settings › About). */
 fun LazyListScope.cinematicProofItems() {
     if (!CinematicProof.allowed) return
     item {
         val ctx = LocalContext.current
         val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
-        var ready by androidx.compose.runtime.remember { mutableStateOf(CinemaArt.loaded > 0) }
-        LaunchedEffect(Unit) { withContext(Dispatchers.IO) { CinemaArt.load(ctx.applicationContext) }; ready = true }
-        DisposableEffect(Unit) { onDispose { if (CinematicProof.open == null) CinemaArt.clear() } }
-        CinematicProofHost()
+        val ready = CinemaArt.version > 0
         HCard {
             CardTitle("Cinematic proof (P6-02 / P6-03)", "Hobbies Test only. A made-up scene with pictures already in the test app. Nothing is saved, paid or sent.")
             ChoiceRow("Situation", "Car and bedtime always wait (D187/D188). Daytime ignores the clock for recordings.",
@@ -265,6 +285,7 @@ fun LazyListScope.cinematicProofItems() {
         val ctx = LocalContext.current
         val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
         var note by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+        CinemaArt.version // read: redraw once the pictures are in (review F3)
         HCard {
             CardTitle("Encounter win", "After a boss win: watch its scene now, or later from the reader.")
             CinemaArt.get("rich-boss-4-defeated")?.let {

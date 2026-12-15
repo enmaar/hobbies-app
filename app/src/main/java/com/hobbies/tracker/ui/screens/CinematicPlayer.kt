@@ -37,6 +37,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.drawWithCache
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.ui.fx.Motion
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,15 +106,20 @@ import kotlin.math.sin
 @Composable
 internal fun CinematicProofHost() {
     if (!CinematicProof.allowed) return
+    val ctx = LocalContext.current
+    val settings by ctx.repo.prefs.flow.collectAsState(initial = com.hobbies.tracker.data.Settings())
+    SideEffect { CinematicProof.drivingNow = Motion.driving(settings) }
     val view = CinematicProof.open ?: return
     val close = { CinematicProof.open = null }
+    // Review F6: a Dialog gets its own LocalDensity, which would drop the app's text size; hand the app's one on.
+    val density = LocalDensity.current
     Dialog(
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false),
     ) {
         // The proof decides FULL or STILL itself (CinematicProof.show); inside, the app's own effects follow that choice.
         val level = if (CinematicProof.openShow == CinematicProof.Show.FULL) MotionLevel.FULL else MotionLevel.OFF
-        CompositionLocalProvider(LocalMotion provides level) {
+        CompositionLocalProvider(LocalMotion provides level, LocalDensity provides density) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 when (view) {
                     "scene" -> ScenePlayer(CinematicProof.openShow != CinematicProof.Show.FULL, close)
@@ -121,11 +133,14 @@ internal fun CinematicProofHost() {
     }
 }
 
-/** Sound and buzz only where the app's own rules allow them (switches, ringer, never at night or driving). */
+/**
+ * Sound and buzz only where the app's own rules allow them: the switches, the ringer, never at night, never while
+ * really driving (review F2) and never in the proof's car/bedtime choice; still views are silent.
+ */
 private fun feedbackAllowed(ctx: android.content.Context, still: Boolean): Pair<Boolean, Boolean> {
     if (still) return false to false
-    val quiet = com.hobbies.tracker.system.QuietHours.isQuiet() || CinematicProof.situation == CinematicProof.Situation.CAR ||
-        CinematicProof.situation == CinematicProof.Situation.BEDTIME
+    val quiet = com.hobbies.tracker.system.QuietHours.isQuiet() || CinematicProof.drivingNow ||
+        CinematicProof.situation == CinematicProof.Situation.CAR || CinematicProof.situation == CinematicProof.Situation.BEDTIME
     return Feedback.allowSound(Feedback.soundOn(ctx), quiet, Feedback.ringerNormal(ctx), CelebrationStyle.FULL) to
         Feedback.allowVibration(Feedback.vibrateOn(ctx), quiet, CelebrationStyle.FULL)
 }
@@ -136,36 +151,37 @@ private fun feedbackAllowed(ctx: android.content.Context, still: Boolean): Pair<
 private fun ScenePlayer(still: Boolean, onClose: () -> Unit) {
     val script = CinematicProof.scene
     val ctx = LocalContext.current
-    var t by remember { mutableLongStateOf(0L) }
+    // Review F3: the clock is read only where it is needed (drawing, layer alpha, derived shot/characters), so the
+    // screen is not recomposed every frame.
+    val clock = remember { mutableLongStateOf(0L) }
     var shift by remember { mutableLongStateOf(0L) }
     var run by remember { mutableIntStateOf(0) }
     var ended by remember { mutableStateOf(false) }
     var stillIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(run, still) {
         if (still) return@LaunchedEffect
-        ended = false; shift = 0L; t = 0L
+        ended = false; shift = 0L; clock.longValue = 0L
         val t0 = withFrameMillis { it }
         while (true) {
             val now = withFrameMillis { it }
-            t = now - t0 + shift
-            if (t >= script.totalMs) { t = script.totalMs; ended = true; CinematicProof.ends++; break }
+            clock.longValue = now - t0 + shift
+            if (clock.longValue >= script.totalMs) { clock.longValue = script.totalMs; ended = true; CinematicProof.ends++; break }
         }
     }
-    val f = if (still) Cinematic.still(script, stillIndex) else Cinematic.frame(script, t)
-    val sh = script.shots[f.index]
-    CinematicProof.shot = f.index
-    CinematicProof.lastStill = still
-    CinematicProof.lastAlt = sh.alt
-    LaunchedEffect(f.index, run, still) {
+    val frame: () -> Cinematic.Frame = { if (still) Cinematic.still(script, stillIndex) else Cinematic.frame(script, clock.longValue) }
+    val index by remember(still) { derivedStateOf { if (still) stillIndex else Cinematic.shotAt(script, clock.longValue) } }
+    val sh = script.shots[index]
+    SideEffect { CinematicProof.shot = index; CinematicProof.lastStill = still; CinematicProof.lastAlt = sh.alt }
+    LaunchedEffect(index, run, still) {
         val (sound, buzz) = feedbackAllowed(ctx, still)
         if (sh.enter == Cinematic.Enter.IMPACT && buzz) Feedback.buzz(ctx)
-        if (f.index == 6 && sound) { CinematicProof.sounds++; launch { Fanfare.play("kill") } }
+        if (index == FANFARE_SHOT && sound) { CinematicProof.sounds++; launch { Fanfare.play("kill") } }
     }
-    fun skip() { if (!ended) { CinematicProof.skips++; if (still) { ended = true; CinematicProof.ends++ } else shift += script.totalMs - t } }
+    fun skip() { if (!ended) { CinematicProof.skips++; if (still) { ended = true; CinematicProof.ends++ } else shift += script.totalMs - clock.longValue } }
     fun next() {
         if (ended) return
         if (still) { if (stillIndex < script.shots.lastIndex) stillIndex++ else { ended = true; CinematicProof.ends++ } }
-        else shift += Cinematic.nextShotStart(script, t) - t
+        else shift += Cinematic.nextShotStart(script, clock.longValue) - clock.longValue
     }
     LaunchedEffect(CinematicProof.command) {
         when (CinematicProof.command) { "next" -> next(); "skip" -> skip(); "again" -> if (ended) { stillIndex = 0; ended = false; run++; CinematicProof.plays++ } }
@@ -178,9 +194,10 @@ private fun ScenePlayer(still: Boolean, onClose: () -> Unit) {
     ) {
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = sh.alt }) {
             CinematicProof.frames++
+            val f = frame()
             drawShot(script, f, (if (still) 2000 else f.localMs) / 1000f)
         }
-        SceneTexts(sh, f, still)
+        SceneTexts(sh, frame, still)
         Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
             if (!ended) TextButton(onClick = { skip() }) { Text(if (still) "Close" else "Skip", color = Color.White.copy(alpha = 0.85f)) }
         }
@@ -190,26 +207,33 @@ private fun ScenePlayer(still: Boolean, onClose: () -> Unit) {
     }
 }
 
+/** The shot whose start plays the win fanfare: the defeated guardian. */
+private val FANFARE_SHOT = CinematicProof.scene.shots.indexOfFirst { it.picture == "rich-boss-4-defeated" }
+
 @Composable
-private fun BoxScope.SceneTexts(sh: Cinematic.Shot, f: Cinematic.Frame, still: Boolean) {
+private fun BoxScope.SceneTexts(sh: Cinematic.Shot, frame: () -> Cinematic.Frame, still: Boolean) {
     sh.title?.let { title ->
-        val a = if (still) 1f else ((f.localMs - 300) / 700f).coerceIn(0f, 1f) * ((sh.ms - f.localMs) / 600f).coerceIn(0f, 1f)
+        fun a(): Float { val f = frame(); return if (still) 1f else ((f.localMs - 300) / 700f).coerceIn(0f, 1f) * ((sh.ms - f.localMs) / 600f).coerceIn(0f, 1f) }
         Text(title, color = Color(0xFFFFE2A8), fontSize = 34.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center, letterSpacing = (2 + 4 * (1 - a)).sp,
-            modifier = Modifier.align(BiasAlignment(0f, -0.45f)).padding(horizontal = 24.dp).alpha(a))
+            textAlign = TextAlign.Center, letterSpacing = 3.sp,
+            modifier = Modifier.align(BiasAlignment(0f, -0.45f)).padding(horizontal = 24.dp)
+                .graphicsLayer { val k = a(); alpha = k; scaleX = 1.06f - 0.06f * k; scaleY = scaleX })
     }
     sh.caption?.let { cap ->
+        val chars by remember(sh, still) { derivedStateOf { frame().chars } }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 22.dp)) {
             // The full caption sets the size, so typing never makes the box jump; only the typed part is visible.
-            Text(cap, color = Color.Transparent, fontSize = 17.sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text(cap.take(f.chars), color = Color(0xFFF6EEDD), fontSize = 17.sp, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().semantics { contentDescription = cap })
+            Text(cap, color = Color.Transparent, fontSize = 17.sp, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {})
+            Text(cap.take(chars), color = Color(0xFFF6EEDD), fontSize = 17.sp, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = cap })
         }
     }
     sh.bubble?.let { b ->
-        if (f.bubbleAlpha > 0f) Column(
+        val shown by remember(sh, still) { derivedStateOf { frame().bubbleAlpha > 0f } }
+        if (shown) Column(
             Modifier.align(BiasAlignment(b.x * 2 - 1, b.y * 2 - 1)).padding(horizontal = 28.dp).widthIn(max = 320.dp)
-                .graphicsLayer { alpha = f.bubbleAlpha; scaleX = 0.92f + 0.08f * f.bubbleAlpha; scaleY = scaleX }
+                .graphicsLayer { val k = frame().bubbleAlpha; alpha = k; scaleX = 0.92f + 0.08f * k; scaleY = scaleX }
                 .background(Color(0xFFFFFBF2), RoundedCornerShape(18.dp)).border(2.dp, Color(0xFF2A2233), RoundedCornerShape(18.dp))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
@@ -242,7 +266,7 @@ private fun DrawScope.drawPicture(img: ImageBitmap, cam: Cinematic.Cam, alpha: F
     drawImage(
         img,
         srcOffset = IntOffset((c[0] * k).toInt(), (c[1] * k).toInt()),
-        srcSize = IntSize((c[2] * k).toInt().coerceIn(1, img.width - (c[0] * k).toInt()), (c[3] * k).toInt().coerceIn(1, img.height - (c[1] * k).toInt())),
+        srcSize = IntSize((c[2] * k).toInt().coerceIn(1, maxOf(1, img.width - (c[0] * k).toInt())), (c[3] * k).toInt().coerceIn(1, maxOf(1, img.height - (c[1] * k).toInt()))),
         dstOffset = IntOffset((dx - pad).toInt(), (dy - pad).toInt()),
         dstSize = IntSize((size.width + 2 * pad).toInt(), (size.height + 2 * pad).toInt()),
         alpha = alpha,
@@ -324,6 +348,11 @@ private fun DrawScope.drawSpeedLines(localMs: Int, seed: Int) {
     }
 }
 
+private val GOLD = Brush.linearGradient(listOf(Color(0xFFFFE7A3), Color(0xFFB8862F), Color(0xFFFFF1C4), Color(0xFF9C6B1F)))
+private val EMBER = Color(0xFFFFC46B)
+private val MOTE = Color(0xFFFFE3A0)
+private val FIREFLY = Color(0xFFE8FFA8)
+
 private fun DrawScope.drawParticles(fx: Cinematic.Fx, seed: Int, sec: Float, still: Boolean) {
     val w = size.width; val h = size.height
     for (i in 0 until Cinematic.count(fx)) {
@@ -333,8 +362,9 @@ private fun DrawScope.drawParticles(fx: Cinematic.Fx, seed: Int, sec: Float, sti
         when (fx) {
             Cinematic.Fx.PETALS -> rotate(p.turn, Offset(x, y)) { drawOval(Color(0xFFFFB7D5).copy(alpha = p.alpha), Offset(x - s, y - s * 0.6f), Size(2 * s, 1.2f * s)) }
             Cinematic.Fx.RAIN -> drawLine(Color(0xFFCFE3FF).copy(alpha = p.alpha), Offset(x, y), Offset(x - w * 0.012f, y + h * (if (still) 0.03f else 0.06f)), strokeWidth = s)
-            Cinematic.Fx.EMBERS -> drawCircle(Brush.radialGradient(listOf(Color(0xFFFFC46B).copy(alpha = p.alpha), Color.Transparent), Offset(x, y), s * 2.5f), s * 2.5f, Offset(x, y), blendMode = BlendMode.Plus)
-            Cinematic.Fx.FIREFLIES -> drawCircle(Brush.radialGradient(listOf(Color(0xFFE8FFA8).copy(alpha = p.alpha), Color.Transparent), Offset(x, y), s * 3f), s * 3f, Offset(x, y), blendMode = BlendMode.Plus)
+            // A soft halo and a bright core: two plain circles, no per-particle brush (review F3).
+            Cinematic.Fx.EMBERS -> { drawCircle(EMBER, s * 2.5f, Offset(x, y), alpha = p.alpha * 0.22f, blendMode = BlendMode.Plus); drawCircle(EMBER, s, Offset(x, y), alpha = p.alpha, blendMode = BlendMode.Plus) }
+            Cinematic.Fx.FIREFLIES -> { drawCircle(FIREFLY, s * 3f, Offset(x, y), alpha = p.alpha * 0.2f, blendMode = BlendMode.Plus); drawCircle(FIREFLY, s, Offset(x, y), alpha = p.alpha, blendMode = BlendMode.Plus) }
             Cinematic.Fx.SPARKS -> rotate(p.turn, Offset(x, y)) { drawLine(Color(0xFFFFE08A).copy(alpha = p.alpha), Offset(x - s * 2, y), Offset(x + s * 2, y), strokeWidth = s * 0.6f) }
             Cinematic.Fx.NONE -> Unit
         }
@@ -353,9 +383,10 @@ private fun RevealPlayer(still: Boolean, onClose: () -> Unit) {
     val flip = remember { Animatable(0f) }
     val burst = remember { Animatable(1f) }
     val shine = remember { Animatable(-1.5f) }
-    var clock by remember { mutableLongStateOf(0L) }
+    // Review F3: the clock and the build-up are read only in the draw and layer phases, never in composition.
+    val clock = remember { mutableLongStateOf(0L) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(still) { if (!still) { val t0 = withFrameMillis { it }; while (true) { clock = withFrameMillis { it } - t0 } } }
+    LaunchedEffect(still) { if (!still) { val t0 = withFrameMillis { it }; while (true) { clock.longValue = withFrameMillis { it } - t0 } } }
     LaunchedEffect(Unit) {
         if (anticipating) { build.animateTo(1f, tween(2600, easing = LinearEasing)); anticipating = false }
     }
@@ -395,28 +426,32 @@ private fun RevealPlayer(still: Boolean, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler { later() }
     val e = CinematicProof.entry
     val color = Color(Rarity.LEGENDARY.color)
-    val k = if (anticipating) build.value else 1f
-    val sec = clock / 1000f
+    fun k() = if (anticipating) build.value else 1f
+    fun sec() = clock.longValue / 1000f
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { if (anticipating) step(level) }) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF120B1C), Color(0xFF07050B))))
-            if (still) return@Canvas
+        Spacer(Modifier.fillMaxSize().drawWithCache {
+            // Built once per size (review F3): the background, the 14 ray wedges and their brush.
+            val bg = Brush.verticalGradient(listOf(Color(0xFF120B1C), Color(0xFF07050B)))
             val c = Offset(size.width / 2, size.height * 0.42f)
-            val lit = if (anticipating) k else (0.45f + 0.15f * (level - Vault.SECRET))
-            // Rays behind the card, turning slowly; stronger as the reveal nears Full.
-            rotate(sec * 12f, c) {
+            val r = size.maxDimension * 0.75f
+            val rays = Path().apply {
                 for (i in 0 until 14) {
                     val a = i * 2 * PI / 14
-                    val r = size.maxDimension * 0.75f
-                    val p = Path().apply {
-                        moveTo(c.x, c.y)
-                        lineTo(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat())
-                        lineTo(c.x + (r * cos(a + 0.12)).toFloat(), c.y + (r * sin(a + 0.12)).toFloat())
-                        close()
-                    }
-                    drawPath(p, Brush.radialGradient(listOf(color.copy(alpha = 0.35f * lit), Color.Transparent), c, r), blendMode = BlendMode.Plus)
+                    moveTo(c.x, c.y)
+                    lineTo(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat())
+                    lineTo(c.x + (r * cos(a + 0.12)).toFloat(), c.y + (r * sin(a + 0.12)).toFloat())
+                    close()
                 }
             }
+            val rayBrush = Brush.radialGradient(listOf(color.copy(alpha = 0.35f), Color.Transparent), c, r)
+            val glow = Brush.radialGradient(listOf(color.copy(alpha = 0.45f), Color.Transparent), c, size.minDimension * 0.6f)
+            onDrawBehind {
+            drawRect(bg)
+            if (still) return@onDrawBehind
+            val k = k(); val sec = sec()
+            val lit = if (anticipating) k else (0.45f + 0.15f * (level - Vault.SECRET))
+            // Rays behind the card, turning slowly; stronger as the reveal nears Full.
+            rotate(sec * 12f, c) { drawPath(rays, rayBrush, alpha = lit.coerceIn(0f, 1f), blendMode = BlendMode.Plus) }
             // Anticipation: motes spiral in towards the card, faster as it builds.
             val n = if (anticipating) 60 else 24
             for (i in 0 until n) {
@@ -426,7 +461,8 @@ private fun RevealPlayer(still: Boolean, onClose: () -> Unit) {
                 val ang = r2 * 6.28f + life * (3f + 4f * k)
                 val pos = Offset(c.x + cos(ang) * rad, c.y + sin(ang) * rad * 1.2f)
                 val s = size.minDimension * 0.012f
-                drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE3A0).copy(alpha = 0.8f * life), Color.Transparent), pos, s * 2), s * 2, pos, blendMode = BlendMode.Plus)
+                drawCircle(MOTE, s * 2, pos, alpha = 0.2f * life, blendMode = BlendMode.Plus)
+                drawCircle(MOTE, s * 0.8f, pos, alpha = 0.8f * life, blendMode = BlendMode.Plus)
             }
             // Full: a burst of sparks out of the card.
             if (burst.value < 1f) for (i in 0 until 70) {
@@ -435,15 +471,17 @@ private fun RevealPlayer(still: Boolean, onClose: () -> Unit) {
                 val pos = Offset(c.x + cos(a) * d, c.y + sin(a) * d + burst.value * burst.value * size.height * 0.08f)
                 drawCircle(color.copy(alpha = (1f - burst.value)), size.minDimension * 0.008f, pos)
             }
-            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.45f * lit), Color.Transparent), c, size.minDimension * 0.6f), size.minDimension * 0.6f, c)
-        }
+            drawCircle(glow, size.minDimension * 0.6f, c, alpha = lit.coerceIn(0f, 1f))
+            }
+        })
         if (burst.value < 1f && !still) Confetti(Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.Center).padding(bottom = 80.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val pulse = if (anticipating) 1f + (0.02f + 0.05f * k) * sin(sec * (5f + 22f * k)) else 1f
-            val shake = if (anticipating && k > 0.6f) (k - 0.6f) * 18f * sin(sec * 60f) else 0f
-            RevealCard(level, e.state, shine.value, Modifier.graphicsLayer {
+            RevealCard(level, e.state, { shine.value }, Modifier.graphicsLayer {
+                val k = k(); val sec = sec()
+                val pulse = if (anticipating) 1f + (0.02f + 0.05f * k) * sin(sec * (5f + 22f * k)) else 1f
+                val shake = if (anticipating && k > 0.6f) (k - 0.6f) * 18f * sin(sec * 60f) else 0f
                 rotationY = flip.value; scaleX = pulse; scaleY = pulse; translationX = shake
                 cameraDistance = 12f * density
             }.semantics { contentDescription = Vault.shown(e.copy(level = level)).let { "${it.first}. ${it.second}" } })
@@ -466,11 +504,11 @@ private fun RevealPlayer(still: Boolean, onClose: () -> Unit) {
 }
 
 @Composable
-private fun RevealCard(level: Int, state: String, shine: Float, modifier: Modifier) {
+private fun RevealCard(level: Int, state: String, shine: () -> Float, modifier: Modifier) {
     val color = Color(Rarity.LEGENDARY.color)
     val sharp = CinemaArt.get(CinematicProof.REWARD_PICTURE)
     val soft = CinemaArt.soft(CinematicProof.REWARD_PICTURE)
-    val gold = Brush.linearGradient(listOf(Color(0xFFFFE7A3), Color(0xFFB8862F), Color(0xFFFFF1C4), Color(0xFF9C6B1F)))
+    val gold = GOLD
     Box(
         modifier.size(230.dp, 345.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF1A1224))
             .border(4.dp, gold, RoundedCornerShape(18.dp)).padding(10.dp).clip(RoundedCornerShape(10.dp)),
@@ -491,8 +529,10 @@ private fun RevealCard(level: Int, state: String, shine: Float, modifier: Modifi
                 val img = if (level >= Vault.FULL) sharp else soft
                 if (img != null) Image(img, null, Modifier.fillMaxSize().alpha(if (level == Vault.HINT) 0.32f else 1f), contentScale = ContentScale.Crop)
                 if (level == Vault.HINT) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(color.copy(alpha = 0.45f), Color.Transparent))))
-                if (level >= Vault.FULL && shine > -1.4f && shine < 1.4f) Canvas(Modifier.fillMaxSize()) {
-                    val x = size.width * (0.5f + shine * 0.6f)
+                if (level >= Vault.FULL) Canvas(Modifier.fillMaxSize()) {
+                    val sh = shine()
+                    if (sh <= -1.4f || sh >= 1.4f) return@Canvas
+                    val x = size.width * (0.5f + sh * 0.6f)
                     drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent),
                         Offset(x - size.width * 0.25f, 0f), Offset(x + size.width * 0.25f, size.height * 0.3f)), blendMode = BlendMode.Plus)
                 }
@@ -522,7 +562,7 @@ private fun MangaReader(onClose: () -> Unit) {
             itemsIndexed(CinematicProof.mangaOrder) { i, key ->
                 val sh = shots[key]
                 val img = CinemaArt.get(key)
-                SideEffect { CinematicProof.mangaPanels = maxOf(CinematicProof.mangaPanels, i + 1); if (img == null) CinematicProof.missingShown++ }
+                SideEffect { CinematicProof.mangaPanels = maxOf(CinematicProof.mangaPanels, i + 1); if (img == null && CinematicProof.missingSeen.add(i)) CinematicProof.missingShown++ }
                 val label = listOfNotNull(sh?.alt ?: "A picture on its way", sh?.caption, sh?.bubble?.let { "${it.speaker}: ${it.text}" }).joinToString(". ")
                 Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = label }) {
                     if (img != null) {

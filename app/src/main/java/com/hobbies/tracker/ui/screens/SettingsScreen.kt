@@ -354,6 +354,10 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
         }
     }
 
+    // P6-02/03 proof (review F1): the full-screen views and the picture cache belong to the page, not to a list item
+    // that scrolls away. Hobbies Test only.
+    if (page == SettingsPage.CINEMA && BuildConfig.IS_TEST) CinematicProofPage()
+
     btList?.let { list ->
         AlertDialog(
             onDismissRequest = { btList = null },

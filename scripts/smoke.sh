@@ -2708,22 +2708,25 @@ hook --es test_p602p set:situation=DAY > /dev/null
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3; cinema_route 5
 e0=$(val "$(hook --es test_p602p get)" ENDS)
 p602p_rec p602p-scene 36; sleep 1
-r=$(hook --es test_p602p play:scene); p602p "daytime: the scene opens" "$(val "$r" PLAYED):$(val "$r" OPEN)" "true:scene"
+r=$(hook --es test_p602p play:scene); play_at=$(date +%s); p602p "daytime: the scene opens" "$(val "$r" PLAYED):$(val "$r" OPEN)" "true:scene"
 a=$(hook --es test_p602p get); sleep 3; b=$(hook --es test_p602p get)
 p602p "the scene is drawn frame by frame" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 30 )) ] && echo yes || echo "$(val "$a" FRAMES) -> $(val "$b" FRAMES)")" "yes"
 p602p "it is moving, not still" "$(val "$b" LAST_STILL)" "false"
-wait "$rec_pid"; sleep 1
+wait "$rec_pid"
+# Review F7: wait for the scene's own length too (not only the recording), plus a margin.
+left=$(( play_at + $(val "$r" TOTAL_MS) / 1000 + 3 - $(date +%s) )); [ "$left" -gt 0 ] && sleep "$left"
 r=$(hook --es test_p602p get)
 p602p "the scene ran to its end by itself (last shot, end card)" "$(val "$r" ENDS):$(val "$r" SHOT):$(val "$r" OPEN)" "$((e0 + 1)):7:scene"
 p602p "the last shot's picture text is the plain description" "$(val "$r" ALT)" "The hero in shining robes."
 p602p_dump p602p-scene
 # Skip (button) and Back both end it at once.
+s0=$(val "$r" SKIPS)
 hook --es test_p602p tap:again > /dev/null; sleep 2
 r=$(hook --es test_p602p tap:skip); sleep 1; r=$(hook --es test_p602p get)
-p602p "Skip ends the scene at once" "$(val "$r" ENDS):$(val "$r" SKIPS)" "$((e0 + 2)):1"
+p602p "Skip ends the scene at once" "$(val "$r" ENDS):$(val "$r" SKIPS)" "$((e0 + 2)):$((s0 + 1))"
 hook --es test_p602p tap:again > /dev/null; sleep 2
 adb shell input keyevent 4; sleep 2; r=$(hook --es test_p602p get)
-p602p "Back ends it too" "$(val "$r" ENDS):$(val "$r" SKIPS)" "$((e0 + 3)):2"
+p602p "Back ends it too" "$(val "$r" ENDS):$(val "$r" SKIPS)" "$((e0 + 3)):$((s0 + 2))"
 hook --es test_p602p close > /dev/null
 # Still (as with Remove animations): panels, no frame loop, the next panel on a press.
 hook --es test_p602p set:still=1 > /dev/null
@@ -2754,16 +2757,28 @@ hook --es test_p602p tap:next > /dev/null; sleep 2
 r=$(hook --es test_p602p get); p602p "Full: revealed once" "$(val "$r" LEVEL_SHOWN):$(val "$r" STATE):$(val "$r" FULL_SHOWN)" "4:revealed:$((f0 + 1))"
 wait "$rec_pid"; p602p_dump p602p-reveal
 hook --es test_p602p close > /dev/null
-r=$(hook --es test_p602p play:reveal); sleep 2; r=$(hook --es test_p602p get)
-p602p "a revealed line opens straight at Full and stays revealed" "$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "4:revealed"
+r=$(hook --es test_p602p play:reveal); p602p "a revealed line opens again" "$(val "$r" PLAYED)" "true"
+sleep 2; r=$(hook --es test_p602p get)
+p602p "a revealed line opens straight at Full and stays revealed" "$(val "$r" OPEN):$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "reveal:4:revealed"
 hook --es test_p602p close > /dev/null
 # Reveal all (the skip) reveals at once; a revoked line never opens.
 hook --es test_p602p set:start=1 > /dev/null
-hook --es test_p602p play:reveal > /dev/null; sleep 4; hook --es test_p602p tap:all > /dev/null; sleep 2
+hook --es test_p602p play:reveal > /dev/null; sleep 4
+r=$(hook --es test_p602p get); p602p "a Secret line opens at Secret" "$(val "$r" OPEN):$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "reveal:1:ready"
+hook --es test_p602p tap:all > /dev/null; sleep 2
 r=$(hook --es test_p602p get); p602p "Reveal all from Secret: revealed" "$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "4:revealed"
 hook --es test_p602p close > /dev/null; hook --es test_p602p reset > /dev/null; hook --es test_p602p revoke > /dev/null
 r=$(hook --es test_p602p play:reveal); p602p "a revoked line never opens" "$(val "$r" PLAYED):$(val "$r" OPEN):$(val "$r" STATE)" "false:none:revoked"
 hook --es test_p602p reset > /dev/null
+r=$(hook --es test_p602p tap:next); p602p "a press with no view open is dropped" "$(val "$r" TAPPED)" "false"
+# Review F1: the real buttons work after scrolling the page (found by text in a UI dump, then tapped).
+cinema_route 4
+for i in 1 2 3; do adb shell input swipe 360 1200 360 300 600; sleep 1; done
+adb shell uiautomator dump /sdcard/p602p.xml > /dev/null 2>&1
+xy=$(adb shell cat /sdcard/p602p.xml | tr '>' '\n' | grep 'text="Read as novel"' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9' ' ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
+if [ -n "$xy" ]; then adb shell input tap $xy; sleep 2; else echo "P6-02p info: Read as novel not found in the UI dump"; fi
+r=$(hook --es test_p602p get); p602p "after scrolling, Read as novel opens the reader (real tap)" "$(val "$r" OPEN)" "novel"
+hook --es test_p602p close > /dev/null
 # The readers: vertical manga with the missing-art frame, and the novel page.
 r=$(hook --es test_p602p play:manga); sleep 3
 p602p "the manga reader opens" "$(val "$(hook --es test_p602p get)" OPEN)" "manga"

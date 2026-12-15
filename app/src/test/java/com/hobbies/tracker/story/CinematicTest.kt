@@ -101,7 +101,8 @@ class CinematicTest {
             assertFalse(f.done)
         }
         assertEquals(2, Cinematic.still(s, 99).index)
-        assertEquals(Cinematic.still(s, 0).cam, Cinematic.still(s, 0).cam)
+        // The still camera is the middle of the move.
+        assertEquals(0.5f, Cinematic.still(s, 0).cam.cx, 1e-4f)
     }
 
     @Test fun tapJumpsToTheNextShotThenTheEnd() {
@@ -217,6 +218,9 @@ class CinematicTest {
         // Remove animations always wins over the daytime override.
         assertEquals(Show.STILL, CinematicProof.show(Situation.DAY, CelebrationStyle.FULL, true, false))
         assertEquals(Show.STILL, CinematicProof.show(Situation.DAY, CelebrationStyle.FULL, false, true))
+        // Daytime ignores only the clock: real driving still waits, the app's Motion setting below Full still calms it.
+        assertEquals(Show.WAIT, CinematicProof.show(Situation.DAY, CelebrationStyle.WAIT, false, false, driving = true))
+        assertEquals(Show.STILL, CinematicProof.show(Situation.DAY, CelebrationStyle.FULL, false, false, motionFull = false))
     }
 
     @Test fun pageOnlyInHobbiesTestAndPicturesExist() {
