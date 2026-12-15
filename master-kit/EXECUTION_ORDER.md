@@ -78,6 +78,7 @@
 | 2026-12-15 20:20 | **P5-06b build GO** (owner "Go" in the project chat, 20:20 UTC, after P5-06a PR #90 merged) | owner | P5-06b only (activation with checked safety copy, D209 numbers card, catch-up win pay) on `claude/project-thread-1u0dcl` from `integration` `4cb5dfd`; RISKY → 2 internal reviewers + ChatGPT (IDs) |
 | 2026-12-15 20:20 | **P5-07a build GO** (owner "Go" in the project chat, 20:20 UTC: start as many builds as safely possible beside P5-08a and P5-06b; P5-06a merged #90) | owner | P5-07a only (Home boss card D214 = A, boss overview, stage gallery, local motion and lines; display only, save-free, D324) on `claude/project-thread-117ppq` from `integration` `4cb5dfd`; LOW-RISK → 2 internal reviewers, auto-merge after P5-06b. Report `reports/P5-07a.md` |
 | 2026-12-15 21:02 | **P5-02b numbers accepted** (owner "Assume phone test is ok, continue", 21:02 UTC) | owner | PR #64 merged 09:25 UTC; ChatGPT 8.0 closeout verified 9.3/9.2; smoke green b4190cf (Hobbies Test 469). DONE |
+| 2026-12-15 23:06 | **P5-09+10 build GO** (owner "Go" in the project chat, 23:06 UTC, after P5-08a PR #93 merged; owner gate card D224 = A 23:12 UTC) | owner | P5-09+10 combined (companion lifecycle, memorial, sanctuary pages, expeditions, relationships; D325) on `claude/project-thread-rzxxf4` from `integration` `33a0de5`; LOW-RISK (format 23 kept) + ChatGPT (IDs, save content, rewards); VDES-07 taste card pending |
 
 ## Status
 Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · ACCEPTED · BLOCKED. Gates are all OPEN unless noted (G01 CLOSED 2026-12-07) ([v1.1/GATES.md](v1.1/GATES.md)).
@@ -147,8 +148,8 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P7-13 | Owner-controlled final production release gate | RELEASE | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-09-13_plan.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G27 |
 | P5-07 | Boss stage art and active encounter UX | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G16 |
 | P5-08 | Companion creation, true sprite motion and evolutions | RISKY | P5-08p DONE; P5-08a AUTHORIZED 2026-12-15 (owner GO), building | G06, G17 |
-| P5-09 | Companion lifecycle, sanctuary, memorial and resurrection | RISKY | NOT STARTED, NOT AUTHORIZED | G17 |
-| P5-10 | Automatic companion expeditions and relationships | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G17 |
+| P5-09 | Companion lifecycle, sanctuary, memorial and resurrection | RISKY | AUTHORIZED 2026-12-15 (owner GO, D224 A), built with P5-10 (`reports/P5-09-10.md`) | G17 |
+| P5-10 | Automatic companion expeditions and relationships | RISKY | AUTHORIZED 2026-12-15 (owner GO, D224 A), built with P5-09 (`reports/P5-09-10.md`) | G05, G17 |
 | P5-11 | Card migration, ownership and milestone entitlements | RISKY | NOT STARTED, NOT AUTHORIZED | G05, G19 |
 | P5-12 | Premium card book and rarity artwork | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G19 |
 | P5-13 | Acquisition history, favorites and spoiler protection | RISKY | NOT STARTED, NOT AUTHORIZED | G19 |

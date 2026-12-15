@@ -627,6 +627,13 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Review r2: restoring an older v23 backup can replay an already-seen clip (display only, nothing paid). No upper bound on times in `problem` (nit).
 - ChatGPT closeout: after restoring a save from before the rollout, the online companions are not taken (F05); the next rollout rebuilds them with the same seeds, so renames and form dates are lost (display only).
 - ChatGPT closeout: `forReplace`'s last fallback (phone's own record invalid) drops the rollout time; evolution times may be out of order (display only); a skip tapped before the clip-start callback leaves the clip waiting.
+## P5-09+10 (companion lifecycle, expeditions), 2026-12-15
+- Verification 2: a round slower than 5 minutes from read to commit (many safety copies on a full disk) could judge a fall written during it with its stale title list (a wrong "came back" line; display only). Also skip when the fall is later than the round's `now`, or take the commit time inside the lock. Same line: `readAt == now` turns the skip off (nit).
+- When the clock was set back, gifts open at the rollout time instead of 04:00 of the next game day (only logs after the rollout; rule 5 holds).
+- Keepsake names and gift kinds are re-derived with the current `Expeditions.RULE`; a future rule change must keep rule 1's roll for old claims.
+- The Undo window is judged at the next round's time, not the resume time (a resume by sync more than 10 minutes later is a revival); the sync-arrived Abandon is asked through the Waiting list's button, not a prompt.
+- No upper bound on the number of life events in `problem()` (nit). The vault line class of an `exp` gift is "surprise" while its ledger class is "companion" (cosmetic).
+- Pair interactions near the hero (design §3 relationships) are a text line only; the scene animation of friends goes to P6-07 presentation.
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
