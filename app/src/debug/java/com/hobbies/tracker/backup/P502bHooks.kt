@@ -63,13 +63,16 @@ object P502bHooks {
             // D291 (numbers follow-up): today becomes a fresh SIZED day (normal / easy / hard from the owner's history).
             "pull-sized" -> {
                 val h = store.hero()
+                val now = System.currentTimeMillis()
                 val today = h.clock.gameDay(System.currentTimeMillis())
                 val going = app.repo.activeNow().filter { it.status == Status.ACTIVE }.map { it.moment }.toSet()
                 val logs = app.repo.snapshotNow().logs
                 store.updateForTest { st ->
                     if (!QuestBook.switched(st.stable)) st
                     else st.copy(stable = st.stable.copy(questsFrom = Stable.dayKey(today), quests = st.stable.quests - Stable.dayKey(today),
-                        assign = st.stable.assign + (Stable.dayKey(today) to QuestBook.assignDay(today, going, Stable.favourite(st)) { m -> QuestBook.typical(m, today, logs, h.clock::gameDay) })))
+                        assign = st.stable.assign + (Stable.dayKey(today) to QuestBook.assignDay(today, going, Stable.favourite(st)) { m -> QuestBook.typical(m, today, logs, h.clock::gameDay) }
+                            // Review A11: count from now, so the core set's earlier +1 can't finish a quest before the busy check.
+                            .let { d -> d.copy(slots = d.slots.map { it.copy(since = now) }) })))
                 }
                 line("ROUND", store.process())
             }

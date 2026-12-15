@@ -3363,7 +3363,8 @@ if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; 
 r=$(hook --es test_p502b "round"); echo "$r" | grep -E "^(ROUND|SWITCHED|SAFETY)="
 p502n "switched with its safety copy" "$(val "$r" SWITCHED)" "true"
 r=$(hook --es test_p502b "pull-sized"); echo "$r" | grep -E "^(RULE|TIERS|QUEST_GOLD|BUSY_OPEN|BONUS_OPEN|HOBBIES|GOLD|AUDIT)="
-n=$(val "$r" HOBBIES); [ "$n" -gt 3 ] && n=3
+n=$(val "$r" HOBBIES); [ "${n:-0}" -gt 3 ] && n=3
+p502n "the device run has at least one hobby going" "$([ "${n:-0}" -ge 1 ] && echo yes || echo no)" "yes"; [ "${n:-0}" -ge 1 ] || n=1
 want_t=$(echo "adventure+easy+epic" | cut -d+ -f1-"$n"); want_g=$(echo "30+25+45" | cut -d+ -f1-"$n")
 p502n "today is sized: normal, easy, hard in order, paying 30 / 25 / 45" "$(val "$r" RULE)/$(val "$r" TIERS)/$(val "$r" QUEST_GOLD)" "2/$want_t/$want_g"
 g0=$(val "$r" GOLD)

@@ -10,6 +10,7 @@ import com.hobbies.tracker.data.Status
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -83,6 +84,9 @@ class P502NumbersTest {
         assertEquals(30.0, QuestSizes.target(Moment.CAR, QuestBook.ADVENTURE, 10.0, p), 0.0)
         assertEquals(75.0, QuestSizes.target(Moment.DECK, QuestBook.EPIC, null, p), 0.0)
         assertEquals(15.0, QuestSizes.target(Moment.CAR, QuestBook.EASY, 10.0, p), 0.0)
+        // Review A2/B1: the easy floor is a third of today's size (1 chapter, not 2).
+        assertEquals(1.0, QuestSizes.target(Moment.QUICK, QuestBook.EASY, 1.0, p), 0.0)
+        assertEquals(1.0, QuestSizes.target(Moment.QUICK, QuestBook.BUSY, 2.0, p), 0.0)
         // Busy = easy.
         assertEquals(QuestSizes.target(Moment.BEDTIME, QuestBook.EASY, 3.0, p), QuestSizes.target(Moment.BEDTIME, QuestBook.BUSY, 3.0, p), 0.0)
     }
@@ -124,6 +128,23 @@ class P502NumbersTest {
         assertEquals(QuestBook.SIZED, f.assign["2026-12-03"]!!.rule)
     }
 
+    @Test fun aDaySavedOnTheOldRule_stillPays25_andIsNeverResized() {
+        val s = sim(manga())
+        s.days(1)
+        val d = s.gameDay()
+        // Saved before the update (rule 1, fixed size 3), then the update's first round runs on it.
+        s.st = s.st.copy(stable = s.st.stable.copy(assign = s.st.stable.assign + (Stable.dayKey(d) to DayAssign(slots = listOf(QuestSlot("manga", QuestBook.ADVENTURE, 3.0, "QUICK"))))))
+        val gold = s.st.gold
+        repeat(3) { s.log(1) }; s.process(); s.process()
+        assertEquals(QuestBook.RULE, s.assign()!!.rule)
+        assertEquals(3.0, s.assign()!!.slots.single().target, 0.0)
+        val ev = QuestBook.events(d, s.assign()!!, s.logs, s.hero().clock::gameDay) { it }
+        assertEquals(listOf(25), ev.map { it.gold })
+        assertTrue(ev.single().id in s.st.claimed)
+        assertTrue(s.st.gold >= gold + 25)
+        assertFalse(s.hero().questsSized)
+    }
+
     @Test fun historyMakesTodaysQuestBigger() {
         val s = sim(manga())
         repeat(10) { s.days(1); repeat(5) { s.log(1) }; s.process() }
@@ -156,9 +177,13 @@ class P502NumbersTest {
         val n = QuestBook.busyDay(st0, d, doneKeys, s.now, typ)!!
         val a = n.assign[Stable.dayKey(d)]!!
         assertEquals(QuestBook.ADVENTURE, a.slots.first { it.key == "deck" }.tier)
-        assertTrue(a.slots.filter { it.key != "deck" }.all { it.tier == QuestBook.BUSY && it.since == s.now })
+        assertTrue(a.slots.filter { it.key != "deck" && it.tier != QuestBook.EASY }.all { it.tier == QuestBook.BUSY && it.since == s.now })
+        assertTrue(a.slots.any { it.tier == QuestBook.BUSY })
         assertFalse(QuestBook.bonusPossible(a))
         assertNull("a second tap changes nothing", QuestBook.busyDay(n, d, doneKeys, s.now, typ))
+        // Review A3/B7: a slot that was already easy keeps its progress start.
+        val easy = st0.assign[Stable.dayKey(d)]!!.slots.first { it.tier == QuestBook.EASY }
+        assertEquals(easy, a.slots.first { it.key == easy.key })
         // Not on an old-rule day.
         val old = st0.copy(assign = st0.assign + (Stable.dayKey(d) to a.copy(rule = QuestBook.RULE)))
         assertNull(QuestBook.busyDay(old, d, doneKeys, s.now, typ))
@@ -170,10 +195,20 @@ class P502NumbersTest {
         val d = s.gameDay()
         val a = s.assign()!!
         val slot = a.slots.first { it.tier == QuestBook.EPIC }
-        val n = QuestBook.replace(s.st.stable, d, slot.key, s.items.map { it.moment }.toSet(), emptySet(), s.now) { null } ?: return
-        val swapped = n.assign[Stable.dayKey(d)]!!.slots.last()
+        val n = QuestBook.replace(s.st.stable, d, slot.key, s.items.map { it.moment }.toSet(), emptySet(), s.now) { null }
+        assertNotNull(n)
+        val swapped = n!!.assign[Stable.dayKey(d)]!!.slots.last()
         assertEquals(QuestBook.EPIC, swapped.tier)
         assertTrue(swapped.swap)
+        val m = Moment.valueOf(swapped.moment)
+        assertEquals(QuestSizes.target(m, QuestBook.EPIC, null, QuestSizes.BALANCED), swapped.target, 0.0)
+        // Swap after busy day: the replacement keeps the busy size and pay.
+        val busy = QuestBook.busyDay(s.st.stable, d, emptySet(), s.now) { null }!!
+        val open = busy.assign[Stable.dayKey(d)]!!.slots.first { it.tier == QuestBook.BUSY }
+        val after = QuestBook.replace(busy, d, open.key, s.items.map { it.moment }.toSet(), emptySet(), s.now + 1) { null }!!
+        val a2 = after.assign[Stable.dayKey(d)]!!
+        assertEquals(QuestBook.BUSY, a2.slots.last().tier)
+        assertEquals(25, QuestBook.goldOf(a2, a2.slots.last()))
     }
 
     // ------------------------------------------------------------------ goals
@@ -208,6 +243,8 @@ class P502NumbersTest {
         // Goal 3 was already paid (an older copy): it keeps its claim and leaves room for one more only.
         val ev = pay(goals, work, setOf(third))
         assertEquals(2, ev.size); assertTrue(ev.any { it.id == third })
+        // Review A5: a claim whose goal isn't in this copy uses room everywhere: never more than the cap.
+        assertEquals(1, pay(goals, work, setOf("goal:" + "9".padStart(32, '0'))).size)
     }
 
     @Test fun weeklyTimeGoal_paysEachReachedWeek_byItsOwnId() {
@@ -215,6 +252,7 @@ class P502NumbersTest {
         val ev = pay(listOf(g), listOf(log(1, 1, after + hour, 130)))
         val w = DayRules.weekStart(dayOf(after))
         assertEquals(listOf("goal:" + "5".padStart(32, '0') + ":$w"), ev.map { it.id })
+        assertTrue("paused: nothing while paused", pay(listOf(g.copy(state = GoalBook.PAUSED)), listOf(log(1, 1, after + hour, 130))).isEmpty())
         assertTrue("below an hour a week never pays", pay(listOf(goal(5, kind = GoalBook.TIME, period = GoalBook.WEEK, amount = 30.0)), listOf(log(1, 1, after + hour, 130))).isEmpty())
     }
 }

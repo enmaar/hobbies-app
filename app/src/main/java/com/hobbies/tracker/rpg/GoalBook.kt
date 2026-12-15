@@ -98,6 +98,8 @@ object GoalBook {
         val cands = mutableListOf<C>()
         for (x in goals) {
             if (x.kind == CUSTOM || x.created < PAY_FROM || x.state == SKIPPED) continue
+            // Review A6/B5: a paused weekly goal earns nothing while paused (a done once-goal is never paused).
+            if (x.state == PAUSED) continue
             val hex = x.id.removePrefix("goal_")
             if (x.period == ONCE) {
                 if (x.state != DONE || x.doneAt <= 0) continue
@@ -110,7 +112,7 @@ object GoalBook {
                     val e = w.plusDays(6)
                     if (!today.isAfter(e.plusDays(Stable.QUEST_WINDOW_DAYS))) {
                         val got = logs.filter { mine(x, it) && dayOf(it.at).let { d -> !d.isBefore(w) && !d.isAfter(e) } }.sumOf { it.minutes }
-                        if (got >= x.amount) cands += C("goal:$hex:$w", w, w.toEpochDay(), "Weekly goal reached")
+                        if (got >= x.amount) cands += C("goal:$hex:$w", w, DayRules.gameDayStart(w.plusDays(7), java.time.ZoneId.systemDefault()), "Weekly goal reached")
                     }
                     w = w.plusWeeks(1)
                 }
@@ -123,11 +125,15 @@ object GoalBook {
             val x = goals.firstOrNull { it.id == "goal_" + parts.getOrNull(1) } ?: return null
             return if (x.doneAt > 0) DayRules.weekStart(dayOf(x.doneAt)) else null
         }
-        val claimedWeeks = claimed.filter { it.startsWith("goal:") }.mapNotNull { weekOf(it) }.groupingBy { it }.eachCount()
+        val goalClaims = claimed.filter { it.startsWith("goal:") }
+        val claimedWeeks = goalClaims.mapNotNull { weekOf(it) }.groupingBy { it }.eachCount()
+        // Review A5: a claim whose week can't be known (its goal is not in this copy) uses room in every week, so the
+        // cap can only pay less, never more.
+        val unknown = goalClaims.count { weekOf(it) == null }
         val out = mutableListOf<RpgEvent>()
         for ((week, list) in cands.groupBy { it.week }) {
             val paid = list.filter { it.id in claimed }.map { it.id }.toSet()
-            val room = (WEEK_CAP - (claimedWeeks[week] ?: 0)).coerceAtLeast(0)
+            val room = (WEEK_CAP - (claimedWeeks[week] ?: 0) - unknown).coerceAtLeast(0)
             val pick = list.filter { it.id in paid } + list.filter { it.id !in paid }.sortedWith(compareBy({ it.at }, { it.id })).take(room)
             pick.forEach { out += RpgEvent(it.id, "goal", g(GOLD), SHARDS, null, it.label) }
         }

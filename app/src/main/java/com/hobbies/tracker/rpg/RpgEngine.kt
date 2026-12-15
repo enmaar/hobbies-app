@@ -81,6 +81,8 @@ data class Hero(
     val questBonusOpen: Boolean = true,
     /** D291: "Busy day" can still turn today's open quests easy. */
     val questBusyOpen: Boolean = false,
+    /** D291: today's quests are sized (planned on the new rule): their size and pay are shown. */
+    val questsSized: Boolean = false,
     /** P5-02b: goal id -> (progress, target) in its own unit, from logged work since the goal's version start. */
     val goalProgress: Map<String, Pair<Double, Double>> = emptyMap(),
     val weaponTier: Int,
@@ -546,6 +548,7 @@ object Rpg {
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),
             stats = stats, hp = hp, maxHp = 100, missedDays = missed, homeDamaged = homeDamaged, bosses = bosses,
             quests = quests, raid = raidNow, questBonusOpen = todayAssign?.let { QuestBook.bonusPossible(it) } ?: true,
+            questsSized = (todayAssign?.rule ?: 0) >= QuestBook.SIZED,
             questBusyOpen = todayAssign?.let { a -> QuestBook.busyPossible(a, QuestBook.lockedKeys(today, quests.filter { it.done }.map { it.key }.toSet(), st1.claimed)) } ?: false,
             goalProgress = sr.goals.filter { it.state != GoalBook.SKIPPED }.associate { it.id to GoalBook.progress(it, logs, today, gameDay) },
             weaponTier = weaponTier, armorTier = armorTier,

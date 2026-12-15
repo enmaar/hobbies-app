@@ -28,8 +28,8 @@ class QuestNumbersSimTest {
     }
 
     private val today = Params(Tier(1.0, 1.0, 1.0, 25), Tier(1.0, 1.0, 1.0, 25), Tier(1.0, 1.0, 1.0, 25), 1.0, 360, 360)
-    val gentle = Params(Tier(0.5, 0.34, 1.0, 20), Tier(1.0, 1.0, 2.0, 25), Tier(1.25, 1.25, 2.5, 35), 0.75, 180, 600)
-    val middle = Params(Tier(0.5, 0.34, 1.0, 25), Tier(1.0, 1.0, 2.0, 30), Tier(1.25, 1.25, 2.5, 45), 0.75, 180, 600)
+    val gentle = Params(Tier(0.5, 1.0 / 3, 1.0, 20), Tier(1.0, 1.0, 2.0, 25), Tier(1.25, 1.25, 2.5, 35), 0.75, 180, 600)
+    val middle = QuestSizes.BALANCED
     val stretch = Params(Tier(0.67, 0.5, 1.0, 20), Tier(1.0, 1.0, 2.0, 25), Tier(1.5, 1.5, 3.0, 45), 0.9, 240, 720)
 
     data class Out(var days: Int = 0, val tried: IntArray = IntArray(3), val done: IntArray = IntArray(3),

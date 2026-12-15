@@ -254,8 +254,15 @@ object QuestBook {
     /** D291: the wording of a sized quest, from its hobby and target. */
     fun sizedText(sl: QuestSlot, title: String?): String {
         val n = sl.target
-        fun num(x: Double) = if (x % 1.0 == 0.0) x.toInt().toString() else "%.1f".format(x)
-        fun time(min: Double) = if (min >= 60 && min % 30 == 0.0) "${num(min / 60)} hour" + (if (min == 60.0) "" else "s") else "${num(min)} minutes"
+        fun num(x: Double) = if (x % 1.0 == 0.0) x.toInt().toString() else String.format(java.util.Locale.ROOT, "%.1f", x)
+        fun time(min: Double): String {
+            val m = min.toInt()
+            return when {
+                m < 60 -> "$m minutes"
+                m % 60 == 0 -> "${m / 60} hour" + (if (m == 60) "" else "s")
+                else -> "${m / 60} h ${m % 60} min"
+            }
+        }
         val of = title?.let { " of $it" } ?: ""
         return when (Moment.entries.firstOrNull { it.name == sl.moment }) {
             Moment.QUICK -> "Read ${num(n)} chapter${if (n == 1.0) "" else "s"}" + (title?.let { " of $it" } ?: " of manga")
@@ -317,7 +324,8 @@ object QuestBook {
         var changed = false
         val slots = a.slots.map { sl ->
             val m = Moment.entries.firstOrNull { it.name == sl.moment }
-            if (sl.state != OPEN || sl.key in doneKeys || sl.tier == BUSY || m == null) sl
+            // Review A3/B7: a slot that is already easy keeps its progress (nothing to make smaller).
+            if (sl.state != OPEN || sl.key in doneKeys || sl.tier == BUSY || sl.tier == EASY || m == null) sl
             else { changed = true; sl.copy(tier = BUSY, target = QuestSizes.target(m, BUSY, typ(m), QuestSizes.BALANCED), since = now) }
         }
         return if (!changed) null else s.copy(assign = s.assign + (Stable.dayKey(d) to a.copy(slots = slots)))
@@ -325,7 +333,7 @@ object QuestBook {
 
     /** D291: true when "Busy day" can still change today's saved day. */
     fun busyPossible(a: DayAssign, doneKeys: Set<String>): Boolean =
-        !closed(a) && a.rule >= SIZED && a.slots.any { it.state == OPEN && it.key !in doneKeys && it.tier != BUSY }
+        !closed(a) && a.rule >= SIZED && a.slots.any { it.state == OPEN && it.key !in doneKeys && it.tier != BUSY && it.tier != EASY }
 
     private fun momentOf(key: String): Moment? = KEYS.entries.firstOrNull { key in it.value }?.key
 

@@ -1,6 +1,6 @@
 # P5-02b numbers follow-up: sized quests, busy day, sized raid, goal pay (D291)
 
-**Status:** BUILT, waiting for reviews and the targeted emulator run. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
+**Status:** BUILT; internal reviews round 1 (A 8.7, B 8.8) → fixes applied → verification on the final code; then the targeted emulator run and one external ChatGPT review. **Owner GO:** 2026-12-15 00:04 UTC ("Yes start it").
 **Numbers card:** "Balanced", 2026-12-15 00:11 UTC = **D291** (one combined card with P5-03a's first win and combos).
 **Branch:** `claude/project-thread-bls999` from `integration`. **Risk:** LOW-RISK (no backup format, no migration, no new
 saved fields). **Sync/IDs/save format: yes** — it activates the goal reward claim ids designed in D180 (`goal:<hex>`,
@@ -48,3 +48,19 @@ Only what the emulator can't show: how the sizes feel on your real history. On t
 
 - A day already planned before the update stays on the fixed sizes until the next day (by design, rule 5).
 - Goals made on Hobbies Test before 2026-12-15 00:00 UTC never pay (by design).
+
+## Internal review round 1 (two fresh reviewers, rule 19)
+
+A 8.7 / B 8.8, no blockers (no double pay, no retro pay, no re-keying, no save-format change, no privacy leak; the three
+edited P502bTest tests judged a legitimate update). Fixed on the final code:
+- Quest progress bar was hidden on saved days → bar always shown; size/pay line only on sized days (`Hero.questsSized`).
+- Easy floor 0.34 gave 2 manga chapters → exactly 1/3 (1 chapter), with a test.
+- Raid card cut half hours ("5h" for 5h30) → "5h 30m".
+- Busy day reset progress on slots already easy → easy slots are left unchanged (with a test).
+- Weekly goals sorted in another unit than once-goals → both by time in ms; paused weekly goals earn nothing while paused.
+- A goal claim whose goal is missing from this copy now uses room in every week (the cap can only pay less).
+- Quest wording: decimals in `Locale.ROOT`; times like "1 h 15 min"; header uses the saved rule.
+- Tests: replace test can't pass silently and checks the size; swap after busy keeps busy pay; a day saved on the old rule
+  pays 25 through a full round and is never resized. Smoke: `pull-sized` counts from now; guard for zero hobbies.
+- Removed a stray `scripts/__pycache__` file from the branch; `__pycache__/` in `.gitignore`.
+

@@ -42,7 +42,7 @@ object QuestSizes {
      * of the hobby's typical day (floors 1/3, 1, 1.25 and caps 1, 2, 2.5 of today's fixed size) paying 25 / 30 / 45 gold;
      * the all-quests bonus stays 50 gold + 1 shard; the raid is 75 % of the typical week, 3 to 10 hours (pay unchanged).
      */
-    val BALANCED = Params(Tier(0.5, 0.34, 1.0, 25), Tier(1.0, 1.0, 2.0, 30), Tier(1.25, 1.25, 2.5, 45), 0.75, 180, 600)
+    val BALANCED = Params(Tier(0.5, 1.0 / 3, 1.0, 25), Tier(1.0, 1.0, 2.0, 30), Tier(1.25, 1.25, 2.5, 45), 0.75, 180, 600)
 
     /** The median of a moment's active days (amount > 0); null when it has fewer than [MIN_DAYS]. */
     fun typical(days: List<Double>): Double? {
@@ -58,7 +58,7 @@ object QuestSizes {
         val t = p.tier(tier)
         val raw = (typ ?: fixed) * t.scale
         val v = raw.coerceIn(fixed * t.floor, fixed * t.cap)
-        return (ceil(v / step - 1e-9) * step).coerceAtLeast(step)
+        return (ceil(v / step - 1e-6) * step).coerceAtLeast(step)
     }
 
     /** The raid's hobby-time target: typical week (median of the past weeks' minutes) scaled, floored and capped. */
