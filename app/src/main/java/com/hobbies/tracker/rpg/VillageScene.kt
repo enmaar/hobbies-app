@@ -126,7 +126,7 @@ object VillageScene {
         val heroRim = rim(hero, light)
 
         // 6. The crowd: eight robed lantern spirits (one per colour), drawn once, stamped per villager.
-        val crowd = (0 until 8).map { spirit((60f * k).roundToInt().coerceAtLeast(8), it / 8f) }
+        val crowd = (0 until 8).map { spirit((46f * k).roundToInt().coerceAtLeast(8), it / 8f) }
 
         val lx = light.x * wPx; val ly = light.y * hPx
         val (raysA, raysB) = LivingScene.rays(wPx, hPx, lx, ly, light)
@@ -152,6 +152,8 @@ object VillageScene {
     }
 
     private const val GROUND_TOP = 338f
+    /** The owned home's height in units (about twice the hero, so the hero reads as standing in front of a real house). */
+    private const val HOUSE_H = 300f
     private const val PATH_TOP = 372f
     private const val LANTERN_TOP = 300f
 
@@ -208,7 +210,7 @@ object VillageScene {
             when (p.kind) {
                 Kind.HOME, Kind.HOUSE -> {
                     val b = art.house(p.tier) ?: continue
-                    val hh = 250f * p.scale; val ww = b.width * hh / b.height
+                    val hh = HOUSE_H * p.scale; val ww = b.width * hh / b.height
                     val bottom = if (p.back) GROUND_TOP + 22f else PATH_TOP + 4f
                     hp.colorFilter = if (p.back) haze else null
                     c.drawBitmap(b, null, RectF(p.x - ww / 2, bottom - hh, p.x + ww / 2, bottom), hp)
@@ -307,9 +309,9 @@ object VillageScene {
         var x = 0f
         while (x < w) {
             // A bush every so often, with gaps so the path stays visible.
-            if (r.nextFloat() < 0.55f) {
+            if (r.nextFloat() < 0.4f) {
                 val bw = (40f + r.nextFloat() * 90f) * k
-                val bh = h * (0.45f + r.nextFloat() * 0.6f)
+                val bh = h * (0.3f + r.nextFloat() * 0.45f)
                 p.color = col; p.alpha = 210 + r.nextInt(45)
                 c.drawOval(RectF(x, h - bh, x + bw, h + bh * 0.4f), p)
                 repeat(6) {
@@ -318,7 +320,7 @@ object VillageScene {
                 }
                 x += bw
             }
-            x += (60f + r.nextFloat() * 220f) * k
+            x += (120f + r.nextFloat() * 300f) * k
         }
         val soft = LivingScene.blur(out, (12f * k).roundToInt().coerceAtLeast(2))
         out.recycle()
@@ -332,8 +334,8 @@ object VillageScene {
         val c = Canvas(b)
         val s = h / 60f
         c.scale(s, s)
-        val robe = CompanionRig.hsv(hue * 360f, 0.38f, 0.62f)
-        val robeDark = CompanionRig.hsv(hue * 360f, 0.45f, 0.36f)
+        val robe = CompanionRig.hsv(hue * 360f, 0.28f, 0.55f)
+        val robeDark = CompanionRig.hsv(hue * 360f, 0.35f, 0.3f)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.shader = LinearGradient(8f, 0f, 36f, 0f, robe, robeDark, Shader.TileMode.CLAMP)
         c.drawPath(Path().apply { moveTo(22f, 6f); cubicTo(34f, 6f, 36f, 18f, 34f, 26f); lineTo(38f, 58f); lineTo(6f, 58f); lineTo(10f, 26f); cubicTo(8f, 16f, 12f, 6f, 22f, 6f); close() }, p)
@@ -545,7 +547,7 @@ object VillageScene {
 
     private fun companions(c: Canvas, L: Layers, f: Frame) {
         val k = L.k
-        val unit = VillageMotion.HERO_H * k * 0.34f
+        val unit = VillageMotion.HERO_H * k * 0.46f
         val plans = listOf(BodyPlan.QUAD, BodyPlan.BIRD)
         val art = CompanionArt.ready
         for ((i, fl) in f.followers.withIndex()) {
@@ -598,6 +600,13 @@ object VillageScene {
         }
     }
 
+    /** Just above the roof (houses) or the gate's top, in units. */
+    private fun plateY(p: VillageMotion.Place): Float = when (p.kind) {
+        Kind.HOME, Kind.HOUSE -> (if (p.back) GROUND_TOP + 22f else PATH_TOP + 4f) - HOUSE_H * p.scale - 6f
+        Kind.GATE -> GROUND_TOP - 150f
+        Kind.LANTERN -> LANTERN_TOP - 10f
+    }
+
     private fun plates(c: Canvas, L: Layers, f: Frame) {
         val k = L.k
         text.textSize = 12f * k
@@ -608,7 +617,7 @@ object VillageScene {
             if (a <= 0f || !VillageMotion.visible(pl.x, 80f, f.cam)) continue
             val label = if (pl.kind == Kind.GATE && L.gateLocked) "?" else pl.name
             val x = (pl.x - f.cam) * k
-            val y = (if (pl.kind == Kind.HOME) 92f else if (pl.back) 148f else 120f) * k
+            val y = plateY(pl) * k
             val tw = text.measureText(label) + 14f * k
             plate.alpha = (176 * a).roundToInt(); text.alpha = (255 * a).roundToInt()
             r.set(x - tw / 2, y - 13f * k, x + tw / 2, y + 5f * k)

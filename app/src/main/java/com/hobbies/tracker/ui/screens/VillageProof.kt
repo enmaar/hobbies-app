@@ -78,7 +78,7 @@ object VillageProof {
     /** Walks end to end by itself (for recordings and taste). */
     var tour by mutableStateOf(false)
     var style by mutableStateOf(SceneStyle.CINEMATIC)
-    var form by mutableIntStateOf(1)
+    var form by mutableIntStateOf(2)
     var query by mutableStateOf("")
     var lastShortcut by mutableStateOf<String?>(null)
 

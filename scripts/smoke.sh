@@ -4018,6 +4018,8 @@ village_route() { timeout 60 adb shell am start -W -n $ACT --es open_route setti
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
 hook --es test_ui set: > /dev/null
 hook --es test_p605p set:crowd=0,sky=dusk,weather=CLEAR,tour=0,companions=1,gate=1,tier=5,style=CINEMATIC > /dev/null
+# Restart so the app reads the animation setting switched on above (it reads it at start; run 1 drew a still frame).
+adb shell am force-stop $PKG
 village_route 8
 r=$(hook --es test_p605p get); echo "$r" | grep -E "^(SHOWN|ERROR|BUILDS|GATE_PAINTED|HERO_PAINTED)="
 p605p "the Hobbies Test may show the village" "$(val "$r" ALLOWED)" "true"
@@ -4059,10 +4061,11 @@ done
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 for combo in dusk:PETALS:CINEMATIC night:CLEAR:CINEMATIC day:CLEAR:CINEMATIC dawn:MIST:LIVELY; do
   sk=${combo%%:*}; rest=${combo#*:}; w=${rest%%:*}; st=${rest#*:}; name="p605p-$sk-$(echo "$w" | tr 'A-Z' 'a-z')"
-  hook --es test_p605p set:sky=$sk,weather=$w,style=$st,crowd=60,tour=0 > /dev/null
+  hook --es test_p605p set:sky=$sk,weather=$w,style=$st,crowd=14,tour=0 > /dev/null
   hook --es test_p605p walk:400 > /dev/null
   village_route 5
-  sleep 6
+  # Start each recording from the west end: wait until the hero has arrived there.
+  for _ in $(seq 1 12); do [ "$(val "$(hook --es test_p605p get)" WALKING)" = false ] && break; sleep 2; done
   hook --es test_p605p set:tour=1 > /dev/null
   adb shell screenrecord --time-limit 14 --bit-rate 3000000 /sdcard/p605p.mp4 > /dev/null 2>&1
   hook --es test_p605p set:tour=0 > /dev/null

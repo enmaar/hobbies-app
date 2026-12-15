@@ -125,8 +125,9 @@ object VillageMotion {
         }
         val s = sin(PI.toFloat() * w.phase * 2f) // two footfalls per stride
         val lift = abs(s)
-        // Up on each step, a slight forward lean, a squash at each footfall.
-        return Body(-6f * lift, 3f * w.facing, 1f + 0.03f * (1f - lift), 1f - 0.035f * (1f - lift))
+        // Up on each step, a forward lean that rocks with the steps, a squash at each footfall.
+        val rock = sin(PI.toFloat() * w.phase * 2f + 0.8f)
+        return Body(-7f * lift, w.facing * (3f + 2.5f * rock), 1f + 0.03f * (1f - lift), 1f - 0.04f * (1f - lift))
     }
 
     /** Tour mode (for the recording): walk to the far end, wait, walk back. Returns the next target. */
