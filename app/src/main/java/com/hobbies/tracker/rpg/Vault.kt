@@ -179,7 +179,7 @@ object Vault {
         val out = mutableListOf<Pair<Pair<String, String?>, BigMoment>>()
         if (levelUp) out += ("vault:level:$level" to null) to BigMoment("level", "Level $level!", "You reached level $level. +1 skill point.")
         if (kills.size > 3) out += ("vault:kills:${kills.first().id}" to null) to BigMoment("kill", "${kills.size} bosses defeated!", "Big loot drop: ${kills.sumOf { it.gold }} gold.")
-        else kills.forEach { out += (idOf(it.id) to it.id) to BigMoment("kill", "Boss defeated!", "${it.label.removePrefix("Defeated ")} · ${Rpg.tierNames[it.tier - 1]} · +${it.gold} gold") }
+        else kills.forEach { out += (idOf(it.id) to it.id) to BigMoment("kill", if (it.kind == Encounters.WIN_KIND) "Fight won!" else "Boss defeated!", "${it.label.removePrefix("Defeated ")} · ${Rpg.tierNames[it.tier - 1]} · +${it.gold} gold") }
         comp?.let { out += (idOf(it.id) to it.id) to BigMoment("freeze", "${it.label.replaceFirstChar { c -> c.uppercase() }} ❄️", "A fix in the app: freezes that an old bug spent on days before you bought them are yours again. They protect missed days from today on.") }
         rare.forEach { (e, stk) -> out += ("vault:sticker:${e.id}" to e.id) to BigMoment("sticker", "${stk.rarity.label} sticker!", "${stk.name} · ${stk.set.short}", stk.rarity.name, sticker = stk.id) }
         return out

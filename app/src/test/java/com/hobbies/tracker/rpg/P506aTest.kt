@@ -68,7 +68,8 @@ class P506aTest {
         /** As the activation: on a hero already on the reward rules (a first round migrates it first). */
         fun on() { if (st.stable.version == 0) round(); st = st.copy(stable = st.stable.copy(encountersFrom = now)) }
         fun fights(id: Long) = st.stable.encounters[id.toString()].orEmpty().sortedWith(compareBy({ it.run }, { it.ord }))
-        fun set(i: Item) { items[i.id] = i }
+        /** As the app: a change made now is the title's latest activity (P5-06b closeout F02). */
+        fun set(i: Item) { items[i.id] = i.copy(lastActivityAt = now) }
         fun later(h: Long = hour) { now += h }
     }
 
@@ -145,7 +146,8 @@ class P506aTest {
         assertFalse(win.legacy)
         assertEquals(50.0, win.to)
         assertTrue("no FINISH and no kill", p.paid.none { it.kind == "kill" })
-        assertTrue("the win pays nothing until D209", p.st.claimed.none { it.startsWith("enc:") })
+        // P5-06b (D209): the win now pays once, like a boss kill of its size.
+        assertEquals(listOf("enc:1:s1:win"), p.st.claimed.filter { it.startsWith("enc:") })
         // More chapters, resumed: segment 1 keeps growing and paying its plain drop ids (no freeze for seasonless titles).
         p.set(m.copy(chapter = 50, totalChapters = 80, length = m.length!!.copy(chapters = 80))); p.later(); p.round()
         p.set(p.items[1]!!.copy(chapter = 80)); p.later(); p.round()

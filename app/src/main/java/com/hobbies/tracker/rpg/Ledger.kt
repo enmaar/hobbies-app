@@ -143,7 +143,7 @@ object Ledger {
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {
         "drop" -> LOOT
-        "kill" -> VICTORY
+        "kill", Encounters.WIN_KIND -> VICTORY
         "quest", "questall" -> QUEST
         "raid" -> RAID
         "crit", "lucky", "chest" -> SURPRISE

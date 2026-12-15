@@ -83,6 +83,8 @@ object Encounters {
     const val ORIGINAL = "ORIGINAL"
     const val REAL = "REAL"
     const val STAGE = "stage"
+    /** P5-06b (D209): the reward event kind of a catch-up win (ledger class VICTORY). */
+    const val WIN_KIND = "win"
     /** Family title steps (victories). */
     val TITLE_STEPS = listOf(1, 5, 10, 25, 50)
     private val TITLE_WORDS = listOf("Hunter", "Slayer", "Bane", "Scourge", "Legend")
@@ -93,6 +95,22 @@ object Encounters {
      * first round waits for [StableRewards.encountersFrom].
      */
     fun on(sr: StableRewards, now: Long): Boolean = sr.encountersFrom > 0 && (sr.encountersFrom <= now || sr.encounters.isNotEmpty())
+
+    /**
+     * P5-06b ChatGPT closeout F03: the store's switch-on step. [copiedFor] = the save the checked safety copy was made of
+     * (null = no copy); a restore or an online hero replacement since then ([MarkGuard.still] fails) switches nothing on.
+     */
+    fun switchOn(st: RpgState, now: Long, copiedFor: MarkGuard.Token?, guard: MarkGuard): RpgState =
+        if (copiedFor != null && guard.still(copiedFor)) activate(st, now) else st
+
+    /**
+     * P5-06b (D209): switch boss fights on: stamp `encountersFrom` once, only on a hero already on the reward rules (a hero
+     * still on stable version 0 is migrated by the round first). A stamp is never moved; the caller has made the checked
+     * safety copy of this save.
+     */
+    fun activate(st: RpgState, now: Long): RpgState =
+        if (st.stable.encountersFrom > 0 || st.stable.version < Stable.VERSION || st.heroClass == null) st
+        else st.copy(stable = st.stable.copy(encountersFrom = now))
 
     // ------------------------------------------------------------------ checks (ChatGPT closeout F03) and merge (F02)
 
@@ -126,6 +144,13 @@ object Encounters {
                 if (!e.from.isFinite() || e.from < 0 || !e.size.isFinite() || e.size < 0 || e.to?.let { !it.isFinite() || it < 0 } == true) return "a fight with an invalid range"
                 if (e.ord >= 2 && (e.scope != SEGMENT || e.size < 1.0)) return "a new-season fight without a size"
                 if (e.boss.source != ORIGINAL && e.boss.source != REAL) return "a fight with an unknown boss"
+                // P5-06b ChatGPT closeout F04: a won fight carries the size it pays at, and a paid catch-up win its range.
+                if (e.state != ACTIVE) {
+                    if (e.tier !in 1..5 || e.family != (MediaType.entries.firstOrNull { it.name == e.family.substringBefore(':') }?.let { family(it, e.tier) } ?: "?"))
+                        return "a won fight without a valid size"
+                    if (e.cause == CATCH_UP && !e.legacy && (e.scope != SEGMENT || e.wonAt <= 0 || e.to == null || e.to < e.from))
+                        return "a won fight with an invalid range"
+                }
             }
             // Every fight but a run's latest is closed; a frozen cap only on a fight that has a next one.
             list.groupBy { it.run }.forEach { (_, l) ->
@@ -170,7 +195,9 @@ object Encounters {
             val k = runKey(e.item, e.run, e.ord)
             if (bosses[k] == null) remote.bosses[k]?.let { bosses[k] = it }
         }
-        val from = listOf(local.encountersFrom, remote.encountersFrom).filter { it > 0 }.minOrNull() ?: 0L
+        // P5-06b ChatGPT closeout F01: the phone's own stamp is never moved by a merge (the stamp decides which wins pay);
+        // the other copy's stamp is taken only when this phone has none yet.
+        val from = if (local.encountersFrom > 0) local.encountersFrom else remote.encountersFrom.coerceAtLeast(0L)
         val merged = local.copy(encounters = book, encountersFrom = from, bosses = bosses)
         return if (problem(merged) == null) merged else local
     }
@@ -310,8 +337,16 @@ object Encounters {
                     cur = cur.copy(state = WON, cause = FINISH, wonAt = at, to = cur.to ?: done, family = family(i.type, tier), tier = tier)
                 }
                 // A catch-up win (D207): on the Caught up shelf of a title still running, at (or past) everything that is out.
-                cur.state == ACTIVE && i.place == Place.CAUGHT_UP && CaughtUp.ongoing(i) && done != null && out != null && done >= out ->
-                    cur = cur.copy(state = WON, cause = CATCH_UP, wonAt = now, scope = SEGMENT, to = done, seasons = maxOf(cur.seasons, seasonsOut(i)),
+                // P5-06b (closeout low): never dated before the activation, so a clock set back never skips its pay or chapter.
+                // ChatGPT closeout F02: only progress made after the switch-on wins (the title's own last activity), so a
+                // titles-only restore of an older backup (the hero kept) or an older online copy never wins a fight with
+                // caught-up progress from the past. Such a fight simply stays open until new progress catches it up.
+                // Closeout verification A-1: measured from when THIS fight opened too, so a titles-only restore of a backup made
+                // after the switch-on can't win a later fight with that earlier progress. A-2: never a win below the fight's
+                // own start (a lowered count), so every win the app writes keeps a valid range (`problem`).
+                cur.state == ACTIVE && i.place == Place.CAUGHT_UP && CaughtUp.ongoing(i) && done != null && out != null && done >= out &&
+                    done >= cur.from && (i.lastActivityAt ?: 0L) >= maxOf(from, cur.at) ->
+                    cur = cur.copy(state = WON, cause = CATCH_UP, wonAt = maxOf(now, from), scope = SEGMENT, to = done, seasons = maxOf(cur.seasons, seasonsOut(i)),
                         family = family(i.type, tier), tier = tier)
                 // D208: a new season opens the next fight (seasonal titles only; never revives a won one).
                 cur.state == WON && cur.scope == SEGMENT && i.status != Status.FINISHED && seasonal(i) && seasonsOut(i) > cur.seasons &&
@@ -409,6 +444,18 @@ object Encounters {
             Title("fam:${r.family.replace(':', '-')}:$n", "${TITLE_WORDS[k]} of ${r.label}", "Win $n ${r.label} fight${if (n == 1) "" else "s"}")
         }
     }
+
+    /**
+     * P5-06b (D209 "Same as a boss kill"): the catch-up wins that pay. A win pays like defeating a boss of its size
+     * (gold 100 × tier, 3 shards + the LOOT perk, a kill chest), once per `enc:…:win` id, never reduced by a cap. Only
+     * wins of this app's own fights after the activation pay ([StableRewards.encountersFrom] is the numbers' from-stamp,
+     * rule 5): legacy fights, true finishes (they pay today's `kill:`) and anything before it pay nothing.
+     */
+    fun paidWins(sr: StableRewards): List<Encounter> =
+        if (sr.encountersFrom <= 0) emptyList()
+        else sr.encounters.values.flatten().filter {
+            it.state == WON && it.cause == CATCH_UP && !it.legacy && it.wonAt >= sr.encountersFrom && it.tier in 1..5
+        }.sortedBy { it.id }
 
     /** Catch-up wins after [from]: the story triggers they create (I04 producer; the chapter itself is P6-02). */
     fun storyWins(sr: StableRewards): List<Encounter> =
