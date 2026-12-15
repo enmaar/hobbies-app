@@ -121,7 +121,8 @@ object CompanionProof {
             pieces(BodyPlan.BIRD, now), if (clip != null) pieces(BodyPlan.BIRD, from) else null)
         lastPainted = art
         frames++
-        lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.2f", quad.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: 0f, bird.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, quad.dx)
+        // Turns plus the body's lift and squash: a jump's crouch and landing move no limb, only the body (smoke JUMP check).
+        lastPose = String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.2f,%.3f,%.3f", quad.turn[com.hobbies.tracker.rpg.Part.LEG_FRONT_NEAR] ?: 0f, bird.turn[com.hobbies.tracker.rpg.Part.WING_NEAR] ?: 0f, quad.dx, quad.dy, quad.sy)
         lastClip = clip?.let { String.format(java.util.Locale.ROOT, "glow=%.2f,mix=%.2f", it.glow, it.mix) } ?: "none"
         lastReach = String.format(java.util.Locale.ROOT, "%.3f,%.3f", (quadX - CompanionRig.REACH * unit) / st.w, (birdX + CompanionRig.REACH * birdUnit) / st.w)
     }
