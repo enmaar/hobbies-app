@@ -39,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -112,27 +114,43 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     }
 }
 
-/** Slow breathing (FULL), slower (CALM), still (OFF / Remove animations). */
+/**
+ * Slow breathing, only at the full motion level (review A2/B3: still while driving, at night, with Reduced motion or Off,
+ * AC 8 and design §3 "Driving: Home card still"). Read in the draw phase only (review A1), so nothing recomposes per frame.
+ */
 @Composable
-private fun breath(): Float {
-    val motion = LocalMotion.current
-    if (motion == MotionLevel.OFF) return 1f
+private fun breathing(): Modifier {
+    if (LocalMotion.current != MotionLevel.FULL) return Modifier
     val t = rememberInfiniteTransition(label = "boss-breath")
-    val s by t.animateFloat(1f, 1.025f, infiniteRepeatable(tween(if (motion == MotionLevel.FULL) 2600 else 5200), RepeatMode.Reverse), label = "s")
-    return s
+    val s = t.animateFloat(1f, 1.025f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "s")
+    return Modifier.graphicsLayer { val k = s.value; scaleX = k; scaleY = k }
 }
 
-/** The Home boss's data, computed off the main thread so +1 keeps its speed (C11 A12). */
+/** What the Home card shows: the boss, its fight (once encounters are on) and its stage view. */
+data class HomeBoss(val boss: Boss, val fight: Encounter?, val view: BossStages.View)
+
+/** The last Home boss, so returning to Home draws the card at once instead of making the +1 cards jump (review A3). */
+private object HomeBossCache { @Volatile var last: HomeBoss? = null }
+
+/**
+ * The Home boss, worked out entirely off the main thread (the hero and the pick, review A7) so +1 keeps its speed (C11 A12).
+ * Starts from the last result; null without a hero or a fighting title in a moment Home shows.
+ */
 @Composable
-private fun rememberHero(snap: Snapshot?, rpg: RpgState, settings: Settings): com.hobbies.tracker.rpg.Hero? {
+fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings): HomeBoss? {
     val ctx = LocalContext.current
-    val h by produceState<com.hobbies.tracker.rpg.Hero?>(null, snap, rpg, settings.unlocked, settings.streakFreeze) {
+    val h by produceState(if (rpg.cls == null) null else HomeBossCache.last, snap, rpg, settings) {
         val s = snap ?: return@produceState
-        if (rpg.cls == null) { value = null; return@produceState }
+        if (rpg.cls == null) { value = null; HomeBossCache.last = null; return@produceState }
         value = withContext(Dispatchers.Default) {
-            runCatching { Rpg.hero(s, rpg, settings.unlocked, settings.streakFreeze) }
-                .onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "home boss", it) }.getOrNull()
+            runCatching {
+                val hero = Rpg.hero(s, rpg, settings.unlocked, settings.streakFreeze)
+                val now = nowPick(s, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment
+                val visible = com.hobbies.tracker.data.HomeOrder.visible(settings.ui, now).toSet()
+                BossStages.homeBoss(hero.bosses, s.logs, now, visible)?.let { b -> fightOf(rpg, b, hero.asOf).let { f -> HomeBoss(b, f, BossStages.view(b, f)) } }
+            }.onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "home boss", it) }.getOrNull()
         }
+        HomeBossCache.last = value
     }
     return h
 }
@@ -146,37 +164,33 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
  * Compact = a small portrait strip, normal = face and shoulders, large = a taller crop. Tap opens the overview.
  */
 @Composable
-fun HomeBossCard(snap: Snapshot?, rpg: RpgState, settings: Settings, now: Moment?) {
-    val hero = rememberHero(snap, rpg, settings) ?: return
-    val logs = snap?.logs.orEmpty()
-    val b = BossStages.homeBoss(hero.bosses, logs, now) ?: return
-    val fight = fightOf(rpg, b, hero.asOf)
-    val v = BossStages.view(b, fight)
-    var open by remember { mutableStateOf(false) }
-    val calm = Motion.nightOrDriving(settings)
-    val shake = hitShake(b, logs, calm)
+fun HomeBossCard(hb: HomeBoss, logs: List<LogEntry>, settings: Settings, onOpen: () -> Unit) {
+    val b = hb.boss
+    val v = hb.view
+    val shake = hitShake(b, logs, Motion.nightOrDriving(settings))
     val density = settings.ui.cardDensity
     val picH = when (density) { CardDensity.COMPACT -> 64.dp; CardDensity.LARGE -> 150.dp; else -> 108.dp }
+    // Review B5: while fights are still switched off the stage line is a preview, and says so.
+    val stageLine = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
     Surface(
         shape = RoundedCornerShape(20.dp), color = C.Surface,
-        modifier = Modifier.fillMaxWidth().offset { IntOffset(shake, 0) }.clip(RoundedCornerShape(20.dp))
-            .clickable(onClickLabel = "Open the boss") { open = true }
-            .semantics { contentDescription = "Boss ${b.item.title}, ${BossStages.label(v)}" },
+        modifier = Modifier.fillMaxWidth().offset { IntOffset(shake.value.toInt(), 0) }.clip(RoundedCornerShape(20.dp))
+            .clickable(onClickLabel = "Open the boss", onClick = onOpen)
+            .semantics { contentDescription = "Boss ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" },
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BossPicture(b, v, Modifier.width(picH * 0.8f).height(picH).clip(RoundedCornerShape(14.dp)).scale(breath()))
+            BossPicture(b, v, Modifier.width(picH * 0.8f).height(picH).clip(RoundedCornerShape(14.dp)).then(breathing()))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(hb.fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${"★".repeat(b.tier)} ${b.tierName} · ${b.item.moment.emoji} ${b.item.moment.label}", color = b.item.moment.accent, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 8.dp)
-                Text("HP ${b.hp} / ${b.maxHp} · ${BossStages.label(v)}", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("HP ${b.hp} / ${b.maxHp} · $stageLine", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (density != CardDensity.COMPACT) Text(mediaLine(b), color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
-    if (open) BossOverview(b, fight, rpg, logs) { open = false }
 }
 
 /** The media progress line, apart from the HP (AC 8); an exact % only when the length is known (G16). */
@@ -190,19 +204,21 @@ private fun mediaLine(b: Boss): String {
  * opening, never while driving or at bedtime, never with motion off. The stage itself is reached at once regardless.
  */
 @Composable
-private fun hitShake(b: Boss, logs: List<LogEntry>, calm: Boolean): Int {
+private fun hitShake(b: Boss, logs: List<LogEntry>, calm: Boolean): androidx.compose.runtime.State<Float> {
     val motion = LocalMotion.current
-    val seen = remember(b.item.id) { mutableStateOf<Set<Long>?>(null) }
-    val x = remember(b.item.id) { Animatable(0f) }
+    // Review A6: what was seen is kept for the whole card (all titles), so a +1 that makes another title the Home boss
+    // still shakes it; null until the first look (never a hit on opening).
+    val seen = remember { mutableStateOf<Set<Long>?>(null) }
+    val x = remember { Animatable(0f) }
     LaunchedEffect(b.item.id, logs) {
         val hit = BossStages.hit(seen.value, logs, b.item.id, System.currentTimeMillis(), calm, motion == MotionLevel.OFF)
-        seen.value = logs.filter { it.itemId == b.item.id }.map { it.id }.toSet()
+        seen.value = logs.map { it.id }.toSet()
         if (hit) {
             val amp = if (motion == MotionLevel.FULL) 14f else 6f
             for (k in listOf(amp, -amp, amp * 0.6f, -amp * 0.6f, 0f)) x.animateTo(k, tween(60))
         }
     }
-    return x.value.toInt()
+    return x.asState()
 }
 
 /**
@@ -216,17 +232,18 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(color = C.Bg, modifier = Modifier.fillMaxSize()) {
             if (artOnly) {
-                Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }) {
-                    BossPicture(b, v, Modifier.fillMaxSize().scale(breath()), crop = Alignment.Center)
+                Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }
+                    .semantics { contentDescription = "Boss picture, ${BossStages.label(v)}" }) {
+                    BossPicture(b, v, Modifier.fillMaxSize().then(breathing()), crop = Alignment.Center)
                 }
                 return@Surface
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
-                    Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).padding(8.dp))
+                    Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).semantics { role = Role.Button }.padding(8.dp))
                 }
-                BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).scale(breath())
+                BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).then(breathing())
                     .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center)
                 Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, fontSize = 14.sp)
                 fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(it, color = C.Faint, fontSize = 13.sp) }

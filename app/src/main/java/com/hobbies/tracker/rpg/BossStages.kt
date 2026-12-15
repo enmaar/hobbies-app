@@ -64,10 +64,11 @@ object BossStages {
 
     /**
      * Which boss the Home card shows: the fighting boss of the title with the newest log, else the fighting boss of the
-     * moment that fits now, else none. Only titles in progress (never a finished replay or a shelf title).
+     * moment that fits now, else none. Only titles in progress (never a finished replay or a shelf title) in a moment Home shows.
      */
-    fun homeBoss(bosses: List<Boss>, logs: List<LogEntry>, now: com.hobbies.tracker.data.Moment?): Boss? {
-        val fighting = bosses.filter { it.fighting && it.item.status == Status.ACTIVE }
+    fun homeBoss(bosses: List<Boss>, logs: List<LogEntry>, now: com.hobbies.tracker.data.Moment?, visible: Set<com.hobbies.tracker.data.Moment>? = null): Boss? {
+        // Review B4: never a boss from a moment hidden from (or switched off on) Home.
+        val fighting = bosses.filter { it.fighting && it.item.status == Status.ACTIVE && (visible == null || it.item.moment in visible) }
         if (fighting.isEmpty()) return null
         val newest = logs.filter { l -> fighting.any { it.item.id == l.itemId } }.maxByOrNull { it.at }
         return newest?.let { l -> fighting.first { it.item.id == l.itemId } }

@@ -3848,8 +3848,9 @@ fi
 if smoke_want "P5-07a"; then
 step "P5-07a boss on Home (D214 = A, D324): face-and-shoulders card with the locked stage plan, Hobbies Test only"
 # Uses the P5-06a hook (TEST ONLY) to switch encounters on and add one made-up running series with a +1, then opens Home
-# and reads the boss card's description: the boss, "Stage n of m" from the fight's locked 15 % plan. Stages, ids and
-# pictures are display only in P5-07a (nothing saved or paid); the stage rules themselves are unit-tested (P507aTest).
+# and reads the boss card's description: the boss, its HP and "Stage n of 7" from the fight's locked 15 % plan (no
+# "(preview)" marker). Stages, ids and pictures are display only in P5-07a (nothing saved or paid); the stage rules, the
+# gallery lock (B30-T03) and the hit trigger are unit-tested (P507aTest).
 p507a_fail=0
 p507a() { if [ "$2" = "$3" ]; then echo "P5-07a ok: $1"; else echo "P5-07a FAILED: $1 (got '$2', expected '$3')"; p507a_fail=$((p507a_fail + 1)); fi; }
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
@@ -3858,7 +3859,7 @@ p507a "a fight with a locked stage plan exists" "$(val "$r" ON)/$(val "$r" STAGE
 adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
 dump_ui p507a-home
 p507a "Home shows the boss card with its stage line" "$(grep -c 'content-desc="Boss [^"]*Stage [0-9]* of 7' smoke/p507a-home-ui.xml)" "1"
-p507a "the locked stages give no names or hints on Home" "$(grep -c 'Locked' smoke/p507a-home-ui.xml)" "0"
+p507a "the stage line is the fight's locked plan, not the switched-off preview" "$(grep -c 'content-desc="Boss [^"]*(preview)' smoke/p507a-home-ui.xml)" "0"
 r=$(hook --es test_p506a "reset,round"); p507a "switched off again for later sections" "$(val "$r" ON)" "false"
 echo "P5-07a device checks failed: $p507a_fail"
 crashes=$((crashes + p507a_fail))

@@ -106,6 +106,11 @@ fun HomeScreen(
     val items = snap?.items ?: emptyList()
     val rpg by ctx.rpgStore.state.collectAsState()
     val showHabits = habitsOnHome()
+    // P5-07a: the Home boss, worked out off the main thread (kept from the last visit, so Home doesn't jump on return).
+    val homeBoss = rememberHomeBoss(snap, rpg, settings)
+    var bossOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<HomeBoss?>(null) }
+    // Review A8: the open overview keeps its boss even if the Home pick changes meanwhile.
+    bossOpen?.let { hb -> BossOverview(hb.boss, hb.fight, rpg, snap?.logs.orEmpty()) { bossOpen = null } }
 
     // B14: tell the Continue bar which moment card is at the top of Home, so it can step aside instead of repeating it.
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -142,9 +147,9 @@ fun HomeScreen(
             if (rpg.stable.golden[com.hobbies.tracker.rpg.Stable.weekKey(today)] != null) com.hobbies.tracker.rpg.Stable.goldenOn(rpg.stable, today)
             else com.hobbies.tracker.rpg.Surprises.goldenToday(rpg.seed, today, items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet())
         }
-        // P5-07a (D214 = A): the active boss, face and shoulders (nothing without a hero or a title in progress).
-        if (rpg.cls != null) item(key = "home-boss") { HomeBossCard(snap, rpg, settings, now) }
         val order = com.hobbies.tracker.data.HomeOrder.visible(ui, now)
+        // P5-07a (D214 = A): the active boss, face and shoulders (only when there is one: no empty gap, no late jump).
+        homeBoss?.let { hb -> item(key = "home-boss") { HomeBossCard(hb, snap?.logs.orEmpty(), settings) { bossOpen = hb } } }
         val actions = homeActions(state, settings)
         items(order, key = { it.name }) { m ->
             // B16: when the order changes (pinned order, a moment hidden) the cards slide softly to their place.
