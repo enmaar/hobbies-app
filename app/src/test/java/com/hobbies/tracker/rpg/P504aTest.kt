@@ -478,4 +478,20 @@ class P504aTest {
         val m = IdentityAnchor.merge(IdentityAnchor.merge(null, entry(st)), entry(Identity.show(st, null)!!))
         assertNull(m.hero(st.identity.id)!!.identity.shown)
     }
+
+    @Test fun rN1_aRestoredDraftThatWasApprovedSinceIsOnlyBroughtBack() {
+        var two = v2Round1()
+        val hid = two.identity.id
+        val openV2 = two
+        two = Identity.choose(two, 2, IdentityJobs.target(hid, 2, "c1", 1))!!
+        two = Identity.approve(Identity.attach(two, 2, Identity.SHEET.map { pic(hid, 2, it, 1) }, sheet = true), 2, t0 + 9)!!
+        val anchor = entry(two)
+        assertTrue(Identity.stale(openV2, 2, anchor))
+        assertFalse("another hero's anchor doesn't lock it", Identity.stale(openV2, 2, anchor.copy(identity = anchor.identity.copy(id = mint()))))
+        assertFalse("an approved version is not a stale draft", Identity.stale(two, 2, anchor))
+        assertFalse("v1 is not locked", Identity.stale(openV2, 1, anchor))
+        val back = Identity.recover(openV2, anchor)!!
+        assertFalse(Identity.stale(back, 2, anchor))
+        assertEquals(Identity.version(two.identity, 2), Identity.version(back.identity, 2))
+    }
 }

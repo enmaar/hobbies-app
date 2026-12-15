@@ -76,8 +76,14 @@ object HeroCreator {
         return change(c, t) { Identity.startDraft(it, System.currentTimeMillis(), { Ids.minted("hid") }, a) }
     }
 
+    /** Review N1: a draft the anchor holds as approved since is refused (only "Bring back newer versions" moves it on). */
+    private suspend fun onDraft(c: Context, t: MarkGuard.Token?, v: Int, f: (RpgState, AnchorHero?) -> RpgState?): IdentityResult {
+        val a = reserved(c)
+        return change(c, t) { if (Identity.stale(it, v, a)) null else f(it, a) }
+    }
+
     suspend fun edit(c: Context, t: MarkGuard.Token?, v: Int, d: String, p: String, r: String, spec: IdentitySpec?): IdentityResult =
-        change(c, t) { Identity.edit(it, v, d, p, r, spec) }
+        onDraft(c, t, v) { st, _ -> Identity.edit(st, v, d, p, r, spec) }
 
     /** Plans [reqs] (an existing request is found again, never doubled) and runs the queue so mock pictures arrive. */
     private suspend fun plan(c: Context, reqs: List<GenRequest>) {
@@ -88,8 +94,7 @@ object HeroCreator {
 
     /** "Make pictures" / "Try again": the next candidate round, then its four requests. */
     suspend fun makeCandidates(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
-        val a = reserved(c)
-        val r = change(c, t) { Identity.nextRound(it, v, IdentityJobs.MOCK_ROUTE, a) }
+        val r = onDraft(c, t, v) { st, a -> Identity.nextRound(st, v, IdentityJobs.MOCK_ROUTE, a) }
         if (r != IdentityResult.SAVED) return r
         val st = c.rpgStore.state.value
         Identity.version(st.identity, v)?.let { plan(c, IdentityJobs.candidates(st.identity.id, it)) }
@@ -99,8 +104,7 @@ object HeroCreator {
 
     /** The owner picks a candidate: CHOSEN, then the six sheet requests of the sheet round. */
     suspend fun choose(c: Context, t: MarkGuard.Token?, v: Int, assetId: String): IdentityResult {
-        val a = reserved(c)
-        val r = change(c, t) { Identity.choose(it, v, assetId, a) }
+        val r = onDraft(c, t, v) { st, a -> Identity.choose(st, v, assetId, a) }
         if (r != IdentityResult.SAVED && r != IdentityResult.UNCHANGED) return r
         val st = c.rpgStore.state.value
         Identity.version(st.identity, v)?.let { plan(c, IdentityJobs.sheet(st.identity.id, it)) }
@@ -109,8 +113,7 @@ object HeroCreator {
     }
 
     suspend fun sheetAgain(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
-        val a = reserved(c)
-        val r = change(c, t) { Identity.nextSheetRound(it, v, a) }
+        val r = onDraft(c, t, v) { st, a -> Identity.nextSheetRound(st, v, a) }
         if (r != IdentityResult.SAVED) return r
         val st = c.rpgStore.state.value
         Identity.version(st.identity, v)?.let { plan(c, IdentityJobs.sheet(st.identity.id, it)) }
@@ -124,6 +127,7 @@ object HeroCreator {
      */
     suspend fun pump(c: Context, t: MarkGuard.Token?, v: Int): Int {
         val q = Generation.get(c) ?: return 0
+        if (Identity.stale(c.rpgStore.state.value, v, reserved(c))) return 0 // review N1: nothing is asked for it
         // Review A-F1: a round saved before its requests were planned (app killed in between) gets them now. Planning a
         // request that exists finds it again (same key = same job), so this never makes a second job.
         c.rpgStore.state.value.identity.let { id -> Identity.version(id, v)?.takeIf { it.state == Identity.DRAFT || it.state == Identity.CHOSEN }
@@ -132,19 +136,19 @@ object HeroCreator {
         val st = c.rpgStore.state.value
         if (st.identity.id.isEmpty()) return 0
         val (cands, sheet) = IdentityJobs.collect(q.jobs(), st.identity.id, v, Generation.history(c))
-        change(c, t) { Identity.attach(Identity.attach(it, v, cands, sheet = false), v, sheet, sheet = true) }
+        onDraft(c, t, v) { s, _ -> Identity.attach(Identity.attach(s, v, cands, sheet = false), v, sheet, sheet = true) }
         return cands.size + sheet.size
     }
 
     /** "Use this hero": APPROVED and shown; the anchor holds it before the save does (F02). */
     suspend fun approve(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
         val now = System.currentTimeMillis()
-        return change(c, t) { Identity.approve(it, v, now) }
+        return onDraft(c, t, v) { st, _ -> Identity.approve(st, v, now) }
     }
 
     /** Cancel the draft: its waiting jobs are cancelled too (anything already sent stays in the journal, rule 14). */
     suspend fun cancel(c: Context, t: MarkGuard.Token?, v: Int): IdentityResult {
-        val r = change(c, t) { Identity.cancel(it, v) }
+        val r = onDraft(c, t, v) { st, _ -> Identity.cancel(st, v) }
         if (r != IdentityResult.SAVED) return r
         val q = Generation.get(c) ?: return r
         IdentityJobs.open(q.jobs(), c.rpgStore.state.value.identity.id, v).forEach { runCatching { q.cancel(it.jobId) } }

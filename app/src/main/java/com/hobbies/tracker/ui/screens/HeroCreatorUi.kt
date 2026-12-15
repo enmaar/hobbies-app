@@ -121,7 +121,8 @@ internal fun YourHeroCard(st: RpgState, state: AppState, prefs: Settings, readOn
                     }
                 })
                 SecondaryButton("Make a new hero", { confirmNew = true })
-            } else PrimaryButton(if (draft != null) "Continue" else if (id.empty) "Create your hero" else "Change your hero", { open = true })
+            } else if (draft == null || !Identity.stale(st, draft.v, a?.hero(id.id)))
+                PrimaryButton(if (draft != null) "Continue" else if (id.empty) "Create your hero" else "Change your hero", { open = true })
             if (newer > 0) SecondaryButton("Bring back newer versions ($newer)", {
                 scope.launch {
                     val r = withContext(NonCancellable + Dispatchers.IO) { HeroCreator.recover(ctx, ctx.rpgStore.identityToken()) }

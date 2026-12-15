@@ -324,6 +324,15 @@ object Identity {
         return a.versions.filter { av -> av.state == APPROVED && version(st.identity, av.v).let { it == null || open(it.state) } }
     }
 
+    /**
+     * Closeout review N1: version [v] is an open draft in this (restored) save, but the anchor holds it as APPROVED: it was
+     * finished after this save was made. It can't be edited, asked, chosen, approved or cancelled (that would give one
+     * version number two meanings); only "Bring back newer versions" ([recover]) moves it on.
+     */
+    fun stale(st: RpgState, v: Int, anchor: AnchorHero?): Boolean =
+        version(st.identity, v)?.let { open(it.state) } == true &&
+            anchor?.identity?.takeIf { it.id == st.identity.id }?.versions?.any { it.v == v && it.state == APPROVED } == true
+
     /** "Bring back newer versions": [recoverable] versions return; the shown pointer and everything else stay. */
     fun recover(st: RpgState, anchor: AnchorHero?): RpgState? {
         val back = recoverable(st, anchor).takeIf { it.isNotEmpty() } ?: return null
