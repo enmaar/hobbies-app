@@ -192,6 +192,7 @@ test("closeout F05: every run leaves a provenance record: what it made, the jour
     eq(looks.outputs.length, 4, "4 looks recorded"); eq(looks.pick, null, "a look round has no pick");
     const h = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
     ok(looks.outputs.every((o) => o.fileSha256 === h(join(dir, o.key + ".png"))), "file hashes");
+    ok(looks.outputs.every((o) => o.journalSha256 === o.fileSha256), "each file is what the journal recorded");
     const sheetDir = out();
     copyFileSync(join(dir, "hero-c2-r1.png"), join(sheetDir, "hero-c2-r1.png"));
     await generate(gw, { jobs: loadJobs(".", undefined, { variant: "s1", heroPick: "c2-r1" }), apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: sheetDir, env: LAB_ENV });
