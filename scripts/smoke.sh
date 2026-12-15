@@ -4004,6 +4004,96 @@ check psafe
 echo "P4-SAFE device checks failed: $psafe_fail"
 crashes=$((crashes + psafe_fail))
 fi
+if smoke_want "P6-05p"; then
+step "P6-05p village proof: the walkable HD-2D village strip (D255/D256), Hobbies Test only"
+# A Hobbies Test-only page (Settings > About > Village test), in memory only: nothing saved, paid, synced or sent.
+# Checks: the village is built from the existing painted art (gate = P4-10 lab picture), it draws while on screen and
+# stops off screen, a tap (hook walk:) walks the hero and the camera follows, 500 synthetic spirits are culled off screen
+# and every entity is in the "Who is here" list, the locked gate shows no name, Motion Off gives a still frame where a
+# tap moves the hero at once, +1 still works. Frame times are printed (info). Recordings for the D258 taste card go
+# into the log as base64 ("=====MP4 <name>" ... "=====END").
+p605p_fail=0
+p605p() { if [ "$2" = "$3" ]; then echo "P6-05p ok: $1"; else echo "P6-05p FAILED: $1 (got '$2', expected '$3')"; p605p_fail=$((p605p_fail + 1)); fi; }
+village_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/village > /dev/null; sleep "${1:-6}"; }
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+hook --es test_ui set: > /dev/null
+hook --es test_p605p set:crowd=0,sky=dusk,weather=CLEAR,tour=0,companions=1,gate=1,tier=5,style=CINEMATIC > /dev/null
+village_route 8
+r=$(hook --es test_p605p get); echo "$r" | grep -E "^(SHOWN|ERROR|BUILDS|GATE_PAINTED|HERO_PAINTED)="
+p605p "the Hobbies Test may show the village" "$(val "$r" ALLOWED)" "true"
+p605p "the village is built without an error" "$(val "$r" ERROR)" "none"
+p605p "the village picture is on screen" "$([ "$(val "$r" SHOWN)" != none ] && echo yes || echo no)" "yes"
+p605p "the east gate uses the lab region picture; the hero the painted monk" "$(val "$r" GATE_PAINTED)/$(val "$r" HERO_PAINTED)" "true/true"
+a=$(val "$r" FRAMES); sleep 3; b=$(val "$(hook --es test_p605p get)" FRAMES)
+p605p "the village draws frames while on screen" "$([ "$b" -gt $(( a + 20 )) ] && echo yes || echo "$a -> $b")" "yes"
+# Tap to walk (the hook does what a tap does), the camera follows.
+r=$(hook --es test_p605p walk:1700); p605p "a tap sets where the hero walks" "$(val "$r" TARGET)" "1700.0"
+r=$(hook --es test_p605p probe); p605p "the hero is walking 1.5 s later (moved $(val "$r" MOVED_BY))" "$(awk -v m="$(val "$r" MOVED_BY)" 'BEGIN{print (m + 0 > 50) ? "yes" : "no"}')" "yes"
+sleep 9; r=$(hook --es test_p605p get)
+p605p "the hero arrives exactly" "$(val "$r" HERO_X)/$(val "$r" WALKING)" "1700.0/false"
+p605p "the camera followed him (cam $(val "$r" CAM), expected 1340)" "$(awk -v c="$(val "$r" CAM)" 'BEGIN{print (c > 1330 && c <= 1340.01) ? "yes" : "no"}')" "yes"
+# The crowd: 500 synthetic lantern spirits, culled outside the view, every one reachable through the list.
+hook --es test_p605p set:crowd=500,stats=reset > /dev/null; sleep 6
+r=$(hook --es test_p605p get); echo "$r" | grep -E "^(ENTITIES|LISTED|DRAWN|CULLED|AVG_MS|P95_MS|MAX_MS|STAT_FRAMES)="
+echo "P6-05p info: frame draw time with 500 spirits: avg $(val "$r" AVG_MS) ms, p95 $(val "$r" P95_MS) ms, worst $(val "$r" MAX_MS) ms over $(val "$r" STAT_FRAMES) frames"
+p605p "all 513 entities (hero, 2 companions, 10 places, 500 spirits) are counted" "$(val "$r" ENTITIES)" "513"
+p605p "every entity is a row in Who is here (reachable without the picture)" "$(val "$r" LISTED)/$(val "$r" ALL_REACHABLE)" "513/true"
+p605p "spirits outside the view are skipped (culled $(val "$r" CULLED), drawn $(val "$r" DRAWN))" "$([ "$(val "$r" CULLED)" -gt 150 ] && [ "$(val "$r" DRAWN)" -lt 400 ] && [ "$(val "$r" DRAWN)" -gt 1 ] && echo yes || echo no)" "yes"
+p605p "frames keep coming with 500 spirits" "$([ "$(val "$r" STAT_FRAMES)" -gt 30 ] && echo yes || echo "$(val "$r" STAT_FRAMES)")" "yes"
+# The spoiler wall: a locked place has no name anywhere; opening it shows its name.
+p605p "the locked gate's row shows no name" "$(val "$r" GATE_ROW)" "Locked place"
+r=$(hook --es test_p605p set:gate=0); sleep 3
+p605p "the open gate's row shows its name" "$(val "$r" GATE_ROW)" "East gate"
+r=$(hook --es test_p605p get); p605p "the open gate is rebuilt without an error" "$(val "$r" ERROR)" "none"
+hook --es test_p605p set:gate=1,crowd=100 > /dev/null
+# Every sky and weather builds and draws.
+for sk in dawn day night dusk; do
+  hook --es test_p605p set:sky=$sk > /dev/null; sleep 3; r=$(hook --es test_p605p get)
+  p605p "sky $sk is built and drawn" "$(val "$r" SKY)/$(val "$r" ERROR)/$([ "$(val "$r" SHOWN)" != none ] && echo shown)" "$sk/none/shown"
+done
+for w in PETALS MIST RAIN CLEAR; do
+  hook --es test_p605p set:weather=$w > /dev/null; sleep 1; r=$(hook --es test_p605p get)
+  p605p "weather $w draws" "$(val "$r" WEATHER)/$(val "$r" ERROR)" "$w/none"
+done
+# Demo recordings (bigger, sharper screen; reset afterwards).
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+for combo in dusk:PETALS:CINEMATIC night:CLEAR:CINEMATIC day:CLEAR:CINEMATIC dawn:MIST:LIVELY; do
+  sk=${combo%%:*}; rest=${combo#*:}; w=${rest%%:*}; st=${rest#*:}; name="p605p-$sk-$(echo "$w" | tr 'A-Z' 'a-z')"
+  hook --es test_p605p set:sky=$sk,weather=$w,style=$st,crowd=60,tour=0 > /dev/null
+  hook --es test_p605p walk:400 > /dev/null
+  village_route 5
+  sleep 6
+  hook --es test_p605p set:tour=1 > /dev/null
+  adb shell screenrecord --time-limit 14 --bit-rate 3000000 /sdcard/p605p.mp4 > /dev/null 2>&1
+  hook --es test_p605p set:tour=0 > /dev/null
+  if adb pull /sdcard/p605p.mp4 "smoke/$name.mp4" > /dev/null 2>&1; then
+    echo "=====MP4 $name"; base64 -w 4000 "smoke/$name.mp4"; echo "=====END $name"
+  else echo "P6-05p info: no recording for $combo"; fi
+done
+adb shell wm size reset; adb shell wm density reset; sleep 3
+hook --es test_p605p set:sky=dusk,weather=CLEAR,style=CINEMATIC,crowd=100 > /dev/null
+check p605p-looks
+# Motion Off: one still frame; a tap moves the hero at once (still reachable, no animation).
+hook --es test_ui set:motion=OFF > /dev/null
+village_route 6
+r=$(hook --es test_p605p walk:500); p605p "Motion Off: the picture is a still frame" "$(val "$r" STILL)" "true"
+p605p "Motion Off: a tap moves the hero at once" "$(val "$r" HERO_X)/$(val "$r" WALKING)" "500.0/false"
+a=$(val "$(hook --es test_p605p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p605p get)" FRAMES)
+p605p "Motion Off: no new frames beyond a redraw or two" "$([ "$b" -le $(( a + 3 )) ] && echo yes || echo "$a -> $b")" "yes"
+hook --es test_ui set: > /dev/null
+# Off screen: another screen open, no frames (the frame loop stops with the page).
+village_route 5
+timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 4
+a=$(val "$(hook --es test_p605p get)" FRAMES); sleep 3; b=$(val "$(hook --es test_p605p get)" FRAMES)
+p605p "off screen: no village frames" "$([ "$b" -le $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
+village_route 4
+r=$(hook --es test_plus_one 1)
+p605p "core: +1 after the village" "$(val "$r" PLUS)" "ok"
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+check p605p
+echo "P6-05p device checks failed: $p605p_fail"
+crashes=$((crashes + p605p_fail))
+fi
 if smoke_want "Screenshots"; then
 step "Screenshots"
 # Screenshots of the Backup & recovery screen and the restore preview, printed into the log (base64) for the report.
