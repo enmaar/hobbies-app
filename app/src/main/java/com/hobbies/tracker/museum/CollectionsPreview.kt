@@ -3,7 +3,6 @@ package com.hobbies.tracker.museum
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
-import com.hobbies.tracker.data.Status
 import com.hobbies.tracker.rpg.Encounters
 import com.hobbies.tracker.rpg.Rarity
 import com.hobbies.tracker.rpg.RpgState
@@ -48,8 +47,11 @@ object CollectionsPreview {
 
     /** Derived progress of every set. Pure: no time limit, no stored state. */
     fun progress(items: List<Item>, hero: RpgState?): List<Progress> {
-        val done = items.filter { it.status == Status.FINISHED }
-        val bossWins = hero?.stable?.encounters?.values?.flatten()?.count { it.state == Encounters.WON && it.cause != Encounters.CATCH_UP } ?: 0
+        // Titles finished at least once (a title being replayed keeps counting).
+        val fin = HistoryIndex.finishedTitles(items, hero)
+        val done = fin.map { it.item }
+        // Real boss wins only: no catch-up wins, no rollout-made (legacy) fights.
+        val bossWins = hero?.stable?.encounters?.values?.flatten()?.count { it.state == Encounters.WON && it.cause != Encounters.CATCH_UP && !it.legacy } ?: 0
         val replays = hero?.stable?.runs?.values?.sumOf { tr -> tr.records.count { it.run > 1 && !it.withdrawn } } ?: 0
         val owned = hero?.stickers.orEmpty().filterValues { it > 0 }.keys
         return catalog().map { set ->
@@ -57,7 +59,7 @@ object CollectionsPreview {
                 "manga-shelf" -> done.count { it.type == MediaType.MANGA }
                 "every-corner" -> coreMoments.count { m -> done.any { it.moment == m } }
                 "boss-hunter" -> bossWins
-                "five-stars" -> done.count { it.rating == 5 }
+                "five-stars" -> fin.count { it.rating == 5 }
                 "second-run" -> replays
                 else -> StickerSet.entries.firstOrNull { "cards-${it.name.lowercase()}" == set.slug }?.let { s -> Stickers.inSet(s).count { it.id in owned } } ?: 0
             }

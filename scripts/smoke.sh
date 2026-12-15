@@ -2691,9 +2691,9 @@ hook --es test_p608p set:demo=0,tab=TROPHIES > /dev/null
 museum_route 5
 for tb in JOURNAL HALLS COLLECTIONS TROPHIES; do hook --es test_p608p set:tab=$tb > /dev/null; sleep 2; done
 r=$(hook --es test_p608p get)
-p608p "the proof opened on the phone's own history" "$(val "$r" SHOWN):$(val "$r" DEMO)" "true:false"
+p608p "the proof opened on the phone's own history" "$(val "$r" SHOWN):$(val "$r" DEMO_SHOWN)" "true:false"
 h1=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d '\r' | cut -d' ' -f1)
-p608p "browsing changed nothing in the hero file" "$([ "$h0" = "$h1" ] && echo same || echo "$h0 -> $h1")" "same"
+p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "$h1" ] && echo same || echo "'$h0' -> '$h1'")" "same"
 # The demo history (in memory only).
 hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all > /dev/null
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
@@ -2721,16 +2721,24 @@ for tb in HALLS JOURNAL COLLECTIONS; do
 done
 r=$(hook --es test_p608p get)
 p608p "the card gallery shows owned cards" "$([ "$(val "$r" CARDS)" -gt 0 ] && echo yes || echo "$(val "$r" CARDS)")" "yes"
-hook --es test_p608p set:tab=JOURNAL > /dev/null; museum_route 3
+hook --es test_p608p set:tab=JOURNAL,filter=all > /dev/null; museum_route 3
 p608p "the journal loads its first page of 100" "$(val "$(hook --es test_p608p get)" LOADED)" "100"
+# Fewer RPG rows than a page: the RPG filter loads exactly those (a fresh value, not the earlier one).
+hook --es test_p608p set:filter=rpg > /dev/null; sleep 2; r=$(hook --es test_p608p get)
+p608p "the RPG filter loads all RPG rows ($(val "$r" RPG))" "$(val "$r" LOADED)" "$(val "$r" RPG)"
+hook --es test_p608p set:filter=all > /dev/null
 adb shell wm size reset; adb shell wm density reset; sleep 3
 # B39-T01: 5 000 rows keyset-paged by 100 on the device.
 r=$(hook --es test_p608p page:5000)
 p608p "5 000-row history: every row once, in order (${r//$'\n'/ })" "$(val "$r" PAGED_UNIQUE):$(val "$r" PAGED_IN_ORDER)" "true:true"
 check p608p-looks
-# Motion Off: the hall stands still.
+# Motion Off: the hall stands still. First the control at the same place (the hall on screen, review A1): it moves.
+hook --es test_p608p set:tab=TROPHIES,top=1 > /dev/null
+museum_route 4
+a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 3; b=$(val "$(hook --es test_p608p get)" FRAMES)
+p608p "control: the hall on screen moves at full motion" "$([ "$b" -gt $(( a + 10 )) ] && echo yes || echo "$a -> $b")" "yes"
 hook --es test_ui set:motion=OFF > /dev/null
-hook --es test_p608p set:tab=TROPHIES > /dev/null
+hook --es test_p608p set:top=1 > /dev/null
 museum_route 5
 a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p608p get)" FRAMES)
 p608p "Motion Off: the hall stands still" "$([ "$b" -le $(( a + 6 )) ] && echo yes || echo "$a -> $b")" "yes"

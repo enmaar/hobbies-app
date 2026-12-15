@@ -35,13 +35,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -114,10 +116,14 @@ object MuseumProof {
     var demo by mutableStateOf(false)
     var demoRows by mutableIntStateOf(400)
     var journalFilter by mutableStateOf<Boolean?>(null)
+    /** Hook: bumped to scroll the screen back to the hall at the top. */
+    var toTop by mutableIntStateOf(0)
 
     /** Hobbies Test hook counters. */
     @Volatile var frames = 0L
     @Volatile var shown = false
+    /** Whether the history last built on screen was the demo one. */
+    @Volatile var demoShown = false
     @Volatile var rows = 0
     @Volatile var loadedRows = 0
     @Volatile var trophies = 0
@@ -143,18 +149,24 @@ private val Rainbow = listOf(Color(0xFFFF5AA0), Color(0xFFFFC850), Color(0xFF6EE
 private val Serif = FontFamily.Serif
 private fun Rarity.col() = Color(color)
 
-/** Motion time in seconds (stands still when motion is not FULL); also counts frames for the hook. */
+/**
+ * Motion time in seconds (stands still when motion is not FULL). Returned as a reader that is called only inside draw
+ * blocks (review A2), so a new frame redraws the canvases without recomposing the screen or the list.
+ */
 @Composable
-private fun motionTime(): Float {
-    var t by remember { mutableFloatStateOf(0f) }
+private fun motionTime(): () -> Float {
+    val t = remember { mutableFloatStateOf(0f) }
     val full = LocalMotion.current == MotionLevel.FULL
     LaunchedEffect(full) {
         if (!full) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { t = (it - start) / 1e9f }
+        val start = withFrameNanos { it } - (t.floatValue * 1e9f).toLong()
+        while (true) withFrameNanos { t.floatValue = (it - start) / 1e9f }
     }
-    return t
+    return remember(t) { { t.floatValue } }
 }
+
+/** What the screen shows, built off the main thread (review A3). */
+private class Built(val rows: List<HistoryIndex.Row>, val sets: List<CollectionsPreview.Progress>, val items: List<Item>, val hero: RpgState?)
 
 @Composable
 fun MuseumProofScreen(onBack: () -> Unit) {
@@ -164,14 +176,25 @@ fun MuseumProofScreen(onBack: () -> Unit) {
     val heroState by ctx.rpgStore.state.collectAsState()
     val demoOn = MuseumProof.demo
     val demoRows = MuseumProof.demoRows
-    val demoWorld = remember(demoOn, demoRows) { if (demoOn) MuseumDemo.world(demoRows) else null }
-    val items: List<Item> = demoWorld?.items ?: snap?.items.orEmpty()
-    val logs: List<LogEntry> = demoWorld?.logs ?: snap?.logs.orEmpty()
-    val hero: RpgState? = demoWorld?.hero ?: heroState.takeIf { it.heroClass != null }
-    val all = remember(items, logs, hero) { HistoryIndex.build(items, logs, hero) }
-    val sets = remember(items, hero) { CollectionsPreview.progress(items, hero) }
-    SideEffect {
+    val built by produceState<Built?>(null, demoOn, demoRows, snap, heroState) {
+        val s = snap
+        value = withContext(Dispatchers.Default) {
+            val w = if (demoOn) MuseumDemo.world(demoRows) else null
+            val items: List<Item> = w?.items ?: s?.items.orEmpty()
+            val logs: List<LogEntry> = w?.logs ?: s?.logs.orEmpty()
+            val hero: RpgState? = w?.hero ?: heroState.takeIf { it.heroClass != null }
+            Built(HistoryIndex.build(items, logs, hero), CollectionsPreview.progress(items, hero), items, hero)
+        }
+    }
+    val b = built
+    val all = b?.rows.orEmpty()
+    val sets = b?.sets.orEmpty()
+    val items = b?.items.orEmpty()
+    val hero = b?.hero
+    LaunchedEffect(b) {
+        if (b == null) return@LaunchedEffect
         MuseumProof.shown = true
+        MuseumProof.demoShown = demoOn
         MuseumProof.rows = all.size
         MuseumProof.notRecorded = all.count { it.at == null || HistoryIndex.NOT_RECORDED in it.detail }
         MuseumProof.realRows = all.count { it.real }
@@ -180,6 +203,11 @@ fun MuseumProofScreen(onBack: () -> Unit) {
     }
     val t = motionTime()
     val list = rememberLazyListState()
+    LaunchedEffect(MuseumProof.toTop) { if (MuseumProof.toTop > 0) list.scrollToItem(0) }
+    // The journal's loaded rows: keyset pages of 100 (review A4: emitted as lazy items).
+    val jRows = remember(all, MuseumProof.journalFilter) { HistoryIndex.filter(all, real = MuseumProof.journalFilter) }
+    var jShown by remember(jRows) { mutableStateOf(HistoryIndex.page(jRows, null, 100)) }
+    LaunchedEffect(jShown) { MuseumProof.loadedRows = jShown.size }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0810))) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "scene") {
@@ -194,7 +222,7 @@ fun MuseumProofScreen(onBack: () -> Unit) {
             item(key = "tabs") { Tabs() }
             when (MuseumProof.tab) {
                 MuseumProof.Tab.TROPHIES -> trophyItems(items, hero, t)
-                MuseumProof.Tab.JOURNAL -> journalItems(all)
+                MuseumProof.Tab.JOURNAL -> journalItems(jRows, jShown) { jShown = jShown + HistoryIndex.page(jRows, HistoryIndex.keyOf(jShown.last()), 100) }
                 MuseumProof.Tab.HALLS -> hallItems(items, hero, t)
                 MuseumProof.Tab.COLLECTIONS -> collectionItems(sets, t)
             }
@@ -239,7 +267,7 @@ private fun Tabs() {
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun MuseumHall(items: List<Item>, t: Float) {
+private fun MuseumHall(items: List<Item>, t: () -> Float) {
     val top = remember(items) {
         items.filter { it.status == Status.FINISHED }.sortedWith(compareByDescending<Item> { it.rating ?: 0 }.thenByDescending { it.finishedAt ?: 0 }).take(3)
     }
@@ -249,7 +277,7 @@ private fun MuseumHall(items: List<Item>, t: Float) {
         Canvas(Modifier.fillMaxSize().blur(3.dp)) {
             MuseumProof.frames++
             drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1030), Color(0xFF2A1A2E), Color(0xFF3A2418))))
-            val px = sin(t * 0.25f) * 8f
+            val px = sin(t() * 0.25f) * 8f
             val n = 5
             for (i in 0 until n) {
                 val cx = size.width * (i + 0.5f) / n + px
@@ -279,7 +307,7 @@ private fun MuseumHall(items: List<Item>, t: Float) {
                 drawLine(Color(0x22FFE0B0), Offset(x0, floorY), Offset(x1, size.height), 1.5f)
             }
             // Light rays from the upper left window (side lighting), gently swaying.
-            val sway = sin(t * 0.35f) * 10f
+            val sway = sin(t() * 0.35f) * 10f
             for (r in 0 until 3) {
                 val x = size.width * (0.18f + r * 0.2f) + sway
                 val ray = Path().apply {
@@ -304,7 +332,7 @@ private fun MuseumHall(items: List<Item>, t: Float) {
                 drawRect(Brush.horizontalGradient(Gold, cx - pw / 2 - 6f, cx + pw / 2 + 6f), Offset(cx - pw / 2 - 6f, baseY - ph - 8f), Size(pw + 12f, 8f))
                 if (tier != null) {
                     val ty = baseY - ph - 8f
-                    val pulse = 0.6f + 0.4f * sin(t * 1.4f + k)
+                    val pulse = 0.6f + 0.4f * sin(t() * 1.4f + k)
                     // Aura grows with the tier.
                     drawCircle(Brush.radialGradient(listOf(tier.col().copy(alpha = 0.35f * pulse + 0.1f * tier.ordinal / 5f), Color.Transparent), Offset(cx, ty - pw * 0.55f), pw * (0.8f + tier.ordinal * 0.12f)),
                         pw * (0.8f + tier.ordinal * 0.12f), Offset(cx, ty - pw * 0.55f))
@@ -317,9 +345,9 @@ private fun MuseumHall(items: List<Item>, t: Float) {
             for (i in 0 until 46) {
                 val sx = ((i * 73) % 100) / 100f
                 val sp = 0.02f + (i % 7) * 0.006f
-                val y = (((i * 37) % 100) / 100f - t * sp).mod(1f)
-                val x = sx + sin(t * 0.6f + i) * 0.01f
-                val a = (0.25f + 0.55f * (0.5f + 0.5f * sin(t * 2f + i * 1.7f))) * (if (i % 5 == 0) 1f else 0.6f)
+                val y = (((i * 37) % 100) / 100f - t() * sp).mod(1f)
+                val x = sx + sin(t() * 0.6f + i) * 0.01f
+                val a = (0.25f + 0.55f * (0.5f + 0.5f * sin(t() * 2f + i * 1.7f))) * (if (i % 5 == 0) 1f else 0.6f)
                 val c = if (i % 5 == 0) Color(0xFFFFE08A) else Color(0xFFFFF3D6)
                 drawCircle(c.copy(alpha = a), if (i % 5 == 0) 3.2f else 1.6f, Offset(x * size.width, y * size.height))
             }
@@ -381,7 +409,7 @@ private fun DrawScope.drawGem(c: Offset, r: Float, tier: Rarity) {
 // grow per tier (Common calm ... Deity celestial, multi-colour aura). The rarity is never changed by styling.
 // ---------------------------------------------------------------------------------------------------------------------
 
-private fun Modifier.tierFrame(tier: Rarity, t: Float): Modifier = drawWithContent {
+private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWithContent {
     val k = tier.ordinal
     val col = tier.col()
     val inset = 7.dp.toPx()
@@ -390,12 +418,12 @@ private fun Modifier.tierFrame(tier: Rarity, t: Float): Modifier = drawWithConte
     val fh = size.height - 2 * inset
     // Outer glow, wider and stronger per tier.
     if (k > 0) for (i in 1..(2 + k)) {
-        val a = (0.05f + 0.035f * k) * (1f - i / (3f + k)) * (0.75f + 0.25f * sin(t * 1.6f))
-        val glowCol = if (tier == Rarity.LEGENDARY || tier == Rarity.DEITY) Rainbow[(i + (t * 2).toInt()) % (Rainbow.size - 1)] else col
+        val a = (0.05f + 0.035f * k) * (1f - i / (3f + k)) * (0.75f + 0.25f * sin(t() * 1.6f))
+        val glowCol = if (tier == Rarity.LEGENDARY || tier == Rarity.DEITY) Rainbow[(i + (t() * 2).toInt()) % (Rainbow.size - 1)] else col
         drawRoundRect(glowCol.copy(alpha = a), Offset(inset - i * 1.6f, inset - i * 1.6f), Size(fw + i * 3.2f, fh + i * 3.2f), CornerRadius(r.x + i * 1.6f), style = Stroke(2.2f))
     }
     // Deity: a slowly turning celestial aura behind the art.
-    if (tier == Rarity.DEITY) rotate(t * 20f) {
+    if (tier == Rarity.DEITY) rotate(t() * 20f) {
         drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.minDimension * 0.62f, center)
     }
     drawContent()
@@ -438,10 +466,10 @@ private fun Modifier.tierFrame(tier: Rarity, t: Float): Modifier = drawWithConte
     // Sparkles, more per tier, twinkling along the frame.
     val n = k * 4
     for (i in 0 until n) {
-        val ang = (i.toFloat() / n) * 2 * PI.toFloat() + t * 0.25f
+        val ang = (i.toFloat() / n) * 2 * PI.toFloat() + t() * 0.25f
         val px = size.width / 2 + cos(ang) * (fw / 2 + 2f)
         val py = size.height / 2 + sin(ang) * (fh / 2 + 2f)
-        val a = 0.5f + 0.5f * sin(t * 3f + i * 1.3f)
+        val a = 0.5f + 0.5f * sin(t() * 3f + i * 1.3f)
         val sc = if (tier == Rarity.DEITY || tier == Rarity.LEGENDARY) Rainbow[i % (Rainbow.size - 1)] else Color(0xFFFFF3CC)
         drawCircle(sc.copy(alpha = a), 1.4f + (i % 3) * 0.7f, Offset(px.coerceIn(0f, size.width), py.coerceIn(0f, size.height)))
     }
@@ -449,7 +477,7 @@ private fun Modifier.tierFrame(tier: Rarity, t: Float): Modifier = drawWithConte
 
 /** A framed card: art inside the D232 frame, name plate on top, caption below. */
 @Composable
-private fun FramedCard(tier: Rarity, name: String, t: Float, modifier: Modifier = Modifier, caption: String? = null, art: @Composable BoxScope.() -> Unit) {
+private fun FramedCard(tier: Rarity, name: String, t: () -> Float, modifier: Modifier = Modifier, caption: String? = null, art: @Composable BoxScope.() -> Unit) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.7f).tierFrame(tier, t)) {
             Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF140E1C)), content = art)
@@ -486,15 +514,22 @@ private fun SectionTitle(text: String, sub: String? = null) {
 // Tabs
 // ---------------------------------------------------------------------------------------------------------------------
 
-private fun LazyListScope.trophyItems(items: List<Item>, hero: RpgState?, t: Float) {
-    val replayed = hero?.stable?.runs?.filterValues { tr -> tr.records.any { it.run > 1 && !it.withdrawn } }?.keys.orEmpty()
-    val done = items.filter { it.status == Status.FINISHED }.sortedWith(compareByDescending<Item> { it.rating ?: 0 }.thenByDescending { it.finishedAt ?: 0 })
+private fun LazyListScope.trophyItems(items: List<Item>, hero: RpgState?, t: () -> Float) {
+    // Every title finished at least once, also while it is being replayed (review B-F1).
+    val done = HistoryIndex.finishedTitles(items, hero)
+        .sortedWith(compareByDescending<HistoryIndex.Finished> { it.rating ?: 0 }.thenByDescending { it.item.finishedAt ?: 0 })
     MuseumProof.trophies = done.size
     item(key = "tr-title") { SectionTitle("Trophy room", "${done.size} finished · frame tier from your stars (proof mapping, D264 decides)") }
     if (done.isEmpty()) item(key = "tr-empty") { Text("Nothing finished yet. Try the demo history.", color = C.Muted, modifier = Modifier.padding(16.dp)) }
-    grid("tr", done, 2) { i, m ->
-        val tier = MuseumProof.trophyTier(i.rating, i.id.toString() in replayed)
-        FramedCard(tier, i.title, t, m, caption = listOfNotNull(i.rating?.let { "★".repeat(it) }, if (i.finishedAt == null) "finish ${HistoryIndex.NOT_RECORDED}" else null).joinToString(" · ")) {
+    grid("tr", done, 2) { f, m ->
+        val i = f.item
+        val tier = MuseumProof.trophyTier(f.rating, f.replayed)
+        val when_ = when {
+            i.status != Status.FINISHED -> "replaying now"
+            i.finishedAt == null -> "finish ${HistoryIndex.NOT_RECORDED}"
+            else -> null
+        }
+        FramedCard(tier, i.title, t, m, caption = listOfNotNull(f.rating?.let { "★".repeat(it) }, if (f.replayed) "↻" else null, when_).joinToString(" · ")) {
             Cover(i, Modifier.fillMaxSize(), emojiSize = 40)
         }
     }
@@ -503,10 +538,12 @@ private fun LazyListScope.trophyItems(items: List<Item>, hero: RpgState?, t: Flo
 private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())
 private val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 
-private fun LazyListScope.journalItems(all: List<HistoryIndex.Row>) {
+/** The journal as lazy items (review A4): a day header whenever the calendar day changes, then one item per row. */
+private fun LazyListScope.journalItems(rows: List<HistoryIndex.Row>, shown: List<HistoryIndex.Row>, loadMore: () -> Unit) {
+    val zone = ZoneId.systemDefault()
     item(key = "jr-title") {
         Column {
-            SectionTitle("Adventure journal", "Real activity and the game's events kept apart · keyset pages of 100 · times in ${ZoneId.systemDefault().id}")
+            SectionTitle("Adventure journal", "Real activity and the game's events kept apart · keyset pages of 100 · times in ${zone.id}")
             Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("All", MuseumProof.journalFilter == null) { MuseumProof.journalFilter = null }
                 Pill("🌿 Real", MuseumProof.journalFilter == true) { MuseumProof.journalFilter = true }
@@ -514,31 +551,22 @@ private fun LazyListScope.journalItems(all: List<HistoryIndex.Row>) {
             }
         }
     }
-    item(key = "jr-body") { JournalPages(all) }
-}
-
-@Composable
-private fun JournalPages(all: List<HistoryIndex.Row>) {
-    val rows = remember(all, MuseumProof.journalFilter) { HistoryIndex.filter(all, real = MuseumProof.journalFilter) }
-    var shown by remember(rows) { mutableStateOf(HistoryIndex.page(rows, null, 100)) }
-    SideEffect { MuseumProof.loadedRows = shown.size }
-    val zone = ZoneId.systemDefault()
-    Column(Modifier.padding(horizontal = 12.dp)) {
-        var lastDay: String? = null
-        shown.forEach { r ->
-            val day = HistoryIndex.dayOf(r, zone)?.format(dayFmt) ?: HistoryIndex.BEFORE_RECORDS.replaceFirstChar { it.uppercase() }
-            if (day != lastDay) {
-                lastDay = day
-                Text(day, color = Color(0xFFFFE8A8), fontFamily = Serif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+    var lastDay: String? = null
+    shown.forEach { r ->
+        val day = HistoryIndex.dayOf(r, zone)?.format(dayFmt) ?: HistoryIndex.BEFORE_RECORDS.replaceFirstChar { it.uppercase() }
+        if (day != lastDay) {
+            lastDay = day
+            item(key = "jd-$day") {
+                Text(day, color = Color(0xFFFFE8A8), fontFamily = Serif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
             }
-            JournalRow(r, zone)
         }
-        if (shown.size < rows.size) {
-            Spacer(Modifier.height(8.dp))
-            Pill("Load the next 100 (${shown.size} of ${rows.size})", false) {
-                shown = shown + HistoryIndex.page(rows, HistoryIndex.keyOf(shown.last()), 100)
-            }
-        } else Text("The beginning of your records.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+        item(key = "jr-${r.sourceId}") { Box(Modifier.padding(horizontal = 12.dp)) { JournalRow(r, zone) } }
+    }
+    item(key = "jr-more") {
+        Box(Modifier.padding(12.dp)) {
+            if (shown.size < rows.size) Pill("Load the next 100 (${shown.size} of ${rows.size})", false, loadMore)
+            else Text("The beginning of your records.", color = C.Faint, fontSize = 12.sp)
+        }
     }
 }
 
@@ -565,9 +593,9 @@ private fun labPicture(name: String): ImageBitmap? {
     }
 }
 
-private fun LazyListScope.hallItems(items: List<Item>, hero: RpgState?, t: Float) {
+private fun LazyListScope.hallItems(items: List<Item>, hero: RpgState?, t: () -> Float) {
     val byId = items.associateBy { it.id }
-    val wins = hero?.stable?.encounters?.values?.flatten()?.filter { it.state == Encounters.WON }.orEmpty().sortedByDescending { it.wonAt }
+    val wins = hero?.stable?.encounters?.values?.flatten()?.filter { it.state == Encounters.WON && !it.legacy }.orEmpty().sortedByDescending { it.wonAt }
     item(key = "h-boss") { SectionTitle("Hall of bosses", "${wins.size} fights won · true finish and catch-up shown apart") }
     if (wins.isEmpty()) item(key = "h-boss-empty") { Text("No boss fights won yet.", color = C.Muted, modifier = Modifier.padding(16.dp)) }
     grid("hb", wins, 3) { e, m ->
@@ -586,14 +614,14 @@ private fun LazyListScope.hallItems(items: List<Item>, hero: RpgState?, t: Float
     grid("hc", cards, 3) { s, m ->
         FramedCard(s.rarity, s.name, t, m, caption = s.set.short) { HoloSticker(s, true, Modifier.fillMaxSize()) }
     }
-    val replays = hero?.stable?.runs?.values?.flatMap { tr -> tr.records.filter { it.run > 1 && !it.withdrawn } }.orEmpty()
+    val replays = hero?.stable?.runs?.values?.flatMap { tr -> tr.records.filter { it.run > 1 && !it.withdrawn } }.orEmpty().sortedByDescending { it.finishedAt }
     item(key = "h-replay") { SectionTitle("Replays", "${replays.size} second (or later) runs") }
     items(replays, key = { "hr-${it.id}" }) { r ->
         Text("↻ ${r.title} · run ${r.run} · ${r.progress.ifBlank { "progress ${HistoryIndex.NOT_RECORDED}" }}", color = C.Text, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 }
 
-private fun LazyListScope.collectionItems(sets: List<CollectionsPreview.Progress>, t: Float) {
+private fun LazyListScope.collectionItems(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
     item(key = "c-village") {
         Column {
             SectionTitle("Monument village", "A monument rises when a set is complete · no deadlines, no seasons")
@@ -631,14 +659,14 @@ private fun CollectionRow(p: CollectionsPreview.Progress) {
 
 /** The village at dusk: one plot per set; a complete set's monument stands with a glow, the rest are empty plots. */
 @Composable
-private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: Float) {
+private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
     Box(Modifier.fillMaxWidth().height(200.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
         Canvas(Modifier.fillMaxSize().blur(2.dp)) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2B1D4A), Color(0xFF8A4A5E), Color(0xFFE59A62))))
             drawCircle(Color(0x66FFE0B0), size.height * 0.18f, Offset(size.width * 0.8f, size.height * 0.42f))
             val hill = Path().apply {
                 moveTo(0f, size.height * 0.62f)
-                for (i in 0..8) { val x = size.width * i / 8f; lineTo(x, size.height * (0.55f + 0.06f * sin(i * 1.3f + t * 0.05f))) }
+                for (i in 0..8) { val x = size.width * i / 8f; lineTo(x, size.height * (0.55f + 0.06f * sin(i * 1.3f + t() * 0.05f))) }
                 lineTo(size.width, size.height); lineTo(0f, size.height); close()
             }
             drawPath(hill, Color(0xFF3A2A44))
@@ -652,7 +680,7 @@ private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: Float) {
                 val w = size.width / n * 0.6f
                 drawOval(Color(0x66000000), Offset(cx - w * 0.6f + 6f, ground - 4f), Size(w * 1.2f, 10f))
                 if (p.complete) {
-                    val pulse = 0.7f + 0.3f * sin(t * 1.5f + i)
+                    val pulse = 0.7f + 0.3f * sin(t() * 1.5f + i)
                     drawCircle(Brush.radialGradient(listOf(p.tier.col().copy(alpha = 0.45f * pulse), Color.Transparent), Offset(cx, ground - w * 1.2f), w * 1.3f), w * 1.3f, Offset(cx, ground - w * 1.2f))
                     drawMonument(p.set.monument, cx, ground, w)
                     drawGem(Offset(cx, ground - w * 2.05f), w * 0.14f, p.tier)
@@ -663,9 +691,9 @@ private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: Float) {
                 }
             }
             for (i in 0 until 24) {
-                val x = ((i * 41) % 100) / 100f * size.width + sin(t * 0.7f + i) * 6f
-                val y = size.height * (0.35f + ((i * 29) % 40) / 100f) + cos(t * 0.5f + i) * 5f
-                drawCircle(Color(0xFFFFE08A).copy(alpha = 0.35f + 0.45f * (0.5f + 0.5f * sin(t * 2.3f + i))), 2.2f, Offset(x, y))
+                val x = ((i * 41) % 100) / 100f * size.width + sin(t() * 0.7f + i) * 6f
+                val y = size.height * (0.35f + ((i * 29) % 40) / 100f) + cos(t() * 0.5f + i) * 5f
+                drawCircle(Color(0xFFFFE08A).copy(alpha = 0.35f + 0.45f * (0.5f + 0.5f * sin(t() * 2.3f + i))), 2.2f, Offset(x, y))
             }
         }
         Canvas(Modifier.fillMaxSize()) {

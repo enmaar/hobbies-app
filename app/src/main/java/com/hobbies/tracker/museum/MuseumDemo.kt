@@ -13,6 +13,7 @@ import com.hobbies.tracker.rpg.Ledger
 import com.hobbies.tracker.rpg.LedgerEntry
 import com.hobbies.tracker.rpg.RewardLedger
 import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.Runs
 import com.hobbies.tracker.rpg.StableRewards
 import com.hobbies.tracker.rpg.Stickers
 import com.hobbies.tracker.rpg.TitleRuns
@@ -42,11 +43,13 @@ object MuseumDemo {
                 else -> Moment.BEDTIME
             }
             val finished = i < 13
+            // Title 12 was finished once and is being replayed now (Runs.reset: ACTIVE, no finish time; its record stays).
+            val replaying = i == 12
             Item(
                 id = 9_000L + i, title = t, type = type, moment = moment,
-                status = if (finished) Status.FINISHED else Status.UP_NEXT,
+                status = if (replaying) Status.ACTIVE else if (finished) Status.FINISHED else Status.UP_NEXT,
                 // One finished title without a recorded finish time (B38-T01: shown as "not recorded").
-                finishedAt = if (finished && i != 7) now - (i * 9L + 2) * day else null,
+                finishedAt = if (finished && i != 7 && !replaying) now - (i * 9L + 2) * day else null,
                 rating = if (finished) listOf(5, 4, 5, 3, 5, 4, 2, null, 5, 4, 5, 3, 4)[i] else null,
                 note = if (finished && i % 3 == 0) "Loved the ending" else null,
             )
@@ -62,16 +65,24 @@ object MuseumDemo {
             Encounter(id = "enc-demo-$k", item = it.id, state = Encounters.WON, wonAt = it.finishedAt ?: 0,
                 cause = if (k == 5) Encounters.CATCH_UP else Encounters.FINISH, tier = 1 + k % 5)
         }.groupBy { it.item.toString() }
+        // Title 0: finished twice (run 1 long ago, run 2 = the item's current finish, same record id as Runs makes it).
+        // Title 12: finished once, being replayed now.
+        val r0 = items[0]; val r12 = items[12]
+        val firstAt = now - 120 * day
         val runs = mapOf(
-            won[0].id.toString() to TitleRuns(run = 2, records = listOf(
-                CompletionRecord("rec-demo-1", won[0].id, 1, won[0].title, won[0].type, won[0].moment, finishedAt = won[0].finishedAt ?: now),
-                CompletionRecord("rec-demo-2", won[0].id, 2, won[0].title, won[0].type, won[0].moment, finishedAt = now - day, progress = "Chapter 120", minutes = 310, rating = 5),
+            r0.id.toString() to TitleRuns(run = 2, records = listOf(
+                CompletionRecord(Runs.recordId(r0.id, firstAt), r0.id, 1, r0.title, r0.type, r0.moment, finishedAt = firstAt, rating = 4),
+                CompletionRecord(Runs.recordId(r0.id, r0.finishedAt!!), r0.id, 2, r0.title, r0.type, r0.moment, finishedAt = r0.finishedAt!!, progress = "Chapter 120", minutes = 310, rating = 5),
+            )),
+            r12.id.toString() to TitleRuns(run = 2, records = listOf(
+                CompletionRecord(Runs.recordId(r12.id, now - 150 * day), r12.id, 1, r12.title, r12.type, r12.moment, finishedAt = now - 150 * day, rating = 4),
             )),
         )
         var seq = 0L
         val ledger = buildList {
             won.forEach { add(LedgerEntry(++seq, "kill:${it.id}", Ledger.VICTORY, it.finishedAt ?: now, Bal(gold = 40, earned = 40))) }
             (1..12).forEach { lv -> add(LedgerEntry(++seq, "level:$lv", Ledger.LEVEL, now - (60 - lv * 4L) * day, Bal(gold = 10 * lv, earned = 10 * lv))) }
+            add(LedgerEntry(++seq, "shop:home:1", Ledger.SPEND, now - 30 * day, Bal(gold = -50, home = 1)))
             add(LedgerEntry(++seq, "drop:${won[1].id}:s1:3", Ledger.LOOT, now - 20 * day, Bal(gold = 15, earned = 15)))
             add(LedgerEntry(++seq, "fix:drop:${won[1].id}:s1:3", Ledger.CORRECTION, now - 19 * day, Bal(gold = -15, earned = -15), link = "drop:${won[1].id}:s1:3", note = "duplicate drop taken back"))
         }

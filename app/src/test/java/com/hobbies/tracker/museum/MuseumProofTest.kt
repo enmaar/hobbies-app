@@ -53,16 +53,13 @@ class MuseumProofTest {
                     Encounter("e1", 1, state = Encounters.WON, wonAt = now - day, cause = Encounters.FINISH),
                     Encounter("e2", 1, state = Encounters.WON, wonAt = now - 2 * day, cause = Encounters.CATCH_UP),
                     Encounter("e3", 1, state = Encounters.ACTIVE),
+                    Encounter("e4", 1, state = Encounters.WON, wonAt = now, cause = Encounters.CATCH_UP, legacy = true),
                 )),
-                runs = mapOf("1" to TitleRuns(run = 2, records = listOf(
-                    CompletionRecord("r1", 1, 1, "T1", MediaType.MANGA, Moment.QUICK, finishedAt = now - 3 * day),
-                    CompletionRecord("r2", 1, 2, "T1", MediaType.MANGA, Moment.QUICK, finishedAt = now - day / 2),
-                    CompletionRecord("r3", 1, 3, "T1", MediaType.MANGA, Moment.QUICK, finishedAt = now, withdrawn = true),
-                ))),
             ),
             ledger = RewardLedger(entries = listOf(
                 LedgerEntry(1, "drop:1:s1:1", Ledger.LOOT, now - 5 * day, Bal(gold = 10, earned = 10)),
                 LedgerEntry(2, "fix:drop:1:s1:1", Ledger.CORRECTION, now - 4 * day, Bal(gold = -10, earned = -10), link = "drop:1:s1:1"),
+                LedgerEntry(3, "shop:home:1", Ledger.SPEND, now - 3 * day, Bal(gold = -50, home = 1)),
             )),
         )
         val log = LogEntry(id = 7, itemId = 1, moment = Moment.QUICK, type = MediaType.MANGA, at = now - 6 * day, minutes = 0, units = 1.0, kind = "PLUS")
@@ -71,14 +68,41 @@ class MuseumProofTest {
         assertEquals(HistoryIndex.Kind.BOSS_WIN, kinds["enc:e1"])
         assertEquals(HistoryIndex.Kind.CATCH_UP, kinds["enc:e2"])
         assertFalse("an open fight is no history row", "enc:e3" in kinds)
-        assertEquals(HistoryIndex.Kind.REPLAY, kinds["run:r2"])
-        assertFalse("run 1 is the item's own finish row", "run:r1" in kinds)
-        assertFalse("a withdrawn replay is not shown", "run:r3" in kinds)
-        assertEquals(HistoryIndex.Kind.CORRECTION, kinds["ledger:fix:drop:1:s1:1"])
-        assertEquals("ledger:drop:1:s1:1", rows.first { it.sourceId == "ledger:fix:drop:1:s1:1" }.link)
+        assertFalse("a rollout-made fight has no real date and is not shown", "enc:e4" in kinds)
+        assertEquals(HistoryIndex.Kind.REWARD, kinds["ledger:1"])
+        assertEquals(HistoryIndex.Kind.CORRECTION, kinds["ledger:2"])
+        assertEquals(HistoryIndex.Kind.SPEND, kinds["ledger:3"])
+        assertEquals("ledger:1", rows.first { it.sourceId == "ledger:2" }.link)
         assertTrue(rows.first { it.sourceId == "log:7" }.detail.contains("time ${HistoryIndex.NOT_RECORDED}"))
-        assertEquals(setOf("item:1", "run:r2", "log:7"), HistoryIndex.filter(rows, real = true).map { it.sourceId }.toSet())
+        assertEquals(setOf("item:1", "log:7"), HistoryIndex.filter(rows, real = true).map { it.sourceId }.toSet())
         assertTrue(HistoryIndex.filter(rows, real = false).none { it.real })
+    }
+
+    /** Review B-F1: the real save states of a replay (Runs.reset and Runs' run-2 record), one row per finish. */
+    @Test fun replaysGiveOneRowPerFinishAlsoWhileReplaying() {
+        val first = now - 40 * day
+        // A title being replayed: Runs.reset made it ACTIVE without a finish time; its run-1 record stays.
+        val replaying = item(1, status = Status.ACTIVE, finishedAt = null)
+        val runsReplaying = TitleRuns(run = 2, records = listOf(
+            CompletionRecord(com.hobbies.tracker.rpg.Runs.recordId(1, first), 1, 1, "T1", MediaType.MANGA, Moment.QUICK, finishedAt = first, rating = 4)))
+        val r1 = HistoryIndex.build(listOf(replaying), emptyList(), RpgState(heroClass = "MONK", stable = StableRewards(runs = mapOf("1" to runsReplaying))))
+        assertEquals(listOf("run:1:$first" to HistoryIndex.Kind.FINISH), r1.map { it.sourceId to it.kind })
+        // Run 2 finished: the item is FINISHED again and its finish has the run-2 record (same id as Runs makes it).
+        val second = now - day
+        val finishedAgain = item(1, finishedAt = second)
+        val runsDone = runsReplaying.copy(records = runsReplaying.records +
+            CompletionRecord(com.hobbies.tracker.rpg.Runs.recordId(1, second), 1, 2, "T1", MediaType.MANGA, Moment.QUICK, finishedAt = second, rating = 5))
+        val heroDone = RpgState(heroClass = "MONK", stable = StableRewards(runs = mapOf("1" to runsDone)))
+        val r2 = HistoryIndex.build(listOf(finishedAgain), emptyList(), heroDone)
+        assertEquals(listOf("run:1:$second" to HistoryIndex.Kind.REPLAY, "run:1:$first" to HistoryIndex.Kind.FINISH), r2.map { it.sourceId to it.kind })
+        // The title counts once in the trophy room and the collections, also while it is being replayed.
+        assertEquals(1, HistoryIndex.finishedTitles(listOf(replaying), RpgState(heroClass = "MONK", stable = StableRewards(runs = mapOf("1" to runsReplaying)))).size)
+        val p = CollectionsPreview.progress(listOf(finishedAgain), heroDone).associateBy { it.set.slug }
+        assertEquals(1, p.getValue("manga-shelf").have)
+        assertEquals(1, p.getValue("second-run").have)
+        assertEquals(1, p.getValue("five-stars").have)
+        val pr = CollectionsPreview.progress(listOf(replaying), RpgState(heroClass = "MONK", stable = StableRewards(runs = mapOf("1" to runsReplaying)))).associateBy { it.set.slug }
+        assertEquals(1, pr.getValue("manga-shelf").have)
     }
 
     @Test fun orderDoesNotDependOnInputOrder() {
@@ -100,12 +124,24 @@ class MuseumProofTest {
         assertEquals(seen.size, seen.toSet().size)
     }
 
-    @Test fun buildingAndReadingNeverChangesTheHero() {
-        val w = MuseumDemo.world(rows = 50, now = now)
-        val before = w.hero.copy()
-        HistoryIndex.build(w.items, w.logs, w.hero)
-        CollectionsPreview.progress(w.items, w.hero)
-        assertEquals(before, w.hero)
+    @Test fun bossHunterCountsRealWinsAndCardSetsCountOwnedCards() {
+        val wins = listOf(
+            Encounter("a", 1, state = Encounters.WON, wonAt = now, cause = Encounters.FINISH),
+            Encounter("b", 2, state = Encounters.WON, wonAt = now, cause = Encounters.CATCH_UP),
+            Encounter("c", 3, state = Encounters.WON, wonAt = now, cause = Encounters.FINISH, legacy = true),
+            Encounter("d", 4, state = Encounters.ACTIVE),
+        )
+        val set = com.hobbies.tracker.rpg.StickerSet.FF9
+        val members = com.hobbies.tracker.rpg.Stickers.inSet(set)
+        assertTrue(members.size >= 2)
+        val hero = RpgState(heroClass = "MONK", stable = StableRewards(encounters = mapOf("x" to wins)),
+            stickers = mapOf(members[0].id to 2, members[1].id to 0, "OTHER:thing" to 1))
+        val p = CollectionsPreview.progress(emptyList(), hero).associateBy { it.set.slug }
+        assertEquals(1, p.getValue("boss-hunter").have)
+        assertEquals(1, p.getValue("cards-ff9").have)
+        assertEquals(members.size, p.getValue("cards-ff9").need)
+        val full = CollectionsPreview.progress(emptyList(), hero.copy(stickers = members.associate { it.id to 1 })).first { it.set.slug == "cards-ff9" }
+        assertTrue(full.complete)
     }
 
     @Test fun collectionsAreDerivedWithoutDeadline() {
