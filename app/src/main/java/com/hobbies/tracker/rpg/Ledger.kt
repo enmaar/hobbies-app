@@ -364,7 +364,8 @@ object Ledger {
         // P4-07 closeout (finding 6): only celebrations from before the restore moment; one earned after it stays.
         val kept = st.pending.filter { it.item != null || it.at > at }
         // P5-03b: the same for the vault's big moments (kept as revealed lines; never played again).
-        val v = Vault.afterRestore(st.vault, at)
+        // Review B-6: on a profile recovery the vault is the phone's own (the online row has none): nothing to hide.
+        val v = if (why == "recovery") st.vault else Vault.afterRestore(st.vault, at)
         return ensure(if (kept.size == st.pending.size && v === st.vault) st else st.copy(pending = kept, vault = v), at, why)
     }
 

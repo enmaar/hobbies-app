@@ -25,8 +25,7 @@ import java.io.File
  *   backup      a real backup now: FILE_VERSION, FILE_SAME (the vault), OLDER_APP_REFUSES (format 18)
  *   touch       empties the vault locally (the restore must bring it back)
  *   restore     restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
- * Always printed last: VAULT_VERSION, ENTRIES, UNSEEN, WAITING, LEGACY, STASH, PENDING_PLAIN, SAFETY (a before-p503b copy
- * exists), CLOUD_HAS_VAULT, GOLD, CLAIMS, AUDIT (ledger clean).
+ * Always printed last: VAULT_VERSION, ENTRIES, UNSEEN, WAITING, LEGACY, STASH, PENDING_PLAIN, SAFETY_N (time of the newest before-p503b copy, 0 = none), CLOUD_HAS_VAULT, FIRST_LINE, GOLD, CLAIMS, AUDIT (ledger clean).
  */
 object P503bHooks {
     private var mark: String? = null
@@ -78,8 +77,12 @@ object P503bHooks {
         line("LEGACY", st.vault.entries.count { it.id.startsWith("vault:legacy:") })
         line("STASH", st.stash.size)
         line("PENDING_PLAIN", st.pending.count { it.item == null })
-        line("SAFETY", File(app.filesDir, "backups").listFiles()?.any { it.name.startsWith("before-${RpgStore.VAULT_TAG}-") } == true)
+        line("SAFETY_N", File(app.filesDir, "backups").listFiles()?.filter { it.name.startsWith("before-${RpgStore.VAULT_TAG}-") }
+            ?.maxOfOrNull { it.name.removePrefix("before-${RpgStore.VAULT_TAG}-").removeSuffix(".json").toLongOrNull() ?: 0L } ?: 0L)
         line("CLOUD_HAS_VAULT", store.cloudJson(st).toString().contains("\"vault\""))
+        // The real round's own line for today's first win (none / waiting / ready / revealed / revoked).
+        val today = com.hobbies.tracker.rpg.Stable.dayKey(store.hero().clock.gameDay(System.currentTimeMillis()))
+        line("FIRST_LINE", st.vault.entries.firstOrNull { it.id == Vault.idOf(com.hobbies.tracker.rpg.DayWins.firstId(today)) }?.let { "${it.state}:${it.cls}" } ?: "none")
         line("GOLD", st.gold)
         line("CLAIMS", st.claimed.size)
         line("AUDIT", Ledger.audit(st).let { it.ok && it.overPaid.isEmpty() })

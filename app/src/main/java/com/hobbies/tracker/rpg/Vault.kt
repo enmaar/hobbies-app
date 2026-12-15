@@ -60,6 +60,8 @@ object Vault {
     /** Hard bound on kept lines (oldest revealed/revoked fold first; unseen lines are never folded). */
     const val MAX_KEPT = 500
     const val LEGACY = "legacy"
+    /** Review B-4: unseen small lines kept (the newest); older ones are revealed into the count. Showing only, never pay. */
+    const val MAX_UNSEEN_SMALL = 100
     private const val DAY_MS = 86_400_000L
 
     fun idOf(rewardId: String) = "vault:$rewardId"
@@ -109,7 +111,9 @@ object Vault {
     /** Revealed/revoked lines older than [KEEP_DAYS] (and the oldest past [MAX_KEPT]) fold into [RewardVault.folded]. */
     fun fold(v: RewardVault, now: Long): RewardVault {
         val cut = now - KEEP_DAYS * DAY_MS
+        val small = v.entries.filter { !it.big && unseen(it) }
         var drop = v.entries.filter { !unseen(it) && it.at < cut }.map { it.id }.toSet()
+        if (small.size > MAX_UNSEEN_SMALL) drop = drop + small.sortedBy { it.at }.take(small.size - MAX_UNSEEN_SMALL).map { it.id }
         val left = v.entries.size - drop.size
         if (left > MAX_KEPT) drop = drop + v.entries.filter { !unseen(it) && it.id !in drop }.sortedBy { it.at }.take(left - MAX_KEPT).map { it.id }
         if (drop.isEmpty()) return v
@@ -132,8 +136,28 @@ object Vault {
 
     /** A paid surprise / first win / combo: shown now ([calm] false: revealed with its banner) or waiting (night, car). */
     fun surprise(v: RewardVault, rewardId: String, kind: String, title: String, sub: String, calm: Boolean, now: Long): RewardVault {
-        val cls = if (kind == DayWins.FIRST || kind == DayWins.COMBO) kind else "surprise"
+        // Review A-2: the ledger's class names (first-win, combo), as the vault's documented classes.
+        val cls = when (kind) { DayWins.FIRST -> Ledger.FIRST_WIN; DayWins.COMBO -> Ledger.COMBO; else -> "surprise" }
         return put(v, VaultEntry(idOf(rewardId), rewardId, cls, now, if (calm) WAITING else REVEALED, levelFor(cls), title, sub))
+    }
+
+    /**
+     * The big moments of one reward round, each with its vault line id and the paid reward id it shows (review A-1/B-1:
+     * a rare sticker drawn by a boss kill or a lucky find gets its own line `vault:sticker:<eventId>`, never the id of
+     * that kill's or surprise's own line). Pure; the round adds them with [big].
+     */
+    fun roundMoments(
+        firstTime: Boolean, level: Int, clsLabel: String, levelUp: Boolean, startText: String,
+        kills: List<RpgEvent>, comp: RpgEvent?, rare: List<Pair<RpgEvent, Sticker>>,
+    ): List<Pair<Pair<String, String?>, BigMoment>> {
+        if (firstTime) return listOf(("vault:start" to null) to BigMoment("level", "Level $level $clsLabel", startText))
+        val out = mutableListOf<Pair<Pair<String, String?>, BigMoment>>()
+        if (levelUp) out += ("vault:level:$level" to null) to BigMoment("level", "Level $level!", "You reached level $level. +1 skill point.")
+        if (kills.size > 3) out += ("vault:kills:${kills.first().id}" to null) to BigMoment("kill", "${kills.size} bosses defeated!", "Big loot drop: ${kills.sumOf { it.gold }} gold.")
+        else kills.forEach { out += (idOf(it.id) to it.id) to BigMoment("kill", "Boss defeated!", "${it.label.removePrefix("Defeated ")} · ${Rpg.tierNames[it.tier - 1]} · +${it.gold} gold") }
+        comp?.let { out += (idOf(it.id) to it.id) to BigMoment("freeze", "${it.label.replaceFirstChar { c -> c.uppercase() }} ❄️", "A fix in the app: freezes that an old bug spent on days before you bought them are yours again. They protect missed days from today on.") }
+        rare.forEach { (e, stk) -> out += ("vault:sticker:${e.id}" to e.id) to BigMoment("sticker", "${stk.rarity.label} sticker!", "${stk.name} · ${stk.set.short}", stk.rarity.name, sticker = stk.id) }
+        return out
     }
 
     /** A big moment to play ([calm]: waiting until the next lively moment; otherwise ready). */

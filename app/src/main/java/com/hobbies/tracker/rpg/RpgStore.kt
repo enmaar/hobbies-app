@@ -311,23 +311,16 @@ class RpgStore(private val context: Context) {
                 else RecapRewards.split(payout.got, kills, held, if (hero.level > st0.lastLevel && st0.lastLevel > 0) hero.level else null, refunds = payout.refunds)
             val tagged = split.tagged
             val recapped = split.recapped
-            if (firstTime) {
-                moments += BigMoment("level", "Level ${hero.level} ${st.cls!!.label}", "Your past progress counts: ${events.count { it.kind == "kill" }} bosses defeated, ${pulled.size} stickers and ${gold} gold to start with.")
-                momentIds += "vault:start" to null
-            } else {
-                if (hero.level > st0.lastLevel && st0.lastLevel > 0 && !split.levelFolded) { moments += BigMoment("level", "Level ${hero.level}!", "You reached level ${hero.level}. +1 skill point."); momentIds += "vault:level:${hero.level}" to null }
-                val otherKills = kills.filter { it.id !in recapped }
-                if (otherKills.size > 3) { moments += BigMoment("kill", "${otherKills.size} bosses defeated!", "Big loot drop: ${otherKills.sumOf { it.gold }} gold."); momentIds += "vault:kills:${otherKills.first().id}" to null }
-                else otherKills.forEach { moments += BigMoment("kill", "Boss defeated!", "${it.label.removePrefix("Defeated ")} · ${Rpg.tierNames[it.tier - 1]} · +${it.gold} gold"); momentIds += Vault.idOf(it.id) to it.id }
-                events.firstOrNull { it.kind == "comp" }?.let {
-                    moments += BigMoment("freeze", "${it.label.replaceFirstChar { c -> c.uppercase() }} ❄️", "A fix in the app: freezes that an old bug spent on days before you bought them are yours again. They protect missed days from today on.")
-                    momentIds += Vault.idOf(it.id) to it.id
-                }
-                payout.got.filter { (e, stk) -> e.id !in recapped && stk != null && stk.rarity.ordinal >= Rarity.EPIC.ordinal }.forEach { (e, stk) ->
-                    val it = stk!!
-                    moments += BigMoment("sticker", "${it.rarity.label} sticker!", "${it.name} · ${it.set.short}", it.rarity.name, sticker = it.id)
-                    momentIds += Vault.idOf(e.id) to e.id
-                }
+            val otherKills = kills.filter { it.id !in recapped }
+            // P5-03b review A-1/B-1/B-2: the big moments and their vault line ids come from one pure, tested function.
+            Vault.roundMoments(
+                firstTime = firstTime, level = hero.level, clsLabel = st.cls!!.label,
+                levelUp = hero.level > st0.lastLevel && st0.lastLevel > 0 && !split.levelFolded,
+                startText = "Your past progress counts: ${events.count { it.kind == "kill" }} bosses defeated, ${pulled.size} stickers and ${gold} gold to start with.",
+                kills = otherKills, comp = events.firstOrNull { it.kind == "comp" },
+                rare = payout.got.filter { (e, stk) -> e.id !in recapped && stk != null && stk.rarity.ordinal >= Rarity.EPIC.ordinal }.map { it.first to it.second!! },
+            ).forEach { (ids, m) -> moments += m; momentIds += ids }
+            if (!firstTime) {
                 notify += moments
                 // Loot drops (every 10%) get a small chest banner. A kill has its own big moment, so not then.
                 val drops = events.filter { it.kind == "drop" && it.id !in recapped }
@@ -472,7 +465,7 @@ class RpgStore(private val context: Context) {
                 else -> {
                     r = Buy.Ok("Upgraded to ${Gear.homes[st.home + 1]}!")
                     // P5-03b: shown through the vault (one line per new home).
-                    bought.copy(vault = Vault.put(bought.vault, VaultEntry("vault:shop:home:${st.home + 1}", null, "home", System.currentTimeMillis(), Vault.READY, Vault.PREVIEW, "New home!", "You moved into your ${Gear.homes[st.home + 1]}.", big = true)))
+                    bought.copy(vault = Vault.put(bought.vault, VaultEntry("vault:shop:home:${st.home + 1}:${System.currentTimeMillis()}", null, "home", System.currentTimeMillis(), Vault.READY, Vault.PREVIEW, "New home!", "You moved into your ${Gear.homes[st.home + 1]}.", big = true)))
                 }
             }
         }
@@ -493,7 +486,7 @@ class RpgStore(private val context: Context) {
             r = Buy.Ok(if (refund > 0) "Duplicates gave back $refund gold." else "New stickers!", got)
             // P5-03b: shown through the vault (one line per sticker of this pack).
             val now = System.currentTimeMillis()
-            bought.copy(vault = big.foldIndexed(bought.vault) { i, v, m -> Vault.put(v, VaultEntry("vault:shop:pack:${st.packsOpened + 1}:$i", null, "sticker", now, Vault.READY, Vault.PREVIEW, m.title, m.text, m.rarity, m.sticker, big = true)) })
+            bought.copy(vault = big.foldIndexed(bought.vault) { i, v, m -> Vault.put(v, VaultEntry("vault:shop:pack:${st.packsOpened + 1}:$now:$i", null, "sticker", now, Vault.READY, Vault.PREVIEW, m.title, m.text, m.rarity, m.sticker, big = true)) })
         }
         return r
     }

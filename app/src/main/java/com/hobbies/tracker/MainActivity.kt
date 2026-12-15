@@ -223,6 +223,8 @@ class MainActivity : ComponentActivity() {
                 return@LaunchedEffect
             }
             if (quietN == 0) return@LaunchedEffect
+            // Review B-3 (D187/D188): checked again right before the hand-over (the motion level can lag behind a drive start or 21:00).
+            if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) == com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) return@LaunchedEffect
             val lines = ctx.rpgStore.takeQuiet()
             if (lines.isEmpty()) return@LaunchedEffect
             com.hobbies.tracker.ui.fx.FxBus.emit(

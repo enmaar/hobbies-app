@@ -82,7 +82,7 @@ class P503bTest {
         val id = Vault.idOf(DayWins.firstId(s.today()))
         val e = s.st.vault.entries.single { it.id == id }
         assertEquals(Vault.REVEALED, e.state)
-        assertEquals(DayWins.FIRST, e.cls)
+        assertEquals(Ledger.FIRST_WIN, e.cls)
         assertEquals(DayWins.firstId(s.today()), e.reward)
         // Another round (and a restart: decode/encode) makes no second line.
         s.process(); s.st = json.decodeFromString(RpgState.serializer(), json.encodeToString(RpgState.serializer(), s.st)); s.process()
@@ -92,7 +92,7 @@ class P503bTest {
     @Test fun atNightOrInTheCar_theLineWaits_andIsShownOnceLater() {
         val s = sim(manga()); s.calm = true
         s.log(1); s.process()
-        val e = s.st.vault.entries.single { it.cls == DayWins.FIRST }
+        val e = s.st.vault.entries.single { it.cls == Ledger.FIRST_WIN }
         assertEquals(Vault.WAITING, e.state)
         val gold = s.st.gold; val claimed = s.st.claimed; val ledger = s.st.ledger
         val woke = Vault.wake(s.st.vault)
@@ -143,6 +143,47 @@ class P503bTest {
         assertTrue(Vault.takeBig(v2).second.isEmpty())
         // A level reached again (after an Undo) is not celebrated twice.
         assertTrue(Vault.big(v2, "vault:level:5", null, BigMoment("level", "Level 5!", "x"), false, t0 + 9) === v2)
+    }
+
+    private fun ev(id: String, kind: String, gold: Int = 0, tier: Int = 1, label: String = "x") = RpgEvent(id, kind, gold, 0, null, label, tier = tier)
+    private fun epic() = Stickers.all.first { it.rarity == Rarity.EPIC }
+
+    @Test fun roundMoments_aRareStickerFromAKillOrALuckyFindGetsItsOwnLine() {
+        val kill = ev("kill:9:1", "kill", gold = 300, label = "Defeated Test")
+        val lucky = ev("lucky:5", "lucky", gold = 0)
+        val ms = Vault.roundMoments(false, 7, "Monk", levelUp = true, startText = "", kills = listOf(kill), comp = null, rare = listOf(kill to epic(), lucky to epic()))
+        val ids = ms.map { it.first.first }
+        assertEquals(listOf("vault:level:7", "vault:kill:9:1", "vault:sticker:kill:9:1", "vault:sticker:lucky:5"), ids)
+        assertEquals(listOf(null, "kill:9:1", "kill:9:1", "lucky:5"), ms.map { it.first.second })
+        // Through the round's steps: the lucky find's small line and its sticker's big line both exist and both play.
+        var v = Vault.surprise(RewardVault(1), "lucky:5", "lucky", "Lucky find!", "Epic sticker", calm = false, now = t0)
+        ms.forEach { (p, m) -> v = Vault.big(v, p.first, p.second, m, calm = false, now = t0) }
+        assertEquals(5, v.entries.size)
+        assertEquals(4, Vault.takeBig(v).second.size)
+        // Undo of the lucky find takes back both of its lines.
+        assertEquals(listOf("vault:lucky:5", "vault:sticker:lucky:5"), Vault.revoke(v, setOf("lucky:5")).entries.filter { it.state == Vault.REVOKED }.map { it.id })
+    }
+
+    @Test fun roundMoments_firstTimeManyKillsAndTheFreezeFix() {
+        assertEquals(listOf("vault:start"), Vault.roundMoments(true, 3, "Monk", false, "start", emptyList(), null, emptyList()).map { it.first.first })
+        val kills = (1..4).map { ev("kill:$it:1", "kill", gold = 10) }
+        val ms = Vault.roundMoments(false, 3, "Monk", false, "", kills, ev("comp:1", "comp", label = "2 freezes back"), emptyList())
+        assertEquals(listOf("vault:kills:kill:1:1", "vault:comp:1"), ms.map { it.first.first })
+        assertEquals("4 bosses defeated!", ms[0].second.title)
+        assertEquals(listOf("kill", "freeze"), ms.map { it.second.kind })
+    }
+
+    @Test fun unseenSmallLinesAreCapped_bigOnesNever() {
+        val v = RewardVault(1, (1..Vault.MAX_UNSEEN_SMALL + 3).map { line("vault:s$it", Vault.READY, t0 + it) } + line("vault:b", Vault.READY, t0, big = true))
+        val f = Vault.fold(v, t0 + 10_000)
+        assertEquals(Vault.MAX_UNSEEN_SMALL, f.entries.count { !it.big })
+        assertEquals(3, f.folded)
+        assertTrue(f.entries.any { it.id == "vault:b" } && f.entries.none { it.id == "vault:s1" })
+    }
+
+    @Test fun aProfileRecoveryKeepsThePhonesUnseenBigLines() {
+        val v = RewardVault(1, listOf(line("vault:k", Vault.READY, t0 - 5, big = true)))
+        assertEquals(Vault.READY, Ledger.afterRestore(hero().copy(vault = v), t0, "recovery").vault.entries.single().state)
     }
 
     // ------------------------------------------------------------------ four levels (FQ10 B, D184 defaults)
@@ -202,7 +243,7 @@ class P503bTest {
         s.log(1); s.process()
         assertEquals(0, s.st.vault.version)
         assertEquals(2, s.st.stash.size)
-        assertEquals(1, s.st.vault.entries.count { it.cls == DayWins.FIRST })
+        assertEquals(1, s.st.vault.entries.count { it.cls == Ledger.FIRST_WIN })
         s.moveOk = true; s.process()
         assertEquals(Vault.VERSION, s.st.vault.version)
         assertTrue(s.st.stash.isEmpty())

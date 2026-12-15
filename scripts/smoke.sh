@@ -3466,12 +3466,12 @@ p503b_fail=0
 p503b() { if [ "$2" = "$3" ]; then echo "P5-03b ok: $1"; else echo "P5-03b FAILED: $1 (got '$2', expected '$3')"; p503b_fail=$((p503b_fail + 1)); fi; }
 if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
 adb shell input keyevent KEYCODE_HOME; sleep 2
-r=$(hook --es test_p503b "round,quiet,big"); l0=$(val "$r" LEGACY)
+r=$(hook --es test_p503b "round,quiet,big"); l0=$(val "$r" LEGACY); k0=$(val "$r" SAFETY_N)
 r=$(hook --es test_p503b "legacy,fault:copy,round"); echo "$r" | grep -E "^(ROUND|VAULT_VERSION|STASH|PENDING_PLAIN|LEGACY|GOLD|CLAIMS|AUDIT)="
-p503b "a refused safety copy moves nothing; the old lines stay" "$(val "$r" VAULT_VERSION)/$(val "$r" STASH)/$(val "$r" PENDING_PLAIN)/$(val "$r" LEGACY)" "0/2/1/$l0"
+p503b "a refused safety copy moves nothing; the old lines stay; no copy written" "$(val "$r" VAULT_VERSION)/$(val "$r" STASH)/$(val "$r" PENDING_PLAIN)/$(val "$r" LEGACY)/$(val "$r" SAFETY_N)" "0/2/1/$l0/$k0"
 g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS)
-r=$(hook --es test_p503b "round"); echo "$r" | grep -E "^(ROUND|VAULT_VERSION|STASH|PENDING_PLAIN|LEGACY|SAFETY|GOLD|CLAIMS|AUDIT)="
-p503b "with its checked copy the old lines move in once, as legacy lines" "$(val "$r" SAFETY)/$(val "$r" VAULT_VERSION)/$(val "$r" STASH)/$(val "$r" PENDING_PLAIN)/$(val "$r" LEGACY)" "true/1/0/0/$((l0 + 3))"
+r=$(hook --es test_p503b "round"); echo "$r" | grep -E "^(ROUND|VAULT_VERSION|STASH|PENDING_PLAIN|LEGACY|SAFETY_N|GOLD|CLAIMS|AUDIT)="
+p503b "with its own new checked copy the old lines move in once, as legacy lines" "$([ "$(val "$r" SAFETY_N)" != "$k0" ] && echo new || echo old)/$(val "$r" VAULT_VERSION)/$(val "$r" STASH)/$(val "$r" PENDING_PLAIN)/$(val "$r" LEGACY)" "new/1/0/0/$((l0 + 3))"
 p503b "the move pays and takes nothing; ledger clean" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$g0/$c0/true"
 r=$(hook --es test_p503b "round"); echo "$r" | grep -E "^(LEGACY)="
 p503b "a second round moves nothing again" "$(val "$r" LEGACY)" "$((l0 + 3))"
@@ -3479,6 +3479,11 @@ r=$(hook --es test_p503b "big,waitline,quiet"); echo "$r" | grep -E "^(BIG_SHOWN
 p503b "the old big moment plays once; the waiting and old stash lines are handed over once" "$(val "$r" BIG_SHOWN)/$(val "$r" QUIET_SHOWN)/$(val "$r" WAITING)/$(val "$r" UNSEEN)" "1/3/0/0"
 r=$(hook --es test_p503b "quiet,big"); echo "$r" | grep -E "^(BIG_SHOWN|QUIET_SHOWN)="
 p503b "nothing is shown twice" "$(val "$r" BIG_SHOWN)/$(val "$r" QUIET_SHOWN)" "0/0"
+# A real reward round (the +1 button's path) writes the vault line of today's first win itself (producer, not a hook).
+hook --es test_p503a "freshday,on,plus" > /dev/null
+r=$(hook --es test_p503b "token"); echo "$r" | grep -E "^(FIRST_LINE)="
+p503b "the real round wrote today's first-win line (shown now or waiting)" "$(val "$r" FIRST_LINE | sed -e 's/^revealed:/shown:/' -e 's/^waiting:/shown:/')" "shown:first-win"
+hook --es test_p503a "off" > /dev/null
 r=$(hook --es test_p503b "waitline,token,reveal"); echo "$r" | grep -E "^(REVEAL|UNSEEN|GOLD|CLAIMS|CLOUD_HAS_VAULT|AUDIT)="
 p503b "Reveal all with the card's token reveals; pays nothing; never online" "$(val "$r" REVEAL)/$(val "$r" UNSEEN)/$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" CLOUD_HAS_VAULT)/$(val "$r" AUDIT)" "true/0/$g0/$c0/false/true"
 r=$(hook --es test_p503b "waitline"); n=$(val "$r" ENTRIES)
