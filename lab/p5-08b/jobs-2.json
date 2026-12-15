@@ -1,0 +1,164 @@
+{
+ "note": "P5-08b companions 4-6 (D331): original creatures by genre x 1 evolution sheet + 4 piece sheets, D314 epic forms; never a title.",
+ "jobs": [
+  {
+   "key": "c4-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original four-legged crystal-and-stone guardian tortoise-lizard: slate-blue stone skin, a shell of blue crystals, glowing cyan eyes. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is clearly more epic than the last, with a new silhouette and new features, not just bigger: (1) the hatchling: small and round, a soft shell with three tiny crystals, short legs; (2) the climber: longer neck and legs, more crystals on the shell, a short spiked tail; (3) the bastion: big and heavy, a tall crystal shell like a fortress, stone horns, cyan light between the plates; (4) the colossus: a huge mythic guardian, a towering crystal crown of spires on its shell, runes glowing along its legs, a long armoured tail. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c4-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged crystal-and-stone guardian tortoise-lizard: slate-blue stone skin, a shell of blue crystals, glowing cyan eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the hatchling: small and round, a soft shell with three tiny crystals, short legs, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c4-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged crystal-and-stone guardian tortoise-lizard: slate-blue stone skin, a shell of blue crystals, glowing cyan eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the climber: longer neck and legs, more crystals on the shell, a short spiked tail, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c4-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged crystal-and-stone guardian tortoise-lizard: slate-blue stone skin, a shell of blue crystals, glowing cyan eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the bastion: big and heavy, a tall crystal shell like a fortress, stone horns, cyan light between the plates, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c4-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged crystal-and-stone guardian tortoise-lizard: slate-blue stone skin, a shell of blue crystals, glowing cyan eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the colossus: a huge mythic guardian, a towering crystal crown of spires on its shell, runes glowing along its legs, a long armoured tail, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c5-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original four-legged neon-striped wolf spirit: charcoal-black fur, electric magenta and teal stripes, white eyes with a teal glow. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is clearly more epic than the last, with a new silhouette and new features, not just bigger: (1) the pup: small and fluffy, faint thin stripes, big ears; (2) the runner: lean and fast, longer legs, brighter stripes, a sleek tail with a teal tip; (3) the alpha: big and powerful, a short spiky mane, stripes glowing strongly, light metal shoulder plates; (4) the apex: a huge mythic wolf, a crown of glowing light-blade horns, a flowing mane of neon light, ornate plates, two long glowing tails. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c5-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged neon-striped wolf spirit: charcoal-black fur, electric magenta and teal stripes, white eyes with a teal glow. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the pup: small and fluffy, faint thin stripes, big ears, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c5-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged neon-striped wolf spirit: charcoal-black fur, electric magenta and teal stripes, white eyes with a teal glow. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the runner: lean and fast, longer legs, brighter stripes, a sleek tail with a teal tip, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c5-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged neon-striped wolf spirit: charcoal-black fur, electric magenta and teal stripes, white eyes with a teal glow. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the alpha: big and powerful, a short spiky mane, stripes glowing strongly, light metal shoulder plates, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c5-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original four-legged neon-striped wolf spirit: charcoal-black fur, electric magenta and teal stripes, white eyes with a teal glow. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the apex: a huge mythic wolf, a crown of glowing light-blade horns, a flowing mane of neon light, ornate plates, two long glowing tails, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c6-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original raven-like bird of shadows: glossy black feathers with a violet sheen, a silver beak, piercing red eyes. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is clearly more epic than the last, with a new silhouette and new features, not just bigger: (1) the fledgling: small and scruffy, round body covered in soft down, short stubby wings, no crest, a short tail; (2) the trickster: sleeker, longer wings, a small ragged crest, violet sheen getting stronger; (3) the night lord: large and proud, wide wings with violet-glowing edges, a tall dark crest, long tail feathers; (4) the eclipse: a majestic mythic raven, a crest like a dark crown, wings trailing faint violet mist, a clean strong silhouette (not busy). Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c6-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven-like bird of shadows: glossy black feathers with a violet sheen, a silver beak, piercing red eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the fledgling: small and scruffy, round body covered in soft down, short stubby wings, no crest, a short tail, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c6-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven-like bird of shadows: glossy black feathers with a violet sheen, a silver beak, piercing red eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the trickster: sleeker, longer wings, a small ragged crest, violet sheen getting stronger, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c6-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven-like bird of shadows: glossy black feathers with a violet sheen, a silver beak, piercing red eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the night lord: large and proud, wide wings with violet-glowing edges, a tall dark crest, long tail feathers, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "c6-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:c6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven-like bird of shadows: glossy black feathers with a violet sheen, a silver beak, piercing red eyes. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the eclipse: a majestic mythic raven, a crest like a dark crown, wings trailing faint violet mist, a clean strong silhouette (not busy), exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic fantasy tone (like a serious creature-evolution design, not cute), no text, no letters, no logos, no watermark, no frame."
+  }
+ ]
+}
