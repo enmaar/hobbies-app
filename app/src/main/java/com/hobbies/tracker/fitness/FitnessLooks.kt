@@ -33,20 +33,23 @@ object FitnessLooks {
 
     /** A strength look's id, job token and record: all from the box key, so the same stage is always the same look and job. */
     fun look(key: String, hid: String, ver: Int, stage: Int, now: Long): FitnessLook {
-        val t = FitnessLook.key(ver, stage)
-        return FitnessLook(Wardrobe.lookId(key, hid, ver, t), ver, stage, Wardrobe.jobTrigger(key, hid, ver, t).drop(1), now)
+        val t = FitnessLook.key(hid, ver, stage)
+        return FitnessLook(Wardrobe.lookId(key, hid, ver, t), hid, ver, stage, Wardrobe.jobTrigger(key, hid, ver, t).drop(1), now)
     }
 
-    fun list(v: HabitView): List<FitnessLook> = v.extra.filter { it.kind == FitnessLook.KIND && !it.deleted }
+    /** This hero's strength looks ([hid]; null = every hero's, for the box's own bookkeeping only). */
+    fun list(v: HabitView, hid: String?): List<FitnessLook> = all(v).filter { hid == null || it.hid == hid }
+
+    private fun all(v: HabitView): List<FitnessLook> = v.extra.filter { it.kind == FitnessLook.KIND && !it.deleted }
         .mapNotNull { r -> runCatching { json.decodeFromString(FitnessLook.serializer(), r.body) }.getOrNull()?.takeIf { it.valid() } }
 
-    private fun FitnessLook.valid() = Wardrobe.ID.matches(wlk) && FitnessLook.TOKEN.matches(token) && v >= 1 && stage in 1..5
+    private fun FitnessLook.valid() = Wardrobe.ID.matches(wlk) && hid.isNotEmpty() && FitnessLook.TOKEN.matches(token) && v >= 1 && stage in 1..5
 
     /** What the Hero page shows: only while the fitness habit is on (like its XP, D161); the records are kept when off. */
-    fun shown(v: HabitView): List<FitnessLook> = if (FitnessView.settings(v).on) list(v) else emptyList()
+    fun shown(v: HabitView, hid: String): List<FitnessLook> = if (FitnessView.settings(v).on) list(v, hid) else emptyList()
 
     /** The READY fitness looks' ids (what may be worn by its opaque id). */
-    fun privateIds(v: HabitView): Set<String> = list(v).filter { it.state == Wardrobe.READY }.map { it.wlk }.toSet()
+    fun privateIds(v: HabitView, hid: String): Set<String> = list(v, hid).filter { it.state == Wardrobe.READY }.map { it.wlk }.toSet()
 
     /**
      * The strength stages that get a look for version [ver]: claimed AFTER the wardrobe started and after the version was
@@ -55,12 +58,12 @@ object FitnessLooks {
     fun stagesDue(v: HabitView, st: RpgState, ver: IdentityVersion): List<Int> {
         if (!Wardrobe.active(st)) return emptyList()
         val from = maxOf(st.wardrobe.from, ver.approvedAt)
-        val have = list(v).filter { it.v == ver.v }.map { it.stage }.toSet()
+        val have = list(v, st.identity.id).filter { it.v == ver.v }.map { it.stage }.toSet()
         return (1..5).filter { n -> v.claims[FitnessIds.muscle(n)]?.let { it.at >= from } == true && n !in have }
     }
 
     fun record(look: FitnessLook, now: Long, createdAt: Long = now) = PrivateRecord(
-        HabitIds.recordId(FitnessLook.key(look.v, look.stage)), FitnessLook.KIND, createdAt, now, false, json.encodeToString(FitnessLook.serializer(), look),
+        HabitIds.recordId(FitnessLook.key(look.hid, look.v, look.stage)), FitnessLook.KIND, createdAt, now, false, json.encodeToString(FitnessLook.serializer(), look),
     )
 
     private fun newKey(): String = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -88,17 +91,17 @@ object FitnessLooks {
                 }
                 Habits.refresh(c)
             }
-            return list(Habits.view.value).filter { it.v == ver.v && it.state == Wardrobe.PENDING }.map { "t${it.token}" }
+            return list(Habits.view.value, hid).filter { it.v == ver.v && it.state == Wardrobe.PENDING }.map { "t${it.token}" }
         }
 
-        override suspend fun attach(ver: IdentityVersion, ready: Map<String, LookPicture>) {
+        override suspend fun attach(ver: IdentityVersion, hid: String, ready: Map<String, LookPicture>) {
             if (ready.isEmpty() || !PrivateBox.isOn(c)) return
             val now = System.currentTimeMillis()
             PrivateBox.engine(c).change(null, HabitIds::isValid) { content ->
                 val recs = content.records.filter { it.kind == FitnessLook.KIND && !it.deleted }.mapNotNull { old ->
                     val cur = runCatching { json.decodeFromString(FitnessLook.serializer(), old.body) }.getOrNull() ?: return@mapNotNull null
                     val p = ready["t${cur.token}"]
-                    if (cur.v != ver.v || cur.state == Wardrobe.READY || p == null) null
+                    if (cur.hid != hid || cur.v != ver.v || cur.state == Wardrobe.READY || p == null) null
                     else record(cur.copy(asset = p.asset, version = p.version, sha256 = p.sha256, state = Wardrobe.READY), now, old.createdAt)
                 }
                 if (recs.isEmpty()) null else BoxChange(recs)
@@ -106,6 +109,6 @@ object FitnessLooks {
             Habits.refresh(c)
         }
 
-        override fun readyCount(v: Int): Int = list(Habits.view.value).count { it.v == v && it.state == Wardrobe.READY }
+        override fun readyCount(hid: String, v: Int): Int = list(Habits.view.value, hid).count { it.v == v && it.state == Wardrobe.READY }
     }
 }

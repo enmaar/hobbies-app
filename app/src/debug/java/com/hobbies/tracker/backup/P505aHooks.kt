@@ -100,9 +100,9 @@ object P505aHooks {
             }
             cmd == "fit:wear" -> {
                 val v = Habits.view.value
-                val pick = FitnessLooks.list(v).filter { it.state == Wardrobe.READY }.maxByOrNull { it.at }
+                val pick = FitnessLooks.list(v, store.state.value.identity.id).filter { it.state == Wardrobe.READY }.maxByOrNull { it.at }
                 val lv = level()
-                line("WEAR", pick?.let { p -> store.changeWardrobe(tok()) { Wardrobe.wear(it, Wardrobe.LOOK, p.wlk, Wardrobe.tiers(it, lv), FitnessLooks.privateIds(v)) } } ?: "none")
+                line("WEAR", pick?.let { p -> store.changeWardrobe(tok()) { Wardrobe.wear(it, Wardrobe.LOOK, p.wlk, Wardrobe.tiers(it, lv), FitnessLooks.privateIds(v, store.state.value.identity.id)) } } ?: "none")
             }
             cmd == "merge" -> {
                 val before = store.state.value.wardrobe
@@ -134,8 +134,8 @@ object P505aHooks {
         val lv = level()
         Habits.refresh(app)
         val hv = Habits.view.value
-        val fit = FitnessLooks.list(hv)
-        val worn = Wardrobe.worn(st, Wardrobe.tiers(st, lv), FitnessLooks.privateIds(hv))
+        val fit = FitnessLooks.list(hv, st.identity.id)
+        val worn = Wardrobe.worn(st, Wardrobe.tiers(st, lv), FitnessLooks.privateIds(hv, st.identity.id))
         line("WORN", "${worn.weapon}/${worn.armor}/${worn.home}/${if (worn.look != null) "look" else "power"}")
         val cloud = store.cloudJson(st).toString()
         line("CLOUD_WORN", cloud.contains("\"wornHome\""))

@@ -355,7 +355,7 @@ object HeroCreator {
         val w = st.wardrobe
         if (w.v == 0) return emptyList()
         val mine = w.looks.filter { it.identityV == v && it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.asset != null }.map { Triple(it.id, it.at, it.asset!! to it.version) } +
-            fitness.filter { it.v == v && it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.asset != null }.map { Triple(it.wlk, it.at, it.asset!! to it.version) }
+            fitness.filter { it.hid == st.identity.id && it.v == v && it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.asset != null }.map { Triple(it.wlk, it.at, it.asset!! to it.version) }
         val pinned = w.shown[com.hobbies.tracker.rpg.Wardrobe.LOOK]?.let { id -> mine.firstOrNull { it.first == id } }
         return (listOfNotNull(pinned) + mine.sortedByDescending { it.second }).map { it.third }.distinct()
     }

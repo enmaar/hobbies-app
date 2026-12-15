@@ -44,13 +44,13 @@ class P505aFitnessTest {
         assertEquals("stage 1 before activation: baseline only; stage 2 after: one look; the bonus never", listOf(2), FitnessLooks.stagesDue(view(mapOf(1 to t0 - 1, 2 to t0 + 5)), st, ver))
         val look = FitnessLooks.look(box, hid, 1, 2, t0 + 6)
         assertTrue("recorded once: due no more", FitnessLooks.stagesDue(view(mapOf(1 to t0 - 1, 2 to t0 + 5), listOf(look)), st, ver).isEmpty())
-        assertEquals(listOf(look), FitnessLooks.list(view(emptyMap(), listOf(look))))
+        assertEquals(listOf(look), FitnessLooks.list(view(emptyMap(), listOf(look)), hid))
         assertEquals("one record per version and stage", FitnessLooks.record(look, t0).id, FitnessLooks.record(look.copy(token = "fedcba9876543210"), t0 + 1).id)
         assertTrue("not started: nothing", FitnessLooks.stagesDue(view(mapOf(2 to t0 + 5)), st.copy(wardrobe = com.hobbies.tracker.rpg.WardrobeState()), ver).isEmpty())
         // A missed week removes nothing: the look record stays whatever the claims say.
-        assertEquals(1, FitnessLooks.list(view(emptyMap(), listOf(look), bonus = false)).size)
-        assertTrue("PENDING looks are not wearable", FitnessLooks.privateIds(view(emptyMap(), listOf(look))).isEmpty())
-        assertEquals(setOf(look.wlk), FitnessLooks.privateIds(view(emptyMap(), listOf(look.copy(state = Wardrobe.READY)))))
+        assertEquals(1, FitnessLooks.list(view(emptyMap(), listOf(look), bonus = false), hid).size)
+        assertTrue("PENDING looks are not wearable", FitnessLooks.privateIds(view(emptyMap(), listOf(look)), hid).isEmpty())
+        assertEquals(setOf(look.wlk), FitnessLooks.privateIds(view(emptyMap(), listOf(look.copy(state = Wardrobe.READY))), hid))
     }
 
     @Test fun ac8_idsAndTriggers_fromTheBoxSecret_stableOpaque() {
@@ -59,7 +59,7 @@ class P505aFitnessTest {
         assertTrue(FitnessLook.TOKEN.matches(f.token) && Wardrobe.ID.matches(f.wlk))
         assertTrue("another box key: other id and token", FitnessLooks.look("d".repeat(64), hid, 1, 3, t0).let { it.wlk != f.wlk && it.token != f.token })
         val heroKey = Wardrobe.heroKey(hero())
-        assertTrue("the hero file's key can't make the fitness trigger", Wardrobe.jobTrigger(heroKey, hid, 1, FitnessLook.key(1, 3)) != "t${f.token}")
+        assertTrue("the hero file's key can't make the fitness trigger", Wardrobe.jobTrigger(heroKey, hid, 1, FitnessLook.key(hid, 1, 3)) != "t${f.token}")
         assertTrue("the same shape as every gear look's trigger", Regex("^t[0-9a-f]{16}$").matches("t${f.token}") && Regex("^t[0-9a-f]{16}$").matches(Wardrobe.jobTrigger(heroKey, hid, 1, "w2")))
         assertEquals(box, FitnessLooks.boxKey(view(emptyMap(), key = box)))
         assertNull(FitnessLooks.boxKey(view(emptyMap())))
@@ -69,7 +69,21 @@ class P505aFitnessTest {
     @Test fun ac8_hiddenWhileTheFitnessHabitIsOff_recordsKept() {
         val look = FitnessLooks.look(box, hid, 1, 2, t0).copy(state = Wardrobe.READY)
         val v = view(emptyMap(), listOf(look))
-        assertTrue("fitness off (no settings): nothing shown", FitnessLooks.shown(v).isEmpty())
-        assertEquals("but kept", 1, FitnessLooks.list(v).size)
+        assertTrue("fitness off (no settings): nothing shown", FitnessLooks.shown(v, hid).isEmpty())
+        assertEquals("but kept", 1, FitnessLooks.list(v, hid).size)
+    }
+
+    @Test fun f04_anotherHerosStrengthLooks_neverFound_ownRecordPerHero() {
+        val st = hero()
+        val ver = Identity.shown(st.identity)!!
+        val other = "hid_" + "e".repeat(32)
+        val theirs = FitnessLooks.look(box, other, 1, 2, t0 + 6)
+        val v = view(mapOf(2 to t0 + 5), listOf(theirs))
+        assertTrue("not this hero's", FitnessLooks.list(v, hid).isEmpty())
+        assertEquals("this hero's stage 2 is still due (its own look)", listOf(2), FitnessLooks.stagesDue(v, st, ver))
+        val mine = FitnessLooks.look(box, hid, 1, 2, t0 + 7)
+        assertTrue("one record per hero, version and stage", FitnessLooks.record(mine, t0).id != FitnessLooks.record(theirs, t0).id)
+        assertTrue(mine.wlk != theirs.wlk && mine.token != theirs.token)
+        assertTrue(FitnessLooks.privateIds(view(emptyMap(), listOf(theirs.copy(state = Wardrobe.READY))), hid).isEmpty())
     }
 }

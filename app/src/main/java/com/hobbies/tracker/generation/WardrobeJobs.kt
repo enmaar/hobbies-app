@@ -5,6 +5,7 @@ import com.hobbies.tracker.rpg.Identity
 import com.hobbies.tracker.rpg.IdentityVersion
 import com.hobbies.tracker.rpg.LookPicture
 import com.hobbies.tracker.rpg.PrivateLooks
+import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpg.Wardrobe
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.system.CrashLog
@@ -40,6 +41,21 @@ object WardrobeJobs {
     @Volatile var stopAfterPlanForTest = false
 
     /**
+     * ChatGPT F02 (pure): every look of version [ver] this hero already has a READY picture for in this save history but
+     * the save lost (a restore of an older save, an older online copy), attached again with its own id and peak, also when
+     * the current baseline is later. Never a new request; never a change to a look the save still has.
+     */
+    fun recover(st: RpgState, ver: IdentityVersion, jobs: List<GenJob>, history: String?, sheetSha: String, now: Long): RpgState {
+        if (!Wardrobe.active(st) || history == null) return st
+        val hid = st.identity.id
+        val key = Wardrobe.heroKey(st)
+        return Wardrobe.ALL_TRIGGERS.filter { t -> st.wardrobe.looks.none { it.identityV == ver.v && it.trigger == t } }.foldIndexed(st) { i, acc, t ->
+            val j = ready(jobs, Wardrobe.target(hid, ver.v, Wardrobe.jobTrigger(key, hid, ver.v, t)), history) ?: return@foldIndexed acc
+            Wardrobe.attach(acc, ver.v, t, now + i, sheetSha, { Wardrobe.lookId(key, hid, ver.v, t) }, j.targetAsset, j.storedVersion ?: j.targetVersion, j.asset!!.sha256, j.jobId, recovered = true)
+        }
+    }
+
+    /**
      * Plans the due looks of the shown hero version, runs the queue (the mock answers at once) and attaches every READY
      * picture. Safe to repeat: the same trigger is the same job; a look is never added twice or replaced.
      * Returns the looks of that version that are READY afterwards (hero file and box).
@@ -56,6 +72,10 @@ object WardrobeJobs {
         val key = Wardrobe.heroKey(st0)
         val sheetSha = Identity.picture(ver, "scene")?.sha256 ?: ""
         store.changeWardrobe(token) { Wardrobe.noteVersion(it, ver.v) }
+        // ChatGPT F02: first bring back READY looks the save lost (nothing is asked for them).
+        val h0 = Generation.history(c)
+        val jobs0 = runCatching { q.jobs() }.getOrDefault(emptyList())
+        store.changeWardrobe(token) { recover(it, ver, jobs0, h0, sheetSha, System.currentTimeMillis()) }
         val st = store.state.value
         val due = Wardrobe.triggers(st.wardrobe, ver.v).filter { t -> st.wardrobe.looks.none { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY } }
         due.forEach { t -> runCatching { q.plan(request(hid, ver, Wardrobe.jobTrigger(key, hid, ver.v, t))) }.onFailure { CrashLog.error(c, "wardrobe plan", it) } }
@@ -77,9 +97,9 @@ object WardrobeJobs {
         }
         if (priv != null && fit.isNotEmpty()) {
             val pics = fit.mapNotNull { t -> ready(jobs, Wardrobe.target(hid, ver.v, t), h)?.let { j -> t to LookPicture(j.targetAsset, j.storedVersion ?: j.targetVersion, j.asset!!.sha256) } }.toMap()
-            runCatching { priv.attach(ver, pics) }.onFailure { CrashLog.error(c, "wardrobe private", it) }
+            runCatching { priv.attach(ver, hid, pics) }.onFailure { CrashLog.error(c, "wardrobe private", it) }
         }
         val after = store.state.value.wardrobe.looks.count { it.identityV == ver.v && it.state == Wardrobe.READY }
-        return after + (priv?.let { p -> runCatching { p.readyCount(ver.v) }.getOrDefault(0) } ?: 0)
+        return after + (priv?.let { p -> runCatching { p.readyCount(hid, ver.v) }.getOrDefault(0) } ?: 0)
     }
 }

@@ -237,7 +237,7 @@ class P505aTest {
 
     @Test fun ac8b_fitnessNeverInTheHeroFile_jobKeyOpaque_onlineOnlyTheWornId() {
         var st = on(withHero(base()))
-        val look = FitnessLook(wlk(), 1, 3, "0123456789abcdef", t0 + 6, "evo.$hid.v1.t0123456789abcdef", 1, "%064x".format(5), Wardrobe.READY)
+        val look = FitnessLook(wlk(), hid, 1, 3, "0123456789abcdef", t0 + 6, "evo.$hid.v1.t0123456789abcdef", 1, "%064x".format(5), Wardrobe.READY)
         st = Wardrobe.wear(st, Wardrobe.LOOK, look.wlk, cur(st), setOf(look.wlk))!!
         val heroJson = json.encodeToString(RpgState.serializer(), st)
         assertFalse(heroJson.contains("fitlook")); assertFalse(heroJson.contains("muscle")); assertFalse(heroJson.contains("0123456789abcdef"))
@@ -379,5 +379,78 @@ class P505aTest {
         val noted = Wardrobe.noteVersion(st, 1).wardrobe
         assertEquals("triggers never past the last tier", listOf(Wardrobe.BASE), Wardrobe.triggers(noted, 1))
         assertEquals(listOf(Wardrobe.BASE) + (1..9).map { "w$it" } + (1..3).map { "a$it" }, Wardrobe.triggers(noted.copy(bases = mapOf("1" to WardrobePeak())), 1))
+    }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (7.5, F01–F04)
+
+    @Test fun f01_replaceNeverRewinds_pinsBaselinesStay_readyNeverBackToPending() {
+        var local = Wardrobe.noteVersion(on(withHero(base())), 1)
+        local = Wardrobe.attach(local, 1, Wardrobe.BASE, t0, "x", ::wlk) // still PENDING here
+        local = Wardrobe.wear(local, Wardrobe.WEAPON, "0", cur(local))!!
+        local = Shop.home(local, t0)!!
+        val baseId = local.wardrobe.looks.single().id
+        val remoteReady = WardrobeLook(baseId, Wardrobe.BASE, t0, 1, "x", "evo.$hid.v1.t0", 1, "%064x".format(7), "job_1", Wardrobe.READY)
+        val remote = WardrobeState(v = 1, from = t0 - 50, peak = WardrobePeak(1, 0, 1), shown = mapOf("weapon" to "1", "armor" to "0"),
+            looks = listOf(remoteReady), bases = mapOf("1" to WardrobePeak(5, 5, 5), "2" to WardrobePeak(1, 1, 1)))
+        val r = Wardrobe.forReplace(local.wardrobe, remote)
+        assertEquals("this phone's pin wins; the online copy only fills an empty slot", mapOf("weapon" to "0", "armor" to "0"), r.shown)
+        assertEquals("the established baseline stays", local.wardrobe.bases["1"], r.bases["1"])
+        assertEquals(WardrobePeak(1, 1, 1), r.bases["2"])
+        assertEquals("a READY look never goes back to PENDING", listOf(remoteReady), r.looks)
+        assertNull("the Undo record never survives a replaced ledger", r.buy)
+        assertEquals(t0 - 50, r.from)
+        // The other way round: a local READY look is never replaced by an online PENDING one.
+        val localReady = local.wardrobe.copy(looks = listOf(remoteReady))
+        assertEquals(listOf(remoteReady), Wardrobe.forReplace(localReady, remote.copy(looks = listOf(remoteReady.copy(state = Wardrobe.PENDING, asset = null, sha256 = null)))).looks)
+    }
+
+    @Test fun f02_aRealFormat20Restore_afterEarningLooks_bringsThemBackWithoutAsking() {
+        val f = listOf(File("../test-fixtures/p5-05a/v20-before-wardrobe.json"), File("test-fixtures/p5-05a/v20-before-wardrobe.json")).first { it.exists() }
+        val old = BackupFormat.decodeHero((BackupCheck.inspect(f.readText(), true) as Inspection.Ok).data.rpg!!)
+        val ver = Identity.shown(old.identity)!!
+        val h = GenKeys.historyId(old.startedAt, old.seed)
+        val key = Wardrobe.heroKey(old)
+        val oid = old.identity.id
+        // Earn: started at weapon 0, then weapon 3 and armour band 1, every look READY (one job each).
+        var st = Wardrobe.noteVersion(Wardrobe.activate(old.copy(shards = 0), 1, t0), ver.v)
+        st = st.copy(shards = Gear.shardSteps[3], wardrobe = st.wardrobe.copy(peak = WardrobePeak(3, 3, st.home)))
+        val trig = Wardrobe.triggers(st.wardrobe, ver.v)
+        assertEquals(listOf(Wardrobe.BASE, "w1", "w2", "w3", "a1"), trig)
+        val jobs = trig.mapIndexed { i, t -> val tg = Wardrobe.target(oid, ver.v, Wardrobe.jobTrigger(key, oid, ver.v, t)); job(tg, "e$i", history = h, n = i + 1) }
+        trig.forEachIndexed { i, t -> st = Wardrobe.attach(st, ver.v, t, t0 + i, "", { Wardrobe.lookId(key, oid, ver.v, t) }, jobs[i].targetAsset, 1, jobs[i].asset!!.sha256, jobs[i].jobId) }
+        st = Wardrobe.wear(st, Wardrobe.LOOK, st.wardrobe.looks[2].id, cur(st, 1))!!
+        // Restore the real format-20 backup: no wardrobe; it starts again at today's (lower) numbers.
+        var back = Wardrobe.activate(old.copy(shards = 0), 1, t0 + 100)
+        back = Wardrobe.advance(back, 1, 0, t0 + 100, shownV = ver.v)
+        assertEquals(listOf(Wardrobe.BASE), Wardrobe.due(back.wardrobe, ver.v))
+        val rec = WardrobeJobs.recover(back, ver, jobs, h, "", t0 + 200)
+        assertEquals("every earned look is back, with the same ids (a pin re-made by the owner finds it)", st.wardrobe.looks.map { it.id }.toSet(), rec.wardrobe.looks.map { it.id }.toSet())
+        assertTrue(rec.wardrobe.looks.all { it.state == Wardrobe.READY })
+        assertEquals("the peaks they prove come back", 3, rec.wardrobe.peak.weapon)
+        assertEquals(3, rec.wardrobe.peak.armor)
+        assertTrue("nothing new is asked", Wardrobe.due(rec.wardrobe, ver.v).isEmpty())
+        assertEquals("a second pass changes nothing", rec, WardrobeJobs.recover(rec, ver, jobs, h, "", t0 + 300))
+        assertEquals("another save history's jobs never count", back, WardrobeJobs.recover(back, ver, jobs, GenKeys.historyId(1, 2), "", t0 + 200))
+        assertEquals("nothing else in the hero changed", back.copy(wardrobe = WardrobeState()), rec.copy(wardrobe = WardrobeState()))
+    }
+
+    @Test fun f03_undoNeedsTheWholePurchase_timeAndPrice() {
+        val bought = Shop.home(on(base()), t0)!!
+        val b = bought.wardrobe.buy!!
+        assertTrue(Wardrobe.undoHome(bought.copy(wardrobe = bought.wardrobe.copy(buy = b.copy(at = t0 + 1))), t0 + 2) is Wardrobe.Undo.No)
+        assertTrue(Wardrobe.undoHome(bought.copy(wardrobe = bought.wardrobe.copy(buy = b.copy(cost = b.cost + 500))), t0 + 2) is Wardrobe.Undo.No)
+        assertTrue(Wardrobe.undoHome(bought, t0 + 2) is Wardrobe.Undo.Ok)
+        // A replaced hero (online) never keeps an Undo record that points into a ledger it no longer has.
+        assertNull(Wardrobe.forReplace(bought.wardrobe, bought.wardrobe.copy(buy = null)).buy)
+        assertNull(Wardrobe.forReplace(bought.wardrobe, WardrobeState(v = 1), sameHero = false).buy)
+    }
+
+    @Test fun f04_idsBoundToTheImmutableHeroId_notTheSeed() {
+        val a = withHero(base())
+        assertEquals("a new seed (replaced hero) keeps every id and job", Wardrobe.heroKey(a), Wardrobe.heroKey(a.copy(seed = 99)))
+        val other = a.copy(identity = a.identity.copy(id = "hid_" + "c".repeat(32)))
+        assertTrue(Wardrobe.heroKey(a) != Wardrobe.heroKey(other))
+        val look = FitnessLook(wlk(), "hid_" + "c".repeat(32), 1, 2, "0123456789abcdef", t0, "evo.x.v1.t0123456789abcdef", 1, "%064x".format(5), Wardrobe.READY)
+        assertTrue("another hero's strength look is never drawn here", HeroCreator.lookChain(Wardrobe.wear(on(a), Wardrobe.LOOK, look.wlk, cur(a), setOf(look.wlk))!!, 1, listOf(look)).isEmpty())
     }
 }

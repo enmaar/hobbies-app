@@ -141,7 +141,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val cosmetic = remember(habitView) { heroCosmetic() }
     // P5-05a: the fitness looks live only in the private box (read here on the phone, never saved in the hero file).
     // Review r1: like private XP (D161), they show only while the fitness habit is on (the data is kept).
-    val fitnessLooks = remember(habitView) { com.hobbies.tracker.fitness.FitnessLooks.shown(habitView) }
+    val fitnessLooks = remember(habitView, st.identity.id) { com.hobbies.tracker.fitness.FitnessLooks.shown(habitView, st.identity.id) }
     // P5-05a (Hobbies Test only, C06): due evolution looks are planned once and their mock pictures attached. Never in the
     // car or at bedtime (nothing is fetched then); safe to repeat (one job per trigger forever).
     val calmNow = com.hobbies.tracker.generation.HeroCreator.calm(prefs)

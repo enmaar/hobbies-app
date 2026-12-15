@@ -217,10 +217,12 @@ object Wardrobe {
      * change to a READY look (no automatic overwrite), never a removal. [newId] is called only for a new look.
      */
     fun attach(st: RpgState, v: Int, trigger: String, at: Long, sheetSha: String, newId: () -> String,
-               asset: String? = null, version: Int = 0, sha256: String? = null, job: String? = null): RpgState {
+               asset: String? = null, version: Int = 0, sha256: String? = null, job: String? = null, recovered: Boolean = false): RpgState {
         if (!active(st) || !TRIGGER.matches(trigger) || v < 1) return st
         val w = st.wardrobe
-        if (trigger !in triggers(w, v)) return st
+        // ChatGPT F02: a READY picture this hero earned before (found in its own save history's jobs) comes back also when
+        // a restore of an older save set a later baseline; only READY ones, never a new request.
+        if (trigger !in triggers(w, v) && !(recovered && asset != null && sha256 != null)) return st
         val old = w.looks.firstOrNull { it.identityV == v && it.trigger == trigger }
         val ready = asset != null && sha256 != null
         val looks = when {
@@ -228,8 +230,21 @@ object Wardrobe {
             old.state == PENDING && ready -> w.looks.map { if (it === old) it.copy(asset = asset, version = version, sha256 = sha256, job = job, state = READY) else it }
             else -> return st
         }
-        return st.copy(wardrobe = w.copy(looks = looks))
+        // ChatGPT F02: a recovered look also brings back what it proves was reached (owned never goes down).
+        val peak = if (!recovered || old != null) w.peak else when {
+            trigger.startsWith("w") -> w.peak.copy(weapon = maxOf(w.peak.weapon, trigger.drop(1).toInt()))
+            trigger.startsWith("a") -> w.peak.copy(armor = maxOf(w.peak.armor, 3 * trigger.drop(1).toInt()))
+            else -> w.peak
+        }
+        // A recovered look never makes the triggers below it new: the version's baseline rises with it (no new request).
+        val vb = w.bases[v.toString()]
+        val bases = if (peak == w.peak || vb == null) w.bases
+            else w.bases + (v.toString() to WardrobePeak(maxOf(vb.weapon, peak.weapon), maxOf(vb.armor, peak.armor), vb.home))
+        return st.copy(wardrobe = w.copy(looks = looks, peak = peak, bases = bases))
     }
+
+    /** Every trigger a version can ever have (the recovery scan of ChatGPT F02). */
+    val ALL_TRIGGERS: List<String> = listOf(BASE) + (1..9).map { "w$it" } + (1..3).map { "a$it" }
 
     /**
      * Review r1: stable, opaque ids. The same hero, version and trigger always get the same look id (a look re-attached
@@ -239,7 +254,8 @@ object Wardrobe {
      */
     fun lookId(key: String, hid: String, v: Int, trigger: String) = "wlk_" + hmac(key, "look:$hid:v$v:$trigger").take(32)
     fun jobTrigger(key: String, hid: String, v: Int, trigger: String) = "t" + hmac(key, "job:$hid:v$v:$trigger").take(16)
-    fun heroKey(st: RpgState) = "wardrobe:${st.seed}"
+    /** ChatGPT F04: keyed by the immutable hero id (never the seed, so a replaced hero keeps every id and job). */
+    fun heroKey(st: RpgState) = "wardrobe:${st.identity.id}"
 
     private fun hmac(key: String, msg: String): String =
         Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256")) }
@@ -264,7 +280,8 @@ object Wardrobe {
         if (now - b.at !in 0 until UNDO_MS) return Undo.No("Undo is only possible for 2 minutes after buying.")
         if (st.home != b.n) return Undo.No("Your home changed since, so this can't be undone.")
         val entries = st.ledger.entries
-        if (entries.none { it.seq == b.seq && it.ref == b.ref && it.cls == Ledger.SPEND }) return Undo.No("This purchase can't be found any more, so it can't be undone.")
+        // ChatGPT F03: the whole purchase must match (number, ref, class, time and exact price), else no refund.
+        if (b.cost <= 0 || entries.none { it.seq == b.seq && it.ref == b.ref && it.cls == Ledger.SPEND && it.at == b.at && it.d.gold == -b.cost }) return Undo.No("This purchase can't be found any more, so it can't be undone.")
         // Review r1: refused after ANY later gold-lowering line (a purchase, a surprise take-back, a correction) or any later
         // purchase, so an Undo can never give back gold that was already used or taken back (no farming).
         if (entries.any { it.seq > b.seq && (it.d.gold < 0 || it.cls == Ledger.SPEND) }) return Undo.No("Your gold changed since, so this can't be undone.")
@@ -283,19 +300,36 @@ object Wardrobe {
     fun forMerge(local: WardrobeState, @Suppress("UNUSED_PARAMETER") remote: WardrobeState): WardrobeState = local
 
     /**
-     * A hero replaced by the online profile: an empty phone takes the online wardrobe; otherwise the online one (newer
-     * pointers) with every local look kept first (append-only, never lost or swapped), the online looks added only when
-     * it is the same hero ([sameHero]: the identity kept is the online one's), and the higher peak. Another hero online
-     * (the phone keeps its own identity, P5-04a) never brings its looks or pointers here.
+     * A hero replaced by the online profile (ChatGPT F01/F03). Nothing is rewound: this phone's pins win (the online copy
+     * only fills a slot the phone has none for), its baselines stay (the online one only for a version the phone hasn't
+     * noted), every look is kept and a READY look never goes back to PENDING (per version and trigger the READY one wins,
+     * else this phone's), peaks are the higher, auras the union, re-buy counts the higher. The Undo record is dropped: the
+     * ledger it points into is replaced, so no purchase can be refunded against another ledger. Another hero online
+     * ([sameHero] false: the phone keeps its own identity, P5-04a) never brings its looks, pins or baselines here.
      */
-    fun forReplace(local: WardrobeState, remote: WardrobeState, sameHero: Boolean = true): WardrobeState = when {
-        local.empty -> if (sameHero) remote else local
-        remote.empty || !sameHero -> local
-        else -> remote.copy(
-            looks = local.looks + remote.looks.filter { r -> local.looks.none { it.id == r.id || (it.identityV == r.identityV && it.trigger == r.trigger) } },
+    fun forReplace(local: WardrobeState, remote: WardrobeState, sameHero: Boolean = true): WardrobeState {
+        if (!sameHero || remote.empty) return local.copy(buy = null)
+        if (local.empty) return remote.copy(buy = null)
+        val keys = (local.looks + remote.looks).map { it.identityV to it.trigger }.distinct()
+        val looks = keys.map { k ->
+            val l = local.looks.firstOrNull { (it.identityV to it.trigger) == k }
+            val r = remote.looks.firstOrNull { (it.identityV to it.trigger) == k }
+            when {
+                l == null -> r!!
+                r == null -> l
+                l.state != READY && r.state == READY -> r
+                else -> l
+            }
+        }
+        return local.copy(
+            v = maxOf(local.v, remote.v),
+            from = listOf(local.from, remote.from).filter { it > 0 }.minOrNull() ?: 0,
             peak = WardrobePeak(maxOf(local.peak.weapon, remote.peak.weapon), maxOf(local.peak.armor, remote.peak.armor), maxOf(local.peak.home, remote.peak.home)),
-            bases = local.bases + remote.bases,
-            earned = (remote.earned + local.earned).distinct(),
+            shown = remote.shown + local.shown,
+            looks = looks,
+            bases = remote.bases + local.bases,
+            buy = null,
+            earned = (local.earned + remote.earned).distinct(),
             rebuys = (local.rebuys.keys + remote.rebuys.keys).associateWith { maxOf(local.rebuys[it] ?: 0, remote.rebuys[it] ?: 0) },
         )
     }
@@ -320,6 +354,8 @@ object Wardrobe {
 @Serializable
 data class FitnessLook(
     val wlk: String,
+    /** ChatGPT F04: the hero it belongs to (another hero with the same version number never finds it). */
+    val hid: String,
     val v: Int,
     val stage: Int,
     /** Opaque 16-hex token: the job key's trigger part (`t<token>`, like every look's job), so no stage is readable outside the box. */
@@ -332,7 +368,7 @@ data class FitnessLook(
 ) {
     companion object {
         const val KIND = "habit.fitlook"
-        fun key(v: Int, stage: Int) = "fitlook:v$v:s$stage"
+        fun key(hid: String, v: Int, stage: Int) = "fitlook:$hid:v$v:s$stage"
         val TOKEN = Regex("^[0-9a-f]{16}$")
     }
 }
@@ -349,6 +385,6 @@ interface PrivateLooks {
     /** Writes the newly due private looks of [ver] (in the box) and returns every pending one's opaque job trigger. */
     suspend fun plan(st: RpgState, ver: IdentityVersion, hid: String): List<String>
     /** Marks READY the private looks of [ver] whose job trigger has a picture in [ready]. */
-    suspend fun attach(ver: IdentityVersion, ready: Map<String, LookPicture>)
-    fun readyCount(v: Int): Int
+    suspend fun attach(ver: IdentityVersion, hid: String, ready: Map<String, LookPicture>)
+    fun readyCount(hid: String, v: Int): Int
 }

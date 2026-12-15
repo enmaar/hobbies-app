@@ -3754,6 +3754,10 @@ r=$(hook --es test_p505a "strip,pump"); echo "$r" | grep -E "^(READY|LOOKS|EVO_J
 p505a "looks the save lost are re-attached from their jobs, nothing asked again" "$(val "$r" READY)/$(val "$r" LOOKS)/$(val "$r" EVO_JOBS)" "$nt/$nt/$nt"
 r=$(hook --es test_p505a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ACTIVE|AUDIT)="
 p505a "restore brings the wardrobe back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ACTIVE)/$(val "$r" AUDIT)" "Restored/true/true/true"
+# ChatGPT F02: a save without the wardrobe (as a format-20 restore leaves it) starts again at today's numbers; every look
+# this hero already had comes back from its READY job, nothing is asked again.
+r=$(hook --es test_p505a "touch,round,pump"); echo "$r" | grep -E "^(ACTIVE|READY|LOOKS|EVO_JOBS|TRIGGERS)="
+p505a "a lost wardrobe gets its looks back from their jobs, nothing asked" "$(val "$r" ACTIVE)/$(val "$r" READY)/$(val "$r" LOOKS)/$(val "$r" EVO_JOBS)" "true/$nt/$nt/$nt"
 # Fitness looks (AC 8, D202): with the private box and fitness on, a SYNTHETIC strength stage makes one look kept only in
 # the box; every job has the same opaque trigger shape; the hero file and the online row hold no stage, token or key.
 hook --es test_p412b "reset,on" > /dev/null
