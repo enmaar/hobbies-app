@@ -58,6 +58,8 @@ and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with 
   **D310 (replaces the phone gate):** every PR into `integration` auto-merges when checks pass: `Risk:` line,
   `Reviewers: a / b` ≥ 9.0, plus `ChatGPT: …` for RISKY or save-format/sync/IDs work; no `phone-ok` needed. Owner-merged
   only: release/main, signing, secrets, money limits/servers, the merge rules/scripts.
+  **D311:** watch your PR until merged; on a conflict or when behind `integration`, merge `integration` in (no
+  rebase/force-push), resolve, let checks rerun, post `/auto-merge`. Don't ask the owner.
   The robot checks after CI runs, after each merge into `integration` and every 15 min; for a docs PR (no CI) post a
   PR comment `/auto-merge` (with the usual footer) to have it checked right away. Small design cards: pick the recommended option, list it for the morning message;
   money, privacy and taste cards still go to the owner. An approved plan is its own build GO once the batch before it
