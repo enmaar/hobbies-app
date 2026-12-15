@@ -310,9 +310,27 @@ class P50910Test {
         val after = Companions.round(s.st, stale, readAt + 2000, true, readAt = readAt)
         assertEquals(listOf(Companions.FELL), after.stable.companions["1"]!!.life.map { it.kind })
         assertFalse(after.stable.companions["1"]!!.life[0].undone)
-        // A fall stamped after the clock (clock set back) is left alone too.
-        val back = Companions.round(s.st, s.items.map { if (it.id == 1L) it.copy(status = Status.ACTIVE, shelf = null) else it }, readAt - day, true, readAt = readAt - day)
-        assertEquals(1, back.stable.companions["1"]!!.life.size)
+        // A clock set back a day after the fall, then a resume: a revival stamped no earlier than the fall (never an Undo,
+        // never stuck), and the save still passes its own check.
+        val resumed = s.items.map { if (it.id == 1L) it.copy(status = Status.ACTIVE, shelf = null) else it }
+        val back = Companions.round(s.st, resumed, readAt - day, true, readAt = readAt - day - min)
+        val life = back.stable.companions["1"]!!.life
+        assertEquals(listOf(Companions.FELL, Companions.REVIVED), life.map { it.kind })
+        assertFalse(life[0].undone)
+        assertTrue(life[1].at >= life[0].at)
+        assertNull(Companions.problem(back.stable))
+    }
+
+    @Test fun giftsStampNeverBeforeTheRollout_clockSetBack_backupStillPasses() {
+        val s = Sim(manga(1))
+        s.process(firstTime = true)
+        while (s.st.stable.companionsFrom == 0L) s.process() // rollout at t0 (12:00)
+        val from = s.st.stable.companionsFrom
+        assertTrue(from > 0 && s.st.stable.giftsFrom == 0L)
+        s.now = t0 - 10 * hour // clock set back to 02:00 the same day
+        s.process()
+        assertTrue(s.st.stable.giftsFrom >= from)
+        assertNull(Companions.problem(s.st.stable))
     }
 
     @Test fun capResetsNextGameDay_andFrozenGoldIgnoresALaterPerk() {

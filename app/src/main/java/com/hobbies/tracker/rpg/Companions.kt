@@ -193,7 +193,8 @@ object Companions {
         if (copyOk && active(n) && n.giftsFrom == 0L && sr.companionsFrom > 0) {
             val clock = Stable.clockOf(x, zone)
             val markAt = Stable.markTime(x, now, zone)
-            n = n.copy(giftsFrom = com.hobbies.tracker.data.DayRules.gameDayStart(clock.gameDay(markAt).plusDays(1), clock.zoneAt(markAt)))
+            // Verification r1: never before the rollout (a clock set back between the two rounds).
+            n = n.copy(giftsFrom = maxOf(sr.companionsFrom, com.hobbies.tracker.data.DayRules.gameDayStart(clock.gameDay(markAt).plusDays(1), clock.zoneAt(markAt))))
         }
         return if (n === sr) x else x.copy(stable = n)
     }
@@ -288,6 +289,8 @@ object Companions {
     const val REVIVED = "revived"
     /** A resume this soon after a fall is the Undo of that fall (no memorial), like the surprise Undo window. */
     const val UNDO_MS = Surprises.UNDO_WINDOW_MS
+    /** How long after a round's read a fall counts as written during that round (the stale-list race). */
+    const val STALE_MS = 5 * 60_000L
 
     fun lifeId(item: Long, n: Int): String = Ids.derived("cml", item, n)
     fun liveLife(c: CompanionRec): List<CompanionLife> = c.life.filter { !it.undone }
@@ -329,9 +332,12 @@ object Companions {
             val i = byId[c.item] ?: continue
             if (!resumed(i)) continue
             val last = c.life.last()
-            if (last.at > readAt || last.at > now) continue
-            val n = if (now - last.at < UNDO_MS) c.copy(life = c.life.dropLast(1) + last.copy(undone = true))
-                else c.copy(life = c.life + CompanionLife(lifeId(c.item, c.life.size + 1), REVIVED, maxOf(0L, now)))
+            // Written after this round read the titles (the stale race lasts seconds): a later round judges it. A fall far
+            // ahead of the read is a clock set back, judged now.
+            if (readAt < now && last.at >= readAt && last.at - readAt < STALE_MS) continue
+            // A clock set back after the fall: a revival (stamped no earlier than the fall), never a silent Undo.
+            val n = if (now - last.at in 0 until UNDO_MS) c.copy(life = c.life.dropLast(1) + last.copy(undone = true))
+                else c.copy(life = c.life + CompanionLife(lifeId(c.item, c.life.size + 1), REVIVED, maxOf(0L, now, last.at)))
             book[key] = n; changed = true
         }
         return if (changed) sr.copy(companions = book) else sr
@@ -379,7 +385,8 @@ object Companions {
         if (sr.companionsFrom < 0) return "an invalid start time"
         // P5-10: gifts only after the rollout (stamped after it, never before).
         if (sr.giftsFrom < 0) return "an invalid start time"
-        if (sr.giftsFrom > 0 && (sr.companionsFrom <= 0 || sr.giftsFrom < sr.companionsFrom)) return "companion gifts without companions"
+        // (No order check against companionsFrom: times are wall-clock data, and a clock set back must never make backups fail.)
+        if (sr.giftsFrom > 0 && sr.companionsFrom <= 0) return "companion gifts without companions"
         if (sr.companions.isNotEmpty() && sr.companionsFrom <= 0) return "companions without a start time"
         val ids = HashSet<String>()
         for ((key, c) in sr.companions) {
