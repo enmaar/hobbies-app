@@ -281,6 +281,21 @@ object Rituals {
         return s.rituals.any { it.active && day.dayOfWeek in it.days && !s.skipped(day, it.key) && mins >= it.startMin && mins < it.endMin }
     }
 
+    /**
+     * The next fixed try while a window is open ([windowOpen]): the first "window start + k × [stepMs]" after [now] that is
+     * still inside an open window, or null. Fixed slots, so re-arming again and again gives the same time.
+     */
+    fun nextSlot(s: State, now: Long, zone: ZoneId, stepMs: Long): Long? {
+        if (!windowOpen(s, now, zone)) return null
+        val day = DayRules.gameDay(now, zone)
+        val step = stepMs / 60_000
+        return s.rituals.filter { it.active && day.dayOfWeek in it.days && !s.skipped(day, it.key) }.mapNotNull { r ->
+            generateSequence(r.startMin.toLong()) { it + step }.takeWhile { it < r.endMin }
+                .map { day.atTime(java.time.LocalTime.MIN).plusMinutes(it).atZone(zone).toInstant().toEpochMilli() }
+                .firstOrNull { it > now }
+        }.minOrNull()
+    }
+
     /** Today's in-app card that was drawn and not yet answered (shown again after a restart: the same suggestion, AC8). */
     fun openInApp(s: State, day: LocalDate): Nudged? = s.nudges.firstOrNull { it.day == day && it.inApp && it.outcome == Outcome.SHOWN }
 

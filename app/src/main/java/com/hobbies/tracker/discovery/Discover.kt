@@ -189,9 +189,11 @@ object Discover {
      */
     suspend fun addToSomeday(ctx: Context, c: Candidate, ackedDuplicates: List<DupHit>): String? {
         val app = ctx.applicationContext
-        val mine = withContext(Dispatchers.Main) { if (addBusy) false else { addBusy = true; true } }
-        if (!mine) return null
+        // The check-and-set and the save run in one non-cancellable block (fix check N1): leaving the page at the wrong
+        // moment can never leave the button stuck on "Adding…".
         return withContext(NonCancellable) {
+            val mine = withContext(Dispatchers.Main) { if (addBusy) false else { addBusy = true; true } }
+            if (!mine) return@withContext null
             try {
                 val r = app.repo.quickAdd(listOf(somedaySave(c, ackedDuplicates)))
                 val line = when (r) {

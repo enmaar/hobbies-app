@@ -124,7 +124,8 @@ object RitualEngine {
         var shown = false
         if (dd is Rituals.Decision.Nudge && !dd.inAppOnly && post) {
             val day = com.hobbies.tracker.data.DayRules.gameDay(now, zone)
-            val end = day.atStartOfDay(zone).plusMinutes(dd.ritual.endMin.toLong()).toInstant().toEpochMilli()
+            // Wall-clock end (fix check N2: right on a daylight-saving day too).
+            val end = day.atTime(java.time.LocalTime.MIN).plusMinutes(dd.ritual.endMin.toLong()).atZone(zone).toInstant().toEpochMilli()
             shown = Notifier.ritual(c, dd, day, end - now)
             // Review: Android refused it (permission or channel switched off just now): take the mark back, so the
             // day is not counted as a nudge nobody saw; Home's in-app card can still offer it.
@@ -177,7 +178,9 @@ object RitualEngine {
     fun nextAlarm(s: Rituals.State, now: Long, retry: Long? = null, zone: ZoneId = this.zone, keepRetry: Boolean = false): Long? {
         val from = Instant.ofEpochMilli(now).atZone(zone).toLocalDateTime()
         val plan = Rituals.plan(s, from, 8).map { it.at.atZone(zone).toInstant().toEpochMilli() }.filter { it > now }
-        val again = if (keepRetry && retry == null && Rituals.windowOpen(s, now, zone)) now + DRIVE_RETRY_MS else null
+        // On fixed slots (window start + k × 30 min, fix check N1): repeated re-arms (each app start) give the same
+        // time, so they can never push the try past the window.
+        val again = if (keepRetry && retry == null) Rituals.nextSlot(s, now, zone, DRIVE_RETRY_MS) else null
         return listOfNotNull(retry, again, plan.minOrNull()).minOrNull()
     }
 

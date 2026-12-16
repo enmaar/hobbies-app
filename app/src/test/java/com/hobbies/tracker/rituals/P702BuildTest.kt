@@ -156,7 +156,12 @@ class P702BuildTest {
         val s = Rituals.State(listOf(rit))
         val now = at(monday, 19, 5)
         // Window open, nothing nudged: every re-arm except the alarm's own keeps one more try 30 minutes later.
-        assertEquals(now + RitualEngine.DRIVE_RETRY_MS, RitualEngine.nextAlarm(s, now, zone = zone, keepRetry = true))
+        assertEquals(at(monday, 19, 30), RitualEngine.nextAlarm(s, now, zone = zone, keepRetry = true))
+        // Re-armed again a bit later (another app start): the same slot, never pushed back.
+        assertEquals(at(monday, 19, 30), RitualEngine.nextAlarm(s, at(monday, 19, 20), zone = zone, keepRetry = true))
+        // The last slot inside the window (20:00 of 19:00-20:30), then nothing spare.
+        assertEquals(at(monday, 20, 0), RitualEngine.nextAlarm(s, at(monday, 19, 45), zone = zone, keepRetry = true))
+        assertEquals(at(monday.plusDays(1), 19, 0), RitualEngine.nextAlarm(s, at(monday, 20, 10), zone = zone, keepRetry = true))
         assertEquals(at(monday.plusDays(1), 19, 0), RitualEngine.nextAlarm(s, now, zone = zone, keepRetry = false))
         // Nudged today, skipped today, or outside the window: no spare try.
         val nudged = s.copy(nudges = listOf(Rituals.Nudged(monday, rit.key, now, Rituals.Outcome.SHOWN)))

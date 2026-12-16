@@ -775,6 +775,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A "Not today" from a nudge posted before a time-zone change compares the game day of the new zone.
 - Notification "Open" when the title was deleted meanwhile opens Home (the tap still counts as answered).
 - The alarm uses `setWindow` (10 min); the exact start can be up to 10 minutes late by design (no exact-alarm permission).
+- Fix check N3: the Rituals page shows "Rituals" as page title and card title (CardTitle ignores LocalCardTitles); cosmetic, and the smoke "page drawn" check should look for a page-only text when this changes.
 
 ## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
 - The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).

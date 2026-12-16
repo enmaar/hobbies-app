@@ -87,7 +87,7 @@ fun DiscoverScreen(onBack: () -> Unit) {
                 if (fb.isNotEmpty()) TextAction("Clear feedback", { scope.launch { Discover.clearFeedback(ctx) } }, danger = true)
                 com.hobbies.tracker.ui.components.SwitchRow("Refresh once a day", "Only after you've used Discover. Off: it refreshes only when you tap Refresh.", Discover.state.daily) { on -> scope.launch { Discover.setDaily(ctx, on) } }
                 if (!Discover.aiAvailable) Note("AI reasons aren't switched on yet: they need their own monthly AI budget first. Everything here is free and made on this phone.")
-                Note("Refresh asks AniList, TVmaze, Open Library and Steam for new titles, and for the genres of the titles in your list that are linked to them (their public ids only). Once you've used Discover it also refreshes once a day.")
+                Note("Refresh asks AniList, TVmaze, Open Library and Steam for new titles, and for the genres of the titles in your list that are linked to them (their public ids only).${if (Discover.state.daily) " Once you've used Discover it also refreshes once a day." else ""}")
             }
         }
     }
