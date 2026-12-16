@@ -36,7 +36,9 @@ const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/; // rev
 /** D512: a redone card (own scene per character) keeps its card's key plus -r2, so it never collides with the first one. */
 const CARD_KEY_R2 = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*-r2$/;
 /** D538: a media test card, keyed by its title's short tag and the character (no app sticker exists for it). */
-const MEDIA_KEY = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
+const MEDIA_KEY = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/;
+/** D545: a reworded refused media card keeps its key plus -r2, so the refused key is never sent again. */
+const MEDIA_KEY_MORE = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -110,8 +112,23 @@ export const RUNS = Object.freeze({
     decision: Object.freeze({ id: "D538", words: "Yes, up to EUR 2 (30 cards)" }),
     category: "lab_media_cards", requests: 40, amountCents: 200, lock: 512538, tag: "p5-12m",
     variants: Object.freeze({
-      "p5-12m-1": { file: "lab/p5-12m/jobs-1.json", count: 15, key: MEDIA_KEY, card: true, media: true },
-      "p5-12m-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true },
+      // D545 review F1: retired after run #46; never sent again (p5-12n finishes the set from its own envelope).
+      "p5-12m-1": { file: "lab/p5-12m/jobs-1.json", count: 15, key: MEDIA_KEY, card: true, media: true, retired: true },
+      "p5-12m-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true, retired: true },
+    }),
+  }),
+  mediaCardsMore: Object.freeze({
+    // Owner card 2026-12-16 16:31 UTC (D545): run #46 painted 4 cards; the provider refused 3, and each refusal stays held
+    // at its worst case in the D538 envelope (the lab never frees a hold), so the rest was deferred. A fresh EUR 3 envelope,
+    // own category, written once ever, finishes the set: the 8 deferred cards (same keys, new category = new logical keys;
+    // their D538 intents never sent anything), the 3 refused ones reworded under -r2 keys, and part 2. D538 never pays again.
+    decision: Object.freeze({ id: "D545", words: "Yes, new limit up to €3" }),
+    category: "lab_media_cards_more", requests: 40, amountCents: 300, lock: 512545, tag: "p5-12n",
+    variants: Object.freeze({
+      // Review F2: exactly these keys (never a painted or a refused one).
+      "p5-12n-1": { file: "lab/p5-12m/more-1.json", count: 11, key: MEDIA_KEY_MORE, card: true, media: true,
+        only: Object.freeze(["k-ff7-rude", "k-ff7-president-shinra", "k-ff7-professor-hojo", "k-ff7-cid-highwind", "k-ff7-yuffie-kisaragi", "k-ff7-cait-sith", "k-ff7-rufus-shinra", "k-ff7-vincent-valentine", "k-ff7-tifa-lockhart-r2", "k-ff7-guard-scorpion-r2", "k-ff7-reno-r2"]) },
+      "p5-12n-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true },
     }),
   }),
   companion: Object.freeze({
@@ -175,6 +192,7 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
     if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
     const refs = j.refs ?? [];
+    if (v.only && !v.only.includes(j.key)) throw new Error("jobs: key outside this run's exact list " + j.key);
     if (v.media) {
       // D538: a media card shows the model nothing; a portrait full card with the step it unlocks at (D536/D537).
       if (refs.length !== 0) throw new Error("jobs: a media card draws on no picture, in " + j.key);
@@ -262,7 +280,8 @@ async function approvalId(gw, category) {
 /** lab-send: one pass; settled jobs are skipped (never paid twice); stops at the first unclear answer. */
 export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = globalThis.fetch, fx, outDir, repoRoot = ".", env = process.env,
   timeoutMs = 300000, log = () => {}, gateways = [], pickSha256 = HERO_PICK_SHA256 }) {
-  const { run } = runOf(variant);
+  const { run, v } = runOf(variant);
+  if (v.retired) throw new Error(`${variant} is retired; nothing was sent`);
   const results = [];
   try {
     // A reference to the pick must be on this runner before anything is reserved (cache missing: nothing sent).
