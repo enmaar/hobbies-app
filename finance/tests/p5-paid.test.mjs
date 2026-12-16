@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -365,6 +365,60 @@ test("P6-02a manga sample (D515): 4 styles x (line-up + 6 panels) in 2 runs, pan
     const f4 = fakeOpenAI();
     await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "D515 never pays for bosses");
     eq(f4.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+});
+
+test("D511 all sticker cards: every app sticker exactly once over nine runs, one envelope of EUR 8 / 220, never another's", async () => {
+  const sc = RUNS.stickerCards;
+  eq(sc.amountCents, 800, "EUR 8"); eq(sc.requests, 220, "164 + 56 spare");
+  const parts = VARIANT_NAMES.filter((v) => v.startsWith("p5-12c-"));
+  eq(parts.length, 9, "nine runs");
+  const all = parts.flatMap((v) => loadJobs(".", undefined, { variant: v }));
+  ok(parts.every((v) => loadJobs(".", undefined, { variant: v }).length <= 19), "at most 19 per run (log size)");
+  eq(all.length, 164, "164 cards"); eq(new Set(all.map((x) => x.key)).size, 164, "unique keys");
+  const files = ["so3", "ff9", "ffx"].flatMap((g) => ((d) => Array.isArray(d) ? d : d.stickers)(JSON.parse(readFileSync(`app/src/main/assets/stickers/${g}/stickers.json`, "utf8")))
+    .filter((x) => x.file).map((x) => `app/src/main/assets/stickers/${g}/${x.file}`));
+  eq(files.length, 164, "the app has 164 sticker pictures");
+  eq(JSON.stringify(all.map((x) => x.refs[0]).sort()), JSON.stringify(files.sort()), "each app sticker exactly once");
+  ok(all.every((x) => x.refs.length === 1 && x.size === "1024x1536" && x.model === MODEL && x.quality === "medium" && /no nudity, no gore/.test(x.prompt)), "card plan");
+  ok(all.every((x) => !PRIVATE.test(x.prompt)), "no private words");
+  const raw = JSON.parse(readFileSync("lab/p5-12c/jobs-1.json", "utf8")).jobs;
+  let threw = false; try { checkJobs(raw.map((x, i) => i ? x : { ...x, refs: ["app/src/main/assets/hero/body_a.webp"] }), "p5-12c-1"); } catch { threw = true; }
+  ok(threw, "accepted a non-sticker reference");
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerSample, source: "test", variant: "p5-12s" });
+    const none = fakeOpenAI();
+    const p1 = loadJobs(".", undefined, { variant: "p5-12c-1" });
+    await rejects(generate(gw, { jobs: p1, variant: "p5-12c-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_sticker_cards/, "no D511 yet");
+    eq(none.calls.length, 0, "D510 never pays for it");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-1" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-9" }), /never written again/, "one envelope for all nine runs");
+    const r1 = await generate(gw, { jobs: p1, variant: "p5-12c-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r1.filter((r) => r.status === "settled").length, 19, "part 1 settled");
+    const p9 = loadJobs(".", undefined, { variant: "p5-12c-9" });
+    const r9 = await generate(gw, { jobs: p9, variant: "p5-12c-9", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r9.filter((r) => r.status === "settled").length, p9.length, "part 9 pays from the same envelope");
+    const again = fakeOpenAI();
+    const r1b = await generate(gw, { jobs: p1, variant: "p5-12c-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r1b.every((r) => r.status === "already_done"), "not paid again"); eq(again.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+});
+
+test("D511: a refused card is held and the rest of its part still runs (cards don't depend on each other)", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-9" });
+    const p9 = loadJobs(".", undefined, { variant: "p5-12c-9" });
+    const f = fakeOpenAI([{ status: 400, code: "moderation_blocked" }]);
+    const r = await generate(gw, { jobs: p9, variant: "p5-12c-9", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r[0].status !== "settled", "the first card was refused");
+    eq(r.filter((x) => x.status === "settled").length, p9.length - 1, "every other card of the part settled");
+    const again = fakeOpenAI();
+    const r2 = await generate(gw, { jobs: p9, variant: "p5-12c-9", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r2.filter((x) => x.status === "already_done").length, p9.length - 1, "settled cards never paid again");
+    eq(again.calls.length, 0, "the held card waits for the reconcile; nothing else is sent");
+    ok(r[0].status === "held" && r2[0].status === "refused", "the held card waits for the reconcile and never stops the others");
   } finally { await j.close(); }
 });
 

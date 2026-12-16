@@ -31,6 +31,8 @@ export const NO_WORDS = "No text, no letters, no speech bubbles, no captions, no
 export const KEY_COLOURS = Object.freeze({ grey: "#C8C8C8", green: "#00B140" });
 /** D510: the app's own sticker pictures (public in this repository) that a sample card may show the model. */
 export const STICKER_DIR = "app/src/main/assets/stickers/";
+/** D511: one card per sticker, keyed by set and sticker file (stable, unique across the three sets). */
+const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -64,6 +66,24 @@ export const RUNS = Object.freeze({
     decision: Object.freeze({ id: "D510", words: "you may use openai api to show me a few examples of the card remakes" }),
     category: "lab_sticker_sample", requests: 8, amountCents: 200, lock: 512510, tag: "p5-12s",
     variants: Object.freeze({ "p5-12s": { file: "lab/p5-12s/jobs.json", count: 6, key: /^s-(common|rare|veryrare|epic|legendary|deity)-[a-z0-9]+(-[a-z0-9]+)*$/, card: true } }),
+  }),
+  stickerCards: Object.freeze({
+    // Owner card 2026-12-16 13:47 UTC (D511), after the D510 samples: remake all 164 stickers as D232 cards. Same card
+    // rules as the samples (one app sticker each, full card art, no cut-out); 164 cards + 56 spare for retries and
+    // redos; nine runs of at most 19 (log size), sharing the one envelope.
+    decision: Object.freeze({ id: "D511", words: "A: up to EUR 8, 220 pictures" }),
+    category: "lab_sticker_cards", requests: 220, amountCents: 800, lock: 512511, tag: "p5-12c",
+    variants: Object.freeze({
+      "p5-12c-1": { file: "lab/p5-12c/jobs-1.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-2": { file: "lab/p5-12c/jobs-2.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-3": { file: "lab/p5-12c/jobs-3.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-4": { file: "lab/p5-12c/jobs-4.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-5": { file: "lab/p5-12c/jobs-5.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-6": { file: "lab/p5-12c/jobs-6.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-7": { file: "lab/p5-12c/jobs-7.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-8": { file: "lab/p5-12c/jobs-8.json", count: 19, key: CARD_KEY, card: true },
+      "p5-12c-9": { file: "lab/p5-12c/jobs-9.json", count: 12, key: CARD_KEY, card: true }
+    }),
   }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
@@ -221,7 +241,12 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       const key = logicalKey(job, variant);
       const intent = (await gwDb.query("select fin.intent_by_key($1) as i", [key])).rows[0].i;
       if (intent && intent.status === "DONE") { results.push({ key: job.key, status: "already_done" }); log(`${job.key}: already done, skipped`); continue; }
-      if (intent && intent.status !== "ACTIVE") { results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status }); break; }
+      if (intent && intent.status !== "ACTIVE") {
+        results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status });
+        // Review B1 (D511): an independent card that has used its tries stays as it is; the other cards still run.
+        if (runOf(variant).v.card) { log(`${job.key}: not retried (intent ${intent.status}); tell Claude`); continue; }
+        break;
+      }
       // Review A1/B1: a job whose earlier picture isn't on this runner (not settled, or not in the cache) is skipped
       // unsent, and so is the rest of that creature; the other creatures still run (they never depend on it).
       const missing = (job.refs ?? []).some((r) => r.startsWith("@output:") && r !== `@output:hero-${HERO_PICK}`
@@ -248,7 +273,10 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
       // Anything but settled (held, refused by the gateway, timeout) stops the run; a re-run retries it (at most 2 tries)
       // and resumes from the encrypted cache.
-      if (status !== "settled") break;
+      // Review B1 (D511): sticker cards don't depend on each other, so a refused or unclear card is left held (the journal
+      // keeps its worst case until the total is reconciled) and the next card still runs; every send stays inside the
+      // one envelope, which refuses further reservations once it is used up.
+      if (status !== "settled" && !runOf(variant).v.card) break;
     }
   } finally {
     if (outDir) {
