@@ -2759,6 +2759,7 @@ adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
 hook --es test_p610 set:breakdays=8 > /dev/null; sleep 3
 r=$(hook --es test_p610 get)
+p610 "the Welcome back switch is still on after a restart" "$(val "$r" WELCOME_ON)" "true"
 p610 "Welcome back shows after a week's break (hidden at night or driving: quiet=$(val "$r" QUIET))" "$(val "$r" WELCOME_SHOWN)" "$([ "$(val "$r" QUIET)" = "true" ] && echo false || echo true)"
 check p610-home
 hook --es test_p610 set:breakdays=0 > /dev/null; sleep 2

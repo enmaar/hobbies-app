@@ -150,7 +150,8 @@ object YearPrefs {
     private var welcome by mutableStateOf<Boolean?>(null)
     /** Off by default (design §3). */
     fun welcomeOn(c: Context): Boolean = welcome ?: prefs(c).getBoolean("welcome", false).also { welcome = it }
-    fun setWelcome(c: Context, on: Boolean) { prefs(c).edit().putBoolean("welcome", on).apply(); welcome = on }
+    /** Written at once (commit, one small value): the switch must survive the app being closed right after the tap. */
+    fun setWelcome(c: Context, on: Boolean) { prefs(c).edit().putBoolean("welcome", on).commit(); welcome = on }
     /** The last log time a Welcome back card was closed for (the same break never shows it twice). */
     fun closedFor(c: Context): Long = prefs(c).getLong("closedFor", 0L)
     fun close(c: Context, lastLogAt: Long) { prefs(c).edit().putLong("closedFor", lastLogAt).apply() }
