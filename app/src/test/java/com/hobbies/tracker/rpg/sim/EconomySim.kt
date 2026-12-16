@@ -18,6 +18,7 @@ import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpg.Shop
 import com.hobbies.tracker.rpg.Stable
 import com.hobbies.tracker.rpg.Stat
+import com.hobbies.tracker.rpg.StickerSet
 import com.hobbies.tracker.rpg.Stickers
 import java.time.Instant
 import java.time.LocalDate
@@ -186,6 +187,12 @@ object EconomySim {
         val xpByTitle = LinkedHashMap<String, Double>()
         /** Titles finished, with the day they were finished. */
         val finishedOn = LinkedHashMap<Long, Int>()
+        /** P6-09s: what each finished title was (moment, type), keyed like [finishedOn]. */
+        val finishedWhat = LinkedHashMap<Long, Pair<Moment, MediaType>>()
+        /** P6-09s: the day of every boss kill paid (one entry per kill). */
+        val killDays = ArrayList<Int>()
+        /** P6-09s: the first day each card set was complete. */
+        val setDoneDay = LinkedHashMap<StickerSet, Int>()
     }
 
     /** Runs [p] once with [seed] under [cfg]. The time zone is UTC unless the plan travels (restored afterwards). */
@@ -274,7 +281,7 @@ object EconomySim {
                     out.goldBySource.merge(e.kind, e.gold.toLong(), { a, b -> a + b })
                     if (e.kind in setOf("crit", "chest", "lucky")) out.surprises++
                     if (e.pity) out.pity++
-                    if (e.kind == "kill") out.kills++
+                    if (e.kind == "kill") { out.kills++; out.killDays += ((now - T0) / DAY).toInt() }
                 }
                 pay.refunds.values.forEach { out.goldBySource.merge("refund", it.toLong(), { a, b -> a + b }) }
                 s = Ledger.guard(before, pay.state.copy(lastLevel = h.level), now)
@@ -288,6 +295,7 @@ object EconomySim {
                 if (cfg.difficulty == Difficulty.COZY) st = Stable.withCozy(st, true, now)
             }
             hero = h.copy(state = st)
+            h.completedSets.forEach { out.setDoneDay.putIfAbsent(it, ((now - T0) / DAY).toInt()) }
             spend(now)
             auditNow()
         }
@@ -298,6 +306,7 @@ object EconomySim {
             plan1.log?.let { logs += it.copy(id = nextLog++) }
             out.finished++
             out.finishedOn[i.id] = ((now - T0) / DAY).toInt()
+            out.finishedWhat[i.id] = i.moment to i.type
             val n = shelf.newTitle(i.moment, now)
             items[n.id] = n; out.started++
             if (n.type == MediaType.MANGA && n.totalChapters == null) released[n.id] = 20 + Random(seed + n.id).nextInt(60)
