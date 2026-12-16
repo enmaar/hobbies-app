@@ -2724,12 +2724,14 @@ p608p_lost() {
 }
 # Each step starts the app fresh on the demo, leaves parts out, and waits 40 s without touching it (earlier runs lost the
 # device within a minute of the demo showing, even without scrolling). Parts are added one at a time.
-for off in "hall+frame+aura+cover" "baked+frame+aura+cover" "frame+aura+cover" "aura+cover" "cover" ""; do
+base="hall+frame+aura+cover"
+for st in "JOURNAL:$base" "TROPHIES:$base+plate+name+caption" "TROPHIES:$base+plate+caption" "TROPHIES:$base+plate" "TROPHIES:$base" "TROPHIES:"; do
+  tb=${st%%:*}; off=${st#*:}
   adb shell am force-stop "$PKG"; sleep 2; museum_route 4
-  hook --es test_p608p "set:demo=1,rows=400,tab=TROPHIES,still=1,off=$off" > /dev/null; sleep 40
+  hook --es test_p608p "set:demo=1,rows=400,tab=$tb,still=1,off=$off" > /dev/null; sleep 40
   if timeout 15 adb get-state > /dev/null 2>&1 && [ -n "$(val "$(hook --es test_p608p get)" SHOWN)" ]; then
-    echo "P6-08p probe: 40 s fine with off='$off': $(adb shell dumpsys gfxinfo "$PKG" | grep -E 'Total frames|Janky|50th|99th' | tr -d '\r' | tr '\n' ' ')"
-  else p608p_lost "$off"; break; fi
+    echo "P6-08p probe: 40 s fine on $tb with off='$off': $(adb shell dumpsys gfxinfo "$PKG" | grep -E 'Total frames|Janky|50th|99th' | tr -d '\r' | tr '\n' ' ')"
+  else p608p_lost "$tb off=$off"; break; fi
 done
 if [ "$p608p_alive" = 1 ]; then
 adb shell input swipe 360 1200 360 300 600; sleep 3

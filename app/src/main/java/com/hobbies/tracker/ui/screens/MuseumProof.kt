@@ -122,7 +122,7 @@ object MuseumProof {
     var forceMotion by mutableStateOf(false)
     /** Hook: hold the hall still (for screenshots; wins over [forceMotion]). */
     var forceStill by mutableStateOf(false)
-    /** Hook (emulator diagnosis): parts left out of the drawing: hall, baked, frame, aura, cover. */
+    /** Hook (emulator diagnosis): parts left out of the drawing: hall, baked, frame, aura, cover, plate, name, caption. */
     var off by mutableStateOf(emptySet<String>())
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
@@ -523,13 +523,13 @@ private fun FramedCard(tier: Rarity, name: String, t: () -> Float, modifier: Mod
         Box(Modifier.fillMaxWidth().aspectRatio(0.7f).tierFrame(tier, t)) {
             Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF140E1C)), content = art)
             // Rarity name plate.
-            Box(
+            if ("plate" !in MuseumProof.off) Box(
                 Modifier.align(Alignment.TopCenter).padding(top = 12.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xE61A1222))
                     .border(1.dp, Brush.linearGradient(Gold), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 1.dp),
             ) { Text(tier.label.uppercase(Locale.ROOT), color = Color(0xFFFFE8A8), fontFamily = Serif, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
         }
-        Text(name, color = C.Text, fontFamily = Serif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        caption?.let { Text(it, color = C.Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+        if ("name" !in MuseumProof.off) Text(name, color = C.Text, fontFamily = Serif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        caption?.takeIf { "caption" !in MuseumProof.off }?.let { Text(it, color = C.Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
     }
 }
 
