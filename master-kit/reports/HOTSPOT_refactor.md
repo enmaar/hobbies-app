@@ -45,3 +45,17 @@ Two fresh-context reviewers: **9.3 / 9.3**, both ACCEPT WITH MINOR FOLLOW-UP, no
 applicable, R6 safe. Fixed in the follow-up commit: the hook count (47, not 49) and the self-test count in this report;
 `merge=union` narrowed to `DEVELOPMENT_LOG.md` (DECISIONS rows are sometimes edited or renumbered, and a D-number clash
 must stay a visible conflict); the layout check now also stops on a `.sh` file not named `NNNN-<section>.sh`.
+
+## Emulator runs
+
+- `30b9e03e` and `f521d3f6` (sections B17, P4-SAFE, P6-06p, P6-07p, P5-11; runs 49759686121, 49760657791): B17,
+  P6-06p, P5-11, P6-07p and the core set green; **P4-SAFE failed 2 checks both times**, the same way: its
+  "widget data unchanged" fingerprint (`P415Hooks` `channels`: the widget's full item/log snapshot) changed between two
+  reads taken seconds apart, also when nothing private was written (the "control undone" check), so something else is
+  still changing titles or sessions in the background. In this selection P4-SAFE runs right after P5-11, whose last steps
+  restore a backup and do a +1. The hook dispatch can't cause it: `test_p415` reaches the same `P415Hooks.step` call
+  with the same argument. Section order and content are unchanged too (rebuilt script identical). The same pairing
+  exists on `integration` (both sections in shard 3 since P5-11 was added), so it is reported for the phase-end full
+  run, not fixed here.
+- Final run: the same paths without the P5-11 → P4-SAFE pairing: B17 (private step), P4-15 (registry hook
+  `test_p415`), P4-SAFE (`test_p406` and `test_p415` after a quiet start), P6-06p and P6-07p (`solo` hooks).
