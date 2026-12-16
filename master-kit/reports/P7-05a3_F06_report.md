@@ -55,7 +55,10 @@ refused). A session with `"itemId": null` had the same decode failure.
 - A titleless session stays online and set aside on every phone (it has no title to count towards). Only a web/Claude
   write could create one; none of them writes `itemId: null` today.
 - Emulator: Hobbies Test has no online profile, so this path is proven by the database tests; the emulator run is the
-  core set + the sync section (regression).
+  core set + the sync section B04b (regression). B04b alone (`[smoke-only:B04b]`) failed twice in its hero checks
+  ("Hero before: seed 0", online hero missing): in a targeted run the earlier sections that set up the hero (B03a,
+  B03b, B04a) are skipped, so B04b starts from a hero it doesn't expect. The run is repeated with those sections
+  (`[smoke-only:B03a,B03b,B04a,B04b]`); result on the PR.
 
 ## Recurring-findings checklist (D319), implementer's notes
 R1 no older data can win: nothing new is written; reading a null-id row by its key is what the server does. R2 no new
