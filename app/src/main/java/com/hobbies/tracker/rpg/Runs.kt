@@ -232,7 +232,7 @@ object Runs {
         MediaType.AUDIOBOOK -> if (i.minutesLeft != null && (i.totalMinutes ?: 0) > 0) (i.totalMinutes!! - i.minutesLeft).toDouble() else i.chapter.toDouble()
         MediaType.MANGA -> i.chapter.toDouble()
         MediaType.EBOOK, MediaType.GAME -> i.percent.toDouble()
-        MediaType.ANIME, MediaType.SERIES -> (i.seasonCounts.take((i.season - 1).coerceAtLeast(0)).sum() + i.episode).toDouble()
+        MediaType.ANIME, MediaType.SERIES -> (i.seasonCounts.take(i.seasonsBefore).sum() + i.episode).toDouble()
     }
 
     fun progressText(i: Item): String = when (i.type) {

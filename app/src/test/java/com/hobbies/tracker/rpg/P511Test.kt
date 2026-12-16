@@ -390,6 +390,26 @@ class P511Test {
         assertEquals(setOf(Cards.entId("season", 8, 1, 2)), st.cards.ents.keys)
     }
 
+    /** D520 review F1: a season of 0 or less (or a huge one) never writes a baseline the backup check refuses. */
+    @Test fun milestones_seasonBaseAlwaysValid_d520() {
+        for (season in listOf(0, -1, -7, Int.MIN_VALUE, 200_000, Int.MAX_VALUE)) {
+            val s = Item(id = 8, title = "Made-up Series", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = season, episode = 1, seasonEpisodes = "10,10,10")
+            // Seen at activation and seen for the first time in a later round: both baselines stay valid.
+            var st = Cards.activateMilestones(Cards.activate(hero(), tm), emptyList(), listOf(s), tm)
+            assertEquals(season.coerceIn(1, 100_000), st.cards.msBase["s:8"])
+            assertNull("season $season at activation", Cards.problem(st))
+            st = Cards.note(Cards.milestones(st, emptyList(), listOf(s.copy(id = 9)), tm + min, approved = true), tm + min)
+            assertEquals(season.coerceIn(1, 100_000), st.cards.msBase["s:9"])
+            assertNull("season $season in a round", Cards.problem(st))
+            // Fixing the season to 1 or 2 afterwards pays only seasons that really ended after the baseline.
+            st = Cards.note(Cards.milestones(st, emptyList(), listOf(s.copy(season = 2)), tm + 2 * min, approved = true), tm + 2 * min)
+            assertEquals(if (season <= 1) setOf(Cards.entId("season", 8, 1, 1)) else emptySet<String>(), st.cards.ents.keys)
+            assertNull(Cards.problem(st))
+        }
+        // Normal seasons keep their own baseline.
+        assertEquals(3, Cards.seasonBase(Item(id = 1, title = "x", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = 3)))
+    }
+
     @Test fun newCardsNeverJoinTheDropPools() {
         // Review F3: the pools are the catalog's (Stickers.ofRarity); a crd_ card is never in them, whatever is owned.
         for (r in Rarity.entries) assertTrue(Stickers.ofRarity(r).none { it.id.startsWith("crd_") })

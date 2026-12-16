@@ -423,6 +423,8 @@ object TestHooks {
         "test_p514b" to { app, arg, out -> P514bHooks.step(app, arg, out) },
         // P7-08p (D485): history import preview and the export files, synthetic fixtures only (see P708pHooks).
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
+        // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
+        "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).

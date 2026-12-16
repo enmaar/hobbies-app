@@ -187,7 +187,7 @@ object WhatNow {
         // 1. Your own numbers (the B22 rule, unchanged).
         val ownLeft: Int? = when (i.type) {
             MediaType.MANGA, MediaType.AUDIOBOOK -> i.totalChapters?.takeIf { it > 0 }?.let { it - i.chapter }
-            MediaType.ANIME, MediaType.SERIES -> i.seasonCounts.takeIf { it.isNotEmpty() && it.sum() > 0 }?.let { c -> c.sum() - (c.take((i.season - 1).coerceAtLeast(0)).sum() + i.episode) }
+            MediaType.ANIME, MediaType.SERIES -> i.seasonCounts.takeIf { it.isNotEmpty() && it.sum() > 0 }?.let { c -> c.sum() - (c.take(i.seasonsBefore).sum() + i.episode) }
             else -> null
         }
         leftText(ownLeft)?.let { return it }
