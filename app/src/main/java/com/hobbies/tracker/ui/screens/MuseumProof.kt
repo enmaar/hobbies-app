@@ -164,6 +164,14 @@ private val Serif = FontFamily.Serif
 private fun Rarity.col() = Color(color)
 
 /**
+ * Whether the hall moves: only at FULL motion, or when the hook forces it outside Motion Off. Motion Off (the owner's
+ * own setting) always wins over the force, and the hook's still wins over everything. Pure, so a unit test proves it
+ * (the CI emulator's software GPU cannot draw this hall in motion for long).
+ */
+internal fun museumMoves(level: MotionLevel, force: Boolean, still: Boolean): Boolean =
+    !still && (level == MotionLevel.FULL || (force && level != MotionLevel.OFF))
+
+/**
  * Motion time in seconds (stands still when motion is not FULL). Returned as a reader that is called only inside draw
  * blocks (review A2), so a new frame redraws the canvases without recomposing the screen or the list.
  */
@@ -172,7 +180,7 @@ private fun motionTime(): () -> Float {
     val t = remember { mutableFloatStateOf(0f) }
     // Motion Off always wins over the hook's force (it is the owner's own setting).
     val level = LocalMotion.current
-    val full = !MuseumProof.forceStill && (level == MotionLevel.FULL || (MuseumProof.forceMotion && level != MotionLevel.OFF))
+    val full = museumMoves(level, MuseumProof.forceMotion, MuseumProof.forceStill)
     LaunchedEffect(full) {
         if (!full) return@LaunchedEffect
         val start = withFrameNanos { it } - (t.floatValue * 1e9f).toLong()

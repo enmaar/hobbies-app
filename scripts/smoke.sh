@@ -2685,7 +2685,7 @@ fi
 if smoke_want "P6-08p"; then
 step "P6-08p museum proof: trophy room, journal, halls, collections and monuments (read-only), Hobbies Test only"
 # The proof only reads saved history (or an in-memory demo history); it writes, pays, claims and stores nothing.
-# Checks: the screen draws (HD-2D hall frames move), every tab opens, the demo history has its "not recorded" rows and a
+# Checks: the screen draws (HD-2D hall frames are counted), every tab opens, the demo history has its "not recorded" rows and a
 # monument, 5 000 rows page by 100 without a gap or repeat on the device, the hero file is unchanged after browsing the
 # phone's own history, Motion Off stands still, +1 still works. Screenshots go into the log.
 p608p_fail=0
@@ -2759,20 +2759,11 @@ hook --es test_p608p set:filter=all > /dev/null
 r=$(hook --es test_p608p page:5000)
 p608p "5 000-row history: every row once, in order (${r//$'\n'/ })" "$(val "$r" PAGED_UNIQUE):$(val "$r" PAGED_IN_ORDER)" "true:true"
 check p608p-looks
-# Part 2, motion (last, so a lost device cannot cost the screenshots). force=1: the hall moves also in quiet hours (a
-# night run is CALM, still by design); Motion Off still wins over it. Control first, at the hall on screen (review A1).
-# The emulator's software GPU needs seconds per frame of this screen and goes away under minutes of motion, so the
-# motion runs only for a few seconds, and frames are counted over 12 s (a phone
-# draws ~60 a second). No recording: at this frame rate it would show nothing.
+# Part 2, motion (last, so a lost device cannot cost the screenshots). The emulator's software GPU needs seconds per
+# frame of this hall and goes away under full motion (runs 7751efe..eca85af), so the "moves at FULL" rule is proven by
+# the unit test MuseumProofTest.hallMovesOnlyAtFullOrForcedAndNeverAtMotionOff, the still checks above count drawn
+# frames (FRAMES), and the device checks only the cheap half: with force on, Motion Off still holds the hall still.
 hook --es test_p608p set:off= > /dev/null
-# The smoke keeps Android's animator scale at 0, which the app reads as "Remove animations" (Motion OFF): turn it on
-# and start the app again so the motion level is read afresh.
-for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
-adb shell am force-stop "$PKG"; sleep 2; museum_route 5
-hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,top=1,still=0,force=1 > /dev/null; sleep 3
-a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 12; b=$(val "$(hook --es test_p608p get)" FRAMES)
-hook --es test_p608p set:still=1 > /dev/null
-p608p "control: the hall on screen moves at full motion" "$([ -n "$a" ] && [ "${b:-0}" -gt $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
 hook --es test_ui set:motion=OFF > /dev/null
 # force stays on and still is off: Motion Off must win over force.
 hook --es test_p608p set:top=1,still=0,force=1 > /dev/null
@@ -2785,7 +2776,6 @@ hook --es test_ui set: > /dev/null
 hook --es test_p608p set:demo=0 > /dev/null
 r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
-for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 check p608p
 fi
 kill "$p608p_lc" "$p608p_host" 2>/dev/null

@@ -16,7 +16,9 @@ import com.hobbies.tracker.rpg.RewardLedger
 import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpg.StableRewards
 import com.hobbies.tracker.rpg.TitleRuns
+import com.hobbies.tracker.ui.fx.MotionLevel
 import com.hobbies.tracker.ui.screens.MuseumProof
+import com.hobbies.tracker.ui.screens.museumMoves
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -175,5 +177,15 @@ class MuseumProofTest {
         assertTrue(MuseumProof.allowedRoute("museum", isTest = true))
         assertFalse(MuseumProof.allowedRoute("museum", isTest = false))
         assertFalse(MuseumProof.allowedRoute("museum/x", isTest = true))
+    }
+
+    /** The motion rule the device check can no longer run for long (software GPU): FULL moves, Motion Off always wins. */
+    @Test fun hallMovesOnlyAtFullOrForcedAndNeverAtMotionOff() {
+        assertTrue(museumMoves(MotionLevel.FULL, force = false, still = false))
+        assertFalse(museumMoves(MotionLevel.CALM, force = false, still = false))
+        assertFalse(museumMoves(MotionLevel.OFF, force = false, still = false))
+        assertTrue(museumMoves(MotionLevel.CALM, force = true, still = false))
+        assertFalse(museumMoves(MotionLevel.OFF, force = true, still = false))
+        for (l in MotionLevel.values()) for (f in listOf(true, false)) assertFalse(museumMoves(l, f, still = true))
     }
 }
