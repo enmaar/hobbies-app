@@ -901,4 +901,15 @@ class BackupRestoreTest {
         ok(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeHour = 23, bedtimeMinute = 59) })))
         ok(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeHour = null, bedtimeMinute = null) })))
     }
+
+    @Test fun `D380 an atomic write replaces an existing file and leaves no temp file`() {
+        val dir = kotlin.io.path.createTempDirectory("d380").toFile()
+        try {
+            val f = File(dir, "journal.json")
+            LocalFiles.writeAtomic(f, "old")
+            LocalFiles.writeAtomic(f, "new")
+            assertEquals("new", f.readText())
+            assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
+        } finally { dir.deleteRecursively() }
+    }
 }

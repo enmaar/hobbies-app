@@ -177,8 +177,10 @@ class Prefs(private val context: Context) {
         autoOpenListen = this[K.autoOpen] ?: false,
         driveEndPrompt = this[K.driveEnd] ?: true,
         bedtimeEnabled = this[K.bedOn] ?: true,
-        bedtimeHour = this[K.bedH] ?: 22,
-        bedtimeMinute = this[K.bedM] ?: 30,
+        // D380 review fix: a stored bedtime outside the clock (an old web/Claude value) is read as the nearest real time,
+        // so the reminder, the screens and the phone's own backups (checked by BackupCheck.inspect) always work.
+        bedtimeHour = (this[K.bedH] ?: 22).coerceIn(0, 23),
+        bedtimeMinute = (this[K.bedM] ?: 30).coerceIn(0, 59),
         dailyGoal = this[K.goal] ?: 2,
         listenPackage = this[K.listen]?.takeIf { it.isNotBlank() } ?: Settings.DEFAULT_LISTEN,
         mihonPackage = this[K.mihon]?.takeIf { it.isNotBlank() } ?: Settings.DEFAULT_MIHON,

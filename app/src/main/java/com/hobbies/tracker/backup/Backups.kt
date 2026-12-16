@@ -223,7 +223,9 @@ object Backups {
         val out = HashSet<String>()
         for (f in files.filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }) {
             val data = runCatching { BackupFormat.decode(readLimited(f.inputStream())) }.getOrNull() ?: return null
-            runCatching { BackupFormat.privateBoxOf(data) }.getOrElse { return null }?.let { out += it.name }
+            // A damaged pointer (privateBoxOf answers null for it) is "uncertain" too, not "points to no copy".
+            if (data.extras[BackupFormat.EXTRA_PRIVATE_BOX] != null && BackupFormat.privateBoxOf(data) == null) return null
+            BackupFormat.privateBoxOf(data)?.let { out += it.name }
         }
         return out
     }
