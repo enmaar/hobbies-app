@@ -77,7 +77,9 @@ class StoryEngineTest {
         assertEquals(listOf("malformed"), codes(MockWriter.bad(s, side, MockWriter.Bad.MALFORMED)).codes)
         for (k in MockWriter.Bad.entries) {
             val r = codes(MockWriter.bad(s, side, k, "The Sealed Gate"))
-            assertEquals(s, r.state)  // nothing stored, node stays PLANNED
+            // Nothing stored, node stays PLANNED; only the refused try is kept (P6-01a turn 2, D447: tries survive a restart).
+            assertEquals(s, r.state.copy(tickets = s.tickets))
+            assertEquals(listOf(StoryRules.TICKET_REFUSED), r.state.tickets.map { it.state })
             assertEquals(StoryRules.PLANNED, r.state.node(side)!!.state)
         }
         // The third main beat itself may say what it reveals; the first may not.

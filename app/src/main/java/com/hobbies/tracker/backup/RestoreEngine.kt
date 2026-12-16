@@ -354,7 +354,8 @@ class RestoreEngine(
         // P5-01 (D170): the story canon, exactly. A backup from before format 16 holds no story: the story goes back to
         // empty, keeping only the moment it was switched on, so owed chapters are rebuilt from the restored hero's
         // triggers after it (Story.reconcile, after the restore). A rollback or recovery passes the safety copy (format 16).
-        val story = BackupFormat.storyOf(data) ?: com.hobbies.tracker.story.StoryState(storyFrom = stores.readStory().storyFrom)
+        // P6-01a turn 2 (D448): the engine's scene clock is kept the same way (it is a switch-on moment, like storyFrom).
+        val story = BackupFormat.storyOf(data) ?: stores.readStory().let { com.hobbies.tracker.story.StoryState(storyFrom = it.storyFrom, scenesFrom = it.scenesFrom) }
         stores.replaceStory(story)
         // P5-14b (D475): the card packs, exactly. A backup from before format 26 says nothing about packs: the phone's stay
         // as they are (not even rewritten). A rollback or recovery passes the safety copy (format 26), so the phone's own
