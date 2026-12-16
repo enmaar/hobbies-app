@@ -98,6 +98,10 @@ its memories stay Hobbies Test only until the owner approves G21's memory half).
     before a forget is never written after it; a cached file that can't be removed is emptied or fails with a fixed code.
   - F06: the tombstone list is never trimmed; when full (100,000 lines) a forget is refused and nothing changes. Test.
   Unit suite 2,373 tests, 0 failures (after merging integration).
+- **Closeout fix check** (fresh reviewer, cf3f509): 8.6 BLOCK on two gaps, both fixed: F02 the screen's generation is
+  `RestoreEpoch.current()` (-1 while a restore runs, so data read mid-restore never commits; screens re-read when a
+  restore ends); N1 `Memories.clean` turns every control character into a space (making and checking now agree; a tab in
+  a title no longer blocks memory writes). A talk or bookmark from before the clock (phone clock went back) is skipped.
 
 ## Acceptance (design §5, the parts in this batch)
 - AC4: every older story section (formats 16–26 version 1, 27 version 2) restores into version 3 exactly; altered or

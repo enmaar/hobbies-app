@@ -154,8 +154,12 @@ object Story {
     /** This phone's deleted-memory tombstones (ids and event refs; never a text), for the restore engine. */
     fun memoryTombstones(c: Context): Set<String> = fixedCodes { MemoryTombstones.read(c) }
 
-    /** The restore generation now: a memory action shown on screen carries the one it was read in (ChatGPT F02). */
-    fun generation(): Long = com.hobbies.tracker.backup.RestoreGuard.generation
+    /**
+     * The restore generation now: a memory action shown on screen carries the one it was read in (ChatGPT F02). While a
+     * restore runs there is none (-1, never a real generation): data read then may still be the save before it, so any
+     * memory action from it is refused (fix check: the generation goes up when a restore starts).
+     */
+    fun generation(): Long = com.hobbies.tracker.backup.RestoreGuard.epoch.current() ?: -1L
 
     /** The active memories, newest first (summaries are local templates of things already seen; never a locked text). */
     suspend fun memories(c: Context): List<StoryMemory> = Memories.active(readForBackup(c)).sortedWith(compareByDescending<StoryMemory> { it.at }.thenBy { it.id })

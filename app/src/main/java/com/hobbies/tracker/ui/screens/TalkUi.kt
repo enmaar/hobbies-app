@@ -63,7 +63,9 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
     // ChatGPT F02: the restore generation is taken before the story is read; a memory kept from this conversation after a
     // restore belongs to the save before it and is dropped.
     var gen by remember { mutableStateOf(Story.generation()) }
-    val story by produceState<Triple<StoryView, List<String>, List<com.hobbies.tracker.story.Legend>>?>(null, hero.asOf) {
+    // Read again when a restore ends, so the conversation (and its generation) belongs to the restored save.
+    val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
+    val story by produceState<Triple<StoryView, List<String>, List<com.hobbies.tracker.story.Legend>>?>(null, hero.asOf, restoring) {
         try { val g = Story.generation(); value = Triple(Story.visibleStory(ctx), Story.lockedPhrases(ctx), Story.prologue(ctx)); gen = g } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk story", e) }
     }
     val (view, locked, legends) = story ?: return
@@ -143,7 +145,8 @@ fun MemoriesCard() {
     var tick by remember { mutableStateOf(0) }
     // ChatGPT F02: edit and forget carry the restore generation the list was read in (a stale list changes nothing).
     var gen by remember { mutableStateOf(Story.generation()) }
-    val list by produceState<List<StoryMemory>?>(null, tick) {
+    val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
+    val list by produceState<List<StoryMemory>?>(null, tick, restoring) {
         value = try { val g = Story.generation(); Story.memories(ctx).also { gen = g } } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e); emptyList() }
     }
     var editing by remember { mutableStateOf<StoryMemory?>(null) }

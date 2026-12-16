@@ -43,9 +43,12 @@ object Memories {
     /** The memory clock starts at [now] once (no-op when it already runs). */
     fun start(s: StoryState, now: Long): StoryState = if (s.memoriesFrom > 0 || now <= 0) s else s.copy(memoriesFrom = now)
 
-    /** A summary is one trimmed line of at most [MAX_SUMMARY] characters with no placeholder, no reward or guilt word. */
+    /**
+     * A summary is one trimmed line of at most [MAX_SUMMARY] characters with no control character (each becomes a space;
+     * the same rule [StoryRules] checks, fix check N1), no placeholder, no reward or guilt word.
+     */
     fun clean(raw: String): String? {
-        val t = raw.replace('\n', ' ').replace('\r', ' ').trim().take(MAX_SUMMARY).trim()
+        val t = raw.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(MAX_SUMMARY).trim()
         return t.takeIf { it.isNotEmpty() && !Regex("\\{[a-z]+\\}").containsMatchIn(it) && !Talk.bannedWords(it) }
     }
 
@@ -81,6 +84,7 @@ object Memories {
     fun talked(s: StoryState, id: String, character: String, bubble: String, day: String, at: Long, values: Map<String, String>, tombs: Set<String>): StoryState {
         val ref = "talk:$bubble:$day"
         if (!StoryRules.memoryRefOk(ref) || character !in StoryRules.MEM_CHARACTERS || known(s, character, ref, tombs)) return s
+        if (s.memoriesFrom > 0 && at < s.memoriesFrom) return s  // the phone's clock went back: never a memory before the clock
         val tpl = TalkBank.line("mem.talk.$bubble") ?: return s
         val text = clean(values.entries.fold(tpl) { t, (k, v) -> t.replace("{$k}", v) }) ?: return s
         val st = start(s, at)
@@ -95,6 +99,7 @@ object Memories {
     fun bookmark(s: StoryState, id: String, character: String, speakerName: String, said: Talk.Said, shownAt: Long, at: Long, tombs: Set<String>): StoryState {
         val ref = "${said.key}@$shownAt"
         if (shownAt <= 0 || !StoryRules.memoryRefOk(ref) || character !in StoryRules.MEM_CHARACTERS || known(s, character, ref, tombs)) return s
+        if (s.memoriesFrom > 0 && at < s.memoriesFrom) return s  // the phone's clock went back: never a memory before the clock
         val text = clean((TalkBank.line("mem.bookmark") ?: return s).replace("{speaker}", speakerName).replace("{line}", said.text)) ?: return s
         // A double tap on the same shown line is one bookmark (proof review A F5).
         if (active(s).any { it.source == "bookmark" && it.character == character && it.summary == text }) return s

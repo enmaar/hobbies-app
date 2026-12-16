@@ -412,6 +412,20 @@ class StoryMemoryTest {
         assertFalse(Story.commitAllowed(false, 6, 7))   // a restore ran since the conversation or list was shown
         assertFalse(Story.commitAllowed(true, 7, 7))    // a restore is running
         assertFalse(Story.commitAllowed(true, null, 7))
+        assertFalse(Story.commitAllowed(false, -1, 7))  // read while a restore ran (Story.generation() = -1): never commits
+    }
+
+    @Test fun `fix check N1 every control character becomes a space in a summary, so making and checking agree`() {
+        assertEquals("A tale with a tab.", Memories.clean("A tale\twith a tab."))
+        assertEquals("Bell sound here.", Memories.clean("Bell\u0007sound here."))
+        var s = Memories.start(StoryState(), t0)
+        s = Memories.remember(s, listOf(Memories.Event("hero", "boss", "boss:tab", t0 + 1, mapOf("boss" to "Warden\tTab"))), emptySet(), ::mint)
+        assertEquals(1, s.memories.size)
+        assertNull(StoryRules.problem(s))
+        assertNull(StoryRules.problem(Memories.edit(s, s.memories.single().id, "Pasted\ttext.")))
+        // A clock that went back keeps no memory from before the memory clock (talk and bookmark).
+        assertEquals(s, Memories.talked(s, mint(), "hero", "ask.next", "2027-01-16", t0 - 1, mapOf("hero" to "Ilse"), emptySet()))
+        assertEquals(s, Memories.bookmark(s, mint(), "hero", "Ilse", Talk.Said(Talk.Speaker.HERO, "k", "Onward."), t0 - 5, t0 - 1, emptySet()))
     }
 
     @Test fun `F04 memories that the app would never make are refused in story db rows and in a backup`() = runBlocking {
