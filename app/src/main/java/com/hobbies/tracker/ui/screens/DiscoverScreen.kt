@@ -85,6 +85,8 @@ fun DiscoverScreen(onBack: () -> Unit) {
                 }
                 Note("Your feedback: ${fb.count { it.verdict == Verdict.LIKE }} liked, ${fb.count { it.verdict == Verdict.DISLIKE }} hidden. Kept only on this phone, not in backups.")
                 if (fb.isNotEmpty()) TextAction("Clear feedback", { scope.launch { Discover.clearFeedback(ctx) } }, danger = true)
+                com.hobbies.tracker.ui.components.SwitchRow("Refresh once a day", "Only after you've used Discover. Off: it refreshes only when you tap Refresh.", Discover.state.daily) { on -> scope.launch { Discover.setDaily(ctx, on) } }
+                if (!Discover.aiAvailable) Note("AI reasons aren't switched on yet: they need their own monthly AI budget first. Everything here is free and made on this phone.")
                 Note("Refresh asks AniList, TVmaze, Open Library and Steam for new titles, and for the genres of the titles in your list that are linked to them (their public ids only). Once you've used Discover it also refreshes once a day.")
             }
         }
@@ -114,7 +116,7 @@ private fun SomedayPreview(c: Candidate) {
                 }
             }
         },
-        confirmButton = { TextAction(if (dups.isEmpty()) "Add to Someday" else "Add anyway", { scope.launch { Discover.addToSomeday(ctx, c, dups) } }) },
+        confirmButton = { TextAction(if (Discover.addBusy) "Adding…" else if (dups.isEmpty()) "Add to Someday" else "Add anyway", { scope.launch { Discover.addToSomeday(ctx, c, dups) } }, enabled = !Discover.addBusy) },
         dismissButton = { TextAction("Cancel", { Discover.adding = null }) },
     )
 }
@@ -148,7 +150,8 @@ private fun DiscoverRow(rank: Int, r: Ranked) {
             TextAction(if (liked) "Liked ✓" else "Like", { scope.launch { Discover.feedback(ctx, c, if (liked) null else Verdict.LIKE) } }, description = "Like ${c.title}")
             TextAction("Not for me", { Discover.askingFor = if (Discover.askingFor == c.key) null else c.key }, description = "Not for me: ${c.title}")
             TextAction("Someday", { Discover.adding = c }, description = "Add ${c.title} to Someday")
-            if (Discover.aiAnswers[c.key] == null) TextAction(if (Discover.aiBusy == c.key) "Asking…" else "Ask AI why", { scope.launch { Discover.askAi(c) } }, enabled = Discover.aiBusy == null, description = "Ask AI why ${c.title} might suit you")
+            // D272 B: AI only on tap. Where no AI budget exists (the real app today) there is no dead button (review F7).
+            if (Discover.aiAvailable && Discover.aiAnswers[c.key] == null) TextAction(if (Discover.aiBusy == c.key) "Asking…" else "Ask AI why", { scope.launch { Discover.askAi(c) } }, enabled = Discover.aiBusy == null, description = "Ask AI why ${c.title} might suit you")
         }
         if (Discover.askingFor == c.key) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {

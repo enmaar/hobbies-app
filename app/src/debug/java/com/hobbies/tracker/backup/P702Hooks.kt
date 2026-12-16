@@ -24,7 +24,8 @@ import java.time.ZoneId
  *   load                      : read and settle the file, as the page does
  *   sample                    : the practice fortnight's sample titles and no logs (deterministic checks)
  *   day:+N / clock:HH:MM      : the hook clock: N game days after today, at HH:MM (default today, real time)
- *   drive:1|0, notify:1|0     : the hook world's driving / notification permission
+ *   drive:1|0, notify:1|0     : the hook world's driving / notification permission, for THIS call only (review: a
+ *                               value left over from an earlier call must never change a later check)
  *   add:<MOMENT>:<days>:<start>:<end> : Make one (days = weekdays|weekends|all; minutes after midnight)
  *   fire                      : the window alarm (never posts in Hobbies Test)
  *   inapp                     : Home's in-app card is drawn
@@ -64,6 +65,7 @@ object P702Hooks {
         val app = c.applicationContext
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
         fun first() = RitualEngine.state.rituals.firstOrNull()?.key
+        driving = null; notify = null
         arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { cmd ->
             when {
                 cmd == "reset" -> {

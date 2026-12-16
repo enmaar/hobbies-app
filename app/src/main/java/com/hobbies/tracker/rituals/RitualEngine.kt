@@ -7,7 +7,6 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.app.NotificationManagerCompat
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.repo
@@ -42,6 +41,7 @@ object RitualEngine {
     const val ACTION_FIRE = "com.hobbies.tracker.RITUAL_FIRE"
     const val ACTION_NOT_TODAY = "com.hobbies.tracker.RITUAL_NOT_TODAY"
     const val EXTRA_KEY = "ritual_key"
+    const val EXTRA_DAY = "ritual_day"
     const val DRIVE_RETRY_MS = 30 * 60_000L
 
     fun store(c: Context) = RitualStore(File(c.applicationContext.filesDir, RitualStore.FILE))
@@ -52,7 +52,7 @@ object RitualEngine {
         val app = c.applicationContext
         val snap = app.repo.snapshotNow()
         val s = app.repo.prefs.get()
-        val notify = canNotify ?: (Notifier.canPost(app) && NotificationManagerCompat.from(app).areNotificationsEnabled())
+        val notify = canNotify ?: Notifier.ritualsCanPost(app)
         val w = Rituals.World(now, zone, snap.items, snap.logs, com.hobbies.tracker.ui.fx.Motion.driving(s, now), s.bedtimeEnabled, s.bedtimeHour * 60 + s.bedtimeMinute, s.ui.outMoments, notify)
         return testWorld?.invoke(w) ?: w
     }
@@ -97,7 +97,8 @@ object RitualEngine {
     /** Review A2 (proof): the day's nudge marks stay, so removing a ritual never lifts the one-a-day limit. */
     suspend fun remove(c: Context, key: String) { change(c, System.currentTimeMillis()) { s, _ -> s.copy(rituals = s.rituals.filterNot { it.key == key }) }; reschedule(c) }
 
-    suspend fun notToday(c: Context, key: String, now: Long = System.currentTimeMillis()) {
+    suspend fun notToday(c: Context, key: String, now: Long = System.currentTimeMillis(), forDay: String? = null) {
+        if (forDay != null && forDay != com.hobbies.tracker.data.DayRules.gameDay(now, zone).toString()) { Notifier.cancel(c, Notifier.ID_RITUAL); return }
         change(c, now) { s, w -> Rituals.notToday(s, key, w) }
         Notifier.cancel(c, Notifier.ID_RITUAL)
     }
@@ -121,10 +122,17 @@ object RitualEngine {
         change(c, now, canNotify) { s, w -> Rituals.decideAndMark(s, w).also { d = it.first }.second }
         val dd = d
         var shown = false
-        if (dd is Rituals.Decision.Nudge && !dd.inAppOnly && post) shown = Notifier.ritual(c, dd)
+        if (dd is Rituals.Decision.Nudge && !dd.inAppOnly && post) {
+            val day = com.hobbies.tracker.data.DayRules.gameDay(now, zone)
+            val end = day.atStartOfDay(zone).plusMinutes(dd.ritual.endMin.toLong()).toInstant().toEpochMilli()
+            shown = Notifier.ritual(c, dd, day, end - now)
+            // Review: Android refused it (permission or channel switched off just now): take the mark back, so the
+            // day is not counted as a nudge nobody saw; Home's in-app card can still offer it.
+            if (!shown) change(c, now) { s, _ -> Rituals.unmark(s, dd.ritual.key, day, now) }
+        }
         if (shown) posted++
         val retry = if (dd is Rituals.Decision.Quiet && dd.hold == Rituals.Hold.DRIVING) now + DRIVE_RETRY_MS else null
-        if (post) reschedule(c, now, retry)
+        if (post) reschedule(c, now, retry, fromAlarm = true)
         return Fired(dd, shown, retry)
     }
 
@@ -135,14 +143,15 @@ object RitualEngine {
      * notifications are off and a ritual is due now. Recorded only here, when it is really drawn.
      */
     suspend fun inAppCard(c: Context, now: Long = System.currentTimeMillis(), canNotify: Boolean? = null): Rituals.Decision.Nudge? {
+        // Review: Home draws this on every visit; with no ritual on (the default, D274 A) it stops at one small file read.
+        if (withContext(Dispatchers.IO) { store(c.applicationContext).read() }.rituals.none { it.active }) return null
         var card: Rituals.Decision.Nudge? = null
         change(c, now, canNotify) { s, w ->
             val open = Rituals.openInApp(s, w.gameDay)
             if (open != null) {
                 val r = s.rituals.firstOrNull { it.key == open.key && it.active }
-                val step = r?.let { Rituals.step(it.moment, w.items) }
-                if (r != null && step != null && !Rituals.doneToday(r.moment, w.logs, w.gameDay, w.zone)) {
-                    card = Rituals.Decision.Nudge(r, Rituals.what(r.moment).replaceFirstChar { it.uppercase() }, "${step.text}. That's all it takes.", "You chose: ${Rituals.what(r.moment)} ${r.label}.", step, false, true)
+                if (r != null && Rituals.step(r.moment, w.items) != null && !Rituals.doneToday(r.moment, w.logs, w.gameDay, w.zone)) {
+                    card = Rituals.nudge(r, w, s).copy(inAppOnly = true)
                 }
                 s
             } else {
@@ -159,20 +168,26 @@ object RitualEngine {
         c, 5500, Intent(c, MidnightReceiver::class.java).setAction(ACTION_FIRE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    /** The next alarm time: a drive retry, else the next window start of an active ritual (7 days ahead), else none. */
-    fun nextAlarm(s: Rituals.State, now: Long, retry: Long? = null, zone: ZoneId = this.zone): Long? {
+    /**
+     * The next alarm time: a drive retry, else the next window start of an active ritual (8 days ahead), else none.
+     * [keepRetry] (every caller but the alarm itself): while a window is open today and nothing was nudged or skipped yet,
+     * one more try 30 minutes later stays armed, so a held (driving) nudge is not lost when another change re-arms the
+     * alarm (review). A spare try only re-checks the rules; it never nudges twice.
+     */
+    fun nextAlarm(s: Rituals.State, now: Long, retry: Long? = null, zone: ZoneId = this.zone, keepRetry: Boolean = false): Long? {
         val from = Instant.ofEpochMilli(now).atZone(zone).toLocalDateTime()
         val plan = Rituals.plan(s, from, 8).map { it.at.atZone(zone).toInstant().toEpochMilli() }.filter { it > now }
-        return listOfNotNull(retry, plan.minOrNull()).minOrNull()
+        val again = if (keepRetry && retry == null && Rituals.windowOpen(s, now, zone)) now + DRIVE_RETRY_MS else null
+        return listOfNotNull(retry, again, plan.minOrNull()).minOrNull()
     }
 
     /** One alarm at a time (it replaces the last one); nothing when no ritual is on (D274 A) and never in Hobbies Test. */
-    suspend fun reschedule(c: Context, now: Long = System.currentTimeMillis(), retry: Long? = null) {
+    suspend fun reschedule(c: Context, now: Long = System.currentTimeMillis(), retry: Long? = null, fromAlarm: Boolean = false) {
         if (BuildConfig.IS_TEST) return
         val app = c.applicationContext
         val s = withContext(Dispatchers.IO) { store(app).read() }
         val am = app.getSystemService(AlarmManager::class.java)
-        val at = nextAlarm(s, now, retry)
+        val at = nextAlarm(s, now, retry, keepRetry = !fromAlarm)
         if (at == null) { am.cancel(pending(app)); return }
         // A 10-minute window needs no exact-alarm permission and is battery friendly (like the release digest).
         am.setWindow(AlarmManager.RTC_WAKEUP, at, 10 * 60_000L, pending(app))

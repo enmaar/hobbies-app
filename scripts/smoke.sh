@@ -4514,8 +4514,12 @@ p701_fail=0
 p701() { if [ "$2" = "$3" ]; then echo "P7-01 ok: $1"; else echo "P7-01 FAILED: $1 (got '$2', expected '$3')"; p701_fail=$((p701_fail + 1)); fi; }
 discover_route() { timeout 60 adb shell am start -W -n $ACT --es open_route discover > /dev/null; sleep "${1:-6}"; }
 r=$(hook --es test_p701 "reset,load,get"); echo "$r" | grep -E "^(TOP|CATS|TRACE|FILE|LIB)="
-lib0=$(val "$r" LIB)
+lib0=$(val "$r" LIB); hero0=$(val "$r" HERO)
 p701 "default list size is 10 (D273)" "$(val "$r" TOP)" "10"
+p701 "the daily refresh is on by default but waits until Discover was used" "$(val "$r" DAILY)/$(val "$r" BG_ALLOWED)" "true/false"
+# The real page opens from a link (review F1: the route must be allowed, and the screen itself must be drawn).
+discover_route 8; dump_ui p701-open > /dev/null
+p701 "the Discover page opens (not Home)" "$(grep -c 'New for you' smoke/p701-open-ui.xml)/$(grep -c 'text="Refresh"' smoke/p701-open-ui.xml)" "1/1"
 p701 "Kobo off (default): no e-book category" "$(val "$r" CATS)" "GAME|MANGA|ANIME|SERIES|AUDIOBOOK"
 p701 "nothing fetched yet: an honest empty list, no file" "$(val "$r" TRACE)/$(val "$r" FILE)" "empty/false"
 r=$(hook --es test_p701 "refresh"); [ -z "$r" ] && r=$(hook_late 150)
@@ -4560,15 +4564,30 @@ if [ "$(val "$r" SHOWN)" -gt 0 ] 2>/dev/null; then
   # The reasons sheet and the Someday preview, for the owner.
   hook --es test_p701 "cat:ANIME,ask" > /dev/null; discover_route 8
   adb exec-out screencap -p > smoke/p701-reasons.png; show_png p701-reasons
-  hook --es test_p701 "cat:ANIME,preview" > /dev/null; discover_route 8
+  # Someday checks use the first category that lists a title (review F9: an empty anime list must not fail them).
+  r=$(hook --es test_p701 "get"); sc=""
+  for c in ANIME MANGA SERIES GAME AUDIOBOOK; do [ "$(val "$r" TOP_$c)" != "none" ] && [ -n "$(val "$r" TOP_$c)" ] && { sc=$c; break; }; done
+  if [ -n "$sc" ]; then
+  hook --es test_p701 "cat:$sc,preview" > /dev/null; discover_route 8
+  dump_ui p701-preview > /dev/null
+  p701 "the Someday preview is drawn" "$(grep -c 'Add to Someday?' smoke/p701-preview-ui.xml)" "1"
   adb exec-out screencap -p > smoke/p701-someday-preview.png; show_png p701-someday-preview
+  hook --es test_p701 "cat:$sc" > /dev/null; adb shell am force-stop $PKG
   # Add to Someday (AC5): exactly one new title, Someday only, carrying the source id; every other title unchanged.
-  r=$(hook --es test_p701 "cat:ANIME,someday"); echo "$r" | grep -E "^(ACTED_ON|ADD_RESULT|ADDED|ADDED_ID|OTHERS_SAME|SOMEDAY_ONLY)="
+  r=$(hook --es test_p701 "load,cat:$sc,someday"); echo "$r" | grep -E "^(ACTED_ON|ADD_RESULT|ADDED|ADDED_ID|OTHERS_SAME|SOMEDAY_ONLY)="
   added=$(val "$r" ADDED_ID)
-  p701 "Add to Someday adds one title, Someday only, nothing else changed" "$([ "$added" -gt 0 ] 2>/dev/null && echo one || echo none)/$(val "$r" SOMEDAY_ONLY)/$(val "$r" OTHERS_SAME)" "one/true/true"
-  r2=$(hook --es test_p701 "cat:ANIME,get")
-  p701 "an added title leaves Discover (already in your lists)" "$(echo "$r2" | grep -c "^SAMPLE_ANIME_[0-9]*=$(val "$r" ACTED_ON)|")" "0"
+  p701 "Add to Someday adds one title, Someday only, nothing else changed ($sc)" "$([ "$added" -gt 0 ] 2>/dev/null && echo one || echo none)/$(val "$r" SOMEDAY_ONLY)/$(val "$r" OTHERS_SAME)" "one/true/true"
+  r2=$(hook --es test_p701 "cat:$sc,get")
+  p701 "an added title leaves Discover (already in your lists)" "$(echo "$r2" | grep -c "^SAMPLE_${sc}_[0-9]*=$(val "$r" ACTED_ON)|")" "0"
   hook --es test_p701 "unadd:${added:-0}" > /dev/null
+  # A double tap saves once (review F2): two adds at the same moment give one new title.
+  r=$(hook --es test_p701 "load,cat:$sc,twice"); echo "$r" | grep -E "^(TWICE_RESULTS|TWICE_NEW)="
+  p701 "a double tap on Add adds one title" "$(val "$r" TWICE_NEW)" "1"
+  hook --es test_p701 "unadd:$(val "$r" ADDED_ID)" > /dev/null
+  else echo "P7-01 info: no category lists a title, Someday checks skipped"; fi
+  # The daily switch (review F8): on after a refresh, off stops the background refresh, on again.
+  r=$(hook --es test_p701 "daily:0"); p701 "Refresh once a day off: no background refresh" "$(val "$r" DAILY)/$(val "$r" BG_ALLOWED)" "false/false"
+  r=$(hook --es test_p701 "daily:1"); p701 "Refresh once a day on again" "$(val "$r" DAILY)/$(val "$r" BG_ALLOWED)" "true/true"
   # Offline: every source fails, every category keeps its last list and says so (never an empty fake list).
   r0=$(hook --es test_p701 "get"); before=$(val "$r0" SHOWN)
   fresh=$(echo "$r0" | grep -m1 "^STATUS_[A-Z]*=Fresh from " | sed 's/^STATUS_\([A-Z]*\)=.*/\1/')
@@ -4585,6 +4604,7 @@ else
 fi
 r=$(hook --es test_p701 "get")
 p701 "the owner's titles and logs are untouched after clean-up" "$(val "$r" LIB)" "$lib0"
+p701 "the hero's save is untouched" "$(val "$r" HERO)" "$hero0"
 r=$(hook --es test_p701 "reset,get"); p701 "cleaned up for later sections" "$(val "$r" FILE)" "false"
 check p701
 echo "P7-01 device checks failed: $p701_fail"
@@ -4620,7 +4640,9 @@ adb shell am force-stop $PKG
 r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); p702 "after a restart the same card comes back (AC8)" "$(val "$r" INAPP)/$(val "$r" RITUALS)" "card/QUICK:1140-1230:on:0"
 r=$(hook --es test_p702 "sample,day:+1,clock:19:10,notify:1,fire"); p702 "the drawn card counts as today's one nudge" "$(val "$r" FIRED)" "ALREADY_NUDGED"
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
-rituals_route 8; adb exec-out screencap -p > smoke/p702-page.png; show_png p702-page
+rituals_route 8; dump_ui p702-page > /dev/null
+p702 "the Rituals page is drawn (Settings › Notifications › Rituals)" "$(grep -c 'text="Rituals"' smoke/p702-page-ui.xml)" "1"
+adb exec-out screencap -p > smoke/p702-page.png; show_png p702-page
 adb shell wm size reset; adb shell wm density reset; sleep 3
 r=$(hook --es test_p702 "reset,sample,day:+1,clock:19:05,add:QUICK:all:1140:1230,fire"); p702 "the alarm saves 'nudged today' and would post one silent nudge" "$(val "$r" FIRED)/$(val "$r" WOULD_POST)/$(echo "$r" | grep -c "^NUDGES=.*:SHOWN")" "NUDGE/true/1"
 r=$(hook --es test_p702 "sample,day:+1,clock:19:20,fire"); p702 "a duplicate alarm the same day does nothing" "$(val "$r" FIRED)" "ALREADY_NUDGED"

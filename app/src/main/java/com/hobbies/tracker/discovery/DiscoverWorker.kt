@@ -19,8 +19,9 @@ import java.util.concurrent.TimeUnit
  */
 class DiscoverWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        runCatching { Discover.refreshInBackground(applicationContext) }
-            .onFailure { CrashLog.error(applicationContext, "discover refresh", it) }
+        try { Discover.refreshInBackground(applicationContext) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }  // review B4: stopped by WorkManager, not a crash
+        catch (e: Exception) { CrashLog.error(applicationContext, "discover refresh", e) }
         // A failed source is recorded in the file (honest "offline" line); no retry storm: the next day tries again.
         return Result.success()
     }

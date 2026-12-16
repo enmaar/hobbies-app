@@ -237,7 +237,8 @@ object Rituals {
         else -> null
     }
 
-    private fun nudge(r: Ritual, w: World, s: State): Decision.Nudge {
+    /** The nudge's words for [r] (also used again for today's in-app card after a restart: the same wording, AC8). */
+    fun nudge(r: Ritual, w: World, s: State): Decision.Nudge {
         val st = step(r.moment, w.items)!!
         val skipped = s.nudges.filter { it.key == r.key && it.outcome == Outcome.NOT_TODAY }.map { it.day }.toSet()
         val back = (missedDays(r, w.logs, w.gameDay, w.zone, skipped) ?: 0) >= RETURN_MISSED
@@ -263,6 +264,22 @@ object Rituals {
     /** The in-app card for [d] was drawn: record it (once a day) so it counts like a posted nudge. */
     fun markInApp(s: State, d: Decision.Nudge, w: World): State =
         if (s.nudgedOn(w.gameDay)) s else s.copy(nudges = s.nudges + Nudged(w.gameDay, d.ritual.key, w.now, Outcome.SHOWN, inApp = true))
+
+    /** Android refused the nudge: take back the "nudged today" mark [decideAndMark] saved for it at [at]. */
+    fun unmark(s: State, key: String, day: LocalDate, at: Long): State =
+        s.copy(nudges = s.nudges.filterNot { it.key == key && it.day == day && it.at == at && it.outcome == Outcome.SHOWN && !it.inApp })
+
+    /**
+     * True while an active ritual's window is open now (its game day and weekday), with no nudge shown and no
+     * "Not today" yet today: the alarm should look again later (a drive may have held it).
+     */
+    fun windowOpen(s: State, now: Long, zone: ZoneId): Boolean {
+        val day = DayRules.gameDay(now, zone)
+        if (s.nudgedOn(day)) return false
+        val t = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDateTime()
+        val mins = java.time.Duration.between(day.atStartOfDay(), t).toMinutes()
+        return s.rituals.any { it.active && day.dayOfWeek in it.days && !s.skipped(day, it.key) && mins >= it.startMin && mins < it.endMin }
+    }
 
     /** Today's in-app card that was drawn and not yet answered (shown again after a restart: the same suggestion, AC8). */
     fun openInApp(s: State, day: LocalDate): Nudged? = s.nudges.firstOrNull { it.day == day && it.inApp && it.outcome == Outcome.SHOWN }

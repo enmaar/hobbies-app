@@ -10,6 +10,13 @@ object SettingsRoutes {
     private val testOnly = setOf("design", "artlab", "pictures", "genqueue", "privatebox", "cinema", "storyengine", "characters", "paidpreview", "village", "regions", "sanctuary")
 
     /**
+     * The top-level open_route targets (shortcuts, notifications, test scripts). P7-01 review F1: a new top-level screen
+     * must be listed here, or a deep link to it is silently ignored.
+     */
+    fun topRouteAllowed(route: String, isTest: Boolean): Boolean =
+        route in setOf("week", "library", "releases", "habits", "discover") || (route == "yearproof" && isTest)
+
+    /**
      * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =
      * `Generation.enabled`, Hobbies Test today); the gateway card switches it on for the real app, never a side effect.
      */

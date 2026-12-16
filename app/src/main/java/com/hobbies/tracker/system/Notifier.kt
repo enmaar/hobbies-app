@@ -109,17 +109,27 @@ object Notifier {
      * made for prayer or fitness). Tap opens the title (and counts as answered); "Not today" quiets that ritual for the
      * day. Returns true when it was handed to Android.
      */
-    fun ritual(c: Context, d: com.hobbies.tracker.rituals.Rituals.Decision.Nudge): Boolean {
+    /**
+     * P7-02 review: a ritual nudge can really be seen: the permission, the app's notifications and the "Rituals you made"
+     * channel are all on. When not, the nudge becomes Home's in-app card instead (AC8), never a silent lost nudge.
+     */
+    fun ritualsCanPost(c: Context): Boolean {
         if (!canPost(c) || !NotificationManagerCompat.from(c).areNotificationsEnabled()) return false
-        val ch = c.getSystemService(NotificationManager::class.java).getNotificationChannel(CH_RITUALS)
-        if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val ch = c.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CH_RITUALS)
+        return ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** [timeoutMs]: the nudge disappears when its window closes (review: no stale nudge the next day). */
+    fun ritual(c: Context, d: com.hobbies.tracker.rituals.Rituals.Decision.Nudge, day: java.time.LocalDate, timeoutMs: Long? = null): Boolean {
+        if (!ritualsCanPost(c)) return false
         val key = d.ritual.key
         val open = Intent(c, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             d.step.item?.let { putExtra(MainActivity.EXTRA_ITEM, it.id) }
             putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY, key)
         }
-        val skip = Intent(c, MidnightReceiver::class.java).setAction(com.hobbies.tracker.rituals.RitualEngine.ACTION_NOT_TODAY).putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY, key)
+        val skip = Intent(c, MidnightReceiver::class.java).setAction(com.hobbies.tracker.rituals.RitualEngine.ACTION_NOT_TODAY)
+            .putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY, key).putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_DAY, day.toString())
         val b = NotificationCompat.Builder(c, CH_RITUALS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(d.ritual.moment.color.toInt())
@@ -133,8 +143,8 @@ object Notifier {
             .setLocalOnly(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-        post(c, ID_RITUAL, b.build())
-        return true
+        timeoutMs?.takeIf { it > 0 }?.let { b.setTimeoutAfter(it) }
+        return try { NotificationManagerCompat.from(c).notify(ID_RITUAL, b.build()); true } catch (_: SecurityException) { false }
     }
 
     fun openApp(c: Context, itemId: Long? = null, req: Int = 0): PendingIntent {

@@ -15,6 +15,7 @@ import com.hobbies.tracker.discovery.AiAnswer
 import com.hobbies.tracker.data.Status
 import com.hobbies.tracker.data.Shelf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -35,6 +36,8 @@ import java.io.File
  *   unadd:<id>       : delete the title a someday step added (clean-up)
  *   ai               : "Ask AI why" on the top title (Hobbies Test: the free mock, no network)
  *   top:<n>          : the list size (5-20)
+ *   twice            : two "Add to Someday" taps on the top title at the same moment (only one may add)
+ *   daily:<0|1>      : the "Refresh once a day" switch
  * Every call prints: ALLOWED, CAT, CATS, per category N_<T> / STATUS_<T> / TOP_<T>, TRACE (every listed title traces
  * to a source answer), FEEDBACK, FILE (the file exists), LIB (hash of the owner's titles and logs) and HERO (hash of
  * the hero's save) so the device check can prove nothing else changed, and up to 5 SAMPLE_<T> lines.
@@ -98,6 +101,23 @@ object P701Hooks {
                     }
                 }
                 cmd.startsWith("top:") -> Discover.setTop(app, cmd.removePrefix("top:").toInt())
+                cmd.startsWith("daily:") -> Discover.setDaily(app, cmd.removePrefix("daily:") == "1")
+                cmd == "twice" -> {
+                    val top = Discover.ranked()[Discover.category]?.firstOrNull()?.candidate
+                    line("ACTED_ON", top?.key ?: "none")
+                    if (top != null) {
+                        val before = app.repo.snapshotNow().items
+                        val dups = Discover.duplicates(top, before)
+                        val r = kotlinx.coroutines.coroutineScope {
+                            listOf(async { Discover.addToSomeday(app, top, dups) }, async { Discover.addToSomeday(app, top, dups) }).map { it.await() }
+                        }
+                        line("TWICE_RESULTS", r.joinToString("|"))
+                        val after = app.repo.snapshotNow().items
+                        val new = after.filter { n -> before.none { it.id == n.id } }
+                        line("TWICE_NEW", new.size)
+                        line("ADDED_ID", new.firstOrNull()?.id ?: -1)
+                    }
+                }
                 cmd == "clear" -> Discover.clearFeedback(app)
                 cmd == "get" -> Unit
                 else -> line("ERROR", "unknown step $cmd")
@@ -105,6 +125,8 @@ object P701Hooks {
         }
         val ranked = Discover.ranked()
         line("TOP", Discover.state.top)
+        line("DAILY", Discover.state.daily)
+        line("BG_ALLOWED", Discover.backgroundAllowed(Discover.state))
         line("AI_TAPS", Discover.aiTaps)
         line("CAT", Discover.category)
         line("CATS", Discovery.categories(Discover.koboOn).joinToString("|"))

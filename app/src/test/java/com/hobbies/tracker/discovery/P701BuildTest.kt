@@ -127,8 +127,36 @@ class P701BuildTest {
     }
 
     @Test fun listSizeIsClampedAndSaved() {
-        val s = DiscoveryState().copy(top = 99.coerceIn(Discovery.TOP_RANGE))
-        assertEquals(20, s.top)
-        assertEquals(5, 1.coerceIn(Discovery.TOP_RANGE))
+        val dir = kotlin.io.path.createTempDirectory("p701").toFile()
+        try {
+            val store = DiscoveryStore(File(dir, DiscoveryStore.FILE))
+            assertEquals(Discovery.TOP_DEFAULT, store.read().top)
+            store.write(Discover.sized(store.read(), 99))
+            assertEquals(20, store.read().top)
+            store.write(Discover.sized(store.read(), 1))
+            assertEquals(5, store.read().top)
+            store.write(Discover.sized(store.read(), 15))
+            assertEquals(15, DiscoveryStore(File(dir, DiscoveryStore.FILE)).read().top)
+        } finally { dir.deleteRecursively() }
+    }
+
+    // ---------- Review F8: the daily refresh can be switched off ----------
+
+    @Test fun dailySwitchOffStopsTheBackgroundRefreshAndIsSaved() {
+        val dir = kotlin.io.path.createTempDirectory("p701").toFile()
+        try {
+            val store = DiscoveryStore(File(dir, DiscoveryStore.FILE))
+            val used = DiscoveryState().merged(listOf(SourceAnswer(MediaType.ANIME, listOf(anime))), 1, null)
+            store.write(used.copy(daily = false))
+            val back = DiscoveryStore(File(dir, DiscoveryStore.FILE)).read()
+            assertFalse(back.daily)
+            assertFalse(Discover.backgroundAllowed(back))
+            assertTrue(Discover.backgroundAllowed(back.copy(daily = true)))
+            // A file written before the switch existed reads as "on" (the old behaviour).
+            val old = File(dir, DiscoveryStore.FILE).readText().replace(",\"daily\":false", "").replace("\"daily\":false,", "")
+            assertFalse(old.contains("daily"))
+            File(dir, DiscoveryStore.FILE).writeText(old)
+            assertTrue(DiscoveryStore(File(dir, DiscoveryStore.FILE)).read().daily)
+        } finally { dir.deleteRecursively() }
     }
 }

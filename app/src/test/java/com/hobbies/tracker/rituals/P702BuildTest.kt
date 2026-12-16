@@ -150,6 +150,64 @@ class P702BuildTest {
         assertNull(RitualEngine.nextAlarm(Rituals.State(listOf(rit.copy(on = false))), now, zone = zone))
     }
 
+    // ---------- fix round (reviews C / D) ----------
+
+    @Test fun aHeldDriveRetryStaysArmedWhenSomethingElseReArmsTheAlarm() {
+        val s = Rituals.State(listOf(rit))
+        val now = at(monday, 19, 5)
+        // Window open, nothing nudged: every re-arm except the alarm's own keeps one more try 30 minutes later.
+        assertEquals(now + RitualEngine.DRIVE_RETRY_MS, RitualEngine.nextAlarm(s, now, zone = zone, keepRetry = true))
+        assertEquals(at(monday.plusDays(1), 19, 0), RitualEngine.nextAlarm(s, now, zone = zone, keepRetry = false))
+        // Nudged today, skipped today, or outside the window: no spare try.
+        val nudged = s.copy(nudges = listOf(Rituals.Nudged(monday, rit.key, now, Rituals.Outcome.SHOWN)))
+        assertEquals(at(monday.plusDays(1), 19, 0), RitualEngine.nextAlarm(nudged, now, zone = zone, keepRetry = true))
+        val skipped = s.copy(nudges = listOf(Rituals.Nudged(monday, rit.key, now, Rituals.Outcome.NOT_TODAY, shown = false)))
+        assertFalse(Rituals.windowOpen(skipped, now, zone))
+        assertFalse(Rituals.windowOpen(s, at(monday, 18, 59), zone))
+        assertFalse(Rituals.windowOpen(s, at(monday, 20, 30), zone))
+        assertFalse(Rituals.windowOpen(Rituals.State(listOf(rit.copy(paused = true))), now, zone))
+        assertTrue(Rituals.windowOpen(s, at(monday, 20, 29), zone))
+    }
+
+    @Test fun aRefusedPostTakesBackOnlyItsOwnMark() {
+        val now = at(monday, 19, 5)
+        val (d, marked) = Rituals.decideAndMark(Rituals.State(listOf(rit)), world(now))
+        assertTrue(d is Rituals.Decision.Nudge)
+        assertTrue(marked.nudgedOn(monday))
+        val back = Rituals.unmark(marked, rit.key, monday, now)
+        assertFalse(back.nudgedOn(monday))
+        // An in-app card that was drawn, or another time's mark, stays.
+        val inApp = Rituals.State(listOf(rit), listOf(Rituals.Nudged(monday, rit.key, now, Rituals.Outcome.SHOWN, inApp = true)))
+        assertEquals(inApp, Rituals.unmark(inApp, rit.key, monday, now))
+        assertEquals(marked, Rituals.unmark(marked, rit.key, monday, now + 1))
+    }
+
+    @Test fun droppedRowsAreKeptAsideBeforeTheNextWrite() {
+        val f = File(tmp.root, RitualStore.FILE)
+        val good = RitualRow(rit.key, "QUICK", listOf("MONDAY"), 1140, 1230, "ok")
+        val text = kotlinx.serialization.json.Json.encodeToString(RitualFile.serializer(), RitualFile(1, listOf(good, good.copy(key = Rituals.keyFor("x"), moment = "SPACESHIP"))))
+        f.writeText(text)
+        assertEquals(1, RitualStore(f).read().rituals.size)
+        assertEquals(text, File(tmp.root, RitualStore.FILE + ".bad").readText())
+        // A clean file makes no copy.
+        File(tmp.root, RitualStore.FILE + ".bad").delete()
+        RitualStore(f).write(Rituals.State(listOf(rit)))
+        RitualStore(f).read()
+        assertFalse(File(tmp.root, RitualStore.FILE + ".bad").exists())
+    }
+
+    @Test fun theInAppCardKeepsItsWordsAfterARestart() {
+        // A "welcome back" card (two missed ritual days) must read the same when rebuilt from the saved mark.
+        val old = rit.copy(createdDay = monday.minusDays(10))
+        val now = at(monday, 19, 5)
+        val w = world(now, logs = listOf(log(at(monday.minusDays(5), 19, 30))), canNotify = false)
+        val first = Rituals.decide(Rituals.State(listOf(old)), w) as Rituals.Decision.Nudge
+        assertTrue(first.welcomeBack)
+        val again = Rituals.nudge(old, w, Rituals.markInApp(Rituals.State(listOf(old)), first, w)).copy(inAppOnly = true)
+        assertEquals(first.title to first.text, again.title to again.text)
+        assertEquals(first.why, again.why)
+    }
+
     @Test fun oldNudgesAreTrimmed() {
         val s = Rituals.State(listOf(rit), listOf(Rituals.Nudged(monday.minusDays(90), rit.key, 1, Rituals.Outcome.IGNORED), Rituals.Nudged(monday, rit.key, 2, Rituals.Outcome.SHOWN)))
         assertEquals(listOf(monday), Rituals.trimmed(s, monday).nudges.map { it.day })

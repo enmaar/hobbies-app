@@ -331,7 +331,7 @@ class P701DiscoveryTest {
     }
 
     @Test fun requestsUseOnlyTheFreeHttpsSources() = runBlocking {
-        val urls = mutableListOf<String>()
+        val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
         DiscoverySources.fetchAll(FakeNet { url, _ -> urls += url; throw java.io.IOException() }, koboOn = true, today = LocalDate.of(2026, 12, 16))
         assertTrue(urls.isNotEmpty())
         val hosts = urls.map { java.net.URI(it).also { u -> assertEquals("https", u.scheme) }.host }.toSet()

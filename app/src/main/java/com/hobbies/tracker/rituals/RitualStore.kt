@@ -63,7 +63,10 @@ class RitualStore(private val file: File) {
         return runCatching {
             val f = json.decodeFromString(RitualFile.serializer(), file.readText())
             require(f.v in 1..RitualCodec.VERSION) { "unknown rituals file version ${f.v}" }
-            RitualCodec.fromFile(f)
+            RitualCodec.fromFile(f).also { s ->
+                // Review: rows the strict read dropped are kept aside too, before the next write leaves them out.
+                if (s.rituals.size < f.rituals.size || s.nudges.size < f.nudges.size) runCatching { file.copyTo(File(file.parentFile, file.name + ".bad"), overwrite = true) }
+            }
         }.getOrElse {
             runCatching { file.copyTo(File(file.parentFile, file.name + ".bad"), overwrite = true) }
             Rituals.State()

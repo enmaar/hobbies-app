@@ -45,6 +45,8 @@ object Discover {
     var aiBusy by mutableStateOf<String?>(null)
     /** The last Someday add's message, shown once. */
     var message by mutableStateOf<String?>(null)
+    /** An "Add to Someday" is being saved: the preview's button waits (review F2: one save per tap). */
+    var addBusy by mutableStateOf(false)
     @Volatile var loads = 0
     @Volatile var refreshes = 0
     @Volatile var aiTaps = 0
@@ -56,7 +58,7 @@ object Discover {
     suspend fun load(ctx: Context) = lock.withLock {
         val app = ctx.applicationContext
         val s = withContext(Dispatchers.IO) { store(app).read() }
-        val items = app.repo.snapshotNow().items
+        val items = app.repo.allItemsOnce()
         val kobo = app.repo.prefs.get().ui.kobo
         withContext(Dispatchers.Main) {
             state = s; library = items; koboOn = kobo
@@ -70,62 +72,89 @@ object Discover {
         withContext(Dispatchers.Main) { busy = true }
         try {
             load(ctx)
-            lock.withLock {
-                val app = ctx.applicationContext
-                val next = fetchAndSave(app, net, koboOn, library)
-                withContext(Dispatchers.Main) { state = next }
-                refreshes++
-            }
+            val next = fetchAndSave(ctx.applicationContext, net, koboOn, library)
+            withContext(Dispatchers.Main) { state = next }
+            refreshes++
         } finally {
             // Also when the page's scope was cancelled (Back, scrolled away), or the button stays stuck.
             withContext(NonCancellable + Dispatchers.Main) { busy = false }
         }
     }
 
+    /**
+     * Review F4: the network part runs OUTSIDE the lock, so a Like or Not-for-me tap never waits for a slow source; only
+     * the re-read, merge and write are locked (feedback given meanwhile is kept, it is read again from the file).
+     */
     private suspend fun fetchAndSave(app: Context, net: Fetch, kobo: Boolean, items: List<Item>): DiscoveryState {
         val answers = DiscoverySources.fetchAll(net, kobo)
-        val tags = runCatching { DiscoverySources.libraryTags(net, items) }.getOrNull()
-        val next = withContext(Dispatchers.IO) { store(app).read() }.merged(answers, System.currentTimeMillis(), tags)
-        withContext(Dispatchers.IO) { store(app).write(next) }
-        return next
+        val tags = try { DiscoverySources.libraryTags(net, items) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        return lock.withLock {
+            val next = withContext(Dispatchers.IO) { store(app).read() }.merged(answers, System.currentTimeMillis(), tags)
+            save(app, next)
+            next
+        }
+    }
+
+    /**
+     * Review B3: a failed write (storage full) never crashes the page: the list stays on screen and an honest line says
+     * it could not be kept. The file keeps its last good content (atomic write).
+     */
+    private suspend fun save(app: Context, s: DiscoveryState): Boolean {
+        val ok = try { withContext(Dispatchers.IO) { store(app).write(s) }; true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+        if (!ok) withContext(Dispatchers.Main) { message = "Couldn't save on this phone (is the storage full?). It will be lost when the app closes." }
+        return ok
     }
 
     /**
      * The daily background refresh (D273; real app only, free sources only). Only when Discover was used once (there is
      * a saved list): nobody's linked ids leave the phone for a page they never opened. Returns true when it fetched.
      */
-    suspend fun refreshInBackground(ctx: Context, net: Fetch = HttpFetch): Boolean = lock.withLock {
+    suspend fun refreshInBackground(ctx: Context, net: Fetch = HttpFetch): Boolean {
         val app = ctx.applicationContext
-        if (!backgroundAllowed(withContext(Dispatchers.IO) { store(app).read() })) return@withLock false
-        val items = app.repo.snapshotNow().items
+        if (!backgroundAllowed(withContext(Dispatchers.IO) { store(app).read() })) return false
+        val items = app.repo.allItemsOnce()
         val kobo = app.repo.prefs.get().ui.kobo
         val next = fetchAndSave(app, net, kobo, items)
         withContext(Dispatchers.Main) { state = next }
-        true
+        return true
     }
 
-    /** The background refresh runs only once the owner used Discover (a list was fetched by hand at least once). */
-    fun backgroundAllowed(s: DiscoveryState): Boolean = s.categories.isNotEmpty()
+    /**
+     * The background refresh runs only once the owner used Discover (a list was fetched by hand at least once) and while
+     * the owner's "Refresh once a day" switch is on (review F8: an opt-out; G23).
+     */
+    fun backgroundAllowed(s: DiscoveryState): Boolean = s.daily && s.categories.isNotEmpty()
+
+    /** Review F8: the daily refresh switch (on by default once Discover was used). */
+    suspend fun setDaily(ctx: Context, on: Boolean) = lock.withLock {
+        val app = ctx.applicationContext
+        val next = withContext(Dispatchers.IO) { store(app).read() }.copy(daily = on)
+        save(app, next)
+        withContext(Dispatchers.Main) { state = next }
+    }
 
     suspend fun feedback(ctx: Context, c: Candidate, verdict: Verdict?, reason: DislikeReason? = null) = lock.withLock {
         val app = ctx.applicationContext
         val next = withContext(Dispatchers.IO) { store(app).read() }.withFeedback(c, verdict, reason, System.currentTimeMillis())
-        withContext(Dispatchers.IO) { store(app).write(next) }
+        save(app, next)
         withContext(Dispatchers.Main) { state = next; askingFor = null }
     }
 
     suspend fun clearFeedback(ctx: Context) = lock.withLock {
         val app = ctx.applicationContext
         val next = withContext(Dispatchers.IO) { store(app).read() }.copy(feedback = emptyList())
-        withContext(Dispatchers.IO) { store(app).write(next) }
+        save(app, next)
         withContext(Dispatchers.Main) { state = next }
     }
+
+    /** D273: [s] with the list size [n], kept within 5-20. */
+    fun sized(s: DiscoveryState, n: Int) = s.copy(top = n.coerceIn(Discovery.TOP_RANGE))
 
     /** D273: the list size, 5-20 (default 10). */
     suspend fun setTop(ctx: Context, n: Int) = lock.withLock {
         val app = ctx.applicationContext
-        val next = withContext(Dispatchers.IO) { store(app).read() }.copy(top = n.coerceIn(Discovery.TOP_RANGE))
-        withContext(Dispatchers.IO) { store(app).write(next) }
+        val next = sized(withContext(Dispatchers.IO) { store(app).read() }, n)
+        save(app, next)
         withContext(Dispatchers.Main) { state = next }
     }
 
@@ -154,18 +183,29 @@ object Discover {
         ackIds = ackedDuplicates.map { it.id }.toSet(),
     )
 
-    /** The owner confirmed the preview. Returns the plain outcome line. */
-    suspend fun addToSomeday(ctx: Context, c: Candidate, ackedDuplicates: List<DupHit>): String {
+    /**
+     * The owner confirmed the preview. Returns the plain outcome line, or null when another add is already being saved
+     * (review F2: a double tap saves once and keeps the first answer). Runs to the end even if the page is left (F3).
+     */
+    suspend fun addToSomeday(ctx: Context, c: Candidate, ackedDuplicates: List<DupHit>): String? {
         val app = ctx.applicationContext
-        val r = app.repo.quickAdd(listOf(somedaySave(c, ackedDuplicates)))
-        val line = when (r) {
-            is Repository.QuickResult.Added -> "Added to your ${momentOf(c).label} Someday list. It won't become a pick by itself."
-            is Repository.QuickResult.NewDuplicate -> "Not added: your list changed meanwhile. Open it again to check."
-            Repository.QuickResult.Busy -> "Not added: a backup is being restored. Try again in a moment."
+        val mine = withContext(Dispatchers.Main) { if (addBusy) false else { addBusy = true; true } }
+        if (!mine) return null
+        return withContext(NonCancellable) {
+            try {
+                val r = app.repo.quickAdd(listOf(somedaySave(c, ackedDuplicates)))
+                val line = when (r) {
+                    is Repository.QuickResult.Added -> "Added to your ${momentOf(c).label} Someday list. It won't become a pick by itself."
+                    is Repository.QuickResult.NewDuplicate -> "Not added: your list changed meanwhile. Open it again to check."
+                    Repository.QuickResult.Busy -> "Not added: a backup is being restored. Try again in a moment."
+                }
+                runCatching { load(app) }
+                withContext(Dispatchers.Main) { message = line; adding = null }
+                line
+            } finally {
+                withContext(Dispatchers.Main) { addBusy = false }
+            }
         }
-        load(app)
-        withContext(Dispatchers.Main) { message = line; adding = null }
-        return line
     }
 
     // ---------- AI on tap (D272 B) ----------
@@ -191,12 +231,19 @@ object Discover {
     /** The honest status line of one category (AC3): fresh, offline with the last result, or nothing yet. */
     fun statusLine(t: MediaType): Pair<String, Status> {
         val c = state.categories[t] ?: return "Not fetched yet · tap Refresh" to Status.OFF
-        val fmt = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
         return when {
-            c.lastError != null && c.fetchedAt > 0 -> "Offline · showing the result of ${fmt.format(java.util.Date(c.fetchedAt))}" to Status.WARN
+            c.lastError != null && c.fetchedAt > 0 -> "Offline · showing the result of ${whenText(c.fetchedAt)}" to Status.WARN
             c.lastError != null -> "Source didn't answer · nothing to show" to Status.WARN
-            else -> "Fresh from ${Discovery.sourceName(c.candidates.firstOrNull()?.source ?: sourceOf(t))} · ${fmt.format(java.util.Date(c.fetchedAt))}" to Status.OK
+            else -> "Fresh from ${Discovery.sourceName(c.candidates.firstOrNull()?.source ?: sourceOf(t))} · ${whenText(c.fetchedAt)}" to Status.OK
         }
+    }
+
+    /** Review F5: the time for today's result, the date and time for an older one. */
+    fun whenText(at: Long, now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val t = java.time.Instant.ofEpochMilli(at).atZone(zone)
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
+        return if (t.toLocalDate() == java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) time
+        else java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at)) + " " + time
     }
 
     private fun sourceOf(t: MediaType) = when (t) {
@@ -206,8 +253,11 @@ object Discover {
 
     /** Test hooks: forget the screen's memory (the file is handled by the caller). */
     fun resetMemory() {
-        state = DiscoveryState(); askingFor = null; adding = null; aiAnswers = emptyMap(); message = null; category = MediaType.ANIME
+        state = DiscoveryState(); askingFor = null; adding = null; aiAnswers = emptyMap(); message = null; category = MediaType.ANIME; addBusy = false
     }
 
     val isTest: Boolean get() = BuildConfig.IS_TEST
+
+    /** True when this build has an AI helper that can answer (Hobbies Test's free mock; the real app once G07 allows). */
+    val aiAvailable: Boolean get() = DiscoverAi.current !== DiscoverAi.Off
 }
