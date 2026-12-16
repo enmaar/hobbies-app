@@ -137,7 +137,7 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P7-02 | Intelligent rituals, reminders and minimum viable adventure | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-01-02_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G15, G23 |
 | P7-03 | Mihon supported integration feasibility and implementation | LOW (D144, D275) | DESIGN APPROVED 2026-12-15 23:39 UTC (owner card D275 = A: supported links + manual Add/Download, no fork; research `reports/P7-03_research.md`, design `reports/P7-03_design.md`, reviews 9.4/9.3, docs PR #98); build NOT AUTHORIZED yet (approval = build GO once deps integrated; may ride in P7-01 build) | G24 |
 | P7-04 | Hero sync architecture decision and secure staging | RISKY | DESIGN WRITTEN 2026-12-15 (`reports/P7-04_design.md`: W1 one writer + section contract + `heroFormat` gate + `hero_view`; design check 6.8 → 8.4 → 9.2 accept; split P7-04a/b, LOW-RISK by D144 + ChatGPT sync review); D279 = A (owner 2026-12-15), D280 card at build start; build NOT AUTHORIZED (needs deps integrated + GO) | G04, G09, G25 |
-| P7-05 | Web and Claude tracker parity | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-04-06_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G09, G25 |
+| P7-05 | Web and Claude tracker parity | LOW (D144, D342) | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-04-06_design.md`); parity audit `reports/P7-05-06_parity_audit.md`. **Wave A STARTED 2026-12-15** (D342: a1 web look/Library/sessions/install = `reports/P7-05a1_report.md`, reviews 8.7→fixed/9.3; a2, a3, c next). Waves B/C wait (staging D280; P7-04 `hero_view`) | G09, G25 |
 | P7-06 | Web fantasy and collection parity | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-04-06_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G09, G25 |
 | P7-07 | Widget themes, hero scenes and wording | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-07-08_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G06, G15, G18 |
 | P7-08 | Portable history import and asset export | RISKY | EARLY DESIGN WRITTEN 2026-12-15 (`reports/P7-07-08_design.md`, plan `reports/ROADMAP_PLAN_P5-07_to_P7-13.md`); owner cards pending; build NOT AUTHORIZED (needs deps integrated + GO) | G08, G09, G20, G24 |
@@ -172,7 +172,7 @@ Status values: NOT STARTED · AUTHORIZED · IN PROGRESS · READY FOR REVIEW · A
 | P7-02 | Intelligent rituals, reminders and minimum viable adventure | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G15, G23 |
 | P7-03 | Mihon supported integration feasibility and implementation | RISKY | NOT STARTED, NOT AUTHORIZED | G24 |
 | P7-04 | Hero sync architecture decision and secure staging | RISKY | NOT STARTED, NOT AUTHORIZED | G04, G09, G25 |
-| P7-05 | Web and Claude tracker parity | RISKY | NOT STARTED, NOT AUTHORIZED | G09, G25 |
+| P7-05 | Web and Claude tracker parity | LOW (D144, D342) | Wave A IN PROGRESS (see above) | G09, G25 |
 | P7-06 | Web fantasy and collection parity | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G09, G25 |
 | P7-07 | Widget themes, hero scenes and wording | RISKY | NOT STARTED, NOT AUTHORIZED | G06, G15, G18 |
 | P7-08 | Portable history import and asset export | RISKY | NOT STARTED, NOT AUTHORIZED | G08, G09, G20, G24 |

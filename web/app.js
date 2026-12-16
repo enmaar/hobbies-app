@@ -265,7 +265,9 @@ function applyLook() {
   const root = document.documentElement;
   root.style.setProperty("--violet", ACCENT_COLOR[ui.accent]);
   // Text size: the whole page scales (zoom), like the phone's extra size on top of the system font size.
+  // Review F1: sizes in vw/vh inside a zoomed page grow with the zoom, so dialogs and the toast divide by --zoom (style.css).
   document.body.style.zoom = TEXT_SCALE[ui.textSize] === 1 ? "" : String(TEXT_SCALE[ui.textSize]);
+  root.style.setProperty("--zoom", String(TEXT_SCALE[ui.textSize]));
   document.body.dataset.density = ui.density;
   document.body.dataset.covers = ui.covers ? "on" : "off";
   document.body.dataset.motion = ui.motion;

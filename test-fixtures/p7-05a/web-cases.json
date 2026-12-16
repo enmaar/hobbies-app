@@ -420,6 +420,43 @@
     "BIG_SCREEN",
     "BEDTIME"
    ]
+  },
+  {
+   "prefs": {
+    "ui": {
+     "density": 5,
+     "accent": "ROSE"
+    }
+   },
+   "recommended": null,
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
   }
  ],
  "library": {
@@ -960,6 +997,21 @@
   {
    "a": "Anime",
    "b": "an ime",
+   "same": false
+  },
+  {
+   "a": "Dune: Part Two",
+   "b": "Dun",
+   "same": false
+  },
+  {
+   "a": "Dun: Part Two",
+   "b": "Dun",
+   "same": false
+  },
+  {
+   "a": "Dun: Part Two",
+   "b": "Dun: Other",
    "same": false
   }
  ],
