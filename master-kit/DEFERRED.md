@@ -690,3 +690,17 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-04a design constraint (reviewer B2, fixed in the proof): tombstones must cover the event ref, not only the memory id, or a story.db restored from before an unlock re-remembers a deleted event memory on the next reconcile.
 - The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
 - Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
+
+## P5-12+13 (card book), 2026-12-16
+| Item | Where | Status |
+|---|---|---|
+| 1000+ synthetic cards: scroll smoothness and memory on a real phone; landscape and TalkBack checked by a person | P5-15 benchmark / phone session | Open |
+| B33-T04 route timing (≤ 300 ms) measured on a real phone | P5-15 benchmark | Open |
+| Spoiler covers in notifications, recap, vault preview, widgets and exports: no milestone card exists until the switch (G05/G19 numbers approved 2026-12-16); apply `CardShelf.locked` there in the milestone activation follow-up | P5-11 activation follow-up | Open |
+| Paid D232 card art for milestone cards and the remake of all sticker cards (D233 C) | own G07 envelope card | Open |
+| History shows the source, date and odds but not the title or boss behind a copy (§3.6 "title/boss"): `CardAcq.ref` is a ledger ref; resolving it to a library title or boss name needs a Room lookup per line. Matters once milestone and kill cards exist (review P5-12 B1/A1) | P5-11 activation follow-up | Open |
+| Card inspection opens as a plain dialog; the shared-element growth from the grid (§3.5) is not built (only the B33-T04 cover route has shared elements) (review B3/A1) | P5-15 polish | Open |
+| Shine has a drag control only; no keyboard/D-pad nudge (§3.5 "touch/keyboard fallback") (review B4) | P5-15 polish / P7 accessibility pass | Open |
+| At FULL motion the shared cover also flies between Home and Library (same `cover-<id>` key on both), not only to the detail page; harmless, keep or limit to `item/{id}` (review A4) | P5-15 polish | Open |
+| `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
+| A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
