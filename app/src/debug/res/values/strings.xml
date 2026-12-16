@@ -5,7 +5,4 @@
     <string name="scroll_catcher_name">Hobbies Test scroll catcher</string>
     <string name="listen_sync_name">Hobbies Test: Listen progress</string>
     <string name="tile_label">Hobbies Test +1</string>
-    <!-- P7-07 proof (lab widgets, Hobbies Test only). -->
-    <string name="p707_style_lab_description">P7-07 lab: the four widget looks (tap the look chip to change it)</string>
-    <string name="p707_hero_lab_description">P7-07 lab: only the hero scene, by time of day</string>
 </resources>
