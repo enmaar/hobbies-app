@@ -43,6 +43,8 @@ class HobbiesApp : Application() {
         com.hobbies.tracker.data.ItemWrites.onError = { e -> CrashLog.error(this, "releases", e) }
         repo = Repository(this, db, Prefs(this), scope)
         runCatching { com.hobbies.tracker.rpg.Stickers.load(this) }.onFailure { CrashLog.error(this, "stickers", it) }
+        // P5-14b (D478): the card packs' catalog (and their drop steps) before the first reward round. No-op without packs.
+        runCatching { com.hobbies.tracker.rpg.CardPackFiles.loadOnStart(this) }.onFailure { CrashLog.error(this, "card packs", it) }
         rpg = com.hobbies.tracker.rpg.RpgStore(this)
         // B17: made before a restore may be found unfinished below, so a recovered save is recorded without recaps.
         completions = com.hobbies.tracker.data.CompletionInbox(this)

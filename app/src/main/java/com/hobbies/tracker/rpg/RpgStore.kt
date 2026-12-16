@@ -343,7 +343,11 @@ class RpgStore(private val context: Context) {
                 startOk = cardOk && markGuard.still(cardSave!!))
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
-                Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
+                // P5-14b (D238, D478): card pack cards join the pool of the event's own moment: the time it was first paid
+                // (its ledger entry; a redo after an Undo sees the same pool), else now. The first, set-up round pays
+                // history from before the hero: built-in cards only.
+                val at = PackCatalog.eventTime(base.ledger, id, now, firstTime)
+                Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length)) { r -> PackCatalog.pool(r, at) }
             }
             book.notePaid(payout.got.map { it.first.id }.filter { Surprises.isSurprise(it) }, readTick)
             val pulled = payout.got.mapNotNull { it.second }
@@ -735,7 +739,7 @@ class RpgStore(private val context: Context) {
             val (bought, got) = Shop.pack(st, System.currentTimeMillis()) { Rpg.roll("pack", st.perk(Perk.LUCKY), rnd) }
                 ?: run { r = Buy.No("You need ${Gear.PACK_COST} gold."); return@update st }
             val refund = bought.ledger.entries.lastOrNull()?.takeIf { it.ref == "shop:pack:${st.packsOpened + 1}" }?.refund ?: 0
-            val big = got.filter { it.rarity == Rarity.VERY_RARE }.map { BigMoment("sticker", "Very rare sticker!", "${it.name} · ${it.set.short}", it.rarity.name, sticker = it.id) }
+            val big = got.filter { it.rarity == Rarity.VERY_RARE }.map { BigMoment("sticker", "Very rare sticker!", "${it.name} · ${it.short}", it.rarity.name, sticker = it.id) }
             r = Buy.Ok(if (refund > 0) "Duplicates gave back $refund gold." else "New stickers!", got)
             // P5-03b: shown through the vault (one line per sticker of this pack).
             val now = System.currentTimeMillis()
@@ -932,7 +936,7 @@ class RpgStore(private val context: Context) {
             put("armor", h.armor)
             put("title", h.titleText ?: "")
             put("stickersOwned", st.stickers.size)
-            put("stickersTotal", Stickers.all.size)
+            put("stickersTotal", Stickers.all.size + PackCatalog.current.size)
             put("missedDays", h.missedDays.size)
             Stat.entries.forEach { put(it.label.lowercase(), h.stats[it] ?: 0) }
             // P5-04a (D194): the shown (else newest approved) hero's words, read-only for web and Claude. Never pictures.

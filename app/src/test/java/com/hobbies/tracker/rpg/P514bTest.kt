@@ -1,0 +1,487 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.backup.BackupCheck
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.Inspection
+import com.hobbies.tracker.backup.RestoreEngine
+import com.hobbies.tracker.backup.RestoreResult
+import com.hobbies.tracker.backup.SaveStores
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.backup.PortableSettings
+import com.hobbies.tracker.pictures.AssetSource
+import com.hobbies.tracker.pictures.DownloadState
+import com.hobbies.tracker.pictures.MemoryLibraryStore
+import com.hobbies.tracker.pictures.PictureLibrary
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+
+/**
+ * P5-14b card packs (D236–D238, D475–D479, G20 rules): the sample pack (B37-T01), every hostile fixture refused with
+ * nothing written, the install journal and its crash points, updates and their rules, remove/reinstall, drop pools by
+ * moment (B37-T03: built-in cards and odds unchanged), crafting pack cards, set titles, the card book and the backup.
+ */
+class P514bTest {
+    private lateinit var dir: File
+    private lateinit var store: MemoryLibraryStore
+    private lateinit var lib: PictureLibrary
+    private var now = 1_000_000L
+    private var free = 10L shl 30
+
+    @Before fun setUp() {
+        dir = Files.createTempDirectory("p514b").toFile()
+        store = MemoryLibraryStore()
+        lib = PictureLibrary(File(dir, "library"), store, source = { null }, freeBytes = { free }, generation = { 0L }, now = { now })
+        PackCatalog.clear()
+    }
+
+    @After fun tearDown() { PackCatalog.clear(); dir.deleteRecursively() }
+
+    private fun packs(checkpoint: (String) -> Unit = {}) = CardPackStore(File(dir, "card-packs"), { lib }, clock = { now }, checkpoint = checkpoint)
+
+    private fun CardPackStore.stageBytes(b: ByteArray) = stage { b.inputStream() }
+
+    private fun state(s: CardPackStore) = Triple(
+        s.registryFile.takeIf { it.isFile }?.readText(),
+        s.staging.listFiles()?.map { it.name }.orEmpty() + listOfNotNull(s.journalFile.takeIf { it.exists() }?.name),
+        runBlocking { lib.rows().size } to (File(dir, "library/blobs").listFiles()?.size ?: 0),
+    )
+
+    // ------------------------------------------------------------------ B37-T01: the sample pack
+
+    @Test fun `the sample pack is checked, previewed and installed with every picture kept`() = runBlocking {
+        val s = packs()
+        val st = s.stageBytes(CardPackSamples.pack())
+        val p = st.plan
+        assertEquals(CardPacks.How.NEW, p.how)
+        assertEquals(1, p.version)
+        assertEquals(mapOf(Rarity.COMMON to 2, Rarity.RARE to 1, Rarity.VERY_RARE to 1, Rarity.EPIC to 2, Rarity.LEGENDARY to 1), p.perRarity)
+        assertEquals(1, p.spoilers)
+        // Spoiler names are never listed in the preview.
+        assertFalse(p.added.contains("Night Queen"))
+        assertFalse(p.dropsDefault) // D238: opt-in.
+        val r = s.install(st, drops = false)
+        assertEquals(1L, r.gen)
+        val pack = r.pack(CardPackSamples.NS)!!
+        assertEquals(7, pack.cards.size)
+        assertTrue(pack.steps.isEmpty()) // Off: never in a drop pool.
+        assertFalse(s.journalFile.exists())
+        assertTrue(s.staging.listFiles().orEmpty().isEmpty())
+        for (c in pack.cards) {
+            val row = lib.row(CardPacks.assetId(pack.ns, c.id), c.av)!!
+            assertEquals(DownloadState.READY, row.state)
+            assertEquals(c.sha256, row.sha256)
+            assertEquals(CardPackStore.KIND, row.kind)
+            assertTrue(CardPacks.ref(pack.ns, c.id) in row.refs)
+            assertTrue(lib.blobFile(c.sha256).isFile)
+        }
+        assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(s.read()))
+    }
+
+    @Test fun `every hostile fixture is refused and nothing is written`() = runBlocking {
+        val s = packs()
+        val before = state(s)
+        val all = CardPackSamples.hostile()
+        assertEquals(28, all.size)
+        for ((name, bytes) in all) {
+            try {
+                s.stageBytes(bytes)
+                fail("$name was accepted")
+            } catch (e: Exception) {
+                assertTrue("$name: ${e::class.simpleName} ${e.message}", e is IOException || e is IllegalArgumentException || e is kotlinx.serialization.SerializationException)
+            }
+            assertEquals(name, before, state(s))
+        }
+        // The good pack still installs afterwards.
+        s.install(s.stageBytes(CardPackSamples.pack()), drops = true)
+        assertEquals(7, s.read().packs.single().cards.size)
+    }
+
+    @Test fun `a picture that the phone can't decode refuses the pack`() {
+        val s = CardPackStore(File(dir, "card-packs"), { lib }, decodes = { false }, clock = { now })
+        try { s.stageBytes(CardPackSamples.pack()); fail() } catch (e: CardPacks.Refused) { }
+        assertTrue(s.staging.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun `a pack larger than the limit is refused while it is copied`() {
+        val s = packs()
+        val big = object : java.io.InputStream() {
+            var n = 0L
+            override fun read(): Int = if (n++ > CardPacks.MAX_ZIP + 10) -1 else 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int { if (n > CardPacks.MAX_ZIP + 10) return -1; n += len; return len }
+        }
+        try { s.stage { big }; fail() } catch (e: CardPacks.Refused) { }
+        assertTrue(s.staging.listFiles().orEmpty().isEmpty())
+    }
+
+    // ------------------------------------------------------------------ crash points (C03)
+
+    @Test fun `a stop at any install step leaves the old or the new registry and a retry works`() = runBlocking {
+        for (point in listOf("stage", "prepare", "assets", "commit", "cleanup")) {
+            setUp()
+            val first = packs()
+            first.install(first.stageBytes(CardPackSamples.pack()), drops = true)
+            val old = first.read()
+            val crash = packs { if (it == point) throw IOException("power cut at $it") }
+            try {
+                crash.install(crash.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2)), drops = true)
+                fail("no stop at $point")
+            } catch (e: IOException) { }
+            // Start-up after the stop.
+            val again = packs()
+            again.recover()
+            assertFalse(again.journalFile.exists())
+            assertTrue(again.staging.listFiles().orEmpty().isEmpty())
+            val now0 = again.read()
+            assertNull(CardPacks.problem(now0))
+            if (point == "cleanup" || point == "commit") {
+                // The registry was written before the stop (commit happens before its checkpoint).
+                assertEquals(2, now0.pack(CardPackSamples.NS)!!.version)
+            } else {
+                assertEquals(CardPacks.fingerprint(old), CardPacks.fingerprint(now0))
+                // Retry installs cleanly (pictures already kept are reused).
+                val r = again.install(again.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2)), drops = true)
+                assertEquals(2, r.pack(CardPackSamples.NS)!!.version)
+            }
+            // Every card of the result has its picture.
+            for (c in again.read().pack(CardPackSamples.NS)!!.cards)
+                assertEquals(c.sha256, lib.row(CardPacks.assetId(CardPackSamples.NS, c.id), c.av)?.sha256)
+            tearDown()
+        }
+        setUp()
+    }
+
+    @Test fun `a change of the registry between preview and confirm refuses the install`() = runBlocking {
+        val s = packs()
+        s.install(s.stageBytes(CardPackSamples.pack()), drops = false)
+        val st = s.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2))
+        s.setDrops(CardPackSamples.NS, true)
+        try { s.install(st, drops = true); fail() } catch (e: CardPacks.Refused) { }
+        assertEquals(1, s.read().pack(CardPackSamples.NS)!!.version)
+        assertFalse(st.file.exists())
+    }
+
+    @Test fun `too little free space refuses before anything is kept`() = runBlocking {
+        val s = packs()
+        free = 0
+        try { s.install(s.stageBytes(CardPackSamples.pack()), drops = false); fail() } catch (e: CardPacks.Refused) { }
+        assertFalse(s.registryFile.exists())
+        assertTrue(lib.rows().isEmpty())
+        assertFalse(s.journalFile.exists())
+    }
+
+    // ------------------------------------------------------------------ updates, remove, reinstall
+
+    @Test fun `an update keeps renamed and retired cards and refuses lower versions and rarity changes`() = runBlocking {
+        val s = packs()
+        s.install(s.stageBytes(CardPackSamples.pack()), drops = true)
+        val st = s.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2))
+        assertEquals(CardPacks.How.UPDATE, st.plan.how)
+        assertEquals(listOf("River Sage the Elder"), st.plan.renamed)
+        assertEquals(listOf("Moss Golem"), st.plan.retired)
+        assertEquals(listOf("Tide Imp"), st.plan.added)
+        assertTrue(st.plan.dropsDefault)
+        now += 1000
+        val r = s.install(st, drops = true)
+        val p = r.pack(CardPackSamples.NS)!!
+        assertTrue(p.card("moss-golem")!!.retired)
+        assertEquals("River Sage the Elder", p.card("river-sage")!!.name)
+        // Same picture bytes keep the old library version; the new card gets version 2.
+        assertEquals(1, p.card("river-sage")!!.av)
+        assertEquals(2, p.card("tide-imp")!!.av)
+        // Drops follow the newest version (retired out, new in), from that moment only.
+        assertEquals(2, p.steps.size)
+        assertFalse("moss-golem" in p.steps.last().cards)
+        assertTrue("tide-imp" in p.steps.last().cards)
+        assertTrue("moss-golem" in p.steps.first().cards)
+        // Same or lower version: refused.
+        for (v in listOf(1, 2)) try { s.stageBytes(CardPackSamples.pack(CardPackSamples.V1, v)); fail("v$v") } catch (e: CardPacks.Refused) { }
+        // A rarity change: refused (D477).
+        val changed = CardPackSamples.V2.map { if (it.id == "ember-fox") it.copy(rarity = "RARE") else it }
+        try { s.stageBytes(CardPackSamples.pack(changed, 3)); fail() } catch (e: CardPacks.Refused) { }
+        // A mythic flag change: refused.
+        val unmythic = CardPackSamples.V2.map { if (it.id == "first-star") it.copy(mythic = false) else it }
+        try { s.stageBytes(CardPackSamples.pack(unmythic, 3)); fail() } catch (e: CardPacks.Refused) { }
+        assertTrue(s.staging.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun `the same version with other pictures is refused`() = runBlocking {
+        val s = packs()
+        s.install(s.stageBytes(CardPackSamples.pack()), drops = false)
+        s.remove(CardPackSamples.NS)
+        // Same version 1, but one picture differs: neither a reinstall of the same file nor a higher version.
+        val other = CardPackSamples.V1.map { if (it.id == "ember-fox") it.copy(seed = 42) else it }
+        try { s.stageBytes(CardPackSamples.pack(other, 1)); fail() } catch (e: CardPacks.Refused) { }
+    }
+
+    @Test fun `remove keeps history and pictures, reinstall brings the pack back`() = runBlocking {
+        val s = packs()
+        s.install(s.stageBytes(CardPackSamples.pack()), drops = true)
+        now += 10
+        val r = s.remove(CardPackSamples.NS)
+        val p = r.pack(CardPackSamples.NS)!!
+        assertFalse(p.installed)
+        assertFalse(p.drops)
+        assertTrue(p.steps.last().cards.isEmpty())
+        assertEquals(7, lib.rows().size) // Pictures stay (owned copies still show).
+        PackCatalog.load(r)
+        assertTrue(PackCatalog.current.isEmpty())
+        assertEquals(7, PackCatalog.byId.size)
+        assertTrue(PackCatalog.byId.values.all { it.retired })
+        // The same file again: a reinstall, drops off until switched on.
+        now += 10
+        val st = s.stageBytes(CardPackSamples.pack())
+        assertEquals(CardPacks.How.REINSTALL, st.plan.how)
+        assertFalse(st.plan.dropsDefault)
+        val back = s.install(st, drops = false).pack(CardPackSamples.NS)!!
+        assertTrue(back.installed)
+        assertEquals(p.installedAt, back.installedAt)
+        try { s.remove("not-there"); fail() } catch (e: CardPacks.Refused) { }
+    }
+
+    // ------------------------------------------------------------------ registry checks
+
+    @Test fun `the registry refuses tampered files`() = runBlocking {
+        val s = packs()
+        val r = s.install(s.stageBytes(CardPackSamples.pack()), drops = true)
+        val p = r.pack(CardPackSamples.NS)!!
+        val bad = listOf(
+            r.copy(format = 2),
+            r.copy(gen = -1),
+            r.copy(packs = listOf(p, p)),
+            r.copy(packs = listOf(p.copy(ns = "ff9"))),
+            r.copy(packs = listOf(p.copy(cards = p.cards.map { it.copy(rarity = "SUPER") }))),
+            r.copy(packs = listOf(p.copy(cards = p.cards.map { it.copy(av = 2) }))),
+            r.copy(packs = listOf(p.copy(cards = p.cards.map { it.copy(retired = true) }))),
+            r.copy(packs = listOf(p.copy(drops = false))), // drops while off
+            r.copy(packs = listOf(p.copy(steps = p.steps.map { it.copy(cards = it.cards + "first-star") }))), // mythic in a pool
+            r.copy(packs = listOf(p.copy(steps = p.steps + CardPacks.Step(p.steps.last().at - 1, p.steps.last().cards)))), // out of order
+            r.copy(packs = listOf(p.copy(sets = emptyList()))),
+            r.copy(packs = listOf(p.copy(sha256 = "x"))),
+        )
+        for ((i, b) in bad.withIndex()) assertNotNull("case $i", CardPacks.problem(b))
+        try { CardPacks.decode(CardPacks.encode(r).replace("\"gen\":", "\"extra\":1,\"gen\":")); fail() } catch (e: Exception) { }
+        // A damaged file on the phone is never read as empty.
+        s.registryFile.writeText("{")
+        try { s.read(); fail() } catch (e: Exception) { }
+    }
+
+    @Test fun `the drop switch steps never go back in time`() {
+        val c = CardPacks.read(File(dir, "p.zip").also { it.writeBytes(CardPackSamples.pack()) })
+        var r = CardPacks.install(CardPacks.Registry(), c, true, 5000)
+        r = CardPacks.setDrops(r, CardPackSamples.NS, false, 4000) // clock set back
+        val steps = r.pack(CardPackSamples.NS)!!.steps
+        assertEquals(listOf(5000L, 5000L), steps.map { it.at })
+        assertNull(CardPacks.problem(r))
+        assertEquals(r, CardPacks.setDrops(r, CardPackSamples.NS, false, 6000)) // no change, no step
+    }
+
+    // ------------------------------------------------------------------ drop pools (D238, D478; B37-T03)
+
+    @Test fun `drop pools follow the moment of the event`() {
+        val c = CardPacks.read(File(dir, "p.zip").also { it.writeBytes(CardPackSamples.pack()) })
+        var r = CardPacks.install(CardPacks.Registry(), c, false, 1000)
+        r = CardPacks.setDrops(r, CardPackSamples.NS, true, 2000)
+        r = CardPacks.remove(r, CardPackSamples.NS, 3000)
+        PackCatalog.load(r)
+        assertTrue(CardPacks.poolAt(r, 1500).isEmpty())
+        assertEquals(6, CardPacks.poolAt(r, 2500).size) // every non-mythic card
+        assertFalse(CardPacks.fullId(CardPackSamples.NS, "first-star") in CardPacks.poolAt(r, 2500))
+        assertTrue(CardPacks.poolAt(r, 3500).isEmpty())
+        assertTrue(CardPacks.poolAt(r, 0).isEmpty())
+        assertEquals(2, PackCatalog.pool(Rarity.COMMON, 2500).size)
+        // Even after the pack was removed, an event of 2500 (a redo) sees the pool it had.
+        assertEquals(listOf("sample-pack:sky-whale"), PackCatalog.pool(Rarity.LEGENDARY, 2500).map { it.id })
+    }
+
+    @Test fun `an event's moment is when it was first paid, and set-up rounds use built-in cards only`() {
+        val l = RewardLedger(entries = listOf(
+            LedgerEntry(1, "drop:a", Ledger.SURPRISE, 1500),
+            LedgerEntry(2, "undo:drop:a:1", Ledger.CORRECTION, 1600, link = "drop:a"),
+            LedgerEntry(3, "drop:a", Ledger.SURPRISE, 2600),
+        ))
+        assertEquals(1500L, PackCatalog.eventTime(l, "drop:a", 9999, false))
+        assertEquals(9999L, PackCatalog.eventTime(l, "drop:b", 9999, false))
+        assertEquals(0L, PackCatalog.eventTime(l, "drop:a", 9999, true))
+    }
+
+    @Test fun `built-in rarities and picks are unchanged when no pack card is in the pool`() {
+        val c = CardPacks.read(File(dir, "p.zip").also { it.writeBytes(CardPackSamples.pack()) })
+        val r = CardPacks.setDrops(CardPacks.install(CardPacks.Registry(), c, false, 1000), CardPackSamples.NS, true, 2000)
+        PackCatalog.load(r)
+        for (seed in 0L until 400L) for (pull in listOf("drop", "chest", "pack")) {
+            val plain = Rpg.roll(pull, 0, java.util.Random(seed))
+            val off = Rpg.roll(pull, 0, java.util.Random(seed)) { rr -> PackCatalog.pool(rr, 1500) }
+            assertEquals(plain.id, off.id)
+            val on = Rpg.roll(pull, 0, java.util.Random(seed)) { rr -> PackCatalog.pool(rr, 2500) }
+            // B37-T03: the rarity roll never changes; pack cards only share their own rarity's pool.
+            assertEquals(plain.rarity, on.rarity)
+            assertTrue(on.set != null || on.pack == CardPackSamples.NS)
+        }
+        // Mythic cards never drop.
+        val seen = (0L until 3000L).map { Rpg.roll("chest", 3, java.util.Random(it)) { rr -> PackCatalog.pool(rr, 2500) }.id }.toSet()
+        assertFalse("sample-pack:first-star" in seen)
+        // Built-in catalogue untouched.
+        assertTrue(Stickers.all.none { it.pack != null })
+        assertTrue(PackCatalog.current.all { it.set == null && it.pack == CardPackSamples.NS })
+    }
+
+    // ------------------------------------------------------------------ catalogue, crafting, titles, card book
+
+    private fun loaded(): CardPacks.Registry {
+        val c = CardPacks.read(File(dir, "p.zip").also { it.writeBytes(CardPackSamples.pack()) })
+        return CardPacks.install(CardPacks.Registry(), c, true, 1000).also { PackCatalog.load(it) }
+    }
+
+    @Test fun `pack cards appear in the catalogue with their set labels`() {
+        loaded()
+        val fox = Stickers.card("sample-pack:ember-fox")!!
+        assertEquals("Forest", fox.short)
+        assertEquals("sample-pack/forest", fox.collection)
+        assertEquals(PackCatalog.FRAME, fox.frame)
+        assertEquals(3, Stickers.inCollection(fox).size)
+        assertEquals("Forest", PackCatalog.label("sample-pack/forest"))
+        assertNull(Stickers.card("sample-pack:nope"))
+        // Built-in cards resolve first and are unchanged.
+        val b = Stickers.all.first()
+        assertEquals(b, Stickers.card(b.id))
+    }
+
+    @Test fun `a completed pack set gives only its cosmetic title`() {
+        loaded()
+        val forest = PackCatalog.inSet("sample-pack", "forest").map { it.id }.toSet()
+        assertEquals(listOf("set:sample-pack:forest"), PackCatalog.setTitles(forest).map { it.first })
+        assertTrue(PackCatalog.setTitles(forest - forest.first()).isEmpty())
+    }
+
+    @Test fun `pack cards can be crafted, removed or retired ones can't`() {
+        val r = loaded()
+        val st = RpgState(gold = 10_000, cards = CardBook(version = Cards.VERSION, from = 1), stickers = mapOf("sample-pack:moss-golem" to 3, "sample-pack:river-sage" to 1))
+        val q = Crafting.quote(st, "sample-pack:ember-fox", 1000)
+        assertNotNull(q)
+        // Removed pack: its unowned cards can't be crafted.
+        PackCatalog.load(CardPacks.remove(r, CardPackSamples.NS, 2000))
+        val q2 = Crafting.quote(st, "sample-pack:ember-fox", 1000)!!
+        assertEquals("This card's pack was removed, or the card isn't in its newest version.", q2.why)
+    }
+
+    @Test fun `pack spoiler cards are hidden like milestone spoilers`() {
+        loaded()
+        val queen = Stickers.card("sample-pack:night-queen")!!
+        assertTrue(queen.spoiler)
+        assertTrue(CardShelf.isPack(queen.collection))
+        assertTrue(CardShelf.locked(CardBook(), queen.id))
+        assertFalse(CardShelf.locked(CardBook(), "sample-pack:ember-fox"))
+        assertFalse(CardShelf.locked(CardBook(spoil = mapOf(CardShelf.MS to CardShelf.SHOW)), queen.id))
+        assertFalse(CardShelf.locked(CardBook(spoil = mapOf(queen.collection to CardShelf.SHOW)), queen.id))
+        assertFalse(CardShelf.locked(CardBook(seen = listOf(queen.id)), queen.id))
+        // The card book lists current pack cards, a retired one only while owned.
+        val ids = CardShelf.entries(RpgState()).map { it.id }
+        assertEquals(7, ids.count { it.startsWith("sample-pack:") })
+    }
+
+    // ------------------------------------------------------------------ backup format 26
+
+    private class Phone(var packs: CardPacks.Registry = CardPacks.Registry()) : SaveStores {
+        var items = listOf(Item(id = 1, title = "Test 1", type = MediaType.MANGA, moment = Moment.QUICK, description = "Synthetic test title"))
+        var logs = emptyList<LogEntry>(); var settings = PortableSettings(dailyGoal = 2)
+        var hero = RpgState()
+        var writes = 0
+        var failPacks = false
+        override suspend fun readItems() = items
+        override suspend fun readLogs() = logs
+        override suspend fun replaceItemsAndLogs(items: List<Item>, logs: List<LogEntry>) { this.items = items; this.logs = logs }
+        override suspend fun readSettings() = settings
+        override suspend fun writeSettings(s: PortableSettings) { settings = s.over(settings) }
+        override suspend fun readHero() = hero
+        override suspend fun writeHero(s: RpgState) { hero = s }
+        override suspend fun readPacks() = packs
+        override suspend fun replacePacks(r: CardPacks.Registry) { if (failPacks) { failPacks = false; throw IllegalStateException("disk") }; writes++; packs = r }
+    }
+
+    private fun tmp() = Files.createTempDirectory("p514b-b").toFile().also { it.deleteOnExit() }
+
+    @Test fun `backup round trip is exact, damaged sections are refused, a failed write rolls back`() = runBlocking {
+        val r = loaded()
+        val a = Phone(r)
+        val backup = RestoreEngine(a, tmp(), true, "t").snapshot()
+        assertEquals(26, backup.version)
+        val text = BackupFormat.encode(backup)
+        val ok = BackupCheck.inspect(text, true) as Inspection.Ok
+        assertEquals(1, ok.preview.cardPacks)
+        assertTrue(BackupCheck.inspect(text, true, current = 25) is Inspection.Problem)
+        val b = Phone()
+        assertTrue(RestoreEngine(b, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
+        assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(b.packs))
+        // Damaged or tampered section: refused before anything changes.
+        val sec = backup.extras.getValue(BackupFormat.EXTRA_PACKS).jsonObject
+        for (bad in listOf(JsonObject(sec + ("extra" to JsonPrimitive(1))), JsonObject(sec + ("gen" to JsonPrimitive("1"))), JsonObject(sec + ("format" to JsonPrimitive(9))))) {
+            val d = BackupFormat.seal(backup.copy(extras = backup.extras + (BackupFormat.EXTRA_PACKS to bad)))
+            assertTrue(BackupCheck.inspect(BackupFormat.encode(d), true) is Inspection.Problem)
+            val c = Phone(r)
+            assertTrue(RestoreEngine(c, tmp(), true, "t").restore(d) is RestoreResult.NotStarted)
+            assertEquals(0, c.writes)
+        }
+        // A failing pack write rolls the whole restore back; the phone keeps its own packs.
+        val c = Phone(CardPacks.Registry()).also { it.failPacks = true }
+        val res = RestoreEngine(c, tmp(), true, "t").restore(ok.data)
+        assertFalse(res is RestoreResult.Restored)
+        assertTrue(c.packs.empty)
+    }
+
+    @Test fun `a save without packs writes no section and restoring it clears the phone's packs`() = runBlocking {
+        val empty = RestoreEngine(Phone(), tmp(), true, "t").snapshot()
+        assertEquals(26, empty.version)
+        assertFalse(BackupFormat.EXTRA_PACKS in empty.extras)
+        val ok = BackupCheck.inspect(BackupFormat.encode(empty), true) as Inspection.Ok
+        assertEquals(0, ok.preview.cardPacks)
+        val c = Phone(loaded())
+        assertTrue(RestoreEngine(c, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
+        assertTrue(c.packs.empty)
+    }
+
+    @Test fun `older backups leave the phone's packs alone and may not carry a packs section`() = runBlocking {
+        val r = loaded()
+        val snap = RestoreEngine(Phone(r), tmp(), true, "t").snapshot()
+        val old = BackupFormat.seal(snap.copy(version = 25, extras = snap.extras - BackupFormat.EXTRA_PACKS))
+        val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as Inspection.Ok
+        assertNull(ok.preview.cardPacks)
+        val c = Phone(r)
+        assertTrue(RestoreEngine(c, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
+        assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(c.packs))
+        // A format-25 file with a packs section is not something any app wrote: refused.
+        val odd = BackupFormat.seal(snap.copy(version = 25))
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(odd), true) is Inspection.Problem)
+        // A format-26 file with an empty section: refused (an app writes none).
+        val emptySec = BackupFormat.seal(snap.copy(extras = snap.extras + (BackupFormat.EXTRA_PACKS to kotlinx.serialization.json.Json.parseToJsonElement(CardPacks.encode(CardPacks.Registry(gen = 3))))))
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(emptySec), true) is Inspection.Problem)
+    }
+
+    @Test fun `restore through the store writes the registry exactly and an empty one on a phone without packs writes nothing`() {
+        val s = packs()
+        s.replaceForRestore(CardPacks.Registry())
+        assertFalse(s.registryFile.exists())
+        val r = loaded()
+        s.replaceForRestore(r)
+        assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(s.read()))
+        s.replaceForRestore(CardPacks.Registry(gen = r.gen + 1))
+        assertTrue(s.read().empty)
+        try { s.replaceForRestore(r.copy(format = 9)); fail() } catch (e: IllegalStateException) { }
+    }
+}

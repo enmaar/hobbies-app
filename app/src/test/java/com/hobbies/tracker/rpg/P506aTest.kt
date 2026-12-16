@@ -353,7 +353,7 @@ class P506aTest {
         assertTrue(st.stable.encounters.isNotEmpty())
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(24, ok.data.version)
+        assertEquals(26, ok.data.version)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse(BackupCheck.inspect(text, true, current = 21) is Inspection.Ok)
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), RpgState(heroClass = "MONK"), PortableSettings(), true, "test", t0))

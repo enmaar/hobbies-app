@@ -307,7 +307,7 @@ object EconomySim {
                 val missing = Stickers.all.filter { !owned(it.id) && it.rarity in c.craftable }.sortedWith(compareBy({ it.rarity.ordinal }, { it.id }))
                 for (card in missing) {
                     val r = card.rarity
-                    val left = Stickers.inSet(card.set).count { !owned(it.id) }
+                    val left = Stickers.inSet(card.set!!).count { !owned(it.id) }
                     val base = c.gold.getValue(r)
                     val gold = if (c.nearMissing > 0 && left <= c.nearMissing) (base * c.nearFactor).toInt() else base
                     val need = c.spares[r] ?: 0

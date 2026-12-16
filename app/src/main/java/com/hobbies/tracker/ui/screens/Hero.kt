@@ -164,8 +164,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         bossesAlive = hero.bosses.count { it.fighting },
         questsDone = hero.quests.count { it.done && !it.skipped },
         questsTotal = hero.quests.count { !it.skipped },
-        stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 },
-        stickersTotal = all.size,
+        stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 } + com.hobbies.tracker.rpg.PackCatalog.current.count { (st.stickers[it.id] ?: 0) > 0 },
+        stickersTotal = all.size + com.hobbies.tracker.rpg.PackCatalog.current.size,
         skillPoints = hero.skillPoints,
         gold = hero.state.gold,
         companions = remember(st.stable.companions, s.items) { com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).size },
@@ -933,7 +933,7 @@ private fun StickerCard(s: Sticker, owned: Int, wide: Boolean = false, onOpen: (
             Column {
                 Text(if (have) s.name else "???", color = if (have) C.Text else C.Faint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(s.kind.label + if (owned > 1) " ×$owned" else "", color = col.copy(alpha = if (have) 1f else 0.5f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${s.rarity.label} · ${s.set.short}", color = col, fontSize = 12.sp)
+                Text("${s.rarity.label} · ${s.short}", color = col, fontSize = 12.sp)
             }
         }
     } else {
@@ -941,16 +941,16 @@ private fun StickerCard(s: Sticker, owned: Int, wide: Boolean = false, onOpen: (
             HoloSticker(s, have, Modifier.fillMaxWidth().aspectRatio(1f))
             Text(if (have) s.name else "???", color = if (have) C.Text else C.Faint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(s.kind.label + if (owned > 1) " ×$owned" else "", color = col.copy(alpha = if (have) 1f else 0.5f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            GameTag(s.set)
+            GameTag(s)
         }
     }
 }
 
 /** A small coloured tag that says which game a sticker is from. */
 @Composable
-private fun GameTag(set: StickerSet) {
-    Box(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(set.frame).copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-        Text(set.short, color = Color(set.frame), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun GameTag(s: Sticker) {
+    Box(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(s.frame).copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Text(s.short, color = Color(s.frame), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

@@ -1,0 +1,210 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.backup.LocalFiles
+import com.hobbies.tracker.pictures.AssetVersion
+import com.hobbies.tracker.pictures.DownloadState
+import com.hobbies.tracker.pictures.Fetched
+import com.hobbies.tracker.pictures.LibraryRules
+import com.hobbies.tracker.pictures.PictureEntry
+import com.hobbies.tracker.pictures.PictureLibrary
+import com.hobbies.tracker.pictures.Registered
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+
+/**
+ * P5-14b (D475): the phone side of card packs, kept JVM-testable (no Android). Layout under [root] (`files/card-packs/`,
+ * app-private, left out of Android's own backup like the picture library; it travels in the Hobbies backup instead):
+ * - `registry.json`: the [CardPacks.Registry], replaced only by one atomic, read-back write (the commit point).
+ * - `staging/`: the copy of a picked ZIP while it is checked and installed (the only files this class deletes).
+ * - `pending.json`: the install journal (C03): written before the first picture is kept, removed after clean-up.
+ *
+ * Install steps (each a [checkpoint] so tests can stop the app there): `stage` (the ZIP copied in and checked, nothing
+ * else written) → `prepare` (journal) → `assets` (every new picture kept in the library, checked, owned by `cpk:<ns>:<id>`)
+ * → `commit` (the registry written) → `cleanup` (staging and journal removed). A stop before `commit` leaves the old
+ * registry (pictures already kept are content-addressed library rows, harmless and reused by the next try); after it, the
+ * new one. Never mixed: the registry alone says what is installed. [recover] at start-up only clears staging and journal.
+ */
+class CardPackStore(
+    val root: File,
+    private val library: suspend () -> PictureLibrary,
+    private val decodes: (ByteArray) -> Boolean = { true },
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Tests only: called at each step ("stage", "prepare", "assets", "commit", "cleanup"); throwing stops there. */
+    private val checkpoint: (String) -> Unit = {},
+) {
+    val registryFile get() = File(root, REGISTRY)
+    val journalFile get() = File(root, JOURNAL)
+    val staging get() = File(root, "staging")
+
+    @Serializable
+    data class Journal(val ns: String, val fromGen: Long, val toGen: Long, val staged: String, val startedAt: Long)
+
+    private val journalJson = Json { ignoreUnknownKeys = true }
+
+    /** The registry on this phone (no file: none installed). Throws when the file is damaged (never treated as empty). */
+    fun read(): CardPacks.Registry = if (!registryFile.isFile) CardPacks.Registry() else CardPacks.decode(registryFile.readText())
+
+    private fun write(r: CardPacks.Registry) {
+        CardPacks.problem(r)?.let { throw IllegalStateException("card packs: $it") }
+        root.mkdirs()
+        LocalFiles.writeAtomic(registryFile, CardPacks.encode(r))
+        if (CardPacks.fingerprint(read()) != CardPacks.fingerprint(r)) throw IllegalStateException("The card packs didn't save correctly.")
+    }
+
+    /** Start-up: an install that stopped before its commit leaves its staging copy and journal; both go. Nothing else changes. */
+    fun recover(): Boolean {
+        var did = false
+        staging.listFiles()?.forEach { if (it.isFile) { it.delete(); did = true } }
+        if (journalFile.exists()) { journalFile.delete(); did = true }
+        File(root, "$REGISTRY.tmp").takeIf { it.exists() }?.let { it.delete(); did = true }
+        return did
+    }
+
+    // ------------------------------------------------------------------ import: stage, check, preview
+
+    /** A checked pack waiting for the owner's confirm: its staging copy, the checks' result and the preview. */
+    class Staged(val file: File, val checked: CardPacks.Checked, val plan: CardPacks.Plan, val base: String)
+
+    /**
+     * Copies the picked file into staging (at most [CardPacks.MAX_ZIP]), checks it whole and plans it against the
+     * registry. Any refusal removes the staging copy: nothing else was written.
+     */
+    fun stage(open: () -> InputStream): Staged {
+        staging.mkdirs()
+        val f = File(staging, "pack-${clock()}-${System.nanoTime()}.zip")
+        try {
+            open().use { i ->
+                java.io.FileOutputStream(f).use { o ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = i.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > CardPacks.MAX_ZIP) throw CardPacks.Refused("This card pack is too large (more than 50 MB).")
+                        o.write(buf, 0, n)
+                    }
+                    o.fd.sync()
+                }
+            }
+            val checked = CardPacks.read(f, decodes)
+            val now = read()
+            val plan = CardPacks.plan(now, checked)
+            checkpoint("stage")
+            return Staged(f, checked, plan, CardPacks.fingerprint(now))
+        } catch (e: Throwable) {
+            f.delete()
+            throw e
+        }
+    }
+
+    /** The owner cancelled the preview: the staging copy goes. */
+    fun discard(s: Staged) { s.file.delete() }
+
+    // ------------------------------------------------------------------ install / update (all or nothing)
+
+    /**
+     * Installs (or updates) the staged pack with the drop switch [drops]. Returns the new registry; throws [CardPacks.Refused]
+     * (nothing changed) when the registry moved since the preview, a picture conflicts, space is short or a restore ran.
+     */
+    suspend fun install(s: Staged, drops: Boolean): CardPacks.Registry {
+        val now = clock()
+        try {
+            val before = read()
+            // The preview was made against exactly this registry (also after a restore that wrote the same count).
+            if (before.gen != s.plan.baseGen || CardPacks.fingerprint(before) != s.base) throw CardPacks.Refused("Something changed meanwhile. Open the pack again.")
+            val after = CardPacks.install(before, s.checked, drops, now)
+            val pack = after.pack(s.plan.ns)!!
+            val lib = library()
+            val m = s.checked.manifest
+            // The pictures of the newest version (retired cards keep theirs). One library row per card and picture version.
+            val todo = m.cards.map { d -> d to pack.card(d.id)!! }
+            for ((_, c) in todo) {
+                val row = lib.row(CardPacks.assetId(pack.ns, c.id), c.av)
+                if (row != null && row.sha256 != c.sha256) throw CardPacks.Refused("This card pack's version ${c.av} had other pictures before. Raise its version.")
+            }
+            val missing = todo.map { it.second }.distinctBy { it.sha256 }.filter { !lib.blobFile(it.sha256).isFile }.sumOf { it.bytes }
+            if (!LibraryRules.roomFor(lib.freeSpace(), missing, lib.reserveBytes()))
+                throw CardPacks.Refused("There isn't enough free space for this card pack. Nothing changed.")
+            root.mkdirs()
+            LocalFiles.writeAtomic(journalFile, journalJson.encodeToString(Journal.serializer(), Journal(pack.ns, before.gen, after.gen, s.file.name, now)))
+            checkpoint("prepare")
+            val g0 = lib.generationNow() ?: throw CardPacks.Refused("A restore is running. Try again in a moment.")
+            val ours = { runCatching { read().gen == before.gen }.getOrDefault(false) }
+            for ((d, c) in todo) {
+                val id = CardPacks.assetId(pack.ns, c.id)
+                val ready = lib.row(id, c.av)?.let { it.state == DownloadState.READY && it.sha256 == c.sha256 } == true
+                val ref = CardPacks.ref(pack.ns, c.id)
+                if (ready) { lib.registerIf(asset(id, c, ref, now), g0, ours) ?: throw stale(); continue }
+                val e = PictureEntry(id, c.av, KIND, c.sha256, c.bytes, c.mime, c.width, c.height, source(c), createdAt = now, refs = listOf(ref), need = PictureEntry.NEED_BYTES)
+                when (val a = lib.adoptIf(e, g0, ours) { CardPacks.pictureBytes(s.file, d.image).inputStream() }) {
+                    is PictureLibrary.Adopted.Refused -> throw CardPacks.Refused(if (a.why == PictureLibrary.STALE) STALE_TEXT else "A picture couldn't be kept (${a.why}). Nothing changed.")
+                    else -> Unit
+                }
+                when (val r = lib.registerIf(asset(id, c, ref, now), g0, ours)) {
+                    null -> throw stale()
+                    is Registered.New, is Registered.Same -> Unit
+                    is Registered.Conflict -> throw CardPacks.Refused("This card pack's version ${c.av} had other pictures before. Raise its version.")
+                    is Registered.Invalid -> throw CardPacks.Refused("A picture couldn't be kept (${r.reason}). Nothing changed.")
+                }
+                when (val f = lib.fetchIf(id, c.av, g0, ours)) {
+                    is Fetched.Ready, is Fetched.AlreadyReady -> Unit
+                    null, is Fetched.Stale, Fetched.Paused -> throw stale()
+                    else -> throw CardPacks.Refused("A picture couldn't be kept. Nothing changed.")
+                }
+            }
+            checkpoint("assets")
+            if (lib.generationNow() != g0 || !ours()) throw stale()
+            write(after)
+            checkpoint("commit")
+            s.file.delete()
+            journalFile.delete()
+            checkpoint("cleanup")
+            return after
+        } catch (e: CardPacks.Refused) {
+            cleanUp(s); throw e
+        } catch (e: IOException) {
+            cleanUp(s); throw CardPacks.Refused("The card pack couldn't be installed (${e.message ?: "a file problem"}). Nothing changed.")
+        }
+    }
+
+    private fun cleanUp(s: Staged) {
+        // Only while the registry wasn't written by this install (a refusal is always before the commit).
+        s.file.delete()
+        journalFile.delete()
+    }
+
+    private fun stale() = CardPacks.Refused(STALE_TEXT)
+
+    private fun source(c: CardPacks.Card) = "${CardPacks.SOURCE}:${c.sha256}"
+
+    private fun asset(id: String, c: CardPacks.Card, ref: String, now: Long) = AssetVersion(
+        assetId = id, version = c.av, kind = KIND, sha256 = c.sha256, bytes = c.bytes, mime = c.mime, width = c.width, height = c.height,
+        source = source(c), createdAt = now, refs = setOf(ref),
+    )
+
+    // ------------------------------------------------------------------ remove, drop switch, restore
+
+    fun remove(ns: String): CardPacks.Registry = CardPacks.remove(read(), ns, clock()).also { write(it) }
+
+    fun setDrops(ns: String, on: Boolean): CardPacks.Registry = CardPacks.setDrops(read(), ns, on, clock()).also { write(it) }
+
+    /** Exact restore: the registry becomes [r] (an empty one on a phone that never had packs writes nothing). */
+    fun replaceForRestore(r: CardPacks.Registry) {
+        if (r.empty && r.gen == 0L && !registryFile.exists()) return
+        write(r)
+    }
+
+    /** For a backup: the registry as it is (none on a phone that never had packs). */
+    fun readForBackup(): CardPacks.Registry = read()
+
+    companion object {
+        const val REGISTRY = "registry.json"
+        const val JOURNAL = "pending.json"
+        const val KIND = "card"
+        const val STALE_TEXT = "A restore or another change ran meanwhile. Nothing changed; import the pack again."
+    }
+}

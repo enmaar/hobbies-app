@@ -143,8 +143,18 @@ import java.security.MessageDigest
  *   empty book is not written) and mean "cards not rolled out yet": the next round rolls out again after its own checked
  *   safety copy (back-filled from that file's ledger, the rest legacy). Sticker ids and counts never change.
  */
+/*
+ * - v26 (P5-14b, D236–D238, D475–D479, owner G20 card 2026-12-16; numbered after the paid picture import's v25): the same
+ *   layout; `extras.packs` holds the card packs on the phone (see [com.hobbies.tracker.rpg.CardPacks.Registry]): every
+ *   installed or removed pack with its version, title, rights line, sets, every card it ever had (retired ones kept) with
+ *   its picture's SHA-256 and library version, and its append-only drop steps (which cards were in earned drop pools from
+ *   when). The pictures themselves travel in the picture part (P4-12) as `pack.<ns>.<id>` rows. A phone that never had a
+ *   pack writes no section. A format-25 app would ignore the section (an exact restore would keep packs the save doesn't
+ *   have, and a redo could draw from another pool), so the version goes up and those apps refuse the file. v1–v25 files
+ *   still restore exactly; they say nothing about packs, so the phone's packs stay as they are (like pictures before v14).
+ */
 object BackupFormat {
-    const val CURRENT = 24
+    const val CURRENT = 26
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -237,6 +247,28 @@ object BackupFormat {
         if (d.version < LIBRARY_SINCE) return null
         val e = d.extras[EXTRA_LIBRARY] ?: return emptyList()
         return com.hobbies.tracker.pictures.PictureManifest.decode(e)
+    }
+
+    /** P5-14b (D475): the card pack registry in `extras.packs` (format 26 and newer). */
+    const val EXTRA_PACKS = "packs"
+    const val PACKS_SINCE = 26
+
+    fun packsExtras(r: com.hobbies.tracker.rpg.CardPacks.Registry): Map<String, JsonElement> =
+        if (r.empty) emptyMap() else mapOf(EXTRA_PACKS to json.parseToJsonElement(com.hobbies.tracker.rpg.CardPacks.encode(r)))
+
+    /**
+     * The card packs a backup holds: null for a backup made before format 26 (it says nothing about packs, so a restore
+     * leaves the phone's packs as they are); an empty registry for a format-26 save without packs. Throws when the section
+     * is damaged or not exactly this app's schema ([BackupCheck.inspect] refuses such a file before anything changes).
+     */
+    fun packsOf(d: BackupData): com.hobbies.tracker.rpg.CardPacks.Registry? {
+        if (d.version < PACKS_SINCE) return if (d.extras[EXTRA_PACKS] != null) throw IllegalArgumentException("card packs in an older file") else null
+        val e = d.extras[EXTRA_PACKS] ?: return com.hobbies.tracker.rpg.CardPacks.Registry()
+        val r = com.hobbies.tracker.rpg.CardPacks.decode(e.toString())
+        if (r.empty) throw IllegalArgumentException("an empty card pack section")
+        // Exactly this app's spelling (no quoted numbers, no written-out defaults): what restores is what was saved.
+        if (json.parseToJsonElement(com.hobbies.tracker.rpg.CardPacks.encode(r)) != e) throw IllegalArgumentException("a card pack section in another spelling")
+        return r
     }
 
     /** P5-01 (D170): the story canon in `extras.story` (format 16 and newer). */
@@ -414,6 +446,8 @@ data class BackupPreview(
     /** P5-01: story chapters unlocked / owed in the save, counts only (null = a backup from before format 16, no story). */
     val storyUnlocked: Int? = null,
     val storyOwed: Int? = null,
+    /** P5-14b: installed card packs in the save (null = a backup from before format 26: the phone's packs stay). */
+    val cardPacks: Int? = null,
 )
 
 sealed interface Inspection {
@@ -511,6 +545,10 @@ object BackupCheck {
         val story = try { BackupFormat.storyOf(data) } catch (e: Exception) {
             return Inspection.Problem("The story in this backup is damaged.")
         }
+        // P5-14b (D475): the card packs must be exact and valid, or nothing is restored.
+        val packs = try { BackupFormat.packsOf(data) } catch (e: Exception) {
+            return Inspection.Problem("The card packs in this backup are damaged.")
+        }
         if (data.items.isEmpty() && data.logs.isEmpty()) warnings += "This backup has no titles and no history."
         if (data.version < 2 || data.rpg == null) warnings += "This backup has no hero. Your current hero stays as it is."
         if (data.settings == null) warnings += "This backup has no settings or achievements. Your current ones stay as they are."
@@ -532,6 +570,7 @@ object BackupCheck {
             pictureFiles = pictures?.let { com.hobbies.tracker.pictures.PictureManifest.neededFiles(it).size },
             storyUnlocked = story?.let { com.hobbies.tracker.story.StoryBackup.counts(it).unlocked },
             storyOwed = story?.let { com.hobbies.tracker.story.StoryBackup.counts(it).owed },
+            cardPacks = packs?.packs?.count { it.installed },
         )
         return Inspection.Ok(data, preview, warnings)
     }

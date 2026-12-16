@@ -356,7 +356,7 @@ private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
     // ChatGPT F02: the hero's token is taken when the confirm opens (not when it is pressed), so a confirm that outlives a
     // restore or an online replacement can never craft on the new hero.
     var confirm by remember { mutableStateOf<Pair<Crafting.Quote, MarkGuard.Token?>?>(null) }
-    val spares = q.spares.joinToString(", ") { (k, n) -> (Stickers.byId[k]?.name ?: k) + if (n > 1) " ×$n" else "" }
+    val spares = q.spares.joinToString(", ") { (k, n) -> (Stickers.card(k)?.name ?: k) + if (n > 1) " ×$n" else "" }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (Crafting.craftable(q.rarity)) {
             val copies = if (q.need == 1) "1 spare ${q.rarity.label.lowercase()} copy" else "${q.need} spare ${q.rarity.label.lowercase()} copies"
@@ -419,7 +419,7 @@ private fun History(st: RpgState, e: CardShelf.Entry) {
                 l.untilAt != null && l.untilAt != l.at -> "${df.format(Date(l.at))} – ${df.format(Date(l.untilAt))}"
                 else -> df.format(Date(l.at))
             }
-            val odds = CardShelf.odds(l.pull, l.luck, e.rarity)?.let { (r, c) ->
+            val odds = CardShelf.odds(l.pull, l.luck, e.rarity, at = l.at)?.let { (r, c) ->
                 "${e.rarity.label} chance ${pct(r)}, this card ${pct(c)}" + if (l.luck > 0) " (Lucky Star rank ${l.luck})" else ""
             }
             Column {
