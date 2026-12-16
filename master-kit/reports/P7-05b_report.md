@@ -19,8 +19,8 @@ of T22 (B45-T01). Decisions D465-D468.
   writes a length the phone can't read, and never edits one it can't read.
 - **Add at the top of Up next (T12, D467):** two web pages adding a title at the top in the same seconds no longer end
   up in the same place: the second one notices and plans again.
-- **Hosted test server (D280 / D465):** not made yet. The owner's free Supabase plan already has its 2 projects; the
-  owner asked to wait until the other project is free. Everything here is proven on the throwaway test database.
+- **Hosted test server (D280 / D465):** not made yet: no free hosted project slot right now; the owner asked to wait
+  until one is free. Everything here is proven on the throwaway test database.
 
 ## Rules kept
 Rule 5/6: no reward is worked out on the web; rewards still come from the sessions on the phone, which reads the
@@ -53,7 +53,10 @@ read: phone defaults now; (L1/L2) the witness rewrote old rows: only exact rows 
 text; (L3, B) a deleted front title failed the add: now planned again; (L1/L3) Undo now reads the session again before
 sending; hollow test assertions replaced; editor failure restores moved titles on screen; D-rows and this report.
 Deferred: connector/phone witness (B17 partly open), the same-instant delete race, lost-answer wording, Undo button time,
-connector Undo/SET/length (DEFERRED "P7-05b"). Round 2: see below.
+connector Undo/SET/length (DEFERRED "P7-05b").
+Round 2 (verification on the final code, same reviewers): **A 9.3, B 9.3**, accept. Every round-1 finding fixed or
+honestly deferred; both re-ran the parity check (1,562), the DB test (21/21) and their own reproductions. B's one new
+point (a private project name in the D465 row) was reworded; the phone fixture test was re-run on the final cases.
 
 ## Owner
 - ChatGPT review (sync): pack in the project files `p7-05b/`.
