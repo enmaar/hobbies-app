@@ -1,0 +1,360 @@
+package com.hobbies.tracker.ui.screens
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.hobbies.tracker.generation.HeroCreator
+import com.hobbies.tracker.rpg.CardShelf
+import com.hobbies.tracker.rpg.Cards
+import com.hobbies.tracker.rpg.Rarity
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.ui.AppState
+import com.hobbies.tracker.ui.components.HoloSticker
+import com.hobbies.tracker.ui.fx.LocalMotion
+import com.hobbies.tracker.ui.fx.MotionLevel
+import com.hobbies.tracker.ui.theme.C
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * P5-12 + P5-13 (design §3.5/§3.6, D231 tile on Hero, D232 look, D234 spoilers, D343 build picks): the card book.
+ * Unified book with collection views, filters, search, set progress, the nine-card cabinet, card inspection with honest
+ * history, and spoiler covers. Free local six-tier frames (D233: AI art arrives later through the picture queue).
+ */
+class CardBookPicks(val filter: MutableState<String>, val collection: MutableState<String?>, val rarity: MutableState<String?>, val query: MutableState<String>)
+
+@Composable
+fun rememberCardBookPicks(): CardBookPicks = CardBookPicks(
+    rememberSaveable { mutableStateOf(CardShelf.Filter.ALL.name) },
+    rememberSaveable { mutableStateOf<String?>(null) },
+    rememberSaveable { mutableStateOf<String?>(null) },
+    rememberSaveable { mutableStateOf("") },
+)
+
+private val Gold = listOf(Color(0xFF7A5A1E), Color(0xFFF3D27A), Color(0xFFB8892F), Color(0xFFFFE9A8), Color(0xFF8C6A26))
+
+/** Frame thickness, glow and sparkle count grow with the tier (Common calm, Deity celestial). */
+private fun tierOf(r: Rarity) = r.ordinal // 0..5
+
+@OptIn(ExperimentalLayoutApi::class)
+fun LazyListScope.cardBook(st: RpgState, picks: CardBookPicks, now: Long, onOpen: (String) -> Unit) {
+    val all = CardShelf.entries(st)
+    val filter = runCatching { CardShelf.Filter.valueOf(picks.filter.value) }.getOrDefault(CardShelf.Filter.ALL)
+    val rarity = picks.rarity.value?.let { runCatching { Rarity.valueOf(it) }.getOrNull() }
+    val shown = CardShelf.view(all, filter, picks.collection.value, rarity, picks.query.value, now)
+    val progress = CardShelf.progress(all)
+    item(key = "cb-info") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Card book: ${all.count { it.owned }} of ${all.size}", color = C.Text, fontWeight = FontWeight.Bold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("All", picks.collection.value == null) { picks.collection.value = null }
+                progress.forEach { (k, got, of) -> Chip("${CardShelf.label(k)} $got/$of", picks.collection.value == k) { picks.collection.value = if (picks.collection.value == k) null else k } }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardShelf.Filter.entries.forEach { f -> Chip(f.label, filter == f) { picks.filter.value = f.name } }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Rarity.entries.reversed().forEach { r -> Chip(r.label, rarity == r, Color(r.color)) { picks.rarity.value = if (rarity == r) null else r.name } }
+            }
+            OutlinedTextField(picks.query.value, { picks.query.value = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Search your cards", color = C.Faint) })
+            if (progress.any { it.first == CardShelf.MS }) SpoilerSwitch(st)
+            Text("Tap a card you own to see it big and where it came from. Tilt your phone or drag across it to see the shine. Keep up to nine favourites in your cabinet.", color = C.Muted, fontSize = 12.sp)
+        }
+    }
+    val cab = CardShelf.cabinet(st)
+    if (cab.isNotEmpty()) item(key = "cb-cabinet") { Cabinet(all.filter { it.id in cab }.sortedBy { cab.indexOf(it.id) }, onOpen) }
+    if (shown.isEmpty()) item(key = "cb-empty") { Text("No cards here yet.", color = C.Faint, fontSize = 13.sp) }
+    shown.chunked(3).forEachIndexed { i, row ->
+        item(key = "cb-${row.first().id}-$i") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { e -> Box(Modifier.weight(1f)) { CardFrame(e, Modifier.fillMaxWidth(), onOpen = if (e.owned || e.locked) ({ onOpen(e.id) }) else null) } }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, on: Boolean, tint: Color = C.Violet, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(50)).background(if (on) tint.copy(alpha = 0.28f) else C.Surface)
+        .border(1.dp, if (on) tint else C.Line, RoundedCornerShape(50))
+        .clickable(role = Role.Checkbox) { onClick() }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Text(text, color = if (on) C.Text else C.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SpoilerSwitch(st: RpgState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hide = CardShelf.spoilMode(st.cards, CardShelf.MS) == CardShelf.HIDE
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Milestone spoilers: " + if (hide) "hidden until you reveal them" else "shown", color = C.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = {
+            scope.launch { ctx.rpgStore.changeCards(ctx.rpgStore.identityToken()) { CardShelf.setMode(it.cards, CardShelf.MS, if (hide) CardShelf.SHOW else CardShelf.HIDE) } }
+        }) { Text(if (hide) "Show all" else "Hide spoilers") }
+    }
+}
+
+@Composable
+private fun Cabinet(cards: List<CardShelf.Entry>, onOpen: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("⭐ Cabinet ${cards.size}/${Cards.FAV_MAX}", color = C.Amber, fontWeight = FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            cards.forEach { e -> CardFrame(e, Modifier.width(96.dp), compact = true, onOpen = { onOpen(e.id) }) }
+        }
+    }
+}
+
+/** Kind words of a milestone card's template. */
+private fun kindWord(kind: String) = when (kind) {
+    "q25" -> "25 %"; "q50" -> "Halfway"; "q75" -> "75 %"; "vol" -> "Volume done"; "season" -> "Season done"; "arc" -> "Arc done"
+    "finish" -> "Finished"; else -> kind
+}
+
+/**
+ * D232: one card in its tier frame: an ornate gold frame (thicker per tier), a rarity name plate on top, a tier gem at the
+ * bottom, corner ornaments, and a glow plus sparkles that grow per tier. Missing cards are dim silhouettes; a locked spoiler
+ * card shows only the generic cover (no name, picture, silhouette or alt text). Sparkles move only with FULL motion.
+ */
+@Composable
+fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolean = false, big: Boolean = false, drag: State<Offset?>? = null, onOpen: (() -> Unit)? = null) {
+    val col = Color(e.rarity.color)
+    val tier = tierOf(e.rarity)
+    val lit = e.owned && !e.locked
+    val shape = RoundedCornerShape(if (big) 22.dp else 12.dp)
+    val moving = lit && tier >= Rarity.EPIC.ordinal && LocalMotion.current == MotionLevel.FULL
+    val time: State<Float>? = if (moving) rememberInfiniteTransition(label = "card").animateFloat(0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "t") else null
+    val spoken = when {
+        e.locked -> "Hidden card, ${e.rarity.label}. Tap to reveal."
+        !e.owned -> "Missing card, ${e.rarity.label}"
+        else -> "${e.name}, ${e.rarity.label}" + if (e.count > 1) ", ${e.count} copies" else ""
+    }
+    Column(
+        modifier.aspectRatio(0.72f)
+            .drawBehind { if (lit) glow(col, tier, time?.value ?: 0f) }
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(if (lit) col.copy(alpha = 0.20f) else C.Surface, C.Bg)))
+            .drawWithContent { drawContent(); frame(col, tier, lit, big); if (time != null) sparkles(col, tier, time.value, e.id.hashCode()) }
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button) { onOpen() } else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .padding(if (big) 18.dp else 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Name plate: the rarity, in its colour.
+        Text(e.rarity.label.uppercase(), color = if (lit) col else C.Faint, fontSize = if (big) 13.sp else 8.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 8.dp, vertical = 1.dp))
+        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = if (big) 8.dp else 3.dp), contentAlignment = Alignment.Center) {
+            when {
+                e.locked -> Text("?", color = C.Faint, fontSize = if (big) 72.sp else 28.sp, fontWeight = FontWeight.Bold)
+                e.sticker != null -> HoloSticker(e.sticker, e.owned, Modifier.fillMaxSize(), override = drag)
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (e.mythic) "✦" else "🏆", fontSize = if (big) 56.sp else 22.sp)
+                    Text(kindWord(e.cat?.kind ?: ""), color = if (lit) col else C.Faint, fontSize = if (big) 14.sp else 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+        if (!compact || big) Text(if (e.locked || !e.owned) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = if (big) 20.sp else 11.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (e.count > 1 && !e.locked) Text("×${e.count}", color = col, fontSize = if (big) 13.sp else 10.sp)
+        Spacer(Modifier.height(if (big) 14.dp else 6.dp)) // room for the gem
+    }
+}
+
+private fun DrawScope.glow(col: Color, tier: Int, t: Float) {
+    if (tier == 0) return
+    val a = 0.06f + 0.05f * tier + if (tier >= 4) 0.06f * sin(t * 2 * PI).toFloat() else 0f
+    val r = size.maxDimension * (0.45f + 0.04f * tier)
+    val colors = if (tier == 5) listOf(Color(0xFFFFC850).copy(alpha = a), Color(0xFF7AD7FF).copy(alpha = a * 0.6f), Color.Transparent)
+    else listOf(col.copy(alpha = a), Color.Transparent)
+    drawCircle(Brush.radialGradient(colors, center, r), r)
+}
+
+private fun DrawScope.frame(col: Color, tier: Int, lit: Boolean, big: Boolean) {
+    val s = if (big) 2f else 1f
+    val w = (1.5f + 0.7f * tier) * s * density
+    val cr = CornerRadius((if (big) 22f else 12f) * density)
+    val gold = if (lit) Brush.linearGradient(Gold, Offset.Zero, Offset(size.width, size.height)) else Brush.linearGradient(listOf(C.Line, C.Line))
+    drawRoundRect(gold, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), cr, style = Stroke(w))
+    if (lit) drawRoundRect(col.copy(alpha = 0.6f), Offset(w * 1.6f, w * 1.6f), Size(size.width - w * 3.2f, size.height - w * 3.2f), CornerRadius(cr.x * 0.8f), style = Stroke(0.8f * density * s))
+    // Corner ornaments (from Very rare up): small gold diamonds.
+    if (lit && tier >= Rarity.VERY_RARE.ordinal) {
+        val d = (3f + tier) * s * density
+        listOf(Offset(w * 2.4f, w * 2.4f), Offset(size.width - w * 2.4f, w * 2.4f), Offset(w * 2.4f, size.height - w * 2.4f), Offset(size.width - w * 2.4f, size.height - w * 2.4f)).forEach { c ->
+            drawPath(diamond(c, d), Brush.linearGradient(Gold, c - Offset(d, d), c + Offset(d, d)))
+        }
+    }
+    // The tier gem at the bottom.
+    val g = (4f + 1.2f * tier) * s * density
+    val gc = Offset(size.width / 2, size.height - w - g * 0.9f)
+    drawPath(diamond(gc, g * 1.15f), Brush.linearGradient(Gold, gc - Offset(g, g), gc + Offset(g, g)))
+    drawPath(diamond(gc, g * 0.8f), if (lit) Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), col, col.copy(alpha = 0.7f)), gc - Offset(g * 0.25f, g * 0.25f), g) else Brush.linearGradient(listOf(C.Surface2, C.Surface2)))
+}
+
+private fun diamond(c: Offset, r: Float) = Path().apply { moveTo(c.x, c.y - r); lineTo(c.x + r * 0.75f, c.y); lineTo(c.x, c.y + r); lineTo(c.x - r * 0.75f, c.y); close() }
+
+private fun DrawScope.sparkles(col: Color, tier: Int, t: Float, seed: Int) {
+    val n = (tier - 2) * 3 // Epic 3, Legendary 6, Deity 9
+    val rnd = java.util.Random(seed.toLong())
+    repeat(n) { i ->
+        val x = rnd.nextFloat() * size.width
+        val y = rnd.nextFloat() * size.height
+        val ph = (t + i / n.toFloat()) % 1f
+        val a = (sin(ph * PI).toFloat()).coerceAtLeast(0f) * 0.9f
+        val c = if (tier == 5) listOf(Color(0xFFFFC850), Color(0xFF7AD7FF), Color(0xFFFF7AB6))[i % 3] else Color.White
+        drawCircle(c.copy(alpha = a), (1.2f + 1.3f * a) * density, Offset(x, y))
+        drawCircle(col.copy(alpha = a * 0.3f), (3.5f * a) * density, Offset(x, y))
+    }
+}
+
+/** A card shown big (zoom) with its history, cabinet and spoiler actions. Drag across it to move the shine (no sensor needed). */
+@Composable
+fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val e = remember(st, id) { CardShelf.entries(st).firstOrNull { it.id == id } } ?: run { onClose(); return }
+    val drag = remember { mutableStateOf<Offset?>(null) }
+    var confirmReveal by remember { mutableStateOf(false) }
+    fun change(f: (RpgState) -> com.hobbies.tracker.rpg.CardBook?) {
+        scope.launch {
+            val r = ctx.rpgStore.changeCards(ctx.rpgStore.identityToken(), f)
+            HeroCreator.words(r)?.let { state.toast(it) }
+        }
+    }
+    if (confirmReveal) AlertDialog(
+        onDismissRequest = { confirmReveal = false },
+        title = { Text("Reveal this card?") },
+        text = { Text("It may show a story moment you haven't reached yet. You can hide it again later.") },
+        confirmButton = { TextButton(onClick = { confirmReveal = false; change { CardShelf.reveal(it.cards, id) } }) { Text("Reveal") } },
+        dismissButton = { TextButton(onClick = { confirmReveal = false }) { Text("Keep hidden") } },
+    )
+    Dialog(onDismissRequest = onClose) {
+        Column(Modifier.clip(RoundedCornerShape(24.dp)).background(C.Bg).verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CardFrame(e, Modifier.width(minOf(maxWidth, 300.dp)).pointerInput(id) {
+                    fun at(p: Offset) = Offset((p.x / size.width) * 3f - 1.5f, (p.y / size.height) * 3f - 1.5f) * 0.6f
+                    detectDragGestures(onDragStart = { drag.value = at(it) }, onDragEnd = { drag.value = null }, onDragCancel = { drag.value = null }) { ch, _ -> ch.consume(); drag.value = at(ch.position) }
+                }, big = true, drag = drag)
+            }
+            Spacer(Modifier.height(10.dp))
+            if (e.locked) {
+                Text("A hidden spoiler card", color = C.Text, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { confirmReveal = true }) { Text("Reveal") }
+            } else {
+                Text("${e.rarity.label} · ${CardShelf.label(e.collection)}" + if (e.count > 1) " · ×${e.count}" else "", color = Color(e.rarity.color), fontSize = 13.sp)
+                Row {
+                    val inCab = id in st.cards.fav
+                    TextButton(onClick = { change { s -> CardShelf.toggleFav(s, id) } }, enabled = inCab || st.cards.fav.size < Cards.FAV_MAX) {
+                        Text(if (inCab) "Remove from cabinet" else "Add to cabinet")
+                    }
+                    if (inCab) {
+                        TextButton(onClick = { change { CardShelf.moveFav(it.cards, id, -1) } }) { Text("◀") }
+                        TextButton(onClick = { change { CardShelf.moveFav(it.cards, id, 1) } }) { Text("▶") }
+                    }
+                }
+                if (e.cat?.spoiler == true && id in st.cards.seen) TextButton(onClick = { change { CardShelf.hide(it.cards, id) } }) { Text("Hide again") }
+                History(st, e)
+            }
+        }
+    }
+}
+
+@Composable
+private fun History(st: RpgState, e: CardShelf.Entry) {
+    val lines = remember(st.cards, e.id) { CardShelf.history(st.cards, e.id) }
+    val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Where it came from", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        if (lines.isEmpty()) Text("No history yet.", color = C.Faint, fontSize = 12.sp)
+        lines.take(20).forEach { l ->
+            val whenText = when {
+                l.at == null -> "date unknown"
+                l.untilAt != null && l.untilAt != l.at -> "${df.format(Date(l.at))} – ${df.format(Date(l.untilAt))}"
+                else -> df.format(Date(l.at))
+            }
+            val odds = CardShelf.odds(l.pull, l.luck, e.rarity)?.let { (r, c) ->
+                "${e.rarity.label} chance ${pct(r)}, this card ${pct(c)}" + if (l.luck > 0) " (Lucky Star rank ${l.luck})" else ""
+            }
+            Column {
+                Text(CardShelf.srcLabel(l.src) + (if (l.n > 1) " ×${l.n}" else "") + if (l.dup) " · duplicate" else "", color = C.Text, fontSize = 12.sp)
+                Text(whenText + (odds?.let { " · $it" } ?: ""), color = C.Muted, fontSize = 11.sp)
+            }
+        }
+        if (lines.size > 20) Text("…and ${lines.size - 20} older", color = C.Faint, fontSize = 11.sp)
+        val used = CardShelf.usedCount(st.cards, e.id)
+        if (used > 0) Text("$used ${if (used == 1) "copy" else "copies"} left the book (traded, undone or spent).", color = C.Faint, fontSize = 11.sp)
+    }
+}
+
+private fun pct(x: Double): String = when {
+    x >= 0.1 -> String.format(java.util.Locale.ROOT, "%.0f %%", x * 100)
+    x >= 0.01 -> String.format(java.util.Locale.ROOT, "%.1f %%", x * 100)
+    else -> String.format(java.util.Locale.ROOT, "%.2f %%", x * 100)
+}

@@ -124,7 +124,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 Cover(i, Modifier.fillMaxSize(), fallbackUrl = i.bannerUrl, emojiSize = 64)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Bg.copy(alpha = 0.55f), C.Bg.copy(alpha = 0.75f), C.Bg))))
                 Row(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalAlignment = Alignment.Bottom) {
-                    Cover(i, Modifier.width(120.dp).height(172.dp).glow(accent, 18.dp, 0.5f).clip(RoundedCornerShape(18.dp)), emojiSize = 40)
+                    Cover(i, Modifier.width(120.dp).height(172.dp).glow(accent, 18.dp, 0.5f).clip(RoundedCornerShape(18.dp)), emojiSize = 40, shared = true)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${i.moment.emoji}  ${i.moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent)

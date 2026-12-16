@@ -665,3 +665,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - T-1 (LOW, cosmetic): `Progress.hours` rounds the minutes after cutting off the hours, so 1.999 h reads "1h 60m played" (and 0.9999 h "60m played") instead of "2h played". Pinned as it is today in `ProgressTextGapTest`; a fix changes that line on purpose. No data effect.
 - Coverage (local Jacoco run, not committed; 32.6 % of lines): pure rules are mostly 90 %+. The untested parts are Android-bound glue that JVM unit tests can't reach without Robolectric or a fake `Context`: `Backups` restore/backup orchestration (13 %), `RpgStore` (0.2 %), `Prefs.applyPortable`/`toSettings` (20 %), `SyncEngine`/`CloudSync`, widget drawing, `HeroCreator.importLocked`. Their logic is covered through the engines they call (`RestoreEngine`, `BackupFormat`, `Ledger`, `SyncMerge`) and the emulator smoke run. No new ledger/rewards tests in this pass: `Ledger` (99.5 %) and the reward rules were already covered (`LedgerTest`, the P50x tests). Proposed home: P7-09/P7-11 (decide whether a test-only Robolectric dependency is worth it).
 - `scripts/syncwrite-check.mjs` runs inside the unit tests (`SyncwriteCheckTest`, fails on CI without Node.js). It needs Node.js 22.18+ (imports the connector's `.ts`). A direct step in `build.yml` would be cleaner (owner-merged file). Like `test-fixtures/`, the files it reads (`scripts/`, `web/`, the connector) are not Gradle inputs of `testDebugUnitTest`, so locally a change only there can leave it "up to date"; CI has no build cache and always runs it.
+
+## P5-12+13 (card book), 2026-12-16
+| Item | Where | Status |
+|---|---|---|
+| 1000+ synthetic cards: scroll smoothness and memory on a real phone; landscape and TalkBack checked by a person | P5-15 benchmark / phone session | Open |
+| B33-T04 route timing (≤ 300 ms) measured on a real phone | P5-15 benchmark | Open |
+| Spoiler covers in notifications, recap, vault preview, widgets and exports: no milestone card exists until the switch (G05/G19 numbers approved 2026-12-16); apply `CardShelf.locked` there in the milestone activation follow-up | P5-11 activation follow-up | Open |
+| Paid D232 card art for milestone cards and the remake of all sticker cards (D233 C) | own G07 envelope card | Open |

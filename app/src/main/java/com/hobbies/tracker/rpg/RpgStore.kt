@@ -660,6 +660,31 @@ class RpgStore(private val context: Context) {
         }
     }
 
+    /**
+     * P5-12/13 (D343): a card book display change (favourites cabinet, revealed spoiler card, spoiler mode), bound to
+     * [token] (a restore or an online replacement voids it). [f] returns null = refused. Only `cards.fav`, `cards.seen` and
+     * `cards.spoil` may change: no count, record, claim or ledger entry; and only once the card book has rolled out.
+     */
+    suspend fun changeCards(token: MarkGuard.Token?, f: (RpgState) -> CardBook?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity()) return IdentityResult.BLOCKED
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            if (!Cards.active(st.cards)) { refused = true; return@update st }
+            val n = f(st) ?: run { refused = true; return@update st }
+            if (!CardShelf.onlyDisplay(st.cards, n) || Cards.problem(n) != null) { refused = true; return@update st }
+            st.copy(cards = n)
+        }
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
+
     /** A sticker pack: three stickers, common to very rare. */
     suspend fun buyPack(): Buy {
         var r: Buy = Buy.No("")
