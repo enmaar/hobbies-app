@@ -2864,7 +2864,7 @@ r=$(hook --es test_p604p ask:ask.recap); p604p "what happened last: answered fro
 r=$(hook --es test_p604p react:finish); p604p "the same finish is remembered once" "$(val "$r" MEMORIES)" "1"
 r=$(hook --es test_p604p bookmark); p604p "a bookmarked line becomes a memory" "$(val "$r" MEMORIES)" "2"
 hook --es test_p604p copy > /dev/null
-r=$(hook --es test_p604p delete); p604p "delete: gone at once" "$(val "$r" MEMORIES):$(val "$r" TOMBSTONES)" "1:1"
+r=$(hook --es test_p604p delete); p604p "delete: gone at once, tombstones for its id and its event ref" "$(val "$r" MEMORIES):$(val "$r" TOMBSTONES)" "1:2"
 r=$(hook --es test_p604p restore); p604p "restoring the older copy on this phone keeps it deleted" "$(val "$r" MEMORIES)" "1"
 r=$(hook --es test_p604p restorenew); p604p "on a new phone the copy brings it back (stated on the G21 card)" "$(val "$r" MEMORIES)" "2"
 p604p "a remembered moment is recalled" "$(val "$r" RECALL)" "true"
