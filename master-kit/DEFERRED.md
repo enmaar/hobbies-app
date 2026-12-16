@@ -792,3 +792,16 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P6-08 (museum, save-free part), 2026-12-16 (fix check 9.2; for the P6-08+09 save-chain build or later)
+- P6-08: remove or align the old "five-stars" set in the P6-08p proof's `CollectionsPreview` (the real catalog has no rating set, D441) before P6-09 reads collections.
+- P6-08: trophy and gallery dates use the phone's zone; show them in the DayClock zone they happened in, like the journal.
+- P6-08: the journal has a period filter but no date jump (B38 asks for one); add a "jump to date" before the switch-on.
+- P6-08: the period filter counts wall-clock time, not DayClock game days.
+- P6-08: leaving the walk-in room returns the journal to the top and one page (the list state is dropped while the room shows).
+- P6-08: the share preview text is built on the main thread on every switch change; build it off-thread for very long journals.
+- P6-08: the shared journal file stays in the cache until the next share overwrites it (not in backups).
+- P6-08: rows without a recorded time sit under the "before records" day heading (their detail says "not recorded").
+- P6-08: the device check's save fingerprint covers only the hero file; add the library database.
+- P6-08: the device "kind filter narrows" check also passes with 0 rows; seed a boss row so it proves the filter.
+- P6-08: the P6-08p proof screen stays reachable by its test deep link `museum`; retire it at the switch-on.

@@ -84,6 +84,7 @@ import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.museum.Collections
 import com.hobbies.tracker.museum.CollectionsPreview
 import com.hobbies.tracker.museum.HistoryIndex
 import com.hobbies.tracker.museum.MuseumDemo
@@ -176,7 +177,7 @@ internal fun museumMoves(level: MotionLevel, force: Boolean, still: Boolean): Bo
  * blocks (review A2), so a new frame redraws the canvases without recomposing the screen or the list.
  */
 @Composable
-private fun motionTime(): () -> Float {
+internal fun museumMotionTime(): () -> Float {
     val t = remember { mutableFloatStateOf(0f) }
     // Motion Off always wins over the hook's force (it is the owner's own setting).
     val level = LocalMotion.current
@@ -225,7 +226,7 @@ fun MuseumProofScreen(onBack: () -> Unit) {
         MuseumProof.rpgRows = all.size - MuseumProof.realRows
         MuseumProof.monuments = sets.count { it.complete }
     }
-    val t = motionTime()
+    val t = museumMotionTime()
     val list = rememberLazyListState()
     LaunchedEffect(MuseumProof.toTop) { if (MuseumProof.toTop > 0) list.scrollToItem(0) }
     LaunchedEffect(MuseumProof.scrollTo) { if (MuseumProof.scrollTo >= 0) list.scrollToItem(MuseumProof.scrollTo) }
@@ -294,7 +295,7 @@ private fun Tabs() {
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun MuseumHall(items: List<Item>, t: () -> Float) {
+internal fun MuseumHall(items: List<Item>, t: () -> Float) {
     val top = remember(items) {
         items.filter { it.status == Status.FINISHED }.sortedWith(compareByDescending<Item> { it.rating ?: 0 }.thenByDescending { it.finishedAt ?: 0L }).take(3)
     }
@@ -768,7 +769,15 @@ private fun CollectionRow(p: CollectionsPreview.Progress) {
 
 /** The village at dusk: one plot per set; a complete set's monument stands with a glow, the rest are empty plots. */
 @Composable
-private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
+private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Float) =
+    MonumentScene(sets.map { MonumentPlot(it.set.monument, it.tier, it.complete) }, t)
+
+/** One plot of the monument scene: the monument shape, its tier glow, and whether it stands yet. */
+internal data class MonumentPlot(val monument: Collections.Monument, val tier: Rarity, val standing: Boolean)
+
+/** The dusk village with one plot per entry (shared by the P6-08p proof and the P6-08 walk-in room). */
+@Composable
+internal fun MonumentScene(plots: List<MonumentPlot>, t: () -> Float) {
     Box(Modifier.fillMaxWidth().height(200.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
         Spacer(remember { Modifier.fillMaxSize().baked(2.dp) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2B1D4A), Color(0xFF8A4A5E), Color(0xFFE59A62))))
@@ -783,15 +792,15 @@ private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Fl
         Canvas(Modifier.fillMaxSize()) {
             val ground = size.height * 0.78f
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2A1E22), Color(0xFF140E10)), ground, size.height), Offset(0f, ground), Size(size.width, size.height - ground))
-            val n = sets.size.coerceAtLeast(1)
-            sets.forEachIndexed { i, p ->
+            val n = plots.size.coerceAtLeast(1)
+            plots.forEachIndexed { i, p ->
                 val cx = size.width * (i + 0.5f) / n
                 val w = size.width / n * 0.6f
                 drawOval(Color(0x66000000), Offset(cx - w * 0.6f + 6f, ground - 4f), Size(w * 1.2f, 10f))
-                if (p.complete) {
+                if (p.standing) {
                     val pulse = 0.7f + 0.3f * sin(t() * 1.5f + i)
                     drawCircle(Brush.radialGradient(listOf(p.tier.col().copy(alpha = 0.45f * pulse), Color.Transparent), Offset(cx, ground - w * 1.2f), w * 1.3f), w * 1.3f, Offset(cx, ground - w * 1.2f))
-                    drawMonument(p.set.monument, cx, ground, w)
+                    drawMonument(p.monument, cx, ground, w)
                     drawGem(Offset(cx, ground - w * 2.05f), w * 0.14f, p.tier)
                 } else {
                     // An empty plot with a faint outline of what will stand there.
@@ -811,34 +820,34 @@ private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Fl
     }
 }
 
-private fun DrawScope.drawMonument(kind: CollectionsPreview.Monument, cx: Float, ground: Float, w: Float) {
+private fun DrawScope.drawMonument(kind: Collections.Monument, cx: Float, ground: Float, w: Float) {
     val lit = Brush.horizontalGradient(listOf(Color(0xFFE8D6B8), Color(0xFFA89070), Color(0xFF5A4838)), cx - w / 2, cx + w / 2)
     val trim = Brush.horizontalGradient(Gold, cx - w / 2, cx + w / 2)
     when (kind) {
-        CollectionsPreview.Monument.OBELISK -> {
+        Collections.Monument.OBELISK -> {
             val p = Path().apply { moveTo(cx - w * 0.2f, ground); lineTo(cx - w * 0.12f, ground - w * 1.7f); lineTo(cx, ground - w * 1.95f); lineTo(cx + w * 0.12f, ground - w * 1.7f); lineTo(cx + w * 0.2f, ground); close() }
             drawPath(p, lit); drawRect(trim, Offset(cx - w * 0.3f, ground - w * 0.12f), Size(w * 0.6f, w * 0.12f))
         }
-        CollectionsPreview.Monument.STATUE -> {
+        Collections.Monument.STATUE -> {
             drawRect(lit, Offset(cx - w * 0.3f, ground - w * 0.5f), Size(w * 0.6f, w * 0.5f))
             drawRect(trim, Offset(cx - w * 0.34f, ground - w * 0.56f), Size(w * 0.68f, w * 0.07f))
             val body = Path().apply { moveTo(cx - w * 0.18f, ground - w * 0.56f); lineTo(cx - w * 0.1f, ground - w * 1.4f); lineTo(cx + w * 0.1f, ground - w * 1.4f); lineTo(cx + w * 0.18f, ground - w * 0.56f); close() }
             drawPath(body, lit); drawCircle(lit, w * 0.12f, Offset(cx, ground - w * 1.55f))
             drawLine(trim, Offset(cx + w * 0.12f, ground - w * 1.3f), Offset(cx + w * 0.3f, ground - w * 1.9f), w * 0.04f)
         }
-        CollectionsPreview.Monument.ARCH -> {
+        Collections.Monument.ARCH -> {
             drawRect(lit, Offset(cx - w * 0.45f, ground - w * 1.3f), Size(w * 0.2f, w * 1.3f))
             drawRect(lit, Offset(cx + w * 0.25f, ground - w * 1.3f), Size(w * 0.2f, w * 1.3f))
             drawArc(trim, 180f, 180f, false, Offset(cx - w * 0.45f, ground - w * 1.75f), Size(w * 0.9f, w * 0.9f), style = Stroke(w * 0.16f))
         }
-        CollectionsPreview.Monument.SHRINE -> {
+        Collections.Monument.SHRINE -> {
             drawRect(lit, Offset(cx - w * 0.36f, ground - w * 1.0f), Size(w * 0.12f, w))
             drawRect(lit, Offset(cx + w * 0.24f, ground - w * 1.0f), Size(w * 0.12f, w))
             val roof = Path().apply { moveTo(cx - w * 0.55f, ground - w * 1.0f); lineTo(cx, ground - w * 1.6f); lineTo(cx + w * 0.55f, ground - w * 1.0f); close() }
             drawPath(roof, trim)
             drawCircle(Color(0xFFFFE8A8), w * 0.1f, Offset(cx, ground - w * 0.6f))
         }
-        CollectionsPreview.Monument.TOWER -> {
+        Collections.Monument.TOWER -> {
             drawRect(lit, Offset(cx - w * 0.25f, ground - w * 1.5f), Size(w * 0.5f, w * 1.5f))
             for (b in 0 until 3) drawRect(Color(0x55FFE8A8), Offset(cx - w * 0.06f, ground - w * (0.4f + b * 0.4f)), Size(w * 0.12f, w * 0.18f))
             val cone = Path().apply { moveTo(cx - w * 0.32f, ground - w * 1.5f); lineTo(cx, ground - w * 2.0f); lineTo(cx + w * 0.32f, ground - w * 1.5f); close() }

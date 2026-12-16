@@ -185,12 +185,7 @@ private fun LooksGallery(h: Hero, worn: String?, pinned: Boolean, fitness: List<
     Spacer(Modifier.height(10.dp))
 }
 
-private fun lookName(trigger: String): String = when {
-    trigger == Wardrobe.BASE -> "Starting look"
-    trigger.startsWith("w") -> "Weapon upgrade ${trigger.drop(1)}"
-    trigger.startsWith("a") -> "Armour upgrade ${trigger.drop(1)}"
-    else -> "Look"
-}
+private fun lookName(trigger: String): String = com.hobbies.tracker.museum.Galleries.lookName(trigger)
 
 @Composable
 private fun Auras(earned: List<String>, worn: String?, enabled: Boolean, onWear: (String?) -> Unit) {

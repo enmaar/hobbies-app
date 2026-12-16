@@ -130,6 +130,7 @@ fun LibraryScreen(
     onAdd: (Moment) -> Unit,
     onBulk: (Moment) -> Unit,
     onReleases: (() -> Unit)? = null,
+    onMuseum: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -202,6 +203,10 @@ fun LibraryScreen(
             }
             if (newOut > 0 && onReleases != null && !filter.searching) Row(Modifier.padding(start = 16.dp, top = 6.dp)) {
                 Chip("✨ $newOut new release${if (newOut == 1) "" else "s"}", false, accent) { onReleases() }
+            }
+            // P6-08: the museum's entry from the collection (only where the museum is switched on).
+            if (onMuseum != null && com.hobbies.tracker.museum.Museum.enabled && !filter.searching) Row(Modifier.padding(start = 16.dp, top = 6.dp)) {
+                Chip("🏛 Museum", false, accent) { onMuseum() }
             }
             Text(
                 buildString {
