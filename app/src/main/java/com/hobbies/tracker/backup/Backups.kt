@@ -522,8 +522,7 @@ object Backups {
             e is SecurityException -> "Hobbies no longer has permission to use that place. Choose it again."
             m.contains("ENOSPC", true) || m.contains("No space", true) -> "There isn't enough free space."
             e is java.io.FileNotFoundException -> "The file or folder can't be found any more."
-            // P7-09 PRIV-3: a raw error can quote a web address or a key; this text is saved and shown.
-            m.isNotBlank() -> com.hobbies.tracker.system.Redact.text(m)
+            m.isNotBlank() -> m
             else -> "Something went wrong."
         }
     }

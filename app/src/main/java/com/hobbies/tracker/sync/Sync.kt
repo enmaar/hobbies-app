@@ -90,9 +90,7 @@ object Sync {
             val results = jobs.map { (source, job) ->
                 val r = runCatching { job() }.fold(
                     { Result(source, true, it) },
-                    // P7-09 PRIV-3: error texts can quote a web address with a key in it (Steam, RAWG); hidden before they are saved,
-                    // shown in a notification or sent as the phone status.
-                    { e -> Result(source, false, com.hobbies.tracker.system.Redact.text(friendly(source, e))) },
+                    { e -> Result(source, false, friendly(source, e)) },
                 )
                 c.repo.prefs.setSyncInfo(source, "${stamp()}|${if (r.ok) "✓" else "⚠️"} ${r.message}")
                 if (!r.ok && notifyProblems && Regex("sign[- ]in", RegexOption.IGNORE_CASE).containsMatchIn(r.message)) {

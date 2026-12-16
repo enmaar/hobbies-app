@@ -161,8 +161,7 @@ class CloudSync(
                 put("listenFollow", s.listenSync)
                 put("listenNotificationAccess", runCatching { com.hobbies.tracker.sync.ListenSyncService.isEnabled(context) }.getOrDefault(false))
             }
-            // P7-09 PRIV-3: also redacted on the way out, for lines saved before the fix.
-            putJsonObject("lastLinkSync") { s.syncInfo.forEach { (k, v) -> put(k, com.hobbies.tracker.system.Redact.text(v)) } }
+            putJsonObject("lastLinkSync") { s.syncInfo.forEach { (k, v) -> put(k, v) } }
             // B05a: only whether a car is set, not its Bluetooth name (data minimization; nothing reads the name).
             put("carBluetooth", if (s.carBtAddress != null || s.carBtName != null) "set" else "not set")
             put("dailyBackupFile", s.backupUri != null)
