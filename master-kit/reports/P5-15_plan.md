@@ -32,7 +32,7 @@ honestly which producers still wait for Phase 6 consumers. No save, schema or re
 ## 3. Evidence
 
 - Unit tests green on the final commit (CI `Build APK`).
-- **Full emulator suite** (phase end, rule 22 / D164): `[smoke]` as three parallel shards on one commit; all three
+- **Full emulator suite** (phase end, rule 22 / D164): `[smoke]` as parallel shards on one commit (three; **six since D435**, see `P5-15_prep.md` §2); all
   green = one full run. It contains every P5 section (`P5-01`.. `P5-14b`) plus the core set.
 - **ChatGPT phase-end audit** (rule 19): one pack covering Phase 5.
 - Activation register and integration rows updated with the real state; producer-only items signed off by the owner.
@@ -51,7 +51,7 @@ cover the rest. Ends with the Phase 5 sign-off question (G18) as an owner stop.
 
 | D | Question | Pick | Type |
 |---|---|---|---|
-| D239 | P5-15 shape | One LOW-RISK batch, no data changes; full 3-shard run + phase-end ChatGPT audit + one owner evening session; any data fix splits out as its own child batch (D144 label) | small (picked under D198) |
+| D239 | P5-15 shape | One LOW-RISK batch, no data changes; full sharded run (six shards since D435) + phase-end ChatGPT audit + one owner evening session; any data fix splits out as its own child batch (D144 label) | small (picked under D198) |
 
 ## 6. Design check
 
