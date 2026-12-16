@@ -99,4 +99,5 @@ FOLLOW-UP; no data-loss, corruption, update, restore or signing finding). Fixes 
 - Evidence: `PaidImportTest` with the owner's real packs (local `PAID_PACKS_DIR`): 12 tests, 0 skipped, 0 failures.
 Deferred: the online hero copy still lists ready gear looks' job targets (needed by a phone replaced from the online
 copy); P5-05b's gateway must not read the hero row, or strip them then (DEFERRED).
+Round 2 (each reviewer checked its fixes and every touched file): **A 9.3, B 9.3** (ACCEPT); their doc nits applied.
 Then the owner's ChatGPT review (pack in the private project files).

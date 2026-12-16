@@ -668,7 +668,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 
 ## Paid picture import (D382–D384), 2026-12-16
 - Companion piece boxes and the wardrobe stash are outside the save: after a restore on a new phone the pack must be imported again to show paid art (attached looks stay).
-- Hobbies Test only: a pending mock look job made with the old key may be planned again with the new key (mock route, nothing paid).
+- ~~Hobbies Test only: a pending mock look job made with the old key may be planned again with the new key.~~ Fixed in review r1 (`Wardrobe.keyFor`: a pending look keeps its key).
 - Boss stage-2 library rows carry no spoiler flag (the gallery already hides stage 2 until reached).
 - The in-memory companion pieces cache is not cleared by a restore (display only).
 - Review r1 (A, MEDIUM, MUST before the P5-05b paid gateway): the online hero copy still lists each ready gear look's trigger, job target and job id (a phone replaced from the online copy needs them). Someone holding both the gateway's job list and the online hero row could still tell a private look's job apart by elimination. Before the gateway goes live: the gateway never reads `rpg/hero`, or `Wardrobe.forCloud` strips `job`/`asset` (and the replace path rebuilds them from the job list).

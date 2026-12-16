@@ -1,5 +1,6 @@
 package com.hobbies.tracker.generation
 
+import kotlinx.coroutines.flow.update
 import com.hobbies.tracker.rpg.CompanionArt
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -124,10 +125,11 @@ object PaidImport {
 
     // ------------------------------------------------------------------ import
 
-    /** Hobbies Test (smoke): which title (and rig) a synthetic pack's companion slot stands for (the made-up pack names item 1). */
+    private val importCount = kotlinx.coroutines.flow.MutableStateFlow(0)
     /** Counts imports this run: the screens' picture caches key on it, so a re-imported pack shows at once. */
-    val imports = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val imports: kotlinx.coroutines.flow.StateFlow<Int> = importCount
 
+    /** Hobbies Test (smoke): which title (and rig) a synthetic pack's companion slot stands for (the made-up pack names item 1). */
     @Volatile var syntheticCompanionsForTest: Map<String, PaidPack.PackCompanion>? = null
 
     /**
@@ -163,7 +165,7 @@ object PaidImport {
             } catch (e: Exception) {
                 CrashLog.error(c, "paid pack keep", e); return "The pictures couldn't be kept. Nothing changed."
             }
-            imports.value = imports.value + 1
+            importCount.update { it + 1 }
             CompanionArt.clearPaid()
             refresh(c, token)
             return null

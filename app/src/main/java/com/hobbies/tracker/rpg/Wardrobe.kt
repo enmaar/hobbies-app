@@ -275,7 +275,7 @@ object Wardrobe {
     fun legacyKey(st: RpgState) = "wardrobe:${st.identity.id}"
 
     /**
-     * Every key this hero's looks and jobs may have been made with, newest first: the save's key, [kept] (keys this phone
+     * Every key this hero's looks and jobs may have been made with: the save's key, [kept] (keys this phone
      * kept outside the save for this hero, [WardrobeKeys]) and the legacy key. Lookups try them in order; new looks use [heroKey].
      */
     fun keys(st: RpgState, kept: List<String> = emptyList()): List<String> =

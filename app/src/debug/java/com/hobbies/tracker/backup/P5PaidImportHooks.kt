@@ -28,10 +28,13 @@ import java.io.File
  *   load       : loads the test companion's painted pieces (as the Hero page does).
  *   dropkey    : takes the look key out of the save (as a restore of a format-24 save would).
  *   fault:key  : the next key-file write fails (as a full disk would).
+ *   clearpieces: drops the loaded painted pieces (the Hero page's own pass must load them again).
+ *   wipekeys   : deletes this phone's kept look keys (WIPED line).
+ *   ensure     : makes sure the hero has its look key (ENSURED line: true when kept and in the save).
  * get lines: ERROR, STASH, BOSS_ROWS / CMP_ROWS (READY paid rows), BOSS_FILES (both stages of the sample's Pixel Behemoth
  * readable), LOOK (state of this hero version's base look), LOOK_PAID (its picture is the pack's), LOOKS, WAITING, KEY (the save
- * has a look key), KEY_FILE (keys kept outside the save for this hero), KEY_SAME (the save's key is the first kept one),
- * KEY_ONLINE (the online copy carries a key), CMP_PAINTED (paid pieces loaded for the test companion), CMP_PIECES, PIECES_DRAWN.
+ * has a look key), KEY_FILE (keys kept outside the save for this hero), KEY_SAME (the save's key is the latest kept one),
+ * KEY_ONLINE (the online copy carries a key), CMP_PAINTED (paid pieces loaded for the test companion), CMP_PIECES, PIECES_DRAWN, PAID_DRAWN (pieces drawn from painted pictures only).
  */
 object P5PaidImportHooks {
     private var lastError: String = "none"
