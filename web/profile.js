@@ -3,6 +3,7 @@
 // (createTitle, save, loadAll) against a real database: app.js passes the Supabase client in, tests pass their own.
 import { mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
 import { wireRefusal, rowNumber } from "./ids.js";
+import { withRowId } from "./rowid.js";
 
 /**
  * P4-06 closeout (correction 4): the columns read with every row. `id_text` and `item_text` are the exact texts of the
@@ -28,7 +29,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   const seen = new Map();
   // P4-06 closeout (correction 5): wireBlock starts closed. Nothing is written until the head answered and this
   // version may write; every write asks again first (so a minimum that rises while the page is open is seen).
-  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false };
+  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false, loading: false };
 
   /** D129: true when the profile's head answers now and allows this version to write; otherwise p.wireBlock says why. */
   async function wireOk() {
@@ -41,16 +42,23 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   // changes to other fields stay), progress is an operation with an id (applied once, re-planned on the newest title if
   // someone else changed it), deleted titles stay deleted, and nothing is written into a profile that was replaced
   // meanwhile (save history "epoch").
-  async function write(writes, { atomic = false, opId = null, opHash = null } = {}) {
+  // P7-05a3/c closeout (F04): `epoch` is the save history the change was PLANNED on (a dialog's at opening, a +1's at the
+  // tap; by default the one held when write is called). It is sent as is, so the database refuses it after a replacement,
+  // and if the page itself took a newer history over meanwhile (a reconnect reload), nothing is even sent.
+  async function write(writes, { atomic = false, opId = null, opHash = null, epoch = p.epoch } = {}) {
     // P4-06 (D129): a profile that needs a newer contract version gets nothing from this page (reads keep working).
     // Closeout (correction 5): asked right before every write; no answer = nothing is written.
     if (!(await wireOk())) { toast(p.wireBlock); throw new Error("wire"); }
-    const { data, error } = await rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: p.epoch, p_device: source, p_source: source });
+    if (epoch !== p.epoch) { toast("Your online profile was replaced from your phone, so this wasn't saved. Showing it now."); throw new Error("epoch"); }
+    const { data, error } = await rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: epoch, p_device: source, p_source: source });
     if (error) { toast("Couldn't save: " + error.message); throw error; }
     if (data.status === "epoch") { toast("Your online profile was replaced from your phone. Showing it now."); await loadAll(); throw new Error("epoch"); }
     await remember(data.results ?? data.result?.results ?? []);
     return data;
   }
+  // P7-05a3 (T23): what this page last read of a row, with a title's or session's `id` taken from its row number (so an
+  // edit of an old row without `id` is planned and compared on that number; a merge then has no `id` change to send).
+  const seenOf = (r) => ({ data: structuredClone(withRowId(r.kind, String(r.id), r.data, r.deleted, textsOf(r))), rev: r.rev, deleted: r.deleted });
   async function remember(results) {
     for (const r of results) {
       if (!r || r.rev == null) continue;
@@ -58,7 +66,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       // conflict or a deletion: someone else's row, maybe set aside) is read again with its exact id texts.
       if ((r.kind === "item" || r.kind === "log") && (r.status === "conflict" || r.status === "deleted" || r.status === "aside")) { await reread(r.kind, String(r.id)); continue; }
       const key = `${r.kind}:${r.id}`;
-      seen.set(key, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
+      seen.set(key, seenOf(r));
       if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });
     }
   }
@@ -68,14 +76,14 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     if (error || !data) return;
     if (!data.length) { seen.delete(`${kind}:${id}`); applyRow({ kind, id, data: null, deleted: true }); return; }
     const r = data[0];
-    seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
+    seen.set(`${r.kind}:${r.id}`, seenOf(r));
     applyRow(r);
   }
   // Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
   // creates: ids that are NEW records made here (P4-06 closeout, correction 1): always sent as a create, even when a row
   // with that number was read before (a live title or a tombstone), so a fresh number that happens to be taken is a clash
   // (nothing written) and never an edit of that other row.
-  async function save(kind, list, { atomic = false, clashRetry = false, creates = null } = {}) {
+  async function save(kind, list, { atomic = false, clashRetry = false, creates = null, epoch = p.epoch } = {}) {
     p.saveClash = false;
     if (!list.length) return true;
     let ok = true;
@@ -88,7 +96,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     for (let n = 0; n < writes.length; n += 200) {
       let res;
       const chunk = writes.slice(n, n + 200);
-      try { res = await write(chunk, { atomic }); } catch (e) { toast(p.wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
+      try { res = await write(chunk, { atomic, epoch }); } catch (e) { toast(p.wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
       // P4-06 (D127): a new number that is taken online: the caller tries again with a fresh one (nothing overwritten).
       if (createClash(res, chunk)) {
         p.saveClash = true;
@@ -136,7 +144,8 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       (r.kind === "item" ? state.items : state.logs).delete(r.id); return;
     }
     const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
-    if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
+    // P7-05a3 (T23): a row without its own `id` is shown and changed by its row number, never by data.id.
+    if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, withRowId(r.kind, r.id, r.data, r.deleted, textsOf(r))); }
     else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
     else if (r.kind === "status" && r.id === "phone") state.status = r.deleted ? null : { ...r.data, reportedAt: r.updated_at };
     else if (r.kind === "rpg" && r.id === "hero") {
@@ -152,6 +161,10 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   }
 
   async function loadAll() {
+    p.loading = true; // closeout review: while reading again, the confirmed copies are incomplete (the editor waits)
+    try { await readAll(); } finally { p.loading = false; }
+  }
+  async function readAll() {
     state.items.clear(); state.logs.clear(); seen.clear();
     const head = await rpc("hobbies_head", {}).catch((e) => ({ error: e }));
     // Closeout (correction 5): no answer = no writes (until a later head answers); the rows are still read.
@@ -160,7 +173,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     while (true) {
       const { data, error } = await page(since);
       if (error) { toast(error.message); break; }
-      data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted }); if (!r.deleted) applyRow(r); });
+      data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, seenOf(r)); if (!r.deleted) applyRow(r); });
       if (data.length < 1000) break;
       since = data[data.length - 1].rev;
     }
@@ -178,7 +191,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       return;
     }
     const prev = seen.get(`${row.kind}:${row.id}`);
-    if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, { data: structuredClone(row.data), rev: row.rev, deleted: row.deleted }); applyRow(row); render(); }
+    if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, seenOf(row)); applyRow(row); render(); }
   }
 
   return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live, wireOk });

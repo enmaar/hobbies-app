@@ -709,6 +709,23 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
 
+## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
+- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+  `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
+  title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
+  (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
+  (`web-cases-3.json` rows, `P705a3FixtureTest` phoneNull exception removed) BEFORE the web and connector changes are
+  activated in production (P7-13 deploy). Listed in `RELEASE_GATE.md`.
+- Claude connector (`supabase/functions/hobbies-mcp`): same row-number fallback for rows without `id` (done in P7-05c).
+- Closeout: the connector now reads the save history (`hobbies_head`) before any record, also for read-only tools: when
+  that call fails, a read fails too (fail closed; before, reads worked without it). One extra small call per request.
+- Closeout review: after a refusal for a replaced profile, `save()`'s catch adds "Couldn't save; check your connection."
+  after the right message (nothing is written). After a refused +1 the screen may briefly show the old title until the
+  reload (writes on it are refused as deleted).
+- Closeout: `webPlus()` in `supabase/tests/p705a3-closeout-db.test.mjs` is a line-for-line copy of `app.js plusOne()`'s
+  operation (app.js needs a browser); a later tidy-up could move that operation into a module both use.
+- Edit window: a 9th tag is dropped silently (as on the phone's toggle); a short hint would help.
+
 ## Test-gap pass (tests only), 2026-12-16
 - T-1 (LOW, cosmetic): `Progress.hours` rounds the minutes after cutting off the hours, so 1.999 h reads "1h 60m played" (and 0.9999 h "60m played") instead of "2h played". Pinned as it is today in `ProgressTextGapTest`; a fix changes that line on purpose. No data effect. **Done** (small-leftovers pass 2026-12-16, PR #118: total minutes rounded first; `ProgressTextGapTest` line flipped, `ProgressHoursTest`).
 - Coverage (local Jacoco run, not committed; 32.6 % of lines): pure rules are mostly 90 %+. The untested parts are Android-bound glue that JVM unit tests can't reach without Robolectric or a fake `Context`: `Backups` restore/backup orchestration (13 %), `RpgStore` (0.2 %), `Prefs.applyPortable`/`toSettings` (20 %), `SyncEngine`/`CloudSync`, widget drawing, `HeroCreator.importLocked`. Their logic is covered through the engines they call (`RestoreEngine`, `BackupFormat`, `Ledger`, `SyncMerge`) and the emulator smoke run. No new ledger/rewards tests in this pass: `Ledger` (99.5 %) and the reward rules were already covered (`LedgerTest`, the P50x tests). Proposed home: P7-09/P7-11 (decide whether a test-only Robolectric dependency is worth it).
