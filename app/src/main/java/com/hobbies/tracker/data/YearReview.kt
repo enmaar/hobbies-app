@@ -312,6 +312,13 @@ object YearReview {
             Item(BASE + 7, "The Glass Archive", MediaType.EBOOK, Moment.KOBO, Status.FINISHED, rating = 4),
         )
 
+        /** Three made-up goals dated 31 December of [year] (in memory only; never saved). */
+        fun goals(year: Int): List<PersonalGoal> = listOf(
+            PersonalGoal("goal_d0000000000000000000000000000001", GoalBook.TIME, moment = Moment.DECK.name, amount = 100.0 * 60, due = "$year-12-31"),
+            PersonalGoal("goal_d0000000000000000000000000000002", GoalBook.AMOUNT, item = BASE + 2, amount = 300.0, due = "$year-12-31"),
+            PersonalGoal("goal_d0000000000000000000000000000003", GoalBook.FINISH, item = BASE + 7, due = "$year-12-31"),
+        )
+
         /** A deterministic year of logs for [year] (in [zone]), dated up to [now]; finishes, one replay, one imported. */
         fun build(year: Int, zone: ZoneId, now: Long): Pair<List<Item>, List<LogEntry>> {
             val rnd = java.util.Random(year * 7919L)

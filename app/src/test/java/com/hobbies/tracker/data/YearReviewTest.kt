@@ -191,4 +191,13 @@ class YearReviewTest {
         assertEquals(0.5f, ring.single().fraction, 0.001f)
         assertFalse(ring.single().done)
     }
+
+    @Test fun demoGoalsShowRings() {
+        val (items, logs) = YearReview.Demo.build(2025, utc, far)
+        val rings = YearReview.yearGoals(2025, YearReview.Demo.goals(2025), items, logs, LocalDate.of(2026, 1, 10), calendar)
+        assertEquals(3, rings.size)
+        assertTrue(rings.all { it.id.matches(Regex("goal_[0-9a-f]{32}")) })
+        assertTrue(rings.any { it.done }) // The Glass Archive is finished in November
+        assertTrue(rings.any { !it.done && it.fraction > 0f })
+    }
 }

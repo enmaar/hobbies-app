@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +34,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -116,7 +119,7 @@ fun YearReviewProofScreen(onBack: () -> Unit) {
     val records = remember(hero, demo) { if (demo) emptyList() else hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty() }
     val r = remember(src, year, now, records) { YearReview.of(year, items, logs, now, today, dayOf, records) }
     YearProof.shown = r
-    val goals = remember(hero, src, year, now) { if (demo) emptyList() else YearReview.yearGoals(year, hero?.stable?.goals.orEmpty(), items, logs, today, dayOf, now) }
+    val goals = remember(hero, src, year, now) { YearReview.yearGoals(year, if (demo) YearReview.Demo.goals(year) else hero?.stable?.goals.orEmpty(), items, logs, today, dayOf, now) }
     val notes = remember(src) { items.mapNotNull { i -> i.note?.let { i.id to it } }.toMap() }
     val selected = YearProof.month.takeIf { it in 1..12 } ?: r.bestMonth?.monthValue ?: today.monthValue
     // Test hook only: scroll the page to a card (the emulator check takes its screenshots this way, without swipes).
@@ -191,19 +194,26 @@ private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit)
     ) {
         // Far layers with an atmospheric haze for depth (sky, moon glow, mountains). No live blur: a blur layer redrawn every
         // frame stalled the emulator's software renderer (first emulator run), and it costs battery on a phone too.
-        Canvas(Modifier.fillMaxSize()) { farLayers(t) }
-        Canvas(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectTapGestures { p ->
-                    val best = (0..11).minByOrNull { i -> val a = lanternAt(i); val dx = a.x * size.width - p.x; val dy = a.y * size.height - p.y; dx * dx + dy * dy }
-                    if (best != null) onPick(best + 1)
+        Spacer(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { p ->
+                        val best = (0..11).minByOrNull { i -> val a = lanternAt(i); val dx = a.x * size.width - p.x; val dy = a.y * size.height - p.y; dx * dx + dy * dy }
+                        if (best != null) onPick(best + 1)
+                    }
                 }
-            },
-        ) {
-            nearLayers(t, glow, selected)
-            YearProof.frames++
-            YearProof.lit = glow.count { it > 0f }
-        }
+                // Every gradient is built once per size (cache); a frame only moves and fades them. Building new gradient
+                // shaders every frame made the emulator's software GPU run out and stop (three emulator runs).
+                .drawWithCache {
+                    val brushes = PathBrushes(size)
+                    onDrawBehind {
+                        farLayers(t, brushes)
+                        nearLayers(t, glow, selected, brushes)
+                        YearProof.frames++
+                        YearProof.lit = glow.count { it > 0f }
+                    }
+                },
+        )
         Text(
             "${r.year}", color = Color(0xFFFFE9C2), fontSize = 30.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
@@ -215,19 +225,42 @@ private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit)
     }
 }
 
-private fun DrawScope.farLayers(t: Float) {
-    val w = size.width; val h = size.height
-    drawRect(Brush.verticalGradient(listOf(Color(0xFF2A1B4A), Color(0xFF6B3A5E), Color(0xFFE0875A)), 0f, h * 0.75f))
-    drawCircle(Brush.radialGradient(listOf(Color(0x88FFD9A0), Color(0x00FFD9A0)), Offset(w * 0.78f, h * 0.30f), h * 0.6f), h * 0.6f, Offset(w * 0.78f, h * 0.30f))
-    drawCircle(Color(0xFFFFE6B8), h * 0.07f, Offset(w * 0.78f, h * 0.30f))
+/** The year path's gradients, made once for a picture size. Glows and fireflies are drawn at the origin and moved/scaled. */
+private class PathBrushes(sz: Size) {
+    val w = sz.width
+    val h = sz.height
+    val k = h / 260f
+    val moon = Offset(w * 0.78f, h * 0.30f)
+    val sky = Brush.verticalGradient(listOf(Color(0xFF2A1B4A), Color(0xFF6B3A5E), Color(0xFFE0875A)), 0f, h * 0.75f)
+    val moonGlow = Brush.radialGradient(listOf(Color(0x88FFD9A0), Color(0x00FFD9A0)), moon, h * 0.6f)
+    val haze = Brush.verticalGradient(listOf(Color(0x00E0875A), Color(0x33E0875A), Color(0x00E0875A)), h * 0.35f, h * 0.75f)
+    /** One unit glow per month colour (radius 1 at the origin): drawn scaled and faded per frame. */
+    val glows = MONTH_HUES.map { Brush.radialGradient(listOf(Color(it).copy(alpha = 0.6f), Color(it).copy(alpha = 0f)), Offset.Zero, 1f) }
+    val firefly = Brush.radialGradient(listOf(Color(0xFFFFF2A8), Color(0x00FFF2A8)), Offset.Zero, 1f)
+    val edges = Brush.verticalGradient(listOf(Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0x88000000)), 0f, h)
+    val vignette = Brush.radialGradient(listOf(Color(0x00000000), Color(0x77000000)), Offset(w / 2, h / 2), max(w, h) * 0.75f)
+    val road = Path().apply { (0..11).forEach { i -> val a = lanternAt(i); if (i == 0) moveTo(a.x * w, a.y * h + 14f * k) else lineTo(a.x * w, a.y * h + 14f * k) } }
+}
+
+/** A glow of [brush] (unit radius at the origin) at [c] with radius [r] and opacity [a]. */
+private fun DrawScope.glowAt(brush: Brush, c: Offset, r: Float, a: Float) {
+    if (r <= 0f || a <= 0f) return
+    withTransform({ translate(c.x, c.y); scale(r, r, Offset.Zero) }) { drawCircle(brush, 1f, Offset.Zero, alpha = a.coerceIn(0f, 1f)) }
+}
+
+private fun DrawScope.farLayers(t: Float, b: PathBrushes) {
+    val w = b.w; val h = b.h
+    drawRect(b.sky)
+    drawCircle(b.moonGlow, h * 0.6f, b.moon)
+    drawCircle(Color(0xFFFFE6B8), h * 0.07f, b.moon)
     fun ridge(base: Float, amp: Float, freq: Float, drift: Float, color: Color) {
         val p = Path().apply {
             moveTo(0f, h)
             var x = 0f
-            while (x <= w + 8f) {
+            while (x <= w + 12f) {
                 val u = (x / w) * freq + drift
                 lineTo(x, h * base - h * amp * (0.6f * sin(u * 2.1f) + 0.4f * sin(u * 5.3f + 1.3f)))
-                x += 8f
+                x += 12f
             }
             lineTo(w, h); close()
         }
@@ -236,15 +269,14 @@ private fun DrawScope.farLayers(t: Float) {
     ridge(0.52f, 0.10f, 3f, t * 0.010f, Color(0xFF4A2F5C))
     ridge(0.62f, 0.08f, 4f, t * 0.022f, Color(0xFF3A2550))
     // Haze: the far valley fades into the warm dusk light (depth without a blur pass).
-    drawRect(Brush.verticalGradient(listOf(Color(0x00E0875A), Color(0x33E0875A), Color(0x00E0875A)), h * 0.35f, h * 0.75f))
+    drawRect(b.haze)
 }
 
-private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int) {
-    val w = size.width; val h = size.height
+private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int, b: PathBrushes) {
+    val w = b.w; val h = b.h; val k = b.k; val o = b.moon
     // Light rays from the moon, falling down to the left (slow sway).
-    val o = Offset(w * 0.78f, h * 0.30f)
-    for (k in 0 until 4) {
-        val a = (2.0f + k * 0.22f + 0.03f * sin(t * 0.4f + k))
+    for (n in 0 until 4) {
+        val a = 2.0f + n * 0.22f + 0.03f * sin(t * 0.4f + n)
         val len = w * 1.4f
         val p = Path().apply {
             moveTo(o.x, o.y)
@@ -258,42 +290,34 @@ private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int) {
     val hill = Path().apply {
         moveTo(0f, h)
         var x = 0f
-        while (x <= w + 8f) { val u = x / w; lineTo(x, h * (0.74f - 0.06f * sin(u * 4f + t * 0.03f))); x += 8f }
+        while (x <= w + 12f) { val u = x / w; lineTo(x, h * (0.74f - 0.06f * sin(u * 4f + t * 0.03f))); x += 12f }
         lineTo(w, h); close()
     }
     drawPath(hill, Color(0xFF22162E))
-    val road = Path()
-    (0..11).forEach { i -> val a = lanternAt(i); if (i == 0) road.moveTo(a.x * w, a.y * h + 14f * h / 260f) else road.lineTo(a.x * w, a.y * h + 14f * h / 260f) }
-    drawPath(road, Color(0x55FFD9A0), style = Stroke(width = 6f * h / 260f, cap = StrokeCap.Round))
-    // Lanterns: post, soft shadow, glow by the month's time (sizes follow the picture height, so every screen density matches).
-    val k = h / 260f
+    drawPath(b.road, Color(0x55FFD9A0), style = Stroke(width = 6f * k, cap = StrokeCap.Round))
+    // Lanterns: post, soft shadow, glow by the month's time.
     glow.forEachIndexed { i, g ->
         val c = lanternAt(i).let { Offset(it.x * w, it.y * h) }
         val lamp = c.copy(y = c.y - 14f * k)
-        val hue = Color(MONTH_HUES[i])
         val flick = 1f + 0.06f * sin(t * 3.1f + i * 1.7f)
         drawOval(Color(0x55000000), topLeft = Offset(c.x - 10f * k, c.y + 10f * k), size = Size(20f * k, 6f * k))
         drawLine(Color(0xFF3B2A44), Offset(c.x, c.y + 13f * k), Offset(c.x, lamp.y), strokeWidth = 3f * k)
-        if (g > 0f) {
-            val rad = (20f + 40f * g) * k * flick
-            drawCircle(Brush.radialGradient(listOf(hue.copy(alpha = 0.6f * g), hue.copy(alpha = 0f)), lamp, rad), rad, lamp)
-        }
+        if (g > 0f) glowAt(b.glows[i], lamp, (20f + 40f * g) * k * flick, g)
         drawRoundRect(if (g > 0f) Color(0xFFFFF1D0) else Color(0xFF4B3D57), topLeft = Offset(lamp.x - 5f * k, lamp.y - 7f * k), size = Size(10f * k, 13f * k),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f * k))
         if (i + 1 == selected) drawCircle(Color(0xCCFFF1D0), 15f * k, lamp, style = Stroke(width = 2f * k))
     }
     // Fireflies.
-    for (k in 0 until 14) {
-        val fx = ((k * 73) % 100) / 100f
-        val fy = 0.45f + ((k * 37) % 40) / 100f
-        val p = Offset(w * (fx + 0.02f * sin(t * 0.7f + k)), h * (fy + 0.03f * sin(t * 0.9f + k * 2f)))
-        val a = 0.35f + 0.35f * sin(t * 2f + k * 1.3f)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF2A8).copy(alpha = max(0f, a)), Color(0x00FFF2A8)), p, 7f * h / 260f), 7f * h / 260f, p)
+    for (n in 0 until 14) {
+        val fx = ((n * 73) % 100) / 100f
+        val fy = 0.45f + ((n * 37) % 40) / 100f
+        val p = Offset(w * (fx + 0.02f * sin(t * 0.7f + n)), h * (fy + 0.03f * sin(t * 0.9f + n * 2f)))
+        glowAt(b.firefly, p, 7f * k, 0.35f + 0.35f * sin(t * 2f + n * 1.3f))
     }
-    // Warm grade and vignette (tilt-shift edges are darker and softer).
+    // Warm grade and vignette (the edges are darker, like a tilt-shift photo).
     drawRect(Color(0x14FF9F5A))
-    drawRect(Brush.verticalGradient(listOf(Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0x88000000))))
-    drawRect(Brush.radialGradient(listOf(Color(0x00000000), Color(0x77000000)), Offset(w / 2, h / 2), max(w, h) * 0.75f))
+    drawRect(b.edges)
+    drawRect(b.vignette)
 }
 
 // ------------------------------------------------------------------------------------------ cards
@@ -347,7 +371,7 @@ private fun MonthsCard(r: YearReview.Review, selected: Int) = HCard {
 @Composable
 private fun GoalsYearCard(goals: List<YearReview.YearGoal>, demo: Boolean) = HCard {
     CardTitle("Yearly goals", "Your personal goals with a date in this year (read only here)")
-    if (demo) { Note("The demo year has no goals: goals stay your own."); return@HCard }
+    if (demo) Note("Made-up demo goals (your own goals show here with your history).", color = C.Faint)
     if (goals.isEmpty()) { Note("No goal with a date in this year yet. In the build, a goal with date 31 December shows here as a ring."); return@HCard }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         goals.forEach { g ->
@@ -397,11 +421,11 @@ private fun ShareCard(r: YearReview.Review, notes: Map<Long, String>) = HCard {
         val on = p in YearProof.parts
         // The whole row is one switch with its label (TalkBack reads "Totals, switch, on"; review F3).
         Row(
-            Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch) { v -> YearProof.parts = if (v) YearProof.parts + p else YearProof.parts - p },
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch) { v -> YearProof.parts = if (v) YearProof.parts + p else YearProof.parts - p },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(p.label + if (!p.default) " (off by default)" else "", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = C.Violet))
+            Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = C.Violet, checkedThumbColor = C.Text))
         }
     }
     val text = YearReview.shareText(r, YearProof.parts, notes).also { YearProof.shareShown = it }
