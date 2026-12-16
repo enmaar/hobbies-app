@@ -86,6 +86,12 @@ world({ ...f2, now: f2.whatnow[0].now }, "main");
 for (const w of f2.worlds) world(w, w.name);
 for (const c of f2.fmt) check(`fmt ${c.m}`, len.fmt(c.m), c.fmt);
 const T0 = f2.whatnow[0].now;
+// P7-05a (T7): the Claude connector's tag rules are an exact copy of web/tags.js (first line = its header).
+{
+  const ts = readFileSync(new URL("../supabase/functions/hobbies-mcp/tags.ts", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../web/tags.js", import.meta.url), "utf8");
+  check("connector tags.ts is web/tags.js", ts.slice(ts.indexOf("\n") + 1) === js, true);
+}
 // P7-05a3: tag writing and the row-number fallback (test-fixtures/p7-05a/web-cases-3.json; the phone runs P705a3FixtureTest).
 const f3 = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases-3.json", import.meta.url), "utf8"));
 for (const c of f3.encode) check(`tags encode ${JSON.stringify(c.tags)}`, tags.encode(c.tags), c.encoded);

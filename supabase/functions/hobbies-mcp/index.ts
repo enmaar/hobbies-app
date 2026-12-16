@@ -15,6 +15,8 @@ import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFini
 import { runOperation, newOpId, mergeWrite, opHash, createClash, withFreshIds } from "./syncwrite.ts";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash and the wire version (shared cases in CI).
 import { newWebId, idNumber, rowNumber, wireRefusal } from "./ids.ts";
+// P7-05a (T7): the phone's tag rules (an exact copy of web/tags.js, checked in CI).
+import { parse as parseTags, withTags, normalize as normTag } from "./tags.ts";
 import { isArchived, setAside as sharedSetAside, momentOff as offIn, placeOf as placeIn, refusesPlace } from "./eligibility.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -50,6 +52,8 @@ const ITEM_FIELDS: Record<string, string> = {
   // "" = paused. Favourite: true/false.
   shelf: "enum:shelf",
   favorite: "bool",
+  // P7-05a (T7): tags as a list of words (or one comma text); stored as the phone's one text ("" clears).
+  tags: "tags",
 };
 // B21 (D66): "CAUGHT_UP" = caught up with a title still running (waiting for more to come out).
 const SHELVES = ["SOMEDAY", "ABANDONED", "CAUGHT_UP", ""];
@@ -58,6 +62,8 @@ const SETTINGS_FIELDS: Record<string, string> = {
   dailyGoal: "int", bedtimeEnabled: "bool", bedtimeHour: "int", bedtimeMinute: "int", bedtimeEpisodes: "int",
   streakFreeze: "bool", windDown: "bool", windDownDnd: "bool", autoOpenListen: "bool", driveEndPrompt: "bool",
   listenPackage: "string", mihonPackage: "string", anilistUser: "string", steamId: "string", listenSync: "bool",
+  // P7-05a (T20): block YouTube Shorts and Reddit videos (already synced by the phone; on by default there).
+  shortsBlock: "bool",
 };
 
 type Item = Record<string, any> & { id: number; title: string; type: string; moment: string; status: string };
@@ -83,6 +89,18 @@ function newId(): number {
 
 /** P4-06 closeout (correction 4): the row columns read, with the exact texts of a row's `id` and a session's `itemId`. */
 const ROW_SELECT = "id,data,rev,updated_at,id_text:data->>id,item_text:data->>itemId";
+/**
+ * P7-05a (T23, DEFERRED P4-06 closeout row 40): the data of a readable title or session row with its `id` taken from the
+ * row number, like the phone (which reads the id from the row key) and the web (web/rowid.js), also for an old or
+ * hand-made row without an `id` field, `id: null` or the number as text. Other rows are returned as they are.
+ */
+function withRowId(kind: string, key: string, data: any, texts?: { id: string | null; itemId: string | null }): any {
+  if ((kind !== "item" && kind !== "log") || !data || typeof data !== "object" || Array.isArray(data)) return data;
+  const n = rowNumber(kind, key, data, false, texts);
+  return n == null || data.id === n ? data : { ...data, id: n };
+}
+const textsOf = (r: any) => ("id_text" in (r ?? {}) ? { id: r.id_text ?? null, itemId: r.item_text ?? null } : undefined);
+
 /** Whether a title or session row read with [ROW_SELECT] is one of its own (ids.ts rowNumber on the exact texts). */
 function readable(kind: string, r: any): boolean {
   return rowNumber(kind, r.id, r.data, false, { id: r.id_text ?? null, itemId: r.item_text ?? null }) != null;
@@ -131,7 +149,11 @@ class Store {
   constructor(user: string) { this.user = user; }
 
   private keep(kind: string, rows: any[]) {
-    for (const r of rows ?? []) this.seen.set(`${kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+    // P7-05a (T23): titles and sessions are read (and later written) by their row number.
+    for (const r of rows ?? []) {
+      r.data = withRowId(kind, String(r.id), r.data, textsOf(r));
+      this.seen.set(`${kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+    }
     return rows;
   }
   async rows(kind: string): Promise<{ id: string; data: any; updated_at: string; rev: number }[]> {
@@ -179,7 +201,11 @@ class Store {
       p_epoch: epoch, p_device: SOURCE, p_source: SOURCE,
     });
     if (res?.status === "epoch") throw new UserError("The online profile was just replaced from the phone. Please try again.");
-    for (const r of res?.results ?? res?.result?.results ?? []) if (r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+    // P7-05a (T23): the server answers only rows it can read as themselves (hobbies_row_ok), so `data->>id` is the key.
+    for (const r of res?.results ?? res?.result?.results ?? []) {
+      if (r?.data && (r.kind === "item" || r.kind === "log")) r.data = withRowId(r.kind, String(r.id), r.data);
+      if (r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+    }
     return res;
   }
   async put(kind: string, list: { id: string | number; data: any; deleted?: boolean }[]) {
@@ -308,11 +334,23 @@ function brief(i: Item) {
     progress: progressText(i), queueOrder: i.queueOrder, creator: i.creator ?? undefined,
     rating: i.rating ?? undefined,
     quote: i.quote ? i.quote : undefined,
+    tags: parseTags(typeof i.tags === "string" ? i.tags : null).length ? parseTags(i.tags) : undefined,
     // B18: Someday / Paused / Abandoned for ON_HOLD titles; favourites.
     // P4-03 (D104): ARCHIVED = a switched-off moment's former pick / Up next (only the phone puts titles there).
     shelf: i.status === "ON_HOLD" ? (isArchived(i) ? "ARCHIVED" : i.shelf === "SOMEDAY" ? "SOMEDAY" : i.shelf === "ABANDONED" ? "ABANDONED" : i.shelf === "CAUGHT_UP" ? "CAUGHT_UP" : "PAUSED") : undefined,
     favorite: i.favorite === true ? true : undefined,
   };
+}
+
+/**
+ * P7-05a (T7): tags asked for as a list of words or one comma text; null, "" or [] = none. Always stored as the phone's
+ * one text by withTags ("" clears; a title that never had tags and gets none keeps no field).
+ */
+function tagList(v: unknown): string[] {
+  if (v == null || v === "") return [];
+  if (Array.isArray(v)) return v.map((x) => String(x ?? ""));
+  if (typeof v === "string") return v.split(",");
+  throw new UserError(`"tags" must be a list of words, e.g. ["cozy", "short"].`);
 }
 
 // B17: a quote is only written once set; clearing a set quote stores "" so the removal syncs (blank = no quote).
@@ -438,7 +476,7 @@ const tools: Record<string, Tool> = {
   },
 
   list_items: {
-    description: "Lists titles, optionally filtered by moment, status, type or a search text. Up next lists come back in queue order.",
+    description: "Lists titles, optionally filtered by moment, status, type, shelf (Someday, Paused, Abandoned, Caught up, Archived), favourites, a tag or a search text. Up next lists come back in queue order.",
     inputSchema: {
       type: "object",
       properties: {
@@ -446,11 +484,18 @@ const tools: Record<string, Tool> = {
         status: { type: "string", enum: STATUSES },
         type: { type: "string", enum: TYPES },
         search: { type: "string", description: "Part of a title (case-insensitive)." },
+        shelf: { type: "string", enum: ["SOMEDAY", "PAUSED", "ABANDONED", "CAUGHT_UP", "ARCHIVED"], description: "Only ON_HOLD titles on this shelf." },
+        favorite: { type: "boolean", description: "true = only favourites." },
+        tag: { type: "string", description: "Only titles with this tag (e.g. cozy)." },
       },
     },
     annotations: { readOnlyHint: true },
     run: async (s, a) => {
       let items = await s.items();
+      // P7-05a (T2): the phone Library's shelf, favourite and tag filters.
+      if (a.shelf) { const want = check("shelf", a.shelf, ["SOMEDAY", "PAUSED", "ABANDONED", "CAUGHT_UP", "ARCHIVED"]); items = items.filter((i) => brief(i).shelf === want); }
+      if (a.favorite === true || a.favorite === "true") items = items.filter((i) => i.favorite === true);
+      if (a.tag != null && a.tag !== "") { const t = normTag(String(a.tag)); items = items.filter((i) => parseTags(typeof i.tags === "string" ? i.tags : null).includes(t)); }
       if (a.moment) items = items.filter((i) => i.moment === momentOf(a.moment));
       if (a.status) items = items.filter((i) => i.status === check("status", a.status, STATUSES));
       if (a.type) items = items.filter((i) => i.type === check("type", a.type, TYPES));
@@ -467,7 +512,7 @@ const tools: Record<string, Tool> = {
     annotations: { readOnlyHint: true },
     run: async (s, a) => {
       const item = await s.item(a.id);
-      const logs = (await s.rows("log")).map((r) => r.data).filter((l) => l.itemId === item.id).sort((x, y) => y.at - x.at).slice(0, 15);
+      const logs = (await s.rows("log")).map((r) => r.data).filter((l) => String(l.itemId) === String(item.id)).sort((x, y) => y.at - x.at).slice(0, 15);
       return { item, progress: progressText(item), recentSessions: logs.map((l) => ({ at: new Date(l.at).toISOString(), minutes: l.minutes, units: l.units, kind: l.kind })) };
     },
   },
@@ -499,7 +544,7 @@ const tools: Record<string, Tool> = {
       // P4-07 closeout (D142, DEF-19): one clock reading, so a title added as finished is finished at its added time.
       const addedNow = Date.now();
       let item = newItem({ title: String(a.title).trim(), moment, type, status, queueOrder, addedAt: addedNow, startedAt: status === "ACTIVE" ? addedNow : null, finishedAt: status === "FINISHED" ? addedNow : null });
-      for (const [k, v] of Object.entries(a.fields ?? {})) if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
+      for (const [k, v] of Object.entries(a.fields ?? {})) if (k === "tags") item = withTags(item, tagList(v)); else if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
       // P4-03 closeout F06: the FINAL record decides (after any optional fields, which may set status, shelf or moment).
       // Only the phone puts titles on the Archived shelves.
       if (isArchived(item) || item.shelf === "ARCHIVED" || item.shelf === "ARCHIVED_PICK") throw new UserError("Only the phone moves titles to Archived (by switching a moment off).");
@@ -515,7 +560,7 @@ const tools: Record<string, Tool> = {
 
   update_item: {
     description:
-      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
+      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"]; [] clears them). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
     inputSchema: {
       type: "object",
       properties: { id: idSchema, changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}.` } },
@@ -528,6 +573,7 @@ const tools: Record<string, Tool> = {
       let item: Item = { ...before };
       for (const [k, v] of Object.entries(a.changes ?? {})) {
         if (k === "quote") item = { ...item, ...memQuote(v, before) };
+        else if (k === "tags") item = withTags(item, tagList(v));
         else if (k !== "id") item = { ...item, [k]: coerce(ITEM_FIELDS, k, v) };
       }
       if (!MOMENTS[item.moment].types.includes(item.type)) item.type = MOMENTS[item.moment].types[0];
