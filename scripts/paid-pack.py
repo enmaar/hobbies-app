@@ -33,6 +33,8 @@ SETS = ["wardrobe", "boss", "companion"]
 BOSSES = ["chorus-gryphon", "brushstroke-kitsune", "page-revenant", "save-point-warden", "pixel-behemoth", "season-basilisk"]
 COMPANIONS = ["c1", "c2", "c3", "c4", "c5", "c6"]
 WARDROBE = ["base", "w4", "a2"]
+# D386: the rig template each companion was painted for (the lab prompts: c3 owl and c6 raven are birds).
+COMPANION_PLAN = {"c1": "QUAD", "c2": "QUAD", "c3": "BIRD", "c4": "QUAD", "c5": "QUAD", "c6": "BIRD"}
 
 
 def approved():
@@ -54,6 +56,7 @@ def approved():
 
 
 APPROVED = approved()
+WARDROBE_VARIANTS = {v for (st, v, k) in APPROVED.values() if st == "wardrobe"}
 # The lab asked for a green key (#00B140) where the figure itself is grey, silver or pale (the D332 stage-2 basilisk repaint
 # too, checked on the decrypted picture); every other job asked for #C8C8C8. A picture whose background is the other key
 # colour is refused (never guessed).
@@ -242,8 +245,59 @@ def find_raw(dirs, key):
     return hits
 
 
-def build(raw_dirs, provs, sets, out_dir):
+def hero_of(hero_pack, provs=None):
+    """D385 (ChatGPT F01): the wardrobe looks were painted from the owner's approved hero look. The pack names that hero by
+    the SHA-256 of the hero pack's look picture (slot c1: the phone keeps it as the hero version's chosen look and compares
+    the two). The hero pack's own provenance must name the same reference picture the wardrobe lab run painted from
+    (pickSha256), so a look can't be bound to another hero."""
+    with zipfile.ZipFile(hero_pack) as z:
+        m = json.loads(z.read("manifest.json"))
+    if m.get("kind") != "hobbies-hero-pack":
+        raise ValueError("--hero-pack is not a hero pack")
+    look = next((p for p in m.get("pictures", []) if p.get("slot") == "c1"), None)
+    ref = (m.get("provenance") or {}).get("pickSha256")
+    if not look or not HEX.fullmatch(str(look.get("sha256", ""))) or not HEX.fullmatch(str(ref or "")):
+        raise ValueError("--hero-pack has no look picture or no reference provenance")
+    if provs is not None:
+        refs = {p.get("pickSha256") for p in provs if p.get("variant") in WARDROBE_VARIANTS}
+        if refs != {ref}:
+            raise ValueError("the hero pack's reference picture is not the one the wardrobe looks were painted from")
+    return look["sha256"]
+
+
+def canonical(m):
+    """D385 (ChatGPT F01): the exact approved content of a pack, as one text the phone rebuilds byte for byte
+    (`PaidPack.canonical`). Its SHA-256 is pinned in the app; the random nonce inside keeps the private parts (which title
+    each companion is for) from being guessed from the public pin."""
+    lines = ["hobbies-paid-pack-approved-v1", "nonce=" + m.get("nonce", ""), "route=" + m["route"], "set=" + m["set"], "hero=" + m.get("hero", "")]
+    for cid in sorted(m.get("companions", {})):
+        c = m["companions"][cid]
+        lines.append(f"cmp={cid}|{c['item']}|{c['plan']}")
+    for p in sorted(m["pictures"], key=lambda p: p["slot"]):
+        boxes = ";".join(",".join(str(int(v)) for v in b) for b in p.get("pieces", []))
+        lines.append(f"pic={p['slot']}|{p['sha256']}|{p['source']['sha256']}|{p['bytes']}|{p['width']}|{p['height']}|{p['mime']}|{boxes}")
+    return "\n".join(lines) + "\n"
+
+
+def approved_digest(m):
+    return sha(canonical(m).encode("utf-8"))
+
+
+def companion_map(path):
+    """D386: the PRIVATE slot -> title map ({"c1": 12, ...}: the app's item ids); kept out of this repository."""
+    raw = json.load(open(path))
+    if set(raw) != set(COMPANIONS) or any(not isinstance(v, int) or v <= 0 for v in raw.values()) or len(set(raw.values())) != len(raw):
+        raise ValueError("--companion-map must name a different positive item id for each of " + ", ".join(COMPANIONS))
+    return {c: {"item": raw[c], "plan": COMPANION_PLAN[c]} for c in COMPANIONS}
+
+
+def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=None):
+    """nonces: set -> 64 hex (a fixed one only for byte-identical test rebuilds); by default a fresh random one per pack."""
     made = load_provenance(provs)
+    if "wardrobe" in sets and not (hero and HEX.fullmatch(hero)):
+        raise ValueError("the wardrobe pack needs --hero-pack (the hero the looks were painted from)")
+    if "companion" in sets and not companions:
+        raise ValueError("the companion pack needs --companion-map (which title each companion is for)")
     os.makedirs(out_dir, exist_ok=True)
     written = {}
     for s in sets:
@@ -283,10 +337,18 @@ def build(raw_dirs, provs, sets, out_dir):
             pictures.append(pic)
             files[name] = cut
             print(f"  {slot}: {prof}, figure {kept:.0%}" + (f", {len(pic['pieces'])} pieces" if "pieces" in pic else ""))
-        manifest = {"format": FORMAT, "kind": KIND, "route": ROUTE, "set": s, "tool": TOOL_VERSION, "pictures": pictures}
+        nonce = (nonces or {}).get(s) or os.urandom(32).hex()
+        if not HEX.fullmatch(nonce):
+            raise ValueError("a nonce must be 64 lower-case hex")
+        manifest = {"format": FORMAT, "kind": KIND, "route": ROUTE, "set": s, "tool": TOOL_VERSION, "pictures": pictures, "nonce": nonce}
+        if s == "wardrobe":
+            manifest["hero"] = hero
+        if s == "companion":
+            manifest["companions"] = companions
         path = os.path.join(out_dir, f"paid-{s}.zip")
         write_zip(path, manifest, files)
         written[s] = (path, manifest)
+        print(f"  approved digest ({s}): {approved_digest(manifest)}  <- pin in PaidPack.APPROVED_PACKS")
     return written
 
 
@@ -343,7 +405,24 @@ def self_test():
         provs["p5-07b"]["outputs"].append({"key": f"b-{b}-st2", "journalSha256": h, "fileSha256": h})
     pl = list(provs.values())
     out = os.path.join(d, "out")
-    w = build([raw], pl, SETS, out)
+    HERO = "5" * 64
+    CMAP = {c: {"item": 10 + i, "plan": COMPANION_PLAN[c]} for i, c in enumerate(COMPANIONS)}
+    refuses_pre = []
+    try:
+        build([raw], pl, ["wardrobe"], out)
+        refuses_pre.append("wardrobe without hero")
+    except ValueError:
+        pass
+    try:
+        build([raw], pl, ["companion"], out, HERO)
+        refuses_pre.append("companion without map")
+    except ValueError:
+        pass
+    assert not refuses_pre, refuses_pre
+    NONCES = {st: format(i + 7, "x") * 64 for i, st in enumerate(SETS)}
+    w = build([raw], pl, SETS, out, HERO, CMAP, NONCES)
+    assert json.loads(zipfile.ZipFile(w["wardrobe"][0]).read("manifest.json"))["hero"] == HERO
+    assert json.loads(zipfile.ZipFile(w["companion"][0]).read("manifest.json"))["companions"]["c6"] == {"item": 15, "plan": "BIRD"}
     counts = {s: len(m["pictures"]) for s, (p, m) in w.items()}
     assert counts == {"wardrobe": 3, "boss": 12, "companion": 30}, counts
     with zipfile.ZipFile(w["boss"][0]) as z:
@@ -371,8 +450,32 @@ def self_test():
         assert sheets[0]["pieces"][0][1] < sheets[0]["pieces"][3][1], "top row first"
         assert {p["source"]["profile"] for p in m["pictures"] if p["slot"].startswith("companion-c3")} == {"green"}
     # Repeatable: the same inputs give byte-identical packs.
-    w2 = build([raw], pl, ["boss"], os.path.join(d, "again"))
+    w2 = build([raw], pl, ["boss"], os.path.join(d, "again"), HERO, CMAP, NONCES)
     assert open(w2["boss"][0], "rb").read() == open(w["boss"][0], "rb").read(), "not deterministic"
+    # ChatGPT F01: the approved digest covers every binding fact (nonce, hero, companion titles and rigs, piece boxes,
+    # picture and source hashes); a fresh random nonce per build by default.
+    wm = w["companion"][1]
+    dg = approved_digest(wm)
+    for edit in (lambda m: m["companions"]["c2"].update(item=99), lambda m: m["companions"]["c3"].update(plan="QUAD"),
+                 lambda m: m["pictures"][1]["pieces"][0].__setitem__(0, 1), lambda m: m.update(nonce="f" * 64),
+                 lambda m: m["pictures"][0]["source"].update(sha256="e" * 64)):
+        m2 = json.loads(json.dumps(wm)); edit(m2)
+        assert approved_digest(m2) != dg, "a binding fact is outside the digest"
+    hm = json.loads(json.dumps(w["wardrobe"][1])); hm["hero"] = "6" * 64
+    assert approved_digest(hm) != approved_digest(w["wardrobe"][1])
+    r1 = build([raw], pl, ["boss"], os.path.join(d, "r1"), HERO, CMAP)[ "boss"][1]["nonce"]
+    r2 = build([raw], pl, ["boss"], os.path.join(d, "r2"), HERO, CMAP)["boss"][1]["nonce"]
+    assert r1 != r2 and HEX.fullmatch(r1), "the default nonce must be random"
+    # The hero binding: the hero pack's look picture, only when its reference is the wardrobe run's reference.
+    hp = os.path.join(d, "hero.zip")
+    with zipfile.ZipFile(hp, "w") as z:
+        z.writestr("manifest.json", json.dumps({"kind": "hobbies-hero-pack", "pictures": [{"slot": "c1", "sha256": "a" * 64}], "provenance": {"pickSha256": "b" * 64}}))
+    wp = [dict(provs["p5-05b-r1"], pickSha256="b" * 64)]
+    assert hero_of(hp, wp) == "a" * 64
+    try:
+        hero_of(hp, [dict(provs["p5-05b-r1"], pickSha256="c" * 64)]); raise AssertionError("accepted another reference")
+    except ValueError:
+        pass
 
     def refuses(why, fn):
         try:
@@ -385,14 +488,14 @@ def self_test():
     key = "b-page-revenant-st1"
     good = open(os.path.join(raw, f"{key}.png"), "rb").read()
     figure((200, 200, 200), (64, 96), "edited").save(os.path.join(raw, f"{key}.png"), "PNG")
-    refuses("edited raw file", lambda: build([raw], pl, ["boss"], out))
+    refuses("edited raw file", lambda: build([raw], pl, ["boss"], out, HERO, CMAP))
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
-    refuses("no provenance for the D332 stage 2", lambda: build([raw], [p for p in pl if p["variant"] != "p5-07b-r2"], ["boss"], out))
+    refuses("no provenance for the D332 stage 2", lambda: build([raw], [p for p in pl if p["variant"] != "p5-07b-r2"], ["boss"], out, HERO, CMAP))
     # 2. A journal hash that differs from the file hash; a key recorded twice with different bytes.
     bad = json.loads(json.dumps(provs["p5-05b-r1"])); bad["outputs"][0]["journalSha256"] = "3" * 64
-    refuses("journal differs", lambda: build([raw], [bad], ["wardrobe"], out))
+    refuses("journal differs", lambda: build([raw], [bad], ["wardrobe"], out, HERO, CMAP))
     twice = json.loads(json.dumps(provs["p5-05b-r1"])); twice["outputs"][0]["fileSha256"] = twice["outputs"][0]["journalSha256"] = "4" * 64
-    refuses("key twice", lambda: build([raw], [provs["p5-05b-r1"], twice], ["wardrobe"], out))
+    refuses("key twice", lambda: build([raw], [provs["p5-05b-r1"], twice], ["wardrobe"], out, HERO, CMAP))
     # 3. The wrong key colour for the set table (a grey-keyed picture where green is expected).
     key = "c3-form2"
     good = open(os.path.join(raw, f"{key}.png"), "rb").read()
@@ -402,7 +505,7 @@ def self_test():
         for o in p["outputs"]:
             if o["key"] == key:
                 o["fileSha256"] = o["journalSha256"] = sha(open(os.path.join(raw, f"{key}.png"), "rb").read())
-    e = refuses("wrong key colour", lambda: build([raw], swapped, ["companion"], out))
+    e = refuses("wrong key colour", lambda: build([raw], swapped, ["companion"], out, HERO, CMAP))
     assert "set table" in e, e
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
     # 4. A cut-off file, a figure touching the edge, a gradient background, a figure in the key colour.
@@ -415,7 +518,7 @@ def self_test():
         for o in pp["outputs"]:
             if o["key"] == key:
                 o["fileSha256"] = o["journalSha256"] = sha(b)
-        e = refuses(why, lambda: build([raw], [pp], ["wardrobe"], out))
+        e = refuses(why, lambda: build([raw], [pp], ["wardrobe"], out, HERO, CMAP))
         if expect:
             assert expect in e, (why, e)
 
@@ -434,8 +537,8 @@ def self_test():
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
     # 5. Provenance records of the wrong kind.
     nohash = json.loads(json.dumps(provs["p5-05b-r1"])); del nohash["outputs"][0]["fileSha256"]; del nohash["outputs"][0]["journalSha256"]
-    assert "proper SHA-256" in refuses("no hashes", lambda: build([raw], [nohash], ["wardrobe"], out))
-    refuses("other provenance kind", lambda: build([raw], [dict(provs["p5-05b-r1"], kind="p5-04b-provenance")], ["wardrobe"], out))
+    assert "proper SHA-256" in refuses("no hashes", lambda: build([raw], [nohash], ["wardrobe"], out, HERO, CMAP))
+    refuses("other provenance kind", lambda: build([raw], [dict(provs["p5-05b-r1"], kind="p5-04b-provenance")], ["wardrobe"], out, HERO, CMAP))
     # 6. Only approved slots exist: 3 wardrobe, 12 bosses (6 x 2 stages), 6 companions x (look + 4 forms).
     assert len(APPROVED) == 45 and len(GREEN_KEYED) == 13
     print("paid-pack self-test: ok")
@@ -468,11 +571,13 @@ def fixture(path):
         prof = "green" if b == "save-point-warden" else "grey"
         add(f"boss-{b}-1", (96, 144), prof, False, 150 + i * 40)
         add(f"boss-{b}-2", (96, 144), prof, False, 200 + i * 20)
+    add("wardrobe-base", (96, 144), "grey", False, 90)
     add("companion-c1-look", (192, 128), "grey", False, 120)
     for f in range(1, 5):
         add(f"companion-c1-form{f}", (192, 128), "grey", True, 100 + f * 30)
     pictures.sort(key=lambda p: p["slot"])
-    manifest = {"format": FORMAT, "kind": KIND, "route": "synthetic", "set": "sample", "tool": TOOL_VERSION, "pictures": pictures}
+    manifest = {"format": FORMAT, "kind": KIND, "route": "synthetic", "set": "sample", "tool": TOOL_VERSION, "pictures": pictures,
+                "companions": {"c1": {"item": 1, "plan": "QUAD"}}, "nonce": "0" * 64}
     write_zip(path, manifest, files)
     return manifest
 
@@ -482,6 +587,8 @@ if __name__ == "__main__":
     a.add_argument("--raw", action="append", default=[])
     a.add_argument("--provenance", action="append", default=[])
     a.add_argument("--set", default="all", choices=SETS + ["all"])
+    a.add_argument("--hero-pack", help="the hero pack the wardrobe looks were painted from (only its look picture's hash is used)")
+    a.add_argument("--companion-map", help="PRIVATE json {c1: item id, ...}: which title each companion is for")
     a.add_argument("--out")
     a.add_argument("--cut"); a.add_argument("--profile", choices=list(PROFILES))
     a.add_argument("--self-test", action="store_true")
@@ -490,7 +597,9 @@ if __name__ == "__main__":
     if x.self_test:
         self_test()
     if x.fixture:
-        fixture(x.fixture); print("fixture written:", x.fixture)
+        fm = fixture(x.fixture); print("fixture written:", x.fixture)
+        # The cross-language check: the app's PaidPack.canonical must give this same digest for the fixture.
+        open(os.path.splitext(x.fixture)[0] + ".digest", "w").write(approved_digest(fm) + "\n")
     if x.self_test or x.fixture:
         sys.exit(0)
     if x.cut:
@@ -499,6 +608,7 @@ if __name__ == "__main__":
     if not x.raw or not x.provenance or not x.out:
         sys.exit("--raw, --provenance and --out are required (see --help)")
     sets = SETS if x.set == "all" else [x.set]
-    w = build(x.raw, [json.load(open(f)) for f in x.provenance], sets, x.out)
+    w = build(x.raw, [json.load(open(f)) for f in x.provenance], sets, x.out,
+              hero_of(x.hero_pack, [json.load(open(f)) for f in x.provenance]) if x.hero_pack else None, companion_map(x.companion_map) if x.companion_map else None)
     for s, (p, m) in w.items():
         print(f"pack written: {p} ({len(m['pictures'])} pictures)")

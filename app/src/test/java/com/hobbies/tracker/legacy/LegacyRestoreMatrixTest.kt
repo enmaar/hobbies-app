@@ -98,6 +98,8 @@ class LegacyRestoreMatrixTest {
             "v22 (relabelled current contents)" to relabel(current, 22),
             // P5-11: format 23 (companions) is now an older format too; 24 (cards) is today's.
             "v23 (relabelled current contents)" to relabel(current, 23),
+            // D385: format 24 (cards) is now an older format too; 25 (look key) is today's.
+            "v24 (relabelled current contents)" to relabel(current, 24),
             CUR to BackupFormat.encode(current),
         )
     }
@@ -121,7 +123,7 @@ class LegacyRestoreMatrixTest {
             assertFalse("$name: no restore notes left", File(dir, RestoreEngine.JOURNAL).exists())
         }
         assertEquals((1..BackupFormat.CURRENT).toSet(), seen)
-        assertEquals(24, BackupFormat.CURRENT) // P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P4-12a: 14 (pictures); P4-14b: 15 (marks); P5-01: 16 (story); P5-02b: 17 (saved quests, goals)
+        assertEquals(25, BackupFormat.CURRENT) // paid import (D385): 25; P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P4-12a: 14 (pictures); P4-14b: 15 (marks); P5-01: 16 (story); P5-02b: 17 (saved quests, goals)
         // Committed fixtures were read as they are (never resealed or rewritten).
         assertEquals(FixtureManifest.expected(), FixtureManifest.actual())
     }
