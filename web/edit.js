@@ -14,7 +14,7 @@ import { parse as parseTags, withTags } from "./tags.js";
 const TEXTS = ["note", "creator", "coverUrl", "seasonEpisodes"];
 const ZERO_WHEN_EMPTY = ["chapter", "percent", "hoursPlayed", "episode"];
 /** D521: what the editor says when a season below 1 is typed (nothing is saved). */
-export const SEASON_REFUSED = "Season must be 1 or more.";
+export const SEASON_REFUSED = "Season must be between 1 and 1000.";
 
 /**
  * What the editor's controls hold for title [i] when it opens (the same text each control shows): `f` the fields by
@@ -54,8 +54,8 @@ export function planEdit({ base, before, after, moments, prefs, queueEnd, now = 
     if (TEXTS.includes(k)) { u[k] = v || null; continue; }
     if (v === "") { u[k] = ZERO_WHEN_EMPTY.includes(k) ? 0 : k === "season" ? 1 : null; continue; }
     const n = Number(v);
-    // D521: a season is 1 or more (a season of 0 or less used to stop the phone's reward round, D520).
-    if (k === "season" && !(Math.round(n) >= 1)) return { refused: SEASON_REFUSED };
+    // D521: a season is 1 to 1000 (a season of 0 or less used to stop the phone's reward round, D520; 1000 = the phone's season bound).
+    if (k === "season" && !(Math.round(n) >= 1 && Math.round(n) <= 1000)) return { refused: SEASON_REFUSED };
     u[k] = k === "hoursPlayed" ? n : Math.round(n);
   }
   if ((touched("moment") || touched("type")) && !moments[u.moment].types.includes(u.type)) u.type = moments[u.moment].types[0];

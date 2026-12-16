@@ -119,7 +119,8 @@ for (const c of f3.rows) {
   const fields = ["season", "episode", "seasonEpisodes", "episodeMinutes"];
   const edit = (season, b = base) => { const before = formOf(b, fields); const after = { ...before, f: { ...before.f, season } };
     return planEdit({ base: b, before, after, moments: { BEDTIME: { types: ["SERIES", "ANIME"], label: "Bedtime" } }, prefs: {}, queueEnd: () => 1 }); };
-  for (const v of ["0", "-1", "0.4", "-0.6", "abc"]) check(`season ${v} refused`, edit(v), { refused: SEASON_REFUSED });
+  for (const v of ["0", "-1", "0.4", "-0.6", "abc", "1001", "1e9"]) check(`season ${v} refused`, edit(v), { refused: SEASON_REFUSED });
+  check("season 1000 saved", edit("1000").item.season, 1000);
   check("season 3 saved", [edit("3").item.season, edit("3").changed], [3, true]);
   check("season 0.6 rounds to 1", edit("0.6").item.season, 1);
   check("season emptied = 1", edit("").item.season, 1);

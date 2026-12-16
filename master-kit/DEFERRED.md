@@ -713,6 +713,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
   **DONE 2026-12-16 (D520-D522, `reports/SEASON0_fix.md`):** the phone counts season <= 0 as season 1 everywhere (engine,
   next reward, Progress, What now, Detail editor), the web editor refuses it, the connector refusal is its own owner-merged PR.
+- Season-0 fix review (L2/F3, Low): `Item.episodesThisSeason` still reads nothing for season <= 0, so a +1 on such an
+  (old web/Claude) row never rolls into the next season and Detail's "Episodes this season" box is empty until the
+  season is fixed. Reading season 1 there would roll season 0 -> season 1 at episode 1 (progress backwards); fix only
+  together with a one-time season 0 -> 1 repair of such rows.
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.

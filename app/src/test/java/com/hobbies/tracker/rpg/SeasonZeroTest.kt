@@ -71,6 +71,9 @@ class SeasonZeroTest {
         assertEquals(1, e2.season); assertEquals("12,9", e2.seasonEpisodes)
         val e3 = withEpisodesThisSeason(series(3, counts = "8"), 6)
         assertEquals(3, e3.season); assertEquals("8,0,6", e3.seasonEpisodes)
+        // Review L3: a huge season (web/Claude) is left as it is, never a list of a billion zeros.
+        val big = series(2_000_000_000, counts = "8")
+        assertEquals(big, withEpisodesThisSeason(big, 6))
     }
 
     /** One active season-0 title no longer stops the reward round: another title's +1 still pays XP. */

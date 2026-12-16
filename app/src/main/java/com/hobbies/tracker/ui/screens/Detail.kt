@@ -464,8 +464,14 @@ private fun ProgressEditor(i: Item, onChange: (Item) -> Unit) {
     }
 }
 
-/** [i] with [n] episodes in its current season (null = unknown, 0). D520: a season of 0 or less (web/Claude rows) is written as season 1, never a crash. */
+/**
+ * [i] with [n] episodes in its current season (null = unknown, 0). D520: a season of 0 or less (web/Claude rows) is
+ * written as season 1, never a crash; a season above [MAX_EDIT_SEASON] is left as it is (no list of a billion zeros).
+ */
+internal const val MAX_EDIT_SEASON = 1000
+
 internal fun withEpisodesThisSeason(i: Item, n: Int?): Item {
+    if (i.season > MAX_EDIT_SEASON) return i
     val s = i.season.coerceAtLeast(1)
     val counts = i.seasonCounts.toMutableList()
     while (counts.size < s) counts.add(0)

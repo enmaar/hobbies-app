@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.first
  *   plus     a real +1 on the made-up series, then a round: PLUS, ROUND
  *   hero     the hero and the next reward list from the real save: HERO = ok, NEXT = how many
  *   fraction Progress.fraction of the made-up series (as Home shows it): FRACTION
+ *   negative stores season -1 on it (as a connector edit could): SEASON
+ *   cards    the card book passes the check every backup runs (review F1): CARDS = ok or the problem
  *   detail   the Detail editor's "Episodes this season" (12) on it, saved: SEASON_AFTER, COUNTS_AFTER
  */
 object SeasonZeroHooks {
@@ -49,6 +51,12 @@ object SeasonZeroHooks {
                 line("SEASON", repo.get(id)?.season)
             }
             "round" -> line("ROUND", round())
+            "negative" -> {
+                val i = mine()
+                if (i != null) repo.save(i.copy(season = -1))
+                line("SEASON", mine()?.season)
+            }
+            "cards" -> line("CARDS", com.hobbies.tracker.rpg.Cards.problem(app.rpgStore.state.value) ?: "ok")
             "plus" -> {
                 val id = mine()?.id
                 line("PLUS", if (id != null && repo.plusOne(id) != null) "ok" else "none")
