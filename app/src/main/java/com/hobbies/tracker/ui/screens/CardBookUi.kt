@@ -69,6 +69,9 @@ import androidx.compose.ui.window.Dialog
 import com.hobbies.tracker.generation.HeroCreator
 import com.hobbies.tracker.rpg.CardShelf
 import com.hobbies.tracker.rpg.Cards
+import com.hobbies.tracker.rpg.Crafting
+import com.hobbies.tracker.rpg.RpgStore
+import com.hobbies.tracker.rpg.Stickers
 import com.hobbies.tracker.rpg.Rarity
 import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpgStore
@@ -126,7 +129,7 @@ fun LazyListScope.cardBook(st: RpgState, picks: CardBookPicks, now: Long, onOpen
             OutlinedTextField(picks.query.value, { picks.query.value = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Search your cards", color = C.Faint) })
             if (progress.any { it.first == CardShelf.MS }) SpoilerSwitch(st)
-            Text("Tap a card you own to see it big and where it came from. Tilt your phone or drag across it to see the shine. Keep up to nine favourites in your cabinet.", color = C.Muted, fontSize = 12.sp)
+            Text("Tap a card you own to see it big and where it came from. Tilt your phone or drag across it to see the shine. Keep up to nine favourites in your cabinet. Tap a missing card to craft it from gold and spare copies.", color = C.Muted, fontSize = 12.sp)
         }
     }
     val cab = CardShelf.cabinet(st)
@@ -135,7 +138,7 @@ fun LazyListScope.cardBook(st: RpgState, picks: CardBookPicks, now: Long, onOpen
     shown.chunked(3).forEachIndexed { i, row ->
         item(key = "cb-${row.first().id}-$i") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { e -> Box(Modifier.weight(1f)) { CardFrame(e, Modifier.fillMaxWidth(), onOpen = if (e.owned || e.locked) ({ onOpen(e.id) }) else null) } }
+                row.forEach { e -> Box(Modifier.weight(1f)) { CardFrame(e, Modifier.fillMaxWidth(), onOpen = if (e.owned || e.locked || e.sticker != null) ({ onOpen(e.id) }) else null) } }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -313,6 +316,10 @@ fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
             if (e.locked) {
                 Text("A hidden spoiler card", color = C.Text, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { confirmReveal = true }) { Text("Reveal") }
+            } else if (!e.owned) {
+                Text(e.name, color = C.Text, fontWeight = FontWeight.Bold)
+                Text("${e.rarity.label} · ${CardShelf.label(e.collection)} · missing", color = Color(e.rarity.color), fontSize = 13.sp)
+                CraftBlock(st, e, state)
             } else {
                 Text("${e.rarity.label} · ${CardShelf.label(e.collection)}" + if (e.count > 1) " · ×${e.count}" else "", color = Color(e.rarity.color), fontSize = 13.sp)
                 Row {
@@ -326,10 +333,65 @@ fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
                     }
                 }
                 if (e.cat?.spoiler == true && id in st.cards.seen) TextButton(onClick = { change { CardShelf.hide(it.cards, id) } }) { Text("Hide again") }
+                UndoCraft(st, id, state)
                 History(st, e)
             }
         }
     }
+}
+
+/** P5-14 (D229): the exact cost of a missing card and the craft button (with a confirm). */
+@Composable
+private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val q = remember(st, e.id) { Crafting.quote(st, e.id) } ?: return
+    var confirm by remember { mutableStateOf<Crafting.Quote?>(null) }
+    val spares = q.spares.joinToString(", ") { (k, n) -> (Stickers.byId[k]?.name ?: k) + if (n > 1) " ×$n" else "" }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (Crafting.craftable(q.rarity)) {
+            val copies = if (q.need == 1) "1 spare ${q.rarity.label.lowercase()} copy" else "${q.need} spare ${q.rarity.label.lowercase()} copies"
+            Text("Craft it: 🪙 ${q.gold} + $copies" + if (q.near) " (half price: this set is nearly complete)" else "", color = C.Text, fontSize = 13.sp, textAlign = TextAlign.Center)
+            if (spares.isNotEmpty()) Text("Uses: $spares. Your last copy of a card is never used.", color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
+        q.why?.let { Text(it, color = C.Faint, fontSize = 12.sp, textAlign = TextAlign.Center) }
+        if (q.why == null) com.hobbies.tracker.ui.components.TextAction("Craft this card", { confirm = q }, description = "Craft this card for ${q.gold} gold")
+    }
+    confirm?.let { shown ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Craft ${e.name}?") },
+            text = { Text("🪙 ${shown.gold} gold" + (if (spares.isNotEmpty()) " and $spares" else "") + ". Spare copies give no gold back. You can undo it for 5 minutes.") },
+            confirmButton = { TextButton(onClick = {
+                confirm = null
+                scope.launch {
+                    when (val r = ctx.rpgStore.craftCard(ctx.rpgStore.identityToken(), shown)) {
+                        is RpgStore.Buy.Ok -> state.toast(r.text)
+                        is RpgStore.Buy.No -> state.toast(r.why)
+                    }
+                }
+            }) { Text("Craft") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Not now") } },
+        )
+    }
+}
+
+/** P5-14: Undo of the last craft, shown on that card while it can still be undone. */
+@Composable
+private fun UndoCraft(st: RpgState, id: String, state: AppState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val e = Crafting.undoable(st, now)?.takeIf { it.d.stickers[id] == 1 } ?: return
+    LaunchedEffect(e.seq) { while (true) { kotlinx.coroutines.delay(5_000); now = System.currentTimeMillis() } }
+    TextButton(onClick = {
+        scope.launch {
+            when (val r = ctx.rpgStore.undoCraft(ctx.rpgStore.identityToken())) {
+                is RpgStore.Buy.Ok -> state.toast(r.text)
+                is RpgStore.Buy.No -> state.toast(r.why)
+            }
+        }
+    }) { Text("Undo craft") }
 }
 
 @Composable

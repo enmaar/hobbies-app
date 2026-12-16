@@ -4457,6 +4457,34 @@ adb exec-out screencap -p > smoke/p512-book.png
 echo "P5-12 device checks failed: $p512_fail"
 crashes=$((crashes + p512_fail))
 fi
+if smoke_want "P5-14"; then
+step "P5-14 crafting (D229/D230): craft a missing card with gold + spares, double tap refused, Undo exact, no gold refused, backup round trip, Hobbies Test only"
+# Owner numbers card "Mid + pity, Deity not craftable": a craft is one `craft:<n>` entry (class craft), never takes the
+# last copy of a card, gives no gold back for spares; a stale quote / double tap / no gold writes nothing; Undo within
+# 5 minutes puts gold and counts back exactly, once; the craft counter survives a backup and restore. Made-up data only.
+p514_fail=0
+p514() { if [ "$2" = "$3" ]; then echo "P5-14 ok: $1"; else echo "P5-14 FAILED: $1 (got '$2', expected '$3')"; p514_fail=$((p514_fail + 1)); fi; }
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p514 "round,gold"); echo "$r" | grep -E "^(GOLD_ADDED|INV|PROBLEM|AUDIT)="
+# Spare copies to craft with (the retired pack stays reachable for Hobbies Test hooks only).
+r=$(hook --es test_p511 "pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack,pack")
+r=$(hook --es test_p514 "find,craft,again"); echo "$r" | grep -E "^(FOUND|Q_GOLD|Q_NEED|CRAFT|CRAFT_GOLD|CRAFT_OWNED|LAST_KEPT|CRAFT_REF|AGAIN_REFUSED|AGAIN_SAME|CRAFTS|INV|PROBLEM|AUDIT)="
+q_gold=$(val "$r" Q_GOLD)
+p514 "a missing card is crafted for exactly its quoted gold" "$(val "$r" FOUND)/$(val "$r" CRAFT)/$(val "$r" CRAFT_OWNED)/$(val "$r" CRAFT_GOLD)" "yes/ok/true/$q_gold"
+p514 "one craft entry, last copies kept, books balance" "$(val "$r" CRAFT_REF)/$(val "$r" LAST_KEPT)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "craft:1/craft/true/true/none/true"
+p514 "a double tap crafts nothing" "$(val "$r" AGAIN_REFUSED)/$(val "$r" AGAIN_SAME)" "true/true"
+r=$(hook --es test_p514 "undo,undo2"); echo "$r" | grep -E "^(UNDO|UNDO_BACK|UNDO2_REFUSED|CRAFTS|INV|PROBLEM|AUDIT)="
+p514 "Undo puts gold and cards back exactly, once" "$(val "$r" UNDO)/$(val "$r" UNDO_BACK)/$(val "$r" UNDO2_REFUSED)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "ok/true/true/true/none/true"
+r=$(hook --es test_p514 "find,poor,craft"); echo "$r" | grep -E "^(FOUND|POOR_REFUSED|POOR_SAME|CRAFT|CRAFTS|INV|PROBLEM|AUDIT)="
+p514 "no gold: refused, nothing written; then a second craft" "$(val "$r" POOR_REFUSED)/$(val "$r" POOR_SAME)/$(val "$r" CRAFT)/$(val "$r" CRAFTS)/$(val "$r" INV)/$(val "$r" PROBLEM)" "true/true/ok/2/true/none"
+r=$(hook --es test_p514 "backup,restore"); echo "$r" | grep -E "^(BACKUP|FILE_CRAFTS|RESTORE|CRAFTS_BACK|CRAFTS|INV|PROBLEM|AUDIT)="
+p514 "backup carries the craft and pity counters; restore brings them back" "$(val "$r" BACKUP)/$(val "$r" FILE_CRAFTS)/$(val "$r" RESTORE)/$(val "$r" CRAFTS_BACK)/$(val "$r" INV)/$(val "$r" PROBLEM)" "ok/true/Restored/true/true/none"
+timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
+dump_ui p514-book > /dev/null
+p514 "the card book says missing cards can be crafted" "$(grep -c 'Tap a missing card to craft it' smoke/p514-book-ui.xml | tr -d ' ')" "1"
+echo "P5-14 device checks failed: $p514_fail"
+crashes=$((crashes + p514_fail))
+fi
 if smoke_want "P5-06b"; then
 step "P5-06b boss fights switched on (D209): checked safety copy first (fail closed), a catch-up win pays once, survives backup/restore, Hobbies Test only"
 # The reward round stamps encountersFrom only after a checked safety copy; a refused copy leaves fights off. A made-up

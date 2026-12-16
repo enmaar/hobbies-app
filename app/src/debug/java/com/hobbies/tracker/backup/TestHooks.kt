@@ -72,6 +72,7 @@ import java.io.File
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
+ *   P5-14 (D229): test_p514 <commands> (craft, Undo, refusals, backup round trip; see P514Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
  *   P5-08a (D215-D217): test_p508a <commands> (real companions, rollout, forms, scene, format 23; see P508aHooks)
  *   P5-09+10 (D218, D219, D224): test_p50910 <commands> (companion fall / wait / revival, memorial, expeditions; see P50910Hooks)
@@ -152,6 +153,8 @@ object TestHooks {
         val p605p = intent.getStringExtra("test_p605p")
         // Its own small path: the shared handler below is at the JVM method size limit.
         if (p605p != null) { villageHook(c.applicationContext, p605p); return }
+        // P5-14 (D229): crafting on the real hero (see P514Hooks); its own small path like the village hook.
+        intent.getStringExtra("test_p514")?.let { craftHook(c.applicationContext, it); return }
         // P6-10 proof: the year in review page, read only (see P610Hooks).
         val p610 = intent.getStringExtra("test_p610")
         // P7-02 proof: the Rituals page's controller (see P702Hooks).
@@ -454,6 +457,18 @@ object TestHooks {
             kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
                 ?: out.append("STARTUP=still running\n")
             runCatching { P607pHooks.step(app, arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P5-14: the crafting hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun craftHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P514Hooks.step(app, arg, out) }
                 .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
         }

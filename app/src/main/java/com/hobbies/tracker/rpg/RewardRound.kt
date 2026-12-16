@@ -70,13 +70,16 @@ object RewardRound {
         // short gold comes off everything the redo pays, its duplicate-sticker refund included (round-2 A-F1).
         val shortBack = base.stable.undoShort.toMutableMap()
         val events = mutableListOf<RpgEvent>()
+        // P5-14 (D229, owner numbers card): duplicate protection for earned drops, counted from this version on.
+        val pityOn = Crafting.pityOn(base, firstTime)
+        var pity = base.cards.pity
         for (e0 in once) {
             val sb = shortBack.remove(e0.id)
             val e1 = if (sb == null) e0 else e0.copy(shards = (e0.shards - sb.shards).coerceAtLeast(0))
             var s: Sticker? = null
             var rolledRefund = 0
             e1.pull?.let { pull ->
-                s = roll(pull, e1.id)
+                s = roll(pull, e1.id)?.let { got -> if (!pityOn) got else Crafting.protect(got, e1.id, stickers, pity, base.seed).also { pity = it.second }.first }
                 s?.let { st -> if ((stickers[st.id] ?: 0) > 0) rolledRefund = st.rarity.refund }
             }
             val cut = minOf(sb?.gold ?: 0, e1.gold + rolledRefund)
@@ -102,6 +105,7 @@ object RewardRound {
             gold = gold, goldEarned = earned, shards = shards, freezesBought = freezes, stickers = stickers,
             claimed = base.claimed + events.map { it.id }, log = log, recentSurprises = gifts,
             stable = base.stable.copy(tokens = tokens, undoShort = shortBack.filter { (id, sb) -> DayWins.keepShort(base.stable, id, sb, now) }), ledger = book.ledger,
+            cards = if (pity == base.cards.pity) base.cards else base.cards.copy(pity = pity),
         )
         // B21 (D67): the rewards just paid are listed in their run's completion record.
         // P5-11 (D228): the cards just paid get their records with the odds table of their event, in this same write.
