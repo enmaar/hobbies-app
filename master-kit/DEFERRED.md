@@ -722,7 +722,14 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
-- **DONE 2026-12-16 (D455, `reports/P7-05a3_F06_report.md`; ChatGPT review pending): RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+- **P7-05a3 F06 review leftovers (D455, Low, not regressions):** (A-F1) `collisionIn` compares `CloudRows.item(cur)` with
+  the RAW online JSON, so a never-sent local title whose online twin differs only by a missing or `null` `id` pauses
+  syncing (D44) instead of matching; compare decoded values instead (check what else that would match). (A-F2) a session
+  without a title on the number of a never-sent session made here is set aside without a D44 note; the local session
+  stays unsent silently; add a note or pause when `sessionWithoutTitle` and a local log without a hash exist. (Info) a
+  normal sync sets a titleless session aside without a user note (only "Use my online profile" mentions it).
+- **DONE 2026-12-16 (D455, `reports/P7-05a3_F06_report.md`; ChatGPT review pending; `"itemId": null` sessions are SET
+  ASIDE instead of decoded, see D455): RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
   `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
   title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
   (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases

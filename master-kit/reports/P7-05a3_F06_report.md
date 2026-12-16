@@ -26,15 +26,29 @@ refused). A session with `"itemId": null` had the same decode failure.
   (asserted), and listed by the web under "a deleted title".
 
 ## Evidence (executed)
-- New `cloud/F06NullIdTest.kt`: 4 decode checks + 4 sync-engine checks on the isolated test database (title edited
+- New `cloud/F06NullIdTest.kt` (after the review round: 4 decode + 7 sync-engine checks; first version below): 4 decode checks + 4 sync-engine checks on the isolated test database (title edited
   online with `id: null` is taken and later phone edits still merge; new title with `id: null` taken; titleless session
   set aside, never taken or deleted, twice; "Use my online profile" brings the null-id title and sets the titleless
   session aside, then a normal sync is Done).
 - Without the fix (CloudRows/SyncEngine reverted, tests kept): 6 of 8 `F06NullIdTest` checks and `rowIdsAgree` FAIL.
   The two that pass without it are the already-existing normal-sync set-aside behaviour.
 - Full unit suite locally with the database tests on (`HOBBIES_TEST_PG` local PostgreSQL 16): **2157 tests, 0 failures,
-  0 skipped**. CI `Build APK` and the targeted emulator run (`[smoke-only:B04b]`, sync section) are the evidence of record
+  0 skipped** (after the review round: **2160, 0 failures, 0 skipped**). CI `Build APK` and the targeted emulator run (`[smoke-only:B04b]`, sync section) are the evidence of record
   (PR checks).
+
+## Internal reviews (rule 19, fresh context, high effort)
+- Reviewer A **9.4 ACCEPT** (mutation runs: without the decode fix 7 of 10 checks fail; without the recovery change the
+  recovery test fails; `ids-check` 300 cases pass). Two Low findings that existed before (collision check on raw JSON,
+  no note for a titleless session on a never-sent local number): `DEFERRED.md` "P7-05a3 F06 review leftovers".
+- Reviewer B **9.1 ACCEPT WITH MINOR FOLLOW-UP** (server `hobbies_row_ok` run on all 16 fixture rows: agrees; web parity
+  1513 + 16 checks pass; probes: no resend after a null-id pull, merges keep the stored null). Fixed in the review round:
+  **F1** a web delete after a null-id pull kept a false "deleted elsewhere" recovery copy (the stored base held `id: null`,
+  the phone's title its number): `SyncEngine` now reads that base by its key before comparing; new test fails without it.
+  **F2/F3/F4** wording (merge sends the stored base's `id` back unchanged; "Replace my online profile" does replace a
+  titleless session, as any orphan; DEFERRED entry names the set-aside choice). **F5** tests added: stored id stays null
+  after a phone merge and nothing is resent; +1 heals a null-id title with its own number; a null-id session is pulled
+  once and not resent; the web-delete case. `F06NullIdTest` now 11 checks.
+- LOW-RISK: one review round (D199); the fixes are bounded and were verified by the new tests on the final code.
 
 ## Not changed / limits
 - The server, web and connector are untouched; the shared fixture `web-cases-3.json` is unchanged.

@@ -129,6 +129,45 @@ class F06NullIdTest {
         assertEquals(Outcome.Done, a.sync())
         val online = a.remote.row("item", "2")!!
         assertEquals(11, CloudRows.itemOf(online.data, 2)!!.chapter)
+        assertTrue("a merge keeps the stored null id", online.data.jsonObject["id"] is JsonNull)
+        assertTrue(a.store.s.unreadable.isEmpty())
+        // Nothing changed: nothing is sent again (no fingerprint loop on the null id).
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(online.rev, a.remote.row("item", "2")!!.rev)
+    }
+
+    @Test fun f06_aWebDeleteAfterANullIdPullKeepsNoFalseCopy() = runBlocking {
+        // Review B F1: the base stored with "id": null is the same title as the phone's, not an unsent change.
+        db(); val user = newUser(); val a = seeded(user)
+        webMerge(user, "item", "2", """{"id": null, "title": "Web"}""")
+        assertEquals(Outcome.Done, a.sync())
+        DbRemote.su(dbUrl!!, "update public.records set deleted = true where user_id = '$user' and kind = 'item' and id = '2'")
+        assertEquals(Outcome.Done, a.sync())
+        assertNull(a.local.store.items[2])
+        assertTrue(a.local.copies.keys.toString(), a.local.copies.isEmpty())
+    }
+
+    @Test fun f06_aPlusOneHealsANullIdTitle() = runBlocking {
+        db(); val user = newUser(); val a = seeded(user)
+        webMerge(user, "item", "2", """{"id": null}""")
+        assertEquals(Outcome.Done, a.sync())
+        a.local.ops.plus(2, 1.0, null)
+        assertEquals(Outcome.Done, a.sync())
+        val online = a.remote.row("item", "2")!!.data.jsonObject
+        assertEquals(11L, online["chapter"]!!.jsonPrimitive.long)
+        // A +1 is a full replace: the row carries its own number again (never another one).
+        assertEquals(2L, online["id"]!!.jsonPrimitive.long)
+    }
+
+    @Test fun f06_aSessionWithNullIdIsPulledOnceAndNotResent() = runBlocking {
+        db(); val user = newUser(); val a = seeded(user)
+        val log = LogEntry(42, 2, Moment.QUICK, MediaType.MANGA, t0, 30, 1.0, "PLUS")
+        webInsert(user, "log", "42", withField(CloudRows.log(log), "id", JsonNull).toString())
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(log, a.local.store.logs[42])
+        val rev = a.remote.row("log", "42")!!.rev
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(rev, a.remote.row("log", "42")!!.rev)
         assertTrue(a.store.s.unreadable.isEmpty())
     }
 

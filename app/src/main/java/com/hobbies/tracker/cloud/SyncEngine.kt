@@ -358,7 +358,8 @@ class SyncEngine(
                         val cur = local.item(id)
                         if (r.deleted) {
                             if (cur != null) {
-                                val base = parse(bases[key])
+                                // D455 review B F1: a base stored with `"id": null` (a web edit) is this title read by its key, not a change.
+                                val base = parse(bases[key])?.let { b -> if (b["id"] is JsonNull) JsonObject(b + ("id" to JsonPrimitive(id))) else b }
                                 if (base != null && !CloudRows.same(CloudRows.item(cur), base)) {
                                     local.keepCopy("deleted-elsewhere-$id-${clock()}.json", CloudRows.item(cur).toString())
                                     notes += "“${cur.title}” was deleted on another device. Your unsent changes to it were kept in a recovery copy."
