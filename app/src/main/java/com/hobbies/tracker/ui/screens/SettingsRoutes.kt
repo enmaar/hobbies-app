@@ -36,6 +36,7 @@ object SettingsRoutes {
         "regions",
         "sanctuary",
         "discover",
+        "story",
     )
     private val testOnly = setOf(
         "design",

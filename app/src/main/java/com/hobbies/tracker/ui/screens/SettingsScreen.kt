@@ -150,7 +150,9 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
     /** P7-01 proof: discovery and ranked recommendations (Hobbies Test only, never drawn in the real app). */
-    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4));
+    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4)),
+    /** P6-02b: the story readers (shown in About once the story is on). */
+    STORY("story", "Story", Icons.Outlined.AutoAwesome, Color(0xFFFFE2A8));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -361,6 +363,12 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.ABOUT -> {
                     item { VersionCard() }
+                    // P6-02b: the readers, once the story is on (it can only be switched on in Hobbies Test today).
+                    if (BuildConfig.IS_TEST || com.hobbies.tracker.story.Story.exists(ctx)) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.STORY.icon, SettingsPage.STORY.tint, "Story", "Read your chapters as text or panels") { onOpen(SettingsPage.STORY) }
+                        }
+                    }
                     if (BuildConfig.IS_TEST) item {
                         HCard(padding = PaddingValues(Space.xxs)) {
                             NavRow(SettingsPage.DESIGN.icon, SettingsPage.DESIGN.tint, "Design system", "Every shared color, text style and control (Hobbies Test only)") { onOpen(SettingsPage.DESIGN) }
@@ -397,6 +405,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.DISCOVER -> if (BuildConfig.IS_TEST) discoverProofItems() else Unit  // P7-01 proof: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
+                SettingsPage.STORY -> storyReaderItems()  // P6-02b: the readers (empty "not started" card while the story is off)
             }
         }
     }

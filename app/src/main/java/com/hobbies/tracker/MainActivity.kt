@@ -452,6 +452,8 @@ class MainActivity : ComponentActivity() {
             BigMoments()
             // P6-03: the step-up vault reveal (one host, outside every scrolling list).
             com.hobbies.tracker.ui.screens.VaultRevealHost()
+            // P6-02b: the story reader (novel, panels, cinematic), one host outside every scrolling list.
+            com.hobbies.tracker.ui.screens.StoryReaderHost()
             // Small banners (loot, streak) on top of everything; they never catch taps outside themselves.
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { FxHost() }
             // P4-15 (P4-12b closeout F05): a recovery code is shown only on this full-screen, screenshot-blocked layer.
