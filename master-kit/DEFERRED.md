@@ -630,3 +630,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+
+## P6-05p (village look proof, Hobbies Test only), 2026-12-16 (for P6-05)
+- Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.
+- Layer builds are not cancellable: a fast run of chip changes builds each one (only the last is shown).
+- Frame-time numbers skew during the crossfade after a rebuild (two pictures drawn); the numbers are draw-call record time, not GPU time (gfxinfo printed as info).
+- A gate plate can show the old locked/open state for one crossfade.
+- The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.
