@@ -87,7 +87,8 @@ class Repository(
         while (true) {
             val zone = java.time.ZoneId.systemDefault()
             val now = System.currentTimeMillis()
-            emit("${java.time.LocalDate.now(zone)}|${DayRules.gameDay(now, zone)}|${zone.id}")
+            // The bedtime "tonight" count has its own 05:00 boundary (Stats.bedtimeEpisodesTonight).
+            emit("${java.time.LocalDate.now(zone)}|${DayRules.gameDay(now, zone)}|${zone.id}|${java.time.LocalTime.now(zone).hour < 5}")
             kotlinx.coroutines.delay(60_000L)
         }
     }.distinctUntilChanged()
