@@ -1,0 +1,67 @@
+// P7-05c: the Claude connector (supabase/functions/hobbies-mcp/index.ts) run in node against a small fake database that
+// follows hobbies_write's merge/replace answers: tags, Library filters, the Shorts setting and titles stored without
+// their own `id` (read and written by their row number). Chained from web-parity-check.mjs (CI runs progression-check).
+let handler; const writes = [];
+let fail = 0, ran = 0;
+const check = (name, got, want) => { ran++; const g = JSON.stringify(got), w = JSON.stringify(want); if (g !== w) { fail++; console.log(`FAIL connector ${name}\n  got  ${g}\n  want ${w}`); } };
+globalThis.Deno ??= { env: { get: (k) => (k === "SUPABASE_URL" ? "http://db.invalid" : "test") }, serve: (h) => { handler = h; } };
+const row = (id, data) => ({ id: String(id), data, rev: 10, updated_at: "2026-12-10T00:00:00Z", id_text: data.id == null ? null : String(data.id), item_text: data.itemId == null ? null : String(data.itemId) });
+const base = { type: "MANGA", moment: "QUICK", status: "UP_NEXT", queueOrder: 1, addedAt: 1, chapter: 3, totalChapters: 20, hoursPlayed: 0, percent: 0, season: 1, episode: 0 };
+const rows = {
+  item: [
+    row(3, { ...base, title: "No Id Manga" }),
+    row(4, { ...base, id: 4, title: "Cozy Fav", tags: "cozy,short", favorite: true }),
+    row(5, { ...base, id: 5, title: "Someday One", status: "ON_HOLD", shelf: "SOMEDAY", tags: ["list", "tags"] }),
+    row(6, { ...base, id: 9, title: "Set Aside" }), // its own id names another number: never read
+  ],
+  log: [row(70, { id: 70, itemId: "3", moment: "QUICK", type: "MANGA", at: 1765000000000, minutes: 6, units: 1, kind: "PLUS" })],
+  prefs: [{ id: "main", data: { dailyGoal: 2 }, rev: 1, updated_at: "x" }],
+};
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const u = decodeURIComponent(String(url));
+  const ok = (v) => ({ ok: true, status: 200, text: async () => JSON.stringify(v) });
+  if (u.includes("claude_keys")) return ok(init.method === "PATCH" ? null : [{ user_id: "u1" }]);
+  if (u.includes("rpc/hobbies_head")) return ok({ epoch: "e1", wireMin: 1 });
+  if (u.includes("rpc/hobbies_write")) {
+    const b = JSON.parse(init.body); writes.push(b.p_writes);
+    return ok({ status: "applied", results: b.p_writes.map((w) => ({ kind: w.kind, id: w.id, status: "applied", rev: 11, data: w.mode === "merge" ? { ...w.base, ...w.data } : w.data })) });
+  }
+  const kind = /kind=eq\.(\w+)/.exec(u)?.[1]; const id = /&id=eq\.([^&]+)/.exec(u)?.[1];
+  let list = rows[kind] ?? []; if (id) list = list.filter((r) => r.id === id);
+  return ok(structuredClone(list));
+};
+await import("../supabase/functions/hobbies-mcp/index.ts");
+let n = 0;
+async function call(name, args) {
+  const res = await handler(new Request("http://x/functions/v1/hobbies-mcp/abcdefghijklmnopqrstuvwxyz123456", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }) }));
+  const t = (await res.json()).result?.content?.[0]?.text ?? "";
+  try { return JSON.parse(t); } catch { return t; }
+}
+const ids = (r) => r.items?.map((i) => i.id);
+check("tag filter", ids(await call("list_items", { tag: " Cozy " })), [4]);
+check("shelf filter", ids(await call("list_items", { shelf: "someday" })), [5]);
+check("favourite filter", ids(await call("list_items", { favorite: true })), [4]);
+check("all readable titles by number", ids(await call("list_items", {})).sort(), [3, 4, 5]);
+check("tags shown", (await call("list_items", { tag: "short" })).items[0].tags, ["cozy", "short"]);
+check("bad tag filter", await call("list_items", { tag: "a,b" }), `"tag" must be one tag, e.g. "cozy".`);
+await call("update_item", { id: 3, changes: { tags: ["Funny", "cozy", "funny"] } });
+const w1 = writes.at(-1)[0];
+check("tags on a title without id: one merge to its row, no id change", [w1.id, w1.mode, w1.data.tags, w1.base.id === w1.data.id], ["3", "merge", "funny,cozy", true]);
+await call("update_item", { id: 4, changes: { tags: [] } });
+check("tags cleared", writes.at(-1)[0].data.tags, "");
+const before = writes.length;
+check("tags refused", [await call("update_item", { id: 4, changes: { tags: [{ a: 1 }] } }), writes.length], [`"tags" must be a list of words, e.g. ["cozy", "short"].`, before]);
+await call("update_item", { id: 5, changes: { rating: 4 } });
+check("list tags of another client left alone", writes.at(-1)[0].data.tags, ["list", "tags"]);
+await call("update_settings", { changes: { shortsBlock: false } });
+check("shorts setting", writes.at(-1)[0].data.shortsBlock, false);
+check("unclear yes/no refused", await call("update_settings", { changes: { shortsBlock: "on" } }), `"shortsBlock" must be true or false.`);
+await call("log_progress", { id: 3, operation_id: "op-check-1" });
+const w2 = writes.at(-1);
+check("+1 on a title without id: replace with its change number", [w2[0].id, w2[0].mode, w2[0].base_rev, w2[0].data.id, w2[0].data.chapter, w2[1].mode, w2[1].data.itemId], ["3", "replace", 10, 3, 4, "create", 3]);
+check("set-aside title not found", await call("get_item", { id: 6 }), "No item with id 6. Use list_items to find the right id.");
+check("sessions with a text itemId", (await call("get_item", { id: 3 })).recentSessions.length, 1);
+globalThis.fetch = realFetch;
+console.log(fail === 0 ? `PASS: ${ran} connector checks (tags, filters, Shorts setting, titles without id)` : `${fail} CONNECTOR FAILURES of ${ran}`);
+if (fail) process.exitCode = 1;

@@ -1,4 +1,4 @@
-// Exact copy of web/tags.js (checked by scripts/web-parity-check.mjs): the phone's tag rules for the Claude connector.
+// @ts-nocheck: exact copy of web/tags.js (checked by scripts/web-parity-check.mjs): the phone's tag rules for the Claude connector.
 // P7-05a (T7, read part): the phone's tag rules (Tags.kt, B22/D74), for showing and filtering tags. A title's tags are
 // one comma-separated text: lowercase, trimmed, no duplicates, at most MAX tags of at most MAX_LEN letters. null = never
 // set, "" = cleared. P7-05a3 (T7): the web also writes them, always as that one text (never a list), like the phone.

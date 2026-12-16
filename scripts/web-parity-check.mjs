@@ -117,3 +117,4 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
 
 console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids)` : `${fail} FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;
+await import("./connector-check.mjs");

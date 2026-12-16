@@ -201,7 +201,8 @@ class Store {
       p_epoch: epoch, p_device: SOURCE, p_source: SOURCE,
     });
     if (res?.status === "epoch") throw new UserError("The online profile was just replaced from the phone. Please try again.");
-    // P7-05a (T23): the server answers only rows it can read as themselves (hobbies_row_ok), so `data->>id` is the key.
+    // P7-05a (T23): applied and conflict answers are rows the server reads as themselves (hobbies_row_ok), so their id is
+    // the key; a refused row (aside, invalid) keeps its data as it is (rowNumber is null for it) and is refused below.
     for (const r of res?.results ?? res?.result?.results ?? []) {
       if (r?.data && (r.kind === "item" || r.kind === "log")) r.data = withRowId(r.kind, String(r.id), r.data);
       if (r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
@@ -302,7 +303,12 @@ function coerce(fields: Record<string, string>, key: string, v: unknown): any {
     case "string": return String(v);
     case "int": { const n = Math.round(Number(v)); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`); return n; }
     case "number": { const n = Number(v); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`); return n; }
-    case "bool": return v === true || v === "true" || v === 1;
+    // P7-05c review: only a clear yes or no (anything else, e.g. "on" for the Shorts blocker, used to mean false).
+    case "bool": {
+      if (v === true || v === "true" || v === 1) return true;
+      if (v === false || v === "false" || v === 0) return false;
+      throw new UserError(`"${key}" must be true or false.`);
+    }
     case "enum:type": return check("type", v, TYPES);
     case "enum:moment": return momentOf(v);
     case "enum:status": return check("status", v, STATUSES);
@@ -348,7 +354,10 @@ function brief(i: Item) {
  */
 function tagList(v: unknown): string[] {
   if (v == null || v === "") return [];
-  if (Array.isArray(v)) return v.map((x) => String(x ?? ""));
+  if (Array.isArray(v)) {
+    if (!v.every((x) => typeof x === "string")) throw new UserError(`"tags" must be a list of words, e.g. ["cozy", "short"].`);
+    return v;
+  }
   if (typeof v === "string") return v.split(",");
   throw new UserError(`"tags" must be a list of words, e.g. ["cozy", "short"].`);
 }
@@ -485,7 +494,7 @@ const tools: Record<string, Tool> = {
         type: { type: "string", enum: TYPES },
         search: { type: "string", description: "Part of a title (case-insensitive)." },
         shelf: { type: "string", enum: ["SOMEDAY", "PAUSED", "ABANDONED", "CAUGHT_UP", "ARCHIVED"], description: "Only ON_HOLD titles on this shelf." },
-        favorite: { type: "boolean", description: "true = only favourites." },
+        favorite: { type: "boolean", description: "true = only favourites (false or nothing = all titles)." },
         tag: { type: "string", description: "Only titles with this tag (e.g. cozy)." },
       },
     },
@@ -495,7 +504,9 @@ const tools: Record<string, Tool> = {
       // P7-05a (T2): the phone Library's shelf, favourite and tag filters.
       if (a.shelf) { const want = check("shelf", a.shelf, ["SOMEDAY", "PAUSED", "ABANDONED", "CAUGHT_UP", "ARCHIVED"]); items = items.filter((i) => brief(i).shelf === want); }
       if (a.favorite === true || a.favorite === "true") items = items.filter((i) => i.favorite === true);
-      if (a.tag != null && a.tag !== "") { const t = normTag(String(a.tag)); items = items.filter((i) => parseTags(typeof i.tags === "string" ? i.tags : null).includes(t)); }
+      if (a.tag != null && a.tag !== "") {
+        if (typeof a.tag !== "string" || a.tag.includes(",") || !normTag(a.tag)) throw new UserError(`"tag" must be one tag, e.g. "cozy".`);
+        const t = normTag(a.tag); items = items.filter((i) => parseTags(typeof i.tags === "string" ? i.tags : null).includes(t)); }
       if (a.moment) items = items.filter((i) => i.moment === momentOf(a.moment));
       if (a.status) items = items.filter((i) => i.status === check("status", a.status, STATUSES));
       if (a.type) items = items.filter((i) => i.type === check("type", a.type, TYPES));
@@ -528,7 +539,7 @@ const tools: Record<string, Tool> = {
         type: { type: "string", enum: TYPES, description: "Only needed for Bedtime (ANIME or SERIES). Defaults to the moment's type." },
         status: { type: "string", enum: STATUSES },
         position: { type: "string", enum: ["top", "bottom"], description: "Where in Up next. Default bottom." },
-        fields: { type: "object", description: "Optional extra fields, e.g. {\"chapter\": 12} or {\"season\": 2, \"episode\": 3} or {\"creator\": \"...\"}." },
+        fields: { type: "object", description: "Optional extra fields, e.g. {\"chapter\": 12} or {\"season\": 2, \"episode\": 3} or {\"creator\": \"...\"} or {\"tags\": [\"cozy\", \"short\"]} (at most 8 tags of 24 letters)." },
       },
       required: ["title", "moment"],
     },
@@ -560,7 +571,7 @@ const tools: Record<string, Tool> = {
 
   update_item: {
     description:
-      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"]; [] clears them). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
+      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"] or one comma text; [] clears them; at most 8 tags of 24 letters, lowercase). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
     inputSchema: {
       type: "object",
       properties: { id: idSchema, changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}.` } },
@@ -746,7 +757,7 @@ const tools: Record<string, Tool> = {
     annotations: { destructiveHint: true },
     run: async (s, a) => {
       const i = await s.item(a.id);
-      const logs = (await s.rows("log")).filter((l) => l.data.itemId === i.id);
+      const logs = (await s.rows("log")).filter((l) => String(l.data.itemId) === String(i.id));
       await s.put("item", [{ id: i.id, data: i, deleted: true }]); // B04b: its sessions are deleted with it, in the same step
       return { deleted: i.title, sessionsRemoved: logs.length };
     },
@@ -759,14 +770,14 @@ const tools: Record<string, Tool> = {
     run: async (s, a) => {
       const since = Date.now() - (a.days ?? 7) * 86400000;
       const [logs, items] = await Promise.all([s.rows("log"), s.items()]);
-      const title = new Map(items.map((i) => [i.id, i.title]));
+      const title = new Map(items.map((i) => [String(i.id), i.title]));
       const list = logs.map((l) => l.data).filter((l) => l.at >= since).sort((x, y) => y.at - x.at);
-      return { count: list.length, sessions: list.map((l) => ({ at: new Date(l.at).toISOString(), title: title.get(l.itemId) ?? "(deleted)", moment: l.moment, minutes: l.minutes, units: l.units, kind: l.kind })) };
+      return { count: list.length, sessions: list.map((l) => ({ at: new Date(l.at).toISOString(), title: title.get(String(l.itemId)) ?? "(deleted)", moment: l.moment, minutes: l.minutes, units: l.units, kind: l.kind })) };
     },
   },
 
   get_settings: {
-    description: "The app's settings (daily goal, bedtime reminder and wind-down, streak freeze, Listen/Mihon apps, AniList user, Steam id) and the phone's status: which app links are connected (Steam, PlayStation, Trakt, AniList, Listen), the last sync results, the car Bluetooth device, achievements and milestones.",
+    description: "The app's settings (daily goal, bedtime reminder and wind-down, streak freeze, Listen/Mihon apps, AniList user, Steam id, the YouTube Shorts and Reddit video blocker) and the phone's status: which app links are connected (Steam, PlayStation, Trakt, AniList, Listen), the last sync results, the car Bluetooth device, achievements and milestones.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     run: async (s) => {
