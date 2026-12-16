@@ -227,9 +227,10 @@ fun HoloSticker(s: Sticker, unlocked: Boolean, modifier: Modifier = Modifier, ov
                 drawShine(style, tilt(), time?.value, seed)
             }
         Box(layer, contentAlignment = Alignment.Center) {
-            if (s.asset != null) {
+            // P5-14b: a card pack card's picture is its checked library file (missing: the kind's template below).
+            if (s.asset != null || s.file != null) {
                 AsyncImage(
-                    model = remember(s.asset) { ImageRequest.Builder(ctx).data("file:///android_asset/${s.asset}").crossfade(false).build() },
+                    model = remember(s.asset, s.file) { ImageRequest.Builder(ctx).data(s.file?.let { java.io.File(it) } ?: "file:///android_asset/${s.asset}").crossfade(false).build() },
                     contentDescription = if (unlocked) s.name else null,
                     contentScale = ContentScale.Fit,
                     colorFilter = if (unlocked) null else Silhouette,

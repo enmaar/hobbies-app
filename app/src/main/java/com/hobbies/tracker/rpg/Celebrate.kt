@@ -216,7 +216,7 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
         }
         if (!still) Confetti(Modifier.fillMaxSize())
         Column(Modifier.scale(scale.value).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            val sticker = m.sticker?.let { Stickers.byId[it] }
+            val sticker = m.sticker?.let { Stickers.card(it) }
             if (sticker != null) {
                 // The new sticker, big, with one shine sweep across it.
                 val sweep = remember { Animatable(-1.6f) }
@@ -264,7 +264,7 @@ private fun QuietMoment(m: BigMoment, onDone: () -> Unit) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val sticker = m.sticker?.let { Stickers.byId[it] }
+            val sticker = m.sticker?.let { Stickers.card(it) }
             if (sticker != null) com.hobbies.tracker.ui.components.HoloSticker(sticker, true, Modifier.size(48.dp))
             else Text(when (m.kind) { "level" -> "⬆️"; "kill" -> "💀"; "home" -> "🏰"; else -> "🌟" }, fontSize = 30.sp)
             Spacer(Modifier.width(12.dp))

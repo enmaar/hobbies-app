@@ -11,7 +11,10 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
-/** The library's rows. Each call is atomic on its own (Room on the phone, a map in tests). Rows are never deleted. */
+/**
+ * The library's rows. Each call is atomic on its own (Room on the phone, a map in tests). Rows are never deleted, with two
+ * exceptions: an exact restore ([replaceAllForRestore]) and an unfinished card pack install's own new rows ([removeUncommitted]).
+ */
 interface LibraryStore {
     suspend fun get(assetId: String, version: Int): AssetVersion?
     suspend fun all(): List<AssetVersion>
@@ -28,6 +31,12 @@ interface LibraryStore {
      * safety copy, and no picture file is ever deleted).
      */
     suspend fun replaceAllForRestore(rows: List<AssetVersion>)
+    /**
+     * P5-14b ChatGPT F08: removes the row [assetId]@[version] (and its refs) only when it still holds [sha256] and its only
+     * owner is [ref]; returns whether it went. Used only for rows an unfinished card pack install added (its journal names
+     * them and its registry never did). The picture file stays (content-addressed, maybe shared).
+     */
+    suspend fun removeUncommitted(assetId: String, version: Int, sha256: String, ref: String): Boolean
 }
 
 /** Where the bytes come from. P4-11 has no real online provider yet (D152); tests and Hobbies Test use local sources. */
@@ -369,6 +378,13 @@ class PictureLibrary(
         store.setState(assetId, version, DownloadState.QUEUED, 0, null, v.verifiedAt)
         store.event(now(), "retry", v.key, v.state.name)
         true
+    }
+
+    /** P5-14b ChatGPT F08: see [LibraryStore.removeUncommitted]. No file is deleted. */
+    suspend fun removeUncommitted(assetId: String, version: Int, sha256: String, ref: String): Boolean = locked {
+        val gone = store.removeUncommitted(assetId, version, sha256, ref)
+        if (gone) store.event(now(), "removed", "$assetId@$version", "an unfinished card pack install")
+        gone
     }
 
     data class Recovery(val stagingCleaned: Int, val requeued: Int, val broken: Int)

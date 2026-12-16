@@ -293,7 +293,7 @@ class PaidImportTest {
         val st = hero(Wardrobe.newKey())
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(25, ok.data.version)
+        assertEquals(26, ok.data.version) // P5-14b: 26 (card packs); D385 brought the key in at 25
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-24 app refuses it", BackupCheck.inspect(text, true, current = 24) is Inspection.Ok)
         // A key inside a file that says format 24, or a malformed key: refused, never repaired. Review r1: each file is

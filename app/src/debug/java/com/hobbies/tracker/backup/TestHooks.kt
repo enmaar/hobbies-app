@@ -71,6 +71,7 @@ import java.io.File
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
  *   P5-14 (D229): test_p514 <commands> (craft, Undo, refusals, backup round trip; see P514Hooks)
+ *   P5-14b (D475): test_p514b <commands> (card packs: hostile files, install, crash, update, drops, remove, backup; see P514bHooks)
  *   P7-07 (D282/D283/D461-D464): test_p707 get | setup | group:n | cycle:<slot> | set:<slot>:<look> | cap:<n> | drive:on|off | reset | wording (see P707Hooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
@@ -425,6 +426,7 @@ object TestHooks {
         "test_p602b" to { app, arg, out -> P602bHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
+        "test_p514b" to { app, arg, out -> P514bHooks.step(app, arg, out) },
         // P7-08p (D485): history import preview and the export files, synthetic fixtures only (see P708pHooks).
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
