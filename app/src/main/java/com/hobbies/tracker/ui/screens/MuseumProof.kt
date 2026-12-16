@@ -269,7 +269,7 @@ private fun Tabs() {
 @Composable
 private fun MuseumHall(items: List<Item>, t: () -> Float) {
     val top = remember(items) {
-        items.filter { it.status == Status.FINISHED }.sortedWith(compareByDescending<Item> { it.rating ?: 0 }.thenByDescending { it.finishedAt ?: 0 }).take(3)
+        items.filter { it.status == Status.FINISHED }.sortedWith(compareByDescending<Item> { it.rating ?: 0 }.thenByDescending { it.finishedAt ?: 0L }).take(3)
     }
     val tiers = top.map { MuseumProof.trophyTier(it.rating, false) }
     Box(Modifier.fillMaxWidth().height(300.dp).semantics { contentDescription = "Museum hall" }) {
@@ -517,7 +517,7 @@ private fun SectionTitle(text: String, sub: String? = null) {
 private fun LazyListScope.trophyItems(items: List<Item>, hero: RpgState?, t: () -> Float) {
     // Every title finished at least once, also while it is being replayed (review B-F1).
     val done = HistoryIndex.finishedTitles(items, hero)
-        .sortedWith(compareByDescending<HistoryIndex.Finished> { it.rating ?: 0 }.thenByDescending { it.item.finishedAt ?: 0 })
+        .sortedWith(compareByDescending<HistoryIndex.Finished> { it.rating ?: 0 }.thenByDescending { it.item.finishedAt ?: 0L })
     MuseumProof.trophies = done.size
     item(key = "tr-title") { SectionTitle("Trophy room", "${done.size} finished · frame tier from your stars (proof mapping, D264 decides)") }
     if (done.isEmpty()) item(key = "tr-empty") { Text("Nothing finished yet. Try the demo history.", color = C.Muted, modifier = Modifier.padding(16.dp)) }
