@@ -35,7 +35,7 @@ object SettingsRoutes {
         "village",
         "regions",
         "sanctuary",
-        "discover",
+        "story",
         "cardpacks",
         "importproof",
     )
@@ -49,13 +49,18 @@ object SettingsRoutes {
         "storyengine",
         "characters",
         "paidpreview",
-        "rituals",
         "village",
         "regions",
         "sanctuary",
-        "discover",
         "importproof",
     )
+
+    /**
+     * The top-level open_route targets (shortcuts, notifications, test scripts). P7-01 review F1: a new top-level screen
+     * must be listed here, or a deep link to it is silently ignored.
+     */
+    fun topRouteAllowed(route: String, isTest: Boolean): Boolean =
+        route in setOf("week", "library", "releases", "habits", "year", "discover")
 
     /**
      * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =

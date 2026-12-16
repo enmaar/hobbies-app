@@ -104,8 +104,13 @@ returns early while the restore guard is on instead of raising `restore-active`.
 ### Final evidence (F04)
 - Local, final code: full unit suite **2,275 tests, 0 failures, 10 skipped**; `check-story-wall.sh`, `check-test-hooks.sh`,
   `ids-check.mjs` (300 PASS) green.
-- CI on the final code commit: see "CI runs" below (Build APK + targeted emulator run `[smoke-only:P6-01a,P6-01a2]`,
-  which includes the core set: install, update over the previous build, start-up, +1, backup and restore round trip).
+- CI runs (Build APK = unit tests + APKs; Smoke = targeted emulator run `[smoke-only:P6-01a,P6-01a2]` with the core set:
+  install, update over the previous build, start-up, +1, backup and restore round trip):
+  - `3d04277f` (F01–F05 fixes): Build APK 49871621770 **success**, Smoke 49871621931 **success**.
+  - `67223d3c` (final app code: + review N1): Build APK 49872080436 **success**, Smoke 49872080381 **success**.
+  - Then `integration` merged in (D311; docs conflicts only in DECISIONS/EXECUTION_ORDER, resolved keeping both sides):
+    local full unit suite on the merge **2,331 tests, 0 failures, 10 skipped**; its own Build APK + Smoke runs on the PR
+    head are the evidence of record for the merge commit (listed in the PR).
 
 ## Residual risks / deferred
 - The stored engine feeds no reveal yet (`StoryShadow.scenes` stays the P6-03 hook in Hobbies Test); wire the stored

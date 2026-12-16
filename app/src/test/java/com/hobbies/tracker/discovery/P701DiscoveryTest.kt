@@ -324,14 +324,14 @@ class P701DiscoveryTest {
         assertEquals(20, Discovery.rank(many, emptyList(), emptyMap(), emptyList(), false, top = 99)[MediaType.GAME]!!.size)
     }
 
-    @Test fun theProofPageIsHobbiesTestOnly() {
-        assertEquals("discover", SettingsRoutes.pageKey("discover", isTest = true, workshopOn = true))
+    @Test fun discoverIsNoLongerAHiddenSettingsProofPage() {
+        // P7-01 build: Discover is its own screen (Library › Discover) in every build; the proof's Settings page is gone.
+        assertNull(SettingsRoutes.pageKey("discover", isTest = true, workshopOn = true))
         assertNull(SettingsRoutes.pageKey("discover", isTest = false, workshopOn = true))
-        assertFalse(SettingsRoutes.allowedRoute("settings/discover", isTest = false, workshopOn = false))
     }
 
     @Test fun requestsUseOnlyTheFreeHttpsSources() = runBlocking {
-        val urls = mutableListOf<String>()
+        val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
         DiscoverySources.fetchAll(FakeNet { url, _ -> urls += url; throw java.io.IOException() }, koboOn = true, today = LocalDate.of(2026, 12, 16))
         assertTrue(urls.isNotEmpty())
         val hosts = urls.map { java.net.URI(it).also { u -> assertEquals("https", u.scheme) }.host }.toSet()

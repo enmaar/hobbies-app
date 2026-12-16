@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Widgets
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -147,12 +146,12 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** D375: the paid picture packs, checked and shown read-only (Hobbies Test only). */
     PAID_PREVIEW("paidpreview", "Paid pictures preview", Icons.Outlined.Palette, Color(0xFFE3A58B)),
     /** P7-02 proof: rituals, gentle nudges and the minimum adventure (Hobbies Test only, never drawn in the real app). */
-    RITUALS("rituals", "Rituals (proof)", Icons.Outlined.Schedule, Color(0xFFFFB454)),
+    RITUALS("rituals", "Rituals", Icons.Outlined.Schedule, Color(0xFFFFB454)),
 
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
-    /** P7-01 proof: discovery and ranked recommendations (Hobbies Test only, never drawn in the real app). */
-    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4)),
+    /** P6-02b: the story readers (shown in About once the story is on). */
+    STORY("story", "Story", Icons.Outlined.AutoAwesome, Color(0xFFFFE2A8)),
     /** P7-08p (D485): history import preview and the portable/asset export files (Hobbies Test only). */
     IMPORT_PROOF("importproof", "History import (proof)", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B));
 
@@ -338,7 +337,11 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.SCROLL -> item { ScrollCatcherSection(s, state) }
 
-                SettingsPage.NOTIFICATIONS -> item { ReleaseSettingsCard(state, onOpenReleases = onReleases) }
+                SettingsPage.NOTIFICATIONS -> {
+                    item { ReleaseSettingsCard(state, onOpenReleases = onReleases) }
+                    // P7-02 (D274 A): rituals are off until the owner makes one.
+                    item { HCard(padding = PaddingValues(Space.xxs)) { NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals", "Gentle nudges you choose yourself: at most one a day, off until you make one") { onOpen(SettingsPage.RITUALS) } } }
+                }
 
                 SettingsPage.APPS -> {
                     item { ConnectedOverview(s) }
@@ -371,6 +374,12 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.ABOUT -> {
                     item { VersionCard() }
+                    // P6-02b: the readers, once the story is on (it can only be switched on in Hobbies Test today).
+                    if (BuildConfig.IS_TEST || com.hobbies.tracker.story.Story.exists(ctx)) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.STORY.icon, SettingsPage.STORY.tint, "Story", "Read your chapters as text or panels") { onOpen(SettingsPage.STORY) }
+                        }
+                    }
                     if (BuildConfig.IS_TEST) item {
                         HCard(padding = PaddingValues(Space.xxs)) {
                             NavRow(SettingsPage.DESIGN.icon, SettingsPage.DESIGN.tint, "Design system", "Every shared color, text style and control (Hobbies Test only)") { onOpen(SettingsPage.DESIGN) }
@@ -378,14 +387,12 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
                             NavRow(SettingsPage.VILLAGE.icon, SettingsPage.VILLAGE.tint, "Village test", "P6-05p walkable village look (Hobbies Test only)") { onOpen(SettingsPage.VILLAGE) }
-                            NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals (proof)", "P7-02 gentle reminders you choose, read only (Hobbies Test only)") { onOpen(SettingsPage.RITUALS) }
                             NavRow(SettingsPage.CINEMA.icon, SettingsPage.CINEMA.tint, "Cinematic proof", "P6-02/03 scenes, vault reveal and readers (Hobbies Test only)") { onOpen(SettingsPage.CINEMA) }
                             NavRow(SettingsPage.STORY_ENGINE.icon, SettingsPage.STORY_ENGINE.tint, "Story engine proof", "P6-01 plan, write (mock), finish, read (Hobbies Test only)") { onOpen(SettingsPage.STORY_ENGINE) }
                             NavRow(SettingsPage.CHARACTERS.icon, SettingsPage.CHARACTERS.tint, "Characters proof", "P6-04 local talk, questions and memories (Hobbies Test only)") { onOpen(SettingsPage.CHARACTERS) }
                             NavRow(SettingsPage.REGIONS.icon, SettingsPage.REGIONS.tint, "Regions proof", "P6-06 world map, locked places, walking, NPC cards (Hobbies Test only)") { onOpen(SettingsPage.REGIONS) }
                             NavRow(SettingsPage.PAID_PREVIEW.icon, SettingsPage.PAID_PREVIEW.tint, "Paid pictures preview", "Bosses, companions and wardrobe from a checked pack (Hobbies Test only)") { onOpen(SettingsPage.PAID_PREVIEW) }
                             NavRow(SettingsPage.SANCTUARY.icon, SettingsPage.SANCTUARY.tint, "Sanctuary test", "P6-07p sanctuary, memorial and expedition grounds (Hobbies Test only)") { onOpen(SettingsPage.SANCTUARY) }
-                            NavRow(SettingsPage.DISCOVER.icon, SettingsPage.DISCOVER.tint, "Discover (proof)", "P7-01 new titles ranked for you, free sources (Hobbies Test only)") { onOpen(SettingsPage.DISCOVER) }
                             NavRow(SettingsPage.IMPORT_PROOF.icon, SettingsPage.IMPORT_PROOF.tint, "History import (proof)", "P7-08 preview an import, export your history and pictures (Hobbies Test only)") { onOpen(SettingsPage.IMPORT_PROOF) }
                         }
                     }
@@ -405,11 +412,11 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.REGIONS -> if (BuildConfig.IS_TEST) regionsProofItems() else Unit  // P6-06 proof: never drawn in the real app
                 SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.SANCTUARY -> if (BuildConfig.IS_TEST) sanctuaryProofItems() else Unit  // P6-07p: never drawn in the real app
-                SettingsPage.DISCOVER -> if (BuildConfig.IS_TEST) discoverProofItems() else Unit  // P7-01 proof: never drawn in the real app
                 SettingsPage.IMPORT_PROOF -> if (BuildConfig.IS_TEST) importProofItems() else Unit  // P7-08p: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.CARD_PACKS -> cardPackItems()  // P5-14b
-                SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
+                SettingsPage.RITUALS -> ritualsItems()  // P7-02: Settings › Notifications › Rituals
+                SettingsPage.STORY -> storyReaderItems()  // P6-02b: the readers (empty "not started" card while the story is off)
             }
         }
     }

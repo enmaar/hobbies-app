@@ -715,6 +715,17 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
 - The reveal's `drawWithCache` captures changing values, so it rebuilds on recomposition (rare now).
 - Product build: host full-screen views at screen level (never inside a lazy list item), as the proof's fix did.
+## P6-03 (celebration reveal), review lows, 2026-12-16 (for P6-02b / P6-01a)
+- The encounter chapter offer ("Watch the scene" / "chapter on its way") waits for P6-02b chapters; today a boss/encounter win plays the local win build-up only.
+- `ProvideMotion` re-reads the situation once a minute: right after 04:00 (or a drive ending) the first big moment can still show as the still card for up to a minute (existing behaviour, not new).
+- `CelebrationStats`, `VaultReveal` counters and the test knobs (`QuietHours.clockForTest`, `slowForTest`, `command`) live in main code like the earlier `…ForTest` flags; only debug hooks set them.
+## P6-02b (story readers), review lows, 2026-12-16
+- Hook `test_p602b world` does not forget the pictures it stored under the made-up chapter's ids; a second run on the same emulator data starts with them present (CI always starts fresh). Make it idempotent if the section is ever run twice on one device.
+- A text-only panel has no "Story text n of m" announcement for TalkBack (its words are read). Add one if the owner's TalkBack check asks for it.
+- The nested `ProvideMotion` starts from default settings for its first frame, so while driving one "picture on its way" shimmer frame can move before the level turns calm (Watch is refused while driving).
+- The encounter "Watch the scene" offer (P6-03 lows) still waits: the chapter link per encounter comes with P6-01a's scene binding.
+- ~~D251 (manga style and pages vs scroll) is still the owner's pick after the style samples; only `Reader.mangaRows` changes.~~ Closed 2026-12-16: owner picked vertical manhwa read as a vertical scroll, which is what the readers already do (no code change).
+
 ## P7-03 research (Mihon), 2026-12-15
 - Read Mihon's own automatic backup (`.tachibk`, gzip protobuf; owner-picked folder, read-only, local) to learn library membership and last chapter read offline, without AniList. New data source + parser for a format Mihon does not promise to keep; not in P7-03 (`reports/P7-03_research.md` §3.6). Proposed home: rethink / after P7-05.
 - Mihon has no intent that opens the library filtered to one title (`SHOW_LIBRARY` carries no query). Without a source link (a resolvable link does reach the owner's library entry), `MihonOpener` (accessibility) stays the only way to land on the owner's own copy. If Mihon ever adds such an intent, replace the helper with it. Also re-check link resolution after Mihon's tachiyomix 1.7 source API change (`f8d0357`, 2026-12-11) ships in a release. Proposed home: P7-09 hardening (re-check the Mihon release then).
@@ -733,6 +744,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too. **Done for the display rules** (leftovers pass 3, D500): it can (the web's edit box and the connector store any whole number); `Progress.fraction`, `WhatNow.almostDone` and `NextReward` (`limitOf`, `advance`) read season 0 or less like season 1 (`SeasonZeroTest`). **Still open [Medium] (reward path, not changed in a leftovers pass):** `RpgEngine` `parts` (`ep:` line, `RpgEngine.kt:241`) and `progressIn` still call `take(i.season - 1)` and throw for such a title. One ACTIVE series with season 0 or less and known episode counts makes the whole hero calculation and every reward round fail (`Rpg.hero`, `advanceRuns`; `RpgStore.process` only logs it): no XP, loot or quests for any title until it is fixed. The `NextReward` clamp only takes effect once `parts` is clamped (`bossLoot` calls `parts` first). Also `ui/screens/Detail.kt:464` writes `counts[i.season - 1]` and throws when episodes this season are typed on such a title. Clamp them with a reward-path review (rule 5) and decide whether the web/connector should refuse a season below 1.
+  **DONE 2026-12-16 (D520-D522, `reports/SEASON0_fix.md`):** the phone counts season <= 0 as season 1 everywhere (engine,
+  next reward, Progress, What now, Detail editor), the web editor refuses it, the connector refusal is its own owner-merged PR.
+- Season-0 fix review (L2/F3, Low): `Item.episodesThisSeason` still reads nothing for season <= 0, so a +1 on such an
+  (old web/Claude) row never rolls into the next season and Detail's "Episodes this season" box is empty until the
+  season is fixed. Reading season 1 there would roll season 0 -> season 1 at episode 1 (progress backwards); fix only
+  together with a one-time season 0 -> 1 repair of such rows.
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
@@ -812,12 +829,27 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
 | A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
 
+## P7-01 build (discovery), 2026-12-16
+- **Paid AI text in Discover (D272 B):** needs its own G07 envelope card and a gateway text-job route (financial contract change, one at a time, rule 18); until then the real app's "Ask AI why" answers "not switched on yet, nothing sent or spent".
+- **C09 physical background test (G23):** the daily Discover refresh (and P7-02 ritual alarms) must pass the physical window (reboot, Doze, permission revoke, duplicate job, clean-up) before the real app's release (RELEASE_GATE).
+- From P7-01p, still open: TVmaze US-only schedule; AniList "(0 ratings)" wording; Open Library sorted search slow (honest timeout).
+- Review lows (fix round): Steam's review summary still answers "too big" for some games even with `num_per_page=0` (games may show "No rating"; try `appreviews` with `filter=summary` or the store `appdetails` metacritic score later); the background refresh merges the whole fetch under the lock (fine at today's sizes); the Someday preview has no cover image yet; "Ask AI why" is hidden in the real app until the D272 envelope exists (shown again by the same switch).
+- Rule-27 gotcha candidate: a new top-level screen must be added to `SettingsRoutes.topRouteAllowed`, or `open_route` links (smoke screenshots, shortcuts) silently land on Home (P7-01 first run).
+
+## P7-02 build (rituals), review lows, 2026-12-16
+- The Home in-app card is read once when Home opens; it does not appear while Home stays open as a window starts (next visit shows it).
+- A "Not today" from a nudge posted before a time-zone change compares the game day of the new zone.
+- Notification "Open" when the title was deleted meanwhile opens Home (the tap still counts as answered).
+- The alarm uses `setWindow` (10 min); the exact start can be up to 10 minutes late by design (no exact-alarm permission).
+- Fix check N3: the Rituals page shows "Rituals" as page title and card title (CardTitle ignores LocalCardTitles); cosmetic, and the smoke "page drawn" check should look for a page-only text when this changes.
+
 ## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
 - The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
 - Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.
 - Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
 - The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
 - D274 decided A (owner, 2026-12-16): no more card needed.
+- **Done in the P7-02 build:** the three final-review lows below (createdDay + Not-today days, in-app recorded only when drawn, settle before acting), SecureRandom keys, saved state (AC8).
 - Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
 - Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
 - Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.

@@ -130,6 +130,7 @@ fun LibraryScreen(
     onAdd: (Moment) -> Unit,
     onBulk: (Moment) -> Unit,
     onReleases: (() -> Unit)? = null,
+    onDiscover: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -200,8 +201,10 @@ fun LibraryScreen(
                     com.hobbies.tracker.data.Releases.following(f, i) && com.hobbies.tracker.data.Releases.group(i, w, com.hobbies.tracker.data.Releases.linkFor(i, w, true), System.currentTimeMillis()) == com.hobbies.tracker.data.Releases.Group.OUT
                 }
             }
-            if (newOut > 0 && onReleases != null && !filter.searching) Row(Modifier.padding(start = 16.dp, top = 6.dp)) {
-                Chip("✨ $newOut new release${if (newOut == 1) "" else "s"}", false, accent) { onReleases() }
+            if (!filter.searching && ((newOut > 0 && onReleases != null) || onDiscover != null)) Row(Modifier.padding(start = 16.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (newOut > 0 && onReleases != null) Chip("✨ $newOut new release${if (newOut == 1) "" else "s"}", false, accent) { onReleases() }
+                // P7-01: new titles from free sources (a separate list; nothing joins Up next by itself).
+                if (onDiscover != null) Chip("🧭 Discover new", false, accent) { onDiscover() }
             }
             Text(
                 buildString {

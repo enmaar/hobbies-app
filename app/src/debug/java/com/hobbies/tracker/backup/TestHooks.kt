@@ -98,6 +98,8 @@ import java.io.File
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-01a: test_p601a get | on | on:all | run | off (story engine on the real hero, in memory; see P601aHooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
+ *   P6-03 (D252/D254): test_p603 pause|resume|clock:HH:MM|clock:real|drive:1|0|line:<1..4>|waitline|big:<kind>[:<RARITY>]|open|tap:next|all|later|done|revoke|settle|slow:<n>|clean|get (see P603Hooks)
+ *   P6-02b (D426): test_p602b world|art|land|open:<n>:<novel|manga|watch>|cmd:<c>|close|drive:1|0|newphone|clean|get (see P602bHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   D385-D387 paid picture import: test_p5paidi reset | map | import | tampered | refresh | fault:<point> | restoreold | racerestore | ... (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
@@ -418,11 +420,17 @@ object TestHooks {
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
         // P6-01a (save-free): the story engine on the real hero, in memory (see P601aHooks).
         "test_p601a" to { app, arg, out -> P601aHooks.step(app, arg, out) },
+        // P6-03 (D252/D254): the celebration reveal and big moments (see P603Hooks).
+        "test_p603" to { app, arg, out -> P603Hooks.step(app, arg, out) },
+        // P6-02b (D426): the story readers on a made-up story in memory (see P602bHooks).
+        "test_p602b" to { app, arg, out -> P602bHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
         "test_p514b" to { app, arg, out -> P514bHooks.step(app, arg, out) },
         // P7-08p (D485): history import preview and the export files, synthetic fixtures only (see P708pHooks).
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
+        // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
+        "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).

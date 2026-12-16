@@ -138,6 +138,8 @@ fun HomeScreen(
     ) {
         item { Header(snap, settings) }
         item { WhatNowButton { state.showWhatNow = true } }
+        // P7-02 (AC8): a ritual's in-app card, only when notifications are off and a ritual you made is due now.
+        item(key = "ritual") { RitualHomeCard(onOpenItem) }
         // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
         welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
         // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).

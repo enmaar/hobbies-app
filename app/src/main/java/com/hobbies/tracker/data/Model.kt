@@ -193,6 +193,12 @@ data class Item(
     val seasonCounts: List<Int>
         get() = seasonEpisodes?.split(",")?.mapNotNull { it.trim().toIntOrNull() } ?: emptyList()
 
+    /**
+     * D520: how many seasons come before the current one. A season of 0 or less (the web or the Claude connector could
+     * store one) counts as season 1, so progress, What now and the reward engine never crash on it.
+     */
+    val seasonsBefore: Int get() = if (season <= 1) 0 else season - 1
+
     val episodesThisSeason: Int?
         get() = seasonCounts.getOrNull(season - 1)?.takeIf { it > 0 }
 }
