@@ -17,6 +17,8 @@ p512 "reorder, missing card refused, sticker has no spoiler, spoiler mode" "$(va
 p512 "display writes change no gold, claim, count or ledger" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" COUNTS)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "$g0/$c0/$n0/true/none/true"
 r=$(hook --es test_p512 "backup,touch,restore"); echo "$r" | grep -E "^(BACKUP|FILE_FAV_SAME|RESTORE|FAV_BACK|FAV)="
 p512 "backup carries the cabinet and spoiler mode; restore brings them back" "$(val "$r" BACKUP)/$(val "$r" FILE_FAV_SAME)/$(val "$r" RESTORE)/$(val "$r" FAV_BACK)/$(val "$r" FAV)" "ok/true/Restored/true/9"
+# D437 (P5-15): since P6-03 the Hero screen first plays unseen big moments (earlier sections leave some); mark them shown.
+hook --es test_p603 settle > /dev/null
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
 dump_ui p512-book > /dev/null
 # The cabinet row sits under the book's info block; on a small emulator screen it starts below the fold.

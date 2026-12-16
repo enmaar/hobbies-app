@@ -957,6 +957,45 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review B F4: restoring a format 16–26 backup with a story turns the stored engine off (exact restore, no `scenesFrom` in version 1), while a pre-16 backup keeps the phone's clock. Both defensible; revisit when the engine has a real-app switch.
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
 
+## P5-15 (Phase 5 end full run, D438, 2026-12-16; reviews 9.5/9.6, 9.2/9.2, 9.2/9.3)
+- **MUST before release (P7-09):** the start-up crash class fixed in `QuietHours` (D438) has the same latent shape in
+  `RitualEngine.state` (`rituals/RitualEngine.kt`, first touched on a background coroutine in the real app,
+  `HobbiesApp`) and `Discover` (`discovery/Discover.kt`, first touched by `DiscoverWorker`): Compose state inside a lazy
+  `object` created off the main thread. Move them to StateFlow (or create them on the main thread) and add a cheap check
+  that flags snapshot state in `object`s of non-UI packages.
+- No automated guard for the QuietHours crash; evidence is the full-run logcat (0 `IllegalStateException`).
+- `CompanionsUi` night pose and paint read `QuietHours.isQuiet()` without observing the test clock (Hobbies Test only).
+- P7-01/P7-02 compare the saved hero's per-field hashes; `heroFields` sorts plain arrays, so a reorder-only write is not
+  seen; a raw file hash line would close that. The reason the in-memory `RpgState.hashCode()` moved with every saved
+  field equal was not found.
+- P4-13 prints `OTHER_JOBS` after delivering earlier sections' jobs but does not assert none are left waiting.
+- B15-B16 de-duplicates the sticker-book tile across its two screens (a doubled tile in one screen would pass).
+- Older-format fixtures (`OldFileFixture`) strip only what the app refuses; e.g. a "format 13" file still carries later
+  hero parts the app ignores there.
+- `DraftCheck.problems` (story drafts) uses a plain `contains`, so "Side tale 1" locked would wrongly refuse a draft that
+  names "Side tale 12" (too strict, never a leak).
+- P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
+- **Phase 5 ChatGPT audit (owner pasted 2026-12-16 21:18 UTC, ACCEPTED WITH CONDITIONS 8.5; F01 fixed and F02 = the
+  full run on the corrected commit, both in the D438 closeout), deferred:**
+  - **F03:** a compatibility matrix per backup section for older formats (which section each format 16–26 carries, what an
+    older file restores to, what a newer app drops), checked by a test instead of per-batch fixtures (`OldFileFixture`).
+  - **F04 — MUST before paid activation (P5-05b / P5-PICb go-live):** paid wardrobe privacy (look keys never online, never
+    in logs) and the wardrobe pump vs paid import exclusion (one writer at a time, same key), re-proved on the paid path.
+  - **F05:** quiet-vault presentation coverage for quests, raids and goals (night / car lines shown later), like the
+    surprise and milestone-card lines.
+  - **F06:** `CardPackStore.install` READY fast path should verify the actual picture bytes (`fileVerified`) and handle a
+    registration conflict; add tests for a missing or corrupt READY file during reinstall. (Not changed now: PR 205 is
+    open on that code.)
+  - **Closeout review (both reviewers, F01 round 1):** surprises have the same shape as the card gap fixed in F01:
+    `HeroBook.notePaid` records only payments, not a newer round that found a surprise already paid / already taken back.
+    Lower risk (surprise ids come from log ids, so a redo is a new id), but re-check with an R7 test before release.
+  - **F01 final verification (9.4 / 9.3), Low:** some history changes start no reward round (`Repository.save(item)` typed
+    correction, add, delete, move, hold, make active, Kobo switch only call `changed()`); with the F01 skip, a stale
+    round's first sight of a just-added title or a typed take-back can then wait for the next round (+1, sync, app
+    start), past the Undo window. Never a wrong take-back or regrant. Fix: call `rpgUpdate()` from those paths and reword
+    the `HeroBook.cardRound` comment ("each change starts one"); drop the unused `HeroBook.cardsJudgeable`.
+  - No paid rehearsal in Phase 5; paid generation stays switched off (P5-PICb rehearsal moves to Phase 6/7).
+
 ## P6-04a save part (story version 3 memories, format 28), 2026-12-16 (PR #198)
 - Review B F4: no unit test drives `Story.changeMemories`' restore-generation/guard drop or a restore rollback with tombstones (no Android test runner in unit tests); covered by the code path shared with `reconcile` and the P6-04a2 device restore check. Add when instrumented tests exist.
 - Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app.

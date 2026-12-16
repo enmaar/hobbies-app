@@ -243,13 +243,13 @@ class RpgStore(private val context: Context) {
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
-        // P4-07 closeout (finding 1, final verification 1): where this round starts reading the history, in the order of
-        // payments (not the wall clock): a surprise another round pays after it is never taken back by this older copy.
-        val readTick = book.readTick()
         // P4-03 closeout F05: the history as the Kobo switch says it is (a pick still settling never counts as going).
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
-        val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return false
+        // P4-07 closeout (finding 1, final verification 1) + P5-15 ChatGPT F01-R: the round's read tick (the order of reads,
+        // never the wall clock) is taken INSIDE the snapshot's transaction, so tick order = snapshot order (also on a re-read).
+        val (off, read) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { book.readOrdered { inTx -> repo.snapshotNow(inTx) } }) ?: return false
+        val (readTick, raw) = read
         val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off)
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
@@ -340,8 +340,14 @@ class RpgStore(private val context: Context) {
             fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
             // P5-11 + D338: milestone cards start (with this save's copy) and are granted, each with its vault line (played
             // now, or waiting in the car / at night), in this same save. HeroBook books every sticker change as a card record.
-            fun ward(x0: RpgState): RpgState = Cards.round(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
-                startOk = cardOk && markGuard.still(cardSave!!))
+            // P5-15 ChatGPT F01 (D319 R7): like surprises and companion falls, a round that read the history before a
+            // newer round judged the milestone cards leaves them as they are (no stale take-back, no stale regrant).
+            fun ward(x0: RpgState): RpgState = ward1(x0).let { inp ->
+                book.cardRound(readTick, inp) {
+                    Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
+                        startOk = cardOk && markGuard.still(cardSave!!))
+                }
+            }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 // P5-14b (D238, D478 amended by ChatGPT F07): a redo gives the card its first payment gave (from the ledger);
