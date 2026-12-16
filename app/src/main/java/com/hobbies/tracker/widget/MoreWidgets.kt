@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -42,6 +43,8 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.currentState
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -80,16 +83,18 @@ class NowWidget : GlanceAppWidget() {
         provideContent {
             val flow = remember { WidgetData.flow(context) }
             val st by flow.collectAsState(initial)
-            GlanceTheme { Content(st) }
+            // P7-07 (D282/D283): this widget's own look; Cozy dark when it has none.
+            val p = currentState<Preferences>()
+            GlanceTheme { Content(st, WidgetStyle.of(p[WidgetLooks.KEY]), WidgetLooks.isLab(p)) }
         }
     }
 
     @Composable
-    private fun Content(st: WidgetState) {
+    private fun Content(st: WidgetState, wanted: WidgetStyle, lab: Boolean) {
         val c = LocalContext.current
         val size = LocalSize.current
         // Driving (car Bluetooth connected in the last 4 hours): the audiobook comes first.
-        val driving = st.settings.driveStart > 0 && System.currentTimeMillis() - st.settings.driveStart < 4 * 3600_000L && st.item(Moment.CAR) != null
+        val driving = WidgetLooks.driving(st)
         val pick: Suggest.Pick? = if (driving) Suggest.Pick(Moment.CAR, Suggest.reason(Moment.CAR), false)
             // B22 (D76): the same pick as the Continue bar (smart, no questions; or the old one when switched off).
             // P4-03 (D103, DEF-27): no fallback outside the eligible moments; nothing eligible = the empty state below.
@@ -98,58 +103,103 @@ class NowWidget : GlanceAppWidget() {
         val accent = Color(pick?.moment?.color ?: 0xFFA78BFA)
         val part = DayPart.of(st.now)
         val small = size.height < 150.dp
+        // Hobbies Test lab previews only: a stand-in painting for a title without a cover (labelled "sample art").
+        val stand = if (item != null && st.covers[item.id] == null) WidgetLooks.sampleCover(c, lab) else null
+        val coverPic = item?.let { st.covers[it.id] } ?: stand?.first
+        val blurPic = item?.let { st.blurred[it.id] } ?: stand?.second
+        // The pictures the wanted look sends; over the cap an opt-in look draws the flat card (design §3).
+        val look = WidgetLooks.draw(WidgetKind.NOW, wanted, when (wanted) {
+            WidgetStyle.COZY, WidgetStyle.GLASS -> listOf(blurPic ?: WidgetLooks.gradient(part), coverPic)
+            WidgetStyle.COVER -> listOf(coverPic, WidgetLooks.scrim())
+            WidgetStyle.MINIMAL -> emptyList()
+        })
+        val text = Color(look.text); val muted = Color(look.muted)
         Box(
-            modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg)
+            modifier = GlanceModifier.fillMaxSize().cornerRadius(if (look == WidgetStyle.MINIMAL) 20.dp else 26.dp).background(Color(look.bg))
                 .clickable(actionStartActivity(if (item != null) openItemIntent(c, item.id) else whatNowIntent(c))),
         ) {
-            val blur = item?.let { st.blurred[it.id] }
-            if (blur != null) Image(ImageProvider(blur), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
-            else Image(ImageProvider(Art.background(part)), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
-            Box(modifier = GlanceModifier.fillMaxSize().background(Color(0xB0120E18))) {}
+            when (look) {
+                WidgetStyle.COZY -> {
+                    Image(ImageProvider(blurPic ?: WidgetLooks.gradient(part)), contentDescription = null, contentScale = if (blurPic != null) ContentScale.Crop else ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+                    Box(modifier = GlanceModifier.fillMaxSize().background(Color(look.panel))) {}
+                }
+                WidgetStyle.GLASS -> {
+                    Image(ImageProvider(blurPic ?: WidgetLooks.gradient(part)), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    Box(modifier = GlanceModifier.fillMaxSize().background(Color(0x40120E18))) {}
+                }
+                WidgetStyle.COVER -> {
+                    if (coverPic != null) Image(ImageProvider(coverPic), contentDescription = item?.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    else Box(modifier = GlanceModifier.fillMaxSize().background(accent.copy(alpha = 0.35f))) {}
+                    Image(ImageProvider(WidgetLooks.scrim()), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+                }
+                WidgetStyle.MINIMAL -> {}
+            }
             if (item == null) {
                 Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("✨ What now?", style = style(WText, 18, true))
-                    Text(pick?.let { "Pick something for ${it.moment.label.lowercase()}" } ?: "Nothing to suggest right now", style = style(WMuted, 12))
+                    Text("✨ What now?", style = style(text, 18, true))
+                    Text(pick?.let { "Pick something for ${it.moment.label.lowercase()}" } ?: "Nothing to suggest right now", style = style(muted, 12))
+                }
+                return@Box
+            }
+            val plus = WidgetLooks.showPlus(item.moment, driving)
+            if (plus) WidgetLooks.plusShown++ else WidgetLooks.plusHidden++
+            val sample = stand != null && look != WidgetStyle.MINIMAL
+            if (look == WidgetStyle.COVER) {
+                Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.Bottom) {
+                    Text("${item.moment.emoji} NOW · ${item.moment.label.uppercase()}" + (if (sample) " · sample art" else ""), style = style(accent, 11, true), maxLines = 1)
+                    Text(item.title, style = style(text, if (small) 15 else 18, true), maxLines = 1)
+                    Text(WidgetWording.progress(item), style = style(muted, 12), maxLines = 1)
+                    Spacer(GlanceModifier.height(4.dp))
+                    NowActions(st, item, accent, plus, small, text)
                 }
                 return@Box
             }
             Row(modifier = GlanceModifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                val cover = st.covers[item.id]
-                val coverH = size.height - 24.dp
-                Box(
-                    modifier = GlanceModifier.size(coverH * 0.68f, coverH).cornerRadius(16.dp).background(accent.copy(alpha = 0.3f)).clickable(coverAction(c, item, st.settings)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (cover != null) Image(ImageProvider(cover), contentDescription = item.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(16.dp))
-                    else Text(item.moment.emoji, style = style(WText, 28))
+                if (look != WidgetStyle.MINIMAL) {
+                    val coverH = size.height - 24.dp
+                    Box(
+                        modifier = GlanceModifier.size(coverH * 0.68f, coverH).cornerRadius(16.dp).background(accent.copy(alpha = 0.3f)).clickable(coverAction(c, item, st.settings)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (coverPic != null) Image(ImageProvider(coverPic), contentDescription = item.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(16.dp))
+                        else Text(item.moment.emoji, style = style(WText, 28))
+                    }
+                    Spacer(GlanceModifier.width(14.dp))
                 }
-                Spacer(GlanceModifier.width(14.dp))
-                Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${item.moment.emoji} NOW · ${item.moment.label.uppercase()}", style = style(accent, 11, true), maxLines = 1)
-                    Text(item.title, style = style(WText, if (small) 15 else 19, true), maxLines = if (small) 1 else 2)
-                    Text(Progress.main(item), style = style(WMuted, 12), maxLines = 1)
+                val panel = if (look == WidgetStyle.GLASS) GlanceModifier.cornerRadius(18.dp).background(Color(look.panel)).padding(horizontal = 10.dp, vertical = 6.dp) else GlanceModifier
+                Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight().then(panel), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${item.moment.emoji} NOW · ${item.moment.label.uppercase()}" + (if (sample) " · sample art" else ""), style = style(if (look == WidgetStyle.MINIMAL) muted else accent, 11, true), maxLines = 1)
+                    Text(item.title, style = style(text, if (small) 15 else 19, true), maxLines = if (small) 1 else 2)
+                    Text(WidgetWording.progress(item), style = style(muted, 12), maxLines = 1)
                     if (!small) {
                         Spacer(GlanceModifier.height(4.dp))
-                        Text(pick?.reason ?: "", style = style(WFaint, 11), maxLines = 2)
+                        Text(pick?.reason ?: "", style = style(if (look == WidgetStyle.COZY) WFaint else muted, 11), maxLines = 2)
                     }
                     Progress.fraction(item)?.let { f ->
                         Spacer(GlanceModifier.height(6.dp))
-                        LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(5.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
+                        LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(if (look == WidgetStyle.MINIMAL) 3.dp else 5.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
                     }
                     Spacer(GlanceModifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (st.undoVisible) UndoPill(st.settings.undoLabel, accent)
-                        else {
-                            PlusCircle(item, accent, if (small) 34.dp else 42.dp)
-                            val ext = externalIntent(c, item.moment, st.settings, item.id)
-                            if (ext != null) {
-                                Spacer(GlanceModifier.width(8.dp))
-                                Box(
-                                    modifier = GlanceModifier.cornerRadius(20.dp).background(Color(0x33FFFFFF)).clickable(actionStartActivity(ext)).padding(horizontal = 12.dp, vertical = 8.dp),
-                                ) { Text(when (item.moment) { Moment.CAR -> "Open Listen"; Moment.BEDTIME -> "Open Nuvio"; else -> "Open Mihon" }, style = style(WText, 12, true)) }
-                            }
-                        }
-                    }
+                    NowActions(st, item, accent, plus, small, text)
+                }
+            }
+        }
+    }
+
+    /** +1 (not for the car pick while driving, D461) or Undo, and the Open Listen / Mihon / Nuvio button. */
+    @Composable
+    private fun NowActions(st: WidgetState, item: com.hobbies.tracker.data.Item, accent: Color, plus: Boolean, small: Boolean, text: Color) {
+        val c = LocalContext.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (st.undoVisible) UndoPill(st.settings.undoLabel, accent)
+            else {
+                if (plus) PlusCircle(item, accent, if (small) 34.dp else 42.dp)
+                val ext = externalIntent(c, item.moment, st.settings, item.id)
+                if (ext != null) {
+                    if (plus) Spacer(GlanceModifier.width(8.dp))
+                    Box(
+                        modifier = GlanceModifier.cornerRadius(20.dp).background(Color(0x33FFFFFF)).clickable(actionStartActivity(ext)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) { Text(when (item.moment) { Moment.CAR -> "Open Listen"; Moment.BEDTIME -> "Open Nuvio"; else -> "Open Mihon" }, style = style(text, 12, true)) }
                 }
             }
         }
@@ -169,33 +219,58 @@ class MomentWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(-1)
-        val moment = context.repo.prefs.widgetMoment(appWidgetId) ?: Moment.QUICK
+        val chosen = context.repo.prefs.widgetMoment(appWidgetId)
         val initial = WidgetData.load(context)
         provideContent {
             val flow = remember { WidgetData.flow(context) }
             val st by flow.collectAsState(initial)
-            GlanceTheme { Content(st, moment) }
+            val p = currentState<Preferences>()
+            val lab = WidgetLooks.isLab(p)
+            // Hobbies Test Widget lab previews have no chosen moment: they show the first moment with a pick.
+            val moment = chosen ?: (if (lab) Moment.entries.firstOrNull { st.item(it) != null } else null) ?: Moment.QUICK
+            GlanceTheme { Content(st, moment, WidgetStyle.of(p[WidgetLooks.KEY]), lab) }
         }
     }
 
     @Composable
-    private fun Content(st: WidgetState, m: Moment) {
+    private fun Content(st: WidgetState, m: Moment, wanted: WidgetStyle, lab: Boolean) {
         val c = LocalContext.current
         val item = st.item(m)
         val accent = Color(m.color)
         val size = LocalSize.current
+        val stand = if (item != null && st.covers[item.id] == null) WidgetLooks.sampleCover(c, lab) else null
+        val cover = item?.let { st.covers[it.id] } ?: stand?.first
+        val blur = item?.let { st.blurred[it.id] } ?: stand?.second
+        val look = WidgetLooks.draw(WidgetKind.MOMENT, wanted, when (wanted) {
+            WidgetStyle.GLASS -> listOf(blur)
+            WidgetStyle.MINIMAL -> emptyList()
+            else -> listOf(cover, WidgetLooks.scrim())
+        })
+        val text = Color(look.text)
+        // D461: no +1 on the car tile while driving (Undo still shows after a +1).
+        val plus = item != null && WidgetLooks.showPlus(m, WidgetLooks.driving(st))
+        if (item != null) { if (plus) WidgetLooks.plusShown++ else WidgetLooks.plusHidden++ }
         Box(
-            modifier = GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(WCard)
+            modifier = GlanceModifier.fillMaxSize().cornerRadius(if (look == WidgetStyle.MINIMAL) 20.dp else 24.dp).background(if (look == WidgetStyle.MINIMAL) Color(look.bg) else WCard)
                 .clickable(actionStartActivity(item?.let { externalIntent(c, m, st.settings, it.id) } ?: openItemIntent(c, item?.id))),
         ) {
-            val cover = item?.let { st.covers[it.id] }
-            if (cover != null) Image(ImageProvider(cover), contentDescription = item.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
-            else Box(modifier = GlanceModifier.fillMaxSize().background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) { Text(m.emoji, style = style(WText, 32)) }
-            Image(ImageProvider(Art.scrim()), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+            when (look) {
+                WidgetStyle.GLASS -> {
+                    if (blur != null) Image(ImageProvider(blur), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    else Box(modifier = GlanceModifier.fillMaxSize().background(accent.copy(alpha = 0.25f))) {}
+                    Box(modifier = GlanceModifier.fillMaxSize().background(Color(0x40120E18))) {}
+                }
+                WidgetStyle.MINIMAL -> {}
+                else -> {
+                    if (cover != null) Image(ImageProvider(cover), contentDescription = item?.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    else Box(modifier = GlanceModifier.fillMaxSize().background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) { Text(m.emoji, style = style(WText, 32)) }
+                    Image(ImageProvider(WidgetLooks.scrim()), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+                }
+            }
             Column(modifier = GlanceModifier.fillMaxSize().padding(10.dp)) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = GlanceModifier.cornerRadius(10.dp).background(Color(0x99130F1A)).padding(horizontal = 7.dp, vertical = 3.dp)) {
-                        Text(m.emoji, style = style(WText, 12))
+                        Text(m.emoji + (if (stand != null && look != WidgetStyle.MINIMAL) " sample art" else ""), style = style(WText, 12))
                     }
                     Spacer(GlanceModifier.defaultWeight())
                     if (item != null) {
@@ -203,23 +278,26 @@ class MomentWidget : GlanceAppWidget() {
                         if (st.undoVisible) Box(
                             modifier = GlanceModifier.cornerRadius(14.dp).background(Color(0xCC130F1A)).padding(horizontal = 8.dp, vertical = 5.dp),
                         ) { Text("Undo", style = style(accent, 11, true)) }
-                        else PlusCircle(item, accent, 34.dp, clickable = false)
+                        else if (plus) PlusCircle(item, accent, 34.dp, clickable = false)
                     }
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 // P4-03 (D102): a tile of a switched-off moment says so (its books are archived, not gone).
                 val off = m in st.settings.ui.offMoments
-                Text(item?.title ?: if (off) "${m.label} is off" else "Nothing picked", style = style(WText, if (size.width < 140.dp) 12 else 14, true), maxLines = 2)
-                if (item != null) {
-                    Text(Progress.short(item), style = style(accent, 11, true), maxLines = 1)
-                    Progress.fraction(item)?.let { f ->
-                        Spacer(GlanceModifier.height(4.dp))
-                        LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(3.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
+                val panel = if (look == WidgetStyle.GLASS) GlanceModifier.fillMaxWidth().cornerRadius(14.dp).background(Color(look.panel)).padding(horizontal = 8.dp, vertical = 5.dp) else GlanceModifier.fillMaxWidth()
+                Column(modifier = panel) {
+                    Text(item?.title ?: if (off) "${m.label} is off" else "Nothing picked", style = style(text, if (size.width < 140.dp) 12 else 14, true), maxLines = 2)
+                    if (item != null) {
+                        Text(WidgetWording.progress(item), style = style(if (look == WidgetStyle.MINIMAL) Color(look.muted) else accent, 11, true), maxLines = 1)
+                        Progress.fraction(item)?.let { f ->
+                            Spacer(GlanceModifier.height(4.dp))
+                            LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(3.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
+                        }
                     }
                 }
             }
             // P7-09a A11Y-2: a 48 dp touch box over the small +1 / Undo in the corner (the tile's top row keeps its size).
-            if (item != null) Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+            if (item != null && (plus || st.undoVisible)) Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
                 val spoken = if (st.undoVisible) "Undo the last +1" else com.hobbies.tracker.ui.screens.plusSpoken(item.type.plusLabel, item.title)
                 Box(
                     modifier = GlanceModifier.width(if (st.undoVisible) 64.dp else WidgetTouch).height(WidgetTouch)
@@ -247,9 +325,17 @@ class MomentWidgetConfigActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val settings by repo.prefs.flow.collectAsState(initial = null)
                 val off = settings?.ui?.offMoments ?: emptySet()
+                // P7-07 (D462): this tile's look, saved together with the moment (Cozy dark unless changed).
+                var look by remember { mutableStateOf(WidgetStyle.DEFAULT) }
+                androidx.compose.runtime.LaunchedEffect(appWidgetId) { look = WidgetLooks.get(this@MomentWidgetConfigActivity, appWidgetId) }
                 LazyColumn(Modifier.fillMaxSize().background(C.Bg)) {
                     item {
                         androidx.compose.material3.Text("Which moment should this tile show?", color = C.Text, fontSize = 20.sp, modifier = Modifier.fillMaxWidth().padding(20.dp))
+                    }
+                    item {
+                        androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp)) {
+                            LookChoices("Look", WidgetKind.MOMENT, look) { look = it }
+                        }
                     }
                     // P4-03 (D102): a switched-off moment can't be chosen for a tile (its existing tiles say it is off).
                     items(Moment.entries.toList().filter { it !in off }) { m ->
@@ -260,6 +346,7 @@ class MomentWidgetConfigActivity : ComponentActivity() {
                                 .clickable {
                                     scope.launch {
                                         repo.prefs.setWidgetMoment(appWidgetId, m)
+                                        WidgetLooks.set(this@MomentWidgetConfigActivity, appWidgetId, look)
                                         runCatching {
                                             val gid = GlanceAppWidgetManager(this@MomentWidgetConfigActivity).getGlanceIdBy(appWidgetId)
                                             MomentWidget().update(this@MomentWidgetConfigActivity, gid)
@@ -288,19 +375,22 @@ class StreakWidget : GlanceAppWidget() {
         provideContent {
             val flow = remember { WidgetData.flow(context) }
             val st by flow.collectAsState(initial)
-            GlanceTheme { Content(st) }
+            GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY])) }
         }
     }
 
     @Composable
-    private fun Content(st: WidgetState) {
+    private fun Content(st: WidgetState, wanted: WidgetStyle) {
         val c = LocalContext.current
         val size = LocalSize.current
         val goal = st.settings.dailyGoal
         val today = st.snap.momentsToday
         val part = DayPart.of(st.now)
-        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(WBg).clickable(actionStartActivity(whatNowIntent(c)))) {
-            Image(ImageProvider(Art.background(part, 240, 60)), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+        val bg = if (wanted == WidgetStyle.MINIMAL) null else Art.background(part, 240, 60)
+        val look = WidgetLooks.draw(WidgetKind.STREAK, wanted, listOf(bg))
+        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(Color(look.bg)).clickable(actionStartActivity(whatNowIntent(c)))) {
+            if (bg != null && look != WidgetStyle.MINIMAL) Image(ImageProvider(bg), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+            if (look == WidgetStyle.GLASS) Box(modifier = GlanceModifier.fillMaxSize().background(Color(look.panel))) {}
             Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(contentAlignment = Alignment.Center, modifier = GlanceModifier.size(44.dp)) {
                     Image(ImageProvider(Art.ring(c, today, goal)), contentDescription = "Daily goal", modifier = GlanceModifier.fillMaxSize())
@@ -309,7 +399,8 @@ class StreakWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.width(10.dp))
                 Column {
                     Text("🔥 ${st.snap.currentStreak}", style = style(WAmber, 17, true))
-                    Text(if (st.snap.freezeUsedThisWeek) "❄️ freeze used" else "day streak", style = style(WMuted, 11))
+                    // P7-07 (I12): the streak tier from the snapshot; a newer rule version shows only "day streak".
+                    Text(if (st.snap.freezeUsedThisWeek) "❄️ freeze used" else WidgetWording.tierBadge(st.streakTier) ?: "day streak", style = style(Color(look.muted), 11))
                 }
                 if (size.width >= 240.dp) {
                     Spacer(GlanceModifier.width(12.dp))
