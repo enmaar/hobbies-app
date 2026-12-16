@@ -341,11 +341,31 @@ object HeroCreator {
 
     // ------------------------------------------------------------------ pictures on screen
 
-    /** The picture's bitmap when it is READY in the library, else null (the class look is shown instead). */
-    suspend fun bitmap(c: Context, p: IdentityPicture?): Bitmap? {
+    /**
+     * The picture's bitmap when it is READY in the library, else null (the class look is shown instead). [maxSide] (P7-09d,
+     * PERF-12): a thumbnail is decoded at a power-of-two smaller size so its longer side is still at least [maxSide] pixels,
+     * never the full painting; null = full size (the Hero scene figure).
+     */
+    suspend fun bitmap(c: Context, p: IdentityPicture?, maxSide: Int? = null): Bitmap? {
         if (p == null || !Libraries.exists(c)) return null
         val f = runCatching { Libraries.get(c).openReady(p.assetId, p.version) }.getOrNull() ?: return null
-        return runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull()
+        return runCatching { decode(f.path, maxSide) }.getOrNull()
+    }
+
+    private fun decode(path: String, maxSide: Int?): Bitmap? {
+        if (maxSide == null) return BitmapFactory.decodeFile(path)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) })
+    }
+
+    /** P7-09d (PERF-12): the largest power of two that keeps the longer side at least [maxSide] (1 when unknown or small). */
+    fun sampleSize(w: Int, h: Int, maxSide: Int): Int {
+        if (w <= 0 || h <= 0 || maxSide <= 0) return 1
+        val longer = maxOf(w, h)
+        var n = 1
+        while (longer / (n * 2) >= maxSide && n < 64) n *= 2
+        return n
     }
 
     /**
