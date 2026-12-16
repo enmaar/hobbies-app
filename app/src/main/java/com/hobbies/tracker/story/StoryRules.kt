@@ -128,6 +128,9 @@ object StoryRules {
 
     /** The first prepared node of the entitlement's arc and class, in story order, that no other entitlement waits for. */
     private fun nextNode(s: StoryState, e: Entitlement): Node? {
+        // P6-01p review: a scene is written for its own event and bound to it by the scene writer, never picked here,
+        // so a scene left over by an undone event can't be handed to another one. (No scene producer exists before P6-01a.)
+        if (e.cls == SCENE) return null
         val taken = s.ents.filter { it.id != e.id && it.state == BOUND }.mapNotNull { it.node }.toSet()
         return s.nodes.filter { it.arc == e.arc && it.cls == e.cls && it.state == PREPARED && it.id !in taken && routeOpen(s, it) }
             .minWithOrNull(compareBy({ it.position }, { it.id }))
