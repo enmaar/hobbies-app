@@ -940,6 +940,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Closeout review N2 (info): story.db reading now checks today's rules, so a stored canon that fails a later, stricter rule would block reading (and backups) until fixed: any new story rule needs a matching upgrade or a "from" date.
 - Review B F4: restoring a format 16–26 backup with a story turns the stored engine off (exact restore, no `scenesFrom` in version 1), while a pre-16 backup keeps the phone's clock. Both defensible; revisit when the engine has a real-app switch.
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
+
 ## P7-04a (hero sync contract, 2026-12-16)
 | ID | Finding | Sev | Target |
 |---|---|---|---|
@@ -948,3 +949,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-04a-3 | `heroNewer` stays set when the newer online hero row is later deleted (pull skips deleted hero rows): hero push and "Replace my online profile" stay refused until a hero row arrives again or a recovery resets it. Safe direction; no client deletes rpg rows. | L | P7-04b (server refuses rpg deletes) |
 | P7-04a-4 | The server's delete path skips the rpg writer check (`p406_ids_wire.sql`: `if v_mode = 'delete' then continue;` before it), so any signed-in client could tombstone `rpg/*`. The phone now sends the hero alone past a deleted view row; the server should refuse rpg deletes. | L | P7-04b server drafts (rule-8 card at P7-13) |
 | P7-04a-5 | Golden test never feeds an online ledger (the helper strips it; `Ledger.forCloud` never sends one) and does not use the `b04b`/`p4-06` fixtures the design names (it uses 7 others + formats 14-26). | L | Next hero-format batch |
+
+## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| scope (D556 pick 4) | A11Y-5 outside the title page: roles/click labels/selected state in `Library.kt`, `Hero.kt`, `Sheets.kt`, `InterceptActivity.kt` and the `BossDefeated.kt` rating stars (`stateDescription`) | L | P7-09 proper, after #149/#155 merge |
+| scope (D556 pick 4) | A11Y-6 in `Library.kt` (switch rows read twice) and A11Y-11 (Stats weekday column fixed 30×120 dp, `maxLines = 1` titles) | L | P7-09 proper, after #155 merges |
+| scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition) and PERF-7 rest (widgets' own snapshot collectors and forced updates) | L | P7-09 proper |
+| review A6 / B5 | Several P7-09d tests only read source text; the repo has no Robolectric/Compose semantics harness to check toggleable, checkbox and stepper nodes, `CoverCache.blurFor` or the `forItem` query on a real database | L | P7-09 proper / P7-11 (test harness decision) |
