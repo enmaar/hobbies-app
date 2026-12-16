@@ -239,7 +239,8 @@ object StoryRules {
         val n = s.node(nodeId) ?: throw StoryError("prepare:no-node")
         if (n.state != PLANNED && n.state != PREPARED) throw StoryError("prepare:state")
         val canon = s.canon + 1
-        return s.copy(canon = canon, nodes = s.nodes.map { if (it.id == nodeId) it.copy(state = PREPARED, text = text, assets = assets, canon = canon) else it })
+        // D241: new text, so the old provenance no longer describes it (the desk sets the new `src` in the same change).
+        return s.copy(canon = canon, nodes = s.nodes.map { if (it.id == nodeId) it.copy(state = PREPARED, text = text, assets = assets, canon = canon, src = null) else it })
     }
 
     /** A new version of a fact, introduced by a node nobody has read yet (so visible canon never changes behind the reader). */
@@ -314,6 +315,10 @@ object StoryRules {
      */
     fun transitionProblem(old: StoryState, new: StoryState): String? {
         if (old.active && new.storyFrom != old.storyFrom) return "storyFrom"
+        if (old.scenesFrom > 0 && new.scenesFrom != old.scenesFrom) return "scenesFrom"
+        // D447: a writer request is never forgotten, and a settled one never changes (tries and duplicate checks stay true).
+        for (t in old.tickets) { val u = new.tickets.firstOrNull { it.job == t.job } ?: return "ticket-removed"
+            if (u.target != t.target || u.node != t.node || (t.state != TICKET_OPEN && u != t)) return "ticket-changed" }
         if (new.canon < old.canon) return "canon"
         if (!new.arcs.map { it.id }.containsAll(old.arcs.map { it.id })) return "arc-removed"
         for (e in old.ents) { val n = new.ent(e.id) ?: return "ent-removed"; if (e.state == UNLOCKED && n != e) return "ent-unlocked-changed" }
@@ -337,8 +342,10 @@ object StoryRules {
 
     /** Why a canon is invalid on its own (a backup section or a write), or null. */
     fun problem(s: StoryState): String? {
-        if (s.version != 1) return "version"
+        if (s.version != StoryState.VERSION) return "version"
         if (s.storyFrom < 0 || s.canon < 1) return "header"
+        // D243: the engine's scene clock exists only on a switched-on story.
+        if (s.scenesFrom < 0 || (s.scenesFrom > 0 && !s.active)) return "scenes-from"
         if (s != s.sorted()) return "order"
         fun dup(ids: List<String>) = ids.size != ids.toSet().size
         if (dup(s.arcs.map { it.id }) || dup(s.ents.map { it.id }) || dup(s.nodes.map { it.id }) || dup(s.facts.map { it.id }) ||
@@ -367,7 +374,9 @@ object StoryRules {
             if (n.deps.any { s.node(it) == null } || n.facts.any { f -> s.facts.none { it.id == f } }) return "node-ref"
             n.route?.let { r -> if (s.choice(r.choice)?.options?.contains(r.option) != true) return "node-route" }
             if (n.media != null && (n.media.itemId <= 0 || n.media.run < 1)) return "node-media"
+            d241Problem(n)?.let { return it }
         }
+        ticketProblem(s)?.let { return it }
         for (f in s.facts) {
             if (!isMinted(f.id, FACT) || f.kind !in FACT_KINDS || f.versions.isEmpty()) return "fact"
             if (f.versions.map { it.v } != (1..f.versions.size).toList() || f.versions.any { it.vis !in VIS || s.node(it.by) == null }) return "fact-version"
@@ -401,6 +410,48 @@ object StoryRules {
             if (parts.size != 3 || item == null || item <= 0 || run == null || run < 1) return "ent-id"
             if (e.arc != titleArc(item) || e.cls != CHAPTER) return "ent-finish"
         }
+        return null
+    }
+
+    // ---------------------------------------------------------------- D241 node fields and D447 desk tickets
+
+    /** The node languages the story knows (D241: English only now; a new language is a new validator rule, not data). */
+    val LANGS = setOf("en")
+    const val MAX_PANELS = 24
+    const val MAX_PANEL_TEXT = 2_000
+    const val MAX_PANEL_LINES = 12
+    const val JOB = "job"; const val ASSET = "ast"
+    const val TICKET_OPEN = "OPEN"; const val TICKET_STORED = "STORED"; const val TICKET_REFUSED = "REFUSED"; const val TICKET_CANCELLED = "CANCELLED"
+    val TICKET_STATES = setOf(TICKET_OPEN, TICKET_STORED, TICKET_REFUSED, TICKET_CANCELLED)
+
+    /** Why a node's D241 fields are invalid, or null. */
+    private fun d241Problem(n: Node): String? {
+        if (n.lang !in LANGS) return "node-lang"
+        n.src?.let { if (!isMinted(it.job, JOB) || it.check !in 1..DraftCheck.VERSION) return "node-src" }
+        if (n.panels.size > MAX_PANELS) return "node-panels"
+        for (p in n.panels) {
+            if (p.asset != null && !isMinted(p.asset, ASSET)) return "node-panels"
+            if (p.alt.length > MAX_PANEL_TEXT || p.caption.length > MAX_PANEL_TEXT || p.lines.size > MAX_PANEL_LINES) return "node-panels"
+            if (p.lines.any { it.speaker.isBlank() || it.speaker.length > 64 || it.text.isBlank() || it.text.length > MAX_PANEL_TEXT }) return "node-panels"
+        }
+        return null
+    }
+
+    /**
+     * Why the desk tickets are invalid, or null (D447): minted job and target ids, each used once; a known node; at most one
+     * open request per node; a node's `src` names a stored ticket of that same node;
+     * at most [StoryDesk.MAX_TRIES] refused tries per node.
+     */
+    private fun ticketProblem(s: StoryState): String? {
+        if (s.tickets.isNotEmpty() && !s.active) return "ticket"
+        if (s.tickets.map { it.job }.toSet().size != s.tickets.size || s.tickets.map { it.target }.toSet().size != s.tickets.size) return "ticket-dup"
+        for (t in s.tickets) {
+            if (!isMinted(t.job, JOB) || !isMinted(t.target, ASSET) || t.state !in TICKET_STATES || s.node(t.node) == null) return "ticket"
+        }
+        for (n in s.nodes) n.src?.let { src -> if (s.tickets.none { it.job == src.job && it.node == n.id && it.state == TICKET_STORED }) return "ticket-src" }
+        val open = s.tickets.filter { it.state == TICKET_OPEN }.map { it.node }
+        if (open.size != open.toSet().size) return "ticket-open"
+        if (s.tickets.filter { it.state == TICKET_REFUSED }.groupingBy { it.node }.eachCount().values.any { it > StoryDesk.MAX_TRIES }) return "ticket-tries"
         return null
     }
 

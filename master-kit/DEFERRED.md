@@ -892,3 +892,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | ID | Finding | Sev | Target |
 |---|---|---|---|
 | A-1 / B-3 | The number gates in `smoke.sh` (`>= 190/228/333`, `< 256`) and `0070-B20.sh` still assume tag numbers form one app line; D540 filters only lab lines that split off before P4-11. A lab branch cut after P4-11 that lacks a later-gated hook would slip through. Use "candidate is an ancestor of integration or contains its merge-base with HEAD", or one anchor commit per highest gate. | L | Next smoke.sh tooling pass |
+
+## P6-01a turn 2 (story version 2, format 27), 2026-12-16 (for P6-01b / P6-03 activation)
+- The stored engine's unlocked scenes don't feed the P6-03 reveal yet (the Hobbies Test shadow does); wire them when the reveal goes live.
+- With story jobs in the P4-13 queue (P6-01b), an OPEN ticket restored from an older backup can name a job the queue doesn't have: close it as CANCELLED on start-up (never resend blindly).
+- D242 job wire v2 (text result, size cap, sha256, golden fixtures on both sides) moved here from P6-01a (D447).

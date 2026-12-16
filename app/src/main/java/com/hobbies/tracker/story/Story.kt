@@ -1,6 +1,7 @@
 package com.hobbies.tracker.story
 
 import android.content.Context
+import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpgStore
 import kotlinx.coroutines.sync.Mutex
@@ -38,12 +39,15 @@ object Story {
     suspend fun reconcile(c: Context): List<UnlockRecord> = fixedCodes {
         val guard = com.hobbies.tracker.backup.RestoreGuard
         if (!exists(c)) return@fixedCodes emptyList()
+        upgradeIfNeeded(c)
         // Read the hero and titles of THIS save: a restore that starts after this point bumps the generation, and the
         // result is then dropped inside the lock (a restore replaces the canon under the same lock), so chapters owed
         // by the save before a restore never land in the restored story.
         // Generation first, then the guard (the RestoreEpoch order): a restore starting between them is still caught.
         val gen = guard.generation
         if (guard.active) return@fixedCodes emptyList()
+        val now = System.currentTimeMillis()
+        val inputs = if (engineAllowed) StoryInputs.gather(c, now) else null
         val hero = c.rpgStore.state.value
         val seen = c.repo.allItemsOnce().mapNotNull { i ->
             StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) }
@@ -52,11 +56,99 @@ object Story {
             if (guard.active || guard.generation != gen) return@withLock emptyList()
             val st = store(c)
             val old = st.read()
-            val (new, events) = StoryRules.reconcile(old, StoryRules.triggers(hero), seen, System.currentTimeMillis())
+            // P6-01a turn 2 (D447): with the engine on, the whole pass (reconcile, scenes, plan, mock writer through the
+            // validator, reconcile) is stored in this one write; text, `src`, tickets and unlocks land together or not at all.
+            val (new, events) = if (inputs != null && old.scenesFrom > 0) {
+                val p = StoryEngine.passStored(old, inputs.of(old, old.scenesFrom), StoryEngine.MockStoryWriter) { kind -> Ids.minted(kind) }
+                p.state to p.unlocks
+            } else StoryRules.reconcile(old, StoryRules.triggers(hero), seen, now)
             if (new != old) st.write(new)
             events
         }
     }
+
+    /**
+     * P6-01a turn 2: the stored engine runs only in Hobbies Test (its writer is the free local mock; a real writer and the
+     * real-app switch come with P6-01b, D248). In the real app a canon with `scenesFrom` set is reconciled as before.
+     */
+    val engineAllowed: Boolean get() = com.hobbies.tracker.BuildConfig.IS_TEST
+
+    /** The safety-copy tag written before the story's one-time rewrite as version 2 and before the engine's switch-on (D448). */
+    const val SAFETY_TAG = "p601a"
+
+    /** Hobbies Test only: the next story safety copy fails (device check of the fail-closed path). */
+    @Volatile internal var failNextCopyForTest = false
+
+    /**
+     * D448: a story.db written by P5-01 (version 1) is rewritten as version 2 once, after a checked safety copy of the
+     * whole phone; if the copy fails nothing is rewritten and the story waits (fail closed, [StoryError] "upgrade:no-copy").
+     * The copy is made outside the story lock (it reads the story itself).
+     */
+    private suspend fun upgradeIfNeeded(c: Context) {
+        if (lock.withLock { store(c).storedVersion() } != 1) return
+        copyFirst(c)
+        lock.withLock {
+            if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
+            val st = store(c)
+            if (st.storedVersion() == 1) st.write(st.read())
+        }
+    }
+
+    private suspend fun copyFirst(c: Context) {
+        try {
+            if (failNextCopyForTest) { failNextCopyForTest = false; error("test") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(c, SAFETY_TAG)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("upgrade:no-copy") }
+    }
+
+    /**
+     * P6-01a turn 2 (Hobbies Test only, D401 pattern): switches the stored engine on: `scenesFrom` (D243) is stamped once,
+     * after a checked safety copy (fail closed: no copy, no switch). [scenesFromOverride] lets a device check count earlier
+     * achievements. Returns false when not allowed or the copy failed; true when on (also when it already was).
+     */
+    suspend fun engineOn(c: Context, now: Long = System.currentTimeMillis(), scenesFromOverride: Long? = null): Boolean {
+        if (!engineAllowed || com.hobbies.tracker.backup.RestoreGuard.active) return false
+        return fixedCodes {
+            if (exists(c)) upgradeIfNeeded(c)
+            if (readForBackup(c).scenesFrom > 0) return@fixedCodes true
+            if (exists(c)) copyFirst(c)
+            update(c) { s -> if (s.scenesFrom > 0) s else StoryEngine.switchOn(s, (scenesFromOverride ?: now).coerceAtMost(now)) }
+            true
+        }
+    }
+
+    /**
+     * Hobbies Test only (D448 device check): a story.db as P5-01 left it (version 1), from [s] (story switched on, no
+     * engine). Refused when a story.db exists or in the real app.
+     */
+    internal suspend fun seedV1ForTest(c: Context, s: StoryState): Boolean {
+        if (!engineAllowed || exists(c)) return false
+        fixedCodes { lock.withLock { (store(c) as RoomStoryStore).putV1ForTest(s) } }
+        return true
+    }
+
+    /** P6-01a turn 2: numbers only about the stored canon, for the Hobbies Test device check (never a text or an id). */
+    data class EngineReport(
+        val on: Boolean, val stored: Int, val planned: Int, val prepared: Int, val read: Int, val owed: Int, val scenes: Int,
+        val tickets: Int, val openTickets: Int, val withSrc: Int, val refused: Int, val valid: String, val leak: Boolean,
+    )
+
+    suspend fun engineReport(c: Context): EngineReport = fixedCodes {
+        val v = if (exists(c)) lock.withLock { store(c).storedVersion() } else 0
+        val s = readForBackup(c)
+        val view = StoryRules.view(s)
+        val shown = view.nodes.map { it.text } + view.facts.map { it.text }
+        EngineReport(
+            on = s.scenesFrom > 0, stored = v, planned = s.nodes.count { it.state == StoryRules.PLANNED },
+            prepared = s.nodes.count { it.state == StoryRules.PREPARED }, read = s.nodes.count { StoryRules.unlocked(it) }, owed = view.owed,
+            scenes = view.nodes.count { it.kind == "SCENE" }, tickets = s.tickets.size, openTickets = s.tickets.count { it.state == StoryRules.TICKET_OPEN },
+            withSrc = s.nodes.count { it.src != null }, refused = s.tickets.count { it.state == StoryRules.TICKET_REFUSED },
+            valid = StoryRules.problem(s) ?: "ok", leak = DraftCheck.lockedPhrases(s).any { h -> shown.any { it.contains(h) } },
+        )
+    }
+
+    /** P6-01a turn 2: the stored engine's scene clock (0 = off). A number only. */
+    suspend fun scenesFrom(c: Context): Long = if (!exists(c)) 0 else fixedCodes { lock.withLock { store(c).read() }.scenesFrom }
 
     /**
      * P6-04a: the locked names and phrases ([DraftCheck.lockedPhrases]), for the talk check only: a line that contains
@@ -70,7 +162,7 @@ object Story {
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("io") }
 
     /** Changes the canon through one rule function, checked by [StoryRules.transitionProblem] in the same transaction. */
-    internal suspend fun update(c: Context, f: (StoryState) -> StoryState): StoryState = fixedCodes { lock.withLock {
+    internal suspend fun update(c: Context, f: (StoryState) -> StoryState): StoryState = fixedCodes { if (exists(c)) upgradeIfNeeded(c); lock.withLock {
         if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
         val st = store(c)
         val new = f(st.read()).sorted()

@@ -1,0 +1,60 @@
+# P6-01a report, turn 2 (save chain): the story engine stored in story.db
+
+**Batch:** P6-01a turn 2 (D445 split), design `reports/P6-01_P6-04_design.md` §3.1, decisions D241, D243, D445, D447, D448.
+GO 2026-12-16 16:24 UTC (coordinator relay of the owner's standing "start the next save-chain batch automatically", after
+P5-14b #173 merged). **Risk:** RISKY (D144: new backup format 27, story.db rewrite = migration). Touches the save format,
+so it gets the two internal reviewers plus one external ChatGPT review (rule 19). **Branch:** `claude/project-thread-l40vrf`.
+
+## What was built
+- **Story version 2** (`story/StoryModel.kt`, D241/D447): a node gets `lang` (`en` only), `src` (`Src(job, check)`: the
+  writer job id and the `DraftCheck.VERSION` that passed the text) and `panels` (`Panel(asset, alt, caption, lines)`,
+  `PanelLine(speaker, text)`); the canon gets `scenesFrom` (D243, set once) and `tickets` (`DeskTicket(job, target, node,
+  state)`, OPEN → STORED / REFUSED / CANCELLED, never removed). `StoryState.VERSION = 2`.
+- **Rules** (`StoryRules.problem` / `transitionProblem`): version 2 only; `scenesFrom` only on a switched-on story and set
+  once; `lang` known; `src` = a minted `job_` id with a known validator version, naming a STORED ticket of the same node;
+  panels bounded (24 panels, 12 lines, 2,000 chars, minted `ast_` ids, non-blank speakers); tickets with minted unique
+  job/target ids, a known node, at most one OPEN per node and at most 2 REFUSED per node (D154); a ticket is never removed
+  and a settled one never changes. An unlocked node's new fields can't change (the existing "node-changed" rule).
+- **Desk in the canon** (`StoryDesk`): the desk is its tickets (`Desk(tickets)`, the old maps are read-only views); a
+  stored draft sets the node's text, `src`, facts and its STORED ticket in one change; a refused one keeps its REFUSED
+  ticket (tries survive a restart); a duplicate delivery is a no-op also when the desk lost its tickets (`src` checked);
+  `prepare` clears an old `src`.
+- **Stored engine** (`StoryEngine.passStored`, `switchOn`, `chooseStored`; `Story.reconcile`, `Story.engineOn`;
+  `StoryInputs.kt`): the exact turn-1 pass on story.db's canon, its tickets and its `scenesFrom`, written in the same one
+  story.db transaction as before (all or nothing). Runs only in Hobbies Test with the free mock writer
+  (`Story.engineAllowed`); in the real app a canon with `scenesFrom` is reconciled as in P5-01 (real writer and real-app
+  switch: P6-01b, D248). The shadow (`StoryShadow`) and the stored engine share the input builder.
+- **Upgrade path (D448):** `StoryBackup.decode(section, format)`: formats 16–26 must hold version 1 in P5-01's exact
+  spelling (`encodeV1`; any new field or version 2 refuses the file), then are upgraded in memory (defaults only); format
+  27 must hold version 2. `StoryRows.read` reads a version-1 story.db the same way (no tickets or scene clock allowed in
+  it; unknown row kinds and future versions refused); `Story.upgradeIfNeeded` rewrites it as version 2 once, only after a
+  checked whole-phone safety copy (`before-p601a-…`); a failed copy leaves story.db untouched and the story waits
+  (`upgrade:no-copy`). `Story.engineOn` also makes a safety copy before stamping `scenesFrom`. A restore of a pre-16 backup
+  keeps `scenesFrom` like `storyFrom`.
+- **Backup format 27** (`BackupFormat.CURRENT`, format history text): older apps refuse it ("made by a newer version").
+- **D242 wire v2 moved to P6-01b** (D447): its first consumer is the real text writer; this batch changes one shared
+  contract (the save format) only.
+- Hobbies Test: hook `test_p601a store:get|on|on:all|run|failcopy|v1` (numbers only; `P601aHooks`), smoke section
+  `P6-01a2` (`scripts/smoke-sections/0711-P6-01a2.sh`, shard 6).
+
+## Evidence
+- Executed locally: full unit suite 2,260 tests, 0 failures, 10 skipped (as before). New `StorySaveV2Test` (9 tests): stored pass + provenance + settle, engine off/on and the scene clock,
+  tries/stored jobs/duplicates across a restart (rows round trip), branch cancel on a stored canon (AC2), invalid D241
+  fields and tickets, story.db rows v2 round trip and v1 upgrade/refusals, format 27 round trip + older app refuses,
+  every format 16–26 story section restores into version 2 and mixed/altered sections are refused (AC4).
+- Static checks: `check-story-wall.sh` (+ self-test), `ids-check.mjs`, `check-test-hooks.sh`, `smoke-select.sh --self-test`.
+- CI build + targeted emulator run `[smoke-only:P6-01a,P6-01a2]` on the head commit: see the PR (evidence of record).
+
+## D319 checklist (implementer's own answers; reviewers answer separately)
+R1 older data wins: a version-1 section/database is read strictly and upgraded with defaults only; nothing older is
+overwritten without a safety copy · R2 crash mid-save: one story.db transaction per pass; the v1 rewrite happens after a
+checked copy; a crash before it leaves the v1 rows readable · R3 paid twice: nothing paid (mock, €0); tickets keep tries
+and stored job ids across restarts and restores, duplicates are no-ops · R4 loose import: strict exact-spelling decode
+per format, unknown row kinds/versions refused · R5 ID stability: no new ID kind; existing ids unchanged; `job_`/`ast_`
+minted · R6 privacy: synthetic fixtures; no text leaves the phone; the hook prints numbers only.
+
+## Residual risks / deferred
+- The stored engine feeds no reveal yet (`StoryShadow.scenes` stays the P6-03 hook in Hobbies Test); wire the stored
+  scenes into the reveal with P6-01b/P6-03 activation.
+- OPEN tickets never persist with the in-pass mock writer; with the queue (P6-01b) an OPEN ticket restored from an older
+  backup may name a job the queue no longer has: P6-01b must close such tickets (no blind resend).
