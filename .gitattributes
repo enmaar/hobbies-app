@@ -1,0 +1,5 @@
+# D390: append-only registers. When two branches each add rows at the end, git keeps both sides instead of reporting a
+# conflict (built-in "union" driver; it applies to local merges such as a thread merging integration into its branch).
+# Only for files whose rows are added, never rewritten: a row edited on both sides would be kept twice.
+master-kit/DECISIONS.md merge=union
+master-kit/DEVELOPMENT_LOG.md merge=union

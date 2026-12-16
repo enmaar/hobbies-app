@@ -25,9 +25,32 @@ SMOKE_BASELINE_SHARD=1
 SMOKE_BASELINE_TAG=hobbies-test-228
 
 SMOKE_SCRIPT=${SMOKE_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/smoke.sh}
+# Each section is its own file, NNNN-<section>.sh, which smoke.sh sources in file-name order (smoke-sections/README.md).
+SMOKE_SECTIONS_DIR=${SMOKE_SECTIONS_DIR:-$(dirname "${BASH_SOURCE[0]}")/smoke-sections}
+
+# smoke_section_files: the section files, in the order smoke.sh runs them (the same glob as smoke.sh's loop).
+smoke_section_files() { local f; for f in "$SMOKE_SECTIONS_DIR"/[0-9][0-9][0-9][0-9]-*.sh; do [ -f "$f" ] && printf '%s\n' "$f"; done; }
 
 # The section names smoke.sh can skip or select, in order.
-smoke_sections() { grep -o '^if smoke_want "[^"]*"' "$SMOKE_SCRIPT" | cut -d'"' -f2; }
+smoke_sections() { local f; smoke_section_files | while read -r f; do grep -o '^if smoke_want "[^"]*"' "$f" | cut -d'"' -f2; done; }
+
+# smoke_layout_check: every section file holds exactly one section, named like the file; no section is named twice;
+# smoke.sh itself holds none (a section written there would run but could never be selected); Screenshots runs last.
+smoke_layout_check() {
+  local f base n names bad=0
+  [ -n "$(smoke_section_files)" ] || { echo "SMOKE LAYOUT ERROR: no section files in $SMOKE_SECTIONS_DIR"; return 2; }
+  while read -r f; do
+    base=$(basename "$f" .sh); n=$(grep -c '^if smoke_want "' "$f")
+    [ "$n" = 1 ] || { echo "SMOKE LAYOUT ERROR: $f holds $n sections (exactly one expected)"; bad=1; continue; }
+    [ "$(grep -o '^if smoke_want "[^"]*"' "$f" | cut -d'"' -f2)" = "${base#*-}" ] || { echo "SMOKE LAYOUT ERROR: $f's section is not named ${base#*-}"; bad=1; }
+    bash -n "$f" || { echo "SMOKE LAYOUT ERROR: $f is not valid bash"; bad=1; }
+  done < <(smoke_section_files)
+  names=$(smoke_sections | sort | uniq -d | tr '\n' ' ')
+  [ -z "$names" ] || { echo "SMOKE LAYOUT ERROR: sections named twice: $names"; bad=1; }
+  [ "$(grep -c '^if smoke_want "' "$SMOKE_SCRIPT")" = 0 ] || { echo "SMOKE LAYOUT ERROR: $SMOKE_SCRIPT holds a section; move it to its own file"; bad=1; }
+  [ "$(smoke_sections | tail -1)" = Screenshots ] || { echo "SMOKE LAYOUT ERROR: Screenshots must run last (9000-Screenshots.sh)"; bad=1; }
+  return $((bad * 2))
+}
 
 # smoke_shard_list <n>: the sections named for shard n.
 smoke_shard_list() { eval "printf '%s' \"\${SMOKE_SHARD_$1:-}\""; }
@@ -63,6 +86,7 @@ smoke_select() {
   SMOKE_SHARD=${SMOKE_SHARD:-0}
   case "$SMOKE_SHARD" in 0) ;; [1-9]) [ "$SMOKE_SHARD" -le "$SMOKE_SHARDS" ] || { echo "SMOKE SELECT ERROR: shard $SMOKE_SHARD of $SMOKE_SHARDS"; return 2; } ;;
     *) echo "SMOKE SELECT ERROR: bad shard '$SMOKE_SHARD'"; return 2 ;; esac
+  if [ -z "${SMOKE_LAYOUT_OK:-}" ]; then smoke_layout_check || return 2; SMOKE_LAYOUT_OK=1; fi
   if [ "$SMOKE_SHARD" != 0 ]; then smoke_shard_check || return 2; fi
   list=$(printf '%s' "$msg" | grep -o '\[smoke-only:[^]]*\]' | head -1 | sed 's/^\[smoke-only://; s/\]$//' | tr -d ' ')
   [ -z "$(printf '%s' "$msg" | grep -o '\[smoke-only:')" ] && return 0
@@ -103,6 +127,7 @@ smoke_self_test() {
   # The checks below set their own shard; the job's SMOKE_SHARD (CI sets 1..3) is put back at the end.
   local job_shard=${SMOKE_SHARD:-0}; SMOKE_SHARD=0
   t "smoke.sh has selectable sections" "$([ "$(smoke_sections | wc -l)" -ge 20 ] && echo yes)" "yes"
+  smoke_layout_check; t "one file per section, named like it; Screenshots last; none left in smoke.sh" "$?" "0"
   t "the core sections are never selectable" "$(smoke_sections | grep -c -E '^(Hero|No|First|B02b)$')" "0"
   smoke_select "P4-07 fixes [smoke]"; t "no list = full run" "$SMOKE_MODE" "full"
   smoke_want B17 > /dev/null; t "full run wants every section" "$?" "0"
@@ -151,7 +176,21 @@ smoke_self_test() {
   local keep=$SMOKE_SHARD_2; SMOKE_SHARD_2="$keep P4-7"; SMOKE_SHARD=2; smoke_select "x [smoke]" > /dev/null
   t "a shard list with an unknown name stops" "$?" "2"
   SMOKE_SHARD_2="$keep B17"; smoke_shard_check > /dev/null; t "a section named in two shards stops" "$?" "2"
-  SMOKE_SHARD_2=$keep; SMOKE_SHARD=$job_shard; smoke_select "" > /dev/null
+  SMOKE_SHARD_2=$keep
+  # The one-file-per-section layout: a wrong file must stop the run (checked on a copy, in a scratch folder).
+  local real_dir=$SMOKE_SECTIONS_DIR tmp; tmp=$(mktemp -d)
+  cp "$real_dir"/*.sh "$tmp"/; SMOKE_SECTIONS_DIR=$tmp
+  smoke_layout_check > /dev/null; t "layout: an exact copy passes" "$?" "0"
+  printf 'if smoke_want "ZZ-A"; then\n:\nfi\n' > "$tmp/0995-ZZ-B.sh"
+  smoke_layout_check > /dev/null; t "layout: a file whose section has another name stops" "$?" "2"
+  printf 'if smoke_want "ZZ-B"; then\n:\nfi\nif smoke_want "ZZ-C"; then\n:\nfi\n' > "$tmp/0995-ZZ-B.sh"
+  smoke_layout_check > /dev/null; t "layout: two sections in one file stops" "$?" "2"
+  printf 'if smoke_want "ZZ-B"; then\n:\nfi\n' > "$tmp/9500-ZZ-B.sh"; rm -f "$tmp/0995-ZZ-B.sh"
+  smoke_layout_check > /dev/null; t "layout: a section after Screenshots stops" "$?" "2"
+  rm -f "$tmp/9500-ZZ-B.sh"; cp "$tmp/0040-B17.sh" "$tmp/0045-B17.sh"
+  smoke_layout_check > /dev/null; t "layout: a section in two files stops" "$?" "2"
+  rm -rf "$tmp"; SMOKE_SECTIONS_DIR=$real_dir
+  SMOKE_SHARD=$job_shard; smoke_select "" > /dev/null
   echo "smoke-select self-test failures: $fails"
   return $fails
 }
