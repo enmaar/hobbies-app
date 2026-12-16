@@ -1,6 +1,6 @@
 # Media cards: cards from the title you are enjoying (DESIGN, read-only)
 
-Status: **design draft, waiting for owner cards** (2026-12-16). No code, no spending. D535–D539 reserved.
+Status: **design APPROVED by owner cards 2026-12-16 14:55–14:56 UTC** (D535–D538, picks D539). No code yet.
 Owner idea (2026-12-16): the media you consume unlocks cards *from that media*. Starting a title unlocks 5 cards, every 20 % unlocks 5 more. Rarity follows who the character is in its story (a party member is Common, the main villain Legendary, a superboss Deity). Some cards are won by progress, some sit in shop packs, some drop at random while you enjoy other media. Same look as the approved sticker remakes (D232 gold frame, rarity plate on top, name below, own lore scene, D318 cut-out figure).
 
 ## 1. Where it fits
@@ -32,8 +32,8 @@ Owner idea (2026-12-16): the media you consume unlocks cards *from that media*. 
 2. **Media cards B (LOW-RISK):** card book and shop screens for media sets, silhouettes for locked cards (spoiler-aware).
 3. **Media cards C (money):** list + painting through the paid picture route; needs its own envelope card and the P5-PICb switch-on.
 
-## 5. Open owner cards
-1. Card list source (AI automatic / AI + owner OK / fixed role rule).
-2. Split of each 5 (2/2/1 / all earned / 1/2/2).
-3. Story order (yes / mixed).
-4. Paid test set for one title (up to EUR 2 / 5 cards only / not now).
+## 5. Owner answers
+1. D535: AI drafts the list, fully automatic.
+2. D536: 2 earned, 2 shop, 1 random.
+3. D537: follow story order.
+4. D538: paid test set for one title, up to EUR 2 (30 cards).
