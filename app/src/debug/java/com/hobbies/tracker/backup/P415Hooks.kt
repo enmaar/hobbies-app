@@ -94,11 +94,13 @@ object P415Hooks {
                     val sync = app.cloud.outgoingForTest()
                     val status = app.cloud.statusTextForTest()
                     val w = com.hobbies.tracker.widget.WidgetData.load(app)
-                    // The widget's data without pictures and the clock (both unrelated to private data).
-                    val widget = "${w.active}|${w.snap}|${w.settings}"
-                    // Which widget part moved since the previous read (names only; P4-SAFE settle diagnosis).
+                    // The widget's data without pictures and the clock (both unrelated to private data). The snapshot's
+                    // readAt is the moment of THIS read (P5-02b closeout), so it is a clock too and left out; otherwise
+                    // two reads a second apart never match (P4-SAFE runs 49759686121, 49760657791).
+                    val widget = "${w.active}|${w.snap.copy(readAt = 0)}|${w.settings}"
+                    // Which widget part moved since the previous read (field names only, never values), for a failing P4-SAFE.
                     val parts = mapOf("active" to "${w.active}", "items" to "${w.snap.items}", "logs" to "${w.snap.logs}",
-                        "snap" to w.snap.copy(items = emptyList(), logs = emptyList()).toString(), "settings" to "${w.settings}")
+                        "snap" to w.snap.copy(items = emptyList(), logs = emptyList(), readAt = 0).toString(), "settings" to "${w.settings}")
                     if (lastWidget.isNotEmpty()) parts.forEach { (k, v) -> val o = lastWidget[k]; if (o != null && o != v) line("WIDGET_MOVED_$k", movedFields(o, v).joinToString("+")) }
                     lastWidget = parts
                     val jobs = com.hobbies.tracker.generation.Generation.get(app)?.jobs().orEmpty()
