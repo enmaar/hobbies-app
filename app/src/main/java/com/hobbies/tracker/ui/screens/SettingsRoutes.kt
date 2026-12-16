@@ -6,8 +6,50 @@ package com.hobbies.tracker.ui.screens
  * whether it comes from the menu, a deep link (open_route) or the back stack.
  */
 object SettingsRoutes {
-    val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about", "design", "artlab", "pictures", "genqueue", "workshop", "privatebox", "habits", "cinema", "storyengine", "characters", "paidpreview", "rituals", "village", "regions", "sanctuary")
-    private val testOnly = setOf("design", "artlab", "pictures", "genqueue", "privatebox", "cinema", "storyengine", "characters", "paidpreview", "village", "regions", "sanctuary")
+    // One entry per line, so parallel batches that each add a page don't collide on one long line.
+    val keys = listOf(
+        "profile",
+        "appearance",
+        "home",
+        "goals",
+        "car",
+        "bedtime",
+        "scroll",
+        "notifications",
+        "apps",
+        "widgets",
+        "backup",
+        "about",
+        "design",
+        "artlab",
+        "pictures",
+        "genqueue",
+        "workshop",
+        "privatebox",
+        "habits",
+        "cinema",
+        "storyengine",
+        "characters",
+        "paidpreview",
+        "rituals",
+        "village",
+        "regions",
+        "sanctuary",
+    )
+    private val testOnly = setOf(
+        "design",
+        "artlab",
+        "pictures",
+        "genqueue",
+        "privatebox",
+        "cinema",
+        "storyengine",
+        "characters",
+        "paidpreview",
+        "village",
+        "regions",
+        "sanctuary",
+    )
 
     /**
      * The top-level open_route targets (shortcuts, notifications, test scripts). P7-01 review F1: a new top-level screen
