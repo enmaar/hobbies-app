@@ -452,6 +452,14 @@ share() {  # $1 = the shared text (one argument), $2 = optional subject
 }
 has() { grep -c "$2" "smoke/$1-ui.xml" | tr -d ' '; }
 titles() { val "$(hook --es test_b19 count)" TITLES; }
+# One scroll down (content moves up) sized to the emulator screen: fixed coordinates like 540/1600 are off a 320x640
+# screen and silently do nothing.
+swipe_down_once() {
+  local W H
+  W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+  [ -z "$W" ] && { W=320; H=640; }
+  adb shell input swipe $((W / 2)) $((H * 80 / 100)) $((W / 2)) $((H * 30 / 100)) "${1:-400}"
+}
 fp() { val "$(hook --es test_fingerprint 1)" FINGERPRINT; }
 scroll_to() {
   # Screen size of the emulator (it can be small, e.g. 320x640), so swipes stay on the screen.
@@ -592,7 +600,7 @@ dump_ui after-begin-again
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null
 sleep 6
 adb exec-out screencap -p > smoke/stickers.png
-for i in 1 2 3 4; do adb shell input swipe 500 1500 500 500 300; sleep 1; done
+for i in 1 2 3 4; do swipe_down_once 300; sleep 1; done
 adb exec-out screencap -p > smoke/stickers-scrolled.png
 check stickers
 dump_ui stickers
@@ -1941,7 +1949,7 @@ p407 "no unexplained change" "$(val "$r" DRIFT)" "0"
 p407 "the ledger never goes to the cloud" "$(val "$r" CLOUD_HAS_NO_LEDGER)" "true"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/backup > /dev/null; sleep 4
 dump_ui p407-settings > /dev/null
-if ! grep -q 'Reward records' smoke/p407-settings-ui.xml; then adb shell input swipe 540 1600 540 900 400; sleep 2; dump_ui p407-settings > /dev/null; fi
+if ! grep -q 'Reward records' smoke/p407-settings-ui.xml; then swipe_down_once 400; sleep 2; dump_ui p407-settings > /dev/null; fi
 p407 "Settings > Backup shows the reward records line" "$(grep -c 'Reward records' smoke/p407-settings-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 check p407
 echo "P4-07 device checks failed: $p407_fail"
@@ -3536,7 +3544,7 @@ if ! grep -q 'Next reward' smoke/p502a-hero-ui.xml; then
   echo "P5-02a: bar not on the first Hero screen ($(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -6 | tr '\n' ' ')); scrolling"
   # The Hobbies Test hero card carries the motion and companion test pickers, so it can take more than one screen.
   for i in 1 2 3 4; do
-    adb shell input swipe 160 520 160 180 600; sleep 2; dump_ui p502a-hero > /dev/null  # 320x640 emulator screen
+    swipe_down_once 600; sleep 2; dump_ui p502a-hero > /dev/null
     grep -q 'Next reward' smoke/p502a-hero-ui.xml && break
   done
 fi
