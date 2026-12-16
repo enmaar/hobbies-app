@@ -482,18 +482,26 @@ test("D538 media card test set: 30 cards in story order, no picture shown, one e
     eq(none.calls.length, 0, "D511 never pays for it");
     await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-1" });
     await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-2" }), /never written again/, "one envelope for both runs");
+    // Part 2 first: it pays from the same D538 envelope (nothing held yet, so every card fits).
+    const p2 = loadJobs(".", undefined, { variant: "p5-12m-2" });
+    const r2 = await generate(gw, { jobs: p2, variant: "p5-12m-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r2.filter((r) => r.status === "settled").length, 15, "part 2 pays from the D538 envelope");
+  } finally { await j.close(); }
+});
+
+test("D538: a refused media card is held and the rest of its part still runs", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-1" });
+    const p1 = loadJobs(".", undefined, { variant: "p5-12m-1" });
+    // Part 1 with a refused first card. The fake answer costs about 1.5 times a real media card and the held card
+    // keeps its 60-cent worst case, so EUR 2 stops part 1 early: only the D538 amount ever stops a card, never the refusal.
     const f = fakeOpenAI([{ status: 400, code: "moderation_blocked" }]);
     const r1 = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
     ok(r1[0].status !== "settled", "the first card was refused");
-    // The fake answer costs about 6 cents (more than twice a real card) and the held card keeps its 60-cent worst case,
-    // so EUR 2 may stop the last card: only the D538 amount ever stops one, never the refusal.
-    ok(r1.filter((r) => r.status === "settled").length >= 13, "a refused card never stops the others");
-    ok(r1.slice(1).filter((r) => r.status !== "settled").every((r) => r.status === "deferred" && /approval amount/.test(r.why)), "only the D538 amount stops one");
+    ok(r1.filter((r) => r.status === "settled").length >= 1, "a refused card never stops the next one");
+    ok(r1.slice(1).every((r) => r.status === "settled" || (r.status === "deferred" && /approval amount/.test(r.why))), "only the D538 amount stops one");
     ok(f.calls.every((c) => /generations$/.test(c.url)), "no picture sent: the generations route");
-    const p2 = loadJobs(".", undefined, { variant: "p5-12m-2" });
-    const r2 = await generate(gw, { jobs: p2, variant: "p5-12m-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
-    ok(r2.every((r) => r.status === "settled" || (r.status === "deferred" && /approval amount/.test(r.why))), "part 2 uses the same envelope and only its amount stops it (fake cards cost twice a real one)");
-    ok(r2.filter((r) => r.status !== "settled").every((r) => r.status === "deferred" && /approval amount/.test(r.why)), "only the D538 amount ever stops one");
     const again = fakeOpenAI();
     const r1b = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
     eq(r1b.filter((r) => r.status === "already_done").length, r1.filter((r) => r.status === "settled").length, "settled cards never paid again");

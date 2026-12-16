@@ -252,7 +252,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/hero-cache
           key: p5-04b-hero-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: P5-04b/05b/07b/08b/12s/P6-02a pictures into the log, encrypted to Claude's lab viewing key (never readable in public)
+      - name: P5-04b/05b/07b/08b/12s/12c/12m/P6-02a pictures into the log, encrypted to Claude's lab viewing key (never readable in public)
         if: always() && (startsWith(inputs.variant, 'p5-04b') || startsWith(inputs.variant, 'p5-05b') || startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p5-12') || startsWith(inputs.variant, 'p6-02a'))
         env:
           OUT: ${{ runner.temp }}/p4-10-images
