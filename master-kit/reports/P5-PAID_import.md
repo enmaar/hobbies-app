@@ -154,3 +154,9 @@ and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs
   hero changes, beside the hooks' pass; a pass that read the save after a reset in between could plan a new look under
   the legacy key. Fixed in code: one look pass at a time (`WardrobeJobs.pump` mutex), and a pass plans nothing unless the
   save names the key it just ensured. The section also leaves the Hero page, and P5-05a prints each look (`LOOK_LIST`).
+- Round 2 (run 49751993001) and a diagnostic round 3 (run 49755053386, prints each evolution job's look and key class):
+  P5-PAIDIMP green; P5-05a's extra look was a **w4 look planned by the Hero page's own pass** (daytime, not calm) when
+  P5-05a's first step gave the hero a new version while P5-PAIDIMP's wardrobe was still started (peak due: base and w4),
+  under the hero's own key. That is the designed behaviour (a new version gets its due looks); earlier runs were at
+  night, when the Hero page's pass stays away. Test isolation fixed: P5-PAIDIMP leaves no started wardrobe and P5-05a
+  starts from none.

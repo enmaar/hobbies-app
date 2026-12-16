@@ -3112,8 +3112,8 @@ p5pi "a key that can't be kept outside the save never reaches the save" "$(val "
 r=$(hook --es test_p5paidi "ensure")
 p5pi "the next try keeps a key first, then names it in the save" "$(val "$r" ENSURED)/$(val "$r" KEY)/$(val "$r" KEY_SAME)" "true/true/true"
 p5pi "an attached look keeps its id whatever key comes next" "$(val "$r" LOOK_ID)" "$id1"
-hook --es test_p505a "noop" | grep -E "^(LOOK_LIST|EVO_JOB_LIST|TRIGGERS)=" | sed "s/^/P5-PAIDIMP end: /"
-hook --es test_p5paidi reset > /dev/null; hook --es test_p508a reset > /dev/null
+# Leave no started wardrobe behind: the next section's new hero would otherwise get looks from the Hero page's own pass.
+hook --es test_p5paidi reset > /dev/null; hook --es test_p508a reset > /dev/null; hook --es test_p505a reset > /dev/null
 check p5pi
 echo "P5-PAIDIMP device checks failed: $p5pi_fail"
 crashes=$((crashes + p5pi_fail))
@@ -4210,6 +4210,9 @@ step "P5-05a wardrobe (D200-D203): owned / worn looks, home Undo, evolution look
 # its job, never asked again. Backup format 21 (a format-20 app refuses it) brings the wardrobe back exactly. Made-up words only.
 p505a_fail=0
 p505a() { if [ "$2" = "$3" ]; then echo "P5-05a ok: $1"; else echo "P5-05a FAILED: $1 (got '$2', expected '$3')"; p505a_fail=$((p505a_fail + 1)); fi; }
+# Start from no wardrobe (an earlier section may leave one started; the Hero page's own pass would then give the new
+# hero its due looks before the checks below count them).
+hook --es test_p505a reset > /dev/null
 if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
 r=$(hook --es test_p504a "reset,start,edit,make,choose,approve"); echo "$r" | grep -E "^(APPROVE|SHOWN)="
 p505a "a universal hero is approved and shown (P5-04, mock)" "$(val "$r" APPROVE)/$(val "$r" SHOWN)" "SAVED/1"
@@ -4232,7 +4235,6 @@ p505a "Undo is refused once other gold was spent" "$(val "$r" BUY)/$(val "$r" PA
 r=$(hook --es test_p505a "round"); g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS); e1=$(val "$r" EARNED_GOLD)
 r=$(hook --es test_p505a "wear:home:0,wear:weapon:0,wear:armor:0"); echo "$r" | grep -E "^(WEAR|WORN|SHOWN)="
 p505a "wearing the oldest owned looks changes only what is drawn" "$(val "$r" WEAR)/$(val "$r" WORN)/$(val "$r" GOLD)/$(val "$r" EARNED_GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "SAVED/0/0/0/power/$g1/$e1/$c1/true"
-hook --es test_p505a "noop" | grep -E "^(LOOK_LIST|EVO_JOB_LIST|TRIGGERS)=" | sed "s/^/P5-05a before pump: /"
 r=$(hook --es test_p505a "wear:home:9"); p505a "a locked home can't be worn" "$(val "$r" WEAR)/$(val "$r" SHOWN)" "REFUSED/armor:0|home:0|weapon:0"
 r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS|LOOK_LIST|EVO_JOB_LIST)="
 p505a "the starting look arrives once (mock, one job)" "$(val "$r" TRIGGERS)/$(val "$r" READY)/$(val "$r" EVO_JOBS)/$(val "$r" EVO_KEYS)" "base/1/1/1"
