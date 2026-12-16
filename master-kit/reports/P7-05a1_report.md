@@ -55,3 +55,7 @@ rewards, strict settings read, no new IDs, public titles only in fixtures).
 ## Owner steps
 None needed for merge. When the web goes live (P7-13), try on the phone: Chrome › the web page › Install app; then share a
 title from another app to Hobbies: Add opens with the title.
+
+## Update 2026-12-16
+`integration` moved on (P7-08 design, story prep, D341/D350-D355) and the registers conflicted; merged in (both sides kept,
+D342 sits between D341 and D350). No code changed by the merge; the shared checks still pass (84 + 99).
