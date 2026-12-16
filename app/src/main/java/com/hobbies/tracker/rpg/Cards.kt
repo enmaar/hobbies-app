@@ -356,10 +356,10 @@ object Cards {
      */
     fun round(
         st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String?, calm: Boolean, startOk: Boolean,
-        approved: Boolean = MILESTONES_APPROVED, from: Long = MS_FROM, keep: Set<String> = emptySet(),
+        approved: Boolean = MILESTONES_APPROVED, from: Long = MS_FROM,
     ): RpgState {
         val started = if (startOk && needsStart(st, approved)) activateMilestones(st, bosses, items, now, from) else st
-        val after = milestones(started, bosses, items, now, day, approved, keep)
+        val after = milestones(started, bosses, items, now, day, approved)
         if (after === started) return started
         val was = started.cards.ents
         val fresh = after.cards.ents.values.filter { !it.revoked && was[it.id]?.revoked != false }
@@ -368,15 +368,6 @@ object Cards {
         var v = Vault.revoke(after.vault, gone)
         for (e in fresh.sortedBy { it.id }) v = Vault.big(v, Vault.idOf(e.id), e.id, moment(e, after.cards), calm, now)
         return after.copy(vault = v)
-    }
-
-    /**
-     * P5-15 ChatGPT F01: the entitlements a [round] decided (granted, taken back or given back), for [HeroBook.noteCards].
-     */
-    fun decided(before: RpgState, after: RpgState): Set<String> {
-        val a = before.cards.ents
-        val b = after.cards.ents
-        return b.values.filter { a[it.id]?.revoked != it.revoked }.map { it.id }.toSet()
     }
 
     /** The celebration of a milestone card (its vault line's text): rarity, card name and what it marks. */
@@ -441,10 +432,9 @@ object Cards {
      * One round of milestone cards (D227): off while `msFrom = 0`. Each entitlement due is granted once (claimed id, one
      * copy of its `crd_` card, its own ledger class outside the surprise cap, catalog line); one granted inside the Undo
      * window whose progress went back is revoked (count back, claim released, correction entry), and a redo reuses its
-     * frozen card and rarity. P5-15 ChatGPT F01 (D319 R7): an entitlement in [keep] (decided by a round that read the
-     * history after this one) is neither granted nor taken back here.
+     * frozen card and rarity.
      */
-    fun milestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String? = null, approved: Boolean = MILESTONES_APPROVED, keep: Set<String> = emptySet()): RpgState {
+    fun milestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String? = null, approved: Boolean = MILESTONES_APPROVED): RpgState {
         val c0 = st.cards
         // ChatGPT F03: off in production whatever the save says (a saved or imported msFrom never switches it on).
         if (!approved || !active(c0) || c0.msFrom <= 0 || now < c0.msFrom) return st
@@ -457,8 +447,7 @@ object Cards {
         val judged = bosses.filter { it.seg <= 1 }.map { it.item.id to it.run }.toSet()
         val seasonal = items.filter { Encounters.seasonal(it) }.map { it.id }.toSet()
         for (e in c1.ents.values) {
-            // P5-15 ChatGPT F01: [keep] = decided by a round that read the history after this one; never taken back here.
-            if (e.revoked || e.id in due || e.id in keep || now - e.at >= Surprises.UNDO_WINDOW_MS) continue
+            if (e.revoked || e.id in due || now - e.at >= Surprises.UNDO_WINDOW_MS) continue
             if (if (e.kind == "season") e.item !in seasonal else (e.item to e.run) !in judged) continue
             val before = s
             val n = (s.stickers[e.card] ?: 0) - 1
@@ -469,8 +458,7 @@ object Cards {
         }
         val names = items.associate { it.id to it.title }
         for ((id, t) in due) {
-            // P5-15 ChatGPT F01: one a later read took back (or granted) is never given (again) by this older read.
-            if (id in s.claimed || id in keep) continue
+            if (id in s.claimed) continue
             val (kind, item, ro) = t
             val old = s.cards.ents[id]
             val ent = old?.copy(revoked = false, at = now, day = day) ?: CardEnt(id, kind, item, ro.first, ro.second, cardOf(id), rarityOf(kind).name, now, day)

@@ -45,8 +45,10 @@ class P515StaleCardsTest {
     }
 
     /** One round's card step, saved: what [RpgStore.process] does for a round that read the titles at [tick]. */
-    private suspend fun save(b: HeroBook, tick: Long, pct: Int, at: Long) = b.update { s ->
-        b.cardRound(tick, s) { keep -> Cards.round(s, listOf(boss(pct)), listOf(i), at, null, calm = false, startOk = true, approved = true, keep = keep) }
+    private suspend fun save(b: HeroBook, tick: Long, pct: Int, at: Long) = saveAll(b, tick, listOf(boss(pct)), listOf(i), at)
+
+    private suspend fun saveAll(b: HeroBook, tick: Long, bosses: List<Boss>, items: List<Item>, at: Long) = b.update { s ->
+        b.cardRound(tick, s) { Cards.round(s, bosses, items, at, null, calm = false, startOk = true, approved = true) }
     }.state
 
     private fun corrections(st: RpgState) = st.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == e25 }
@@ -106,6 +108,43 @@ class P515StaleCardsTest {
         assertEquals("ledger untouched", ledger, st.ledger.entries.size)
     }
 
+    @Test fun staleRevocation_afterARedoALaterReadConfirmedWithoutChange() = runBlocking {
+        // Review F-1 (both reviewers): grant; Undo, A reads 20 %; redo, B reads 30 % and finds the card held (no change);
+        // B saves, then A saves its stale 20 %: the card stays.
+        val b = HeroBook(dir)
+        start(b)
+        var st = save(b, b.readTick(), 30, tm + min)
+        assertHeld(st, "granted")
+        val tA = b.readTick(); val tB = b.readTick()
+        st = save(b, tB, 30, tm + 2 * min)
+        assertHeld(st, "B confirms, nothing changes")
+        val ledger = st.ledger.entries.size
+        st = save(b, tA, 20, tm + 3 * min)
+        assertHeld(st, "A's stale read takes nothing back")
+        assertEquals("no correction", 0, corrections(st))
+        assertEquals("ledger untouched", ledger, st.ledger.entries.size)
+    }
+
+    @Test fun staleRegrant_afterASecondUndoALaterReadConfirmedWithoutChange() = runBlocking {
+        // Review F-1: grant; Undo (taken back); redo, A reads 30 %; Undo again, B reads 20 % and finds it taken back (no
+        // change); B saves, then A saves its stale 30 %: the card is not given back (it would outlive the Undo window).
+        val b = HeroBook(dir)
+        start(b)
+        var st = save(b, b.readTick(), 30, tm + min)
+        st = save(b, b.readTick(), 20, tm + 2 * min)
+        assertTakenBack(st, "Undo")
+        val tA = b.readTick(); val tB = b.readTick()
+        st = save(b, tB, 20, tm + 3 * min)
+        assertTakenBack(st, "B confirms, nothing changes")
+        val ledger = st.ledger.entries.size
+        st = save(b, tA, 30, tm + 4 * min)
+        assertTakenBack(st, "A's stale read gives nothing back")
+        assertEquals("ledger untouched", ledger, st.ledger.entries.size)
+        // A round read after all of this still judges freely: the next real redo grants it again.
+        st = save(b, b.readTick(), 30, tm + 5 * min)
+        assertHeld(st, "a genuine redo still works")
+    }
+
     @Test fun bothOrders_theOlderReadSavingFirst_isCorrectedByTheLaterRead() = runBlocking {
         // A read 30 % before the Undo and saves FIRST (granting); B read 20 % after the Undo and saves next: B wins.
         val b = HeroBook(dir)
@@ -140,15 +179,43 @@ class P515StaleCardsTest {
         assertEquals("grant + redo: two payments of the same id", 2, st.ledger.entries.count { it.cls == Ledger.MILESTONE_CARD && it.ref == e25 })
     }
 
-    @Test fun keep_isPureInCardsRound_andDecidedListsOnlyChanges() {
-        var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000 * min, seed = 4242L, gold = 500)
-        st = Ledger.ensure(st, t0 - 100 * min, "update")
-        st = Cards.round(Cards.activate(st, t0), listOf(boss(20)), listOf(i), tm, null, calm = false, startOk = true, approved = true)
-        val kept = Cards.round(st, listOf(boss(30)), listOf(i), tm + min, null, calm = false, startOk = true, approved = true, keep = setOf(e25))
-        assertEquals("a kept entitlement is not granted", st.stickers, kept.stickers)
-        assertTrue(Cards.decided(st, kept).isEmpty())
-        val got = Cards.round(st, listOf(boss(30)), listOf(i), tm + min, null, calm = false, startOk = true, approved = true)
-        assertEquals(setOf(e25), Cards.decided(st, got))
-        assertTrue("nothing new on a repeat", Cards.decided(got, Cards.round(got, listOf(boss(30)), listOf(i), tm + 2 * min, null, calm = false, startOk = true, approved = true)).isEmpty())
+
+    @Test fun staleRegrant_aRedoAfterTheUndoWindow_thenUndoAgain() = runBlocking {
+        // Verification review B F-1: the take-back is older than the Undo window when the user redoes and undoes again.
+        val b = HeroBook(dir)
+        start(b)
+        var st = save(b, b.readTick(), 30, tm + min)
+        st = save(b, b.readTick(), 20, tm + 2 * min)
+        assertTakenBack(st, "Undo")
+        val tA = b.readTick(); val tB = b.readTick() // 20 min later: redo (A reads 30 %), Undo again (B reads 20 %)
+        st = save(b, tB, 20, tm + 21 * min)
+        assertTakenBack(st, "B: nothing changes")
+        val ledger = st.ledger.entries.size
+        st = save(b, tA, 30, tm + 22 * min)
+        assertTakenBack(st, "A's stale read gives nothing back, also after the window")
+        assertEquals(ledger, st.ledger.entries.size)
     }
+
+    @Test fun manyTitlesAndCardKinds_staleRoundTouchesNone_andTheBookStaysWhole() = runBlocking {
+        // Verification review A M-1 / B F-2: no per-card bound; 600 finished titles, two cards crossing in one round, a
+        // season card; the older read changes nothing at all, whatever the number of cards.
+        val b = HeroBook(dir)
+        start(b)
+        val many = (1000L until 1600L).map { Item(id = it, title = "Made-up $it", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.FINISHED, chapter = 100, totalChapters = 100) }
+        fun bossOf(it: Item, pct: Int) = Boss(it, 1000, 1000 - pct * 10, pct / 100f, 2, pct / 10, pct >= 100, 1)
+        val sea = Item(id = 77, title = "Made-up season show", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = 1)
+        // First sight of all titles at 0 % (baselines), then a newer read finds them all done and two quarters on item 5.
+        saveAll(b, b.readTick(), many.map { bossOf(it, 0) } + boss(20), many + i + sea, tm + min)
+        val tA = b.readTick(); val tB = b.readTick()
+        var st = saveAll(b, tB, many.map { bossOf(it, 100) } + boss(55), many + i + sea.copy(season = 2), tm + 2 * min)
+        val held = st.cards.ents.values.count { !it.revoked }
+        assertTrue("hundreds of cards granted (${'$'}held)", held > 600)
+        assertTrue(st.cards.ents.containsKey(e25) && st.cards.ents.containsKey(Cards.entId("q50", 5, 1, 50)))
+        val before = st
+        st = saveAll(b, tA, many.map { bossOf(it, 0) } + boss(20), many + i + sea, tm + 3 * min)
+        assertEquals("the stale read leaves the whole book, claims, stickers, vault and ledger as they were", before, st)
+        assertTrue(Cards.invariant(st))
+        assertNull(Cards.problem(st, approved = true))
+    }
+
 }

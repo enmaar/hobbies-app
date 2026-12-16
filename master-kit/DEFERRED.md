@@ -959,8 +959,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `DraftCheck.problems` (story drafts) uses a plain `contains`, so "Side tale 1" locked would wrongly refuse a draft that
   names "Side tale 12" (too strict, never a leak).
 - P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
-- **Phase 5 ChatGPT audit (owner pasted 2026-12-16 21:18 UTC, ACCEPTED WITH CONDITIONS 8.5; F01/F02 closed in D438
-  closeout), deferred:**
+- **Phase 5 ChatGPT audit (owner pasted 2026-12-16 21:18 UTC, ACCEPTED WITH CONDITIONS 8.5; F01 fixed and F02 = the
+  full run on the corrected commit, both in the D438 closeout), deferred:**
   - **F03:** a compatibility matrix per backup section for older formats (which section each format 16–26 carries, what an
     older file restores to, what a newer app drops), checked by a test instead of per-batch fixtures (`OldFileFixture`).
   - **F04 — MUST before paid activation (P5-05b / P5-PICb go-live):** paid wardrobe privacy (look keys never online, never
@@ -970,6 +970,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   - **F06:** `CardPackStore.install` READY fast path should verify the actual picture bytes (`fileVerified`) and handle a
     registration conflict; add tests for a missing or corrupt READY file during reinstall. (Not changed now: PR 205 is
     open on that code.)
+  - **Closeout review (both reviewers, F01 round 1):** surprises have the same shape as the card gap fixed in F01:
+    `HeroBook.notePaid` records only payments, not a newer round that found a surprise already paid / already taken back.
+    Lower risk (surprise ids come from log ids, so a redo is a new id), but re-check with an R7 test before release.
   - No paid rehearsal in Phase 5; paid generation stays switched off (P5-PICb rehearsal moves to Phase 6/7).
 
 ## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
