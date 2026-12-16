@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -146,6 +147,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
 
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
+    /** P7-01 proof: discovery and ranked recommendations (Hobbies Test only, never drawn in the real app). */
+    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4)),
     /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
     WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet);
 
@@ -372,6 +375,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.REGIONS.icon, SettingsPage.REGIONS.tint, "Regions proof", "P6-06 world map, locked places, walking, NPC cards (Hobbies Test only)") { onOpen(SettingsPage.REGIONS) }
                             NavRow(SettingsPage.PAID_PREVIEW.icon, SettingsPage.PAID_PREVIEW.tint, "Paid pictures preview", "Bosses, companions and wardrobe from a checked pack (Hobbies Test only)") { onOpen(SettingsPage.PAID_PREVIEW) }
                             NavRow(SettingsPage.SANCTUARY.icon, SettingsPage.SANCTUARY.tint, "Sanctuary test", "P6-07p sanctuary, memorial and expedition grounds (Hobbies Test only)") { onOpen(SettingsPage.SANCTUARY) }
+                            NavRow(SettingsPage.DISCOVER.icon, SettingsPage.DISCOVER.tint, "Discover (proof)", "P7-01 new titles ranked for you, free sources (Hobbies Test only)") { onOpen(SettingsPage.DISCOVER) }
                         }
                     }
                 }
@@ -390,6 +394,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.REGIONS -> if (BuildConfig.IS_TEST) regionsProofItems() else Unit  // P6-06 proof: never drawn in the real app
                 SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.SANCTUARY -> if (BuildConfig.IS_TEST) sanctuaryProofItems() else Unit  // P6-07p: never drawn in the real app
+                SettingsPage.DISCOVER -> if (BuildConfig.IS_TEST) discoverProofItems() else Unit  // P7-01 proof: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
             }
