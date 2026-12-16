@@ -33,15 +33,36 @@ export function requestProblem(route) {
   return null;
 }
 
-/** Exact decimal cost (USD, 9 places) from an answer's usage at the route's own prices; null when not attributable. */
+/** A token count as the provider reports it: a JSON number that is a non-negative safe integer (no coercion). */
+const count = (v) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const plainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const INPUT_KINDS = ["text_tokens", "image_tokens"];   // cached_tokens (a part of these) may appear; it is not priced apart
+const USAGE_TOTALS = ["input_tokens", "output_tokens", "total_tokens"];
+
+/**
+ * Exact decimal cost (USD, 9 places) from an answer's usage at the route's own prices; null when not attributable.
+ * ChatGPT closeout F01: strict. Every count must be a JSON non-negative safe integer (a string, boolean, null,
+ * fraction or huge number is refused, never coerced); input_tokens must equal text + image; output_tokens_details,
+ * when present, may only hold image_tokens equal to output_tokens; total_tokens, when present, must equal input +
+ * output; any other "*_tokens" count at the top level (a kind this route has no price for) is refused. null means
+ * "unknown usage": the Gateway holds the try at its full worst case until reconciliation (fin.settle_from_usage), so
+ * unknown usage can never settle as a zero cost. Usage above the route's maxima is priced in full: the settlement
+ * books the real liability and fin.settle_from_usage freezes the journal for the owner (overcharge).
+ */
 export function costFromUsage(route, u) {
-  if (!u || typeof u !== "object") return null;
-  const d = u.input_tokens_details ?? {};
-  const t = Number(d.text_tokens), i = Number(d.image_tokens), o = Number(u.output_tokens);
-  if (![t, i, o].every((n) => Number.isInteger(n) && n >= 0)) return null;
-  if (u.input_tokens !== undefined && Number(u.input_tokens) !== t + i) return null;
-  const od = u.output_tokens_details;
-  if (od && typeof od === "object" && Object.entries(od).some(([k, v]) => k !== "image_tokens" && Number(v) !== 0)) return null;
+  if (!plainObject(u) || !plainObject(u.input_tokens_details)) return null;
+  const d = u.input_tokens_details;
+  if (Object.keys(d).some((k) => !INPUT_KINDS.includes(k) && k !== "cached_tokens")) return null;
+  const t = count(d.text_tokens), i = count(d.image_tokens), o = count(u.output_tokens), inTotal = count(u.input_tokens);
+  if (t === null || i === null || o === null || inTotal === null) return null;
+  if (d.cached_tokens !== undefined && (count(d.cached_tokens) === null || d.cached_tokens > t + i)) return null;
+  if (inTotal !== t + i) return null;
+  if (u.output_tokens_details !== undefined) {
+    const od = u.output_tokens_details;
+    if (!plainObject(od) || Object.keys(od).some((k) => k !== "image_tokens") || count(od.image_tokens) !== o) return null;
+  }
+  if (u.total_tokens !== undefined && count(u.total_tokens) !== inTotal + o) return null;
+  if (Object.keys(u).some((k) => /_tokens$/.test(k) && !USAGE_TOTALS.includes(k))) return null;
   const price = Object.fromEntries(route.dims.map((x) => [x.name, x.price]));
   // integer nano-dollars per token from the route's decimal prices (no floating point)
   const nano = (p) => { const [w, f = ""] = String(p).split("."); return BigInt(w) * 1_000_000_000n + BigInt((f + "000000000").slice(0, 9)); };

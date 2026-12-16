@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { Gateway } from "./gateway.mjs";
 import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
 import { requestProblem, APP_ACCOUNT } from "./openai-images.mjs";
+import { decodePng, cutoutProblem } from "./png.mjs";
 
 /** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
 export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
@@ -158,13 +159,12 @@ export function productMock(model, script = [], store = new Map(), providerAccou
 }
 
 /**
- * Reads a picture's type and size from its first bytes (PNG only here; the phone checks PNG/WebP/JPEG). [alpha]: the
- * header's colour type carries an alpha channel (4 = grey + alpha, 6 = RGBA). A header check only: a full decode does
- * not fit the function's CPU limit, so a fully opaque RGBA file passes here (the phone checks the corners, P5-PICb2).
+ * Reads a picture fully (ChatGPT closeout F03: finance/png.mjs decodes and checks the whole file, never the header
+ * alone): { mime, width, height, alpha, info } or null for anything that is not a complete, valid PNG.
  */
 export function pngInfo(buf) {
-  if (!buf || buf.length < 26 || buf.readUInt32BE(0) !== 0x89504e47 || buf.subarray(12, 16).toString("ascii") !== "IHDR") return null;
-  return { mime: "image/png", width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), alpha: buf[25] === 4 || buf[25] === 6 };
+  const info = decodePng(buf);
+  return info && { mime: "image/png", width: info.width, height: info.height, alpha: info.hasAlpha, info };
 }
 
 // ------------------------------------------------------------------------------------------------ the run
@@ -237,8 +237,17 @@ async function deliverFrom(ctx, j, st) {
   const info = pngInfo(bytes);
   if (sha !== want || !info) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the provider's picture is damaged", charged: true });
   const route = routeOf(ctx, st.job?.route) ?? {};
-  // D318 (P5-PICb1): a route that asks for a transparent figure never delivers a picture without an alpha channel.
-  if (route.request?.background === "transparent" && !info.alpha) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the picture has no transparency", charged: true });
+  // ChatGPT closeout F03: a route with a fixed request delivers only a picture of exactly the size it asked for, and a
+  // transparent-figure route (D318) only a real cut-out: every pixel's alpha rebuilt, the four corners fully clear and
+  // a figure present. Otherwise the try was billed but is not delivered (FAILED_OUTPUT, charged): try 2 may run.
+  if (route.request) {
+    const [w, h] = String(route.request.size).split("x").map(Number);
+    if (info.width !== w || info.height !== h) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the picture has the wrong size", charged: true });
+  }
+  if (route.request?.background === "transparent") {
+    const bad = cutoutProblem(info.info);
+    if (bad) return answer(j, "FAILED_OUTPUT", { ...r, reason: bad, charged: true });
+  }
   return answer(j, "DELIVERED", { ...r, charged: true, asset: { sha256: sha, bytes: bytes.length, mime: info.mime, width: info.width,
     height: info.height, source: "gen:" + sha, provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: 1 } });
 }

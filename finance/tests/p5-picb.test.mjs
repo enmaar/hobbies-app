@@ -6,7 +6,7 @@ import { Buffer } from "node:buffer";
 import { deflateSync } from "node:zlib";
 import { freshJournal, test, run, eq, ok, rejects, approve } from "./harness.mjs";
 import { upgrade, contractProblems } from "../upgrade.mjs";
-import { exportRows, verifyExport, compareWithLive } from "../verify.mjs";
+import { exportRows, verifyExport, compareWithLive, rebuild, canon } from "../verify.mjs";
 import { logicalKey, loadRoutes, productMock, runBatch, checkRoutes } from "../product.mjs";
 import { handle, canonical, REAL_APP } from "../app-gateway.mjs";
 import { Gateway, FailClosed } from "../gateway.mjs";
@@ -37,7 +37,7 @@ const batch = (jobs, app = REAL_APP) => ({ app, history: HISTORY, jobs });
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const chunk = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([l, td, c]); };
-function png(alpha, seed = 1, w = 8, h = 8, edgesClear = false) {
+function png(alpha, seed = 1, w = 1024, h = 1024, edgesClear = alpha) {
   const bpp = alpha ? 4 : 3;
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
   const row = Buffer.alloc(1 + w * bpp); for (let x = 0; x < w; x++) { row[1 + x * bpp] = seed & 255; if (alpha) row[4 + x * bpp] = x === 0 || (edgesClear && x === w - 1) ? 0 : 255; }
@@ -51,7 +51,7 @@ function fakeOpenAI({ pngOf = () => png(true, ++jobN), status = 200, usage = { i
   const fetchImpl = async (url, init) => {
     calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
     return { ok: status === 200, status, headers: { get: (k) => (k === "x-request-id" ? "req_" + randomBytes(6).toString("hex") : null) },
-      json: async () => (status === 200 ? { data: [{ b64_json: pngOf().toString("base64") }], usage } : { error: { code: "moderation_blocked" } }) };
+      json: async () => (status === 200 ? { data: [{ b64_json: pngOf().toString("base64") }], usage: typeof usage === "function" ? usage() : usage } : { error: { code: "moderation_blocked" } }) };
   };
   return { fetchImpl, calls };
 }
@@ -112,14 +112,15 @@ test("FX: a waiting, never-sent job older than 4 days gets today's rate once, th
     const jb = job({ route: "t-paid" });
     // The job's intent exists (created today) but could not reserve: the journal is frozen for a moment (owner check).
     await t.j.admin.query("select fin.freeze(null, 'test: owner looks first')");
-    const r0 = await runBatch(batch([jb]), t.ctx);
+    const r0 = await runBatch(batch([jb]), { ...t.ctx, fx: { rate: "1.1600", date: plusDays(todayStr(), -4) } });
     eq(r0[0].answer, "DEFERRED", "frozen: waits"); eq(t.fake.calls.length, 0, "nothing sent");
     const intent = (await t.db.query("select fin.job_status($1) s", [jb.logicalKey])).rows[0].s.intent;
     ok(intent, "the intent exists under the job's key");
     await t.j.admin.query("select fin.unfreeze(null, 'test: owner done')");
-    // Six days later (the journal's clock): the intent's rate is too old for reserve.
-    await t.db.query("set fin.clock_offset = '6 days'");
-    const later = plusDays(todayStr(), 6);
+    // A day later (the journal's clock): the intent's 4-day-old rate is now too old for reserve. (The refresh date is the
+    // real today, so the independent replay can check it against the entry's own wall-clock time: closeout F04.)
+    await t.db.query("set fin.clock_offset = '1 day'");
+    const later = todayStr();
     const r1 = await runBatch(batch([{ ...jb, jobId: "job_" + randomBytes(16).toString("hex") }]), { ...t.ctx, fx: { rate: "1.1700", date: later } });
     eq(r1[0].answer, "DELIVERED", "refreshed once, then bought"); eq(r1[0].intent, intent, "the same intent (original key)");
     eq(t.fake.calls.length, 1, "exactly one provider call");
@@ -140,12 +141,12 @@ test("FX: refused (nothing written) while an attempt is reserved, after a try wa
       const jobJson = { job_id: jb.jobId, logical_key: jb.logicalKey, category: "hero", target_asset: jb.targetAsset, history: HISTORY, app: REAL_APP,
         entitlement_ref: jb.entitlementRef, privacy: "ORDINARY", profile: "std", ordinal: "1", try: "1", identity_version: "1", canon_version: "1" };
       await t.db.query("select fin.bind_job($1, $2, $3, $4)", [jb.jobId, jb.logicalKey, jb.entitlementRef, REAL_APP]);
-      return (await t.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) i", [JSON.stringify(jobJson), t.approval, JSON.stringify(route), "1.1600", todayStr()])).rows[0].i;
+      return (await t.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) i", [JSON.stringify(jobJson), t.approval, JSON.stringify(route), "1.1600", plusDays(todayStr(), -3)])).rows[0].i;
     };
     const refresh = async (i, rate, date) => (await t.db.query("select fin.refresh_intent_fx($1, $2, $3) f", [i, rate, date])).rows[0].f;
     const n = async () => Number((await t.j.su.query("select count(*) n from fin.ledger where type = 'INTENT_FX'")).rows[0].n);
-    await t.db.query("set fin.clock_offset = '2 days'");
-    const d2 = plusDays(todayStr(), 2);
+    await t.db.query("set fin.clock_offset = '1 day'");
+    const d2 = todayStr();
     // (a) a reservation at the old rate is open
     const i1 = await mk();
     const res = (await t.db.query("select fin.reserve($1, $2) r", [i1, "lease-secret-" + randomBytes(8).toString("hex")])).rows[0].r;
@@ -161,7 +162,7 @@ test("FX: refused (nothing written) while an attempt is reserved, after a try wa
     eq(f2.ok, false, "a sent try never gets another rate"); ok(/sent/.test(f2.reason), f2.reason);
     // (c) an older or equal date
     const i3 = await mk();
-    eq((await refresh(i3, "1.1700", todayStr())).ok, false, "same date: not newer");
+    eq((await refresh(i3, "1.1700", plusDays(todayStr(), -3))).ok, false, "same date: not newer");
     eq(await n(), 0, "nothing written so far");
     // (d) a jump above 15 %: refused and the journal freezes for the owner
     const f4 = await refresh(i3, "1.4000", d2);
@@ -193,12 +194,12 @@ test("FX: the upgrade from a P5-PICa journal is loss-free and the contract match
 // ------------------------------------------------------------------------------------------------ ECB rate (AC 2)
 
 test("ECB: strict parse, USD per 1 EUR; a stale or unreadable file gives no rate (never a default)", async () => {
-  const xml = (d, r) => `<Cube><Cube time='${d}'><Cube currency='USD' rate='${r}'/><Cube currency='JPY' rate='160.1'/></Cube></Cube>`;
+  const xml = (d, r) => `<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"><Cube><Cube time='${d}'><Cube currency='USD' rate='${r}'/><Cube currency='JPY' rate='160.1'/></Cube></Cube></gesmes:Envelope>`;
   const f = (body, okk = true) => async () => ({ ok: okk, status: okk ? 200 : 503, text: async () => body });
   const r = await ecbUsdRate(f(xml("2026-12-15", "1.1702")));
   eq(r.rate, "1.1702", "USD per 1 EUR"); eq(r.date, "2026-12-15", "its date");
-  await rejects(ecbUsdRate(f(xml("2026-12-15", "117.02"))), /without a USD rate/, "an implausible rate (wrong direction or unit)");
-  await rejects(ecbUsdRate(f(xml("2026-12-15", "1.1") + xml("2026-12-14", "1.2"))), /without a USD rate/, "two days in one file");
+  await rejects(ecbUsdRate(f(xml("2026-12-15", "117.02"))), /ECB file refused/, "an implausible rate (wrong direction or unit)");
+  await rejects(ecbUsdRate(f(xml("2026-12-15", "1.1") + xml("2026-12-14", "1.2"))), /ECB file refused/, "two days in one file");
   const now = () => Date.parse("2026-12-16T12:00:00Z");
   eq(await cachedEcbRate({ fetchImpl: f(xml("2026-12-10", "1.17")), now })(), null, "6 days old: no rate");
   eq(await cachedEcbRate({ fetchImpl: f("", false), now })(), null, "ECB down: no rate");
@@ -362,12 +363,12 @@ test("FX (A-2, A-3, B-3): refused while a try is in flight or held; refused whil
       const jobJson = { job_id: jb.jobId, logical_key: jb.logicalKey, category: "hero", target_asset: jb.targetAsset, history: HISTORY, app: REAL_APP,
         entitlement_ref: jb.entitlementRef, privacy: "ORDINARY", profile: "std", ordinal: "1", try: "1", identity_version: "1", canon_version: "1" };
       await t.db.query("select fin.bind_job($1, $2, $3, $4)", [jb.jobId, jb.logicalKey, jb.entitlementRef, REAL_APP]);
-      return (await t.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) i", [JSON.stringify(jobJson), t.approval, JSON.stringify(t.route), "1.1600", todayStr()])).rows[0].i;
+      return (await t.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) i", [JSON.stringify(jobJson), t.approval, JSON.stringify(t.route), "1.1600", plusDays(todayStr(), -3)])).rows[0].i;
     };
     const refresh = async (i, rate, date) => (await t.db.query("select fin.refresh_intent_fx($1, $2, $3) f", [i, rate, date])).rows[0].f;
     const count = async (type) => Number((await t.j.su.query("select count(*) n from fin.ledger where type = $1", [type])).rows[0].n);
-    await t.db.query("set fin.clock_offset = '2 days'");
-    const d2 = plusDays(todayStr(), 2);
+    await t.db.query("set fin.clock_offset = '1 day'");
+    const d2 = todayStr();
     // in flight (SENDING): refused
     const i1 = await mk(); const l1 = "lease-secret-" + randomBytes(8).toString("hex");
     const a1 = (await t.db.query("select fin.reserve($1, $2) r", [i1, l1])).rows[0].r.attempt;
@@ -428,13 +429,13 @@ test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the la
     await rejects(approveRehearsal(j.admin, { ownerWords: " " }), /exact words/, "words required");
     const v = (await j.admin.query("select amount_cents::int a, max_requests m, max_attempts t, source from fin.v_approval where id = $1", [ap])).rows[0];
     eq(v.a, 50, "EUR 0.50"); eq(v.m, 6, "6 requests"); eq(v.t, 2, "2 tries"); eq(v.source, REH_SOURCE, "its source");
-    eq(cornersClear(png(true, 1, 8, 8, true)), true, "all four corners clear"); eq(cornersClear(png(true, 1)), false, "one corner opaque");
-    eq(cornersClear(png(false, 1)), null, "an RGB picture can't pass"); eq(cornersClear(Buffer.from("nope")), null, "not a PNG");
+    eq(cornersClear(png(true, 1, 8, 8, true)), true, "all four corners clear"); eq(cornersClear(png(true, 1, 8, 8, false)), false, "one corner opaque");
+    eq(cornersClear(png(false, 1, 8, 8)), null, "an RGB picture can't pass"); eq(cornersClear(Buffer.from("nope")), null, "not a PNG");
     eq(rehearsalJob(1).logicalKey, rehearsalJob(1).logicalKey, "the same key on every run"); eq(rehearsalJob(1).route, REH_ROUTE, "the twin route");
     const db = await j.as("fin_gateway");
     const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
     let n = 0;
-    const fake = fakeOpenAI({ pngOf: () => png(++n !== 2, n, 8, 8, true) });   // picture 2's first try comes back opaque
+    const fake = fakeOpenAI({ pngOf: () => png(++n !== 2, n) });   // picture 2's first try comes back opaque
     const out = await rehearse({ db, apiKey: KEY, fetchImpl: fake.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap, env: labEnv });
     eq(out.pictures.length, 4, "four pictures"); ok(out.pictures.every((p) => p.cornersClear), "all corners transparent");
     eq(fake.calls.length, 5, "five requests (one try 2)"); eq(out.results.filter((r) => r.attempt === 2).length, 1, "one try 2");
@@ -454,6 +455,242 @@ test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the la
       eq(held.pictures.length, 0, "a refusal is held: no picture"); eq(f2.calls.length, 1, "and the run stops after one request");
     } finally { await j2.close(); }
   } finally { await j.close(); }
+});
+
+// ================================================================================================ ChatGPT closeout F01-F06
+
+const GOOD_USAGE = () => ({ input_tokens: 60, input_tokens_details: { text_tokens: 60, image_tokens: 0 }, output_tokens: 600,
+  output_tokens_details: { image_tokens: 600 }, total_tokens: 660 });
+const BAD_USAGES = [
+  ["a missing token count", () => ({ ...GOOD_USAGE(), input_tokens_details: { text_tokens: null, image_tokens: 0 } })],
+  ["token counts as text", () => ({ ...GOOD_USAGE(), input_tokens: "60", input_tokens_details: { text_tokens: "60", image_tokens: 0 } })],
+  ["a boolean token count", () => ({ ...GOOD_USAGE(), input_tokens: 61, input_tokens_details: { text_tokens: 60, image_tokens: true } })],
+  ["a negative count", () => ({ ...GOOD_USAGE(), output_tokens: -1, output_tokens_details: { image_tokens: -1 }, total_tokens: 59 })],
+  ["a fractional count", () => ({ ...GOOD_USAGE(), output_tokens: 600.5, output_tokens_details: { image_tokens: 600.5 }, total_tokens: 660.5 })],
+  ["an unsafe integer", () => ({ ...GOOD_USAGE(), output_tokens: 2 ** 60, output_tokens_details: { image_tokens: 2 ** 60 }, total_tokens: 2 ** 60 + 60 })],
+  ["input total not the sum of its parts", () => ({ ...GOOD_USAGE(), input_tokens: 600 })],
+  ["no input total", () => { const u = GOOD_USAGE(); delete u.input_tokens; return u; }],
+  ["no input breakdown", () => { const u = GOOD_USAGE(); delete u.input_tokens_details; return u; }],
+  ["output breakdown that does not add up", () => ({ ...GOOD_USAGE(), output_tokens_details: { image_tokens: 500 } })],
+  ["an unpriced output kind", () => ({ ...GOOD_USAGE(), output_tokens_details: { image_tokens: 600, text_tokens: 40 } })],
+  ["grand total that does not add up", () => ({ ...GOOD_USAGE(), total_tokens: 1 })],
+  ["an unknown token kind", () => ({ ...GOOD_USAGE(), reasoning_tokens: 50 })],
+  ["usage not an object", () => "660"],
+];
+
+test("closeout F01: usage numbers are strict (no coercion, consistent totals); unknown usage is never a zero-cost settlement", async () => {
+  const route = ROUTES.routes.find((r) => r.id === "openai-lab-flare-rehearsal");
+  eq(costFromUsage(route, GOOD_USAGE()), "0.018300000", "a well-formed answer is priced exactly");
+  for (const [why, u] of BAD_USAGES) eq(costFromUsage(route, u()), null, why + ": not attributable");
+});
+
+test("closeout F01: end to end, every malformed usage is HELD at its worst case (nothing settled at 0); usage above the maxima settles in full and freezes", async () => {
+  let current = GOOD_USAGE;
+  const t = await paidSetup({ fake: fakeOpenAI({ usage: () => current() }), amount: 1000, maxRequests: 40 });
+  try {
+    for (const [why, u] of BAD_USAGES) {
+      current = u;
+      const r = await runBatch(batch([job({ route: "t-paid" })]), t.ctx);
+      eq(r[0].answer, "UNCERTAIN", why + ": held for reconciliation"); eq(r[0].charged, false, why + ": not booked as spent yet");
+    }
+    eq(Number((await t.j.su.query("select count(*) n from fin.ledger where type = 'SETTLE'")).rows[0].n), 0, "no settlement at all");
+    const m = (await t.j.admin.query("select count(*) filter (where held_cents >= 21)::int n, sum(spent_cents)::int s from fin.v_money")).rows[0];
+    eq(m.n, BAD_USAGES.length, "each held at its full worst case"); eq(m.s, 0, "nothing counted as a 0-cent spend");
+    // Usage above the route's maxima: the real liability is booked in full (never capped at the worst case) and the
+    // journal freezes for the owner (the existing overcharge safeguard).
+    current = () => ({ ...GOOD_USAGE(), output_tokens: 20000, output_tokens_details: { image_tokens: 20000 }, total_tokens: 20060 });
+    const r = await runBatch(batch([job({ route: "t-paid" })]), t.ctx);
+    eq(r[0].charged, true, "charged");
+    const settle = (await t.j.su.query("select amount::int a from fin.ledger where type = 'SETTLE'")).rows;
+    eq(settle.length, 1, "settled once"); eq(settle[0].a, 63, "$0.6003 x 1.21 / 1.16 -> 63 cents, above the 21-cent worst case");
+    eq((await t.j.admin.query("select fin.frozen_of('INITIAL') f")).rows[0].f, true, "the journal is frozen for the owner");
+    eq((await t.j.admin.query("select sum(spent_cents)::int s from fin.v_money")).rows[0].s, 63, "the whole liability counts against the budget");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F02: the D527 envelope is written once even by simultaneous callers; its identity is fixed; rehearse() uses only that exact envelope", async () => {
+  const j = await freshJournal(`p5picb_${runId}_${++dbN}`);
+  try {
+    const conns = await Promise.all(Array.from({ length: 5 }, () => j.as("fin_owner_admin")));
+    const out = await Promise.allSettled(conns.map((c) => approveRehearsal(c, { ownerWords: "Yes, up to €0.50" })));
+    eq(out.filter((o) => o.status === "fulfilled").length, 1, "exactly one of five simultaneous approvals is written");
+    eq(Number((await j.admin.query("select count(*) n from fin.v_approval where source = $1", [REH_SOURCE])).rows[0].n), 1, "one D527 envelope");
+    await rejects(approveRehearsal(j.admin, { ownerWords: "Yes", source: "another source" }), /fixed|already|source/, "the source can't be changed");
+    const db = await j.as("fin_gateway");
+    const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
+    const fake = fakeOpenAI();
+    const go = (approval) => rehearse({ db, apiKey: KEY, fetchImpl: fake.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval, env: labEnv });
+    // an unrelated approval on the same lab account and model
+    const other = await approve(j.admin, { account: "INITIAL/LAB", amount: 100, maxRequest: 25, maxRequests: 6, maxAttempts: 2,
+      categories: ["hero"], provider: "openai:hobbies-lab", model: "gpt-image-2.5-flare" });
+    await rejects(go(other), /D527|rehearsal envelope/, "an unrelated approval id is refused");
+    eq(fake.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+  // A second journal: an envelope with another source but the same limits, and one with the D527 source but other
+  // limits (written around the tool): neither is the D527 envelope, so the rehearsal refuses to run.
+  const k = await freshJournal(`p5picb_${runId}_${++dbN}`);
+  try {
+    const w = (source, amount) => k.admin.query(`select fin.approve('INITIAL/CREATION', $1, 'openai:hobbies-lab', 'gpt-image-2.5-flare', array['hero'],
+      25, 6, 2, now(), now() + interval '7 days', 'test words', $2) id`, [amount, source]).then((r) => r.rows[0].id);
+    const copy = await w(REH_SOURCE + " (copy)", 50);
+    const spoof = await w(REH_SOURCE, 40);
+    const db = await k.as("fin_gateway");
+    const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
+    const fake = fakeOpenAI();
+    for (const ap of [copy, spoof, undefined]) {
+      await rejects(rehearse({ db, apiKey: KEY, fetchImpl: fake.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap, env: labEnv }),
+        /D527|rehearsal envelope/, "not the exact D527 envelope: refused");
+    }
+    eq(fake.calls.length, 0, "nothing sent");
+    await rejects(approveRehearsal(k.admin, { ownerWords: "Yes" }), /already/, "a D527-named envelope already exists: no second one");
+  } finally { await k.close(); }
+});
+
+// PNG fixtures for F03
+const pngParts = (b) => { const out = []; let off = 8; while (off + 12 <= b.length) { const len = b.readUInt32BE(off); out.push({ off, len, type: b.subarray(off + 4, off + 8).toString("ascii") }); off += 12 + len; } return out; };
+function headerOnly() { const b = png(true, 7); const ihdr = pngParts(b)[0]; return Buffer.concat([b.subarray(0, ihdr.off + 12 + ihdr.len), chunk("IEND", Buffer.alloc(0))]); }
+function opaqueRgba() { // colour type 6, every pixel alpha 255
+  const w = 1024, h = 1024; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const row = Buffer.alloc(1 + w * 4, 255); row[0] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk("IEND", Buffer.alloc(0))]);
+}
+function badCrc() { const b = Buffer.from(png(true, 9)); const idat = pngParts(b).find((p) => p.type === "IDAT"); b[idat.off + 8 + 2] ^= 0xff; return b; }
+function emptyPicture() { // transparent everywhere: no figure at all
+  const w = 1024, h = 1024; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const row = Buffer.alloc(1 + w * 4, 0);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("closeout F03: header-only, truncated, damaged, wrong-size, opaque-RGBA and empty pictures are billed failures; try 2 delivers a real cut-out", async () => {
+  const cases = [["header only", headerOnly], ["truncated", () => png(true, 3).subarray(0, 400)], ["damaged data (CRC)", badCrc],
+    ["wrong size for the route", () => png(true, 4, 512, 512)], ["opaque RGBA", opaqueRgba], ["empty (no figure)", emptyPicture]];
+  let next = null;
+  const t = await paidSetup({ fake: fakeOpenAI({ pngOf: () => next() }), amount: 1000, maxRequests: 40 });
+  try {
+    for (const [why, make] of cases) {
+      next = make;
+      const j1 = job({ route: "t-paid" });
+      const r1 = await runBatch(batch([j1]), t.ctx);
+      eq(r1[0].answer, "FAILED_OUTPUT", why + ": not delivered"); eq(r1[0].charged, true, why + ": but billed");
+      next = () => png(true, ++jobN);
+      const j2 = job({ ...j1, jobId: "job_" + randomBytes(16).toString("hex"), attempt: 2 }); j2.logicalKey = logicalKey(j2);
+      const r2 = await runBatch(batch([j2]), t.ctx);
+      eq(r2[0].answer, "DELIVERED", why + ": try 2 delivers a real cut-out"); eq(r2[0].asset.width, 1024, "its real size");
+    }
+    eq(Number((await t.j.su.query("select count(*) n from fin.ledger where type = 'SETTLE'")).rows[0].n), cases.length * 2, "every try settled (billed)");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+/** Rewrites rows [from..] of an export so the chain is hash-consistent again (a forged but well-chained journal). */
+function rechain(rows, from) {
+  for (let k = from; k < rows.length; k++) {
+    rows[k].prev_hash = k === 0 ? "0".repeat(64) : rows[k - 1].hash;
+    rows[k].hash = createHash("sha256").update(canon(rows[k]), "utf8").digest("hex");
+  }
+  return rows;
+}
+
+test("closeout F04: the independent replay re-checks every INTENT_FX itself (worst case, previous fields, status, freshness, rate band) on hash-consistent forged journals", async () => {
+  const t = await paidSetup();
+  try {
+    const jb = job({ route: "t-paid" });
+    await t.j.admin.query("select fin.freeze(null, 'test: owner looks first')");
+    await runBatch(batch([jb]), { ...t.ctx, fx: { rate: "1.1600", date: plusDays(todayStr(), -4) } });
+    await t.j.admin.query("select fin.unfreeze(null, 'test: owner done')");
+    await t.db.query("set fin.clock_offset = '1 day'");
+    const r1 = await runBatch(batch([{ ...jb, jobId: "job_" + randomBytes(16).toString("hex") }]), { ...t.ctx, fx: { rate: "1.1700", date: todayStr() } });
+    eq(r1[0].answer, "DELIVERED", "a legal refresh, then bought");
+    const base = await exportRows(t.j.admin);
+    eq(verifyExport(base).ok, true, "the real chain verifies"); rebuild(base);
+    const at = base.findIndex((r) => r.type === "INTENT_FX");
+    const forge = (edit) => {
+      const rows = base.map((r) => ({ ...r }));
+      const p = JSON.parse(rows[at].payload_text);
+      const out = edit(p, rows[at]) ?? p;
+      rows[at].payload_text = JSON.stringify(out);
+      rechain(rows, at);
+      eq(verifyExport(rows).ok, true, "the forged chain is hash-consistent");
+      return rows;
+    };
+    const p0 = JSON.parse(base[at].payload_text);
+    const bad = [
+      ["worst case one cent low", (p, r) => { r.amount = String(Number(r.amount) - 1); p.worst_cents = Number(r.amount); }],
+      ["previous rate not the intent's", (p) => { p.old_fx_rate = 1.2; }],
+      ["previous date not the intent's", (p) => { p.old_fx_date = plusDays(todayStr(), -3); }],
+      ["previous worst not the intent's", (p) => { p.old_worst_cents = 1; }],
+      ["a rate jump above 15 %", (p, r) => { p.fx_rate = 1.4; r.amount = "18"; p.worst_cents = 18; }],
+      ["a date after the entry was written", (p) => { p.fx_date = plusDays(todayStr(), 3); }],
+      ["a date too old when written", (p) => { p.fx_date = plusDays(todayStr(), -9); }],
+      ["not a real calendar date", (p) => { p.fx_date = "2026-02-30"; }],
+      ["a rate that is not a decimal", (p) => { p.fx_rate = "1e0"; }],
+    ];
+    for (const [why, edit] of bad) {
+      let threw = null; try { rebuild(forge(edit)); } catch (e) { threw = e; }
+      ok(threw && /illegal exchange-rate refresh/.test(threw.message), why + ": refused by the replay (" + threw?.message + ")");
+    }
+    void p0;
+    // An INTENT_FX appended (well chained) for an intent that is already DONE.
+    const rows = base.map((r) => ({ ...r }));
+    const last = rows[rows.length - 1];
+    rows.push({ ...rows[at], seq: String(Number(last.seq) + 1), at: last.at });
+    rechain(rows, rows.length - 1);
+    eq(verifyExport(rows).ok, true, "hash-consistent");
+    let threw = null; try { rebuild(rows); } catch (e) { threw = e; }
+    ok(threw && /intent is DONE/.test(threw.message), "a refresh for a finished intent is refused by the replay (" + threw?.message + ")");
+  } finally { await t.db.query("reset fin.clock_offset").catch(() => {}); await t.j.close(); }
+});
+
+test("closeout F05: the ECB reader parses the XML strictly (structure, date-rate binding, real dates); comments and malformed files give no rate", async () => {
+  const doc = (inner) => `<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+	<gesmes:subject>Reference rates</gesmes:subject>
+	<gesmes:Sender>
+		<gesmes:name>European Central Bank</gesmes:name>
+	</gesmes:Sender>
+	<Cube>
+${inner}
+	</Cube>
+</gesmes:Envelope>`;
+  const day = (d, body) => `		<Cube time='${d}'>\n${body}\n		</Cube>`;
+  const usd = (r) => `			<Cube currency='USD' rate='${r}'/>`;
+  const jpy = `			<Cube currency='JPY' rate='160.12'/>`;
+  const f = (body) => async () => ({ ok: true, status: 200, text: async () => body });
+  const good = await ecbUsdRate(f(doc(day("2026-12-15", usd("1.1702") + "\n" + jpy))));
+  eq(good.rate, "1.1702", "the real format"); eq(good.date, "2026-12-15", "its date");
+  const swapped = await ecbUsdRate(f(doc(day("2026-12-15", `			<Cube rate='1.1702' currency='USD'/>\n` + jpy))));
+  eq(swapped.rate, "1.1702", "attribute order does not matter");
+  const bad = [
+    ["USD only inside a comment", doc(day("2026-12-15", jpy) + "\n<!-- " + usd("1.17") + " -->")],
+    ["a commented-out day", doc("<!-- " + day("2026-12-14", usd("1.9")) + " -->\n" + day("2026-12-15", usd("1.17")))],
+    ["USD outside the dated cube", doc(day("2026-12-15", jpy) + "\n" + usd("1.17"))],
+    ["not a real date", doc(day("2026-02-30", usd("1.17")))],
+    ["unclosed element", doc(day("2026-12-15", usd("1.17"))).replace("</gesmes:Envelope>", "")],
+    ["mismatched closing tag", doc(day("2026-12-15", usd("1.17"))).replace("</gesmes:Sender>", "</gesmes:Senders>")],
+    ["two USD rates in one day", doc(day("2026-12-15", usd("1.17") + "\n" + usd("1.18")))],
+    ["a rate in exponent form", doc(day("2026-12-15", usd("1.17e0")))],
+    ["a DOCTYPE", doc(day("2026-12-15", usd("1.17"))).replace("<gesmes:Envelope", "<!DOCTYPE x>\n<gesmes:Envelope")],
+    ["CDATA", doc(day("2026-12-15", usd("1.17") + "<![CDATA[x]]>"))],
+    ["a duplicated attribute", doc(day("2026-12-15", `			<Cube currency='USD' rate='1.17' rate='1.9'/>`))],
+    ["a day cube nested too deep", doc(`<Cube>${day("2026-12-15", usd("1.17"))}</Cube>`)],
+    ["text where a cube belongs", doc(day("2026-12-15", "rate 1.17 " + usd("1.17")))],
+  ];
+  for (const [why, body] of bad) await rejects(ecbUsdRate(f(body)), /ECB/, why);
+});
+
+test("closeout F06: the Deno tool is installed from a tracked, integrity-pinned lockfile", async () => {
+  const fs = await import("node:fs");
+  const url = (p) => new URL("../deno-tool/" + p, import.meta.url);
+  const lock = JSON.parse(fs.readFileSync(url("package-lock.json"), "utf8"));
+  const pkg = JSON.parse(fs.readFileSync(url("package.json"), "utf8"));
+  eq(pkg.dependencies?.deno ?? pkg.devDependencies?.deno, "2.9.9", "deno pinned exactly");
+  const entries = Object.entries(lock.packages ?? {}).filter(([k]) => k);
+  ok(entries.length >= 1, "lockfile lists packages");
+  ok(entries.every(([, v]) => /^sha512-/.test(v.integrity ?? "")), "every package has a sha512 integrity hash");
+  eq(lock.packages["node_modules/deno"]?.version, "2.9.9", "the locked deno is 2.9.9");
 });
 
 await run("p5-picb");

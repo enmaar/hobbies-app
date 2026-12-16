@@ -81,3 +81,35 @@ begin
   return jsonb_build_object('ok', true, 'worst_cents', v_worst, 'fx_date', p_date);
 end $$;
 revoke all on function fin.refresh_intent_fx(text, numeric, date) from public;
+
+-- ChatGPT closeout F02 (D527): the rehearsal envelope, written at most ONCE, under the journal lock (so simultaneous
+-- callers can't both pass a check), with a fixed identity and fixed limits that no caller can change: EUR 0.50 from
+-- INITIAL/CREATION, at most EUR 0.25 a request, 6 requests, 2 tries, 7 days, category hero, the lab's OpenAI account
+-- and the rehearsal route's model. Any earlier approval carrying the D527 source (also one written around this
+-- function, or revoked) blocks a second one.
+create function fin.approve_rehearsal_d527(p_owner_words text) returns text
+language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
+declare t timestamptz;
+begin
+  perform fin._lock();
+  if exists (select 1 from fin.ledger where type = 'APPROVE' and payload->>'source' = 'P5-PICb1 rehearsal (D527)') then
+    raise exception 'fin: the D527 rehearsal envelope already exists (it authorizes one)';
+  end if;
+  t := fin._now();
+  return fin.approve('INITIAL/CREATION', 50, 'openai:hobbies-lab', 'gpt-image-2.5-flare', array['hero'], 25, 6, 2,
+                     t, t + interval '7 days', p_owner_words, 'P5-PICb1 rehearsal (D527)', false);
+end $$;
+revoke all on function fin.approve_rehearsal_d527(text) from public;
+
+-- The one D527 envelope, for the rehearsal run (fin_gateway): its id only when exactly one approval carries the D527
+-- source, it is not revoked, and every limit is exactly the D527 one; otherwise null (the rehearsal refuses to run).
+create function fin.rehearsal_approval() returns text
+language sql stable security definer set search_path = fin, pg_catalog as $$
+  select case when count(*) = 1 and bool_and(not revoked and account = 'INITIAL/CREATION' and amount_cents = 50
+                   and provider_account = 'openai:hobbies-lab' and model = 'gpt-image-2.5-flare' and categories = array['hero']
+                   and max_request_cents = 25 and max_requests = 6 and max_attempts = 2 and not standing
+                   and valid_until - valid_from = interval '7 days')
+              then min(id) end
+  from fin.v_approval where source = 'P5-PICb1 rehearsal (D527)'
+$$;
+revoke all on function fin.rehearsal_approval() from public;

@@ -38,6 +38,39 @@ export function cents(v) {
   return Number(b);
 }
 
+// ---- exact decimal arithmetic for the INTENT_FX replay (ChatGPT closeout F04): no floating point anywhere.
+export const FX_MAX_AGE_DAYS = 4;   // fin.config.fx_max_age_days (fixed on a real install by fin._config_guard)
+const DEC = /^[0-9]{1,12}(\.[0-9]{1,12})?$/;
+const decimal = (v) => (typeof v === "number" ? Number.isFinite(v) && v >= 0 && DEC.test(String(v)) : typeof v === "string" && DEC.test(v));
+/** A plain non-negative decimal as an exact fraction [numerator, denominator] (BigInt); throws on anything else. */
+function frac(v) {
+  if (!decimal(v)) throw new Error("rebuild: not a plain decimal: " + v);
+  const [w, f = ""] = String(v).split(".");
+  return [BigInt(w + f), 10n ** BigInt(f.length)];
+}
+const decimalKey = (v) => { if (v === null || v === undefined || !decimal(v)) return null; const [n, d] = frac(v); const g = gcd(n, d); return `${n / g}/${d / g}`; };
+function gcd(a, b) { while (b) [a, b] = [b, a % b]; return a < 0n ? -a : a || 1n; }
+/** fin.worst_case: ceil((sum(price x max) + fee) x 1.05 x 1.21 x 100 / fx), exactly. */
+export function worstCase(dims, fee, fx) {
+  if (!Array.isArray(dims) || !dims.length) throw new Error("rebuild: no billable dimensions");
+  let [tn, td] = [0n, 1n];
+  const add = ([n, d]) => { [tn, td] = [tn * d + n * td, td * d]; };
+  for (const x of dims) { const [pn, pd] = frac(x?.price), [mn, md] = frac(x?.max); add([pn * mn, pd * md]); }
+  add(frac(fee ?? 0));
+  const [fn, fd] = frac(fx);
+  if (fn === 0n) throw new Error("rebuild: no usable exchange rate");
+  const num = tn * 105n * 121n * 100n * fd, den = td * 100n * 100n * fn;
+  return Number((num + den - 1n) / den);
+}
+export function realDate(d) {
+  if (typeof d !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d)) return false;
+  const [y, m, day] = d.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, day));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === day;
+}
+const brusselsDate = (at) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Brussels" });
+const daysBetween = (a, b) => (Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000;
+
 const STATE = { RESERVE: "RESERVED", MARK_SENDING: "SENDING", RECEIVED: "RECEIVED", HOLD: "HELD", RELEASE: "RELEASED", SETTLE: "SETTLED", DISPOSE: "DISPOSED" };
 
 export function rebuild(rows) {
@@ -45,6 +78,8 @@ export function rebuild(rows) {
   const loose = new Map(); // ADJUST / UNMATCHED_CHARGE without attempt, per account
   const keys = new Set();
   const openRuns = new Set();   // RECON_OPEN without RECON: the journal is frozen while a run is open
+  const under0 = (acc, root) => acc === root || acc.startsWith(root + "/");
+  const frozenNow = (acc) => openRuns.size > 0 || [...freezes].some(([scope, f]) => f && (scope === "" || under0(acc ?? "", scope)));
   for (const r of rows) {
     const p = JSON.parse(r.payload_text);
     const amt = cents(r.amount);
@@ -59,16 +94,28 @@ export function rebuild(rows) {
         if (keys.has(p.logical_key)) throw new Error("rebuild: duplicate logical key in the chain " + p.logical_key);
         keys.add(p.logical_key);
         intents.set(r.intent, { id: r.intent, logical_key: p.logical_key, status: "ACTIVE", worst: amt,
-          fx_rate: p.fx_rate == null ? null : String(p.fx_rate), fx_date: p.fx_date ?? null }); break;
+          fx_rate: p.fx_rate == null ? null : String(p.fx_rate), fx_date: p.fx_date ?? null, dims: p.dims, fee: p.fee }); break;
       case "INTENT_FX": {   // P5-PICb1: a waiting, never-sent intent's newer rate and recomputed worst case
         const i = intents.get(r.intent);
         if (!i) throw new Error("rebuild: an exchange-rate refresh for an unknown intent " + r.intent);
-        // Review A-4: the checker re-checks the rule itself: only a later date, only while no attempt of the intent is
-        // open, ended other than RELEASED, or was ever sent.
-        if (!(String(p.fx_date) > String(i.fx_date))) throw new Error("rebuild: an exchange-rate refresh that is not later " + r.intent);
-        for (const a of attempts.values()) {
-          if (a.intent === r.intent && (a.state !== "RELEASED" || a.sent)) throw new Error("rebuild: an exchange-rate refresh after an attempt " + r.intent);
-        }
+        // The checker re-checks every rule of fin.refresh_intent_fx itself (review A-4, ChatGPT closeout F04), from the
+        // chain alone: status, attempts never sent, the frozen state, the previous fields, a later and then-fresh real
+        // date, the 15 % band, and the worst case recomputed exactly from the INTENT's own stored prices and fee.
+        const bad = (why) => { throw new Error(`rebuild: an illegal exchange-rate refresh (${why}) ` + r.intent); };
+        if (!["ACTIVE", "DEFERRED_BUDGET"].includes(i.status)) bad("intent is " + i.status);
+        for (const a of attempts.values()) if (a.intent === r.intent && (a.state !== "RELEASED" || a.sent)) bad("after an attempt");
+        if (frozenNow(r.account)) bad("while frozen");
+        if (!decimal(p.fx_rate) || !realDate(p.fx_date)) bad("rate or date malformed");
+        if (decimalKey(p.old_fx_rate) !== decimalKey(i.fx_rate) || p.old_fx_date !== i.fx_date || cents(p.old_worst_cents) !== i.worst) bad("previous fields");
+        if (!(p.fx_date > i.fx_date)) bad("not later");
+        const written = brusselsDate(r.at);
+        if (p.fx_date > written || daysBetween(p.fx_date, written) > FX_MAX_AGE_DAYS) bad("not fresh when written");
+        const [nr, dr] = frac(p.fx_rate), [no, dold] = frac(i.fx_rate);
+        // |new - old| <= old * 0.15  <=>  |nr*dold - no*dr| * 100 <= 15 * no * dr
+        const diff = nr * dold - no * dr;
+        if (nr <= 0n || (diff < 0n ? -diff : diff) * 100n > 15n * no * dr) bad("rate jump above 15 %");
+        const worst = worstCase(i.dims, i.fee, p.fx_rate);
+        if (amt !== worst || cents(p.worst_cents) !== worst) bad(`worst case ${amt}, recomputed ${worst}`);
         i.worst = amt; i.fx_rate = String(p.fx_rate); i.fx_date = p.fx_date; break;
       }
       case "INTENT_STATUS": intents.get(r.intent).status = p.status; break;

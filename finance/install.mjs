@@ -29,14 +29,18 @@ export const GRANTS = {
     // Final closeout (ChatGPT 8.4): the locked job-id binding (F02) and the try-2 reserve with the runner's view of try 1 (F03).
     "bind_job(text,text,text,text)", "reserve_try(text,text,bigint)",
     // P5-PICb1 (D525): a waiting, never-sent intent gets a newer exchange rate (closes the P5-PICa known limit 1).
-    "refresh_intent_fx(text,numeric,date)"],
+    "refresh_intent_fx(text,numeric,date)",
+    // ChatGPT closeout F02: the lab rehearsal reads its one D527 envelope (an id only, never the owner's words).
+    "rehearsal_approval()"],
   fin_reconciler: ["recon_open(text)", "recon_line(text,text,text,text,bigint,bigint,text,boolean)", "recon_close(text,text,jsonb,text)",
     "freeze(text,text)", "export_rows()"],
   fin_owner_admin: ["genesis()", "approve(text,bigint,text,text,text[],bigint,integer,integer,timestamptz,timestamptz,text,text,boolean)",
     "revoke(text,text)", "transfer(text,text,bigint,text)", "operational_start(text)", "raise_month(text,bigint,text)",
     "unfreeze(text,text)", "dispose(text,bigint,text)", "freeze(text,text)",
     "manual_intent(text,text,text,text,text,text,date,jsonb,numeric,numeric,date)",
-    "begin_import()", "import_row(jsonb)", "finish_import(bigint,text,text)", "resolve_charge(text,text,text,text,boolean,text)", "export_rows()", "recon_abort(text,text)"],
+    "begin_import()", "import_row(jsonb)", "finish_import(bigint,text,text)", "resolve_charge(text,text,text,text,boolean,text)", "export_rows()", "recon_abort(text,text)",
+    // ChatGPT closeout F02 (D527): the rehearsal envelope, once, fixed identity and limits.
+    "approve_rehearsal_d527(text)"],
   fin_reader: ["export_rows()"],
 };
 // P5-PICa (design §4): the app gateway's role has EXACTLY the lab gateway's product functions plus the capped in-app
@@ -44,7 +48,7 @@ export const GRANTS = {
 export const P5PIC_FUNCTIONS = ["app_month_raise(bigint,text,timestamptz,text)", "app_budget()"];
 GRANTS.fin_app_gateway = [...GRANTS.fin_gateway, ...P5PIC_FUNCTIONS];
 
-export const P5PICB_FUNCTIONS = ["refresh_intent_fx(text,numeric,date)"];
+export const P5PICB_FUNCTIONS = ["refresh_intent_fx(text,numeric,date)", "rehearsal_approval()", "approve_rehearsal_d527(text)"];
 
 /**
  * The journal's install stages: "pre" = journal.sql (P4-09b/P4-10), "p413" = + journal-p4-13.sql, "p5pic" = +
