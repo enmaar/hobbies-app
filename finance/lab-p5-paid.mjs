@@ -139,8 +139,21 @@ export const RUNS = Object.freeze({
     decision: Object.freeze({ id: "D546", words: "Yes, up to €2 more" }),
     category: "lab_media_cards_last", requests: 20, amountCents: 200, lock: 512546, tag: "p5-12o",
     variants: Object.freeze({
-      "p5-12o-1": { file: "lab/p5-12m/last-1.json", count: 9, key: MEDIA_KEY, card: true, media: true,
+      "p5-12o-1": { file: "lab/p5-12m/last-1.json", count: 9, key: MEDIA_KEY, card: true, media: true, retired: true,
         only: Object.freeze(["k-ff7-heidegger", "k-ff7-diamond-weapon", "k-ff7-bahamut-zero", "k-ff7-ultima-weapon", "k-ff7-emerald-weapon", "k-ff7-ruby-weapon", "k-ff7-knights-of-the-round", "k-ff7-safer-sephiroth", "k-ff7-bizarro-sephiroth"]) },
+    }),
+  }),
+  mediaCardsFix: Object.freeze({
+    // Owner card D548 (chosen 2026-12-16 19:40 UTC, "Fix + repaint 4 cards") and the limit card (D549, chosen 19:48 UTC): a web check (D547) found
+    // 4 tiers off; repaint those 4 with the right frame and tier plate. Own category, written once ever; new -r2 keys, so
+    // no earlier card is ever touched or paid again. Exact key list; p5-12o-1 is retired after run #56 (9 of 9 painted).
+    // Each reservation holds ~50c worst case and a refusal stays held, so EUR 1 paints all 4 only without a refusal;
+    // the most refusal-prone card runs last. The spare requests can't be used with money this tight.
+    decision: Object.freeze({ id: "D549", words: "Yes, limit €1 for the 4 repaints" }),
+    category: "lab_media_cards_fix", requests: 8, amountCents: 100, lock: 512549, tag: "p5-12p",
+    variants: Object.freeze({
+      "p5-12p-1": { file: "lab/p5-12m/fix-1.json", count: 4, key: MEDIA_KEY_MORE, card: true, media: true,
+        only: Object.freeze(["k-ff7-ultima-weapon-r2", "k-ff7-emerald-weapon-r2", "k-ff7-ruby-weapon-r2", "k-ff7-bizarro-sephiroth-r2"]) },
     }),
   }),
   companion: Object.freeze({
