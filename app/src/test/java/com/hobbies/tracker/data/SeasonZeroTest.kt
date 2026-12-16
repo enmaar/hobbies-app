@@ -22,9 +22,11 @@ class SeasonZeroTest {
 
     @Test fun almostDoneDoesNotThrowOnSeasonZero() {
         assertNull(WhatNow.almostDone(show(0, 4)))
-        assertEquals(WhatNow.almostDone(show(1, 7)), WhatNow.almostDone(show(0, 7)))
+        assertEquals("Only 2 episodes left", WhatNow.almostDone(show(1, 22)))
+        assertEquals(WhatNow.almostDone(show(1, 22)), WhatNow.almostDone(show(0, 22)))
     }
 
+    /** Helper only: the bar itself reaches it once `RpgEngine.parts` is clamped too (still open in DEFERRED). */
     @Test fun nextRewardAdvanceDoesNotThrowOnSeasonZero() {
         val moved = NextReward.advance(show(0, 4), "ep:8,8,8", 6)
         assertEquals(2, moved.season)
