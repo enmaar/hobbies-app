@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import * as heroes from "../lab-p5-04b.mjs";
-import { RUNS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
+import { RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -17,7 +17,7 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures", manga: "the euro limit for the manga is 12" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", manga: "p6-02a" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", manga: "p6-02a-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -261,9 +261,11 @@ test("D332 stage-2 repaint: own envelope, draws on the first run's stage 1 from 
   } finally { await j.close(); }
 });
 
-test("P6-02a manga sample (D515): 4 styles x (line-up + 6 panels), panels draw on their own line-up, no words, EUR 12 cap, own envelope", async () => {
-  const jobs = loadJobs(".", undefined, { variant: "p6-02a" });
+test("P6-02a manga sample (D515): 4 styles x (line-up + 6 panels) in 2 runs, panels draw on their own line-up, no words, EUR 12 cap, one envelope", async () => {
+  const jobs = [...loadJobs(".", undefined, { variant: "p6-02a-1" }), ...loadJobs(".", undefined, { variant: "p6-02a-2" })];
   eq(jobs.length, 28, "28 pictures");
+  ok(jobs.filter((x) => /-p[16]$/.test(x.key)).every((x) => x.size === "1024x1536"), "panels 1 and 6 tall (vertical scroll)");
+  ok(jobs.filter((x) => x.key.endsWith("-cast")).every((x) => /no haze, no blur, no particles/.test(x.prompt)), "line-ups keep a clean background for the cut-out");
   for (const st of ["seinen", "manhwa", "novel", "hd2d"]) {
     const cast = jobs.filter((x) => x.key === `m-${st}-cast`);
     eq(cast.length, 1, st + " line-up");
@@ -273,42 +275,60 @@ test("P6-02a manga sample (D515): 4 styles x (line-up + 6 panels), panels draw o
     ok(p.every((x) => x.refs.length === 1 && x.refs[0] === `@output:m-${st}-cast`), st + ": each panel draws on its own line-up");
     ok(p.every((x) => !/Background: one flat/.test(x.prompt)), st + ": panels are full scenes");
   }
-  ok(jobs.every((x) => /No text, no letters, no speech bubbles/.test(x.prompt) && /no gore/.test(x.prompt)), "no words (D253), dark but no gore (D341)");
+  ok(jobs.every((x) => x.prompt.includes(NO_WORDS) && /no gore/.test(x.prompt)), "no words (D253), dark but no gore (D341)");
   ok(jobs.every((x) => /Ilse|toll-woman|Cinder/.test(x.prompt)), "only the made-up characters");
-  eq(`${RUNS.manga.amountCents}/${RUNS.manga.requests}`, "1200/40", "EUR 12 hard cap");
-  const raw = JSON.parse(readFileSync("lab/p6-02a/jobs.json", "utf8")).jobs;
+  eq(`${RUNS.manga.amountCents}/${RUNS.manga.requests}`, "1200/28", "EUR 12 hard cap, one request per picture");
+  const raw = JSON.parse(readFileSync("lab/p6-02a/jobs-1.json", "utf8")).jobs;
+  const raw2 = JSON.parse(readFileSync("lab/p6-02a/jobs-2.json", "utf8")).jobs;
   for (const [why, bad] of [
     ["panel from another style", raw.map((x) => x.key === "m-seinen-p2" ? { ...x, refs: ["@output:m-manhwa-cast"] } : x)],
-    ["line-up with a ref", raw.map((x) => x.key === "m-novel-cast" ? { ...x, refs: ["@output:m-seinen-cast"] } : x)],
+    ["line-up with a ref", raw.map((x) => x.key === "m-manhwa-cast" ? { ...x, refs: ["@output:m-seinen-cast"] } : x)],
     ["panel before its line-up", [raw[1], raw[0], ...raw.slice(2)]],
-    ["words in a picture", raw.map((x, i) => i === 3 ? { ...x, prompt: x.prompt.replace("No text, no letters, no speech bubbles", "with speech bubbles") } : x)],
+    ["no-words line missing", raw.map((x, i) => i === 3 ? { ...x, prompt: x.prompt.replace("No text, no letters, no speech bubbles", "with speech bubbles") } : x)],
+    ["words beside the no-words line", raw.map((x, i) => i === 3 ? { ...x, prompt: x.prompt + " Add a caption box." } : x)],
     ["line-up without key colour", raw.map((x, i) => i === 0 ? { ...x, prompt: x.prompt.replace("#C8C8C8", "#FFFFFF") } : x)],
     ["panel on a key colour", raw.map((x, i) => i === 2 ? { ...x, prompt: x.prompt + " Background: one flat, plain, even light grey colour (#C8C8C8) everywhere" } : x)],
     ["other model", raw.map((x, i) => i === 5 ? { ...x, model: "gpt-image-2.6-sunburst" } : x)],
-    ["a 29th picture", [...raw, { ...raw[1], key: "m-seinen-p7" }]]]) {
-    let threw = false; try { checkJobs(bad, "p6-02a"); } catch { threw = true; }
+    ["style 3 in run 1", raw2],
+    ["a 15th picture", [...raw, { ...raw[1], key: "m-seinen-p7" }]]]) {
+    let threw = false; try { checkJobs(bad, "p6-02a-1"); } catch { threw = true; }
     ok(threw, "accepted " + why);
   }
   const { j, gw } = await labJournal();
   try {
     await approveEnvelope(j.admin, { ownerWords: WORDS.companion, source: "test", variant: "p5-08b-1" });
     const none = fakeOpenAI();
-    await rejects(generate(gw, { jobs, variant: "p6-02a", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_manga/, "no D515 yet");
+    await rejects(generate(gw, { jobs: jobs.slice(0, 14), variant: "p6-02a-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_manga/, "no D515 yet");
     eq(none.calls.length, 0, "another envelope never pays for it");
-    await approveEnvelope(j.admin, { ownerWords: WORDS.manga, source: "test", variant: "p6-02a" });
-    // A stop after the seinen style: the re-run on a fresh runner resumes from the encrypted cache and pays nothing twice.
+    await approveEnvelope(j.admin, { ownerWords: WORDS.manga, source: "test", variant: "p6-02a-2" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.manga, source: "again", variant: "p6-02a-1" }), /already written/, "one D515 envelope for both runs");
+    // Run 1 stops after the seinen style; a re-run on a fresh runner resumes from the encrypted cache and pays nothing twice.
+    const r1jobs = loadJobs(".", undefined, { variant: "p6-02a-1" });
     const d1 = out(), cache = out();
-    // The first runner ends after the seinen style (cancelled or timed out between pictures).
-    const r1 = await generate(gw, { jobs: jobs.slice(0, 7), variant: "p6-02a", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
+    const r1 = await generate(gw, { jobs: r1jobs.slice(0, 7), variant: "p6-02a-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
     eq(r1.filter((r) => r.status === "settled").length, 7, "seinen settled before the stop");
     eq(cacheOut(d1, cache, KEY), 7, "kept in the cache");
     const d2 = out(); eq(cacheIn(cache, d2, KEY), 7, "back on the new runner");
     const f = fakeOpenAI();
-    const r2 = await generate(gw, { jobs, variant: "p6-02a", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d2, env: LAB_ENV });
+    const r2 = await generate(gw, { jobs: r1jobs, variant: "p6-02a-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d2, env: LAB_ENV });
     eq(r2.filter((r) => r.status === "already_done").length, 7, "seinen not paid again");
-    eq(r2.filter((r) => r.status === "settled").length, 21, "the other 21 made");
+    eq(r2.filter((r) => r.status === "settled").length, 7, "manhwa made");
     ok(f.calls.filter((c) => c.form).every((c) => c.form.getAll("image[]").length === 1), "each panel with its line-up attached");
-    eq(f.calls.filter((c) => c.json).length, 3, "the other 3 line-ups sent without a reference");
+    eq(f.calls.filter((c) => c.json).length, 1, "the manhwa line-up sent without a reference");
+    const f2 = fakeOpenAI();
+    const r3 = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p6-02a-2" }), variant: "p6-02a-2", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r3.filter((r) => r.status === "settled").length, 14, "run 2 shares the same envelope");
+    // The 28 requests are used up: a 29th picture is never paid, even with money left under EUR 12.
+    const extra = { ...r1jobs[1], key: "m-seinen-p7" };
+    const f3 = fakeOpenAI();
+    const r4 = await generate(gw, { jobs: [extra], variant: "p6-02a-1", apiKey: KEY, fetchImpl: f3, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(f3.calls.length, 0, "nothing sent past the envelope"); ok(r4[0].status !== "settled", "the extra picture is refused");
+    const spent = (await gw.query("select coalesce(sum(spent_cents),0)::int s from fin.v_money")).rows[0].s;
+    ok(spent > 0 && spent <= 1200, "spent stays within EUR 12: " + spent);
+    // The manga envelope never pays for another run.
+    const f4 = fakeOpenAI();
+    await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "D515 never pays for bosses");
+    eq(f4.calls.length, 0, "nothing sent");
   } finally { await j.close(); }
 });
 

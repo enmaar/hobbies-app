@@ -1,0 +1,155 @@
+{
+ "note": "P6-02a same-scene manga style sample (D250, envelope D515), run 2 of 2: one synthetic scene (the made-up Lantern Road, scene M1 of master-kit/content/story/SAMPLE_STORY.md) in the styles novel, hd2d; per style one character line-up on flat grey (cut out afterwards, D318) and 6 full-scene panels that draw on it. Made-up characters only.",
+ "jobs": [
+  {
+   "key": "m-novel-cast",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character line-up for an original dark fantasy comic, three full-body figures standing side by side, front three-quarter view, same scale, each clearly separated: Ilse: a young woman traveller, about twenty, lean and weathered, short dark auburn hair tied back, a pale thin scar over her left eyebrow, a worn charcoal travel cloak with a deep hood over an ash-grey tunic, dark trousers and scuffed boots, a leather pack on her back, an unlit iron hand-lantern hanging from her belt. Cinder: her companion, a small fox-like kit with ember-orange fur fading to soot-black on the paws, ears and tail tip, faint glowing ember flecks in the tail, bright amber eyes. The toll-woman: an old woman wrapped in layered faded shawls of rust and grey, deeply lined face, one eye clouded milky white, the other dark and sharp. The whole of every figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: painterly graphic novel character art: visible gouache and ink brushwork, heavy blacks, rich moody colour. Nothing behind the figures: no haze, no blur, no particles, no glow on the background. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-novel-p1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-novel-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall establishing shot at night. A long road of black iron lantern posts runs away into the distance across bleak black moorland under a heavy starless sky; most lanterns still burn, but one in the middle is just dying, its flame a last thin wisp. Ilse stands small below it, seen from behind, looking up, with Cinder peeking from her pack. Style: painterly graphic novel panel. European dark fantasy graphic novel: visible gouache and ink brushwork on textured paper, heavy blacks, rich moody colour, hand-painted like a bande dessinee album. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-novel-p2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-novel-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up: the cold glass of the dead lantern inside its black iron cage, frost spreading across the glass in fern patterns. In the corner, Cinder peeks out of Ilse's pack, wide amber eyes reflected in the glass. Style: painterly graphic novel panel. European dark fantasy graphic novel: visible gouache and ink brushwork on textured paper, heavy blacks, rich moody colour, hand-painted like a bande dessinee album. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-novel-p3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-novel-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). A crossroads campfire at night. The old toll-woman sits wrapped in her shawls on one side of the fire, not looking up. Ilse kneels opposite her, cloak pooled around her, Cinder pressed against her neck. Sparks rise into the dark. Style: painterly graphic novel panel. European dark fantasy graphic novel: visible gouache and ink brushwork on textured paper, heavy blacks, rich moody colour, hand-painted like a bande dessinee album. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-novel-p4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-novel-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tight close-up on the toll-woman's face lit from below by the fire: the clouded white eye and the sharp dark eye staring straight out, deep lines, smoke drifting across. Style: painterly graphic novel panel. European dark fantasy graphic novel: visible gouache and ink brushwork on textured paper, heavy blacks, rich moody colour, hand-painted like a bande dessinee album. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-novel-p5",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-novel-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up of Ilse's face, firelit from one side, jaw set and eyes hard, a strand of auburn hair loose; Cinder on her shoulder with his ears pressed flat. Style: painterly graphic novel panel. European dark fantasy graphic novel: visible gouache and ink brushwork on textured paper, heavy blacks, rich moody colour, hand-painted like a bande dessinee album. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-novel-p6",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-novel-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall shot from behind Ilse at a fork in the road: to the left a stone bridge glinting faintly over a gorge, to the right a dark path down to a black river. Far down the road, the tenth lantern burns low. Ilse and Cinder are small silhouettes in the foreground. Style: painterly graphic novel panel. European dark fantasy graphic novel: visible gouache and ink brushwork on textured paper, heavy blacks, rich moody colour, hand-painted like a bande dessinee album. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-cast",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character line-up for an original dark fantasy comic, three full-body figures standing side by side, front three-quarter view, same scale, each clearly separated: Ilse: a young woman traveller, about twenty, lean and weathered, short dark auburn hair tied back, a pale thin scar over her left eyebrow, a worn charcoal travel cloak with a deep hood over an ash-grey tunic, dark trousers and scuffed boots, a leather pack on her back, an unlit iron hand-lantern hanging from her belt. Cinder: her companion, a small fox-like kit with ember-orange fur fading to soot-black on the paws, ears and tail tip, faint glowing ember flecks in the tail, bright amber eyes. The toll-woman: an old woman wrapped in layered faded shawls of rust and grey, deeply lined face, one eye clouded milky white, the other dark and sharp. The whole of every figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy character art matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light on the figures. Nothing behind the figures: no haze, no blur, no particles, no glow on the background. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-p1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-hd2d-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall establishing shot at night. A long road of black iron lantern posts runs away into the distance across bleak black moorland under a heavy starless sky; most lanterns still burn, but one in the middle is just dying, its flame a last thin wisp. Ilse stands small below it, seen from behind, looking up, with Cinder peeking from her pack. Style: HD-2D painted look. Premium painted fantasy illustration matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light, depth haze, soft tilt-shift blur in the far background and near foreground, glowing lantern light and drifting embers, diorama-like depth. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-p2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-hd2d-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up: the cold glass of the dead lantern inside its black iron cage, frost spreading across the glass in fern patterns. In the corner, Cinder peeks out of Ilse's pack, wide amber eyes reflected in the glass. Style: HD-2D painted look. Premium painted fantasy illustration matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light, depth haze, soft tilt-shift blur in the far background and near foreground, glowing lantern light and drifting embers, diorama-like depth. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-p3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-hd2d-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). A crossroads campfire at night. The old toll-woman sits wrapped in her shawls on one side of the fire, not looking up. Ilse kneels opposite her, cloak pooled around her, Cinder pressed against her neck. Sparks rise into the dark. Style: HD-2D painted look. Premium painted fantasy illustration matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light, depth haze, soft tilt-shift blur in the far background and near foreground, glowing lantern light and drifting embers, diorama-like depth. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-p4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-hd2d-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tight close-up on the toll-woman's face lit from below by the fire: the clouded white eye and the sharp dark eye staring straight out, deep lines, smoke drifting across. Style: HD-2D painted look. Premium painted fantasy illustration matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light, depth haze, soft tilt-shift blur in the far background and near foreground, glowing lantern light and drifting embers, diorama-like depth. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-p5",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-hd2d-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up of Ilse's face, firelit from one side, jaw set and eyes hard, a strand of auburn hair loose; Cinder on her shoulder with his ears pressed flat. Style: HD-2D painted look. Premium painted fantasy illustration matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light, depth haze, soft tilt-shift blur in the far background and near foreground, glowing lantern light and drifting embers, diorama-like depth. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-hd2d-p6",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-hd2d-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall shot from behind Ilse at a fork in the road: to the left a stone bridge glinting faintly over a gorge, to the right a dark path down to a black river. Far down the road, the tenth lantern burns low. Ilse and Cinder are small silhouettes in the foreground. Style: HD-2D painted look. Premium painted fantasy illustration matching an HD-2D game: painterly brushwork with crisp clean edges, warm side light, depth haze, soft tilt-shift blur in the far background and near foreground, glowing lantern light and drifting embers, diorama-like depth. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  }
+ ]
+}

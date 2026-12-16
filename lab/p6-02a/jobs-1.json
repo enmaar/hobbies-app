@@ -1,0 +1,155 @@
+{
+ "note": "P6-02a same-scene manga style sample (D250, envelope D515), run 1 of 2: one synthetic scene (the made-up Lantern Road, scene M1 of master-kit/content/story/SAMPLE_STORY.md) in the styles seinen, manhwa; per style one character line-up on flat grey (cut out afterwards, D318) and 6 full-scene panels that draw on it. Made-up characters only.",
+ "jobs": [
+  {
+   "key": "m-seinen-cast",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character line-up for an original dark fantasy comic, three full-body figures standing side by side, front three-quarter view, same scale, each clearly separated: Ilse: a young woman traveller, about twenty, lean and weathered, short dark auburn hair tied back, a pale thin scar over her left eyebrow, a worn charcoal travel cloak with a deep hood over an ash-grey tunic, dark trousers and scuffed boots, a leather pack on her back, an unlit iron hand-lantern hanging from her belt. Cinder: her companion, a small fox-like kit with ember-orange fur fading to soot-black on the paws, ears and tail tip, faint glowing ember flecks in the tail, bright amber eyes. The toll-woman: an old woman wrapped in layered faded shawls of rust and grey, deeply lined face, one eye clouded milky white, the other dark and sharp. The whole of every figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: colour seinen manga character art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange. Nothing behind the figures: no haze, no blur, no particles, no glow on the background. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-seinen-p1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-seinen-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall establishing shot at night. A long road of black iron lantern posts runs away into the distance across bleak black moorland under a heavy starless sky; most lanterns still burn, but one in the middle is just dying, its flame a last thin wisp. Ilse stands small below it, seen from behind, looking up, with Cinder peeking from her pack. Style: colour seinen manga panel. Mature Japanese seinen manga art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange, cross-hatching in the shadows, cinematic camera angles, dramatic chiaroscuro. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-seinen-p2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-seinen-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up: the cold glass of the dead lantern inside its black iron cage, frost spreading across the glass in fern patterns. In the corner, Cinder peeks out of Ilse's pack, wide amber eyes reflected in the glass. Style: colour seinen manga panel. Mature Japanese seinen manga art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange, cross-hatching in the shadows, cinematic camera angles, dramatic chiaroscuro. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-seinen-p3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-seinen-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). A crossroads campfire at night. The old toll-woman sits wrapped in her shawls on one side of the fire, not looking up. Ilse kneels opposite her, cloak pooled around her, Cinder pressed against her neck. Sparks rise into the dark. Style: colour seinen manga panel. Mature Japanese seinen manga art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange, cross-hatching in the shadows, cinematic camera angles, dramatic chiaroscuro. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-seinen-p4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-seinen-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tight close-up on the toll-woman's face lit from below by the fire: the clouded white eye and the sharp dark eye staring straight out, deep lines, smoke drifting across. Style: colour seinen manga panel. Mature Japanese seinen manga art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange, cross-hatching in the shadows, cinematic camera angles, dramatic chiaroscuro. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-seinen-p5",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-seinen-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up of Ilse's face, firelit from one side, jaw set and eyes hard, a strand of auburn hair loose; Cinder on her shoulder with his ears pressed flat. Style: colour seinen manga panel. Mature Japanese seinen manga art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange, cross-hatching in the shadows, cinematic camera angles, dramatic chiaroscuro. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-seinen-p6",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-seinen-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall shot from behind Ilse at a fork in the road: to the left a stone bridge glinting faintly over a gorge, to the right a dark path down to a black river. Far down the road, the tenth lantern burns low. Ilse and Cinder are small silhouettes in the foreground. Style: colour seinen manga panel. Mature Japanese seinen manga art: sharp confident black ink linework, cel shading, a limited muted palette of slate, ash and ember orange, cross-hatching in the shadows, cinematic camera angles, dramatic chiaroscuro. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-cast",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character line-up for an original dark fantasy comic, three full-body figures standing side by side, front three-quarter view, same scale, each clearly separated: Ilse: a young woman traveller, about twenty, lean and weathered, short dark auburn hair tied back, a pale thin scar over her left eyebrow, a worn charcoal travel cloak with a deep hood over an ash-grey tunic, dark trousers and scuffed boots, a leather pack on her back, an unlit iron hand-lantern hanging from her belt. Cinder: her companion, a small fox-like kit with ember-orange fur fading to soot-black on the paws, ears and tail tip, faint glowing ember flecks in the tail, bright amber eyes. The toll-woman: an old woman wrapped in layered faded shawls of rust and grey, deeply lined face, one eye clouded milky white, the other dark and sharp. The whole of every figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: full-colour Korean webtoon character art: clean thin lineart, soft gradient rendering, polished digital painting. Nothing behind the figures: no haze, no blur, no particles, no glow on the background. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-p1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-manhwa-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall establishing shot at night. A long road of black iron lantern posts runs away into the distance across bleak black moorland under a heavy starless sky; most lanterns still burn, but one in the middle is just dying, its flame a last thin wisp. Ilse stands small below it, seen from behind, looking up, with Cinder peeking from her pack. Style: full-colour vertical webtoon (Korean manhwa) panel. Polished digital art: clean thin lineart, soft gradient rendering, glowing rim light, luminous lantern glow, cinematic lighting, dark fantasy webtoon look. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-p2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-manhwa-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up: the cold glass of the dead lantern inside its black iron cage, frost spreading across the glass in fern patterns. In the corner, Cinder peeks out of Ilse's pack, wide amber eyes reflected in the glass. Style: full-colour vertical webtoon (Korean manhwa) panel. Polished digital art: clean thin lineart, soft gradient rendering, glowing rim light, luminous lantern glow, cinematic lighting, dark fantasy webtoon look. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-p3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-manhwa-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). A crossroads campfire at night. The old toll-woman sits wrapped in her shawls on one side of the fire, not looking up. Ilse kneels opposite her, cloak pooled around her, Cinder pressed against her neck. Sparks rise into the dark. Style: full-colour vertical webtoon (Korean manhwa) panel. Polished digital art: clean thin lineart, soft gradient rendering, glowing rim light, luminous lantern glow, cinematic lighting, dark fantasy webtoon look. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-p4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-manhwa-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tight close-up on the toll-woman's face lit from below by the fire: the clouded white eye and the sharp dark eye staring straight out, deep lines, smoke drifting across. Style: full-colour vertical webtoon (Korean manhwa) panel. Polished digital art: clean thin lineart, soft gradient rendering, glowing rim light, luminous lantern glow, cinematic lighting, dark fantasy webtoon look. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-p5",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-manhwa-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Close-up of Ilse's face, firelit from one side, jaw set and eyes hard, a strand of auburn hair loose; Cinder on her shoulder with his ears pressed flat. Style: full-colour vertical webtoon (Korean manhwa) panel. Polished digital art: clean thin lineart, soft gradient rendering, glowing rim light, luminous lantern glow, cinematic lighting, dark fantasy webtoon look. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  },
+  {
+   "key": "m-manhwa-p6",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:m-manhwa-cast"
+   ],
+   "prompt": "One comic panel of an original dark fantasy story, a full illustrated scene. Draw the characters exactly as in the reference line-up (same faces, hair, clothes and colours). Tall shot from behind Ilse at a fork in the road: to the left a stone bridge glinting faintly over a gorge, to the right a dark path down to a black river. Far down the road, the tenth lantern burns low. Ilse and Cinder are small silhouettes in the foreground. Style: full-colour vertical webtoon (Korean manhwa) panel. Polished digital art: clean thin lineart, soft gradient rendering, glowing rim light, luminous lantern glow, cinematic lighting, dark fantasy webtoon look. Tone: dark epic fantasy, grim, mournful and high-stakes, mature and grounded, not chibi, not cute, no gore. No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border."
+  }
+ ]
+}
