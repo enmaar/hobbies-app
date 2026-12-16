@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package com.hobbies.tracker
 
 import androidx.lifecycle.lifecycleScope
@@ -346,6 +348,9 @@ class MainActivity : ComponentActivity() {
             },
         ) { pad ->
             // B16: short screen changes that follow the Motion choice (see NavMotion); none with Motion Off.
+            // P5-12 (B33-T04): title covers grow from their card into the detail page (FULL motion only; see Cover).
+            androidx.compose.animation.SharedTransitionLayout {
+            androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalSharedCovers provides this) {
             NavHost(
                 nav, startDestination = startRoute,
                 enterTransition = { com.hobbies.tracker.ui.fx.NavMotion.enter(motion, this) },
@@ -353,11 +358,13 @@ class MainActivity : ComponentActivity() {
                 popEnterTransition = { com.hobbies.tracker.ui.fx.NavMotion.popEnter(motion, this) },
                 popExitTransition = { com.hobbies.tracker.ui.fx.NavMotion.popExit(motion, this) },
             ) {
-                composable("home") { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
-                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }) }
+                composable("home") { androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
+                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }) } }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
-                    LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                    androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                    }
                 }
                 composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("yearproof") }) }
                 // P6-10 proof (Hobbies Test only): the year in review, read only.
@@ -381,7 +388,9 @@ class MainActivity : ComponentActivity() {
                         onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HABITS) })
                 }
                 composable("item/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    DetailScreen(it.arguments!!.getLong("id"), state, onBack = { nav.popBackStack() }, onFindInfo = { id -> nav.navigate("add?moment=QUICK&attach=$id") })
+                    androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
+                        DetailScreen(it.arguments!!.getLong("id"), state, onBack = { nav.popBackStack() }, onFindInfo = { id -> nav.navigate("add?moment=QUICK&attach=$id") })
+                    }
                 }
                 composable(
                     "add?moment={moment}&attach={attach}",
@@ -411,6 +420,8 @@ class MainActivity : ComponentActivity() {
                     val text = remember { pendingShare.orEmpty().also { pendingShare = null } }
                     BulkScreen(m, text, state, onBack = { nav.popBackStack() })
                 }
+            }
+            }
             }
             if (state.showWhatNow) WhatNowSheet(state, ::openItem) { state.showWhatNow = false }
             PromptDialog(state, onChooseOther = ::library)
