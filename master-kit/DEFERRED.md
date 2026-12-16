@@ -787,6 +787,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
 
+## P7-07 (widget looks build), review lows, 2026-12-16
+- `WidgetWording.source()` ("measured by Steam") is not shown on any widget yet (Now has the room); add when the Now card is next touched.
+- Long progress lines can be cut on narrow one-line All-moments rows ("S2 · Episode 5 of 12 · about 2 h left (estimated)"); check on the phone.
+- C09: 24 h widget update count on a real launcher, resize and deep-link taps, offline refresh and low memory are not emulator-proven (phone / Ultimate Bug Check).
+- Android's own device backup copies Glance's per-widget files (`datastore/`), so a restored widget with a re-used id could get an old look (harmless; unknown looks draw Cozy).
+- Hero scene: drawn live, not from the cached P6-05 scene; an upstream flow error ends that Glance session's updates until the next one (the draw itself keeps the last good picture).
+- `MomentWidget` reads its chosen moment once per Glance session (pre-existing); Settings › Widget looks could list ghost widget ids a launcher never cleaned up.
+- The look screen draws the widget twice per new Glance session on the hero scene (first frame + flow); harmless cost.
+
 ## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
 - Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.
 - The hero lab renders the painted scene live (`HeroArt.render`), not the cached P6-05 scene with "last safe picture" fallback; on failure it shows text.
