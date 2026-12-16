@@ -35,6 +35,8 @@ export const STICKER_DIR = "app/src/main/assets/stickers/";
 const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/; // review B F3: a first card never ends in -r<n>
 /** D512: a redone card (own scene per character) keeps its card's key plus -r2, so it never collides with the first one. */
 const CARD_KEY_R2 = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*-r2$/;
+/** D538: a media test card, keyed by its title's short tag and the character (no app sticker exists for it). */
+const MEDIA_KEY = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -99,6 +101,19 @@ export const RUNS = Object.freeze({
     category: "lab_sticker_cards_redo", requests: 40, amountCents: 200, lock: 512512, tag: "p5-12r",
     variants: Object.freeze({ "p5-12c-r4": { file: "lab/p5-12c/redo-4.json", count: 20, key: CARD_KEY_R2, card: true } }),
   }),
+  mediaCards: Object.freeze({
+    // Owner card 2026-12-16 14:56 UTC (D538), media cards design D535-D537: one title's full test set in the D232/D512 card
+    // style, 30 cards in story order. No app sticker exists for these characters, so a media card shows the model no
+    // picture (the character as fans know it; full card art, no cut-out, D318). 30 cards + 10 spare; two runs of 15
+    // (log size) share the one envelope. The owner allowed these names in this public lab code (card 14:58 UTC); the
+    // pictures stay encrypted and private.
+    decision: Object.freeze({ id: "D538", words: "Yes, up to EUR 2 (30 cards)" }),
+    category: "lab_media_cards", requests: 40, amountCents: 200, lock: 512538, tag: "p5-12m",
+    variants: Object.freeze({
+      "p5-12m-1": { file: "lab/p5-12m/jobs-1.json", count: 15, key: MEDIA_KEY, card: true, media: true },
+      "p5-12m-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true },
+    }),
+  }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
     category: "lab_companion_real", requests: 30, amountCents: 700, lock: 508331, tag: "p5-08b",
@@ -160,6 +175,14 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
     if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
     const refs = j.refs ?? [];
+    if (v.media) {
+      // D538: a media card shows the model nothing; a portrait full card with the step it unlocks at (D536/D537).
+      if (refs.length !== 0) throw new Error("jobs: a media card draws on no picture, in " + j.key);
+      if (j.size !== "1024x1536") throw new Error("jobs: a card is portrait 1024x1536, in " + j.key);
+      if (![0, 20, 40, 60, 80, 100].includes(j.step)) throw new Error("jobs: a media card unlocks at 0, 20, 40, 60, 80 or 100 %, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
     if (v.card) {
       // A sample card redraws exactly one of the app's own sticker pictures; nothing else is shown to the model.
       if (refs.length !== 1 || !refs[0].startsWith(STICKER_DIR) || refs[0].includes("..") || !refs[0].endsWith(".webp") || !existsSync(join(repoRoot, refs[0])))

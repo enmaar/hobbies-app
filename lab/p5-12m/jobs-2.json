@@ -1,0 +1,155 @@
+{
+ "note": "D538 media card test set, part 2 of 2: one title, 30 cards in story order (D537), no reference picture (the character as fans know it).",
+ "jobs": [
+  {
+   "key": "k-ff7-tseng",
+   "step": 60,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a gold frame with enhanced filigree details and emerald green accents and small green gems in the corners, a faceted emerald green gem set at the bottom centre, a subtle soft green glow around the edges. At the top a gold name plate with the word RARE in small capital letters, and directly under it a second plate with the name Tseng in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the calm leader of the Turks in a black suit, watching from the shadows of an ancient temple. It is Tseng from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-elena",
+   "step": 60,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Elena in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the blonde rookie Turk in a black suit, saluting with determination on a mountain path. It is Elena from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-zack-fair",
+   "step": 60,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an elaborate bold gold frame with amethyst purple crystals and sharp ornamental spikes, a large faceted amethyst purple gem set at the bottom centre, purple magical energy and glowing particles swirling around the frame, dynamic lighting. At the top a gold name plate with the word EPIC in small capital letters, and directly under it a second plate with the name Zack Fair in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the cheerful dark-haired SOLDIER First Class with the Buster Sword, standing on a windswept cliff, a heroic last stand. It is Zack Fair from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-jenova",
+   "step": 60,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an elaborate bold gold frame with amethyst purple crystals and sharp ornamental spikes, a large faceted amethyst purple gem set at the bottom centre, purple magical energy and glowing particles swirling around the frame, dynamic lighting. At the top a gold name plate with the word EPIC in small capital letters, and directly under it a second plate with the name Jenova in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: an eerie alien being with tentacles and a glowing body, floating in a tank in a cold reactor chamber. It is Jenova from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-sephiroth",
+   "step": 60,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an ornate radiant gold frame with prismatic rainbow crystals and a magenta-pink accent, a large faceted rainbow prism gem set at the bottom centre, vivid rainbow energy, rich glow and light rays bursting from behind the frame. At the top a gold name plate with the word LEGENDARY in small capital letters, and directly under it a second plate with the name Sephiroth in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the legendary silver-haired swordsman in a long black coat with his very long katana Masamune, walking through flames, one black wing. It is Sephiroth from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-scarlet",
+   "step": 80,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Scarlet in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the glamorous blonde weapons director in a red dress, laughing beside a giant cannon. It is Scarlet from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-heidegger",
+   "step": 80,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Heidegger in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the bearded military chief in a green uniform, shouting orders on a Shinra base. It is Heidegger from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-diamond-weapon",
+   "step": 80,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an elaborate bold gold frame with amethyst purple crystals and sharp ornamental spikes, a large faceted amethyst purple gem set at the bottom centre, purple magical energy and glowing particles swirling around the frame, dynamic lighting. At the top a gold name plate with the word EPIC in small capital letters, and directly under it a second plate with the name Diamond Weapon in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a colossal armoured crystal titan wading out of the sea toward a city, firing beams of light. It is Diamond Weapon from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-bahamut-zero",
+   "step": 80,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an elaborate bold gold frame with amethyst purple crystals and sharp ornamental spikes, a large faceted amethyst purple gem set at the bottom centre, purple magical energy and glowing particles swirling around the frame, dynamic lighting. At the top a gold name plate with the word EPIC in small capital letters, and directly under it a second plate with the name Bahamut ZERO in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the giant dragon king summon with blue-white wings, charging a cosmic blast from orbit above the planet. It is Bahamut ZERO from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-ultima-weapon",
+   "step": 80,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a unique celestial gold frame with a tall crown-like crest on top holding a radiant crystal, wing-like gold filigree, a large faceted gem that glows with every colour set at the bottom centre, a multi-colour radiant aura, stars, nebula light and cosmic sparkles all around the frame, the ultimate ultra-premium card. At the top a gold name plate with the word DEITY in small capital letters, and directly under it a second plate with the name Ultima Weapon in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a vast flying dragon-like ancient guardian of the planet glowing white and gold, soaring above a crater of light. It is Ultima Weapon from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-emerald-weapon",
+   "step": 100,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an ornate radiant gold frame with prismatic rainbow crystals and a magenta-pink accent, a large faceted rainbow prism gem set at the bottom centre, vivid rainbow energy, rich glow and light rays bursting from behind the frame. At the top a gold name plate with the word LEGENDARY in small capital letters, and directly under it a second plate with the name Emerald Weapon in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a gigantic green-armoured sea titan lurking on the deep ocean floor, eyes glowing. It is Emerald Weapon from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-ruby-weapon",
+   "step": 100,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an ornate radiant gold frame with prismatic rainbow crystals and a magenta-pink accent, a large faceted rainbow prism gem set at the bottom centre, vivid rainbow energy, rich glow and light rays bursting from behind the frame. At the top a gold name plate with the word LEGENDARY in small capital letters, and directly under it a second plate with the name Ruby Weapon in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a towering red crab-like desert titan with huge claws, rising from golden sands. It is Ruby Weapon from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-knights-of-the-round",
+   "step": 100,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an ornate radiant gold frame with prismatic rainbow crystals and a magenta-pink accent, a large faceted rainbow prism gem set at the bottom centre, vivid rainbow energy, rich glow and light rays bursting from behind the frame. At the top a gold name plate with the word LEGENDARY in small capital letters, and directly under it a second plate with the name Knights of the Round in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: thirteen radiant armoured knights summoned from a golden sky, swords raised. It is Knights of the Round from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-bizarro-sephiroth",
+   "step": 100,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an elaborate bold gold frame with amethyst purple crystals and sharp ornamental spikes, a large faceted amethyst purple gem set at the bottom centre, purple magical energy and glowing particles swirling around the frame, dynamic lighting. At the top a gold name plate with the word EPIC in small capital letters, and directly under it a second plate with the name Bizarro Sephiroth in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a monstrous fusion of Sephiroth and alien matter inside a glowing cave at the heart of the planet. It is Bizarro Sephiroth from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-safer-sephiroth",
+   "step": 100,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a unique celestial gold frame with a tall crown-like crest on top holding a radiant crystal, wing-like gold filigree, a large faceted gem that glows with every colour set at the bottom centre, a multi-colour radiant aura, stars, nebula light and cosmic sparkles all around the frame, the ultimate ultra-premium card. At the top a gold name plate with the word DEITY in small capital letters, and directly under it a second plate with the name Safer Sephiroth in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: Sephiroth in his godlike angel form with a single huge black wing and six white wings, in the cosmic Lifestream void. It is Safer Sephiroth from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  }
+ ]
+}
