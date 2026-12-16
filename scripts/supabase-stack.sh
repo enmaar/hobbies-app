@@ -16,31 +16,31 @@ CLI_VERSION="3.6.0"
 # Containers the rehearsal does not use (no picture storage, studio, mail, edge functions, logs or realtime).
 EXCLUDE="studio,imgproxy,storage-api,logflare,vector,supavisor,mailpit,edge-runtime,postgres-meta,realtime"
 STATE="${HOBBIES_STACK_DIR:-${RUNNER_TEMP:-/tmp}/hobbies-stack}"
+# Only ever delete a folder this script owns.
+case "$STATE" in */hobbies-stack) ;; *) echo "Refusing: HOBBIES_STACK_DIR must end in /hobbies-stack" >&2; exit 2 ;; esac
 
 # Never let a hosted-project login or link reach the CLI.
-cli() { env -u SUPABASE_ACCESS_TOKEN -u SUPABASE_DB_PASSWORD -u SUPABASE_PROJECT_ID -u SUPABASE_PROJECT_REF \
-  npx --yes "supabase@${CLI_VERSION}" --workdir "$STATE" --agent no "$@"; }
+clean() { env -u SUPABASE_ACCESS_TOKEN -u SUPABASE_DB_PASSWORD -u SUPABASE_PROJECT_ID -u SUPABASE_PROJECT_REF \
+  npx --yes "supabase@${CLI_VERSION}" "$@"; }
+cli() { clean --workdir "$STATE" --agent no "$@"; }
 
 case "${1:-}" in
   start)
     out="${2:?usage: supabase-stack.sh start <env-file>}"
     rm -rf "$STATE" && mkdir -p "$STATE"
-    (cd "$STATE" && env -u SUPABASE_ACCESS_TOKEN npx --yes "supabase@${CLI_VERSION}" init --agent no >/dev/null)
-    if [ -d "$STATE/supabase/migrations" ] && [ -n "$(ls -A "$STATE/supabase/migrations" 2>/dev/null)" ]; then
-      echo "Refusing: the throwaway project folder is not empty" >&2; exit 1
-    fi
+    (cd "$STATE" && clean init --agent no >/dev/null)
     cli start -x "$EXCLUDE" > "$STATE/start.log" 2>&1 || { tail -n 40 "$STATE/start.log" | grep -v -i -E 'key|secret|jwt' >&2; exit 1; }
-    status="$(cli status -o json 2>/dev/null)"
     umask 077
-    node -e '
-      const s = JSON.parse(process.argv[1]);
+    # The status (it holds the local keys) goes through a pipe, never a command line or the log.
+    cli status -o json 2>/dev/null | node -e '
+      const s = JSON.parse(require("fs").readFileSync(0, "utf8"));
       const api = new URL(s.API_URL), db = new URL(s.DB_URL);
       const local = (h) => h === "127.0.0.1" || h === "localhost";
       if (!local(api.hostname) || !local(db.hostname)) { console.error("Refusing: the stack is not local"); process.exit(1); }
       const jdbc = `jdbc:postgresql://${db.hostname}:${db.port}${db.pathname}?user=${decodeURIComponent(db.username)}&password=${decodeURIComponent(db.password)}`;
       const lines = [`HOBBIES_STACK_API=${s.API_URL}`, `HOBBIES_STACK_ANON=${s.ANON_KEY}`, `HOBBIES_STACK_SERVICE=${s.SERVICE_ROLE_KEY}`, `HOBBIES_STACK_DB=${jdbc}`];
-      require("fs").writeFileSync(process.argv[2], lines.join("\n") + "\n", { mode: 0o600 });
-    ' "$status" "$out"
+      require("fs").writeFileSync(process.argv[1], lines.join("\n") + "\n", { mode: 0o600 });
+    ' "$out"
     echo "Throwaway local Supabase stack is up (addresses and local keys in $out; not printed)."
     ;;
   stop)

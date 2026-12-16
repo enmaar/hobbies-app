@@ -19,9 +19,9 @@ so it gets a ChatGPT pack (coordinator). `.github/workflows/stack.yml` makes the
 3. **s3** B04b migration (rows unchanged) → rollback script (allowed: no B04b client wrote; rows unchanged; old direct writes still work) → migration again → P4-06 (`wire` 1).
 4. **s4** The **real phone code** (SyncEngine + HttpRemote + Http) meets the legacy profile (`Needs(recovery)`), restores a synthetic save and runs "Replace my online profile" with a ~140 KB today-shaped hero (format-20 fixture decoded by today's code + wardrobe + card book + 2,000 claimed + 1,400 multi-byte log lines). Read-back: `CloudRows.same`, raw seed digit for digit, no U+FFFD, no `replace-check-` copy, today's decoder returns exactly `Ledger.forCloud(hero)`; legacy rows archived.
 5. **s5** A second phone recovers the same hero; the first phone reconnects read-only and never writes it.
-6. **s6** Direct hero write with the owner's own JWT ignored; `hobbies_head` for A's id refused to B; anon refused; B can't read A's archive; every owner-rights `hobbies_*` function pins `search_path`.
-7. **s7** Strict step last: direct writes refused; the hero writer's change reads back exactly, seed kept.
-8. **s8** The replaced legacy profile (hero included) is in `records_archive`, readable by its owner.
+6. **s6** Direct hero write with the owner's own JWT ignored; all six `hobbies_*` functions refused to B for A's id and to anon (401/403 + 42501), A's own head answers; B can't read A's archive; every owner-rights function pins `search_path`.
+7. **s7** Strict step last: the same direct write accepted just before is refused after (401/403 + 42501); a third device recovers and becomes the writer; the hero writer's change reads back exactly, seed kept.
+8. **s8** The rollback script now refuses ("roll forward") and leaves the trigger; the replaced legacy profile (hero included) is in `records_archive`, readable by its owner.
 
 ## Evidence (this session, local Docker; CI run of record on the PR)
 - Positive: fresh stack, `tests="8" skipped="0" failures="0" errors="0"`, all eight `STACK-REHEARSAL ok` lines.
@@ -41,5 +41,19 @@ so it gets a ChatGPT pack (coordinator). `.github/workflows/stack.yml` makes the
 ## Reviewer checklist (R1–R6, INDEPENDENT_REVIEW.md)
 R1 older data wins: no app logic changed; s4/s5 assert the phone's hero wins online and the old phone stays read-only.
 R2 crash mid-save: not in scope (existing `SyncEngineDbTest` closeout tests). R3 paid twice: no rewards logic touched.
-R4 loose import: the read-back is decoded strictly by today's `RpgState` serializer and compared field for field.
+R4 loose import: the read-back is compared with `CloudRows.same` (exact strings and arrays), then decoded by today's `RpgState` serializer and compared with the hero sent.
 R5 ID stability: no IDs changed; P4-06 wire applied in order. R6 privacy: made-up users (`example.invalid`), no keys in the repo or log.
+
+## Fidelity limits
+- The phone's LocalSave is the in-memory test double (`MemLocalSave`): its hero summary is a stub (`{"level":3}`), not
+  `RpgStore.cloudJson`'s full summary. The hero body is today's serializer + `Ledger.forCloud`, as in the app.
+- The workflow is not a required merge check (changing that is a merge-rule change for the owner) and has no manual
+  trigger (rule 12); a release-candidate run needs a push that touches its paths, or the owner's explicit dispatch request.
+
+## Reviews (rule 19, LOW-RISK = one round)
+Two fresh-context reviewers: **A 9.2, B 9.3** (accept with a short fix list, no blocker). Applied: refusals now need
+401/403 + 42501 with positive controls (s2, s7), all six functions checked for another account and anon (s6), owner-rights
+`search_path` check over every function with a non-zero count, `Needs(recovery)` asserted, rollback refusal after B04b
+writes (s8), more workflow paths (Http.kt, data/, build.gradle.kts, the fixture, FakeProgressStore), script hardening
+(status piped not on the command line, all hosted variables stripped for `init`, delete only a `hobbies-stack` folder),
+wording. Re-run on a fresh stack: 8/8 green. CI run of record on the PR head.

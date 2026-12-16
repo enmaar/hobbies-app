@@ -49,6 +49,8 @@ import java.util.UUID
  *
  * Runs only when HOBBIES_STACK_ENV names the file the stack script wrote. Skipped on a computer without it; FAILS when
  * HOBBIES_STACK_REQUIRED=1 (the stack workflow), so it is never skipped silently there.
+ * Refusals are checked for the right reason (401/403 + 42501) next to a positive control. The phone's LocalSave is the
+ * in-memory test double (MemLocalSave, hero summary stub); the HTTP, sync and database parts are the real ones.
  * The steps share one stack and run in name order (s1 … s8); each prints a `STACK-REHEARSAL ok` line for the CI log.
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
@@ -129,6 +131,10 @@ class StackRehearsalTest {
             return Resp(r.code, r.body)
         }
 
+        /** A refusal for the RIGHT reason: 401/403 and Postgres' insufficient_privilege (42501), never just "some 4xx". */
+        fun assertRefused(what: String, r: Resp) =
+            assertTrue("$what: expected 401/403 with 42501, got ${r.code} ${r.body.take(200)}", r.code in setOf(401, 403) && r.body.contains("42501"))
+
         data class User(val id: String, val token: String)
 
         /** A made-up user through the real GoTrue (admin create with the stack's local service key, then a real password sign-in). */
@@ -205,14 +211,16 @@ class StackRehearsalTest {
         )
         val w = call("POST", "/rest/v1/records", anon, userA.token, "[${rows.joinToString(",")}]", "resolution=merge-duplicates,return=minimal")
         assertTrue(w.body, w.code in 200..299)
-        legacyRows = rows.size
+        legacyRows = rows.size + 1 // + the positive-control row below
         assertTrue("seed digit for digit", heroText(userA).contains("$SEED"))
         // Real JWT isolation: B sees none of A's rows and can't write into A's profile; the anon key alone sees nothing.
         assertEquals("[]", call("GET", "/rest/v1/records?select=id", anon, userB.token).body.replace(" ", ""))
         val intoA = call("POST", "/rest/v1/records", anon, userB.token, """{"user_id":"${userA.id}","kind":"item","id":"9","data":{}}""")
-        assertTrue("B can't write into A (${intoA.code})", intoA.code in 400..499)
+        assertRefused("B writing into A", intoA)
+        // Positive control: the same row shape is accepted for its owner (so the refusal above is row-level security).
+        assertTrue(call("POST", "/rest/v1/records", anon, userA.token, """{"user_id":"${userA.id}","kind":"item","id":"9","data":{"id":9,"title":"Old title 9","type":"MANGA","moment":"QUICK","status":"UP_NEXT","chapter":0}}""", "resolution=merge-duplicates,return=minimal").code in 200..299)
         assertEquals("[]", call("GET", "/rest/v1/records?select=id", anon, anon).body.replace(" ", ""))
-        assertTrue(call("POST", "/rest/v1/records", anon, anon, """{"kind":"item","id":"9","data":{}}""").code in 400..499)
+        assertRefused("anon writing", call("POST", "/rest/v1/records", anon, anon, """{"user_id":"${userA.id}","kind":"item","id":"9","data":{}}"""))
         ok("s2 an old client wrote a legacy profile directly (hero with a 64-bit seed); real-JWT isolation and anon refusal hold")
     }
 
@@ -236,6 +244,7 @@ class StackRehearsalTest {
         phoneA = Phone(userA, "phoneA")
         val first = phoneA.sync()
         println("STACK-REHEARSAL first contact of the B04b phone on the legacy profile: $first")
+        assertEquals(Outcome.Needs("recovery"), first)
         // "Replace my online profile" after a restore of a today-shaped synthetic save (the B19 / Ultimate Bug Check path).
         sentHero = syntheticHero()
         sentCloud = json.encodeToJsonElement(RpgState.serializer(), Ledger.forCloud(sentHero)) as JsonObject
@@ -281,21 +290,37 @@ class StackRehearsalTest {
         call("POST", "/rest/v1/records", anon, userA.token, """{"kind":"rpg","id":"hero","data":{"heroClass":"MAGE","gold":99999},"updated_by":"web"}""", "resolution=merge-duplicates,return=minimal")
         assertEquals(before, heroText(userA))
         // Another account can't use A's id in the functions; the anon key alone can't call them at all.
-        val asB = call("POST", "/rest/v1/rpc/hobbies_head", anon, userB.token, """{"p_user":"${userA.id}"}""")
-        assertTrue("B refused for A's id (${asB.code})", asB.code in 400..499)
-        val asAnon = call("POST", "/rest/v1/rpc/hobbies_head", anon, anon, "{}")
-        assertTrue("anon refused (${asAnon.code})", asAnon.code in 400..499)
+        // Every hobbies_* function, called by B with A's id and by the anon key alone, is refused for the right reason.
+        val a = userA.id
+        val calls = mapOf(
+            "hobbies_head" to """{"p_user":"$a"}""",
+            "hobbies_write" to """{"p_writes":[],"p_atomic":false,"p_op_id":null,"p_op_hash":null,"p_epoch":null,"p_device":"x","p_source":"web","p_user":"$a"}""",
+            "hobbies_claim_hero" to """{"p_device":"x","p_expected_gen":0,"p_user":"$a"}""",
+            "hobbies_restore_stage" to """{"p_restore_id":"r","p_rows":[],"p_user":"$a"}""",
+            "hobbies_restore_commit" to """{"p_restore_id":"r","p_expected_rev":0,"p_expected_count":0,"p_new_epoch":"e","p_device":"x","p_user":"$a"}""",
+            "hobbies_undelete" to """{"p_kind":"item","p_id":"1","p_user":"$a"}""",
+        )
+        calls.forEach { (fn, args) ->
+            assertRefused("B calling $fn for A", call("POST", "/rest/v1/rpc/$fn", anon, userB.token, args))
+            assertRefused("anon calling $fn", call("POST", "/rest/v1/rpc/$fn", anon, anon, args))
+        }
+        // Positive control: A's own head answers.
+        assertEquals(200, call("POST", "/rest/v1/rpc/hobbies_head", anon, userA.token, "{}").code)
         assertEquals("[]", call("GET", "/rest/v1/records_archive?select=id", anon, userB.token).body.replace(" ", ""))
         // Every hobbies_* function that runs with owner rights pins an empty search_path.
-        assertEquals(0, sqlInt("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'hobbies%' and p.prosecdef and not (coalesce(p.proconfig, '{}') @> array['search_path=\"\"'] or coalesce(p.proconfig, '{}') @> array['search_path='])"))
-        ok("s6 real-JWT permissions: direct hero write ignored, other account and anon refused, archive private, search_path pinned")
+        val owners = "from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosecdef"
+        assertTrue("owner-rights functions exist", sqlInt("select count(*) $owners and p.proname like 'hobbies%'") >= 6)
+        assertEquals(0, sqlInt("select count(*) $owners and not (coalesce(p.proconfig, '{}') @> array['search_path=\"\"'] or coalesce(p.proconfig, '{}') @> array['search_path='])"))
+        ok("s6 real-JWT permissions: direct hero write ignored, all six hobbies_* functions refused to another account and to anon (401/403 + 42501), archive private, every owner-rights function pins search_path")
     }
 
     @Test fun s7_strictStepLast_heroStillReadsBackExactly() = runBlocking {
+        val row77 = """{"kind":"item","id":"77","data":{"id":77}}"""
+        // Positive control: just before the strict step the same direct write is still accepted (ignored by the epoch rule).
+        assertTrue(call("POST", "/rest/v1/records", anon, userA.token, row77, "resolution=merge-duplicates,return=minimal").code in 200..299)
         apply("supabase/deploy-later/20261201130000_b04b_strict.sql")
-        val direct = call("POST", "/rest/v1/records", anon, userA.token, """{"kind":"item","id":"77","data":{"id":77}}""", "return=minimal")
-        assertTrue("direct writes refused after the strict step (${direct.code})", direct.code in 400..499)
-        // The hero's writer (phone B) changes the hero; it reads back exactly through the functions-only path.
+        assertRefused("direct write after the strict step", call("POST", "/rest/v1/records", anon, userA.token, row77, "resolution=merge-duplicates,return=minimal"))
+        // A third device recovers the profile and becomes the hero's writer; its change reads back exactly through the functions-only path.
         val b = Phone(userA, "phoneB-again")
         assertEquals(Outcome.Needs("recovery"), b.sync())
         assertTrue(b.engine.recoverOnline(userA.id, b.engine.preview { null }) is SyncEngine.Choice.Done)
@@ -307,11 +332,15 @@ class StackRehearsalTest {
         ok("s7 strict step applied last: direct writes refused; the hero writer's change read back exactly, seed kept")
     }
 
-    @Test fun s8_restoreFromTheArchive_putsTheReplacedProfileBack() {
+    @Test fun s8_archiveKeepsTheOldProfile_rollbackNowRefuses() {
         val archived = sqlInt("select count(*) from public.records_archive where user_id = '${userA.id}' and kind = 'rpg' and id = 'hero' and data::text like '%Old Mönk%'")
         assertEquals("the legacy hero is in the online recovery copy", 1, archived)
         val arr: JsonArray = Json.parseToJsonElement(call("GET", "/rest/v1/records_archive?select=kind,id&user_id=eq.${userA.id}", anon, userA.token).body).jsonArray
         assertTrue("the owner can read their own archive", arr.size >= legacyRows)
-        ok("s8 the replaced legacy profile is kept online row for row (hero included) and readable only by its owner")
+        // B04b clients have written now: the rollback script refuses (roll forward instead), and changes nothing.
+        val refused = runCatching { apply("supabase/deploy-later/20261201140000_b04b_rollback.sql") }.exceptionOrNull()
+        assertTrue(refused?.message ?: "rollback ran", refused?.message?.contains("roll forward") == true)
+        assertEquals(1, sqlInt("select count(*) from pg_trigger where tgname = 'records_rev' and not tgisinternal"))
+        ok("s8 rollback refused once B04b clients wrote (trigger kept); the replaced legacy profile is kept online row for row (hero included) and readable only by its owner")
     }
 }
