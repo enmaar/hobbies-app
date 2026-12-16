@@ -3953,13 +3953,15 @@ r=$(hook --es test_p50910 "fall,round")
 p509 "a second confirm makes no second fall" "$(val "$r" FALL)/$(val "$r" LIFE)" "REFUSED/f"
 # The look for the VDES-07 card: the Companions part with the memorial (and the sanctuary if any), printed as PNGs.
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/companions > /dev/null; sleep 6
+# Swipes use the screen height (the emulator screen can be small) so they scroll down to Waiting, Sanctuary and Memorial.
+H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2); [ -z "$H" ] && H=640
 adb exec-out screencap -p > smoke/p509-companions-1.png
-adb shell input swipe $((W / 2)) 1800 $((W / 2)) 500 600; sleep 2
-adb exec-out screencap -p > smoke/p509-companions-2.png
-adb shell input swipe $((W / 2)) 1800 $((W / 2)) 500 600; sleep 2
-adb exec-out screencap -p > smoke/p509-companions-3.png
+for n in 2 3 4 5; do
+  adb shell input swipe $((W / 2)) $((H * 80 / 100)) $((W / 2)) $((H * 25 / 100)) 900; sleep 2
+  adb exec-out screencap -p > smoke/p509-companions-$n.png
+done
 check p509-memorial
-for n in 1 2 3; do show_png p509-companions-$n; done
+for n in 1 2 3 4 5; do show_png p509-companions-$n; done
 r=$(hook --es test_p50910 "resume")
 p509 "resumed inside the Undo window: the fall is undone, no memorial, scene withdrawn" "$(val "$r" LIFE)/$(val "$r" WHERE)/$(val "$r" MEMORIAL)/$(val "$r" SCENES)" "u/HERO/0/F-"
 r=$(hook --es test_p50910 "abandon,fall,backdate,resume,round")
