@@ -34,6 +34,8 @@ class MarkGuard(private val epoch: RestoreEpoch) {
      * before it are invalidated; no mark can start until it has finished.
      */
     suspend fun <R> replacing(replace: suspend () -> R): R {
+        // Order matters: [running] goes up BEFORE [gen]. Once a replacement has started, [current] can never return a
+        // token, and any older token stops holding ([still]).
         running.incrementAndGet(); gen.incrementAndGet()
         try { return replace() } finally { gen.incrementAndGet(); running.decrementAndGet() }
     }
