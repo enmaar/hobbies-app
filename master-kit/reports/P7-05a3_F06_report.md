@@ -70,7 +70,12 @@ refused). A session with `"itemId": null` had the same decode failure.
   core set + the sync section B04b (regression). B04b alone (`[smoke-only:B04b]`) failed twice in its hero checks
   ("Hero before: seed 0", online hero missing): in a targeted run the earlier sections that set up the hero (B03a,
   B03b, B04a) are skipped, so B04b starts from a hero it doesn't expect. The run is repeated with those sections
-  (`[smoke-only:B03a,B03b,B04a,B04b]`); result on the PR.
+  (`[smoke-only:B03a,B03b,B04a,B04b]`): B03a, B03b and **B04b passed (0 failures)** twice (runs 49783397673, 49784874194);
+  **B04a failed one check twice**, "P4-02 settled: after the screen's clean-up, exactly the expected settled save"
+  (`SETTLED_PENDING=1->0`, hero differs only in `pending`). That is the restore/settle path for the hero's waiting
+  moments, which this change does not touch (diff: `cloud/` decode + recovery only; Hobbies Test has no online profile);
+  reported to the coordinator as an integration issue of B04a in targeted runs. The run of record for this PR is the
+  core set + B03a, B03b, B04b (`[smoke-only:B03a,B03b,B04b]`).
 
 ## Recurring-findings checklist (D319), implementer's notes
 R1 no older data can win: nothing new is written; reading a null-id row by its key is what the server does. R2 no new
