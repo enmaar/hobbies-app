@@ -42,11 +42,12 @@ object CollectionBook {
 
     /** Stamps `collectionsFrom` once, only on a hero already on the reward rules with a class. A stamp never moves. */
     fun activate(st: RpgState, now: Long): RpgState =
-        if (!ON || now <= 0 || st.stable.collectionsFrom > 0 || st.stable.version < Stable.VERSION || st.heroClass == null) st
+        // Fix check A-F1r: never while collections are off, so the first stamped round always marks the sets already complete.
+        if (!ON || now <= 0 || st.stable.collectionsFrom > 0 || st.stable.collectionsOff || st.stable.version < Stable.VERSION || st.heroClass == null) st
         else st.copy(stable = st.stable.copy(collectionsFrom = now))
 
     /** True when this hero still needs its activation stamp (the store makes the safety copy only then). */
-    fun needsStart(st: RpgState): Boolean = ON && st.stable.collectionsFrom <= 0 && st.stable.version >= Stable.VERSION && st.heroClass != null
+    fun needsStart(st: RpgState): Boolean = ON && st.stable.collectionsFrom <= 0 && !st.stable.collectionsOff && st.stable.version >= Stable.VERSION && st.heroClass != null
 
     /** Every collection milestone this hero has earned (the round leaves out the ones already claimed). */
     fun events(st: RpgState, items: List<Item>, sets: List<Collections.Set>, g: (Int) -> Int): List<RpgEvent> {

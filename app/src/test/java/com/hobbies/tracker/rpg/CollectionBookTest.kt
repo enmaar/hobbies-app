@@ -302,6 +302,19 @@ class CollectionBookTest {
         assertTrue("claims still one source", "col:t-manga:done" in taken.claimed)
     }
 
+    @Test fun fixCheckF1r_offBeforeTheFirstStamp_noClock_untilOn_thenOldSetsAreMarkedUnpaid() {
+        val p = Phone(manga(1, t0 - 10 * day), manga(2, t0 - 5 * day))
+        p.round(copied = false)
+        p.st = CollectionBook.setOff(p.st, true)
+        assertFalse(CollectionBook.needsStart(p.st))
+        p.later(); p.round()
+        assertEquals("no clock while off", 0L, p.st.stable.collectionsFrom)
+        p.items.remove(1L); p.items[3] = manga(3, p.now); p.later(); p.round()
+        p.st = CollectionBook.setOff(p.st, false); p.later(); p.round(); p.later(); p.round()
+        assertTrue(p.st.stable.collectionsFrom > 0)
+        assertTrue("the replaced member finished before the clock pays nothing", p.col().none { it.id.endsWith(":done") })
+    }
+
     @Test fun theShippedCatalogStillParses_andEveryClaimIdIsAValidId() {
         val text = listOf(File("src/main/assets/${Collections.ASSET}"), File("app/src/main/assets/${Collections.ASSET}")).first { it.exists() }.readText()
         val shipped = Collections.sets(Collections.parse(text))

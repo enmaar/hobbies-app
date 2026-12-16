@@ -1009,3 +1009,5 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review B-F9 / residual: the smoke `reset` keeps real sets' claims; with collections on from the first round, later smoke sections that count exact gold or ledger lines after many finishes could see a collection line. Watch the phase-end full run.
 - The P6-05 world's village monuments (`bld:mon-<slug>`) should read `colDone` marks, like the museum's walk-in room.
 - Owned card-pack cards (P5-14b) still count in no collection (see "P6-08").
+- Review B-F4: unit tests for the remaining dating rules of `Collections.times` (core moments, boss wins, replays dated per record, companions' final form, cards with legacy, folded or not-yet-rolled-out books); all date conservatively.
+- Review A-F3.3: no unit test drives the store's `colOk` binding (safety copy tied to its save) directly; covered by the device section's failcopy/okcopy and by `CollectionBook.switchOn` tests.
