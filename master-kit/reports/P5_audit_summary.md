@@ -1,0 +1,109 @@
+# Phase 5 summary for the ChatGPT phase-end audit (DRAFT)
+
+**Status:** DRAFT written 2026-12-16 while Phase 5 is still finishing. Snapshot of `integration` at `9e089fe`.
+Every line marked **[REFRESH]** must be updated after the last Phase 5 merges, before the pack goes to ChatGPT
+(the checklist is in §8). Paper only: authorizes nothing (no batch, gate closure, spending or release).
+
+Phase 5 = "Hero, rewards and collectibles": P5-01 … P5-15 plus the in-app picture route P5-PIC (Master Kit v1.1).
+Phase 4 was signed off on 2026-12-14 18:24 UTC (ChatGPT Phase 4 audit 8.4, conditions closed by P4-SAFE #49).
+
+## 1. Batches
+
+| Batch | What it delivered | Risk | Save format | Reviews (internal final; ChatGPT first → closeout) | PR (merged, UTC) | Report |
+|---|---|---|---|---|---|---|
+| P5-01 | Story canon + media spoiler rails (D170–D174) | RISKY | 16 | 9.1 / 9.2 → ChatGPT 8.8 → closeout verified 9.3; phone test Hobbies Test 441 | #51 (12-14 21:45) | `P5-01.md` |
+| P5-02a | Next reward bar on Hero (D178) | LOW | — | 9.4 / 9.2 | #45 (12-14 06:45, before the P4 sign-off) | `P5-02a.md` |
+| P5-02c | Local game master, display only (D181) | LOW | — | 9.3 | #53 (12-14 22:43) | `P5-02c.md` |
+| P5-02b | Saved daily quests / weekly raid, personal goals, folded-ledger id set (P4 audit item 7) (D182/D183) | RISKY | 17 | 9.3 / 9.3 → ChatGPT 8.5 → closeout 9.3; phone test 450 | #54 (12-15 00:02) | `P5-02b.md` |
+| P5-02b numbers | Sized quests, busy day, sized raid, goal pay (D291 "Balanced") | LOW | — | ChatGPT 8.0 → closeout 9.3 / 9.2 | #64 (12-15 09:25) | `P5-02b-numbers.md` |
+| P5-03a | First win, quiet combo, streak tiers 3/7/30, pay off at ship (D184–D186, D291) | RISKY | 18 | ChatGPT 8.2 → closeout 9.3 / 9.0; phone OK 470 | #62 (12-15 09:54) | `P5-03a.md` |
+| P5-03b | Reward vault (car / bedtime rewards wait; night stash + big moments moved in once) (D187–D189) | RISKY | 19 | ChatGPT 8.6 → closeout 9.1 / 9.0 | #73 (12-15 11:45) | `P5-03b.md` |
+| P5-04a | Universal hero creator: identity record, append-only versions, mock pictures (D191–D195, D316) | RISKY | 20 | ChatGPT 7.2 → closeout 9.2 / 9.2 | #77 (12-15 13:12) | `P5-04a.md` |
+| P5-04b | Paid hero pictures by the lab route + pack import (D196 EUR 5 envelope, D197 look, D317, D318 cut-outs) | RISKY | — | ChatGPT 8.0 → closeout 9.1 / 9.4 | #82 (12-15 15:42); lab #81/#83 | `P5-04b.md` |
+| P5-05a | Wardrobe: owned tiers, worn looks, home Undo, evolution looks, auras (D200–D203, D320) | RISKY | 21 | ChatGPT 7.5 → closeout 9.1 / 9.3 | #87 (12-15 17:51) | `P5-05a.md` |
+| P5-PICa | In-app picture route, code + mock only, nothing deployed or spent (D300–D306) | RISKY | — | 9.3 / 9.0 → ChatGPT 7.4 → closeout 9.0 / 9.3 | #88 (12-15 19:19, owner-merged) | `P5-PICa.md` |
+| P5-06a | Encounters per title, catch-up wins, new-season fights, shipped switched off (D205–D208, D321) | RISKY | 22 | ChatGPT 7.6 → closeout 9.2 / 9.3 | #90 (12-15 19:50) | `P5-06a.md` |
+| P5-06b | Boss fights switched on; catch-up win pays like a boss kill (D209, D323) | RISKY-lite | — (22) | ChatGPT 8.2 → closeout 9.2 / 9.4 | #91 (12-15 21:49) | `P5-06b.md` |
+| P5-07a | Boss on Home, boss overview, stage gallery, display only (D213, D214, D324) | LOW | — | 9.1 / 9.2 | #92 (12-15 20:58) | `P5-07a.md` |
+| P5-08p | Companion rig proof (Hobbies Test only) + painted pieces lab run (D313, EUR ≤ 2) | LOW | — | 9.3 / 9.2 | #66, #76 | `P5-08p.md` |
+| P5-08a | Real companions: one per title, forms, renames, clips (D215–D217, D222, D322) | RISKY | 23 | 8.7/8.6 → 9.3/9.1 → ChatGPT 7.8 → closeout 9.4 / 9.4 | #93 (12-15 23:01) | `P5-08a.md` |
+| **[REFRESH]** P5-11 | Card migration, ownership, milestone entitlements (milestone grants switched off) (D225–D228, D332–D334) | RISKY | 24 | 9.0 / 9.1 → fixes 9.3 → ChatGPT 7.8 → closeout 9.3 / 9.1 | #99 OPEN (auto-merge label) | `P5-11.md` |
+| **[REFRESH]** P5-09+10 | Companion lifecycle, memorial, expeditions (D218/D219, D224, D325) | RISKY | 23 kept | 9.1 / 9.2 → verify 9.3; ChatGPT pending | #110 OPEN | `P5-09-10.md` |
+| **[REFRESH]** P5-14 sim | Crafting / duplicate protection / milestone-card numbers (test code only) | LOW | — | — | #116 OPEN | — |
+| **[REFRESH]** P5-12+13 | Premium card book, rarity art, acquisition history, favourites, spoiler protection | RISKY | ? | not started | — | — |
+| **[REFRESH]** P5-14 / P5-14b | Crafting, fair completion; secure versioned content packs | RISKY | ? | not started | — | — |
+| **[REFRESH]** paid picture imports | P5-05b / P5-07b / P5-08b (envelopes D204, D330, D331, D332) + wardrobe key change (P5-05a F05) | RISKY | ? | not started | — | — |
+| **[REFRESH]** P5-PICb | Deploy, Neon upgrade, route approval, rehearsal (needs own cards) | RISKY | — | not started | — | — |
+| **[REFRESH]** P5-15 | Phase polish + progression acceptance, full 3-shard run, owner evening session (D239) | LOW | — | not started | — | `P5-15_plan.md` |
+
+Observation for the auditor: every RISKY batch's first ChatGPT review asked for a closeout (first scores 7.2–8.8);
+the D319 recurring-findings checklist (R1–R6) was added on 2026-12-15 because the same kinds of findings kept coming back.
+
+## 2. Save format history in Phase 5 (16 → 24)
+
+Each step: a format-N−1 app refuses the new file (fail closed) instead of silently dropping the new field; v1…N−1 files
+still restore exactly and mean "off / empty"; every activation stamps a `…From` time only after a checked safety copy.
+
+| Format | Batch | New in the hero / backup |
+|---|---|---|
+| 16 | P5-01 | `extras.story` (story canon, owed/unlocked chapters, frontiers, `storyFrom`) |
+| 17 | P5-02b | `stable.assign` / `raids`, `questsFrom` / `raidsFrom`, `goals` (`goal_<32 hex>`), quest/raid floors, ledger `foldedIds` |
+| 18 | P5-03a | `stable.winsFrom`, per-day moments/wins, gift `log` / `need`, `winsFloor`, `undoShort` |
+| 19 | P5-03b | `vault` (lines `vault:<rewardId>` etc., state, visibility, folded count) |
+| 20 | P5-04a | `identity` (`hid_` id, append-only versions, picture ids + SHA-256, `shown`) |
+| 21 | P5-05a | `wardrobe` (tiers, worn pointers, looks `wlk_<32 hex>`, home Undo, auras); fitness looks only in the private box |
+| 22 | P5-06a | `stable.encounters` (`enc:<item>[:r<k>]:s<ord>`), `encountersFrom` |
+| 23 | P5-08a | `stable.companions` (`cmp:<item>`, forms `cfm:<item>:<form>`), `companionsFrom`, `giftsFrom` |
+| 24 **[REFRESH]** | P5-11 (PR #99) | `cards` (card book, acquisitions, `ent:card:…` entitlements, derived `crd_` cards, milestone stamp off) |
+| ? **[REFRESH]** | later Phase 5 batches | — |
+
+## 3. Decisions taken in Phase 5
+
+Full rows in `master-kit/DECISIONS.md` (search the D-number).
+
+- **Designs and owner cards:** D170–D174 (P5-01), D177–D183 (P5-02), D184–D190 (P5-03), D191–D197 (P5-04),
+  D200–D209 (P5-05/06), D210–D239 (P5-07 … P5-15 plan-ahead designs, incl. D213, D214, D221, D223, D231, D233, D237),
+  D291 (quest numbers), D300–D309 (P5-PIC), D313–D314 (companion lab envelope, epic evolutions), D316–D318
+  (P5-04a picks, P5-04b, figures are cut-outs), D320–D325 (build picks P5-05a, P5-06a, P5-08a, P5-06b, P5-07a, P5-09+10),
+  D330–D332 (paid picture envelopes).
+- **Process (owner):** D198 hands-off builds and auto-merge, D199 more speed, D290 → D310 every PR into `integration`
+  auto-merges at green checks + reviewers ≥ 9.0 (+ ChatGPT line for RISKY/save work), D311 threads fix their own PR
+  conflicts, D312 behind-but-separate PRs, D319 recurring-findings checklist R1–R6.
+- **Known numbering clash [REFRESH]:** `integration` has D332 = boss-damage style / repaint envelope (PR #121), while the
+  open P5-11 PR #99 records its build picks as D332–D334. One of them must be renumbered when #99 merges.
+
+## 4. Money (G07)
+
+Envelopes approved in Phase 5: D196 (hero pictures, EUR 5, 24 pictures; 10 used), D313 (companion pieces, EUR ≤ 2),
+D204 / D330 / D331 / D332 (wardrobe, boss stages, companion forms, boss repaint; lab route, not yet run **[REFRESH]**).
+All spending goes through the financial journal (C02); the in-app route (P5-PICa) is code + mock only, nothing deployed.
+The provider account has an enforced hard monthly limit (owner, 2026-12-14).
+
+## 5. Deferred register
+
+About **115 entries** in the Phase 5 sections of `master-kit/DEFERRED.md` at `9e089fe` **[REFRESH]** (largest: P5-02b 16,
+P5-05a 13, P5-03b 11, P5-08a 10). Each says the batch that must take it (e.g. P5-PICb, P5-08b, P5-09, P5-15, P7-09).
+Musts flagged in the register: P5-PICb exchange-rate refresh before any paid run; P5-08b `forReplace` for paid picture ids
+before any `asset` is written; P5-11 milestone switch-on prerequisites (frozen denominator per run).
+
+## 6. Evidence
+
+- Per batch: unit tests green on the final commit (CI `Build APK`), a targeted emulator run (rule 22) green on the head,
+  and for RISKY batches the ChatGPT closeout verification (scores above). Run ids and Hobbies Test numbers are in each report.
+- Unit tests: about 1,700 at P5-11's head **[REFRESH]**; 24 new test files in Phase 5 (list in the diff pack INDEX).
+- **[REFRESH]** Phase-end full sharded emulator run (P5-15, `[smoke]` as three shards on one commit): not yet run.
+- **[REFRESH]** Owner evening phone session for Phase 5 (P5-15 §4): not yet done.
+
+## 7. Open gates and producers waiting for consumers
+
+Gates touched in Phase 5 stay OPEN until evidence + owner approval: G05, G06, G07, G10, G11, G14–G20.
+Producer-only items (built now, consumed in Phase 6): vault → P6-03 cinematic reveal; story owed chapters → P6-01;
+companion memorial → P6-07 sanctuary. **[REFRESH]** with P5-15's C06 seam list.
+
+## 8. Refresh checklist (before sending the pack)
+
+1. Fill the **[REFRESH]** rows in §1–§7 from `EXECUTION_ORDER.md`, the batch reports and `DEFERRED.md`.
+2. Re-run the diff generator (project files `p5-audit/make_pack.py`) on the final `integration` head.
+3. Copy the final `CHATGPT_HANDOVER.md` and `DEFERRED.md` into the pack.
+4. Put the full-run id and P5-15 report into §6.
+5. Re-check that no private wording, real routine or save content is in any pack file (rule 16).
