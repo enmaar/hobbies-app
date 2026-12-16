@@ -122,6 +122,8 @@ object MuseumProof {
     var forceMotion by mutableStateOf(false)
     /** Hook: hold the hall still (for screenshots; wins over [forceMotion]). */
     var forceStill by mutableStateOf(false)
+    /** Hook (emulator diagnosis): parts left out of the drawing: hall, baked, frame, aura, cover. */
+    var off by mutableStateOf(emptySet<String>())
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
 
@@ -220,7 +222,7 @@ fun MuseumProofScreen(onBack: () -> Unit) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "scene") {
                 Box {
-                    MuseumHall(items, t)
+                    if ("hall" !in MuseumProof.off) MuseumHall(items, t)
                     Row(Modifier.statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color(0xFFFFF3CC)) }
                     }
@@ -284,7 +286,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
         // Far layer: arches and moonlit windows, softly out of focus (tilt-shift).
         // Baked once per size and blurred in software (like LivingScene's depth of field); each frame only moves the
         // picture (parallax). A live RenderEffect blur on every frame made the emulator's software GPU go away.
-        Spacer(Modifier.fillMaxSize().baked(3.dp, shift = { sin(t() * 0.25f) * 8f }, onFrame = { MuseumProof.frames++ }) {
+        if ("baked" !in MuseumProof.off) Spacer(Modifier.fillMaxSize().baked(3.dp, shift = { sin(t() * 0.25f) * 8f }, onFrame = { MuseumProof.frames++ }) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1030), Color(0xFF2A1A2E), Color(0xFF3A2418))))
             val px = 0f
             val n = 5
@@ -362,7 +364,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
             }
         }
         // Near layer: a dark railing out of focus at the bottom edge (tilt-shift foreground).
-        Spacer(Modifier.fillMaxSize().baked(6.dp) {
+        if ("baked" !in MuseumProof.off) Spacer(Modifier.fillMaxSize().baked(6.dp) {
             val y = size.height * 0.9f
             drawRect(Color(0xFF0A0608), Offset(0f, y), Size(size.width, size.height - y))
             for (i in 0..14) drawRect(Color(0xFF120A0C), Offset(i * size.width / 14f - 6f, y - 26f), Size(12f, 30f))
@@ -447,6 +449,7 @@ private fun DrawScope.drawGem(c: Offset, r: Float, tier: Rarity) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWithContent {
+    if ("frame" in MuseumProof.off) { drawContent(); return@drawWithContent }
     val k = tier.ordinal
     val col = tier.col()
     val inset = 7.dp.toPx()
@@ -461,7 +464,7 @@ private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWit
     }
     // Deity: a slowly turning celestial aura behind the art.
     // Kept inside the card (it spilled over its neighbours in the first emulator screenshot).
-    if (tier == Rarity.DEITY) clipRect(inset, inset, size.width - inset, size.height - inset) {
+    if (tier == Rarity.DEITY && "aura" !in MuseumProof.off) clipRect(inset, inset, size.width - inset, size.height - inset) {
         rotate(t() * 20f) { drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.maxDimension * 0.75f, center) }
     }
     drawContent()
@@ -568,7 +571,7 @@ private fun LazyListScope.trophyItems(items: List<Item>, hero: RpgState?, t: () 
             else -> null
         }
         FramedCard(tier, i.title, t, m, caption = listOfNotNull(f.rating?.let { "★".repeat(it) }, if (f.replayed) "↻" else null, when_).joinToString(" · ")) {
-            Cover(i, Modifier.fillMaxSize(), emojiSize = 40)
+            if ("cover" !in MuseumProof.off) Cover(i, Modifier.fillMaxSize(), emojiSize = 40)
         }
     }
 }

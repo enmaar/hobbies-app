@@ -8,7 +8,7 @@ import com.hobbies.tracker.ui.screens.MuseumProof
  * P6-08p museum proof, Hobbies Test only. KEY=value lines. Nothing is saved: the choices are the proof's in-memory state.
  *   test_p608p get                                   : ALLOWED, SHOWN, TAB, DEMO, DEMO_SHOWN, FRAMES, ROWS, LOADED, TROPHIES, CARDS, MONUMENTS,
  *                                                      NOT_RECORDED, REAL, RPG
- *   test_p608p set:tab=TROPHIES|JOURNAL|HALLS|COLLECTIONS,demo=1|0,rows=N,filter=all|real|rpg,top=1 (scroll to the hall),force=1|0 (motion at night too, never over Off),still=1|0 (hold the hall still for screenshots)
+ *   test_p608p set:tab=TROPHIES|JOURNAL|HALLS|COLLECTIONS,demo=1|0,rows=N,filter=all|real|rpg,top=1 (scroll to the hall),force=1|0 (motion at night too, never over Off),still=1|0 (hold the hall still for screenshots),off=hall+baked+frame+aura+cover (leave parts out, emulator diagnosis)
  *   test_p608p page:N                                : keyset-pages an in-memory N-row demo history by 100 on the device:
  *                                                      PAGED_TOTAL, PAGED_UNIQUE, PAGED_IN_ORDER, PAGED_MS
  */
@@ -25,6 +25,7 @@ object P608pHooks {
                     "top" -> if (v == "1") MuseumProof.toTop++
                     "force" -> MuseumProof.forceMotion = v == "1"
                     "still" -> MuseumProof.forceStill = v == "1"
+                    "off" -> MuseumProof.off = v.split('+').filter { it.isNotBlank() }.toSet()
                     "filter" -> MuseumProof.journalFilter = when (v) { "real" -> true; "rpg" -> false; else -> null }
                 }
             }

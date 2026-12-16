@@ -2710,6 +2710,21 @@ p608p "unknown times are shown as not recorded" "$([ "$(val "$b" NOT_RECORDED)" 
 p608p "real and RPG rows both exist" "$([ "$(val "$b" REAL)" -gt 0 ] && [ "$(val "$b" RPG)" -gt 0 ] && echo yes || echo "$(val "$b" REAL)/$(val "$b" RPG)")" "yes"
 p608p "at least one monument stands (a complete card set)" "$([ "$(val "$b" MONUMENTS)" -ge 1 ] && echo yes || echo "$(val "$b" MONUMENTS)")" "yes"
 adb exec-out screencap -p > smoke/p608p-hall.png; show_png p608p-hall
+# Diagnosis: earlier runs lost the emulator on the first scroll of this screen. Scroll once per step, adding one part of
+# the drawing each time; the first step that loses the device names the part.
+p608p_alive=1
+p608p_lost() {
+  echo "P6-08p FAILED: the emulator went away while scrolling with off='$1'"; p608p_fail=$((p608p_fail + 1)); p608p_alive=0
+  echo "P6-08p: last phone log lines:"; tail -n 80 smoke/p608p-logcat.txt
+  echo "P6-08p: runner memory (every 3 s):"; tail -n 15 smoke/p608p-host.txt
+  echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault|trap" | tail -n 20
+}
+for off in "hall+frame+aura+cover" "baked+frame+aura+cover" "frame+aura+cover" "aura+cover" "cover" ""; do
+  hook --es test_p608p "set:off=$off" > /dev/null; museum_route 3
+  adb shell input swipe 360 1200 360 300 600; sleep 2; adb shell input swipe 360 300 360 1200 600; sleep 2
+  if timeout 15 adb get-state > /dev/null 2>&1 && [ -n "$(val "$(hook --es test_p608p get)" SHOWN)" ]; then echo "P6-08p probe: scrolled fine with off='$off'"; else p608p_lost "$off"; break; fi
+done
+if [ "$p608p_alive" = 1 ]; then
 adb shell input swipe 360 1200 360 300 600; sleep 3
 adb exec-out screencap -p > smoke/p608p-trophies.png; show_png p608p-trophies
 for tb in HALLS JOURNAL COLLECTIONS; do
@@ -2755,12 +2770,8 @@ r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 check p608p
-kill "$p608p_lc" "$p608p_host" 2>/dev/null
-if ! adb get-state > /dev/null 2>&1; then
-  echo "P6-08p: the device went away. Last phone log lines:"; tail -n 120 smoke/p608p-logcat.txt
-  echo "P6-08p: runner memory (every 3 s):"; tail -n 40 smoke/p608p-host.txt
-  echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault" | tail -n 20
 fi
+kill "$p608p_lc" "$p608p_host" 2>/dev/null
 echo "P6-08p device checks failed: $p608p_fail"
 crashes=$((crashes + p608p_fail))
 
