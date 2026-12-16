@@ -20,12 +20,18 @@ timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
 # PRIV-4: the private Habits screen and the Habits settings page block screenshots and the Recents preview (FLAG_SECURE,
 # read from the window manager); leaving them for the Library clears it again (the flag is counted, so it is not left behind).
 p709sec() { timeout 20 adb shell dumpsys window windows 2>/dev/null | awk -v p="$PKG/" '/Window #/{inw=index($0,p)>0} inw && /fl=/' | grep -cw SECURE; }
-timeout 60 adb shell am start -W -n $ACT --es open_route habits > /dev/null; sleep 5
-p709 "the Habits screen hides from screenshots" "$( [ "$(p709sec)" -gt 0 ] && echo yes || echo no )" "yes"
-timeout 60 adb shell am start -W -n $ACT --es open_route settings/habits > /dev/null; sleep 5
-p709 "the Habits settings page hides from screenshots" "$( [ "$(p709sec)" -gt 0 ] && echo yes || echo no )" "yes"
+p709on() { [ "$(p709sec)" -gt 0 ] && echo yes || echo no; }
+# Each private page is opened from a non-private one, so a failed navigation can't pass on the flag of the page before.
 timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
-p709 "the Library after them is not hidden" "$( [ "$(p709sec)" -gt 0 ] && echo yes || echo no )" "no"
+p709 "the Library is not hidden" "$(p709on)" "no"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/habits > /dev/null; sleep 5
+p709 "the Habits settings page hides from screenshots" "$(p709on)" "yes"
+timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
+p709 "the Library after it is not hidden again" "$(p709on)" "no"
+timeout 60 adb shell am start -W -n $ACT --es open_route habits > /dev/null; sleep 5
+p709 "the Habits screen hides from screenshots" "$(p709on)" "yes"
+timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
+p709 "the Library after the Habits screen is not hidden" "$(p709on)" "no"
 hook --es test_p709 reset > /dev/null
 check p709
 echo "P7-09 device checks failed: $p709_fail"

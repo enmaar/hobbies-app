@@ -77,7 +77,6 @@ fun LazyListScope.privateBoxItems() {
     item {
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
-        com.hobbies.tracker.ui.components.SecureWindow()
         LaunchedEffect(PrivateBoxLabState.refresh) {
             PrivateBoxLabState.status = withContext(Dispatchers.IO) {
                 if (PrivateBox.isOn(ctx)) PrivateBox.guarded(ctx, null) { PrivateBox.engine(ctx).status() } else null

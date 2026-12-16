@@ -40,9 +40,8 @@ class SecureWindowTest {
 
     @Test fun privateScreensUseTheHelper() {
         assertTrue(src("ui/screens/Habits.kt").substringAfter("fun HabitsScreen(").substringBefore("LaunchedEffect").contains("SecureWindow()"))
-        assertTrue(src("ui/screens/SettingsScreen.kt").contains("if (page == SettingsPage.HABITS) com.hobbies.tracker.ui.components.SecureWindow()"))
+        assertTrue(src("ui/screens/SettingsScreen.kt").contains("if (page == SettingsPage.HABITS || page == SettingsPage.PRIVATE_BOX) com.hobbies.tracker.ui.components.SecureWindow()"))
         assertTrue(src("ui/screens/PrayerSetup.kt").substringAfter("fun RecoveryCodeHost()").substringBefore("BackHandler").contains("SecureWindow()"))
-        assertTrue(src("ui/screens/PrivateBoxPage.kt").substringAfter("fun LazyListScope.privateBoxItems()").contains("SecureWindow()"))
     }
 
     @Test fun onlyTheHelperTouchesTheFlag() {
