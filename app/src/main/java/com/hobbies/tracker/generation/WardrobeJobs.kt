@@ -1,5 +1,6 @@
 package com.hobbies.tracker.generation
 
+import kotlinx.coroutines.sync.withLock
 import android.content.Context
 import com.hobbies.tracker.rpg.Identity
 import com.hobbies.tracker.rpg.IdentityVersion
@@ -45,14 +46,39 @@ object WardrobeJobs {
      * the save lost (a restore of an older save, an older online copy), attached again with its own id and peak, also when
      * the current baseline is later. Never a new request; never a change to a look the save still has.
      */
-    fun recover(st: RpgState, ver: IdentityVersion, jobs: List<GenJob>, history: String?, sheetSha: String, now: Long): RpgState {
+    fun recover(st: RpgState, ver: IdentityVersion, jobs: List<GenJob>, history: String?, sheetSha: String, now: Long, kept: List<String> = emptyList()): RpgState {
         if (!Wardrobe.active(st) || history == null) return st
         val hid = st.identity.id
-        val key = Wardrobe.heroKey(st)
+        // D385: a job may have been made with any key this hero ever had (its own, one kept outside the save, the legacy
+        // one); the look comes back with the id that same key gives, so a pinned look stays pinned.
+        val keys = Wardrobe.keys(st, kept)
         return Wardrobe.ALL_TRIGGERS.filter { t -> st.wardrobe.looks.none { it.identityV == ver.v && it.trigger == t } }.foldIndexed(st) { i, acc, t ->
-            val j = ready(jobs, Wardrobe.target(hid, ver.v, Wardrobe.jobTrigger(key, hid, ver.v, t)), history) ?: return@foldIndexed acc
+            val (key, j) = keys.firstNotNullOfOrNull { k -> ready(jobs, Wardrobe.target(hid, ver.v, Wardrobe.jobTrigger(k, hid, ver.v, t)), history)?.let { k to it } } ?: return@foldIndexed acc
             Wardrobe.attach(acc, ver.v, t, now + i, sheetSha, { Wardrobe.lookId(key, hid, ver.v, t) }, j.targetAsset, j.storedVersion ?: j.targetVersion, j.asset!!.sha256, j.jobId, recovered = true)
         }
+    }
+
+    /**
+     * D385 (ChatGPT F05): makes sure the hero has its random look key before any look or job is made. The key is kept
+     * outside the save first ([WardrobeKeys], write-ahead), then named in the save; a hero whose save lost its key (a restore
+     * of an older save) gets the one this phone kept for it. Returns the key, or null when it can't be kept (nothing made).
+     */
+    suspend fun ensureKey(c: Context, token: com.hobbies.tracker.rpg.MarkGuard.Token?): String? = keyLock.withLock { ensureKeyLocked(c, token) }
+
+    /** Review r1: one key mint at a time (the Hero page's pump and the paid picture pass both start on opening it). */
+    private val keyLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun ensureKeyLocked(c: Context, token: com.hobbies.tracker.rpg.MarkGuard.Token?): String? {
+        val store = c.applicationContext.rpgStore
+        val dir = c.applicationContext.filesDir
+        val st = store.state.value
+        if (!Wardrobe.active(st) || st.identity.id.isBlank()) return null
+        val hid = st.identity.id
+        val key = st.wardrobe.key.takeIf { Wardrobe.KEY.matches(it) } ?: com.hobbies.tracker.rpg.WardrobeKeys.latest(dir, hid) ?: Wardrobe.newKey()
+        runCatching { com.hobbies.tracker.rpg.WardrobeKeys.remember(dir, hid, key) }.onFailure { CrashLog.error(c, "wardrobe key", it); return null }
+        if (st.wardrobe.key != key) store.changeWardrobe(token) { s -> if (s.identity.id == hid) Wardrobe.withKey(s, key) else null }
+        return store.state.value.wardrobe.key.takeIf { Wardrobe.KEY.matches(it) && store.state.value.identity.id == hid }
+            ?.also { if (it != key) runCatching { com.hobbies.tracker.rpg.WardrobeKeys.remember(dir, hid, it) } }
     }
 
     /**
@@ -60,7 +86,15 @@ object WardrobeJobs {
      * picture. Safe to repeat: the same trigger is the same job; a look is never added twice or replaced.
      * Returns the looks of that version that are READY afterwards (hero file and box).
      */
-    suspend fun pump(c: Context, priv: PrivateLooks? = null): Int {
+    suspend fun pump(c: Context, priv: PrivateLooks? = null): Int = pumpLock.withLock { pumpLocked(c, priv) }
+
+    /**
+     * ChatGPT closeout: one pass at a time (the Hero page and a background caller may start one together), so two passes
+     * never plan the same trigger under different keys.
+     */
+    private val pumpLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun pumpLocked(c: Context, priv: PrivateLooks?): Int {
         if (!Generation.enabled) return 0
         val q = Generation.get(c) ?: return 0
         val store = c.applicationContext.rpgStore
@@ -69,16 +103,29 @@ object WardrobeJobs {
         if (!Wardrobe.active(st0)) return 0
         val ver = Identity.shown(st0.identity) ?: return 0
         val hid = st0.identity.id
-        val key = Wardrobe.heroKey(st0)
         val sheetSha = Identity.picture(ver, "scene")?.sha256 ?: ""
         store.changeWardrobe(token) { Wardrobe.noteVersion(it, ver.v) }
         // ChatGPT F02: first bring back READY looks the save lost (nothing is asked for them).
         val h0 = Generation.history(c)
         val jobs0 = runCatching { q.jobs() }.getOrDefault(emptyList())
-        store.changeWardrobe(token) { recover(it, ver, jobs0, h0, sheetSha, System.currentTimeMillis()) }
+        val kept = com.hobbies.tracker.rpg.WardrobeKeys.keys(c.applicationContext.filesDir, hid)
+        store.changeWardrobe(token) { recover(it, ver, jobs0, h0, sheetSha, System.currentTimeMillis(), kept) }
+        // D385: nothing new is planned without the hero's own random key (kept outside the save first).
+        val ensured = ensureKey(c, token) ?: return 0
         val st = store.state.value
-        val due = Wardrobe.triggers(st.wardrobe, ver.v).filter { t -> st.wardrobe.looks.none { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY } }
-        due.forEach { t -> runCatching { q.plan(request(hid, ver, Wardrobe.jobTrigger(key, hid, ver.v, t))) }.onFailure { CrashLog.error(c, "wardrobe plan", it) } }
+        // ChatGPT closeout: the save must name that same key now (a reset or restore in between: the next pass plans), so a
+        // new look is never planned under the legacy key or another one.
+        if (st.wardrobe.key != ensured || st.identity.id != hid) return 0
+        val kept1 = com.hobbies.tracker.rpg.WardrobeKeys.keys(c.applicationContext.filesDir, hid)
+        // ChatGPT F02: a trigger whose picture came from a paid pack is the pack's (never a mock job beside it), and a
+        // trigger whose existing look was made with a key this phone no longer has is left alone (fail closed).
+        val imported = PaidImport.importedTriggers(c.applicationContext.filesDir, hid, ver.v)
+        val keyOf = Wardrobe.triggers(st.wardrobe, ver.v)
+            .filter { t -> t !in imported && st.wardrobe.looks.none { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY } }
+            .mapNotNull { t -> Wardrobe.keyFor(st, ver.v, t, kept1)?.let { t to it } ?: run { CrashLog.error(c, "wardrobe key", IllegalStateException("a look's key is missing; left alone")); null } }
+            .toMap()
+        val due = keyOf.keys.toList()
+        due.forEach { t -> val key = keyOf.getValue(t); runCatching { q.plan(request(hid, ver, Wardrobe.jobTrigger(key, hid, ver.v, t))) }.onFailure { CrashLog.error(c, "wardrobe plan", it) } }
         // D202: the private looks are planned by their opaque triggers only (written and kept in the box by [priv]).
         val fit = priv?.let { p -> runCatching { p.plan(st, ver, hid) }.onFailure { CrashLog.error(c, "wardrobe private", it) }.getOrDefault(emptyList()) }.orEmpty()
         fit.forEach { t -> runCatching { q.plan(request(hid, ver, t)) }.onFailure { CrashLog.error(c, "wardrobe plan", it) } }
@@ -91,6 +138,8 @@ object WardrobeJobs {
         // shows the last milestone, never an arbitrary one of equal time.
         store.changeWardrobe(token) { s ->
             due.foldIndexed(s) { i, acc, t ->
+                val key = keyOf.getValue(t)
+                if (Wardrobe.keyFor(acc, ver.v, t, kept1) != key) return@foldIndexed acc
                 val j = ready(jobs, Wardrobe.target(hid, ver.v, Wardrobe.jobTrigger(key, hid, ver.v, t)), h)
                 Wardrobe.attach(acc, ver.v, t, now + i, sheetSha, { Wardrobe.lookId(key, hid, ver.v, t) }, j?.targetAsset, j?.storedVersion ?: j?.targetVersion ?: 0, j?.asset?.sha256, j?.jobId)
             }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,19 +99,43 @@ private object BossArt {
     }
 }
 
-/** A boss picture: the stage's mock picture when one exists, else the title's own cover with the stage's damage tint. */
+/**
+ * P5-07b (D386): the owner's imported paid picture of a creature kind (1 = its first half, 2 = battered), decoded off the
+ * main thread at a bounded size and cached; null when none is imported (the real app then draws the fallback card).
+ */
+private object PaidBossArt {
+    private val cache = LruCache<String, ImageBitmap>(6)
+    suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
+        val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
+        cache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val f = runCatching { com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull() ?: return@withContext null
+            runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
+        }
+    }
+}
+
+/**
+ * A boss picture: the owner's paid picture of the creature kind when imported (P5-07b), else the stage's mock picture
+ * (Hobbies Test), else the title's own cover with the stage's damage tint. Locked stages never reach here (gallery).
+ */
 @Composable
-private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage) {
+private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null) {
     val ctx = LocalContext.current
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
+    val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
+    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
+    val paid by produceState<ImageBitmap?>(null, kind, pn, imported) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
     val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
     Box(modifier.background(C.Line)) {
+        val pp = paid
         val pic = img
-        if (pic != null) Image(pic, contentDescription = null, contentScale = ContentScale.Crop, alignment = crop, modifier = Modifier.fillMaxSize())
+        if (pp != null) Image(pp, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
+        else if (pic != null) Image(pic, contentDescription = null, contentScale = ContentScale.Crop, alignment = crop, modifier = Modifier.fillMaxSize())
         else Cover(b.item, Modifier.fillMaxSize(), emojiSize = 40, alignment = crop)
         // Missing art: the drawn card gets the stage's damage (a red tint that deepens per stage); never a spinner.
         val tint = BossStages.damageTint(stage, v.stages)
-        if (pic == null && tint > 0f) Box(Modifier.fillMaxSize().background(HP_RED.copy(alpha = tint * 0.5f)))
+        if (pp == null && pic == null && tint > 0f) Box(Modifier.fillMaxSize().background(HP_RED.copy(alpha = tint * 0.5f)))
     }
 }
 
@@ -184,7 +209,7 @@ fun HomeBossCard(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
             .semantics { contentDescription = "Boss ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" },
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BossPicture(b, v, Modifier.width(picH * 0.8f).height(picH).clip(RoundedCornerShape(14.dp)).then(breathing()))
+            BossPicture(b, v, Modifier.width(picH * 0.8f).height(picH).clip(RoundedCornerShape(14.dp)).then(breathing()), kind = hb.fight?.boss?.kind)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(hb.fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -239,7 +264,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
             if (artOnly) {
                 Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }
                     .semantics { contentDescription = "Boss picture, ${BossStages.label(v)}" }) {
-                    BossPicture(b, v, Modifier.fillMaxSize().then(breathing()), crop = Alignment.Center)
+                    BossPicture(b, v, Modifier.fillMaxSize().then(breathing()), crop = Alignment.Center, kind = fight?.boss?.kind)
                 }
                 return@Surface
             }
@@ -249,7 +274,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
                     Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).semantics { role = Role.Button }.padding(8.dp))
                 }
                 BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).then(breathing())
-                    .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center)
+                    .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center, kind = fight?.boss?.kind)
                 Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, fontSize = 14.sp)
                 fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(it, color = C.Faint, fontSize = 13.sp) }
                 GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 10.dp)
@@ -258,7 +283,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
                 Text(BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview until fights start)" else "", color = C.Muted, fontSize = 13.sp)
                 Text(if (b.dead) "Defeated · loot ${b.drops}/9" else "Loot ${b.drops}/${b.dropCap} · a drop every 10% · finishing is a kill with a big loot drop", color = C.Faint, fontSize = 12.sp)
                 history(rpg, b).takeIf { it.isNotEmpty() }?.let { h -> Text("Fights", color = C.Text, fontWeight = FontWeight.Bold); h.forEach { Text(it, color = C.Muted, fontSize = 12.sp) } }
-                StageGallery(b, v)
+                StageGallery(b, v, fight?.boss?.kind)
             }
         }
     }
@@ -272,7 +297,7 @@ private fun history(rpg: RpgState, b: Boss): List<String> =
 
 /** Reached stages with their picture and where they start; locked ones only as a plain cover (B30-T03: no art, name or hint). */
 @Composable
-private fun StageGallery(b: Boss, v: BossStages.View) {
+private fun StageGallery(b: Boss, v: BossStages.View, kind: String? = null) {
     if (v.stages == 0) return
     val g = BossStages.gallery(v)
     Text("Stages", color = C.Text, fontWeight = FontWeight.Bold)
@@ -282,7 +307,7 @@ private fun StageGallery(b: Boss, v: BossStages.View) {
             row.forEach { c ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (c != null) {
-                        BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)), stage = c.first)
+                        BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)), stage = c.first, kind = kind)
                         Text("Stage ${c.first} · ${c.second}%", color = C.Muted, fontSize = 11.sp)
                     } else {
                         LockedCover(Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)))

@@ -302,3 +302,18 @@ fun HabitCosmetic(id: String, moving: Boolean, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * P6-10 (D268): the year in review's habit days, a single number (see [com.hobbies.tracker.habit.HabitDays]). The year page
+ * gets only this count; it never names the private habit packages.
+ */
+@Composable
+fun habitDaysIn(year: Int): Int {
+    val ctx = LocalContext.current
+    val v by Habits.view.collectAsState()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Habits.refresh(ctx) } }
+    return androidx.compose.runtime.remember(v, year) { com.hobbies.tracker.habit.HabitDays.kept(v.marks.values, year) }
+}
+
+/** The same count outside Compose (Hobbies Test hook): from the last box read. */
+fun habitDaysNow(year: Int): Int = com.hobbies.tracker.habit.HabitDays.kept(Habits.view.value.marks.values, year)
