@@ -92,3 +92,24 @@ ol li { margin: 6px 0; }
   .grid { grid-template-columns: 1fr; }
   .cover { width: 76px; }
 }
+
+/* P7-05a: Library filter chips, duplicate warning, session lists. */
+.chips { margin-bottom: 6px; gap: 6px; }
+.chip { border: 1px solid var(--line); background: none; color: var(--muted); padding: 4px 11px; border-radius: 999px; cursor: pointer; font-size: 13px; }
+.chip.on { background: var(--surface2); color: var(--text); border-color: var(--violet); }
+.warn { color: var(--amber); margin: 6px 0 0; }
+.dayhead { font-size: 14px; margin: 16px 0 4px; display: flex; gap: 10px; align-items: baseline; }
+.history { max-height: 220px; overflow: auto; }
+select:disabled { opacity: .5; }
+
+/* P7-05a (T1): the phone's look. Every density keeps the +1 button and the other actions (B12). */
+body[data-density="COMPACT"] .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+body[data-density="COMPACT"] .card { padding: 12px; }
+body[data-density="COMPACT"] .pick .cover { width: 56px; border-radius: 10px; font-size: 22px; }
+body[data-density="LARGE"] .pick { flex-direction: column; }
+body[data-density="LARGE"] .pick .cover { width: 100%; max-width: 220px; }
+body[data-covers="off"] .pick .cover { display: none; }
+body[data-motion="REDUCED"] #toast { transition: opacity .2s; transform: translateX(-50%); }
+body[data-motion="OFF"] #toast { transition: none; transform: translateX(-50%); }
+body[data-motion="OFF"] .live.on::before { text-shadow: none; }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
