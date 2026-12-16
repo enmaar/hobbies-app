@@ -341,4 +341,28 @@ class StoryMemoryTest {
         assertEquals(Memories.tombstonesOf(m), MemoryTombstones.read(f))
         assertFalse(f.readText().contains(m.summary))
     }
+    @Test fun `a failed tombstone write keeps the earlier list exactly (never deleted first)`() {
+        val f = java.io.File(tmp(), "memory-tombstones.txt")
+        val first = mem()
+        MemoryTombstones.add(f, Memories.tombstonesOf(first))
+        val before = f.readText()
+        val oldRename = com.hobbies.tracker.backup.LocalFiles.rename
+        val oldMove = com.hobbies.tracker.backup.LocalFiles.atomicMove
+        try {
+            com.hobbies.tracker.backup.LocalFiles.rename = { _, _ -> false }
+            com.hobbies.tracker.backup.LocalFiles.atomicMove = { _, _ -> throw java.io.IOException("forced") }
+            val second = first.copy(id = mint(), ref = "finish:other")
+            val e = runCatching { MemoryTombstones.add(f, Memories.tombstonesOf(second)) }.exceptionOrNull()
+            assertTrue(e is StoryError)
+            assertEquals(before, f.readText())
+            assertEquals(Memories.tombstonesOf(first), MemoryTombstones.read(f))
+        } finally {
+            com.hobbies.tracker.backup.LocalFiles.rename = oldRename
+            com.hobbies.tracker.backup.LocalFiles.atomicMove = oldMove
+        }
+        // With a working disk the next write goes through and keeps both.
+        val third = first.copy(id = mint(), ref = "finish:third")
+        MemoryTombstones.add(f, Memories.tombstonesOf(third))
+        assertEquals(Memories.tombstonesOf(first) + Memories.tombstonesOf(third), MemoryTombstones.read(f))
+    }
 }

@@ -17,7 +17,7 @@ if [ "$seeded" = "true" ]; then
   r=$(hook --es test_p601a store:run)
   p6012 "safety copy failed: nothing rewritten, the story waits" "$(val "$r" S_ERROR):$(val "$r" S_VERSION):$(val "$r" COPIES)" "upgrade:no-copy:1:$copies0"
   r=$(hook --es test_p601a store:run)
-  p6012 "with a good copy the database is rewritten as version 2, still valid" "$(val "$r" S_ERROR):$(val "$r" S_VERSION):$(val "$r" S_VALID):$((copies0 + 1))" "none:2:ok:$(val "$r" COPIES)"
+  p6012 "with a good copy the database is rewritten as the current story version, still valid" "$(val "$r" S_ERROR):$(val "$r" S_VERSION):$(val "$r" S_VALID):$((copies0 + 1))" "none:$STORY_VERSION_NOW:ok:$(val "$r" COPIES)"
 else
   # Review A F3: a skipped upgrade check is a failure (the only device evidence of the version-1 rewrite).
   p6012 "a fresh phone without a story.db for the version-1 upgrade checks" "$seeded" "true"
@@ -36,7 +36,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur
 done
 p6012 "stored passes settle" "$settled" "yes"
-p6012 "stored canon: version 2, valid, no leak, no open request, no error" "$(val "$r" S_VERSION):$(val "$r" S_VALID):$(val "$r" S_LEAK):$(val "$r" S_OPEN):$(val "$r" S_ERROR)" "2:ok:false:0:none"
+p6012 "stored canon: current story version, valid, no leak, no open request, no error" "$(val "$r" S_VERSION):$(val "$r" S_VALID):$(val "$r" S_LEAK):$(val "$r" S_OPEN):$(val "$r" S_ERROR)" "$STORY_VERSION_NOW:ok:false:0:none"
 p6012 "written beats carry their provenance" "$([ "$(val "$r" S_SRC)" -gt 0 ] && echo yes || echo no)" "yes"
 r=$(hook --es test_plus_one 1); p6012 "core: +1 with the stored engine on" "$(val "$r" PLUS)" "ok"
 sleep 3
@@ -52,7 +52,7 @@ p6012 "the backup is format $BACKUP_FORMAT_NOW and carries the stored canon exac
 r=$(hook --es test_p501 touch)
 r=$(hook --es test_p501 restore)
 p6012 "the real restore engine brings it back exactly" "$(val "$r" RESTORE)/$(val "$r" FP)/$(val "$r" LEAK)" "Restored/$fp1/0"
-r=$(hook --es test_p601a store:get); p6012 "after the restore: engine on, version 2, valid" "$(val "$r" S_ON):$(val "$r" S_VERSION):$(val "$r" S_VALID)" "true:2:ok"
+r=$(hook --es test_p601a store:get); p6012 "after the restore: engine on, current story version, valid" "$(val "$r" S_ON):$(val "$r" S_VERSION):$(val "$r" S_VALID)" "true:$STORY_VERSION_NOW:ok"
 check p6012
 echo "P6-01a2 device checks failed: $p6012_fail"
 crashes=$((crashes + p6012_fail))

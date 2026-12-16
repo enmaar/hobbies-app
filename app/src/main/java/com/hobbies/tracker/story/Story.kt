@@ -12,7 +12,8 @@ import kotlinx.coroutines.sync.withLock
  * package reads story content (reader, dialogue, previews, Home, widgets, notifications, Workshop labels, accessibility
  * text, recap, journal, export). Only the Hobbies backup reads the whole canon ([readForBackup]).
  *
- * Off by default: a phone that never switched the story on has no story.db at all, and nothing here creates one. In
+ * Off by default: a phone that never switched the story on has no story.db at all, and nothing here creates one (P6-04a:
+ * except the owner's own first kept memory, a talk answer or a bookmark in Hobbies Test, D403). In
  * P5-01 only Hobbies Test can switch it on (test hooks; no screen yet, C06: producer with pending consumers).
  */
 object Story {
@@ -20,6 +21,8 @@ object Story {
     private val lock = Mutex()
 
     fun exists(c: Context) = c.applicationContext.getDatabasePath(StoryDatabase.NAME).exists()
+    /** P6-04a: the file name of the memories text export (cache/shared; deleted again when a memory is forgotten). */
+    const val EXPORT_NAME = "hobbies-memories.txt"
 
     private fun store(c: Context): StoryStore = store ?: synchronized(this) {
         store ?: RoomStoryStore(StoryDatabase.build(c.applicationContext)).also { store = it }
@@ -170,28 +173,31 @@ object Story {
     suspend fun recall(c: Context, character: String, seed: String): String? = if (!exists(c)) null else Memories.recall(readForBackup(c), character, seed)
 
     /**
-     * Starts the memory clock (once, at [clockAt]: a Hobbies Test device check may set it a little earlier) and remembers the significant events of this hero, titles, logs and story at or after
-     * it. Called where the talk is on (Hobbies Test, D401). The inputs are read before the lock and the write is dropped
-     * when a restore ran meanwhile (the same generation rule as [reconcile]), so a restored story never gets events of the
-     * save before it.
+     * Remembers the significant events of this hero, titles, logs and story at or after the memory clock. Called where the
+     * talk is on (Hobbies Test, D401). A screen visit never creates story.db, never upgrades it and never starts the clock
+     * (D403: the clock starts with the first kept memory, a talk answer or a bookmark): without a running clock it does
+     * nothing. Only [start] (the Hobbies Test device check) starts the clock, once, at [clockAt] (a little earlier there).
+     * The inputs are read before the lock and the write is dropped when a restore ran meanwhile (the same generation rule
+     * as [reconcile]), so a restored story never gets events of the save before it.
      */
-    suspend fun rememberEvents(c: Context, now: Long = System.currentTimeMillis(), clockAt: Long = now): Boolean {
+    suspend fun rememberEvents(c: Context, now: Long = System.currentTimeMillis(), clockAt: Long = now, start: Boolean = false): Boolean {
         val guard = com.hobbies.tracker.backup.RestoreGuard
         if (guard.active) return false
+        if (!start && (!exists(c) || readForBackup(c).memoriesFrom <= 0L)) return false
         val gen = guard.generation
         if (guard.active) return false
         val hero = c.rpgStore.state.value
         val items = c.repo.allItemsOnce()
         val logs = c.repo.allLogsOnce()
         return changeMemories(c, gen) { s, tombs ->
-            val st = Memories.start(s, clockAt.coerceAtMost(now))
+            val st = if (start) Memories.start(s, clockAt.coerceAtMost(now)) else s
             Memories.remember(st, Memories.events(hero, items, logs, st), tombs) { Ids.minted(StoryRules.MEM) }
         }
     }
 
     /** D247 C: the automatic summary of a question asked today ([values] fill the summary template). */
     suspend fun rememberTalk(c: Context, character: String, bubble: String, values: Map<String, String>, now: Long = System.currentTimeMillis()): Boolean =
-        changeMemories(c, null) { s, tombs -> Memories.talked(s, Ids.minted(StoryRules.MEM), character, bubble, java.time.LocalDate.now().toString(), now, values, tombs) }
+        changeMemories(c, null) { s, tombs -> Memories.talked(s, Ids.minted(StoryRules.MEM), character, bubble, com.hobbies.tracker.data.DayRules.gameDay(now, java.time.ZoneId.systemDefault()).toString(), now, values, tombs) }
 
     /** Bookmarks one shown line, word for word (the only way a line is kept). */
     suspend fun bookmark(c: Context, character: String, speakerName: String, said: Talk.Said, now: Long = System.currentTimeMillis()): Boolean =
@@ -206,6 +212,8 @@ object Story {
     suspend fun deleteMemory(c: Context, id: String): Boolean {
         val m = readForBackup(c).memories.firstOrNull { it.id == id && it.state == StoryRules.MEM_ACTIVE } ?: return false
         fixedCodes { MemoryTombstones.add(c, Memories.tombstonesOf(m)) }
+        // A shared text export may still hold the forgotten words: remove it (the next share writes a fresh one).
+        runCatching { java.io.File(c.applicationContext.cacheDir, "shared/$EXPORT_NAME").delete() }
         return changeMemories(c, null) { s, _ -> Memories.delete(s, id) }
     }
 

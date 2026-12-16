@@ -35,7 +35,7 @@ object P604a2Hooks {
             when (arg) {
                 "v2" -> line("SEEDED", Story.reseedV2ForTest(app) { s -> if (s.active) s else StoryRules.activate(s, System.currentTimeMillis()) })
                 "failcopy" -> Story.failNextCopyForTest = true
-                "events" -> line("REMEMBERED", Story.rememberEvents(app, clockAt = System.currentTimeMillis() - 3_600_000L))
+                "events" -> line("REMEMBERED", Story.rememberEvents(app, clockAt = System.currentTimeMillis() - 3_600_000L, start = true))
                 "talk" -> line("REMEMBERED", Story.rememberTalk(app, "hero", "ask.next", mapOf("hero" to "Synthetic hero")))
                 "keep" -> line("REMEMBERED", Story.bookmark(app, "hero", "Synthetic hero",
                     Talk.Said(Talk.Speaker.HERO, "hero.calm.open.day.1", "A synthetic line worth keeping."), System.currentTimeMillis()))

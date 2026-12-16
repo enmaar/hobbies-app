@@ -10,7 +10,8 @@ import java.io.File
  * engine deletes the listed memories again ([Memories.applyTombstones]). On a new phone the list is empty.
  *
  * Written before the delete reaches story.db (a crash in between leaves an extra tombstone for a memory the owner asked to
- * delete, never a deleted memory without one). The file is replaced whole (temporary file + rename) under one lock.
+ * delete, never a deleted memory without one). The file is replaced whole through [com.hobbies.tracker.backup.LocalFiles.writeAtomic] (durable temporary file,
+ * read back, rename or atomic replace; never a delete first) under one lock.
  */
 internal object MemoryTombstones {
     private const val NAME = "memory-tombstones.txt"
@@ -33,9 +34,10 @@ internal object MemoryTombstones {
         if (new.isEmpty()) return
         val all = (have.toList() + new).takeLast(MAX_LINES)
         f.parentFile?.mkdirs()
-        val tmp = File(f.parentFile, "$NAME.tmp")
-        tmp.writeText(all.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-        if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw StoryError("tombstones:io") }
+        // The shared durable write (flushed to the disk, read back, renamed or atomically replaced): never deletes the old
+        // list first, so a failed write leaves the earlier tombstones exactly as they were.
+        try { com.hobbies.tracker.backup.LocalFiles.writeAtomic(f, all.joinToString("\n", postfix = "\n")) }
+        catch (e: Exception) { throw StoryError("tombstones:io") }
     }
 
     /** An id (`mem_…`) or an event tombstone (`ref:<character>:<ref>`); one line, bounded. */

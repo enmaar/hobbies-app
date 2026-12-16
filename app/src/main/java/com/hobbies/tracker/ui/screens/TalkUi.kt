@@ -188,7 +188,7 @@ private suspend fun shareMemories(c: android.content.Context) {
     val text = Story.exportMemories(c)
     val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val dir = java.io.File(c.cacheDir, "shared").apply { mkdirs() }
-        val f = java.io.File(dir, "hobbies-memories.txt").apply { writeText(text) }
+        val f = java.io.File(dir, Story.EXPORT_NAME).apply { writeText(text) }
         androidx.core.content.FileProvider.getUriForFile(c, "${c.packageName}.files", f)
     }
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_STREAM, uri)

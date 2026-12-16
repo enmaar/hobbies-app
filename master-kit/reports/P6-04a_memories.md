@@ -63,6 +63,20 @@ its memories stay Hobbies Test only until the owner approves G21's memory half).
 - **CI** (evidence of record): `Build APK` and the targeted emulator run `[smoke-only:P6-04a,P6-01a2,P6-04a2]` on the
   head commit; see the PR.
 
+## Reviews
+- **Round 1** (two fresh-context reviewers, high effort): A 8.4 BLOCK, B 8.0 BLOCK. Fixed in round 1:
+  - F1a: the P6-01a2 device section still expected story version 2: `smoke.sh` now reads `STORY_VERSION_NOW` from
+    `StoryState.VERSION` (like `BACKUP_FORMAT_NOW`), used by P6-01a2 and P6-04a2.
+  - F1b: a Hero visit with the talk on created story.db and started the memory clock. Now `Story.rememberEvents` does
+    nothing without story.db or a running clock; the clock starts only with the first kept memory (talk answer or
+    bookmark), or the Hobbies Test device check (`start = true`). New device check: a Hero visit leaves a version-2
+    story.db at version 2, no clock, no copy. D403 wording updated.
+  - F2: the tombstone list is written through `LocalFiles.writeAtomic` (durable, read back, never deleted first); new test
+    with rename and atomic replace both failing: the earlier list stays byte for byte.
+  - F3: forgetting a memory deletes the cached text export. F4: the talk summary uses the game day (04:00), not the
+    calendar date. Doc fixes (`memoryProblem` KDoc, `BackupFormat.storyOf` comment).
+  - Rest in `DEFERRED.md` "P6-04a save part".
+
 ## Acceptance (design §5, the parts in this batch)
 - AC4: every older story section (formats 16–26 version 1, 27 version 2) restores into version 3 exactly; altered or
   mixed sections are refused; an older app refuses format 28; round trip equal (`StoryMemoryTest`, `StorySaveV2Test`,

@@ -338,7 +338,7 @@ object BackupFormat {
     fun storyOf(d: BackupData): com.hobbies.tracker.story.StoryState? {
         if (d.version < STORY_SINCE) return null
         val e = d.extras[EXTRA_STORY] ?: return com.hobbies.tracker.story.StoryState()
-        // P6-01a turn 2 (D448): formats 16–26 hold story version 1 (P5-01's spelling, upgraded on read); 27+ version 2.
+        // P6-01a turn 2 (D448): formats 16–26 hold story version 1 (P5-01's spelling, upgraded on read); 27 version 2; 28+ version 3 (P6-04a save part, D403: memories).
         return com.hobbies.tracker.story.StoryBackup.decode(e, d.version)
     }
 
