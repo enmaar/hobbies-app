@@ -144,4 +144,35 @@ class P402ExpectTest {
         assertEquals(listOf("level"), P402Expect.upgradeChanges(prevJson, cur.copy(lastLevel = 8)))
     }
 
+    // D437: the screen's own vault display steps after a restore (wake, reveal) are accepted; anything else is not.
+    private fun line(id: String, state: String, big: Boolean = false) =
+        com.hobbies.tracker.rpg.VaultEntry(id, "r:$id", "surprise", 10, state, com.hobbies.tracker.rpg.Vault.PREVIEW, "T $id", big = big)
+    private val vault = com.hobbies.tracker.rpg.RewardVault(com.hobbies.tracker.rpg.Vault.VERSION, listOf(
+        line("a", com.hobbies.tracker.rpg.Vault.WAITING), line("b", com.hobbies.tracker.rpg.Vault.READY, big = true), line("c", com.hobbies.tracker.rpg.Vault.REVEALED)))
+
+    @Test fun d437_screenWakeAndRevealAreAccepted() {
+        assertEquals("woken:0 revealed:0", P402Expect.screenSteps(vault, vault))
+        assertEquals("woken:1 revealed:0", P402Expect.screenSteps(vault, com.hobbies.tracker.rpg.Vault.wake(vault)))
+        assertEquals("woken:0 revealed:1", P402Expect.screenSteps(vault, com.hobbies.tracker.rpg.Vault.reveal(vault, setOf("b"))))
+        assertEquals("woken:0 revealed:2", P402Expect.screenSteps(vault, com.hobbies.tracker.rpg.Vault.reveal(vault)))
+        assertEquals("woken:1 revealed:1", P402Expect.screenSteps(vault, com.hobbies.tracker.rpg.Vault.reveal(com.hobbies.tracker.rpg.Vault.wake(vault), setOf("b"))))
+    }
+
+    @Test fun d437_anyOtherVaultChangeIsRefused() {
+        val v = com.hobbies.tracker.rpg.Vault
+        fun with(i: Int, e: com.hobbies.tracker.rpg.VaultEntry) = vault.copy(entries = vault.entries.toMutableList().also { it[i] = e })
+        // a line added, removed, revoked, moved backwards, or changed in any other field
+        assertEquals(null, P402Expect.screenSteps(vault, vault.copy(entries = vault.entries + line("d", v.READY))))
+        assertEquals(null, P402Expect.screenSteps(vault, vault.copy(entries = vault.entries.drop(1))))
+        assertEquals(null, P402Expect.screenSteps(vault, with(1, vault.entries[1].copy(state = v.REVOKED))))
+        assertEquals(null, P402Expect.screenSteps(vault, with(2, vault.entries[2].copy(state = v.READY))))
+        assertEquals(null, P402Expect.screenSteps(vault, with(1, vault.entries[1].copy(state = v.WAITING))))
+        assertEquals(null, P402Expect.screenSteps(vault, with(0, vault.entries[0].copy(title = "other"))))
+        assertEquals(null, P402Expect.screenSteps(vault, with(0, vault.entries[0].copy(state = v.READY, reward = "r:x"))))
+        assertEquals(null, P402Expect.screenSteps(vault, vault.copy(folded = 1)))
+        assertEquals(null, P402Expect.screenSteps(vault, vault.copy(version = 0)))
+        assertEquals(null, P402Expect.screenSteps(vault, vault.copy(entries = vault.entries.reversed())))
+        assertEquals("+d:ready", P402Expect.vaultDiff(vault, vault.copy(entries = vault.entries + line("d", v.READY))))
+        assertEquals("b:ready->revoked", P402Expect.vaultDiff(vault, with(1, vault.entries[1].copy(state = v.REVOKED))))
+    }
 }
