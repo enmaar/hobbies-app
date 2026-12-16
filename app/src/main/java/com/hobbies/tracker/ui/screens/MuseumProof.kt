@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
@@ -456,26 +457,59 @@ private fun DrawScope.drawGem(c: Offset, r: Float, tier: Rarity) {
 // grow per tier (Common calm ... Deity celestial, multi-colour aura). The rarity is never changed by styling.
 // ---------------------------------------------------------------------------------------------------------------------
 
-private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWithContent {
-    if ("frame" in MuseumProof.off) { drawContent(); return@drawWithContent }
+private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWithCache {
+    // The still gold frame (shading, tier line, frame, filigree, crest, gem) is drawn once into a bitmap per card size;
+    // each frame only blits it and draws the small live parts (glow, Deity aura, sparkles). ~60 gradient shapes per
+    // card on every frame were too heavy for the emulator's software GPU, and cost phones battery for nothing.
+    val pad = 32f
+    val bw = (size.width + 2 * pad).toInt().coerceAtLeast(1)
+    val bh = (size.height + 2 * pad).toInt().coerceAtLeast(1)
+    val still = ImageBitmap(bw, bh)
+    CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(still), Size(bw.toFloat(), bh.toFloat())) {
+        translate(pad, pad) { drawStillFrame(tier, this@drawWithCache.size) }
+    }
+    onDrawWithContent {
+        if ("frame" in MuseumProof.off) { drawContent(); return@onDrawWithContent }
+        val k = tier.ordinal
+        val col = tier.col()
+        val inset = 7.dp.toPx()
+        val r = CornerRadius(12.dp.toPx())
+        val fw = size.width - 2 * inset
+        val fh = size.height - 2 * inset
+        // Outer glow, wider and stronger per tier.
+        if (k > 0) for (i in 1..(2 + k)) {
+            val a = (0.05f + 0.035f * k) * (1f - i / (3f + k)) * (0.75f + 0.25f * sin(t() * 1.6f))
+            val glowCol = if (tier == Rarity.LEGENDARY || tier == Rarity.DEITY) Rainbow[(i + (t() * 2).toInt()) % (Rainbow.size - 1)] else col
+            drawRoundRect(glowCol.copy(alpha = a), Offset(inset - i * 1.6f, inset - i * 1.6f), Size(fw + i * 3.2f, fh + i * 3.2f), CornerRadius(r.x + i * 1.6f), style = Stroke(2.2f))
+        }
+        // Deity: a slowly turning celestial aura behind the art.
+        // Kept inside the card (it spilled over its neighbours in the first emulator screenshot).
+        if (tier == Rarity.DEITY && "aura" !in MuseumProof.off) clipRect(inset, inset, size.width - inset, size.height - inset) {
+            rotate(t() * 20f) { drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.maxDimension * 0.75f, center) }
+        }
+        drawContent()
+        drawImage(still, Offset(-pad, -pad))
+        // Sparkles, more per tier, twinkling along the frame.
+        val n = k * 4
+        for (i in 0 until n) {
+            val ang = (i.toFloat() / n) * 2 * PI.toFloat() + t() * 0.25f
+            val px = size.width / 2 + cos(ang) * (fw / 2 + 2f)
+            val py = size.height / 2 + sin(ang) * (fh / 2 + 2f)
+            val a = 0.5f + 0.5f * sin(t() * 3f + i * 1.3f)
+            val sc = if (tier == Rarity.DEITY || tier == Rarity.LEGENDARY) Rainbow[i % (Rainbow.size - 1)] else Color(0xFFFFF3CC)
+            drawCircle(sc.copy(alpha = a), 1.4f + (i % 3) * 0.7f, Offset(px.coerceIn(0f, size.width), py.coerceIn(0f, size.height)))
+        }
+    }
+}
+
+private fun DrawScope.drawStillFrame(tier: Rarity, size: Size) {
     val k = tier.ordinal
     val col = tier.col()
     val inset = 7.dp.toPx()
     val r = CornerRadius(12.dp.toPx())
     val fw = size.width - 2 * inset
     val fh = size.height - 2 * inset
-    // Outer glow, wider and stronger per tier.
-    if (k > 0) for (i in 1..(2 + k)) {
-        val a = (0.05f + 0.035f * k) * (1f - i / (3f + k)) * (0.75f + 0.25f * sin(t() * 1.6f))
-        val glowCol = if (tier == Rarity.LEGENDARY || tier == Rarity.DEITY) Rainbow[(i + (t() * 2).toInt()) % (Rainbow.size - 1)] else col
-        drawRoundRect(glowCol.copy(alpha = a), Offset(inset - i * 1.6f, inset - i * 1.6f), Size(fw + i * 3.2f, fh + i * 3.2f), CornerRadius(r.x + i * 1.6f), style = Stroke(2.2f))
-    }
-    // Deity: a slowly turning celestial aura behind the art.
-    // Kept inside the card (it spilled over its neighbours in the first emulator screenshot).
-    if (tier == Rarity.DEITY && "aura" !in MuseumProof.off) clipRect(inset, inset, size.width - inset, size.height - inset) {
-        rotate(t() * 20f) { drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.maxDimension * 0.75f, center) }
-    }
-    drawContent()
+    val center = Offset(size.width / 2, size.height / 2)
     // Inner shading for depth.
     drawRoundRect(Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent, Color(0x88000000))), Offset(inset, inset), Size(fw, fh), r)
     // Tier line inside the gold.
@@ -512,16 +546,6 @@ private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWit
     }
     // Bottom gem in a gold setting.
     drawGem(Offset(size.width / 2, size.height - inset), 9f + k * 1.6f, tier)
-    // Sparkles, more per tier, twinkling along the frame.
-    val n = k * 4
-    for (i in 0 until n) {
-        val ang = (i.toFloat() / n) * 2 * PI.toFloat() + t() * 0.25f
-        val px = size.width / 2 + cos(ang) * (fw / 2 + 2f)
-        val py = size.height / 2 + sin(ang) * (fh / 2 + 2f)
-        val a = 0.5f + 0.5f * sin(t() * 3f + i * 1.3f)
-        val sc = if (tier == Rarity.DEITY || tier == Rarity.LEGENDARY) Rainbow[i % (Rainbow.size - 1)] else Color(0xFFFFF3CC)
-        drawCircle(sc.copy(alpha = a), 1.4f + (i % 3) * 0.7f, Offset(px.coerceIn(0f, size.width), py.coerceIn(0f, size.height)))
-    }
 }
 
 /** A framed card: art inside the D232 frame, name plate on top, caption below. */
