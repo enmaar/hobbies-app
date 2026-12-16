@@ -97,6 +97,7 @@ import java.io.File
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
+ *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
@@ -224,6 +225,21 @@ object TestHooks {
         val p512 = intent.getStringExtra("test_p512")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
+        // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks). Handled on its own
+        // (same start-up wait and result file as below) so it stays out of the shared guard line.
+        val p701 = intent.getStringExtra("test_p701")
+        if (p701 != null) {
+            val app = c.applicationContext
+            app.appScope.launch {
+                val out = StringBuilder()
+                kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                    ?: out.append("STARTUP=still running\n")
+                runCatching { P701Hooks.step(app, p701, out) }
+                    .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+                File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+            }
+            return
+        }
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
