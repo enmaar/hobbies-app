@@ -89,8 +89,9 @@ object LoginLink {
     }
 
     /**
-     * The key=value pairs of a link's fragment (or query), or null when the link is damaged: a part without '=', an
-     * empty name, a bad escape or a name given twice (two refresh tokens are never guessed between). Empty = no pairs.
+     * The key=value pairs of a link's fragment (or query), or null when the link is damaged: an empty part or name, a
+     * bad escape or a name given twice (two refresh tokens are never guessed between). A bare flag without '=' (the
+     * server may add one, like `sb`) reads as an empty value. Empty = no pairs.
      */
     fun params(fragmentOrQuery: String?): Map<String, String>? {
         val raw = fragmentOrQuery ?: return emptyMap()
@@ -98,9 +99,9 @@ object LoginLink {
         val out = LinkedHashMap<String, String>()
         for (part in raw.split('&')) {
             val p = part.split('=', limit = 2)
-            if (p.size != 2 || p[0].isEmpty()) return null
+            if (p[0].isEmpty()) return null
             val k = runCatching { URLDecoder.decode(p[0], "UTF-8") }.getOrNull() ?: return null
-            val v = runCatching { URLDecoder.decode(p[1], "UTF-8") }.getOrNull() ?: return null
+            val v = runCatching { URLDecoder.decode(p.getOrElse(1) { "" }, "UTF-8") }.getOrNull() ?: return null
             if (k.isEmpty() || out.put(k, v) != null) return null
         }
         return out

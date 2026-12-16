@@ -69,7 +69,7 @@ class LoginLinkTest {
 
     @Test fun damagedOrAmbiguousLinksAreRefusedWhole() {
         assertNull(LoginLink.params("refresh_token=%zz"))                 // bad escape
-        assertNull(LoginLink.params("refresh_token=r1&novalue"))          // a part without '='
+        assertEquals("", LoginLink.params("refresh_token=r1&sb")!!["sb"])   // a bare flag is an empty value, not damage
         assertNull(LoginLink.params("=v&refresh_token=r1"))               // empty name
         assertNull(LoginLink.params("refresh_token=r1&refresh_token=r2")) // two refresh tokens: never guessed between
         assertNull(LoginLink.params("refresh_token=r1&refresh%5Ftoken=r2")) // the same name, spelled encoded
@@ -142,6 +142,17 @@ class LoginLinkTest {
         assertEquals(answerFor("ME@example.com") to LoginLink.Request("me@example.com", "id-1"), f.saved)
     }
 
+    @Test fun theServersRealLinkShapeIsTaken() {
+        // The fragment the sign-in server sends today (with its `sb=` marker), and with a bare `sb` flag.
+        for (raw in listOf(
+            "access_token=a.b.c&expires_at=1800003600&expires_in=3600&refresh_token=r1&sb=&token_type=bearer&type=magiclink",
+            "access_token=a.b.c&expires_at=1800003600&expires_in=3600&refresh_token=r1&sb&token_type=bearer&type=magiclink",
+        )) {
+            val f = Fake(requested(), answerFor("me@example.com"))
+            assertNull(raw, run(f, raw)); assertNotNull(f.saved)
+        }
+    }
+
     @Test fun unrequestedExpiredOrSignedInNeverReachTheServer() {
         for ((state, why) in listOf(
             LoginLink.State(CloudSession(), 0L, "") to LoginLink.NOT_REQUESTED,
@@ -194,7 +205,7 @@ class LoginLinkTest {
         val f = Fake(requested(), answerFor("me@example.com"))
         assertEquals(LoginLink.MALFORMED, run(f, "refresh_token=r1&refresh_token=r2"))
         assertEquals(LoginLink.MALFORMED, run(f, "refresh_token=%zz"))
-        assertEquals(LoginLink.MALFORMED, run(f, "$goodLink&junk"))
+        assertEquals(LoginLink.MALFORMED, run(f, "$goodLink&&type=x"))
         assertEquals(0, f.exchanges); assertNull(f.saved)
         // Unrequested damaged link: still the request refusal first.
         assertEquals(LoginLink.NOT_REQUESTED, run(Fake(LoginLink.State(CloudSession(), 0L, ""), null), "refresh_token=%zz"))

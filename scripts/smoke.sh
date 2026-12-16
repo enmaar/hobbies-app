@@ -4015,7 +4015,7 @@ signin_fail=0
 signin() { if [ "$2" = "$3" ]; then echo "SIGNIN ok: $1"; else echo "SIGNIN FAILED: $1 (got '$2', expected '$3')"; signin_fail=$((signin_fail + 1)); fi; }
 # The cloud store: ABSENT (never written), CLEAN (written, no session keys), SESSION (has one) or READFAIL (unreadable).
 signin_store() {
-  adb shell "run-as $PKG sh -c 'f=files/datastore/cloud.preferences_pb; if [ ! -e \$f ]; then echo ABSENT; elif cat \$f > /dev/null 2>&1; then if grep -q -a -E \"user_id|access|refresh\" \$f; then echo SESSION; else echo CLEAN; fi; else echo READFAIL; fi'" 2>&1 | tr -d '\r' | tail -1
+  adb shell "run-as $PKG sh -c 'f=files/datastore/cloud.preferences_pb; if [ ! -e \$f ]; then echo ABSENT; elif cat \$f > /dev/null 2>&1; then grep -q -a -E \"user_id|access|refresh\" \$f; rc=\$?; if [ \$rc = 0 ]; then echo SESSION; elif [ \$rc = 1 ]; then echo CLEAN; else echo READFAIL; fi; else echo READFAIL; fi'" 2>&1 | tr -d '\r' | tail -1
 }
 signin_refusals() { adb logcat -d -s HobbiesLink:I 2>/dev/null | grep -c 'refused NOT_REQUESTED'; }
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
