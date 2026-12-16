@@ -237,7 +237,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
@@ -527,6 +527,8 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize(), if (living) HeroSceneChoice.heroMatrix720 else null)
                 // P4-15: a phone-only scene effect unlocked by a private milestone (code-drawn; still with Motion Off).
                 cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
+                // P6-11 (D269): the rank aura at the hero's feet (switch off by default; looks only).
+                RankAura(h, HeroArt.heroFeet(ctx, d, 720, 400, sky, figure != null), Modifier.matchParentSize())
                 if (glow.value > 0f) Box(
                     Modifier.matchParentSize().background(
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
@@ -543,6 +545,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
                         Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
+                        RankBadge(h)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
