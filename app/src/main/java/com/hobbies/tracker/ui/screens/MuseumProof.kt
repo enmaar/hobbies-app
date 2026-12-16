@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +117,10 @@ object MuseumProof {
     var demo by mutableStateOf(false)
     var demoRows by mutableIntStateOf(400)
     var journalFilter by mutableStateOf<Boolean?>(null)
+    /** Hook: run the hall's motion even at night or while driving (proves the drawing moves; nothing else changes). */
+    var forceMotion by mutableStateOf(false)
+    /** Real depth-of-field blur (RenderEffect). The emulator run switches it off while scrolling (software GPU). */
+    var blur by mutableStateOf(true)
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
 
@@ -156,7 +161,9 @@ private fun Rarity.col() = Color(color)
 @Composable
 private fun motionTime(): () -> Float {
     val t = remember { mutableFloatStateOf(0f) }
-    val full = LocalMotion.current == MotionLevel.FULL
+    // Motion Off always wins over the hook's force (it is the owner's own setting).
+    val level = LocalMotion.current
+    val full = level == MotionLevel.FULL || (MuseumProof.forceMotion && level != MotionLevel.OFF)
     LaunchedEffect(full) {
         if (!full) return@LaunchedEffect
         val start = withFrameNanos { it } - (t.floatValue * 1e9f).toLong()
@@ -274,7 +281,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
     val tiers = top.map { MuseumProof.trophyTier(it.rating, false) }
     Box(Modifier.fillMaxWidth().height(300.dp).semantics { contentDescription = "Museum hall" }) {
         // Far layer: arches and moonlit windows, softly out of focus (tilt-shift).
-        Canvas(Modifier.fillMaxSize().blur(3.dp)) {
+        Canvas(Modifier.fillMaxSize().then(if (MuseumProof.blur) Modifier.blur(3.dp) else Modifier)) {
             MuseumProof.frames++
             drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1030), Color(0xFF2A1A2E), Color(0xFF3A2418))))
             val px = sin(t() * 0.25f) * 8f
@@ -353,7 +360,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
             }
         }
         // Near layer: a dark railing out of focus at the bottom edge (tilt-shift foreground).
-        Canvas(Modifier.fillMaxSize().blur(6.dp)) {
+        Canvas(Modifier.fillMaxSize().then(if (MuseumProof.blur) Modifier.blur(6.dp) else Modifier)) {
             val y = size.height * 0.9f
             drawRect(Color(0xFF0A0608), Offset(0f, y), Size(size.width, size.height - y))
             for (i in 0..14) drawRect(Color(0xFF120A0C), Offset(i * size.width / 14f - 6f, y - 26f), Size(12f, 30f))
@@ -423,8 +430,9 @@ private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWit
         drawRoundRect(glowCol.copy(alpha = a), Offset(inset - i * 1.6f, inset - i * 1.6f), Size(fw + i * 3.2f, fh + i * 3.2f), CornerRadius(r.x + i * 1.6f), style = Stroke(2.2f))
     }
     // Deity: a slowly turning celestial aura behind the art.
-    if (tier == Rarity.DEITY) rotate(t() * 20f) {
-        drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.minDimension * 0.62f, center)
+    // Kept inside the card (it spilled over its neighbours in the first emulator screenshot).
+    if (tier == Rarity.DEITY) clipRect(inset, inset, size.width - inset, size.height - inset) {
+        rotate(t() * 20f) { drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.maxDimension * 0.75f, center) }
     }
     drawContent()
     // Inner shading for depth.
@@ -661,7 +669,7 @@ private fun CollectionRow(p: CollectionsPreview.Progress) {
 @Composable
 private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
     Box(Modifier.fillMaxWidth().height(200.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
-        Canvas(Modifier.fillMaxSize().blur(2.dp)) {
+        Canvas(Modifier.fillMaxSize().then(if (MuseumProof.blur) Modifier.blur(2.dp) else Modifier)) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2B1D4A), Color(0xFF8A4A5E), Color(0xFFE59A62))))
             drawCircle(Color(0x66FFE0B0), size.height * 0.18f, Offset(size.width * 0.8f, size.height * 0.42f))
             val hill = Path().apply {
