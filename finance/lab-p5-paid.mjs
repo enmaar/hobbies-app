@@ -50,7 +50,11 @@ export const RUNS = Object.freeze({
     category: "lab_boss_redo", requests: 8, amountCents: 200, lock: 507332, tag: "p5-07b-r2",
     // Owner 2026-12-16 00:34 UTC: stage damage far more dramatic and mature. The 6 stage-2 pictures repainted from
     // their own stage 1 (kept in the p5-07b encrypted cache); 2 requests spare for a retry.
-    variants: Object.freeze({ "p5-07b-r2": { file: "lab/p5-07b/jobs-r2.json", count: 6, key: /^b-[a-z]+(-[a-z]+)*-st2-r2$/, cache: true } }),
+    variants: Object.freeze({
+      "p5-07b-r2": { file: "lab/p5-07b/jobs-r2.json", count: 6, key: /^b-[a-z]+(-[a-z]+)*-st2-r2$/, cache: true },
+      // The 2 spare requests: the two mildest repaints (Gryphon, Warden) again, much harder (owner card 2026-12-16).
+      "p5-07b-r3": { file: "lab/p5-07b/jobs-r3.json", count: 2, key: /^b-(chorus-gryphon|save-point-warden)-st2-r3$/, cache: true },
+    }),
   }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
@@ -112,7 +116,7 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
           throw new Error("jobs: a reference must name an EARLIER job of this run in " + j.key);
       if (name === "boss" && j.key.endsWith("-st2") && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2$/, "-st1")}`))
         throw new Error("jobs: stage 2 must draw on its own stage 1, in " + j.key);
-      if (name === "bossRedo" && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2-r2$/, "-st1")}`))
+      if (name === "bossRedo" && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2-r[23]$/, "-st1")}`))
         throw new Error("jobs: a repainted stage 2 must draw on its own stage 1, in " + j.key);
       if (name === "companion" && /-form[1-4]$/.test(j.key) && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-form[1-4]$/, "-look")}`))
         throw new Error("jobs: a piece sheet must draw on its own evolution sheet, in " + j.key);
@@ -220,7 +224,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4]))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r[23])?|c[1-6]-(look|form[1-4]))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {

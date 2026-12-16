@@ -1,0 +1,27 @@
+{
+ "note": "P5-07b stage-2 repaint round 3 (D332 spare 2): Gryphon and Warden much harder.",
+ "jobs": [
+  {
+   "key": "b-chorus-gryphon-st2-r3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-chorus-gryphon-st1"
+   ],
+   "prompt": "The same boss creature as the Chorus Gryphon from the reference picture (a huge gryphon whose feathers are layered like singing throats, bronze and dusk-violet plumage): keep its design, colours and style exactly, it must stay clearly recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: its left wing almost torn off and hanging in ragged violet-lit shreds, its upper beak snapped off, huge clawed gashes ripped across its chest and flank exposing glowing violet light beneath, whole patches of plumage burned away to raw scorched skin, feathers scattered and broken. It is near defeat, devastated but defiant and furious, half collapsed on one foreleg with its torn wing dragging, glaring out at the viewer. Only this one creature in the picture, no loose pieces floating away from it. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "b-save-point-warden-st2-r3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-save-point-warden-st1"
+   ],
+   "prompt": "The same boss creature as the Save-Point Warden from the reference picture (a massive stone-and-crystal guardian golem with a blue crystal core, runic armour plates and a great tower shield): keep its design, colours and style exactly, it must stay clearly recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: its tower shield shattered with only a jagged half left, a huge chunk of its torso blasted away, the crystal core cracked wide open and spilling unstable blue light, one arm broken off at the elbow, its stone head split with a deep crack through one eye, debris and dust falling from it. It is near defeat, devastated but defiant and furious, bracing behind its split shield, one knee buckling, glaring out at the viewer. Only this one creature in the picture, no loose pieces floating away from it. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  }
+ ]
+}

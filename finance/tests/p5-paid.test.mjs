@@ -258,6 +258,14 @@ test("D332 stage-2 repaint: own envelope, draws on the first run's stage 1 from 
     const without = fakeOpenAI();
     const r3 = await generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: without, fx: FX, outDir: out(), env: LAB_ENV });
     ok(r3.every((r) => r.status === "already_done"), "not paid again"); eq(without.calls.length, 0, "nothing sent");
+    // The 2 spare requests: Gryphon + Warden harder, same D332 envelope (6 + 2 = 8), each from its own stage 1.
+    const r3jobs = loadJobs(".", undefined, { variant: "p5-07b-r3" });
+    ok(r3jobs.length === 2 && r3jobs.every((x) => x.refs[0] === `@output:${x.key.replace("-st2-r3", "-st1")}`), "2 harder repaints from their own stage 1");
+    const f3 = fakeOpenAI();
+    const res3 = await generate(gw, { jobs: r3jobs, variant: "p5-07b-r3", apiKey: KEY, fetchImpl: f3, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(res3.filter((r) => r.status === "settled").length, 2, "both settled inside D332");
+    const used = (await gw.query("select count(*)::int n from fin.v_intent i join fin.v_approval_limits a on a.id = i.approval where 'lab_boss_redo' = any(a.categories)")).rows[0].n;
+    eq(used, 8, "D332 fully used: 8 of 8");
   } finally { await j.close(); }
 });
 

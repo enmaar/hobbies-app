@@ -236,7 +236,7 @@ async function generatePaid(pv) {
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
     // Every settled picture reaches the cache, also when the run stopped early; a cache failure never skips c.end().
     // Review A2: a repaint whose restore found nothing never saves an empty cache over the first run's pictures.
-    if (cached && !(pv === "p5-07b-r2" && restored === 0)) {
+    if (cached && !(pv.startsWith("p5-07b-r") && restored === 0)) {
       try { say(`pictures kept in the encrypted cache: ${paid.cacheOut(outDir, need("LAB_PAID_CACHE_DIR"), process.env.OPENAI_API_KEY)}`); }
       catch (e) { say(`pictures NOT kept in the cache (${e.message}); tell Claude`); }
     }
