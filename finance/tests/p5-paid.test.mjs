@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -505,6 +505,39 @@ test("D538: a refused media card is held and the rest of its part still runs", a
     const again = fakeOpenAI();
     const r1b = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
     eq(r1b.filter((r) => r.status === "already_done").length, r1.filter((r) => r.status === "settled").length, "settled cards never paid again");
+  } finally { await j.close(); }
+});
+
+test("D545 more: the rest of the media set from a fresh EUR 3 envelope; refused keys never again, D538 never pays", async () => {
+  const mm = RUNS.mediaCardsMore;
+  eq(mm.amountCents, 300, "EUR 3"); eq(mm.category, "lab_media_cards_more", "own category");
+  const first = loadJobs(".", undefined, { variant: "p5-12m-1" });
+  const more = loadJobs(".", undefined, { variant: "p5-12n-1" });
+  const settled = ["k-ff7-cloud-strife", "k-ff7-barret-wallace", "k-ff7-aerith-gainsborough", "k-ff7-red-xiii"];
+  const refused = ["k-ff7-tifa-lockhart", "k-ff7-reno", "k-ff7-guard-scorpion"];
+  eq(more.length, 11, "8 deferred + 3 reworded");
+  ok(more.every((x) => !settled.includes(x.key) && !refused.includes(x.key)), "never a painted or refused key");
+  ok(refused.every((k) => more.some((x) => x.key === k + "-r2" && x.prompt !== first.find((f) => f.key === k).prompt)), "refused cards reworded under -r2");
+  ok(more.every((x, i) => i === 0 || x.step >= more[i - 1].step), "story order");
+  ok(more.every((x) => x.refs.length === 0 && !PRIVATE.test(x.prompt) && !/nudity|mature|captive|flesh|little|young|girl|boy|charging|falling|laser/i.test(x.prompt)), "gentle, no picture");
+  eq(runOf("p5-12n-2").v.file, runOf("p5-12m-2").v.file, "part 2 is the same cards");
+  ok(more.every((x) => logicalKey(x, "p5-12n-1") !== logicalKey(x, "p5-12m-1")), "new logical keys");
+  let bad = false; try { checkJobs(JSON.parse(readFileSync("lab/p5-12m/jobs-1.json", "utf8")).jobs.map((x, i) => i ? x : { ...x, key: x.key + "-r2" }), "p5-12m-1"); } catch { bad = true; }
+  ok(bad, "a D538 card can't carry a retry key");
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-1" });
+    const none = fakeOpenAI();
+    await rejects(generate(gw, { jobs: more, variant: "p5-12n-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_media_cards_more/, "no D545 yet");
+    eq(none.calls.length, 0, "D538 never pays for it");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCardsMore, source: "test", variant: "p5-12n-1" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaCardsMore, source: "test", variant: "p5-12n-2" }), /never written again/, "once ever");
+    const r = await generate(gw, { jobs: more, variant: "p5-12n-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r.filter((x) => x.status === "settled").length, 11, "part 1 rest settles from D545");
+    const p2 = loadJobs(".", undefined, { variant: "p5-12n-2" });
+    const r2 = await generate(gw, { jobs: p2, variant: "p5-12n-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r2.filter((x) => x.status === "settled").length >= 13, "part 2 from the same D545 envelope");
+    ok(r2.every((x) => x.status === "settled" || (x.status === "deferred" && /approval amount/.test(x.why))), "only the D545 amount stops one");
   } finally { await j.close(); }
 });
 

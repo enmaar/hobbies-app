@@ -36,7 +36,9 @@ const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/; // rev
 /** D512: a redone card (own scene per character) keeps its card's key plus -r2, so it never collides with the first one. */
 const CARD_KEY_R2 = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*-r2$/;
 /** D538: a media test card, keyed by its title's short tag and the character (no app sticker exists for it). */
-const MEDIA_KEY = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
+const MEDIA_KEY = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/;
+/** D545: a reworded refused media card keeps its key plus -r2, so the refused key is never sent again. */
+const MEDIA_KEY_MORE = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -112,6 +114,18 @@ export const RUNS = Object.freeze({
     variants: Object.freeze({
       "p5-12m-1": { file: "lab/p5-12m/jobs-1.json", count: 15, key: MEDIA_KEY, card: true, media: true },
       "p5-12m-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true },
+    }),
+  }),
+  mediaCardsMore: Object.freeze({
+    // Owner card 2026-12-16 16:31 UTC (D545): run #46 painted 4 cards; the provider refused 3, and each refusal stays held
+    // at its worst case in the D538 envelope (the lab never frees a hold), so the rest was deferred. A fresh EUR 3 envelope,
+    // own category, written once ever, finishes the set: the 8 deferred cards (same keys, new category = new logical keys;
+    // their D538 intents never sent anything), the 3 refused ones reworded under -r2 keys, and part 2. D538 never pays again.
+    decision: Object.freeze({ id: "D545", words: "Yes, new limit up to €3" }),
+    category: "lab_media_cards_more", requests: 40, amountCents: 300, lock: 512545, tag: "p5-12n",
+    variants: Object.freeze({
+      "p5-12n-1": { file: "lab/p5-12m/more-1.json", count: 11, key: MEDIA_KEY_MORE, card: true, media: true },
+      "p5-12n-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true },
     }),
   }),
   companion: Object.freeze({
