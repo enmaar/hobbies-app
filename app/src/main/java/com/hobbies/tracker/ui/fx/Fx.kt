@@ -151,7 +151,8 @@ fun ProvideMotion(content: @Composable () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(60_000); tick++ } }
     val pref = settings.ui.motionPref
     // P6-03 review: the Hobbies Test clock (null in use) is a key too, so a test clock change is seen at once.
-    val level = remember(settings.driveStart, tick, pref, QuietHours.clockForTest) { Motion.withPref(Motion.level(ctx, settings), pref) }
+    val testClock by QuietHours.clockForTestFlow.collectAsState()
+    val level = remember(settings.driveStart, tick, pref, testClock) { Motion.withPref(Motion.level(ctx, settings), pref) }
     CompositionLocalProvider(LocalMotion provides level, content = content)
 }
 
