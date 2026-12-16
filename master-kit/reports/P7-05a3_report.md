@@ -46,5 +46,43 @@ Internal: **9.2** and **8.6** (9.3 expected once F1 fixed). Fixes applied and ch
 D319 R1-R6: R1 fixed (stale window) / R2 n/a / R3 safe (same operation id, conflict re-plan) / R4 safe / R5 safe (no
 re-key; `id` written only equal to the key) / R6 safe (made-up data).
 
+## ChatGPT closeout (review 7.8, F01-F07; commits 146ad53 + 99bce79)
+What was fixed (plain words): an edit from Claude or the web now changes only what you changed, on the title as it was
+first read (Claude) or last confirmed online (web, never the screen copy with a +1 still being saved), and only in the
+same online profile (account and save history) it was planned on. A title deleted or replaced meanwhile is never written.
+- **F01** connector: each request plans on the FIRST read of a title (later reads return that same copy until the request
+  writes it); each call of a batch has its own Store. Duplicate answers no longer replace that copy (review round).
+- **F02** web: `web/edit.js planEdit` builds the edit only from controls whose value changed between opening and Save
+  (read from the real controls); dates and queue place follow only a real status or moment change. Save with no change
+  writes nothing.
+- **F03** web: the edit, demotions, moves, back-to-Up-next and the next pick after Finish use the confirmed title
+  (`confirmedOf`); a pending +1 stays its own operation (one step, one session).
+- **F04** connector: the save history is read before any record (one shared question per request); every write carries
+  it. Web: Save, Delete, +1 and Finish carry the history they were planned on (`write(..., { epoch })`); if the page took a
+  newer history over meanwhile nothing is sent, otherwise the database refuses it. Both dialogs also refuse at the click
+  (other account, other history, title gone, "still loading").
+- **F05** tests on the real disposable database (CI postgres:16), every result read back:
+  `connector-db.test.mjs` 91 → **110** executed checks (19 new), new `p705a3-closeout-db.test.mjs` **24** checks (web
+  editor, real `web/edit.js` + `web/profile.js` + `runOperation`; 4 "failing-first" twins run the old editor and show its
+  bug). `connector-check.mjs` fake now stores merges onto the row as stored (16 checks).
+- **F06** the phone's `id: null` gap is a release precondition (DEFERRED "P7-05a3", RELEASE_GATE P7-05a3/P7-05c).
+- **F07** favourites filter: true/"true"/1 = only favourites; false/"false"/0/nothing = all titles; anything else refused.
+  Every yes/no field of the connector accepts exactly these values.
+
+Failing before / passing after (executed, local postgres 16): new connector checks on the old `index.ts` (d2bc527):
+**7 FAIL** (F01 x3, F04 x3, F07); review-round checks on 146ad53: **4 web + 1 connector FAIL**; all pass on 99bce79.
+Final run on 99bce79: connector-db 110/110, p705a3-closeout-db 24/24, sync-db 56/56, p406-ids-db 17/17,
+p406-closeout-db 16/16, disposable-db 13 cases, hero-readback PASS, progression-check (84 case runs, 1,513 web parity,
+16 connector), ids-check 300, `syncwrite`/`ids` copies identical. Browser run (stubbed backend): a tag edit sends only
+`tags`, Save without changes sends nothing, no page errors. No phone code changed (phone fixture results stay valid).
+
+Internal review (rule 19, high effort): round 1 **8.6** / **9.1** (web write bound only at the click, Finish dialog not
+bound, next pick from the screen copy, duplicate answer, epoch question per read, "still loading" message) → all fixed in
+99bce79 → final verification **9.3** / **9.3**, no blocker. Remaining low items in DEFERRED "P7-05a3".
+R1 older data wins: no (only changed fields, first-read/confirmed base, old history refused) / R2 crash mid-save: n/a,
+operations stay atomic / R3 paid twice: no (one step + one session in every race, duplicates write nothing) / R4 loose
+import: strict yes/no, ids unchanged / R5 IDs: missing, null and text `id` kept exactly on edits; no re-key / R6
+privacy: made-up data only.
+
 ## Owner steps
 ChatGPT review (pack in the project files: `p7-05a3/`). No phone test needed (web only; the live web updates at P7-13).
