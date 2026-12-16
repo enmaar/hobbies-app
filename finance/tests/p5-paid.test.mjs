@@ -92,6 +92,7 @@ test("each envelope: the card amount, 2 tries, exact words, written once ever (a
     try {
       const v = FIRST[name];
       await rejects(approveEnvelope(j.admin, { ownerWords: " ", source: "x", variant: v }), /exact words/, name + " empty words");
+      // D204 and D332 share the same words; their envelopes stay apart by variant, category and the once-only write.
       for (const other of Object.values(WORDS).filter((w) => w !== WORDS[name]))
         await rejects(approveEnvelope(j.admin, { ownerWords: other, source: "x", variant: v }), new RegExp(`aren't the owner's ${r.decision.id} words`), name + " another card's words");
       const second = await j.as("fin_owner_admin");
@@ -255,7 +256,7 @@ test("D332 stage-2 repaint: own envelope, draws on the first run's stage 1 from 
     ok(f.calls.every((c) => c.form && c.form.getAll("image[]").length === 1), "each with its stage 1 attached");
     eq(cacheOut(d2, out(), KEY), 18, "repaints are cached too");
     const without = fakeOpenAI();
-    const r3 = await generate(gw, { jobs: jobs.map((x) => ({ ...x, key: x.key })), variant: "p5-07b-r2", apiKey: KEY, fetchImpl: without, fx: FX, outDir: out(), env: LAB_ENV });
+    const r3 = await generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: without, fx: FX, outDir: out(), env: LAB_ENV });
     ok(r3.every((r) => r.status === "already_done"), "not paid again"); eq(without.calls.length, 0, "nothing sent");
   } finally { await j.close(); }
 });

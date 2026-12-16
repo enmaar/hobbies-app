@@ -220,7 +220,8 @@ async function generatePaid(pv) {
   const outDir = need("LAB_OUT_DIR");
   if (paid.usesPick(pv)) heroes.pickIn(need("LAB_CACHE_DIR"), outDir, paid.HERO_PICK, process.env.OPENAI_API_KEY);
   const cached = paid.runOf(pv).v.cache;
-  if (cached) say(`earlier pictures back from the encrypted cache: ${paid.cacheIn(need("LAB_PAID_CACHE_DIR"), outDir, process.env.OPENAI_API_KEY)}`);
+  const restored = cached ? paid.cacheIn(need("LAB_PAID_CACHE_DIR"), outDir, process.env.OPENAI_API_KEY) : 0;
+  if (cached) say(`earlier pictures back from the encrypted cache: ${restored}`);
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const gateways = [];
   let results = [];
@@ -234,7 +235,8 @@ async function generatePaid(pv) {
     const lateErrors = gateways.reduce((n, g) => n + g.lateErrors.length, 0);
     if (late.length) say(`late answers waited for: ${late.length}; could not be recorded: ${lateErrors}`);
     // Every settled picture reaches the cache, also when the run stopped early; a cache failure never skips c.end().
-    if (cached) {
+    // Review A2: a repaint whose restore found nothing never saves an empty cache over the first run's pictures.
+    if (cached && !(pv === "p5-07b-r2" && restored === 0)) {
       try { say(`pictures kept in the encrypted cache: ${paid.cacheOut(outDir, need("LAB_PAID_CACHE_DIR"), process.env.OPENAI_API_KEY)}`); }
       catch (e) { say(`pictures NOT kept in the cache (${e.message}); tell Claude`); }
     }

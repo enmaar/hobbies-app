@@ -265,6 +265,8 @@ jobs:
           for f in "$OUT"/hero-*.png "$OUT"/hero-provenance.json "$OUT"/w-*.png "$OUT"/b-*.png "$OUT"/c[1-6]-*.png "$OUT"/paid-provenance.json; do
             # The chosen look (D197) is only an input of a wardrobe run; P5-04b delivered it already.
             case "$VARIANT:$(basename "$f")" in p5-05b*:hero-*) continue;; esac
+            # The repaint only prints its own 6 pictures (the restored stage 1 pictures were delivered by p5-07b).
+            case "$VARIANT:$(basename "$f")" in p5-07b-r2:b-*-st[12].png) continue;; esac
             [ -f "$f" ] || continue
             n=$(basename "$f" .png)
             age -r "$RECIPIENT" -o "$RUNNER_TEMP/$n.age" "$f"
