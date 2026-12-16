@@ -4473,16 +4473,16 @@ step "P5-11 card migration (D225-D228): rollout after a checked safety copy, eve
 # The card book rolls out only after a checked safety copy (fail closed); every sticker id and count stays exactly as it was
 # (golden: the counts at reset), unfolded ledger payments become records and the rest is legacy (date unknown), so
 # legacy + records - used = counts; more rounds change nothing; a real pack purchase gets its records in the same save;
-# milestone cards stay switched off (G05/G19); backup format 24 (a format-23 app refuses it) brings the book back exactly;
+# milestone cards start at the fixed D338 time (owner card Rule A) and a 25 % crossing grants once; backup format 24 (a format-23 app refuses it) brings the book back exactly;
 # a pre-P5-11 save restores without a book and rolls out again, paying nothing. Made-up data only.
 p511_fail=0
 p511() { if [ "$2" = "$3" ]; then echo "P5-11 ok: $1"; else echo "P5-11 FAILED: $1 (got '$2', expected '$3')"; p511_fail=$((p511_fail + 1)); fi; }
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p511 "reset,failcopy,round"); echo "$r" | grep -E "^(ROUND|ON|COPY_TAG_FILES|PROBLEM)="
 copies0=$(val "$r" COPY_TAG_FILES)
-p511 "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "false/true"
-r=$(hook --es test_p511 "round"); echo "$r" | grep -E "^(ROUND|ON|COUNTS_SAME|INV|LEGACY|ACQ|USED|MS_OFF|PROBLEM|AUDIT|COPY_TAG_FILES)="
-p511 "rolled out after a checked safety copy: ids and counts kept, invariant, milestones off" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" MS_OFF)/$(val "$r" PROBLEM)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/true/none/copy/true"
+p511 "the rollout and the milestone start wait when the safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" MS_ON)/$(val "$r" COUNTS_SAME)" "false/false/true"
+r=$(hook --es test_p511 "round"); echo "$r" | grep -E "^(ROUND|ON|COUNTS_SAME|INV|LEGACY|ACQ|USED|MS_ON|ENTS|PROBLEM|AUDIT|COPY_TAG_FILES)="
+p511 "rolled out after a checked safety copy: ids and counts kept, invariant, milestones started (D338) with nothing paid for the past" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" MS_ON)/$(val "$r" ENTS)/$(val "$r" PROBLEM)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/true/0/none/copy/true"
 g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS)
 r=$(hook --es test_p511 "again"); p511 "more rounds change nothing and pay nothing" "$(val "$r" SAME)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "true/$g0/$c0"
 a0=$(val "$r" ACQ)
@@ -4496,6 +4496,17 @@ r=$(hook --es test_p511 "oldrestore"); echo "$r" | grep -E "^(OLD_RESTORE|ON|COU
 g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS)
 p511 "a pre-P5-11 save restores without a book, counts kept" "$(val "$r" OLD_RESTORE)/$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "Restored/false/true"
 r=$(hook --es test_p511 "round"); p511 "then the rollout again: same counts, invariant, nothing paid" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "true/true/true/$g1/$c1/true"
+# D338: milestone cards switched on (owner card Rule A). A made-up manga: its progress at first sight pays nothing; crossing
+# 25 % grants one Common milestone card with its vault line, once; backup + restore keep it and never grant it again.
+r=$(hook --es test_p511 "msadd,round"); echo "$r" | grep -E "^(MSADD|MS_ON|ENTS|MS_VAULT)="
+p511 "milestones started again after the old restore; a new title's start pays nothing" "$(val "$r" MSADD)/$(val "$r" MS_ON)/$(val "$r" ENTS)/$(val "$r" MS_VAULT)" "ok/true/0/0"
+r=$(hook --es test_p511 "msch:30,round"); echo "$r" | grep -E "^(ENTS|MS_VAULT|INV|PROBLEM|AUDIT)="
+p511 "crossing 25 % grants one milestone card with its vault line (record, ledger clean)" "$(val "$r" ENTS)/$(val "$r" MS_VAULT)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "1/1/true/none/true"
+m0=$(val "$r" CLAIMS)
+r=$(hook --es test_p511 "again"); p511 "more rounds grant nothing again" "$(val "$r" SAME)/$(val "$r" ENTS)/$(val "$r" CLAIMS)" "true/1/$m0"
+r=$(hook --es test_p511 "backup,touch,restore,round"); echo "$r" | grep -E "^(BACKUP|RESTORE|RESTORED_SAME|ENTS|MS_VAULT)="
+p511 "backup + restore keep the milestone card exactly; no second grant" "$(val "$r" BACKUP)/$(val "$r" RESTORE)/$(val "$r" ENTS)/$(val "$r" CLAIMS)/$(val "$r" INV)/$(val "$r" PROBLEM)" "ok/Restored/1/$m0/true/none"
+r=$(hook --es test_p511 "msdone,round"); p511 "made-up title removed; the card stays owned" "$(val "$r" MSDONE)/$(val "$r" ENTS)/$(val "$r" INV)" "ok/1/true"
 r=$(hook --es test_plus_one 1)
 p511 "core: +1 after the card migration" "$(val "$r" PLUS)" "ok"
 r=$(hook --es test_p511 "round"); p511 "the +1's round keeps the invariant" "$(val "$r" INV)/$(val "$r" PROBLEM)" "true/none"
@@ -4653,6 +4664,28 @@ check psafe
 echo "P4-SAFE device checks failed: $psafe_fail"
 crashes=$((crashes + psafe_fail))
 fi
+if smoke_want "P7-09"; then
+step "P7-09 save-free hardening (shortcut token, +1 path, gym battery), Hobbies Test only"
+# S-2: the invisible shortcut screen only acts for this install's own shortcuts (a random token, never printed). A start
+# without it, from inside the app or from adb (a real outside caller), adds nothing; the app's own shortcut still adds one.
+# S-3: the boot receiver ignores a broadcast with another action (no crash). A made-up manga only; titles never printed.
+p709_fail=0
+p709() { if [ "$2" = "$3" ]; then echo "P7-09 ok: $1"; else echo "P7-09 FAILED: $1 (got '$2', expected '$3')"; p709_fail=$((p709_fail + 1)); fi; }
+r=$(hook --es test_p709 "reset,add"); p709 "a made-up quick pick" "$(val "$r" ADD)" "ok"
+r=$(hook --es test_p709 "own"); p709 "the app's own +1 shortcut still adds one" "$(val "$r" OWN_LOGS)" "1"
+r=$(hook --es test_p709 "foreign"); p709 "a shortcut start without the token adds nothing" "$(val "$r" FOREIGN_LOGS)" "0"
+before=$(val "$(hook --es test_p709 count)" LOGS)
+a=$(timeout 20 adb shell am start -n $PKG/com.hobbies.tracker.system.QuickActionActivity -a com.hobbies.tracker.QUICK_PLUS --es moment QUICK 2>&1); sleep 5
+p709 "the outside start really reached the shortcut screen" "$(echo "$a" | grep -ciE 'Error|does not exist|not found')" "0"
+r=$(hook --es test_p709 count); p709 "an outside caller (adb) gets no +1" "$(val "$r" LOGS)" "$before"
+timeout 20 adb shell am broadcast -n $PKG/com.hobbies.tracker.system.BootReceiver -a com.hobbies.tracker.test.NOT_A_BOOT > /dev/null 2>&1; sleep 2
+# Home with the new +1 buttons (48 dp, TalkBack labels) renders.
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
+hook --es test_p709 reset > /dev/null
+check p709
+echo "P7-09 device checks failed: $p709_fail"
+crashes=$((crashes + p709_fail))
+fi
 if smoke_want "P6-05p"; then
 step "P6-05p village proof: the illustrated village map and the walking village (D258 = A) (D255/D256), Hobbies Test only"
 # A Hobbies Test-only page (Settings > About > Village test), in memory only: nothing saved, paid, synced or sent.
@@ -4788,6 +4821,105 @@ timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; s
 check p605p
 echo "P6-05p device checks failed: $p605p_fail"
 crashes=$((crashes + p605p_fail))
+fi
+if smoke_want "P6-07p"; then
+step "P6-07p sanctuary proof: sanctuary, memorial and expedition grounds on the village renderer, Hobbies Test only"
+# A Hobbies Test-only page (Settings > About > Sanctuary test), synthetic companions in memory only: nothing saved, paid,
+# synced or sent. Checks: each place is built (painted puppet pieces present) and draws while on screen, hundreds of
+# companions are counted, placed by their lifecycle state (finished in the sanctuary, fallen in the memorial, revived
+# back with the hero and still remembered), listed once each and searchable/filterable, the picture rotates and culls
+# instead of drawing all of them, a stone tap opens its memorial panel, a tap walks the hero, Motion Off is a still
+# frame, viewing every place leaves the hero save file byte-identical, +1 still works. Recordings for the VDES-07 taste
+# card go into the log as base64 ("=====MP4 <name>" ... "=====END").
+p607p_fail=0
+p607p() { if [ "$2" = "$3" ]; then echo "P6-07p ok: $1"; else echo "P6-07p FAILED: $1 (got '$2', expected '$3')"; p607p_fail=$((p607p_fail + 1)); fi; }
+sanctuary_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/sanctuary > /dev/null; sleep "${1:-6}"; }
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+hook --es test_ui set: > /dev/null
+# p607p_built <view> <sky> <size>: waits (max ~30 s) until the last successful build is exactly that one; prints the answer.
+p607p_built() { local r i; for i in $(seq 1 10); do r=$(hook --es test_p607p get); [ "$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)/$(val "$r" BUILT_SIZE)" = "$1/$2/$3" ] && break; sleep 1; done; echo "$r"; }
+# Restart so the app reads the animation setting switched on above (the proof's settings live in memory, so set them after).
+adb shell am force-stop $PKG
+sanctuary_route 8
+hook --es test_p607p set:view=SANCTUARY,sky=default,size=600,painted=1,tour=0,style=CINEMATIC,query=,family=all,state=all > /dev/null
+# The hero file after start-up has settled: viewing every place below must leave it byte-identical.
+sleep 4; sha0=$(val "$(hook --es test_p607p get)" SAVE_SHA)
+r=$(p607p_built SANCTUARY dusk 600); echo "$r" | grep -E "^(SHOWN|ERROR|BUILDS|SIZE|IN_SANCTUARY|WITH_HERO|REMEMBERED|FALLEN|REVIVED|TRIPS|PAINTED_READY)="
+p607p "the Hobbies Test may show the sanctuary" "$(val "$r" ALLOWED)" "true"
+p607p "the sanctuary is built without an error" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SIZE)" "none/SANCTUARY/600"
+p607p "the painted puppet pieces are loaded" "$(val "$r" PAINTED_READY)" "true"
+p607p "600 synthetic companions" "$(val "$r" SIZE)" "600"
+p607p "every lifecycle state is placed right (finished/fallen/revived/others)" "$(val "$r" STATES_OK)" "true"
+p607p "every companion is one row in the list (reachable without the picture)" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "600/true"
+p607p "most companions are not drawn at once (drawn $(val "$r" DRAWN), not in picture $(val "$r" CULLED))" "$([ "$(val "$r" DRAWN)" -ge 2 ] && [ "$(val "$r" DRAWN)" -le 40 ] && [ "$(val "$r" CULLED)" -ge 280 ] && echo yes || echo no)" "yes"
+a=$(val "$r" FRAMES); sleep 3; b=$(val "$(hook --es test_p607p get)" FRAMES)
+p607p "the sanctuary draws frames while on screen" "$([ "$b" -gt $(( a + 20 )) ] && echo yes || echo "$a -> $b")" "yes"
+hook --es test_p607p set:stats=reset > /dev/null; sleep 5
+r=$(hook --es test_p607p get)
+echo "P6-07p info: sanctuary frame draw time with 600 companions: avg $(val "$r" AVG_MS) ms, p95 $(val "$r" P95_MS) ms, worst $(val "$r" MAX_MS) ms over $(val "$r" STAT_FRAMES) frames"
+# Search and filters.
+r=$(hook --es test_p607p set:family=MANGA,state=FINISHED); n1=$(val "$r" ROWS)
+p607p "family + status filter narrows the list ($n1 rows)" "$([ "$n1" -gt 0 ] && [ "$n1" -lt 600 ] && echo yes || echo no)" "yes"
+r=$(hook --es test_p607p set:family=all,state=all,query=title_17); p607p "search 'title 17' finds titles 17 and 170-179" "$(val "$r" ROWS)" "11"
+hook --es test_p607p set:query= > /dev/null
+# Tap to walk, the camera follows.
+r=$(hook --es test_p607p walk:1500); p607p "a tap sets where the hero walks" "$(val "$r" TARGET)" "1500.0"
+r=$(hook --es test_p607p probe); p607p "the hero is walking 1.5 s later (moved $(val "$r" MOVED_BY))" "$(awk -v m="$(val "$r" MOVED_BY)" 'BEGIN{print (m + 0 > 50) ? "yes" : "no"}')" "yes"
+# The memorial: remembered falls (fallen + revived) are listed, a stone tap opens its panel.
+hook --es test_p607p set:view=MEMORIAL > /dev/null; r=$(p607p_built MEMORIAL night 600)
+p607p "the memorial is built" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/MEMORIAL/night"
+p607p "every remembered fall is a row" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "$(val "$r" REMEMBERED)/true"
+r=$(hook --es test_p607p tap:262); p607p "a stone tap opens its memorial panel" "$([ "$(val "$r" SELECTED)" != none ] && echo "$(val "$r" PANEL)")" "3"
+# The expedition grounds: read-only history, walkers drawn.
+hook --es test_p607p set:view=GROUNDS > /dev/null; r=$(p607p_built GROUNDS day 600)
+p607p "the expedition grounds are built" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/GROUNDS/day"
+p607p "every expedition is a history row" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "40/true"
+# Every sky builds in every place.
+for v in SANCTUARY MEMORIAL GROUNDS; do for sk in dawn day dusk night; do
+  hook --es test_p607p set:view=$v,sky=$sk > /dev/null; r=$(p607p_built "$v" "$sk" 600)
+  p607p "$v at $sk is built" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/$v/$sk"
+done; done
+hook --es test_p607p set:sky=default,size=120 > /dev/null
+# Demo recordings (bigger, sharper screen; reset afterwards).
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+for combo in SANCTUARY:dusk:300 SANCTUARY:day:300 MEMORIAL:night:300 GROUNDS:day:120 GROUNDS:dusk:120; do
+  v=${combo%%:*}; rest=${combo#*:}; sk=${rest%%:*}; n=${rest#*:}; name="p607p-$(echo "$v" | tr 'A-Z' 'a-z')-$sk"
+  hook --es test_p607p set:view=$v,sky=$sk,size=$n,tour=0,style=CINEMATIC > /dev/null
+  hook --es test_p607p walk:300 > /dev/null
+  sanctuary_route 5
+  for _ in $(seq 1 12); do [ "$(val "$(hook --es test_p607p get)" WALKING)" = false ] && break; sleep 2; done
+  hook --es test_p607p set:tour=1 > /dev/null
+  adb shell screenrecord --time-limit 16 --bit-rate 3000000 /sdcard/p607p.mp4 > /dev/null 2>&1
+  hook --es test_p607p set:tour=0 > /dev/null
+  if adb pull /sdcard/p607p.mp4 "smoke/$name.mp4" > /dev/null 2>&1; then
+    echo "=====MP4 $name"; base64 -w 4000 "smoke/$name.mp4"; echo "=====END $name"
+  else echo "P6-07p info: no recording for $combo"; fi
+done
+adb shell wm size reset; adb shell wm density reset; sleep 3
+hook --es test_p607p set:view=SANCTUARY,sky=default,size=120 > /dev/null
+check p607p-looks
+# Motion Off: one still frame; a tap moves the hero at once.
+hook --es test_ui set:motion=OFF > /dev/null
+sanctuary_route 6
+r=$(hook --es test_p607p walk:900); p607p "Motion Off: the picture is a still frame" "$(val "$r" STILL)" "true"
+p607p "Motion Off: a tap moves the hero at once" "$(val "$r" HERO_X)/$(val "$r" WALKING)" "900.0/false"
+a=$(val "$(hook --es test_p607p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p607p get)" FRAMES)
+p607p "Motion Off: no new frames beyond a redraw or two" "$([ "$b" -le $(( a + 3 )) ] && echo yes || echo "$a -> $b")" "yes"
+hook --es test_ui set: > /dev/null
+# Off screen: another screen open, no frames.
+sanctuary_route 5
+timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 4
+a=$(val "$(hook --es test_p607p get)" FRAMES); sleep 3; b=$(val "$(hook --es test_p607p get)" FRAMES)
+p607p "off screen: no sanctuary frames" "$([ "$b" -le $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
+# Viewing gave nothing: the hero save file is byte-identical after visiting every place.
+p607p "the hero save is unchanged after visiting every place (no grant, no regrant)" "$(val "$(hook --es test_p607p get)" SAVE_SHA)" "$sha0"
+sanctuary_route 4
+r=$(hook --es test_plus_one 1)
+p607p "core: +1 after the sanctuary" "$(val "$r" PLUS)" "ok"
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+check p607p
+echo "P6-07p device checks failed: $p607p_fail"
+crashes=$((crashes + p607p_fail))
 fi
 if smoke_want "SIGNIN"; then
 step "SIGNIN sign-in link check (D340): an unrequested sign-in link is refused and stores nothing, Hobbies Test only"

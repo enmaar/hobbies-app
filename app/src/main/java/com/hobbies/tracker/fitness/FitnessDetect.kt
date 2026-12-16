@@ -31,10 +31,12 @@ object FitnessDetect {
         }
         val old = v.presence[spotId]
         // The reading is taken here, with no box lock held; the write below checks the box is still as read (closeout F01).
+        // P7-09 BAT-1/BAT-2: read the location only when the decision depends on it (never for a pass-by or a stale stay).
+        val reading = if (Presence.needsReading(kind, old, now())) read(spot) else null
         val next = when (kind) {
             "enter" -> Presence.onEnter(old, spotId, now(), zone)
-            "exit" -> Presence.onExit(old, now(), read(spot))
-            else -> Presence.onAlarm(old, now(), read(spot))
+            "exit" -> Presence.onExit(old, now(), reading)
+            else -> Presence.onAlarm(old, now(), reading)
         }
         if (next == Presence.Next.Ignore) return Outcome("ignore")
         val day = (next as? Presence.Next.Count)?.day
@@ -42,8 +44,10 @@ object FitnessDetect {
         if (!r.ok) {
             // Something newer decided (restore, switch, removed spot, newer stay): it handles its own alarms and alerts.
             if (r.code == FitnessStore.STALE || r.code == "BOX-E46" || r.code == "BOX-OFF") return Outcome("stale")
-            // The write failed: the stay is kept (nothing used up) and checked again soon (closeout F03).
-            return Outcome("retry:${r.code}", Alarm.Set(now() + Presence.RETRY_MS))
+            // The write failed: the stay is kept (nothing used up) and checked again soon (closeout F03), more and more
+            // slowly and not forever (P7-09 BAT-1): after a day the alarm stops; the next re-arm tries once more.
+            val at = Presence.retryAt(old?.enteredAt ?: now(), now()) ?: return Outcome("retry-stopped:${r.code}", Alarm.Cancel)
+            return Outcome("retry:${r.code}", Alarm.Set(at))
         }
         return when (next) {
             is Presence.Next.Count -> Outcome("count:${r.code}", Alarm.Cancel)

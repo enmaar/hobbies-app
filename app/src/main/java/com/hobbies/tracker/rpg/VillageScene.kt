@@ -64,7 +64,18 @@ object VillageScene {
         val t: Float, val cam: Float, val hero: VillageMotion.Walker,
         val followers: List<VillageMotion.Follower>, val crowd: Int, val weather: VillageMotion.Weather,
         val tun: SceneTuning, val companions: Boolean, val form: Int,
+        /** P6-07p: another scene's figures (sanctuary, memorial, expedition grounds) drawn in place of the village crowd, companions and hero. */
+        val actors: ((Canvas) -> Unit)? = null,
+        /** P6-07p: that scene's name plates, drawn after the foreground and before the grade. */
+        val overlay: ((Canvas) -> Unit)? = null,
     )
+
+    /**
+     * P6-07p: another place's middle strip ([STRIP_W][VillageMotion.STRIP_W] x [VIEW_H][VillageMotion.VIEW_H] units),
+     * drawn by [draw] into a canvas already scaled to units, plus its warm glows (world x, y, radius in units). The rest
+     * of the scene (sky, ridges, light, motes, weather, foreground, grade) stays the village's.
+     */
+    class Strip(val draw: (c: Canvas, sky: String, light: SceneMotion.Light) -> Unit, val glows: List<FloatArray>)
 
     /** What the last frame drew (the Hobbies Test hook reads it). */
     @Volatile var lastDrawn: Int = 0; private set
@@ -72,13 +83,13 @@ object VillageScene {
 
     // ---- Build ---------------------------------------------------------------------------------------------------
 
-    fun build(ctx: Context, wPx: Int, sky: String, homeTier: Int, gateLocked: Boolean, style: SceneStyle): Layers {
+    fun build(ctx: Context, wPx: Int, sky: String, homeTier: Int, gateLocked: Boolean, style: SceneStyle, strip: Strip? = null): Layers {
         val tun = SceneMotion.tuning(style, com.hobbies.tracker.ui.fx.MotionLevel.FULL) ?: error("STILL has no village")
         val k = wPx / VillageMotion.VIEW_W
         val hPx = (VillageMotion.VIEW_H * k).roundToInt()
         val light = SceneMotion.light(sky)
         val art = HeroArtAssets.get(ctx)
-        val places = VillageMotion.places(homeTier)
+        val places = if (strip == null) VillageMotion.places(homeTier) else emptyList()
 
         // 1. Sky: the painted sky, mirrored side by side to cover the slow layer's width; blur and haze baked in.
         val skyW = (VillageMotion.layerWidth(VillageMotion.SKY) * k).roundToInt()
@@ -111,7 +122,11 @@ object VillageScene {
         val far = ridges(farW, hPx, k, light, sky)
 
         // 3. The village strip.
-        val mid = village(ctx, art, places, k, hPx, sky, light, gateLocked)
+        val mid = if (strip == null) village(ctx, art, places, k, hPx, sky, light, gateLocked) else {
+            val b = Bitmap.createBitmap((VillageMotion.STRIP_W * k).roundToInt(), hPx, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b); c.scale(k, k); strip.draw(c, sky, light)
+            b to false
+        }
         val gatePainted = mid.second
 
         // 4. The foreground: dark blurred grass and bushes along the bottom, fastest.
@@ -138,7 +153,7 @@ object VillageScene {
         val shadow = RadialGradient(0f, 0f, 1f, intArrayOf(0x88000000.toInt(), 0x44000000, 0x00000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
 
         // Warm window and lantern glows (dusk and night): world x, y, radius in units.
-        val glows = places.mapNotNull { p ->
+        val glows = strip?.glows ?: places.mapNotNull { p ->
             when (p.kind) {
                 Kind.HOME -> floatArrayOf(p.x, 300f, 120f)
                 Kind.HOUSE -> floatArrayOf(p.x, 300f, 80f * p.scale)
@@ -151,11 +166,11 @@ object VillageScene {
             bloom, grade, vignette, shadow, glows, places, gatePainted, heroSrc != null)
     }
 
-    private const val GROUND_TOP = 338f
+    internal const val GROUND_TOP = 338f
     /** The owned home's height in units (about twice the hero, so the hero reads as standing in front of a real house). */
-    private const val HOUSE_H = 300f
-    private const val PATH_TOP = 372f
-    private const val LANTERN_TOP = 300f
+    internal const val HOUSE_H = 300f
+    internal const val PATH_TOP = 372f
+    internal const val LANTERN_TOP = 300f
 
     /** The village strip: grass, the stone path, houses on two lanes, the gate and lantern posts. Returns (bitmap, gate painted). */
     private fun village(ctx: Context, art: HeroArtAssets, places: List<VillageMotion.Place>, k: Float, hPx: Int, sky: String, light: SceneMotion.Light, gateLocked: Boolean): Pair<Bitmap, Boolean> {
@@ -164,43 +179,8 @@ object VillageScene {
         val c = Canvas(out); c.scale(k, k)
         val night = sky == "night"
         val dark = sky == "night" || sky == "dusk"
-        val W = VillageMotion.STRIP_W
-        // Grass: fades in over the sky's bottom edge so the strip sits on the painted world.
-        c.drawRect(0f, GROUND_TOP - 30f, W, VillageMotion.VIEW_H, Paint().apply {
-            shader = LinearGradient(0f, GROUND_TOP - 30f, 0f, VillageMotion.VIEW_H,
-                intArrayOf(0x00000000, if (night) 0xFF1E2A2A.toInt() else 0xFF3F5A2E.toInt(), if (night) 0xFF121A1C.toInt() else 0xFF26381E.toInt()),
-                floatArrayOf(0f, 0.25f, 1f), Shader.TileMode.CLAMP)
-        })
-        // The path: a warm stone band with scattered flagstones.
-        val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, PATH_TOP, 0f, VillageMotion.VIEW_H, if (night) 0xFF4A4552.toInt() else 0xFF9C8466.toInt(), if (night) 0xFF2C2834.toInt() else 0xFF6E5A45.toInt(), Shader.TileMode.CLAMP)
-        }
-        c.drawRect(0f, PATH_TOP, W, VillageMotion.VIEW_H, pathPaint)
-        val stone = Paint(Paint.ANTI_ALIAS_FLAG)
         val rnd = java.util.Random(6052L)
-        val oval = RectF()
-        repeat(420) {
-            val x = rnd.nextFloat() * W; val y = PATH_TOP + 6f + rnd.nextFloat() * 58f
-            val sw = 14f + rnd.nextFloat() * 22f; val sh = sw * (0.32f + rnd.nextFloat() * 0.12f)
-            val v = 0.82f + rnd.nextFloat() * 0.3f
-            val base = if (night) 0xFF5A5466.toInt() else 0xFFB49A78.toInt()
-            stone.color = Color.rgb((Color.red(base) * v).toInt().coerceAtMost(255), (Color.green(base) * v).toInt().coerceAtMost(255), (Color.blue(base) * v).toInt().coerceAtMost(255))
-            stone.alpha = 150
-            oval.set(x - sw / 2, y - sh / 2, x + sw / 2, y + sh / 2)
-            c.drawOval(oval, stone)
-        }
-        // Path edge: a soft darker line so the path reads against the grass.
-        c.drawRect(0f, PATH_TOP - 3f, W, PATH_TOP + 4f, Paint().apply {
-            shader = LinearGradient(0f, PATH_TOP - 3f, 0f, PATH_TOP + 4f, 0x00000000, 0x66000000, Shader.TileMode.CLAMP)
-        })
-        // Grass tufts along the path edge.
-        val tuft = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f; strokeCap = Paint.Cap.ROUND }
-        repeat(900) {
-            val x = rnd.nextFloat() * W; val y = GROUND_TOP + rnd.nextFloat() * (PATH_TOP - GROUND_TOP + 4f)
-            val hgt = 5f + rnd.nextFloat() * 9f
-            tuft.color = if (night) 0xFF2E4040.toInt() else Color.rgb(70 + rnd.nextInt(40), 100 + rnd.nextInt(50), 40 + rnd.nextInt(20))
-            c.drawLine(x, y, x + (rnd.nextFloat() - 0.5f) * 5f, y - hgt, tuft)
-        }
+        ground(c, night, rnd)
 
         // Houses and the gate, back lane first. Back-lane things are smaller and hazed towards the sky.
         val hp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -235,6 +215,45 @@ object VillageScene {
         return out to gatePainted
     }
 
+    /** The grass, the stone path with its flagstones and edge, and grass tufts along the path (units; P6-07p shares it). */
+    internal fun ground(c: Canvas, night: Boolean, rnd: java.util.Random) {
+        // Grass: fades in over the sky's bottom edge so the strip sits on the painted world.
+        c.drawRect(0f, GROUND_TOP - 30f, VillageMotion.STRIP_W, VillageMotion.VIEW_H, Paint().apply {
+            shader = LinearGradient(0f, GROUND_TOP - 30f, 0f, VillageMotion.VIEW_H,
+                intArrayOf(0x00000000, if (night) 0xFF1E2A2A.toInt() else 0xFF3F5A2E.toInt(), if (night) 0xFF121A1C.toInt() else 0xFF26381E.toInt()),
+                floatArrayOf(0f, 0.25f, 1f), Shader.TileMode.CLAMP)
+        })
+        // The path: a warm stone band with scattered flagstones.
+        val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, PATH_TOP, 0f, VillageMotion.VIEW_H, if (night) 0xFF4A4552.toInt() else 0xFF9C8466.toInt(), if (night) 0xFF2C2834.toInt() else 0xFF6E5A45.toInt(), Shader.TileMode.CLAMP)
+    }
+    c.drawRect(0f, PATH_TOP, VillageMotion.STRIP_W, VillageMotion.VIEW_H, pathPaint)
+    val stone = Paint(Paint.ANTI_ALIAS_FLAG)
+    val oval = RectF()
+    repeat(420) {
+        val x = rnd.nextFloat() * VillageMotion.STRIP_W; val y = PATH_TOP + 6f + rnd.nextFloat() * 58f
+        val sw = 14f + rnd.nextFloat() * 22f; val sh = sw * (0.32f + rnd.nextFloat() * 0.12f)
+        val v = 0.82f + rnd.nextFloat() * 0.3f
+        val base = if (night) 0xFF5A5466.toInt() else 0xFFB49A78.toInt()
+        stone.color = Color.rgb((Color.red(base) * v).toInt().coerceAtMost(255), (Color.green(base) * v).toInt().coerceAtMost(255), (Color.blue(base) * v).toInt().coerceAtMost(255))
+        stone.alpha = 150
+        oval.set(x - sw / 2, y - sh / 2, x + sw / 2, y + sh / 2)
+        c.drawOval(oval, stone)
+    }
+    // Path edge: a soft darker line so the path reads against the grass.
+    c.drawRect(0f, PATH_TOP - 3f, VillageMotion.STRIP_W, PATH_TOP + 4f, Paint().apply {
+        shader = LinearGradient(0f, PATH_TOP - 3f, 0f, PATH_TOP + 4f, 0x00000000, 0x66000000, Shader.TileMode.CLAMP)
+    })
+    // Grass tufts along the path edge.
+    val tuft = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f; strokeCap = Paint.Cap.ROUND }
+    repeat(900) {
+        val x = rnd.nextFloat() * VillageMotion.STRIP_W; val y = GROUND_TOP + rnd.nextFloat() * (PATH_TOP - GROUND_TOP + 4f)
+        val hgt = 5f + rnd.nextFloat() * 9f
+        tuft.color = if (night) 0xFF2E4040.toInt() else Color.rgb(70 + rnd.nextInt(40), 100 + rnd.nextInt(50), 40 + rnd.nextInt(20))
+        c.drawLine(x, y, x + (rnd.nextFloat() - 0.5f) * 5f, y - hgt, tuft)
+    }
+    }
+
     /** A locked place: a dark violet silhouette, no colours, no detail (spoiler wall, design §3.3). */
     private fun locked(): ColorMatrix = ColorMatrix(floatArrayOf(
         0.06f, 0.06f, 0.06f, 0f, 18f,
@@ -251,7 +270,7 @@ object VillageScene {
     }
 
     /** Code-drawn gate (no lab picture, e.g. outside the Hobbies Test): a simple torii. */
-    private fun torii(c: Canvas, x: Float, bottom: Float, locked: Boolean) {
+    internal fun torii(c: Canvas, x: Float, bottom: Float, locked: Boolean) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (locked) 0xFF1E1628.toInt() else 0xFFB2382E.toInt() }
         c.drawRect(x - 70f, bottom - 150f, x - 58f, bottom, p)
         c.drawRect(x + 58f, bottom - 150f, x + 70f, bottom, p)
@@ -259,7 +278,7 @@ object VillageScene {
         c.drawRect(x - 80f, bottom - 128f, x + 80f, bottom - 120f, p)
     }
 
-    private fun lanternPost(c: Canvas, x: Float, lit: Boolean) {
+    internal fun lanternPost(c: Canvas, x: Float, lit: Boolean) {
         val wood = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A2A22.toInt() }
         c.drawRect(x - 2.5f, LANTERN_TOP, x + 2.5f, PATH_TOP + 2f, wood)
         c.drawRect(x - 9f, LANTERN_TOP - 3f, x + 9f, LANTERN_TOP, wood)
@@ -455,8 +474,11 @@ object VillageScene {
         }
         back.sortBy { it.lane }; front.sortBy { it.lane }
         for (v in back) villager(c, L, v, cam, dark)
-        if (f.companions) companions(c, L, f)
-        hero(c, L, f)
+        val actors = f.actors
+        if (actors != null) actors(c) else {
+            if (f.companions) companions(c, L, f)
+            hero(c, L, f)
+        }
         drawn++
         for (v in front) villager(c, L, v, cam, dark)
         lastDrawn = drawn; lastCulled = culled
@@ -491,6 +513,7 @@ object VillageScene {
 
         // 9. Name plates over places the hero is near (a locked place shows only "?").
         plates(c, L, f)
+        f.overlay?.invoke(c)
 
         // 10. Warm grade and vignette.
         p.xfermode = screen; p.shader = L.grade; p.alpha = (255 * tun.grade).roundToInt()
@@ -530,7 +553,7 @@ object VillageScene {
         }
     }
 
-    private fun hero(c: Canvas, L: Layers, f: Frame) {
+    internal fun hero(c: Canvas, L: Layers, f: Frame) {
         val hero = L.hero ?: return
         val k = L.k
         val body = VillageMotion.body(f.hero, f.t, f.tun.breath)

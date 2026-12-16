@@ -97,6 +97,9 @@ data class Settings(
     val gameMaster: Boolean = true,
 ) {
     companion object {
+        /** D380 closeout F04: a stored bedtime is read as a real time of day (an old web/Claude value can be outside it). */
+        fun clockHour(stored: Int?): Int = (stored ?: 22).coerceIn(0, 23)
+        fun clockMinute(stored: Int?): Int = (stored ?: 30).coerceIn(0, 59)
         const val DEFAULT_LISTEN = "com.acmeandroid.listen"
         const val DEFAULT_MIHON = "app.mihon"
     }
@@ -177,8 +180,10 @@ class Prefs(private val context: Context) {
         autoOpenListen = this[K.autoOpen] ?: false,
         driveEndPrompt = this[K.driveEnd] ?: true,
         bedtimeEnabled = this[K.bedOn] ?: true,
-        bedtimeHour = this[K.bedH] ?: 22,
-        bedtimeMinute = this[K.bedM] ?: 30,
+        // D380 review fix: a stored bedtime outside the clock (an old web/Claude value) is read as the nearest real time,
+        // so the reminder, the screens and the phone's own backups (checked by BackupCheck.inspect) always work.
+        bedtimeHour = Settings.clockHour(this[K.bedH]),
+        bedtimeMinute = Settings.clockMinute(this[K.bedM]),
         dailyGoal = this[K.goal] ?: 2,
         listenPackage = this[K.listen]?.takeIf { it.isNotBlank() } ?: Settings.DEFAULT_LISTEN,
         mihonPackage = this[K.mihon]?.takeIf { it.isNotBlank() } ?: Settings.DEFAULT_MIHON,
@@ -397,7 +402,8 @@ class Prefs(private val context: Context) {
     suspend fun setAnilistUser(v: String) = context.store.edit { it[K.anilist] = v.trim() }
     suspend fun setSteamId(v: String) = context.store.edit { it[K.steamId] = v.trim() }
     suspend fun setListenSync(v: Boolean) = context.store.edit { it[K.listenSync] = v }
-    suspend fun setSyncInfo(source: String, text: String) = context.store.edit { it[K.sync(source)] = text }
+    /** P7-09 PRIV-3: redacted at the one place it is written (this store is in every game backup). */
+    suspend fun setSyncInfo(source: String, text: String) = context.store.edit { it[K.sync(source)] = com.hobbies.tracker.system.Redact.text(text) }
     suspend fun setLastAutoSync(v: Long) = context.store.edit { it[K.lastAutoSync] = v }
     /** Nudges widgets to redraw (e.g. when the Undo button should disappear). */
     suspend fun touchWidget() = context.store.edit { it[K.widgetTick] = System.currentTimeMillis() }

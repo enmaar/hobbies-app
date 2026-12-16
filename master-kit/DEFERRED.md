@@ -395,7 +395,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 |---|---|---|---|
 | ChatGPT F05 (non-blocking) | Mixed-habit XP visibility: the Hero bar shows one private XP number for prayer and gym together | P4-17 / P5-04 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | ChatGPT F06 (non-blocking) | Enforce the generic id grammar at write time (not only by test) and protect spot ids against collisions (random 12-hex ids today) | P4-17 | Done in the P4 safety closeout (2026-12-14): the habit and gym stores pass `HabitIds.isValid` to every box change (a claim outside the grammar = BOX-E43, nothing written); a new spot id is drawn against the saved spots (HabitIdGrammarTest). Record keys (settings, rest, presence, mark keys) are hashed by `recordId` without a write-time check: they come only from the typed builders in `HabitIds`/`FitnessIds` → P4 safety closeout follow-ups |
-| Closeout B L1 | A Close write that keeps failing (box paused, BOX-E40, or a lasting write error) retries every 10 minutes with a location reading until the box unblocks (battery only, no data risk); cap the retries | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
+| Closeout B L1 | A Close write that keeps failing (box paused, BOX-E40, or a lasting write error) retries every 10 minutes with a location reading until the box unblocks (battery only, no data risk); cap the retries | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Done in P7-09a (D357: no reading for a stale stay; growing waits, stop after 24 h; `P709GymBatteryTest`) |
+| P7-09a (D357 pick 4) | PERF-2: a +1 still waits for the widget refresh, achievements and the reward round before it returns; making that one debounced background job needs the test hooks and the restore wait (`awaitEditsDone`) changed with it, and measured +1 timings | P7-09 | Open |
+| P7-09a (D357 pick 4) | BAT-6 rest: the accessibility service still receives content/scroll events from every app (narrowing them with `setServiceInfo` while no target app is in front needs a real-phone check of the blocker and the Mihon helper) | P7-09 | Open |
+| P7-09a (rule 19 split) | PRIV-3 rest: redact the sync problem notification text (`sync/Sync.kt` friendly), redact old `lastLinkSync` lines on upload (`cloud/CloudSync.kt`), redact `Backups.friendly`; built and reviewed in P7-09a, taken out because sync/backup paths need the ChatGPT review | P7-09 (sync group with BAT-7/BAT-8, one ChatGPT review) | Open |
 | Closeout B L2 | A failed write on an "enter" plans a retry that finds no stay: that stay is missed (safe direction) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | Closeout A N3 / B L3 | Cleanup with the box off or unreadable removes no alerts; the next event removes them itself ("off") | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | Closeout B L4 | A Hobbies Test wipe doesn't compare spot lists: a spot added in the same session in the commit window loses its record; its alert removes itself on its next event | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
@@ -620,6 +623,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - [Low] Web: a cover link inside CSS `url('...')` can break out of the CSS (CSS only, no script; no more reach than a cover link already has). Encode for CSS or set it via `style.backgroundImage`. | P7-05 | Open
 - [Info] The sign-in link scheme is hard-coded `hobbies` (`MainActivity`, `CloudAuth`); Hobbies Test registers `hobbies-test`, so link sign-in can't work there (it has no online profile, so nothing breaks today). | P7-04 | Open
 - [Low] Fix-review lows (PR B): the new no-delete fallback in `LocalFiles.replace` has no test that makes the first rename fail (needs a test switch); the bedtime clamp on read (`Prefs`) and the damaged-box-pointer branch in `Backups.localBoxNames` are verified by reading only (need an Android context). | P7-09 | Open
+- [Low] PR #133 closeout verification: (a) box pruning is skipped silently while backups keep failing or while one phone backup stays unreadable (fails safe; log a repeated `SKIPPED_*` once a day or show it on the box status line; consider pruning when only the folder copy failed); (b) `BoxRoots.inFolder` treats a malformed folder backup or damaged pointer as naming nothing while the phone side now treats it as uncertain (align when next touched); (c) start-up restore recovery inspects its own safety copy, so a safety copy written by a build before the sync clamp with a raw out-of-range bedtime would end in "needs recovery" (negligible); (d) `localBoxNames(dir.listFiles())` is evaluated outside `maintainBox`'s try (a listing SecurityException on internal storage would surface after a successful backup); (e) `BoxUpkeep.FAILED` can't happen today (`PrivateBox.prune` is guarded). | P7-09 | Open
 - [Process] Database tests (`supabase/tests/*-db*`, `hero-readback`) need a disposable Postgres and were not run in this dry run; P7-12 step 1 must run them. | P7-12 | Open
 
 ## P5-06a (encounters), 2026-12-15 (for P5-06b)
@@ -677,7 +681,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - There is no fixture with private-box data in the export test yet (AC5). Add it in the build together with the real share image.
 
 ## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
-- **Before `msFrom` is ever stamped (numbers card):** milestones judge the current boss %; freeze the denominator per run (or record the crossing log) so a metadata change (e.g. fewer total chapters) grants nothing new (design §3.3/AC3); give milestone cards their vault line / calm handling (D187/D188, §3.8) and a celebration; stamp `msFrom` from a fixed owner value so an exact restore of an older file can't switch them off silently. (Reviews A-F2, B-F5.)
+- ~~**Before `msFrom` is ever stamped:** frozen denominator, vault line/calm handling + celebration, fixed start~~ done with D338 (B20 anchor proven by `d338_aShorterLengthGrantsNoMilestoneCard…`; `Cards.round` vault lines; `MS_FROM`). Still open: milestone cards have no picture yet (local template until P5-12/13 art).
+- **D338 review lows:** milestone entitlements are keyed by item id, so a title deleted and added again (new id) can earn its 25/50/75/finish cards again for the same work (boss drops behave the same way today); a failing safety copy is retried every round until it works (same as the P5-11 rollout); a hero with no stable runs (`run == null`) judges the raw fraction. ~~After an online copy brings back a card, its vault line stays "taken back"~~ fixed by the ChatGPT D338 closeout (F02).
 - **P5-13:** record `ref`s are not unique (an Undo + redo, a milestone redo, two reconciles at one seq); use the list position or (ref, at) as the key, never `ref` alone. (Review A-F7.)
 - ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D337): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
 - **Closeout review lows:** Hobbies Test backups made by the earlier P5-11 test builds in the not-yet-noted window are refused at restore (test app only); `Cards.note` in `replaceFromCloud` sits outside the `try` (pure, no data risk) and its log line comes before the write; an online replace with a sticker the album migration trades away leaves a paired album use + import gain (provenance noise); reconcile refs `reconcile:<seq>#n` repeat (P5-13: never key on them); a hero with odd counts never rolls out (Ultimate Bug Check: confirm none in the isolated real-save copy).
@@ -706,6 +711,23 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+
+## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
+- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+  `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
+  title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
+  (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
+  (`web-cases-3.json` rows, `P705a3FixtureTest` phoneNull exception removed) BEFORE the web and connector changes are
+  activated in production (P7-13 deploy). Listed in `RELEASE_GATE.md`.
+- Claude connector (`supabase/functions/hobbies-mcp`): same row-number fallback for rows without `id` (done in P7-05c).
+- Closeout: the connector now reads the save history (`hobbies_head`) before any record, also for read-only tools: when
+  that call fails, a read fails too (fail closed; before, reads worked without it). One extra small call per request.
+- Closeout review: after a refusal for a replaced profile, `save()`'s catch adds "Couldn't save; check your connection."
+  after the right message (nothing is written). After a refused +1 the screen may briefly show the old title until the
+  reload (writes on it are refused as deleted).
+- Closeout: `webPlus()` in `supabase/tests/p705a3-closeout-db.test.mjs` is a line-for-line copy of `app.js plusOne()`'s
+  operation (app.js needs a browser); a later tidy-up could move that operation into a module both use.
+- Edit window: a 9th tag is dropped silently (as on the phone's toggle); a short hint would help.
 
 ## Test-gap pass (tests only), 2026-12-16
 - T-1 (LOW, cosmetic): `Progress.hours` rounds the minutes after cutting off the hours, so 1.999 h reads "1h 60m played" (and 0.9999 h "60m played") instead of "2h played". Pinned as it is today in `ProgressTextGapTest`; a fix changes that line on purpose. No data effect. **Done** (small-leftovers pass 2026-12-16, PR #118: total minutes rounded first; `ProgressTextGapTest` line flipped, `ProgressHoursTest`).
@@ -755,3 +777,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
 - The shortcut bar must stay on screen (pinned, not inside the scrolling map card) in the real map screen; the proof only shows it in the card.
 - The animated walk (`LaunchedEffect` loop) is not exercised by the smoke run (the hook walks at once): cover it with the P6-05 renderer's frame hook or the owner's look check.
+## P6-07p sanctuary proof, review lows, 2026-12-16 (for the P6-06+07 product build)
+- No draw-time budget: the 600-companion frame time is printed as info only; the product sets a limit (AC 1 style).
+- Up to ~30 `saveLayer` calls a frame for hue-turned painted pieces; the product should bake a tinted piece set per companion instead.
+- Painted pieces keep their painted light; emblems, shrines, steles and camp are code-drawn placeholders (paid art only under a G07 envelope).
+- Synthetic expeditions: random companion/region; the product reads the frozen `exp:` ledger outcome (D219).
+- `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
+- Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
+- A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
