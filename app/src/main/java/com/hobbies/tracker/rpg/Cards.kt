@@ -478,6 +478,20 @@ object Cards {
         return if (cat == local.cat) local else local.copy(cat = cat)
     }
 
+    /**
+     * D338 review F1: after the online copy replaces or merges into the hero, the claims come from that copy while the
+     * phone keeps its own entitlements; each entitlement follows the hero's claims (held when claimed, revoked when not),
+     * and a revoked one's vault line turns revoked. Counts are reconciled by [note] in the same write. Nothing is paid.
+     */
+    fun alignEnts(st: RpgState): RpgState {
+        val c = st.cards
+        if (c.ents.isEmpty()) return st
+        val flip = c.ents.values.filter { it.revoked == (it.id in st.claimed) }
+        if (flip.isEmpty()) return st
+        val gone = flip.filter { !it.revoked }.map { it.id }.toSet()
+        return st.copy(cards = c.copy(ents = c.ents + flip.associate { it.id to it.copy(revoked = !it.revoked) }), vault = Vault.revoke(st.vault, gone))
+    }
+
     private val USE_WHY = setOf("undo", "album", "other", "reconcile", "craft")
     private val MS_KINDS = KINDS.toSet()
 
@@ -521,11 +535,12 @@ object Cards {
         if (c.ents.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
         if (c.msBase.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
         if (c.msBase.any { (k, v) -> k.isBlank() || v < 0 || v > 100_000 }) return "an invalid milestone baseline"
-        val entCards = c.ents.values.map { it.card }.toSet()
         for ((k, cat) in c.cat) {
             if (!safeNewId(k)) return "a card with an invalid id"
             if (cat.kind !in MS_KINDS && cat.kind !in setOf("booster", "mythic", "craft")) return "a card of an unknown kind"
-            if (cat.kind in MS_KINDS && k !in entCards) return "a milestone card without its entitlement"
+            // D338 review F2: a milestone catalog line is display only (name, kind, rarity): the online row carries it
+            // without the phone-only entitlement, so it may stand alone; its rarity is still Rule A's for its kind.
+            if (cat.kind in MS_KINDS && cat.rarity != rarityOf(cat.kind).name) return "a card with an invalid catalog line"
             if (cat.kind !in MS_KINDS) return "a card from a newer version of Hobbies" // boosters / mythic / crafts come later
             if (runCatching { Rarity.valueOf(cat.rarity) }.isFailure || cat.item < 0 || cat.name.length > 120) return "a card with an invalid catalog line"
         }

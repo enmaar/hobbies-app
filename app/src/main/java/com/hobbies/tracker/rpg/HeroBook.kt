@@ -233,7 +233,8 @@ class HeroBook(
         // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
         // P5-11 (D336): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
         // P5-11 ChatGPT F02: the count difference is reconciled HERE, in the same protected write (before it is published).
-        val composed = s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id))
+        // D338 review F1: the phone's milestone entitlements follow the online claims (Cards.alignEnts), in this write.
+        val composed = Cards.alignEnts(s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id)))
         val noted = Cards.note(composed, clock())
         Cards.reconciled(composed.cards, noted.cards).takeIf { it > 0L }?.let { report("card records", IllegalStateException("reconciled on replace: $it")) }
         try { replaceLocked(noted, "recovery", imported = true) } catch (e: Exception) {

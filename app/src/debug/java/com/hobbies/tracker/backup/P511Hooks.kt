@@ -25,7 +25,7 @@ import java.io.File
  *   restore   restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
  *   oldrestore  the newest backup as a format-23 save from before the rollout (no cards), restored: OLD_RESTORE
  *   msadd     D338: adds a made-up manga (100 chapters, chapter 0) as the Quick pick (the old pick is remembered)
- *   msch:N    sets that manga to chapter N (as the app's own progress path)
+ *   msch:N    sets that manga to chapter N (an edit with its activity time, like the progress screen)
  *   msdone    deletes the made-up manga (its cards stay owned) and puts the old Quick pick back
  * Always printed last: ON, COPY_TAG_FILES (safety copies with the p511 tag), COUNTS_SAME (sticker counts equal the ones at
  * reset), INV (legacy + records - used = counts), LEGACY (copies), ACQ (records), USED, MS_ON (milestones started at the

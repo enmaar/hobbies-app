@@ -291,8 +291,9 @@ class P511Test {
         val merged = RewardRound.mergeRemote(local, remote)
         assertEquals(local.cards.acq, merged.cards.acq)
         assertEquals(local.cards.legacy, merged.cards.legacy)
-        // ChatGPT F03: an online milestone catalog line while milestones are off is refused (never taken).
-        assertFalse(extra.first in merged.cards.cat)
+        // D336 + D338 review F2: a catalog line only the online copy has is taken (display only, Rule A rarity).
+        assertTrue(extra.first in merged.cards.cat)
+        assertFalse("a wrong rarity is not taken", Cards.cardOf("c") in Cards.forReplace(local.cards, remote.cards.copy(cat = mapOf(Cards.cardOf("c") to CardCat("q50", "EPIC", 2, "Other")))).cat)
         // The count difference is booked on the next write (nothing paid), so the invariant holds again.
         val after = Cards.note(Ledger.guard(local, merged, t0 + min), t0 + min)
         assertTrue(Cards.invariant(after))
@@ -475,12 +476,76 @@ class P511Test {
         assertTrue("70 % crosses nothing above a 60 % baseline", next.cards.ents.isEmpty())
     }
 
+    private fun granted(): Pair<RpgState, RpgState> {
+        val i = item(5)
+        val before = Cards.round(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), tm, null, calm = false, startOk = true)
+        val after = Cards.note(Cards.round(before, listOf(boss(i, 30)), listOf(i), tm + min, null, calm = false, startOk = true), tm + min)
+        return before to after
+    }
+
+    @Test fun d338_staleOnlineCopy_replace_entitlementsFollowTheClaims_backupsKeepWorking() = kotlinx.coroutines.runBlocking {
+        // Review F1: a grant the online row never got; the hero is replaced from that older row (recovery / another phone).
+        val (older, local) = granted()
+        val e = Cards.entId("q25", 5, 1, 25)
+        val dir = kotlin.io.path.createTempDirectory("p511stale").toFile()
+        var now = tm + 2 * min
+        HeroBook(dir, clock = { now }).replaceExact(local, "restore", imported = false)
+        val b = book(dir, { now }, known(local))
+        assertTrue(b.replaceFromCloud(Ledger.forCloud(older)))
+        val st = b.state.value
+        assertTrue(st.cards.ents[e]!!.revoked)
+        assertNull(st.stickers[Cards.cardOf(e)])
+        assertNull(Cards.problem(st))
+        assertEquals(Vault.REVOKED, st.vault.entries.single { it.reward == e }.state)
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", now))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
+        // After the Undo window, with the online progress below 25 %: still consistent (nothing left out of step).
+        now = tm + 3 * Surprises.UNDO_WINDOW_MS
+        val i = item(5)
+        val later = b.update { x -> Cards.round(x, listOf(boss(i, 20)), listOf(i), now, null, calm = false, startOk = true) }.state
+        assertNull(Cards.problem(later))
+        // Progress past 25 % again: the same card comes back once (the claim was never in this hero).
+        val again = b.update { x -> Cards.round(x, listOf(boss(i, 30)), listOf(i), now + min, null, calm = false, startOk = true) }.state
+        assertEquals(1, again.stickers[Cards.cardOf(e)])
+        assertNull(Cards.problem(again))
+    }
+
+    @Test fun d338_localUndoNotSent_onlineStillHoldsTheCard_replaceAndMergeStayConsistent() = kotlinx.coroutines.runBlocking {
+        val (_, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25)
+        val i = item(5)
+        // Undo on the phone (inside the window), not uploaded; the online row still has the card and its claim.
+        val undone = Cards.note(Cards.round(granted, listOf(boss(i, 20)), listOf(i), tm + 2 * min, null, calm = false, startOk = true), tm + 2 * min)
+        assertTrue(undone.cards.ents[e]!!.revoked)
+        val online = Ledger.forCloud(granted)
+        val merged = Cards.note(Ledger.guard(undone, RewardRound.mergeRemote(undone, online), tm + 3 * min), tm + 3 * min)
+        assertFalse(merged.cards.ents[e]!!.revoked)
+        assertNull(Cards.problem(merged))
+        val dir = kotlin.io.path.createTempDirectory("p511undo").toFile()
+        HeroBook(dir, clock = { tm + 3 * min }).replaceExact(undone, "restore", imported = false)
+        val b = book(dir, { tm + 3 * min }, known(granted))
+        assertTrue(b.replaceFromCloud(online))
+        assertFalse(b.state.value.cards.ents[e]!!.revoked)
+        assertNull(Cards.problem(b.state.value))
+    }
+
+    @Test fun d338_onlineRowWithMilestoneNames_restoresOnAFreshPhone() {
+        // Review F2: the online row carries the cards' names (no entitlements); a fresh phone takes them and stays valid.
+        val (_, granted) = granted()
+        val cloud = Ledger.forCloud(granted)
+        assertTrue(cloud.cards.cat.isNotEmpty())
+        assertNull(Cards.problem(cloud.cards))
+        val fresh = Cards.forReplace(CardBook(), cloud.cards)
+        assertEquals(granted.cards.cat, fresh.cat)
+        assertNull(Cards.problem(hero().copy(cards = fresh)))
+    }
+
     // ------------------------------------------------------------------ through the real HeroBook (review F3)
 
     private fun book(dir: java.io.File, clock: () -> Long, known: Map<String, Sticker>, reports: MutableList<String> = mutableListOf()) =
         HeroBook(dir, clock = clock, report = { w, _ -> reports += w }, migrate = { st, now -> StickerMigration.migrate(st, known = known, cleanSets = StickerSet.entries.toSet(), now = now) })
 
-    private fun known(st: RpgState) = st.stickers.keys.associateWith { stk(it) }
+    private fun known(st: RpgState) = st.stickers.keys.filter { k -> StickerSet.entries.any { k.startsWith(it.name + ":") } }.associateWith { stk(it) }
 
     @Test fun heroBook_everyWriteBooksRecords_loadCleanupHealsOnTheNextWrite() = kotlinx.coroutines.runBlocking {
         val dir = kotlin.io.path.createTempDirectory("p511load").toFile()

@@ -114,7 +114,8 @@ object RewardRound {
      * (B03a corrections): claims are united, and the phone's own bookkeeping (pending moments, surprise state, and the
      * stable reward data once migrated) is kept, so a remote hero can never replace or drop the stable records.
      */
-    fun mergeRemote(local: RpgState, remote: RpgState): RpgState = remote.copy(
+    // D338 review F1: the merged claims decide which milestone entitlements are held (Cards.alignEnts).
+    fun mergeRemote(local: RpgState, remote: RpgState): RpgState = Cards.alignEnts(remote.copy(
         pending = local.pending, claimed = local.claimed + remote.claimed,
         surprisesFrom = if (local.surprisesFrom > 0) local.surprisesFrom else remote.surprisesFrom,
         recentSurprises = local.recentSurprises, stash = local.stash, vault = local.vault,
@@ -129,7 +130,7 @@ object RewardRound {
         // P5-08a: companions only the online copy has are kept too (the phone's stay; it is their only writer).
         // ChatGPT F02: also when the phone's record isn't migrated yet, the online companions are checked before they are taken.
         stable = if (local.stable.version > 0) Companions.forMerge(Encounters.forMerge(local.stable, remote.stable), remote.stable) else Companions.forReplace(local.stable, remote.stable),
-    )
+    ))
 
     /**
      * Buys a streak freeze, or null without enough gold. B03a: it is recorded with its purchase time and only protects
