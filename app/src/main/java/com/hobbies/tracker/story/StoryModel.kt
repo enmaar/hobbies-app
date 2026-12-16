@@ -53,7 +53,33 @@ data class Node(
     val assets: List<String> = emptyList(),
     val version: Int = 1,
     val revisions: List<Revision> = emptyList(),
+    /** P6-01a turn 2 (D241, story version 2): the text's language (fixed `en` now; localization-ready). */
+    val lang: String = "en",
+    /** D241: where the text came from (the writer's job id + validator version, C05 provenance); null = local template or older. */
+    val src: Src? = null,
+    /** D241: the ordered panel script the manga (P6-02) draws from; empty until P6-02 writes one. */
+    val panels: List<Panel> = emptyList(),
 )
+
+/** D241: a node text's provenance: the writer job that delivered it and the [DraftCheck.VERSION] that passed it. */
+@Serializable
+data class Src(val job: String, val check: Int)
+
+/** D241: one panel of a node's panel script: an opaque picture asset id (null until drawn), its plain alt text, a caption, lines. */
+@Serializable
+data class Panel(val asset: String? = null, val alt: String = "", val caption: String = "", val lines: List<PanelLine> = emptyList())
+
+/** D241: one spoken line in a panel; [speaker] is a character id or a role word ("hero", "companion", "narrator"). */
+@Serializable
+data class PanelLine(val speaker: String, val text: String)
+
+/**
+ * P6-01a turn 2 (D447): one writer request of the story desk, kept in story.db so a restart keeps the tries (D154), the
+ * duplicate-delivery check and the branch-cancel list. [job] and [target] are the only ids that ever leave the phone; the
+ * mapping to [node] lives only here. [state]: OPEN → STORED / REFUSED / CANCELLED (final; never removed).
+ */
+@Serializable
+data class DeskTicket(val job: String, val target: String, val node: String, val state: String)
 
 @Serializable
 data class FactVersion(val v: Int, val text: String, val by: String, val vis: String)
@@ -76,7 +102,8 @@ data class Frontier(val itemId: Long, val run: Int, val pos: Double) { val key: 
 
 @Serializable
 data class StoryState(
-    val version: Int = 1,
+    /** Story section version: 1 = P5-01 (formats 16–26), 2 = P6-01a turn 2 (D241, format 27). Older canons are upgraded on read. */
+    val version: Int = VERSION,
     /** Set once when the story is switched on (0 = off). Nothing before it earns story (C05, B40-T01). */
     val storyFrom: Long = 0,
     val canon: Int = 1,
@@ -87,7 +114,12 @@ data class StoryState(
     val choices: List<Choice> = emptyList(),
     val unlocks: List<UnlockRecord> = emptyList(),
     val frontiers: List<Frontier> = emptyList(),
+    /** D243 (story version 2): big achievements at or after this time earn a scene; 0 = the story engine is off. Set once. */
+    val scenesFrom: Long = 0,
+    /** D447 (story version 2): the story desk's writer requests, sorted by job id. */
+    val tickets: List<DeskTicket> = emptyList(),
 ) {
+    companion object { const val VERSION = 2 }
     val active: Boolean get() = storyFrom > 0
     val isEmpty: Boolean get() = this == StoryState()
     fun node(id: String) = nodes.firstOrNull { it.id == id }
@@ -99,6 +131,7 @@ data class StoryState(
     fun sorted() = copy(
         arcs = arcs.sortedBy { it.id }, ents = ents.sortedBy { it.id }, nodes = nodes.sortedBy { it.id }, facts = facts.sortedBy { it.id },
         choices = choices.sortedBy { it.id }, unlocks = unlocks.sortedBy { it.id }, frontiers = frontiers.sortedBy { it.key },
+        tickets = tickets.sortedBy { it.job },
     )
 }
 
