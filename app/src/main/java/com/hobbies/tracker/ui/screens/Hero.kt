@@ -100,7 +100,7 @@ import com.hobbies.tracker.ui.theme.accent
 import kotlinx.coroutines.launch
 
 @Composable
-fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}) {
+fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}, onWorld: () -> Unit = {}) {
     val ctx = LocalContext.current
     // P4-15 (D161 option R): private habit XP is SHOWN on this screen only; the saved and synced hero never contains it.
     val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
@@ -217,6 +217,10 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 NextRewardBar(hero, prefs, readOnly = heroReadOnly)
                 if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
                 CompanionLine(st.stable, s.items, calmNow) { sectionKey = HeroSection.COMPANIONS.key }
+                // P6-05: the way into the village (Hobbies Test only while G06/G22 are open); inside this item, so the
+                // list positions (contentIndex) stay as they were.
+                if (WorldLive.live) Text("🏘️ Visit your village", color = C.Muted, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp).clickable(onClickLabel = "Open the village") { onWorld() })
             }
         }
         if (heroReadOnly) item(key = "hero-readonly") {

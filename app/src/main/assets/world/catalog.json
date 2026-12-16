@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "places": [
+    {"id": "bld:home", "name": "Your home", "look": "home", "rule": {"always": true}, "opens": "hero:wardrobe",
+     "blurb": "The home you own. Its look follows your wardrobe.", "strip": {"x": 1080, "scale": 1.0, "back": false}, "map": {"x": 360, "y": 352}},
+    {"id": "bld:library", "name": "Book library", "look": "house:1", "rule": {"ach": "finish1"}, "opens": "library",
+     "blurb": "Every title you track, on its shelves.", "strip": {"x": 470, "scale": 0.68, "back": true}, "map": {"x": 178, "y": 262}},
+    {"id": "bld:observatory", "name": "Observatory", "look": "house:6", "rule": {"ach": "hours10"}, "opens": "stats",
+     "blurb": "Your lifetime numbers under the stars.", "strip": {"x": 1620, "scale": 0.74, "back": true}, "map": {"x": 548, "y": 268}},
+    {"id": "bld:vault", "name": "Treasure vault", "look": "house:8", "rule": {"kills": 1}, "opens": "hero:bosses",
+     "blurb": "Trophies of the bosses you beat.", "strip": {"x": 770, "scale": 0.6, "back": true}, "map": {"x": 118, "y": 182}},
+    {"id": "bld:gallery", "name": "House gallery", "look": "house:3", "rule": {"ach": "streak7"}, "opens": "hero:wardrobe",
+     "blurb": "Every home and look you have owned.", "strip": {"x": 1350, "scale": 0.62, "back": true}, "map": {"x": 452, "y": 178}},
+    {"id": "bld:shelves", "name": "Card shelves", "look": "house:4", "rule": {"ach": "finish10"}, "opens": "hero:stickers",
+     "blurb": "Your favourite cards and stickers on display.", "strip": {"x": 220, "scale": 0.6, "back": true}, "map": {"x": 262, "y": 196}},
+    {"id": "rgn:shrine-path", "name": "Shrine path", "look": "gate", "rule": {"story": 1}, "opens": "hero",
+     "blurb": "Where your story first stepped off the road.", "strip": {"x": 1950, "scale": 1.0, "back": true}, "map": {"x": 618, "y": 206}},
+    {"id": "dec:garden", "name": "Garden", "look": "garden", "rule": {"ach": "streak3"}, "opens": "home",
+     "blurb": "A flower bed that grew with your first streak.", "strip": {"x": 820, "scale": 1.0, "back": false}},
+    {"id": "dec:lantern-1", "name": "Lantern", "look": "lantern", "rule": {"ach": "first"}, "opens": "home", "blurb": "Lit by your first logged moment.", "strip": {"x": 190, "scale": 1.0, "back": false}},
+    {"id": "dec:lantern-2", "name": "Lantern", "look": "lantern", "rule": {"ach": "first"}, "opens": "home", "blurb": "Lit by your first logged moment.", "strip": {"x": 550, "scale": 1.0, "back": false}},
+    {"id": "dec:lantern-3", "name": "Lantern", "look": "lantern", "rule": {"ach": "hours10"}, "opens": "home", "blurb": "Lit by ten hours of hobbies.", "strip": {"x": 1270, "scale": 1.0, "back": false}},
+    {"id": "dec:lantern-4", "name": "Lantern", "look": "lantern", "rule": {"ach": "hours50"}, "opens": "home", "blurb": "Lit by fifty hours of hobbies.", "strip": {"x": 1800, "scale": 1.0, "back": false}}
+  ]
+}

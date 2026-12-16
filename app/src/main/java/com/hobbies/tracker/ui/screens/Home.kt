@@ -98,6 +98,8 @@ fun HomeScreen(
     onAdd: (Moment) -> Unit,
     onHomeSettings: () -> Unit = {},
     onHabits: () -> Unit = {},
+    onWorld: () -> Unit = {},
+    onWorldOpen: (String) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -136,6 +138,8 @@ fun HomeScreen(
         if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
         // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
         if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
+        // P6-05 (D257, I12): the optional small village (off by default; Hobbies Test only while G06/G22 are open).
+        if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
         // B13: the order of Settings › Home & moments. Smart: the moment that fits right now first, then your order;
         // Your order: exactly as set. Hidden moments are left out here (their titles stay in Library and search).
         // (A running timer shows in the Continue bar at the bottom.)

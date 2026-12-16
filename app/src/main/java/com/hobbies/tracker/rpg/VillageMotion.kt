@@ -52,14 +52,16 @@ object VillageMotion {
     // ---- Places --------------------------------------------------------------------------------------------------
 
     /** What kind of thing a place is (decides how it is drawn). */
-    enum class Kind { HOME, HOUSE, GATE, LANTERN }
+    enum class Kind { HOME, HOUSE, GATE, LANTERN, GARDEN }
 
     /**
      * One place in the proof village. [id] uses the D128 derived-id shape from the design (§3.2: `bld:`, `dec:`,
      * `rgn:`), static and never saved. [x] = centre on the strip, [scale] = size relative to the owned home,
      * [back] = stands on the back lane (smaller, hazier). [tier] = which house picture (0..9) for houses.
      */
-    data class Place(val id: String, val name: String, val kind: Kind, val x: Float, val scale: Float, val back: Boolean, val tier: Int = 0)
+    data class Place(val id: String, val name: String, val kind: Kind, val x: Float, val scale: Float, val back: Boolean, val tier: Int = 0,
+        /** P6-05: a place that is not open yet (spoiler wall: a dark silhouette, "?" plate, no name). */
+        val locked: Boolean = false)
 
     /**
      * The proof catalog: the owned home in the middle, two neighbours, lanterns along the path and a locked gate to a

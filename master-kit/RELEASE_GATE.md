@@ -327,6 +327,7 @@ the tap-by-tap steps are in the report section named. Later batches add their ow
 - [ ] **P5-07a**: boss on Home, overview, stage gallery; spoiler-locked stages (reports/P5-07a.md).
 - [ ] **P5-08p / P5-08a** (format 23): companions, forms, scene; calm motion (reports/P5-08a.md).
 - [ ] **P5-PICa**: in-app picture route stays mock/off until P5-PICb; no paid dispatch (reports/P5-PICa.md).
+- [ ] **P6-05** (no format change): the village (Hero › Visit your village) shows the real home, companions and only earned places; locked places nameless; the Home preview off by default; the real app shows it only after the owner's G06/G22 approval switched `WorldLive.live` on (reports/P6-05.md).
 - [ ] Each newer backup format (14 … 23, and later) restores exactly on the candidate; the previous app refuses it.
 
 ## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)

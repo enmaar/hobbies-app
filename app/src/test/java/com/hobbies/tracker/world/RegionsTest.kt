@@ -111,10 +111,13 @@ class RegionsTest {
         val hits = guarded.flatMap { d -> File(root, d).walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { it.readText().contains("com.hobbies.tracker.world") || it.readText().contains("Regions.") }.map { it.path }.toList() }
         assertEquals(emptyList<String>(), hits)
-        // and the world package itself imports nothing from those packages except the Moment enum
+        // and the world package itself imports nothing from those packages except the Moment enum (P6-05: World.kt
+        // imports no app code at all; the rule stays "nothing but Moment", never fewer checks)
         File(root, "world").walkTopDown().filter { it.isFile }.forEach { f ->
             val imports = f.readLines().filter { it.startsWith("import com.hobbies.tracker.") }
-            assertEquals(f.path, listOf("import com.hobbies.tracker.data.Moment"), imports)
+            assertTrue(f.path + " " + imports, imports.all { it == "import com.hobbies.tracker.data.Moment" })
+            // no fully qualified app references either (only the package line and the Moment import may name the app)
+            assertTrue(f.path, f.readLines().filter { !it.startsWith("package ") && !it.startsWith("import ") }.none { "com.hobbies.tracker." in it && "com.hobbies.tracker.data.Moment" !in it })
         }
         // The proof page and its hook (the code that drives taps, walks and cards) reach no reward, money or save code.
         val drivers = listOf(File(root, "ui/screens/RegionsProof.kt"), File(root.path.replace("main", "debug"), "backup/P606pHooks.kt"))

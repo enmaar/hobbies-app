@@ -68,6 +68,8 @@ object VillageScene {
         val actors: ((Canvas) -> Unit)? = null,
         /** P6-07p: that scene's name plates, drawn after the foreground and before the grade. */
         val overlay: ((Canvas) -> Unit)? = null,
+        /** P6-05: the real companions walking with the hero (one per follower, in order); null = the two proof creatures. */
+        val crew: List<Crew>? = null,
     )
 
     /**
@@ -83,13 +85,20 @@ object VillageScene {
 
     // ---- Build ---------------------------------------------------------------------------------------------------
 
-    fun build(ctx: Context, wPx: Int, sky: String, homeTier: Int, gateLocked: Boolean, style: SceneStyle, strip: Strip? = null): Layers {
+    /** P6-05: one real companion as the village draws it (its rig template, form and identity look). */
+    class Crew(val id: String, val plan: BodyPlan, val form: Int, val forms: Int, val look: CompanionLook)
+
+    /** Whether a place shows as a locked silhouette (P6-05 per place; the proof's gate chip for the proof gate). */
+    internal fun locked(p: VillageMotion.Place, gateLocked: Boolean) = p.locked || (p.kind == Kind.GATE && gateLocked)
+
+    /** [places] = P6-05 the real village (from the world catalog); null = the proof village. */
+    fun build(ctx: Context, wPx: Int, sky: String, homeTier: Int, gateLocked: Boolean, style: SceneStyle, strip: Strip? = null, places: List<VillageMotion.Place>? = null): Layers {
         val tun = SceneMotion.tuning(style, com.hobbies.tracker.ui.fx.MotionLevel.FULL) ?: error("STILL has no village")
         val k = wPx / VillageMotion.VIEW_W
         val hPx = (VillageMotion.VIEW_H * k).roundToInt()
         val light = SceneMotion.light(sky)
         val art = HeroArtAssets.get(ctx)
-        val places = if (strip == null) VillageMotion.places(homeTier) else emptyList()
+        @Suppress("NAME_SHADOWING") val places = places ?: if (strip == null) VillageMotion.places(homeTier) else emptyList()
 
         // 1. Sky: the painted sky, mirrored side by side to cover the slow layer's width; blur and haze baked in.
         val skyW = (VillageMotion.layerWidth(VillageMotion.SKY) * k).roundToInt()
@@ -154,11 +163,12 @@ object VillageScene {
 
         // Warm window and lantern glows (dusk and night): world x, y, radius in units.
         val glows = strip?.glows ?: places.mapNotNull { p ->
-            when (p.kind) {
+            if (locked(p, gateLocked)) null else when (p.kind) {
                 Kind.HOME -> floatArrayOf(p.x, 300f, 120f)
                 Kind.HOUSE -> floatArrayOf(p.x, 300f, 80f * p.scale)
                 Kind.LANTERN -> floatArrayOf(p.x, LANTERN_TOP + 8f, 55f)
-                Kind.GATE -> if (gateLocked) null else floatArrayOf(p.x, 300f, 90f)
+                Kind.GATE -> floatArrayOf(p.x, 300f, 90f)
+                Kind.GARDEN -> null
             }
         }
         return Layers(wPx, hPx, k, sky, homeTier, gateLocked, style, skyBlurred, far, mid.first, near, nearTop, hero, heroRim, crowd, light,
@@ -192,9 +202,9 @@ object VillageScene {
                     val hh = HOUSE_H * p.scale
                     val bottom = if (p.back) GROUND_TOP + 22f else PATH_TOP + 4f
                     // Missing picture: a simple code-drawn house, never a gap (design §3.8, review).
-                    val b = art.house(p.tier) ?: run { codeHouse(c, p.x, bottom, hh); null } ?: continue
+                    val b = art.house(p.tier) ?: run { codeHouse(c, p.x, bottom, hh, p.locked); null } ?: continue
                     val ww = b.width * hh / b.height
-                    hp.colorFilter = if (p.back) haze else null
+                    hp.colorFilter = if (p.locked) ColorMatrixColorFilter(locked()) else if (p.back) haze else null
                     c.drawBitmap(b, null, RectF(p.x - ww / 2, bottom - hh, p.x + ww / 2, bottom), hp)
                     hp.colorFilter = null
                 }
@@ -203,13 +213,14 @@ object VillageScene {
                     val bottom = GROUND_TOP + 40f
                     if (g != null) {
                         val ww = 470f; val hh = g.height * ww / g.width
-                        hp.colorFilter = if (gateLocked) ColorMatrixColorFilter(locked()) else haze
+                        hp.colorFilter = if (locked(p, gateLocked)) ColorMatrixColorFilter(locked()) else haze
                         c.drawBitmap(g, null, RectF(p.x - ww / 2, bottom - hh, p.x + ww / 2, bottom), hp)
                         hp.colorFilter = null
                         g.recycle(); gatePainted = true
-                    } else torii(c, p.x, bottom, gateLocked)
+                    } else torii(c, p.x, bottom, locked(p, gateLocked))
                 }
-                Kind.LANTERN -> lanternPost(c, p.x, dark)
+                Kind.LANTERN -> if (p.locked) Unit else lanternPost(c, p.x, dark)
+                Kind.GARDEN -> if (p.locked) Unit else garden(c, p.x, night)
             }
         }
         return out to gatePainted
@@ -262,11 +273,25 @@ object VillageScene {
         0f, 0f, 0f, 0.92f, 0f,
     ))
 
-    private fun codeHouse(c: Canvas, x: Float, bottom: Float, h: Float) {
+    private fun codeHouse(c: Canvas, x: Float, bottom: Float, h: Float, locked: Boolean = false) {
         val w = h * 0.9f
-        c.drawRect(x - w * 0.35f, bottom - h * 0.55f, x + w * 0.35f, bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB8A07C.toInt() })
+        c.drawRect(x - w * 0.35f, bottom - h * 0.55f, x + w * 0.35f, bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (locked) 0xFF1E1628.toInt() else 0xFFB8A07C.toInt() })
         c.drawPath(Path().apply { moveTo(x - w * 0.45f, bottom - h * 0.52f); lineTo(x, bottom - h * 0.92f); lineTo(x + w * 0.45f, bottom - h * 0.52f); close() },
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5A4A78.toInt() })
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (locked) 0xFF140E1C.toInt() else 0xFF5A4A78.toInt() })
+    }
+
+    /** P6-05: a small code-drawn flower bed beside the path (decoration only, free art, design §3.8). */
+    internal fun garden(c: Canvas, x: Float, night: Boolean) {
+        val bed = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (night) 0xFF1F2A22.toInt() else 0xFF3C5530.toInt() }
+        c.drawOval(RectF(x - 70f, PATH_TOP - 16f, x + 70f, PATH_TOP + 2f), bed)
+        val petal = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cols = intArrayOf(0xFFF2A7C4.toInt(), 0xFFFFD37A.toInt(), 0xFFB9A6F2.toInt(), 0xFFF5F0E6.toInt())
+        val rnd = java.util.Random(605_9L)
+        repeat(26) { i ->
+            val fx = x - 60f + rnd.nextFloat() * 120f; val fy = PATH_TOP - 12f + rnd.nextFloat() * 10f
+            petal.color = cols[i % cols.size]; if (night) petal.alpha = 150
+            c.drawCircle(fx, fy - 4f, 2.6f + rnd.nextFloat() * 1.6f, petal)
+        }
     }
 
     /** Code-drawn gate (no lab picture, e.g. outside the Hobbies Test): a simple torii. */
@@ -582,15 +607,20 @@ object VillageScene {
         val unit = VillageMotion.HERO_H * k * 0.46f
         val plans = listOf(BodyPlan.QUAD, BodyPlan.BIRD)
         val art = CompanionArt.ready
+        val crew = f.crew
         for ((i, fl) in f.followers.withIndex()) {
-            val plan = plans[i % plans.size]
+            val real = crew?.getOrNull(i)
+            if (crew != null && real == null) continue
+            val plan = real?.plan ?: plans[i % plans.size]
             if (!VillageMotion.visible(fl.x, 60f, f.cam)) continue
             val action = if (fl.moving) CompanionAction.WALK else CompanionAction.IDLE
             val pose = CompanionRig.pose(plan, action, f.t + i * 1.3f).copy(dx = 0f, facing = fl.facing)
             val u = if (plan == BodyPlan.BIRD) unit * 0.85f else unit
-            val shape = CompanionRig.form(f.form, CompanionArt.FORMS)
-            CompanionPainter.draw(c, CompanionLooks.of(plan), plan, shape, pose, (fl.x - f.cam) * k, (VillageMotion.HERO_Y + 8f) * k, u,
-                L.light.x < 0.5f, painted = if (art) CompanionArt.piecesFor(plan, f.form, CompanionArt.FORMS) else null)
+            // P6-05: a real companion keeps its own identity look and form (free local creature, D221); the proof pair
+            // uses the proof looks and the painted proof pieces.
+            val shape = if (real != null) CompanionRig.form(real.form, real.forms) else CompanionRig.form(f.form, CompanionArt.FORMS)
+            CompanionPainter.draw(c, real?.look ?: CompanionLooks.of(plan), plan, shape, pose, (fl.x - f.cam) * k, (VillageMotion.HERO_Y + 8f) * k, u,
+                L.light.x < 0.5f, painted = if (real == null && art) CompanionArt.piecesFor(plan, f.form, CompanionArt.FORMS) else null)
         }
     }
 
@@ -637,17 +667,18 @@ object VillageScene {
         Kind.HOME, Kind.HOUSE -> (if (p.back) GROUND_TOP + 22f else PATH_TOP + 4f) - HOUSE_H * p.scale - 6f
         Kind.GATE -> GROUND_TOP - 150f
         Kind.LANTERN -> LANTERN_TOP - 10f
+        Kind.GARDEN -> PATH_TOP - 30f
     }
 
     private fun plates(c: Canvas, L: Layers, f: Frame) {
         val k = L.k
         text.textSize = 12f * k
         for (pl in L.places) {
-            if (pl.kind == Kind.LANTERN) continue
+            if (pl.kind == Kind.LANTERN || pl.kind == Kind.GARDEN) continue
             val near = 1f - (kotlin.math.abs(pl.x - f.hero.x) - 120f) / 120f
             val a = near.coerceIn(0f, 1f)
             if (a <= 0f || !VillageMotion.visible(pl.x, 80f, f.cam)) continue
-            val label = if (pl.kind == Kind.GATE && L.gateLocked) "?" else pl.name
+            val label = if (locked(pl, L.gateLocked)) "?" else pl.name
             val x = (pl.x - f.cam) * k
             val y = plateY(pl) * k
             val tw = text.measureText(label) + 14f * k
