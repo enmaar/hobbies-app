@@ -39,6 +39,15 @@ object P415Hooks {
     private var captured = -1L
     private var plantedOver: String? = null
     private const val NEEDLE = "habit:prayer:control"
+    /** The widget parts of the last "channels" read, to name (never print) what moved between two reads. */
+    private var lastWidget: Map<String, String> = emptyMap()
+
+    /** The field names (text before '=') whose value differs between two data-class strings; values never printed. */
+    private fun movedFields(a: String, b: String): List<String> {
+        val ta = a.split(", ", "(", ")"); val tb = b.split(", ", "(", ")")
+        return (0 until maxOf(ta.size, tb.size)).filter { ta.getOrNull(it) != tb.getOrNull(it) }
+            .map { (ta.getOrNull(it) ?: tb.getOrNull(it).orEmpty()).substringBefore('=').takeLast(30) }.distinct().take(8)
+    }
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
@@ -87,6 +96,11 @@ object P415Hooks {
                     val w = com.hobbies.tracker.widget.WidgetData.load(app)
                     // The widget's data without pictures and the clock (both unrelated to private data).
                     val widget = "${w.active}|${w.snap}|${w.settings}"
+                    // Which widget part moved since the previous read (names only; P4-SAFE settle diagnosis).
+                    val parts = mapOf("active" to "${w.active}", "items" to "${w.snap.items}", "logs" to "${w.snap.logs}",
+                        "snap" to w.snap.copy(items = emptyList(), logs = emptyList()).toString(), "settings" to "${w.settings}")
+                    if (lastWidget.isNotEmpty()) parts.forEach { (k, v) -> val o = lastWidget[k]; if (o != null && o != v) line("WIDGET_MOVED_$k", movedFields(o, v).joinToString("+")) }
+                    lastWidget = parts
                     val jobs = com.hobbies.tracker.generation.Generation.get(app)?.jobs().orEmpty()
                     // Every AI request is built from these queued jobs only (GenWire.jobBatch), so their full contents stand for it.
                     val ai = jobs.joinToString("\n") { it.toString() }

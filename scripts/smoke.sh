@@ -4569,6 +4569,7 @@ psafe_channels() {
     r=$(hook --es test_p415 channels)
     cur="$(val "$r" CHANNEL_SYNC)/$(val "$r" CHANNEL_STATUS)/$(val "$r" CHANNEL_WIDGET)/$(val "$r" CHANNEL_AI)/$(val "$r" CHANNEL_LEAKS)"
     [ -n "$prev" ] && [ "$cur" = "$prev" ] && break
+    echo "$r" | grep -E "^WIDGET_MOVED_" | head -5 >&2
     prev=$cur; sleep 3
   done
   [ "$i" -gt 2 ] && echo "P4-SAFE note: channels settled after $i reads" >&2
