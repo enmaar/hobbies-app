@@ -130,6 +130,7 @@ object CardShelf {
         "milestone" -> "Milestone"
         "craft" -> "Crafted"
         "import" -> "Brought in with a backup or online copy"
+        "undo" -> "Given back by an Undo"
         else -> src.replaceFirstChar { it.uppercase() }
     }
 
