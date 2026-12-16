@@ -122,6 +122,8 @@ class HobbiesApp : Application() {
                 .collect { (_, running) ->
                     if (!running && com.hobbies.tracker.story.Story.exists(this@HobbiesApp))
                         runCatching { com.hobbies.tracker.story.Story.reconcile(this@HobbiesApp) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "story", e) }
+                    // P6-01a (save-free): the in-memory engine pass, only while its Hobbies Test switch is on (off by default).
+                    if (!running && com.hobbies.tracker.story.StoryShadow.on) com.hobbies.tracker.story.StoryShadow.run(this@HobbiesApp)
                 }
         }
         // P4-03 (D101, "the switch wins"): whenever the library or the switch changes (here, a sync from the web or
