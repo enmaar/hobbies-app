@@ -4104,7 +4104,7 @@ echo "P5-11 device checks failed: $p511_fail"
 crashes=$((crashes + p511_fail))
 fi
 if smoke_want "P5-12"; then
-step "P5-12/13 card book (D343): Card book screen, cabinet of nine, spoiler mode, display writes only, backup round trip, Hobbies Test only"
+step "P5-12/13 card book (D346): Card book screen, cabinet of nine, spoiler mode, display writes only, backup round trip, Hobbies Test only"
 # The card book shows on Hero (D231 tile); the cabinet takes owned cards up to nine and refuses the tenth and any missing
 # card; reordering, spoiler mode and revealing change only the display fields (no gold, claim, count or ledger change);
 # a backup carries cabinet, revealed cards and spoiler mode and a restore brings them back. Made-up data only.
@@ -4114,7 +4114,7 @@ r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p511 "round,pack,pack,pack,pack,pack,pack")
 r=$(hook --es test_p512 "round"); echo "$r" | grep -E "^(FAV|INV|PROBLEM|AUDIT)="
 g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS); n0=$(val "$r" COUNTS)
-r=$(hook --es test_p512 "fill,move,missing,sticker,spoil"); echo "$r" | grep -E "^(FAV_ADDED|FAV_REFUSED_AT_MAX|MOVED|MISSING_REFUSED|REVEAL_STICKER_REFUSED|SPOIL|FAV)="
+r=$(hook --es test_p512 "missing,fill,move,sticker,spoil"); echo "$r" | grep -E "^(FAV_ADDED|FAV_REFUSED_AT_MAX|MOVED|MISSING_REFUSED|REVEAL_STICKER_REFUSED|SPOIL|FAV)="
 p512 "the cabinet holds nine owned cards and refuses the tenth" "$(val "$r" FAV)/$(val "$r" FAV_REFUSED_AT_MAX)" "9/true"
 p512 "reorder, missing card refused, sticker has no spoiler, spoiler mode" "$(val "$r" MOVED)/$(val "$r" MISSING_REFUSED)/$(val "$r" REVEAL_STICKER_REFUSED)/$(val "$r" SPOIL)" "true/true/true/show>hide"
 p512 "display writes change no gold, claim, count or ledger" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" COUNTS)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "$g0/$c0/$n0/true/none/true"

@@ -71,7 +71,7 @@ import java.io.File
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
- *   P5-12/13 (D343): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
+ *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
  *   P5-08a (D215-D217): test_p508a <commands> (real companions, rollout, forms, scene, format 23; see P508aHooks)
  *   P5-06a (D205-D208): test_p506a <commands> (encounters, catch-up win, new-season fight, format 22; see P506aHooks)
@@ -181,7 +181,7 @@ object TestHooks {
         val p508a = intent.getStringExtra("test_p508a")
         // P5-11 (D225-D228): the card migration on the device (see P511Hooks).
         val p511 = intent.getStringExtra("test_p511")
-        // P5-12/13 (D343): the card book's display writes (cabinet, spoilers) on the device (see P512Hooks).
+        // P5-12/13 (D346): the card book's display writes (cabinet, spoilers) on the device (see P512Hooks).
         val p512 = intent.getStringExtra("test_p512")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")

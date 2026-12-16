@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** P5-12 + P5-13 (D343): the card book's view, history, odds and the display-only writes ([CardShelf]). */
+/** P5-12 + P5-13 (D346): the card book's view, history, odds and the display-only writes ([CardShelf]). */
 class P512Test {
     private val now = 1_800_000_000_000L
     private val day = 86_400_000L

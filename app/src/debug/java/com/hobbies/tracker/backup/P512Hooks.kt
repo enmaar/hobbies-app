@@ -8,7 +8,7 @@ import com.hobbies.tracker.rpgStore
 import java.io.File
 
 /**
- * P5-12 + P5-13 (D343), Hobbies Test only: the card book's display writes on the real hero, store and backup, through the
+ * P5-12 + P5-13 (D346), Hobbies Test only: the card book's display writes on the real hero, store and backup, through the
  * same store call the screen uses. KEY=value lines; never prints card names. Commands, comma-separated, in order:
  *   round     one reward round (rolls the card book out if needed)
  *   fill      adds owned cards to the cabinet one by one until the store refuses (FAV_ADDED, FAV_REFUSED_AT_MAX)

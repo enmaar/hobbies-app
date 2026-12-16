@@ -104,7 +104,7 @@ object CardShelf {
     fun usedCount(c: CardBook, id: String): Int = c.used.filter { it.card == id }.sumOf { it.n } + c.folded.filter { it.card == id && it.src.startsWith("-") }.sumOf { it.n }
 
     /**
-     * P5-13: the normalised odds of the pull that gave the copy, at that time (Lucky Star rank included): the chance of the
+     * P5-13: the normalised odds of the pull that gave the copy (its saved pull kind and Lucky Star rank; the pool size is today's catalog, which hasn't changed since P5-11): the chance of the
      * card's rarity, and of this exact card inside it. Null when the source has no odds table (legacy, milestone, import).
      */
     fun odds(pull: String?, luck: Int, rarity: Rarity, poolSize: Int = Stickers.ofRarity(rarity).size): Pair<Double, Double>? {

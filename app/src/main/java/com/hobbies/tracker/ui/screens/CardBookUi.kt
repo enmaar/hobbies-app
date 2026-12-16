@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +84,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * P5-12 + P5-13 (design §3.5/§3.6, D231 tile on Hero, D232 look, D234 spoilers, D343 build picks): the card book.
+ * P5-12 + P5-13 (design §3.5/§3.6, D231 tile on Hero, D232 look, D234 spoilers, D346 build picks): the card book.
  * Unified book with collection views, filters, search, set progress, the nine-card cabinet, card inspection with honest
  * history, and spoiler covers. Free local six-tier frames (D233: AI art arrives later through the picture queue).
  */
@@ -190,10 +191,12 @@ fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolea
     val tier = tierOf(e.rarity)
     val lit = e.owned && !e.locked
     val shape = RoundedCornerShape(if (big) 22.dp else 12.dp)
-    val moving = lit && tier >= Rarity.EPIC.ordinal && LocalMotion.current == MotionLevel.FULL
+    // Pulse and sparkles only with FULL motion AND the holographic setting on FULL (Settings > Look; SOFT/OFF = still frame).
+    val holo = com.hobbies.tracker.ui.theme.LocalUi.current.holoPref
+    val moving = lit && tier >= Rarity.EPIC.ordinal && LocalMotion.current == MotionLevel.FULL && holo == com.hobbies.tracker.data.HoloPref.FULL
     val time: State<Float>? = if (moving) rememberInfiniteTransition(label = "card").animateFloat(0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "t") else null
     val spoken = when {
-        e.locked -> "Hidden card, ${e.rarity.label}. Tap to reveal."
+        e.locked -> "Hidden card, ${e.rarity.label}" + if (onOpen != null) ". Tap to open." else ""
         !e.owned -> "Missing card, ${e.rarity.label}"
         else -> "${e.name}, ${e.rarity.label}" + if (e.count > 1) ", ${e.count} copies" else ""
     }
@@ -279,7 +282,10 @@ private fun DrawScope.sparkles(col: Color, tier: Int, t: Float, seed: Int) {
 fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val e = remember(st, id) { CardShelf.entries(st).firstOrNull { it.id == id } } ?: run { onClose(); return }
+    val e = remember(st, id) { CardShelf.entries(st).firstOrNull { it.id == id } }
+    // The card can vanish while open (a restore or an online replacement): close from an effect, never while drawing.
+    LaunchedEffect(e == null) { if (e == null) onClose() }
+    if (e == null) return
     val drag = remember { mutableStateOf<Offset?>(null) }
     var confirmReveal by remember { mutableStateOf(false) }
     fun change(f: (RpgState) -> com.hobbies.tracker.rpg.CardBook?) {
@@ -311,7 +317,7 @@ fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
                 Text("${e.rarity.label} · ${CardShelf.label(e.collection)}" + if (e.count > 1) " · ×${e.count}" else "", color = Color(e.rarity.color), fontSize = 13.sp)
                 Row {
                     val inCab = id in st.cards.fav
-                    TextButton(onClick = { change { s -> CardShelf.toggleFav(s, id) } }, enabled = inCab || st.cards.fav.size < Cards.FAV_MAX) {
+                    if (inCab || e.owned) TextButton(onClick = { change { s -> CardShelf.toggleFav(s, id) } }, enabled = inCab || st.cards.fav.size < Cards.FAV_MAX) {
                         Text(if (inCab) "Remove from cabinet" else "Add to cabinet")
                     }
                     if (inCab) {

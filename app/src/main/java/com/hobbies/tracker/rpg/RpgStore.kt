@@ -661,7 +661,7 @@ class RpgStore(private val context: Context) {
     }
 
     /**
-     * P5-12/13 (D343): a card book display change (favourites cabinet, revealed spoiler card, spoiler mode), bound to
+     * P5-12/13 (D346): a card book display change (favourites cabinet, revealed spoiler card, spoiler mode), bound to
      * [token] (a restore or an online replacement voids it). [f] returns null = refused. Only `cards.fav`, `cards.seen` and
      * `cards.spoil` may change: no count, record, claim or ledger entry; and only once the card book has rolled out.
      */
