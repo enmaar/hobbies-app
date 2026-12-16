@@ -619,6 +619,17 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   mismatch is released with the reason "documented free refusal" though nothing was sent (own reason text would read
   better); `rehearse()` keeps bytes in memory only, so the lab wiring PR must save each picture (log/artifact) as it
   arrives. | P5-PICb2 (rehearsal bytes: the lab PR) | Open
+- **P5-PICb1 ChatGPT closeout (7.6, F01-F06 fixed; internal verify 9.2 / 9.2), known limits:** (1) a non-zero
+  `output_tokens_details.text_tokens` (text output, reported for some image models) has no price on these routes, so such
+  an answer is HELD for reconciliation: before the paid rehearsal, check a real answer's usage shape; a text-output price
+  needs an owner price card. (2) The independent replay does not re-check an INTENT_FX entry's account/approval against
+  its intent, nor recompute the INTENT row's own worst case (the head anchor and `compareWithLive` catch both against
+  the live journal). (3) The replay judges freshness by the entry's write time: a refresh at exactly Brussels midnight
+  could be a false alarm. (4) The replay refuses prices printed in exponent form or with more than 12 decimals (all
+  routes use plain strings). (5) A journal upgraded with the pre-closeout P5-PICb1 functions would be refused by
+  `upgrade()` (none exists: the lab upgrade runs after merge). (6) The P4-10 lab adapter's own `costFromUsage`
+  (`openai-provider.mjs`) still coerces with `Number()` (predates this batch; harden when that tool is next used).
+  | P5-PICb2 (1: before the rehearsal) | Open
 
 ## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
 Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.

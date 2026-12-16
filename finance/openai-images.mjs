@@ -43,7 +43,7 @@ const USAGE_TOTALS = ["input_tokens", "output_tokens", "total_tokens"];
  * Exact decimal cost (USD, 9 places) from an answer's usage at the route's own prices; null when not attributable.
  * ChatGPT closeout F01: strict. Every count must be a JSON non-negative safe integer (a string, boolean, null,
  * fraction or huge number is refused, never coerced); input_tokens must equal text + image; output_tokens_details,
- * when present, may only hold image_tokens equal to output_tokens; total_tokens, when present, must equal input +
+ * when present, holds image_tokens equal to output_tokens and at most text_tokens = 0; total_tokens, when present, must equal input +
  * output; any other "*_tokens" count at the top level (a kind this route has no price for) is refused. null means
  * "unknown usage": the Gateway holds the try at its full worst case until reconciliation (fin.settle_from_usage), so
  * unknown usage can never settle as a zero cost. Usage above the route's maxima is priced in full: the settlement
@@ -59,7 +59,10 @@ export function costFromUsage(route, u) {
   if (inTotal !== t + i) return null;
   if (u.output_tokens_details !== undefined) {
     const od = u.output_tokens_details;
-    if (!plainObject(od) || Object.keys(od).some((k) => k !== "image_tokens") || count(od.image_tokens) !== o) return null;
+    // OpenAI documents image_tokens and text_tokens here. Text output has no price on these routes: text_tokens must
+    // be 0 (a non-zero count is held for reconciliation until the owner approves a text-output price).
+    if (!plainObject(od) || Object.keys(od).some((k) => k !== "image_tokens" && k !== "text_tokens") || count(od.image_tokens) !== o) return null;
+    if (od.text_tokens !== undefined && od.text_tokens !== 0) return null;
   }
   if (u.total_tokens !== undefined && count(u.total_tokens) !== inTotal + o) return null;
   if (Object.keys(u).some((k) => /_tokens$/.test(k) && !USAGE_TOTALS.includes(k))) return null;

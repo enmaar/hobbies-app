@@ -47,11 +47,11 @@ export function rehearsalJob(n, attempt = 1, jobId) {
   return j;
 }
 
-/** The four corners of a complete, valid RGBA PNG are fully transparent: true / false; null if it is not one. */
+/** A complete, valid PNG with alpha has its four corners fully clear and its border almost clear: true / false; null if not one. */
 export function cornersClear(png) {
   const info = decodePng(png);
-  if (!info || info.colorType !== 6) return null;
-  return info.cornersClear;
+  if (!info || !info.hasAlpha) return null;
+  return info.cornersClear && info.borderMax < 16;
 }
 
 /**
@@ -83,7 +83,7 @@ export async function rehearse(ctx) {
       // Closeout F03: a picture whose corners are not clear is never counted as a clean delivery (the Gateway already
       // refuses one; this is the second, independent check). The run stops here.
       log(`picture ${n}: delivered but its corners are not transparent; the rehearsal stops here`);
-      results.push({ n, attempt: 0, answer: "CORNERS_NOT_CLEAR", charged: true });
+      results.push({ n, attempt: 0, answer: "CORNERS_NOT_CLEAR", charged: true, sha: r.asset.sha256 });
       break;
     }
     log(`picture ${n}: delivered, ${r.asset.width}x${r.asset.height}, corners transparent: yes`);

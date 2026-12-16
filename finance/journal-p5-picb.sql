@@ -108,7 +108,7 @@ language sql stable security definer set search_path = fin, pg_catalog as $$
   select case when count(*) = 1 and bool_and(not revoked and account = 'INITIAL/CREATION' and amount_cents = 50
                    and provider_account = 'openai:hobbies-lab' and model = 'gpt-image-2.5-flare' and categories = array['hero']
                    and max_request_cents = 25 and max_requests = 6 and max_attempts = 2 and not standing
-                   and valid_until - valid_from = interval '7 days')
+                   and extract(epoch from valid_until - valid_from) = 7 * 86400)
               then min(id) end
   from fin.v_approval where source = 'P5-PICb1 rehearsal (D527)'
 $$;

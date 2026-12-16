@@ -61,3 +61,16 @@ Round 1 (fresh-context, R1–R6 checklist): A 9.1, B 8.6. Taken:
 Known, deferred (`DEFERRED.md`): B-7 (alpha check reads the current route request), A-5 (freeze recognised by reason text).
 Round 2 (fixes only): A 9.3, B 9.3, accepted. Nits applied without another round: `cornersClear` refuses an unknown PNG
 filter type; rehearsal header wording. Lows to `DEFERRED.md` (local-mismatch reason text; rehearsal bytes saved by the lab PR).
+
+## External review closeout (ChatGPT 7.6 BLOCK, F01-F06)
+Failing first: 6 new tests failed on the old code (`/mnt/project-files/p5-picb/closeout-failing-first.txt`, project files).
+| # | Fix | Where |
+|---|---|---|
+| F01 | Usage counts must be JSON non-negative safe integers (no coercion); input = text + image, output details = image tokens (text tokens only 0), total = input + output, unknown token kinds refused. Unknown usage is HELD at the worst case (never a 0-cent settlement); usage above the maxima settles in full and freezes (existing safeguard). 15 bad shapes end to end. | `finance/openai-images.mjs` |
+| F02 | `fin.approve_rehearsal_d527(words)`: one envelope ever, under the journal lock, fixed identity and limits; `fin.rehearsal_approval()` returns it only when exactly one, unrevoked, with the D527 limits; `rehearse()` runs only on it. 5 simultaneous approvals → 1; changed source, spoofed limits and unrelated ids refused, nothing sent. | `finance/journal-p5-picb.sql`, `finance/lab-p5-picb.mjs`, `finance/install.mjs` |
+| F03 | `finance/png.mjs` decodes the whole file (CRCs, chunk order, exact bounded inflate, filters) and measures alpha; a request route needs its exact size; a transparent route needs clear corners, a clear border and a figure. Header-only, truncated, damaged, wrong-size, opaque RGBA, empty and clear-corners-only pictures are billed failures; try 2 delivers. The rehearsal never counts a picture whose corners are not clear. | `finance/png.mjs`, `finance/product.mjs`, `finance/lab-p5-picb.mjs` |
+| F04 | The replay recomputes the worst case exactly (BigInt) from the intent's stored prices and fee and checks previous fields, status, frozen, real and then-fresh date, 15 % band; 10 hash-consistent forged journals refused. | `finance/verify.mjs` |
+| F05 | ECB file read as strict XML (no comments/DOCTYPE/CDATA/entities, nesting, one dated cube, its one USD child, real dates, plain decimal); timeout, cache and no fallback kept. | `finance/fx.mjs` |
+| F06 | `finance/deno-tool/package-lock.json` tracked (sha512 per package; test pins it); exact CI commands run green from a clean checkout (`closeout-clean-checkout-run.txt`). | `finance/tests/p5-picb.test.mjs` |
+
+Evidence: all finance suites green under Node and Deno 2.9.9 (p5-picb 22, p5-pic 18, p4-13 51, closeout 44, p4-10 21, ...), `deno check` and storage 5/5. Internal verification of the closeout: 9.2 / 9.2 (accepted); their small follow-ups applied without another round (zero text-output count accepted, whole-border cut-out check, grey+alpha in the rehearsal check, DST-proof 7-day check). Known limits: `DEFERRED.md`. No app code changed: the emulator run on d8eaaf7 stays valid.

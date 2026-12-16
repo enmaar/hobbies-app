@@ -64,7 +64,7 @@ export function decodePng(bytes) {
     if (raw.length !== want) return null;                      // exactly the size the header promises
     const hasAlpha = ct === 4 || ct === 6;
     let prev = new Uint8Array(stride), line = new Uint8Array(stride);
-    let opaquePixels = 0, clearPixels = 0;
+    let opaquePixels = 0, clearPixels = 0, borderMax = 0;
     const corner = [];
     for (let y = 0; y < h; y++) {
       const base = y * (stride + 1), f = raw[base];
@@ -79,23 +79,27 @@ export function decodePng(bytes) {
       }
       if (hasAlpha) {
         for (let x = ch - 1; x < stride; x += ch) { const al = line[x]; if (al === 255) opaquePixels++; else if (al === 0) clearPixels++; }
-        if (y === 0 || y === h - 1) corner.push(line[ch - 1], line[stride - 1]);
+        if (y === 0 || y === h - 1) {
+          corner.push(line[ch - 1], line[stride - 1]);
+          for (let x = ch - 1; x < stride; x += ch) borderMax = Math.max(borderMax, line[x]);
+        } else borderMax = Math.max(borderMax, line[ch - 1], line[stride - 1]);
       }
       const t = prev; prev = line; line = t;
     }
-    return { width: w, height: h, colorType: ct, hasAlpha, opaquePixels, clearPixels,
+    return { width: w, height: h, colorType: ct, hasAlpha, opaquePixels, clearPixels, borderMax,
       cornersClear: hasAlpha && corner.length === 4 && corner.every((v) => v === 0) };
   } catch { return null; }
 }
 
 /**
- * D318 cut-out check on a decoded picture: an alpha channel, all four corners fully transparent (the background is
- * really gone), and some fully opaque pixels (there is a figure). Returns the problem or null.
+ * D318 cut-out check on a decoded picture: an alpha channel, all four corners fully transparent, the whole one-pixel
+ * border (almost) clear (alpha below 16: the background is really gone, not just rounded corners), and some fully
+ * opaque pixels (there is a figure). Returns the problem or null.
  */
 export function cutoutProblem(info) {
   if (!info) return "not a valid picture";
   if (!info.hasAlpha) return "the picture has no transparency";
-  if (!info.cornersClear) return "the picture's background is not transparent";
+  if (!info.cornersClear || info.borderMax >= 16) return "the picture's background is not transparent";
   if (info.opaquePixels === 0) return "the picture is empty";
   return null;
 }

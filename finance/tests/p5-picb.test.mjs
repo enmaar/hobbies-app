@@ -41,8 +41,9 @@ function png(alpha, seed = 1, w = 1024, h = 1024, edgesClear = alpha) {
   const bpp = alpha ? 4 : 3;
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
   const row = Buffer.alloc(1 + w * bpp); for (let x = 0; x < w; x++) { row[1 + x * bpp] = seed & 255; if (alpha) row[4 + x * bpp] = x === 0 || (edgesClear && x === w - 1) ? 0 : 255; }
+  const clearRow = Buffer.alloc(1 + w * bpp);   // a cut-out's top and bottom rows: fully transparent
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk("IEND", Buffer.alloc(0))]);
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, (_, y) => (edgesClear && (y === 0 || y === h - 1) ? clearRow : row))))), chunk("IEND", Buffer.alloc(0))]);
 }
 
 /** A fake OpenAI images endpoint: records every request, answers with [pngOf()] and fixed token counts. */
@@ -473,6 +474,7 @@ const BAD_USAGES = [
   ["no input breakdown", () => { const u = GOOD_USAGE(); delete u.input_tokens_details; return u; }],
   ["output breakdown that does not add up", () => ({ ...GOOD_USAGE(), output_tokens_details: { image_tokens: 500 } })],
   ["an unpriced output kind", () => ({ ...GOOD_USAGE(), output_tokens_details: { image_tokens: 600, text_tokens: 40 } })],
+  ["an unknown output kind", () => ({ ...GOOD_USAGE(), output_tokens_details: { image_tokens: 600, audio_tokens: 0 } })],
   ["grand total that does not add up", () => ({ ...GOOD_USAGE(), total_tokens: 1 })],
   ["an unknown token kind", () => ({ ...GOOD_USAGE(), reasoning_tokens: 50 })],
   ["usage not an object", () => "660"],
@@ -481,6 +483,7 @@ const BAD_USAGES = [
 test("closeout F01: usage numbers are strict (no coercion, consistent totals); unknown usage is never a zero-cost settlement", async () => {
   const route = ROUTES.routes.find((r) => r.id === "openai-lab-flare-rehearsal");
   eq(costFromUsage(route, GOOD_USAGE()), "0.018300000", "a well-formed answer is priced exactly");
+  eq(costFromUsage(route, { ...GOOD_USAGE(), output_tokens_details: { image_tokens: 600, text_tokens: 0 } }), "0.018300000", "a documented zero text-output count is fine");
   for (const [why, u] of BAD_USAGES) eq(costFromUsage(route, u()), null, why + ": not attributable");
 });
 
@@ -556,6 +559,12 @@ function opaqueRgba() { // colour type 6, every pixel alpha 255
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
     chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk("IEND", Buffer.alloc(0))]);
 }
+function roundedCard() { // an opaque box whose only transparent pixels are its four corners: not a cut-out
+  const w = 1024, h = 1024; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const row = Buffer.alloc(1 + w * 4, 255); row[0] = 0; const edge = Buffer.from(row); edge[4] = 0; edge[w * 4] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, (_, y) => (y === 0 || y === h - 1 ? edge : row))))), chunk("IEND", Buffer.alloc(0))]);
+}
 function badCrc() { const b = Buffer.from(png(true, 9)); const idat = pngParts(b).find((p) => p.type === "IDAT"); b[idat.off + 8 + 2] ^= 0xff; return b; }
 function emptyPicture() { // transparent everywhere: no figure at all
   const w = 1024, h = 1024; const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
@@ -566,7 +575,7 @@ function emptyPicture() { // transparent everywhere: no figure at all
 
 test("closeout F03: header-only, truncated, damaged, wrong-size, opaque-RGBA and empty pictures are billed failures; try 2 delivers a real cut-out", async () => {
   const cases = [["header only", headerOnly], ["truncated", () => png(true, 3).subarray(0, 400)], ["damaged data (CRC)", badCrc],
-    ["wrong size for the route", () => png(true, 4, 512, 512)], ["opaque RGBA", opaqueRgba], ["empty (no figure)", emptyPicture]];
+    ["wrong size for the route", () => png(true, 4, 512, 512)], ["opaque RGBA", opaqueRgba], ["empty (no figure)", emptyPicture], ["a box with clear corners only", roundedCard]];
   let next = null;
   const t = await paidSetup({ fake: fakeOpenAI({ pngOf: () => next() }), amount: 1000, maxRequests: 40 });
   try {
