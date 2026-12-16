@@ -353,15 +353,20 @@ class P506aTest {
         assertTrue(st.stable.encounters.isNotEmpty())
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(27, ok.data.version) // P6-01a turn 2: 27 (story version 2)
+        assertEquals(28, ok.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse(BackupCheck.inspect(text, true, current = 21) is Inspection.Ok)
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), RpgState(heroClass = "MONK"), PortableSettings(), true, "test", t0))
         val stable = ((BackupCheck.inspect(plain, true) as Inspection.Ok).data.rpg as JsonObject)["stable"] as JsonObject
         assertFalse(stable.containsKey("encounters") || stable.containsKey("encountersFrom"))
-        // An online copy without the fights (written back by an older app) never wipes them.
+        // P7-04a (D532): an online copy without the fights is only noted on the writer phone (the merge path is retired);
+        // taken over through the contract, fights, stamp, gold and claims come as one set and the phone's fights are in
+        // the checked kept copy first.
         val remote = st.copy(stable = st.stable.copy(encounters = emptyMap(), encountersFrom = 0), gold = st.gold + 1)
-        assertEquals(st.stable.encounters, RewardRound.mergeRemote(st, remote).stable.encounters)
+        val d = TestReplace.book(st, remote)
+        assertTrue(d.ok)
+        assertEquals(remote.stable.encounters, d.state.stable.encounters); assertEquals(remote.gold, d.state.gold); assertEquals(remote.claimed, d.state.claimed)
+        assertEquals(st.stable.encounters, d.kept!!.stable.encounters)
     }
 
     @Test fun anOlderFormatBackup_restoresWithEncountersOff() {

@@ -325,13 +325,13 @@ class CloudSync(
         if (testServer != null) {
             // Hobbies Test with the isolated test server: no automatic syncing, no live channel, no background work;
             // the emulator check calls [syncNow] itself, so every step is predictable.
-            rpg.setReadOnly(engine.state.heroElsewhere)
+            rpg.setReadOnly(engine.state.heroElsewhere || engine.state.heroNewer)
             scope.launch { runCatching { publish(false, null) } }
             return
         }
         if (!CloudConfig.isSetUp) return
         // B04b: the hero stays read-only after a restart while another device is its writer.
-        rpg.setReadOnly(engine.state.heroElsewhere)
+        rpg.setReadOnly(engine.state.heroElsewhere || engine.state.heroNewer)
         // P4-06 closeout: the phone's number floors start from the saved sync state inside the first new number itself
         // (Repository), so nothing has to run first at start-up.
         scope.launch { runCatching { publish(false, null) } }

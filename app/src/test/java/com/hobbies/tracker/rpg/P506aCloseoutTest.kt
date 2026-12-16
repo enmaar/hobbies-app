@@ -85,30 +85,34 @@ class P506aCloseoutTest {
         assertTrue(!Encounters.on(StableRewards(encountersFrom = p.now + day), p.now))
     }
 
-    // ------------------------------------------------------------------ F02 merge, both directions
+    // ------------------------------------------------------------------ F02 online copies (P7-04a: replace only, D532)
 
-    @Test fun f02_mergeKeepsTheNewerFights_theirStampAndBossRuns_inBothDirections() {
+    @Test fun f02_replaceTakesFightsStampBossRunsAndClaimsAsOneSet_inBothDirections_andKeepsThePhonesCopy() {
         val p = twoFights()
         val full = p.st
         val bare = full.copy(stable = full.stable.copy(encounters = emptyMap(), encountersFrom = 0, bosses = full.stable.bosses - "1:s2"))
-        // Local migrated hero without fights, online copy with them.
-        val m1 = RewardRound.mergeRemote(bare, full).stable
+        // Local migrated hero without fights, online copy with them: fights, stamp and boss runs come over together.
+        val m1 = TestReplace.pure(bare, full).stable
         assertEquals(full.stable.encounters, m1.encounters)
         assertEquals(full.stable.encountersFrom, m1.encountersFrom)
         assertNotNull(m1.bosses["1:s2"])
-        // And the other way round.
-        val m2 = RewardRound.mergeRemote(full, bare).stable
-        assertEquals(full.stable.encounters, m2.encounters)
-        assertNotNull(m2.bosses["1:s2"])
-        // Both have fight 1; only the online copy has the freeze and fight 2: the further one wins.
+        // The other way round: the online writer's copy (no fights) is taken as one set with its claims; the phone's fights
+        // are in the checked kept copy first (never lost), and nothing of the two is mixed.
+        val d = TestReplace.book(full, bare.copy(claimed = full.claimed - full.claimed.filter { it.startsWith("enc:") }.toSet()))
+        assertTrue(d.ok)
+        assertEquals(bare.stable.encounters, d.state.stable.encounters)
+        assertNull(d.state.stable.bosses["1:s2"])
+        assertTrue(d.state.claimed.none { it.startsWith("enc:") })
+        assertEquals(full.stable.encounters, d.kept!!.stable.encounters)
+        // Both have fight 1; only the online copy has the freeze and fight 2: the online one is taken whole.
         val older = full.copy(stable = full.stable.copy(encounters = mapOf("1" to listOf(full.stable.encounters["1"]!!.first().copy(frozenDrops = -1))), bosses = full.stable.bosses - "1:s2"))
-        val m3 = RewardRound.mergeRemote(older, full).stable
+        val m3 = TestReplace.pure(older, full).stable
         assertEquals(full.stable.encounters, m3.encounters)
-        // A damaged online copy is ignored.
+        // A damaged online copy is never mixed with the phone's fights (one source; the writer phone never writes one).
         val bad = full.copy(stable = full.stable.copy(encounters = mapOf("1" to full.stable.encounters["1"]!!.map { it.copy(id = "enc:9:s1") })))
-        assertEquals(bare.stable.encounters, RewardRound.mergeRemote(bare, bad).stable.encounters)
-        // The merged phone goes on without paying anything twice.
-        p.st = RewardRound.mergeRemote(bare.copy(claimed = full.claimed), full)
+        assertEquals(bad.stable.encounters, TestReplace.pure(bare, bad).stable.encounters)
+        // The phone that took the online hero goes on without paying anything twice.
+        p.st = TestReplace.pure(bare.copy(claimed = full.claimed), full)
         val before = p.st.claimed
         p.later(); p.round()
         assertTrue(p.seg1Claims(1).size <= p.fights(1).first().frozenDrops)

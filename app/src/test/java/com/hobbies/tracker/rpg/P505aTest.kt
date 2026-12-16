@@ -261,7 +261,7 @@ class P505aTest {
         st = Shop.home(st, t0)!!
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(27, ok.data.version) // P6-01a turn 2: 27 (story version 2)
+        assertEquals(28, ok.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse(BackupCheck.inspect(text, true, current = 20) is Inspection.Ok)
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), base(), PortableSettings(), true, "test", t0))
@@ -292,7 +292,9 @@ class P505aTest {
         var local = Wardrobe.noteVersion(on(withHero(base())), 1)
         local = Wardrobe.attach(local, 1, Wardrobe.BASE, t0, "x", ::wlk, "evo.$hid.v1.base", 1, "%064x".format(3))
         val remote = local.copy(wardrobe = WardrobeState(), gold = 5)
-        assertEquals(local.wardrobe, RewardRound.mergeRemote(local, remote).wardrobe)
+        // P7-04a (D532): the contract's replace keeps the phone's whole wardrobe when the online one is empty.
+        assertEquals(local.wardrobe.copy(buy = null), TestReplace.pure(local, remote).wardrobe)
+        assertEquals(local.wardrobe.copy(buy = null), TestReplace.book(local, remote).state.wardrobe)
         val other = WardrobeState(v = 1, from = t0, peak = WardrobePeak(4, 1, 2), shown = mapOf("weapon" to "4"))
         val r = Wardrobe.forReplace(local.wardrobe, other)
         assertEquals(local.wardrobe.looks, r.looks)

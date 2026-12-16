@@ -46,7 +46,7 @@ p505a "an older look can be worn and is drawn" "$(val "$r" WEAR)/$(val "$r" FIGU
 p505a "online: worn tiers yes, nothing about fitness" "$(val "$r" CLOUD_WORN)/$(val "$r" CLOUD_FIT)" "true/false"
 r=$(hook --es test_p505a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
 p505a "backup format 21 holds the wardrobe; a format-20 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
-r=$(hook --es test_p505a "merge"); p505a "an online copy without the wardrobe never wipes it (merge)" "$(val "$r" MERGE_KEEPS)" "true"
+r=$(hook --es test_p505a "merge"); p505a "an online copy without the wardrobe never wipes it (online replacement, P7-04a)" "$(val "$r" MERGE_KEEPS)" "true"
 r=$(hook --es test_p505a "strip,pump"); echo "$r" | grep -E "^(READY|LOOKS|EVO_JOBS)="
 p505a "looks the save lost are re-attached from their jobs, nothing asked again" "$(val "$r" READY)/$(val "$r" LOOKS)/$(val "$r" EVO_JOBS)" "$nt/$nt/$nt"
 r=$(hook --es test_p505a "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ACTIVE|AUDIT)="

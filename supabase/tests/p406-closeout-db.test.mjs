@@ -214,7 +214,7 @@ await check("C5 web: a minimum version that rises while the page is open stops t
   const u = await newUser();
   await writeAs(u, { p_writes: [{ kind: "item", id: "43", mode: "create", data: item(43) }] });
   const w = webPage(u); await w.p.loadAll();
-  await su("update public.hobbies_wire set wire = 2, wire_min = 2");
+  await su("update public.hobbies_wire set wire = 3, wire_min = 3");
   try {
     const before = await snap(u);
     const writes0 = w.counts.write;
