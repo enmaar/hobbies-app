@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
         if (id > 0) pendingItem = id
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            it == "week" || it == "library" || it == "releases" || it == "habits" || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            it == "week" || it == "library" || it == "releases" || it == "habits" || (it == "yearproof" && BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -377,7 +377,9 @@ class MainActivity : ComponentActivity() {
                         LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
                     }
                 }
-                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }) }
+                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("yearproof") }) }
+                // P6-10 proof (Hobbies Test only): the year in review, read only.
+                composable("yearproof") { com.hobbies.tracker.ui.screens.YearReviewProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
                 composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
                 composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
                 composable("week") { WeekScreen(onBack = { nav.popBackStack() }) }

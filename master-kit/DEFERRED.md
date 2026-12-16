@@ -650,6 +650,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## Sign-in link check (D340), 2026-12-15 (for P7-09)
 - Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
 - Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
+## P6-10p (year in review proof), review lows, 2026-12-16 (for the real P6-10 build)
+- Smoke section name: the design says `review`; the proof uses `P6-10`. The build picks one.
+- Yearly goals are read only in the proof; the design wants them editable from the year view (P5-02 goals with a 31 Dec date).
+- Tales are built from counts only; the design wants unlocked story events (G14, P5-01 canon) with the template text as fallback.
+- Locale: the tales use English month names while the page uses the phone's locale. Pick one.
+- The year path allocates Paths and Brushes every frame, and the Android 12+ blur layer redraws each frame: cache them with `drawWithCache` in the product renderer.
+- Replaying a typed-in title moves `finishedAt`, so without run records the typed-in mark is lost (the records path keeps it).
+- Months use game days (design §3) and the existing Monthly recap uses calendar days, so 00:00–04:00 logs on the 1st can land in a different month. Align them in the build.
+- There is no fixture with private-box data in the export test yet (AC5). Add it in the build together with the real share image.
 
 ## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
 - **Before `msFrom` is ever stamped (numbers card):** milestones judge the current boss %; freeze the denominator per run (or record the crossing log) so a metadata change (e.g. fewer total chapters) grants nothing new (design §3.3/AC3); give milestone cards their vault line / calm handling (D187/D188, §3.8) and a celebration; stamp `msFrom` from a fixed owner value so an exact restore of an older file can't switch them off silently. (Reviews A-F2, B-F5.)
