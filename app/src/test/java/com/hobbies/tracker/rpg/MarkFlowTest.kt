@@ -174,7 +174,7 @@ class MarkFlowTest {
 
     /**
      * A mark that starts in the middle of a replacement (after the guard was told, before the new hero is published)
-     * still shows the old hero: it must never take a token that is valid for the new hero. [Recovering.recoverVia] swaps
+     * still shows the old hero: it must never take a token that is valid for the new hero. [Recovering.recover] swaps
      * the hero through the real [MarkGuard.replacing], as [RpgStore.replaceFromCloud] does.
      */
     @Test fun f01R_aMarkStartingMidReplacement_neverLandsOnTheNewHero() = runBlocking {

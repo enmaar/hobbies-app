@@ -183,7 +183,13 @@ private fun WorldLayers() {
     val set = ArtLab.SETS[ArtLabState.set]
     val back = rememberLabImage(set, "region-back")
     val mid = rememberLabImage(set, "region-mid")
-    val drift by rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse), label = "x")
+    val wave by rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse), label = "x")
+    // DEFERRED P4-10 A8: follow the app's motion setting (Calm drifts less, Off stands still).
+    val drift = when (com.hobbies.tracker.ui.fx.LocalMotion.current) {
+        com.hobbies.tracker.ui.fx.MotionLevel.FULL -> wave
+        com.hobbies.tracker.ui.fx.MotionLevel.CALM -> wave * 0.4f
+        com.hobbies.tracker.ui.fx.MotionLevel.OFF -> 0f
+    }
     Box(Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(Space.xs)).background(C.Line)) {
         back?.let { Image(it, "region-back", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1.5f).graphicsLayer { scaleX = 1.04f; scaleY = 1.04f; translationX = drift * 4f }) }
         mid?.let { Image(it, "region-mid", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1.5f).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f; translationX = drift * 18f }) }

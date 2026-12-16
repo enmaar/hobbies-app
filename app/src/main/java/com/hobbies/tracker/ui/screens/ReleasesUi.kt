@@ -234,7 +234,7 @@ fun ReleaseCard(i: Item, state: AppState) {
                                 scope.launch {
                                     // Closeout round 2: refused when this title was replaced meanwhile (a restore).
                                     if (ReleaseStore.link(ctx, i, cand.link)) {
-                                        state.toast("Linked. Checking…")
+                                        state.toast(Releases.linkedToast(i, w))
                                         runCatching { checkOne(ctx, i) }
                                     }
                                 }
