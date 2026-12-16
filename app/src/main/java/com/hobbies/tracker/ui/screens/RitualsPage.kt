@@ -30,6 +30,7 @@ import com.hobbies.tracker.rituals.Rituals
 import com.hobbies.tracker.ui.components.CardTitle
 import com.hobbies.tracker.ui.components.ChoiceRow
 import com.hobbies.tracker.ui.components.HCard
+import com.hobbies.tracker.ui.components.LocalCardTitles
 import com.hobbies.tracker.ui.components.Note
 import com.hobbies.tracker.ui.components.PrimaryButton
 import com.hobbies.tracker.ui.components.Status
@@ -68,7 +69,9 @@ fun LazyListScope.ritualsItems() {
         val ctx = LocalContext.current
         LaunchedEffect(Unit) { RitualEngine.load(ctx) }
         HCard {
-            CardTitle("Rituals", "Gentle nudges you choose yourself: \"manga after dinner\". At most one a day, silent, never at night, at bedtime or while driving, and never a guilt trip.")
+            // D560: on its own Settings page the top bar already says "Rituals", so the card keeps only its explanation.
+            val intro = "Gentle nudges you choose yourself: \"manga after dinner\". At most one a day, silent, never at night, at bedtime or while driving, and never a guilt trip."
+            if (LocalCardTitles.current) CardTitle("Rituals", intro) else Note(intro)
             val on = RitualEngine.state.rituals.count { it.active }
             StatusPill(
                 when { RitualEngine.state.rituals.isEmpty() -> "Off: nothing will remind you until you make one"; on == 0 -> "Every ritual is paused or off"; else -> "$on on · at most one nudge a day" },
