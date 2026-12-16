@@ -120,13 +120,14 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     var sectionKey by rememberSaveable { mutableStateOf(HeroSection.OVERVIEW.key) }
     // A deep link ("hero/stickers") opens that part once.
     val tab = HeroSection.of(sectionKey) ?: HeroSection.OVERVIEW
-    var opened by remember { mutableStateOf<Sticker?>(null) }
+    var opened by remember { mutableStateOf<String?>(null) }
+    val cardPicks = rememberCardBookPicks()
     var breakDialog by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     if (tab == HeroSection.STICKERS || tab == HeroSection.SHOP) TiltEffect()
-    opened?.let { o -> StickerDetail(o, st.stickers[o.id] ?: 0) { opened = null } }
+    opened?.let { o -> CardDetail(st, o, state) { opened = null } }
     if (breakDialog) BreakDialog(prefs, hero.freezesLeft, onShop = { sectionKey = HeroSection.SHOP.key }) { breakDialog = false }
     // B15: Back (and Android's predictive back) from a part returns to the overview first, then leaves the tab.
     // The tiles come back into view, so you see where you are.
@@ -255,7 +256,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
             HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly)
             HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
-            HeroSection.STICKERS -> stickerBook(st) { opened = it }
+            HeroSection.STICKERS -> cardBook(st, cardPicks, System.currentTimeMillis()) { opened = it }
         }
     }
 }
@@ -916,49 +917,6 @@ private fun SkillsCard(h: Hero, state: AppState) {
     }
 }
 
-/**
- * The sticker book: one big book with every game mixed together, grouped by rarity (rarest at the top).
- * Drawn as list rows, so only the stickers on screen are drawn and animated.
- */
-@OptIn(ExperimentalLayoutApi::class)
-private fun LazyListScope.stickerBook(st: RpgState, onOpen: (Sticker) -> Unit) {
-    val all = Stickers.all
-    val have = all.count { (st.stickers[it.id] ?: 0) > 0 }
-    item(key = "sb-info") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Sticker book: $have of ${all.size}", color = C.Text, fontWeight = FontWeight.Bold)
-            // B15: the games wrap onto new rows instead of running off the screen edge.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StickerSet.entries.forEach { s ->
-                    val inSet = Stickers.inSet(s)
-                    if (inSet.isEmpty()) return@forEach
-                    val got = inSet.count { (st.stickers[it.id] ?: 0) > 0 }
-                    Box(Modifier.clip(RoundedCornerShape(50)).background(Color(s.frame).copy(alpha = 0.18f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("${s.short} $got/${inSet.size}", color = Color(s.frame), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            Text("Complete a game's stickers for its title and a widget frame. The coloured tag on each sticker shows its game. Tilt your phone to see the shine, tap a sticker you own to see it big.", color = C.Muted, fontSize = 12.sp)
-        }
-    }
-    Rarity.entries.reversed().forEach { r ->
-        val group = all.filter { it.rarity == r }
-        if (group.isEmpty()) return@forEach
-        val got = group.count { (st.stickers[it.id] ?: 0) > 0 }
-        item(key = "sb-h-${r.name}") {
-            Text("${r.label}  $got/${group.size}", color = Color(r.color), fontWeight = FontWeight.Bold)
-        }
-        group.chunked(3).forEachIndexed { i, row ->
-            item(key = "sb-${r.name}-$i") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { s -> Box(Modifier.weight(1f)) { StickerCard(s, st.stickers[s.id] ?: 0, onOpen = onOpen) } }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
 private val Rainbow = listOf(Color(0xFFFF4D6D), Color(0xFFFFA24D), Color(0xFFFFF15A), Color(0xFF6EE178), Color(0xFF4FE3FF), Color(0xFF5A7BFF), Color(0xFFC86BFF), Color(0xFFFF4D6D))
 
 /** The card border: one colour, or a rainbow for legendary stickers. */
@@ -1000,39 +958,6 @@ private fun StickerCard(s: Sticker, owned: Int, wide: Boolean = false, onOpen: (
 private fun GameTag(set: StickerSet) {
     Box(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(set.frame).copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
         Text(set.short, color = Color(set.frame), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
-/** A sticker shown big with the full effect. Drag a finger across it to move the shine. */
-@Composable
-private fun StickerDetail(s: Sticker, owned: Int, onClose: () -> Unit) {
-    val drag = remember { mutableStateOf<Offset?>(null) }
-    val col = Color(s.rarity.color)
-    Dialog(onDismissRequest = onClose) {
-        Column(
-            Modifier.clip(RoundedCornerShape(24.dp)).background(C.Bg).rarityBorder(s.rarity, true, RoundedCornerShape(24.dp))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            HoloSticker(
-                s, true,
-                Modifier.size(280.dp).pointerInput(s.id) {
-                    fun at(p: Offset) = Offset((p.x / size.width) * 3f - 1.5f, (p.y / size.height) * 3f - 1.5f) * 0.6f
-                    detectDragGestures(
-                        onDragStart = { drag.value = at(it) },
-                        onDragEnd = { drag.value = null },
-                        onDragCancel = { drag.value = null },
-                    ) { change, _ -> change.consume(); drag.value = at(change.position) }
-                },
-                override = drag,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(s.name, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text("${s.rarity.label} · ${s.kind.label} · ${s.set.short}" + if (owned > 1) " · ×$owned" else "", color = col, fontSize = 13.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(6.dp))
-            Text("Tilt your phone or drag across the sticker", color = C.Faint, fontSize = 12.sp)
-        }
     }
 }
 
