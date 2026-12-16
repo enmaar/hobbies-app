@@ -538,6 +538,14 @@ class P511Test {
         val fresh = Cards.forReplace(CardBook(), cloud.cards)
         assertEquals(granted.cards.cat, fresh.cat)
         assertNull(Cards.problem(hero().copy(cards = fresh)))
+        // A mismatched catalog line already there (a damaged online row) is replaced at the grant, never reused.
+        val i = item(5)
+        val e = Cards.entId("q25", 5, 1, 25)
+        val bad = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(cat = mapOf(Cards.cardOf(e) to CardCat("q75", "VERY_RARE", 9, "Other")))) }
+        var st = Cards.round(bad, listOf(boss(i, 20)), listOf(i), tm, null, calm = false, startOk = true)
+        st = Cards.note(Cards.round(st, listOf(boss(i, 30)), listOf(i), tm + min, null, calm = false, startOk = true), tm + min)
+        assertEquals("q25", st.cards.cat[Cards.cardOf(e)]!!.kind)
+        assertNull(Cards.problem(st))
     }
 
     // ------------------------------------------------------------------ through the real HeroBook (review F3)

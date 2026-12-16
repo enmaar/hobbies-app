@@ -449,7 +449,9 @@ object Cards {
             val old = s.cards.ents[id]
             val ent = old?.copy(revoked = false, at = now, day = day) ?: CardEnt(id, kind, item, ro.first, ro.second, cardOf(id), rarityOf(kind).name, now, day)
             val before = Ledger.ensure(s, now, "update")
-            val cat = s.cards.cat[ent.card] ?: CardCat(kind, ent.rarity, item, names[item].orEmpty().take(120))
+            // D338 fix check L2: an existing catalog line (e.g. from the online row) is reused only when it matches.
+            val cat = s.cards.cat[ent.card]?.takeIf { it.kind == ent.kind && it.item == ent.item && it.rarity == ent.rarity }
+                ?: CardCat(kind, ent.rarity, item, names[item].orEmpty().take(120))
             s = before.copy(
                 stickers = before.stickers + (ent.card to (before.stickers[ent.card] ?: 0) + 1),
                 claimed = before.claimed + id,
