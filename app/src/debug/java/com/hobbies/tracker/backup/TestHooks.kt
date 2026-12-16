@@ -89,14 +89,16 @@ import java.io.File
  *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
- *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
+ *   P6-10: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=…,welcome=1|0,breakdays=N (year in review; see P610Hooks)
  *   P7-02: test_p702 <steps> (ritual engine: reset, load, sample, day:, clock:, drive:, notify:, add:, fire, inapp, nottoday, opened, resume, off, remove, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
+ *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-01a: test_p601a get | on | on:all | run | off (story engine on the real hero, in memory; see P601aHooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
+ *   D385-D387 paid picture import: test_p5paidi reset | map | import | tampered | refresh | fault:<point> | restoreold | racerestore | ... (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P7-01: test_p701 <steps> (Discover: reset, load, refresh, offline, cat:, like, dislike:, clear, ask, someday, twice, preview, unadd:, ai, top:, daily:, get; see P701Hooks)
@@ -142,7 +144,7 @@ object TestHooks {
         "test_scene" to { _, arg, out -> P410mHooks.step(arg, out) },
         // P5-08p (D217): the companion rig proof beside the hero (see P508pHooks).
         "test_p508p" to { _, arg, out -> P508pHooks.step(arg, out) },
-        // P6-10 proof: the year in review page, read only (see P610Hooks).
+        // P6-10: the year in review page (see P610Hooks).
         "test_p610" to { app, arg, out -> P610Hooks.step(app, arg, out) },
         // P7-02: the ritual engine and its phone-only file (see P702Hooks).
         "test_p702" to { app, arg, out -> P702Hooks.step(app, arg, out) },
@@ -416,6 +418,10 @@ object TestHooks {
         "test_p601a" to { app, arg, out -> P601aHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
+        // P6-04a: characters talk on the real Hero screen (see P604aHooks).
+        "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
+        // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).
+        "test_p5paidi" to { app, arg, out -> P5PaidImportHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

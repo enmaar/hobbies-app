@@ -56,7 +56,7 @@ object SettingsRoutes {
      * must be listed here, or a deep link to it is silently ignored.
      */
     fun topRouteAllowed(route: String, isTest: Boolean): Boolean =
-        route in setOf("week", "library", "releases", "habits", "discover") || (route == "yearproof" && isTest)
+        route in setOf("week", "library", "releases", "habits", "year", "discover")
 
     /**
      * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =

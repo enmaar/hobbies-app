@@ -387,9 +387,9 @@ class MainActivity : ComponentActivity() {
                 }
                 // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
                 composable("discover") { com.hobbies.tracker.ui.screens.DiscoverScreen(onBack = { if (!nav.popBackStack()) nav.navigate("library") }) }
-                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("yearproof") }) }
-                // P6-10 proof (Hobbies Test only): the year in review, read only.
-                composable("yearproof") { com.hobbies.tracker.ui.screens.YearReviewProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
+                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }) }
+                // P6-10: the year in review (D266-D268).
+                composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
                 composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
                 composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
                 composable("week") { WeekScreen(onBack = { nav.popBackStack() }) }
