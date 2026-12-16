@@ -4021,7 +4021,8 @@ hook --es test_ui set: > /dev/null
 adb shell am force-stop $PKG
 village_route 8
 # The page state lives in the app process: set it after the restart (review), then let it rebuild.
-hook --es test_p605p set:mode=MAP,crowd=0,sky=dusk,weather=CLEAR,tour=0,companions=1,gate=1,tier=5,style=CINEMATIC > /dev/null
+# motion=FULL: the emulator runs at any hour, and quiet hours (21:00-04:00) rightly give a still frame (checked below).
+hook --es test_p605p set:mode=MAP,crowd=0,sky=dusk,weather=CLEAR,tour=0,companions=1,gate=1,tier=5,style=CINEMATIC,motion=FULL > /dev/null
 hook --es test_p605p select:none > /dev/null; sleep 5
 r=$(hook --es test_p605p get); echo "$r" | grep -E "^(MODE|SHOWN|ERROR|BUILDS|GATE_PAINTED|HERO_PAINTED)="
 p605p "the Hobbies Test may show the village" "$(val "$r" ALLOWED)" "true"
@@ -4105,7 +4106,8 @@ adb shell wm size reset; adb shell wm density reset; sleep 3
 hook --es test_p605p set:sky=dusk,weather=CLEAR,style=CINEMATIC,crowd=100 > /dev/null
 village_route 5
 check p605p-looks
-# Motion Off: one still frame; a tap selects at once (still reachable, no animation).
+# Motion Off: one still frame; a tap selects at once (still reachable, no animation). The app's own level from here.
+hook --es test_p605p set:motion=auto > /dev/null
 hook --es test_ui set:motion=OFF > /dev/null
 village_route 6
 r=$(hook --es test_p605p select:bld:home); p605p "Motion Off: the map is a still frame" "$(val "$r" STILL)" "true"
@@ -4118,6 +4120,9 @@ village_route 6
 r=$(hook --es test_p605p get); p605p "Reduced motion (calm hours): a still frame" "$(val "$r" STILL)" "true"
 hook --es test_ui set: > /dev/null
 hook --es test_p605p select:none > /dev/null
+# Quiet hours (21:00-04:00 device time) are calm hours too: the app's level gives a still frame then (info only).
+r=$(hook --es test_p605p get); echo "P6-05p info: device hour $(adb shell date +%H | tr -d '\r'), app motion level gives STILL=$(val "$r" STILL)"
+hook --es test_p605p set:motion=FULL > /dev/null
 # Off screen: another screen open, no frames and no loop ticks (the frame loop stops with the page).
 village_route 5
 timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 4
@@ -4127,6 +4132,7 @@ p605p "off screen: no village frames" "$([ "$b" -le $(( a + 1 )) ] && echo yes |
 p605p "off screen: the frame loop is stopped" "$([ "$t2" -le $(( t1 + 1 )) ] && echo yes || echo "$t1 -> $t2")" "yes"
 r=$(hook --es test_plus_one 1)
 p605p "core: +1 after the village" "$(val "$r" PLUS)" "ok"
+hook --es test_p605p set:motion=auto > /dev/null
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 # End on another screen, not on the village (review).
 timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 3

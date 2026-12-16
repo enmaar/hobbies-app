@@ -10,7 +10,7 @@ import com.hobbies.tracker.ui.screens.VillageProof
  *                           DRAWN, CULLED, HERO_X, TARGET, CAM, WALKING, STILL, AVG_MS, P95_MS, MAX_MS, STAT_FRAMES,
  *                           GATE_LOCKED, GATE_ROW, GATE_PAINTED, HERO_PAINTED, COMPANIONS
  *                           MODE, SELECTED, SELECTED_ROW, MAP_ZOOM, LOOP_TICKS
- *   test_p605p set:mode=MAP|STRIP,sky=dusk|now,weather=PETALS|today,crowd=0|100|300|500,tour=1|0,companions=1|0,gate=1|0,tier=0..9,style=CINEMATIC|LIVELY|GENTLE,stats=reset,query=Lantern_spirit_500 (underscores = spaces)
+ *   test_p605p set:mode=MAP|STRIP,sky=dusk|now,weather=PETALS|today,crowd=0|100|300|500,tour=1|0,companions=1|0,gate=1|0,tier=0..9,style=CINEMATIC|LIVELY|GENTLE,motion=FULL|CALM|OFF|auto,stats=reset,query=Lantern_spirit_500 (underscores = spaces)
  *   test_p605p walk:<x>   : strip: the same as a tap at world x (0..2160)
  *   test_p605p tap:<fx>,<fy> : map: the same as a tap at that fraction of the picture (uses the last frame's camera)
  *   test_p605p select:<id>|none : map: the same as a list row's Show
@@ -35,6 +35,8 @@ object P605pHooks {
                     "style" -> SceneStyle.valueOf(v).takeIf { it != SceneStyle.STILL }?.let { VillageProof.style = it }
                     "stats" -> if (v == "reset") VillageProof.stats.reset()
                     "query" -> VillageProof.query = v.replace('_', ' ')
+                    // The emulator runs at any hour: FULL tests the moving picture in quiet hours too; auto = the app's level.
+                    "motion" -> VillageProof.forceMotion = if (v == "auto") null else com.hobbies.tracker.ui.fx.MotionLevel.valueOf(v)
                 }
             }
         }
@@ -85,6 +87,7 @@ object P605pHooks {
         line("GATE_PAINTED", if (VillageProof.mode == VillageProof.Mode.MAP) M?.gatePainted else L?.gatePainted)
         line("HERO_PAINTED", if (VillageProof.mode == VillageProof.Mode.MAP) M?.heroPainted else L?.heroPainted)
         line("COMPANIONS", VillageProof.companions)
+        line("FORCE_MOTION", VillageProof.forceMotion ?: "auto")
         line("QUERY", VillageProof.query)
         line("FILTERED", VillageProof.rows(VillageProof.query).joinToString("|") { it.name }.let { if (it.length > 200) VillageProof.rows(VillageProof.query).size.toString() + " rows" else it.ifEmpty { "none" } })
     }

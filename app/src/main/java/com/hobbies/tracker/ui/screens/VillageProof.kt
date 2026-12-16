@@ -108,6 +108,9 @@ object VillageProof {
      * Motion Reduced), as the design asks (§3.1, D187/D188). Taps then act at once.
      */
     @Volatile var still: Boolean = false; internal set
+    /** Hobbies Test hook only: the motion level the picture uses instead of the app's (null = the app's). The emulator
+     *  runs at any hour, and quiet hours (21:00-04:00) would otherwise always give a still frame. */
+    var forceMotion by mutableStateOf<MotionLevel?>(null)
 
     /** Hobbies Test hook numbers. */
     val stats = VillageMotion.FrameStats()
@@ -208,7 +211,7 @@ object VillageProof {
 @Composable
 private fun VillagePicture() {
     val ctx = LocalContext.current.applicationContext
-    val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
+    val motion = VillageProof.forceMotion ?: com.hobbies.tracker.ui.fx.LocalMotion.current
     val style = VillageProof.style
     val full = SceneMotion.tuning(style, MotionLevel.FULL) ?: return
     // A still frame in calm hours too (design §3.1): the same light and depth, nothing moves.
