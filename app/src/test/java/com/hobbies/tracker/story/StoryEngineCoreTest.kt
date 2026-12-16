@@ -279,6 +279,10 @@ class StoryEngineCoreTest {
         for (bad in listOf("You gained 50XP.", "Ilse earned 3 shards.", "+200 gold for the raid.", "Ilse leveled  up.", "Ilse levelled-up.",
             "\uFF38\uFF30 for everyone.", "Where have you been? The road waited.")) assertTrue(bad, codes(bad).isNotEmpty())
         assertEquals(listOf("control"), codes("Zero\u200Bwidth"))
+        assertTrue(codes("'Where have you been?' she asked.").isEmpty())
+        assertTrue(DraftCheck.contentProblems(ProposedDraft("The ford.", listOf(DraftPanel("A river.", lines = listOf(DraftLine("hero", "Where have you been?")))))).isEmpty())
+        assertTrue(codes("Ilse levels up.").isNotEmpty()); assertTrue(codes("Ilse is leveling up.").isNotEmpty())
+        assertTrue(codes("The hermit's daughter wasn't 'there'.").isEmpty())
     }
 
     @Test fun `started titles are planned first, then titles with an arc`() {

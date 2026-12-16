@@ -54,13 +54,13 @@ object DraftCheck {
      * ("50 gold", "3 shards", "XP") and game phrases are refused.
      */
     private val gameWords = Regex(
-        "\\b(\\d*\\s*x\\s?p|experience points?|loot ?box(es)?|level(l)?ed[-\\s]+up|level[-\\s]+up|skill points?|" +
+        "\\b(\\d*\\s*x\\s?p|experience points?|loot ?box(es)?|level(l)?(ed|ing)[-\\s]+up|levels?[-\\s]+up|skill points?|" +
             "achievement unlocked|reward(s|ed)? (you|the player)|bonus (xp|gold)|\\d+\\s*(gold|shards?|stickers?))\\b", RegexOption.IGNORE_CASE)
     /** Guilt aimed at the owner: checked outside quoted speech only (characters may ask each other anything, D341). */
     private val guiltWords = Regex(
         "\\b(you (abandoned|forgot|neglected) (us|me|the road|your hero)|where have you been|you never come( back)? anymore|" +
             "you('ve| have) been away too long)\\b", RegexOption.IGNORE_CASE)
-    private val quoted = Regex("\"[^\"]*\"|\u201C[^\u201D]*\u201D")
+    private val quoted = Regex("\"[^\"]*\"|\u201C[^\u201D]*\u201D|\u2018[^\u2019]*\u2019|(?<![A-Za-z])'[^']*'(?![A-Za-z])")
 
     /** NFKC (fullwidth letters become plain) so a lookalike spelling can't slip past the word lists. */
     private fun norm(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFKC)
@@ -182,7 +182,9 @@ object DraftCheck {
         // Control characters and invisible format characters (bidi marks, zero-width spaces): never in a story text.
         if (shown.any { t -> t.any { ch -> (ch < ' ' && ch != '\n') || Character.getType(ch) == Character.FORMAT.toInt() } }) out += "control"
         if (shown.any { gameWords.containsMatchIn(norm(it)) }) out += "game-words"
-        if (shown.any { guiltWords.containsMatchIn(norm(it).replace(quoted, " ")) }) out += "guilt"
+        // Panel dialogue lines are a character speaking (no quote marks there): only narration, captions and facts count.
+        val narration = buildList { add(d.text); d.panels.forEach { p -> add(p.caption) }; d.facts.forEach { add(it.text) } }
+        if (narration.any { guiltWords.containsMatchIn(norm(it).replace(quoted, " ")) }) out += "guilt"
         return out
     }
 
