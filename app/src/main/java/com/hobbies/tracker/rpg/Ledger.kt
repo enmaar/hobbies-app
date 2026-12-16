@@ -143,7 +143,7 @@ object Ledger {
     const val MILESTONE_CARD = "milestone-card"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
-    val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
+    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
 
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {
@@ -257,7 +257,8 @@ object Ledger {
         return st.copy(claimed = st.claimed + found, ledger = st.ledger.copy(issues = (st.ledger.issues + notes).takeLast(ISSUES_KEEP)))
     }
 
-    private fun isPayment(e: LedgerEntry) = e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")
+    /** A reward payment (not a correction, not a repair `fix:` entry). Also read by the year in review (P6-10). */
+    fun isPayment(e: LedgerEntry) = e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")
 
     /** P5-02b: a folded reward id as kept in the checkpoint (first 16 hex of its SHA-256; never the id itself). */
     fun idHash(ref: String): String = sha256(ref).take(16)

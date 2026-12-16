@@ -439,12 +439,8 @@ private fun SummaryCard(r: YearReview.Review, habitDays: Int, popups: Pair<Int, 
         ((u[MediaType.ANIME] ?: 0.0) + (u[MediaType.SERIES] ?: 0.0)).takeIf { it > 0 }?.let { "🌙 ${it.toInt()} episodes" },
         u[MediaType.GAME]?.let { "🎮 ${"%.0f".format(it)} game hours" },
     ).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = C.Muted, fontSize = 12.sp) }
-    rewards?.takeIf { it.count > 0 || it.partial }?.let { w ->
-        Text(
-            if (w.count == 0) "🎁 Rewards: summarised in the reward ledger for this year (no dated entries to count)"
-            else "🎁 ${if (w.partial) "At least " else ""}${w.count} rewards earned · ${w.gold} gold" + (if (w.stickers > 0) " · ${w.stickers} stickers" else ""),
-            color = C.Muted, fontSize = 12.sp,
-        )
+    rewards?.takeIf { it.count > 0 }?.let { w ->
+        Text("🎁 ${if (w.partial) "At least " else ""}${w.count} rewards earned · ${w.gold} gold" + (if (w.stickers > 0) " · ${w.stickers} stickers" else ""), color = C.Muted, fontSize = 12.sp)
     }
     // On this phone only: habits as one count of days; the scroll pop-ups with the Week page's honest wording (B24, D81).
     if (habitDays > 0) Text("🌿 Habits kept on $habitDays day${if (habitDays == 1) "" else "s"} (private; shared only if you switch it on)", color = C.Muted, fontSize = 12.sp)
@@ -608,6 +604,7 @@ private fun ShareCard(r: YearReview.Review, notes: Map<Long, String>, habitDays:
     Spacer(Modifier.height(6.dp))
     Text(text, color = C.Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x14FFFFFF)).padding(10.dp))
     Note("Never in a share: ids, account data, prayer or fitness details, places or scroll time.", color = C.Faint)
+    if (YearReview.Part.NOTES in YearPage.parts) Note("A very long note can be shortened on the picture; the text sent with it keeps the note in full.", color = C.Faint)
     Spacer(Modifier.height(6.dp))
     var busy by remember { mutableStateOf(false) }
     PrimaryButton("Share…", {
@@ -663,17 +660,28 @@ object YearShare {
         fun p(size: Float, color: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
         cv.drawText("MY HOBBY YEAR", pad, 140f, p(34f, 0xFFA79DB5.toInt(), true).apply { letterSpacing = 0.15f })
         cv.drawText("$year", pad, 260f, p(120f, 0xFFFFE9C2.toInt(), true))
-        var y = 330f
-        val body = p(38f, 0xFFF3EEF8.toInt())
+        // Every preview line goes on the picture (D268: the picture shows exactly what the preview shows). The text gets
+        // smaller until all of it fits; only a very long note can still be cut short, and then it is not counted as drawn.
+        val top = 330f
+        val bottom = H - 140f
         val width = (W - 2 * pad).toInt()
+        val body = lines.drop(1)
+        fun layouts(size: Float, max: Int) = body.map { line ->
+            StaticLayout.Builder.obtain(line, 0, line.length, p(size, 0xFFF3EEF8.toInt()), width).setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setMaxLines(max).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+        }
+        fun height(ls: List<StaticLayout>, gap: Float) = ls.sumOf { it.height.toDouble() }.toFloat() + gap * (ls.size - 1).coerceAtLeast(0)
+        val (ls, gap) = listOf(38f, 34f, 30f, 27f, 24f, 21f).firstNotNullOfOrNull { sz ->
+            val g = sz * 0.55f
+            layouts(sz, Int.MAX_VALUE).takeIf { height(it, g) <= bottom - top }?.let { it to g }
+        } ?: (layouts(21f, 6) to 12f)
+        var y = top
         var drawn = 0
-        for (line in lines.drop(1)) {
-            val layout = StaticLayout.Builder.obtain(line, 0, line.length, body, width).setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(4)
-                .setEllipsize(android.text.TextUtils.TruncateAt.END).build()
-            if (y + layout.height > H - 140f) break
+        for (layout in ls) {
+            if (y + layout.height > bottom) break
             cv.save(); cv.translate(pad, y); layout.draw(cv); cv.restore()
-            y += layout.height + 22f
-            drawn++
+            y += layout.height + gap
+            if (layout.lineCount == 0 || layout.getEllipsisCount(layout.lineCount - 1) == 0) drawn++
         }
         YearPage.lastShareLines = drawn
         cv.drawText("Hobbies · swap a scroll for a story", pad, H - 60f, p(28f, 0xFF8F86A3.toInt()))
@@ -682,7 +690,7 @@ object YearShare {
     }
 
     /** Draws and writes the picture off the main thread, then opens the share sheet. False when anything failed. */
-    suspend fun send(c: Context, year: Int, lines: List<String>, text: String): Boolean = runCatching {
+    suspend fun send(c: Context, year: Int, lines: List<String>, text: String): Boolean = try {
         val f = withContext(Dispatchers.IO) {
             val b = draw(year, lines)
             try {
@@ -696,7 +704,12 @@ object YearShare {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             c.startActivity(Intent.createChooser(send, "Your hobby year").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-    }.isSuccess
+        true
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e // the page closed: no failure message
+    } catch (e: Exception) {
+        false
+    }
 }
 
 /**

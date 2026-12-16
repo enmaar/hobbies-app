@@ -678,7 +678,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - ~~The year path allocates Paths every frame~~ P6-10: paths reused (rewound) per frame; gradients were already cached.
 - Still open (low): replaying a typed-in title moves `finishedAt`, so without run records (pre-B21 saves) the "typed in" label is lost; the records path keeps it.
 - ~~Months use game days, the Monthly recap calendar days~~ P6-10: the Monthly recap counts by game day too.
-- ~~No fixture with private-box data~~ P6-10: `YearReviewTest.privateBoxDataReachesAShareOnlyAsACountOfDays`.
+- ~~No fixture with private-box data~~ P6-10: `HabitDaysTest` (private-box fixture) + `YearReviewTest.theHabitsPartIsOneCountOffByDefault`.
 
 ## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
 - ~~**Before `msFrom` is ever stamped:** frozen denominator, vault line/calm handling + celebration, fixed start~~ done with D338 (B20 anchor proven by `d338_aShorterLengthGrantsNoMilestoneCard…`; `Cards.round` vault lines; `MS_FROM`). Still open: milestone cards have no picture yet (local template until P5-12/13 art).

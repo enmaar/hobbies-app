@@ -320,18 +320,26 @@ object YearReview {
     data class Rewards(val count: Int, val gold: Int, val stickers: Int, val partial: Boolean)
 
     /**
-     * Read from the hero's reward ledger (P4-07): reward-class entries dated in [year] (by [dayOf], not later than [now]),
-     * minus any a correction took back. The ledger's checkpoint (its start, P4-07, and every fold) summarises older entries
-     * without dates, so a year that reaches back before the checkpoint is marked [Rewards.partial] (an honest "at least").
+     * Read from the hero's reward ledger (P4-07), with the ledger's own rule for what a payment is ([Ledger.isPayment]: no
+     * correction, no `fix:` repair). A correction takes back one earlier payment of its id (the latest still standing), so a
+     * reward earned again after an undo still counts once. Payments dated in [year] by [dayOf], not later than [now].
+     * The checkpoint (made at the P4-07 start) and folds (over 4000 entries) keep older entries only as totals, so a year that
+     * reaches back into them is marked [Rewards.partial] (an honest "at least").
      */
     fun rewards(year: Int, ledger: com.hobbies.tracker.rpg.RewardLedger, now: Long, dayOf: (Long) -> LocalDate): Rewards {
-        val taken = ledger.entries.filter { it.cls == com.hobbies.tracker.rpg.Ledger.CORRECTION }.mapNotNull { it.link }.toSet()
-        val paid = ledger.entries.filter { it.at <= now && it.cls in com.hobbies.tracker.rpg.Ledger.REWARD && it.ref !in taken && dayOf(it.at).year == year }
+        val L = com.hobbies.tracker.rpg.Ledger
+        val standing = LinkedHashMap<String, ArrayList<com.hobbies.tracker.rpg.LedgerEntry>>()
+        for (e in ledger.entries) {
+            if (L.isPayment(e)) standing.getOrPut(e.ref) { ArrayList() } += e
+            else if (e.cls == L.CORRECTION && e.link != null) standing[e.link]?.let { if (it.isNotEmpty()) it.removeAt(it.size - 1) }
+        }
+        val paid = standing.values.flatten().filter { it.at <= now && dayOf(it.at).year == year }
+        val cp = ledger.cp
         return Rewards(
             count = paid.size,
             gold = paid.sumOf { it.d.earned }.coerceAtLeast(0),
             stickers = paid.sumOf { e -> e.d.stickers.values.filter { it > 0 }.sum() },
-            partial = ledger.cp?.let { dayOf(it.at).year >= year } ?: false,
+            partial = cp != null && (dayOf(cp.at).year >= year || (cp.folded > 0 && cp.foldedLast > 0 && dayOf(cp.foldedLast).year >= year)),
         )
     }
 

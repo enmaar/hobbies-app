@@ -276,15 +276,23 @@ class YearReviewTest {
             e(5, "fix:chest:c", L.CORRECTION, at(2026, 4, 2), -50, link = "chest:c"), // taken back: not counted
             e(6, "level:9", L.LEVEL, at(2025, 12, 30), 100),            // last year
             e(7, "drop:z", L.LOOT, at(2026, 9, 9), 999),                // later than now
+            e(8, "fix:stickers:v1", L.COMP, at(2026, 2, 2), 75, mapOf("s9" to 2)), // a repair, not a reward
+            e(9, "chest:d", L.SURPRISE, at(2026, 5, 1), 40),
+            e(10, "undo:chest:d", L.CORRECTION, at(2026, 5, 1), -40, link = "chest:d"),
+            e(11, "chest:d", L.SURPRISE, at(2026, 5, 2), 40),            // earned again after the undo: counts once
         )
         val now = at(2026, 6, 1)
         val r = YearReview.rewards(2026, com.hobbies.tracker.rpg.RewardLedger(entries = entries), now, calendar)
-        assertEquals(YearReview.Rewards(count = 2, gold = 230, stickers = 1, partial = false), r)
+        assertEquals(YearReview.Rewards(count = 3, gold = 270, stickers = 1, partial = false), r)
         assertEquals(1, YearReview.rewards(2025, com.hobbies.tracker.rpg.RewardLedger(entries = entries), now, calendar).count)
         // A checkpoint dated in (or after) the year: some of the year's rewards are only in its summary, so "at least".
         val folded = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2026, 1, 15)), entries = entries)
         assertTrue(YearReview.rewards(2026, folded, now, calendar).partial)
         assertTrue(YearReview.rewards(2025, folded, now, calendar).partial)
         assertFalse(YearReview.rewards(2027, folded, now, calendar).partial)
+        // A later fold that reached into the year marks it partial too (the checkpoint's own time does not move on a fold).
+        val laterFold = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2025, 1, 1), folded = 1000, foldedLast = at(2026, 3, 1)), entries = entries)
+        assertTrue(YearReview.rewards(2026, laterFold, now, calendar).partial)
+        assertFalse(YearReview.rewards(2027, laterFold, now, calendar).partial)
     }
 }

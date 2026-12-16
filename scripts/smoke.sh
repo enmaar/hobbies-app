@@ -2753,9 +2753,11 @@ hook --es test_ui set: > /dev/null
 p610 "the save is unchanged after viewing (same fingerprint)" "$(fp)" "$fp0"
 # Welcome back on Home: switched on, with a pretend break of 8 days (Hobbies Test only). It shows unless it is night or
 # the phone is in the car (then it must stay away).
-hook --es test_p610 set:demo=0,year=0,month=0,welcome=1,breakdays=8 > /dev/null
+# The switch is kept on the phone; the pretend break lives in memory, so it is set after the restart (Home recomposes).
+hook --es test_p610 set:demo=0,year=0,month=0,welcome=1 > /dev/null
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+hook --es test_p610 set:breakdays=8 > /dev/null; sleep 3
 r=$(hook --es test_p610 get)
 p610 "Welcome back shows after a week's break (hidden at night or driving: quiet=$(val "$r" QUIET))" "$(val "$r" WELCOME_SHOWN)" "$([ "$(val "$r" QUIET)" = "true" ] && echo false || echo true)"
 check p610-home
