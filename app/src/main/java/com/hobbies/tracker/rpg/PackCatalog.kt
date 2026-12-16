@@ -77,13 +77,32 @@ object PackCatalog {
      */
     fun cloudTitle(id: String?, text: String?): String = if (isPackTitle(id)) "Collector" else text ?: ""
 
+    /** The moment that means "the pool committed now", whatever the phone's clock says (ChatGPT F07). */
+    const val NOW_POOL = Long.MAX_VALUE
+
     /**
-     * D478: the moment whose drop pool an event [id] uses: the time it was first paid (its first non-correction ledger
-     * entry, so a redo after an Undo sees the same pool), else [now]. The first, set-up round ([firstTime]) pays history
-     * from before the hero: 0 = built-in cards only. Known limit (DEFERRED): an entry folded out of the ledger counts as new.
+     * ChatGPT F07 (D478 as amended): the card an event's pull gives.
+     * - A redo (the same event paid again after its Undo: a correction links it) gives exactly the card its first payment
+     *   gave, read from the ledger (the first payment's entry, else the Undo's own entry), so neither a pack change nor the
+     *   phone's clock nor a fold of one of the two entries can change it. Built-in redos were already identical (same seed,
+     *   same pool, P5-14 frozen marks); reading the card makes that independent of the pool.
+     * - Any other pull draws from the pool committed now ([NOW_POOL]); the first, set-up round pays history from before the
+     *   hero from built-in cards only. Pack cards are appended after the built-in cards of the rolled rarity (B37-T03).
      */
-    fun eventTime(ledger: RewardLedger, id: String, now: Long, firstTime: Boolean): Long =
-        if (firstTime) 0L else ledger.entries.firstOrNull { it.ref == id && it.cls != Ledger.CORRECTION }?.at ?: now
+    fun pull(ledger: RewardLedger, id: String, firstTime: Boolean, roll: (extra: (Rarity) -> List<Sticker>) -> Sticker): Sticker {
+        frozen(ledger, id)?.let { return it }
+        return roll { r -> if (firstTime) emptyList() else pool(r, NOW_POOL) }
+    }
+
+    /** The card the first payment of a redone event [id] gave, or null (not a redo, or nothing on record). */
+    fun frozen(ledger: RewardLedger, id: String): Sticker? {
+        val undone = ledger.entries.filter { it.cls == Ledger.CORRECTION && it.link == id }
+        if (undone.isEmpty()) return null
+        val paid = ledger.entries.firstOrNull { it.ref == id && it.cls != Ledger.CORRECTION }?.d?.stickers?.filterValues { it > 0 }?.keys
+        val back = undone.first().d.stickers.filterValues { it < 0 }.keys
+        val card = paid?.singleOrNull() ?: back.singleOrNull() ?: return null
+        return Stickers.card(card)
+    }
 
     /**
      * D238: a completed pack set gives at most its cosmetic title (`set:<ns>:<setId>`), only when the pack names one; no

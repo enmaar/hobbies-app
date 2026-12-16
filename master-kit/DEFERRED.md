@@ -843,11 +843,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 ## P5-14b (card packs, 2026-12-16; reviews 9.2 / 9.2)
 - **Damaged `card-packs/registry.json` stops backups and restores until repaired** (like the story store). Needs storage corruption of an atomic, read-back file. Fix later: keep a last-good copy, or let a restore proceed with the unreadable file set aside. Track in P7-11.
-- Drop pool: an event whose ledger entry was folded out counts as new (D478 limit); a millisecond window between the registry write and the catalog publish; a clock set back can date a step before an already-paid event (steps never go back in time; nothing paid twice).
+- Drop pool: a millisecond window between the registry write and the catalog publish (a pull in it uses the older pool; nothing paid twice). (Folded ledger and clock set back: fixed by ChatGPT F07.)
+- ChatGPT F10: the ZIP reader checks each entry's local header name and offset, not that its method, flags, CRC and sizes match the central directory (the bytes are still size-capped and every picture is hashed and decoded). Fix with the next pack format change.
 - Spoilers: an EPIC+ pack spoiler card that drops is celebrated with name and art; "Hide again" only for milestone spoilers; spares list and Hobbies Test picture library show pack spoiler names.
 - Re-import of an installed pack at the same version (to repair a missing picture) is refused; remove + reinstall repairs it. Design §3.4 text to align.
 - Owned pack cards are not listed in the card book when no registry describes them (counts stay; show as "unknown pack card").
-- Removing a pack or adding a card to a completed set takes its cosmetic title away; removed packs count toward the 50-pack cap; no free-space check before staging (copy failure cleans up); 1000 drop steps block remove; orphan `pack.*` rows after a stopped install; "Nothing changed" shown after a test-only commit-point stop.
+- Removing a pack or adding a card to a completed set takes its cosmetic title away; removed packs count toward the 50-pack cap; no free-space check before staging (copy failure cleans up); 1000 drop steps block remove; "Nothing changed" shown after a test-only commit-point stop.
 - Restoring a v14–25 backup also checks the phone's kept pack picture files: a damaged one rolls that restore back (fails safe).
 - The hero JSON online still carries a worn pack title's id `set:<ns>:<setId>` (namespace and set id; not titles or names).
 - Tests: hostile fixtures assert refusal, not each reason; the case-insensitive duplicate check is unreachable with allowed names (defensive); `cloudTitle` test uses hand-written ids.

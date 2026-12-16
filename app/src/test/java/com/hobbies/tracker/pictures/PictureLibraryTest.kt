@@ -39,6 +39,11 @@ class MemoryLibraryStore : LibraryStore {
         val v = rows.getValue(k(assetId, version)); rows[v.key] = v.copy(revealed = revealed)
     }
     override suspend fun event(at: Long, kind: String, key: String, detail: String) { events += Triple(kind, key, detail) }
+    override suspend fun removeUncommitted(assetId: String, version: Int, sha256: String, ref: String): Boolean {
+        val v = rows[k(assetId, version)] ?: return false
+        if (v.sha256 != sha256 || v.refs != setOf(ref)) return false
+        rows.remove(v.key); return true
+    }
     /** Tests may make the restore's row write fail (or "kill" the app) to prove the way back. */
     var failReplace: Throwable? = null
     override suspend fun replaceAllForRestore(rows: List<AssetVersion>) {
@@ -534,8 +539,13 @@ class PictureLibraryTest {
             val t = f.readText()
             val deletes = Regex("DELETE FROM", RegexOption.IGNORE_CASE).findAll(t).count()
             if (f.name == "LibraryDb.kt") {
-                // Exactly the two clears of the restore transaction, used only inside replaceAllForRestore.
-                assertEquals(f.name, 2, deletes)
+                // Exactly the two clears of the restore transaction, used only inside replaceAllForRestore, and (P5-14b
+                // ChatGPT F08) the two one-row deletes of removeIfOnly, used only there.
+                assertEquals(f.name, 4, deletes)
+                assertTrue(t.contains("@Query(\"DELETE FROM asset_refs WHERE assetId = :id AND version = :version\") abstract suspend fun deleteRefsOf("))
+                assertTrue(t.contains("@Query(\"DELETE FROM asset_versions WHERE assetId = :id AND version = :version\") abstract suspend fun deleteRowOf("))
+                assertEquals(2, Regex("deleteRefsOf\\(").findAll(t).count()) // declared + the one call
+                assertEquals(2, Regex("deleteRowOf\\(").findAll(t).count())
                 assertTrue(t.contains("@Query(\"DELETE FROM asset_refs\") abstract suspend fun clearRefsForRestore()"))
                 assertTrue(t.contains("@Query(\"DELETE FROM asset_versions\") abstract suspend fun clearRowsForRestore()"))
                 assertEquals(2, Regex("clearRefsForRestore\\(\\)").findAll(t).count()) // declared + the one call
@@ -548,6 +558,10 @@ class PictureLibraryTest {
         val all = File("src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList()
         val callers = all.filter { Regex("\\.replaceAllForRestore\\(").containsMatchIn(it.readText()) }.map { it.name }.sorted()
         assertEquals(listOf("LibraryDb.kt", "PictureLibrary.kt"), callers)
+        // An unfinished card pack install's own rows are the only other way out (CardPackStore, by its journal).
+        val removers = all.filter { Regex("\\.removeUncommitted\\(").containsMatchIn(it.readText()) }.map { it.name }.sorted()
+        assertEquals(listOf("CardPackStore.kt", "PictureLibrary.kt"), removers)
+        assertEquals(1, Regex("dao\\.removeIfOnly\\(").findAll(File(src, "LibraryDb.kt").readText()).count())
     }
 
     @Test fun the_library_is_left_out_of_androids_own_backup() {

@@ -176,6 +176,80 @@ class P514bTest {
         setUp()
     }
 
+    // ChatGPT F08 (and F09: the update changes an existing card's art): what an unfinished install added goes again.
+    private fun manifest() = runBlocking { lib.manifest().sorted() }
+
+    @Test fun `a refused install takes away the picture rows it added, also between two pictures`() = runBlocking {
+        val s = packs { if (it == "picture:2") throw java.io.IOException("disk full") }
+        try { s.install(s.stageBytes(CardPackSamples.pack()), drops = true); fail() } catch (e: CardPacks.Refused) { }
+        assertTrue(manifest().isEmpty())
+        assertFalse(s.journalFile.exists())
+        assertFalse(s.registryFile.exists())
+        // Picture files stay (content-addressed); a retry reuses them and installs cleanly.
+        val blobs = File(dir, "library/blobs").listFiles().orEmpty().size
+        assertTrue(blobs >= 2)
+        val r = packs().let { it.install(it.stageBytes(CardPackSamples.pack()), drops = true) }
+        assertEquals(rowsOf(r).map { it.key }.sorted(), manifest().map { it.key })
+        assertNull(BackupFormat.packPicturesProblem(r, manifest()))
+    }
+
+    @Test fun `a killed install is undone at the next start and a retry with corrected art works`() = runBlocking {
+        val first = packs()
+        first.install(first.stageBytes(CardPackSamples.pack()), drops = true)
+        val before = manifest()
+        val reg = first.read()
+        // V2 with changed art for an existing card (a new picture version) and a new card; killed after one new picture.
+        val changed = CardPackSamples.V2.map { if (it.id == "river-sage") it.copy(seed = 13) else it }
+        val crash = packs { if (it == "picture:${changed.size - 1}") throw Killed() }
+        try { crash.install(crash.stageBytes(CardPackSamples.pack(changed, 2)), drops = true); fail() } catch (e: Killed) { }
+        assertTrue(crash.journalFile.exists())
+        assertTrue("the stop left new rows", manifest().size > before.size)
+        // Start-up: the rows it added go, the rows that were there stay exactly (also the card whose art changed).
+        val again = packs()
+        assertTrue(again.recover())
+        assertEquals(before, manifest())
+        assertEquals(CardPacks.fingerprint(reg), CardPacks.fingerprint(again.read()))
+        assertNull(BackupFormat.packPicturesProblem(again.read(), manifest()))
+        for (c in reg.pack(CardPackSamples.NS)!!.cards) {
+            val row = lib.row(CardPacks.assetId(CardPackSamples.NS, c.id), c.av)!!
+            assertEquals(c.sha256, row.sha256); assertTrue(lib.blobFile(c.sha256).isFile)
+        }
+        // The same version with corrected art now installs (no leftover row of the broken try is in its way).
+        val fixed = CardPackSamples.V2.map { when (it.id) { "river-sage" -> it.copy(seed = 23); "tide-imp" -> it.copy(seed = 29); else -> it } }
+        val r = again.install(again.stageBytes(CardPackSamples.pack(fixed, 2)), drops = true)
+        assertEquals(2, r.pack(CardPackSamples.NS)!!.version)
+        assertNull(BackupFormat.packPicturesProblem(r, manifest()))
+        for (c in r.pack(CardPackSamples.NS)!!.cards)
+            assertEquals(c.sha256, lib.row(CardPacks.assetId(CardPackSamples.NS, c.id), c.av)?.sha256)
+    }
+
+    @Test fun `an unfinished install keeps rows the registry names or that changed meanwhile`() = runBlocking {
+        // Killed after the commit (before clean-up): the registry names every new row, so none goes.
+        val s = packs { if (it == "commit") throw Killed() }
+        try { s.install(s.stageBytes(CardPackSamples.pack()), drops = true); fail() } catch (e: Killed) { }
+        val committed = manifest()
+        assertTrue(packs().recover())
+        assertEquals(committed, manifest())
+        assertNull(BackupFormat.packPicturesProblem(packs().read(), manifest()))
+        // Killed before the commit, then a new row got a second owner: that row stays, the others go.
+        setUp()
+        val t = packs { if (it == "assets") throw Killed() }
+        try { t.install(t.stageBytes(CardPackSamples.pack()), drops = true); fail() } catch (e: Killed) { }
+        val shared = manifest().first()
+        store.addRefs(shared.assetId, shared.version, setOf("hero:someone"))
+        assertTrue(packs().recover())
+        assertEquals(listOf(shared.key), manifest().map { it.key })
+        // A journal whose registry can't be read stays for the next try, and nothing is removed meanwhile.
+        setUp()
+        val u = packs { if (it == "assets") throw Killed() }
+        try { u.install(u.stageBytes(CardPackSamples.pack()), drops = true); fail() } catch (e: Killed) { }
+        val left = manifest()
+        u.registryFile.writeText("{damaged")
+        try { packs().recover(); fail() } catch (e: Exception) { }
+        assertTrue(u.journalFile.exists())
+        assertEquals(left, manifest())
+    }
+
     @Test fun `a change of the registry between preview and confirm refuses the install`() = runBlocking {
         val s = packs()
         s.install(s.stageBytes(CardPackSamples.pack()), drops = false)
@@ -340,15 +414,65 @@ class P514bTest {
         assertTrue("a retired card is still drawn for its old moment", "sample-pack:moss-golem" in first)
     }
 
-    @Test fun `an event's moment is when it was first paid, and set-up rounds use built-in cards only`() {
-        val l = RewardLedger(entries = listOf(
-            LedgerEntry(1, "drop:a", Ledger.SURPRISE, 1500),
-            LedgerEntry(2, "undo:drop:a:1", Ledger.CORRECTION, 1600, link = "drop:a"),
-            LedgerEntry(3, "drop:a", Ledger.SURPRISE, 2600),
+    // ChatGPT F07: through the real reward round: pay, Undo, change the pack and the clock, redo = the very same card.
+    private fun payOnce(st: RpgState, id: String, now: Long, firstTime: Boolean = false) =
+        RewardRound.pay(st, listOf(RpgEvent(id, "chest", 10, 0, "chest", "test chest")), now, firstTime) { pull, eid ->
+            PackCatalog.pull(st.ledger, eid, firstTime) { extra -> Rpg.roll(pull, 0, java.util.Random((st.seed xor eid.hashCode().toLong()) * 31 + eid.length), extra) }
+        }
+
+    @Test fun `a redo gives the first payment's card whatever happened to the pack or the clock`() {
+        val r = loaded() // drops on from 1000
+        // An event whose first payment is a pack card.
+        val id = (1L..400L).map { "chest:$it" }.first { eid -> payOnce(RpgState(), eid, 5000).got.single().second!!.pack != null }
+        val first = payOnce(RpgState(), id, 5000)
+        val card = first.got.single().second!!
+        assertTrue(card.id in first.state.stickers)
+        for (change in listOf("remove", "drops-off", "update")) {
+            // Undo (its log is gone) at 5100: the card is taken back, the ledger links the correction.
+            val undone = Surprises.revokeUndone(first.state, emptySet(), 5100)
+            assertFalse(id in undone.claimed)
+            assertEquals(0, undone.stickers[card.id] ?: 0)
+            val later = when (change) {
+                "remove" -> CardPacks.remove(r, CardPackSamples.NS, 6000)
+                "drops-off" -> CardPacks.setDrops(r, CardPackSamples.NS, false, 6000)
+                else -> CardPacks.install(r, CardPacks.read(File(dir, "v2.zip").also { it.writeBytes(CardPackSamples.pack(CardPackSamples.V2, 2)) }), true, 6000)
+            }
+            PackCatalog.load(CardPacks.decode(CardPacks.encode(later))) // a restart reads the file again
+            // The clock went back to 100 (before the pack ever existed): the redo still gives the same card.
+            val redo = payOnce(undone, id, 100)
+            assertEquals(change, card.id, redo.got.single().second!!.id)
+            assertEquals(change, 1, redo.state.stickers[card.id])
+            PackCatalog.load(r)
+        }
+    }
+
+    @Test fun `new rewards use the pool committed now, also with the clock set back`() {
+        val c = CardPacks.read(File(dir, "p.zip").also { it.writeBytes(CardPackSamples.pack()) })
+        val on = CardPacks.install(CardPacks.Registry(), c, true, 5000)
+        PackCatalog.load(on)
+        // Clock at 100, before the "on" step: a fresh reward can still draw pack cards (they are in the pool now).
+        val got = (1L..400L).map { payOnce(RpgState(), "chest:$it", 100).got.single().second!!.id }
+        assertTrue(got.any { it.startsWith("sample-pack:") })
+        // Switched off with the clock set back (the step is dated 5000, after "now"): no fresh reward draws a pack card.
+        PackCatalog.load(CardPacks.setDrops(on, CardPackSamples.NS, false, 100))
+        assertTrue((1L..400L).map { payOnce(RpgState(), "chest:$it", 100).got.single().second!!.id }.none { it.startsWith("sample-pack:") })
+        // The set-up round never draws pack cards.
+        PackCatalog.load(on)
+        assertTrue((1L..400L).map { payOnce(RpgState(), "chest:$it", 100, firstTime = true).got.single().second!!.id }.none { it.startsWith("sample-pack:") })
+    }
+
+    @Test fun `a redo still finds its card when one of its two ledger entries was folded away`() {
+        loaded()
+        val card = "sample-pack:sky-whale"
+        val onlyUndo = RewardLedger(entries = listOf(LedgerEntry(9, "undo:chest:1:1", Ledger.CORRECTION, 1600, d = Bal(stickers = mapOf(card to -1)), link = "chest:1")))
+        assertEquals(card, PackCatalog.frozen(onlyUndo, "chest:1")?.id)
+        val onlyPaid = RewardLedger(entries = listOf(
+            LedgerEntry(1, "chest:1", Ledger.SURPRISE, 1500, d = Bal(stickers = mapOf(card to 1))),
+            LedgerEntry(2, "undo:chest:1:1", Ledger.CORRECTION, 1600, link = "chest:1"),
         ))
-        assertEquals(1500L, PackCatalog.eventTime(l, "drop:a", 9999, false))
-        assertEquals(9999L, PackCatalog.eventTime(l, "drop:b", 9999, false))
-        assertEquals(0L, PackCatalog.eventTime(l, "drop:a", 9999, true))
+        assertEquals(card, PackCatalog.frozen(onlyPaid, "chest:1")?.id)
+        // Not a redo (no Undo on record): no frozen card, the pull is drawn.
+        assertNull(PackCatalog.frozen(RewardLedger(entries = listOf(onlyPaid.entries.first())), "chest:1"))
     }
 
     @Test fun `built-in rarities and picks are unchanged when no pack card is in the pool`() {
@@ -478,7 +602,7 @@ class P514bTest {
         var items = listOf(Item(id = 1, title = "Test 1", type = MediaType.MANGA, moment = Moment.QUICK, description = "Synthetic test title"))
         var logs = emptyList<LogEntry>(); var settings = PortableSettings(dailyGoal = 2)
         var hero = RpgState()
-        var library = emptyList<com.hobbies.tracker.pictures.PictureEntry>()
+        var library = rowsOf(packs)
         var writes = 0
         var failPacks = false
         override suspend fun readItems() = items
@@ -538,7 +662,7 @@ class P514bTest {
     @Test fun `older backups leave the phone's packs alone and may not carry a packs section`() = runBlocking {
         val r = loaded()
         val snap = RestoreEngine(Phone(r), tmp(), true, "t").snapshot()
-        val old = BackupFormat.seal(snap.copy(version = 25, extras = snap.extras - BackupFormat.EXTRA_PACKS))
+        val old = BackupFormat.seal(RestoreEngine(Phone(), tmp(), true, "t").snapshot().copy(version = 25))
         val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as Inspection.Ok
         assertNull(ok.preview.cardPacks)
         val c = Phone(r)
@@ -559,15 +683,65 @@ class P514bTest {
     @Test fun `an older backup keeps the pack picture rows with the packs it leaves alone`() = runBlocking {
         val r = loaded()
         val snap = RestoreEngine(Phone(r), tmp(), true, "t").snapshot()
-        val v25 = BackupFormat.seal(snap.copy(version = 25, extras = snap.extras - BackupFormat.EXTRA_PACKS))
-        val c = Phone(r).also { it.library = listOf(entry("pack.sample-pack.ember-fox", "cpk:sample-pack:ember-fox"), entry("hero.a", "hero:a")) }
+        val v25 = BackupFormat.seal(RestoreEngine(Phone(), tmp(), true, "t").snapshot().copy(version = 25))
+        val c = Phone(r).also { it.library = rowsOf(r) + entry("hero.a", "hero:a") }
         val res = RestoreEngine(c, tmp(), true, "t").restore(v25); assertTrue(res.toString(), res is RestoreResult.Restored)
         // The backup had no pictures: the phone's own pictures go, its pack rows stay with its packs.
-        assertEquals(listOf("pack.sample-pack.ember-fox"), c.library.map { it.assetId })
+        assertEquals(rowsOf(r).sorted(), c.library.sorted())
         // A format-26 backup restores the picture rows exactly (its packs come with their own rows).
-        val d = Phone(r).also { it.library = listOf(entry("pack.sample-pack.ember-fox", "cpk:sample-pack:ember-fox")) }
+        val d = Phone(r).also { it.library = rowsOf(r) + entry("hero.a", "hero:a") }
         assertTrue(RestoreEngine(d, tmp(), true, "t").restore(snap) is RestoreResult.Restored)
-        assertTrue(d.library.isEmpty())
+        assertEquals(rowsOf(r).sorted(), d.library.sorted())
+    }
+
+    // ChatGPT F06: the registry and the picture rows are checked against each other in every backup and restore.
+    @Test fun `a backup whose packs and pictures don't match is refused everywhere`() = runBlocking {
+        val r = loaded()
+        val snap = RestoreEngine(Phone(r), tmp(), true, "t").snapshot()
+        val rows = rowsOf(r)
+        assertTrue(rows.size >= 2)
+        val first = rows.first()
+        fun with(l: List<com.hobbies.tracker.pictures.PictureEntry>, version: Int = snap.version) = BackupFormat.seal(
+            snap.copy(version = version, extras = snap.extras - BackupFormat.EXTRA_LIBRARY + BackupFormat.libraryExtras(l)))
+        val bad = mapOf(
+            "missing row" to with(rows.drop(1)),
+            "no pictures at all" to with(emptyList()),
+            "wrong hash" to with(listOf(first.copy(sha256 = "b".repeat(64))) + rows.drop(1)),
+            "wrong size" to with(listOf(first.copy(bytes = first.bytes + 1)) + rows.drop(1)),
+            "wrong version" to with(listOf(first.copy(version = first.version + 1)) + rows.drop(1)),
+            "wrong ref" to with(listOf(first.copy(refs = listOf("cpk:other:card"))) + rows.drop(1)),
+            "extra ref" to with(listOf(first.copy(refs = first.refs + "hero:a")) + rows.drop(1)),
+            "wrong kind" to with(listOf(first.copy(kind = "hero")) + rows.drop(1)),
+            "stray pack row" to with(rows + entry("pack.sample-pack.nobody", "cpk:sample-pack:nobody")),
+            "stray cpk ref" to with(rows + entry("hero.b", "cpk:sample-pack:nobody")),
+        )
+        for ((why, d) in bad) {
+            assertTrue(why, BackupCheck.inspect(BackupFormat.encode(d), true) is Inspection.Problem)
+            val c = Phone(r)
+            assertTrue(why, RestoreEngine(c, tmp(), true, "t").restore(d) is RestoreResult.NotStarted)
+            assertEquals(why, 0, c.writes)
+            assertEquals(why, rowsOf(r).sorted(), c.library.sorted())
+        }
+        // A file from before card packs may not carry pack pictures (they would override the phone's kept rows).
+        val v25 = RestoreEngine(Phone(), tmp(), true, "t").snapshot()
+        val oldWithRows = BackupFormat.seal(v25.copy(version = 25, extras = v25.extras + BackupFormat.libraryExtras(listOf(first.copy(sha256 = "c".repeat(64))))))
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(oldWithRows), true) is Inspection.Problem)
+        val c = Phone(r)
+        assertTrue(RestoreEngine(c, tmp(), true, "t").restore(oldWithRows) is RestoreResult.NotStarted)
+        assertEquals(rowsOf(r).sorted(), c.library.sorted())
+        // A phone whose own packs lost a picture row can't make a backup that would restore without it.
+        val broken = Phone(r).also { it.library = rows.drop(1) }
+        val made = RestoreEngine(broken, tmp(), true, "t").snapshot()
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(made), true) is Inspection.Problem)
+        // A complete backup restores onto an empty phone with every pack picture row.
+        val ok = BackupCheck.inspect(BackupFormat.encode(snap), true) as Inspection.Ok
+        val e = Phone()
+        assertTrue(RestoreEngine(e, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
+        assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(e.packs))
+        assertEquals(rows.sorted(), e.library.sorted())
+        // Older picture versions of the same card (kept after an update) still belong to it.
+        val older = with(rows + first.copy(version = first.version - 1).takeIf { first.version > 1 }.let { listOfNotNull(it) })
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(older), true) is Inspection.Ok)
     }
 
     @Test fun `restore through the store writes the registry exactly and an empty one on a phone without packs writes nothing`() {
@@ -580,5 +754,16 @@ class P514bTest {
         s.replaceForRestore(CardPacks.Registry(gen = r.gen + 1))
         assertTrue(s.read().empty)
         try { s.replaceForRestore(r.copy(format = 9)); fail() } catch (e: IllegalStateException) { }
+    }
+}
+
+/** The picture rows that go with every card of [r] (one per card at its newest picture version), as an install writes them. */
+internal fun List<com.hobbies.tracker.pictures.PictureEntry>.sorted() = sortedWith(compareBy({ it.assetId }, { it.version }))
+
+internal fun rowsOf(r: CardPacks.Registry) = r.packs.flatMap { p ->
+    p.cards.map { c ->
+        com.hobbies.tracker.pictures.PictureEntry(
+            CardPacks.assetId(p.ns, c.id), c.av, CardPackStore.KIND, c.sha256, c.bytes, c.mime, c.width, c.height, "cpack:" + c.sha256,
+            createdAt = 1, refs = listOf(CardPacks.ref(p.ns, c.id)), need = com.hobbies.tracker.pictures.PictureEntry.NEED_PENDING)
     }
 }

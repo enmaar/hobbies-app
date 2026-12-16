@@ -268,6 +268,37 @@ object BackupFormat {
      * leaves the phone's packs as they are); an empty registry for a format-26 save without packs. Throws when the section
      * is damaged or not exactly this app's schema ([BackupCheck.inspect] refuses such a file before anything changes).
      */
+    /**
+     * ChatGPT F06: the card packs and the picture list of one backup must agree, or the file is refused whole.
+     * - Format 26 and newer: every card any pack ever had (retired cards and removed packs too) has its picture row
+     *   `pack.<ns>.<id>` at its picture version, with the same SHA-256, size, type, sides, kind `card` and owner
+     *   `cpk:<ns>:<id>`; every `pack.*` or `cpk:` row belongs to a known card at that version or an older one (an
+     *   update's earlier picture).
+     * - Older formats: no `pack.*` row or `cpk:` owner at all (no app before format 26 wrote one), so a restore that keeps
+     *   the phone's pack rows can never be overruled by a row of the same name in the file.
+     */
+    fun packPicturesProblem(packs: com.hobbies.tracker.rpg.CardPacks.Registry?, library: List<com.hobbies.tracker.pictures.PictureEntry>?): String? {
+        val CP = com.hobbies.tracker.rpg.CardPacks
+        fun packRow(e: com.hobbies.tracker.pictures.PictureEntry) = e.assetId.startsWith("pack.") || e.refs.any { it.startsWith("cpk:") }
+        val rows = library.orEmpty()
+        if (packs == null) return if (rows.any(::packRow)) "card pack pictures in a file from before card packs" else null
+        val byKey = rows.associateBy { it.assetId to it.version }
+        val known = HashMap<String, Pair<String, Int>>() // asset id -> (owner ref, newest picture version)
+        for (p in packs.packs) for (c in p.cards) {
+            val id = CP.assetId(p.ns, c.id)
+            val ref = CP.ref(p.ns, c.id)
+            known[id] = ref to c.av
+            val e = byKey[id to c.av] ?: return "a card pack picture is missing"
+            if (e.sha256 != c.sha256 || e.bytes != c.bytes || e.mime != c.mime || e.width != c.width || e.height != c.height || e.kind != com.hobbies.tracker.rpg.CardPackStore.KIND || ref !in e.refs)
+                return "a card pack picture doesn't match its card"
+        }
+        for (e in rows.filter(::packRow)) {
+            val k = known[e.assetId] ?: return "a card pack picture without its card"
+            if (e.version > k.second || e.refs != listOf(k.first) || e.kind != com.hobbies.tracker.rpg.CardPackStore.KIND) return "a card pack picture without its card"
+        }
+        return null
+    }
+
     fun packsOf(d: BackupData): com.hobbies.tracker.rpg.CardPacks.Registry? {
         if (d.version < PACKS_SINCE) return if (d.extras[EXTRA_PACKS] != null) throw IllegalArgumentException("card packs in an older file") else null
         val e = d.extras[EXTRA_PACKS] ?: return com.hobbies.tracker.rpg.CardPacks.Registry()
@@ -559,6 +590,8 @@ object BackupCheck {
         val packs = try { BackupFormat.packsOf(data) } catch (e: Exception) {
             return Inspection.Problem("The card packs in this backup are damaged.")
         }
+        // ChatGPT F06: and they must match the picture list (a pack without its pictures would restore without art).
+        BackupFormat.packPicturesProblem(packs, pictures)?.let { return Inspection.Problem("The card packs in this backup don't match its pictures ($it).") }
         if (data.items.isEmpty() && data.logs.isEmpty()) warnings += "This backup has no titles and no history."
         if (data.version < 2 || data.rpg == null) warnings += "This backup has no hero. Your current hero stays as it is."
         if (data.settings == null) warnings += "This backup has no settings or achievements. Your current ones stay as they are."

@@ -343,11 +343,11 @@ class RpgStore(private val context: Context) {
                 startOk = cardOk && markGuard.still(cardSave!!))
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
-                // P5-14b (D238, D478): card pack cards join the pool of the event's own moment: the time it was first paid
-                // (its ledger entry; a redo after an Undo sees the same pool), else now. The first, set-up round pays
-                // history from before the hero: built-in cards only.
-                val at = PackCatalog.eventTime(base.ledger, id, now, firstTime)
-                Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length)) { r -> PackCatalog.pool(r, at) }
+                // P5-14b (D238, D478 amended by ChatGPT F07): a redo gives the card its first payment gave (from the ledger);
+                // other pulls use the pack pool committed now (set-up round: built-in cards only).
+                PackCatalog.pull(base.ledger, id, firstTime) { extra ->
+                    Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length), extra)
+                }
             }
             book.notePaid(payout.got.map { it.first.id }.filter { Surprises.isSurprise(it) }, readTick)
             val pulled = payout.got.mapNotNull { it.second }

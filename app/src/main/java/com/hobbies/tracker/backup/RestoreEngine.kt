@@ -230,8 +230,12 @@ class RestoreEngine(
         try { BackupFormat.storyOf(data) } catch (e: Exception) {
             return RestoreResult.NotStarted("The story in this backup is damaged, so nothing was changed.")
         }
-        try { BackupFormat.packsOf(data) } catch (e: Exception) {
+        val packsIn = try { BackupFormat.packsOf(data) } catch (e: Exception) {
             return RestoreResult.NotStarted("The card packs in this backup are damaged, so nothing was changed.")
+        }
+        // ChatGPT F06: the packs and their pictures must agree (checked for every caller, before anything is written).
+        BackupFormat.packPicturesProblem(packsIn, pictures)?.let {
+            return RestoreResult.NotStarted("The card packs in this backup don't match its pictures, so nothing was changed.")
         }
         // D380 closeout F04: also here, before anything is written (the screens check first; this holds for every caller).
         BackupCheck.settingsProblem(data)?.let { return RestoreResult.NotStarted("$it Nothing was changed.") }

@@ -24,15 +24,16 @@ import java.io.InputStream
  * Install steps (each a [checkpoint] so tests can stop the app there): `stage` (the ZIP copied in and checked, nothing
  * else written) → `prepare` (journal) → `assets` (every new picture kept in the library, checked, owned by `cpk:<ns>:<id>`)
  * → `commit` (the registry written) → `cleanup` (staging and journal removed). A stop before `commit` leaves the old
- * registry (pictures already kept are content-addressed library rows, harmless and reused by the next try); after it, the
- * new one. Never mixed: the registry alone says what is installed. [recover] at start-up only clears staging and journal.
+ * registry, and the library rows this install added (named in the journal, ChatGPT F08) are taken away again by the
+ * refusal itself or by [recover] at the next start; after it, the new one. Never mixed: the registry alone says what is
+ * installed. Picture files are never deleted (content-addressed, maybe shared).
  */
 class CardPackStore(
     val root: File,
     private val library: suspend () -> PictureLibrary,
     private val decodes: (ByteArray) -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis,
-    /** Tests only: called at each step ("stage", "prepare", "assets", "commit", "cleanup"); throwing stops there. */
+    /** Tests only: called at each step ("stage", "prepare", "picture:<n>" before the n-th picture, "assets", "commit", "cleanup"); throwing stops there. */
     private val checkpoint: (String) -> Unit = {},
     /** Called right after every committed registry write (the phone refreshes its catalog there, review B-F1). */
     private val published: (CardPacks.Registry) -> Unit = {},
@@ -42,7 +43,11 @@ class CardPackStore(
     val staging get() = File(root, "staging")
 
     @Serializable
-    data class Journal(val ns: String, val fromGen: Long, val toGen: Long, val staged: String, val startedAt: Long)
+    data class Journal(val ns: String, val fromGen: Long, val toGen: Long, val staged: String, val startedAt: Long, val created: List<Made> = emptyList())
+
+    /** ChatGPT F08: a library row this install adds (it wasn't on the phone before), so an unfinished install can take it away. */
+    @Serializable
+    data class Made(val id: String, val av: Int, val sha256: String, val ref: String)
 
     private val journalJson = Json { ignoreUnknownKeys = true }
 
@@ -59,10 +64,10 @@ class CardPackStore(
     }
 
     /** Start-up: an install that stopped before its commit leaves its staging copy and journal; both go. Nothing else changes. */
-    fun recover(): Boolean {
+    suspend fun recover(): Boolean {
         var did = false
+        if (journalFile.exists()) { undoUnfinished(); did = true }
         staging.listFiles()?.forEach { if (it.isFile) { it.delete(); did = true } }
-        if (journalFile.exists()) { journalFile.delete(); did = true }
         File(root, "$REGISTRY.tmp").takeIf { it.exists() }?.let { it.delete(); did = true }
         return did
     }
@@ -119,6 +124,8 @@ class CardPackStore(
      */
     suspend fun install(s: Staged, drops: Boolean): CardPacks.Registry {
         val now = clock()
+        // An earlier install that stopped (and whose start-up recovery didn't run yet) is undone first.
+        if (journalFile.exists()) undoUnfinished()
         try {
             val before = read()
             // The preview was made against exactly this registry (also after a restore that wrote the same count).
@@ -129,19 +136,24 @@ class CardPackStore(
             val m = s.checked.manifest
             // The pictures of the newest version (retired cards keep theirs). One library row per card and picture version.
             val todo = m.cards.map { d -> d to pack.card(d.id)!! }
+            val created = ArrayList<Made>()
             for ((_, c) in todo) {
-                val row = lib.row(CardPacks.assetId(pack.ns, c.id), c.av)
+                val id = CardPacks.assetId(pack.ns, c.id)
+                val row = lib.row(id, c.av)
                 if (row != null && row.sha256 != c.sha256) throw CardPacks.Refused("This card pack's version ${c.av} had other pictures before. Raise its version.")
+                if (row == null) created += Made(id, c.av, c.sha256, CardPacks.ref(pack.ns, c.id))
             }
             val missing = todo.map { it.second }.distinctBy { it.sha256 }.filter { !lib.blobFile(it.sha256).isFile }.sumOf { it.bytes }
             if (!LibraryRules.roomFor(lib.freeSpace(), missing, lib.reserveBytes()))
                 throw CardPacks.Refused("There isn't enough free space for this card pack. Nothing changed.")
             root.mkdirs()
-            LocalFiles.writeAtomic(journalFile, journalJson.encodeToString(Journal.serializer(), Journal(pack.ns, before.gen, after.gen, s.file.name, now)))
+            LocalFiles.writeAtomic(journalFile, journalJson.encodeToString(Journal.serializer(), Journal(pack.ns, before.gen, after.gen, s.file.name, now, created)))
             checkpoint("prepare")
             val g0 = lib.generationNow() ?: throw CardPacks.Refused("A restore is running. Try again in a moment.")
             val ours = { runCatching { read().gen == before.gen }.getOrDefault(false) }
-            for ((d, c) in todo) {
+            for ((n, dc) in todo.withIndex()) {
+                val (d, c) = dc
+                if (n > 0) checkpoint("picture:$n")
                 val id = CardPacks.assetId(pack.ns, c.id)
                 val ready = lib.row(id, c.av)?.let { it.state == DownloadState.READY && it.sha256 == c.sha256 } == true
                 val ref = CardPacks.ref(pack.ns, c.id)
@@ -175,15 +187,42 @@ class CardPackStore(
             checkpoint("cleanup")
             return committed
         } catch (e: CardPacks.Refused) {
-            cleanUp(s); throw e
+            // A clean-up that can't finish keeps the journal: the next start or install tries again.
+            runCatching { cleanUp(s) }; throw e
         } catch (e: IOException) {
-            cleanUp(s); throw CardPacks.Refused("The card pack couldn't be installed (${e.message ?: "a file problem"}). Nothing changed.")
+            runCatching { cleanUp(s) }; throw CardPacks.Refused("The card pack couldn't be installed (${e.message ?: "a file problem"}). Nothing changed.")
+        } catch (e: Exception) {
+            // Anything else (a cancelled screen, a failed read-back): what this install added goes, then the error goes up.
+            runCatching { cleanUp(s) }; throw e
         }
     }
 
-    private fun cleanUp(s: Staged) {
-        // Only while the registry wasn't written by this install (a refusal is always before the commit).
+    /**
+     * ChatGPT F08: a refused or failed install takes away the library rows it added (its journal names them), then its
+     * staging copy and journal. Runs even when the caller was cancelled. A row stays when the registry names it (the commit
+     * landed) or when it changed meanwhile; picture files always stay.
+     */
+    private suspend fun cleanUp(s: Staged) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
         s.file.delete()
+        undoUnfinished()
+    }
+
+    /**
+     * Undoes what the journal's install added and the registry doesn't name, then removes the journal. When the registry
+     * or the library can't be read, the journal stays (the next start or install tries again) and the error goes up.
+     */
+    private suspend fun undoUnfinished() {
+        if (!journalFile.exists()) return
+        val j = runCatching { journalJson.decodeFromString(Journal.serializer(), journalFile.readText()) }.getOrNull()
+        val made = j?.created.orEmpty()
+        if (made.isNotEmpty()) {
+            val reg = read()
+            val lib = library()
+            for (m in made) {
+                val named = reg.packs.any { p -> p.cards.any { c -> CardPacks.assetId(p.ns, c.id) == m.id && c.av == m.av && c.sha256 == m.sha256 } }
+                if (!named) lib.removeUncommitted(m.id, m.av, m.sha256, m.ref)
+            }
+        }
         journalFile.delete()
     }
 

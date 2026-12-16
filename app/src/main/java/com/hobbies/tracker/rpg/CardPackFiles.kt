@@ -50,7 +50,7 @@ object CardPackFiles {
      */
     fun loadOnStart(c: Context) {
         if (!root(c).exists()) { PackCatalog.clear(); return }
-        runCatching { store(c).recover() }.onFailure { CrashLog.error(c, "card packs recover", Quiet(it)) }
+        runCatching { kotlinx.coroutines.runBlocking(Dispatchers.IO) { store(c).recover() } }.onFailure { CrashLog.error(c, "card packs recover", Quiet(it)) }
         reload(c)
     }
 

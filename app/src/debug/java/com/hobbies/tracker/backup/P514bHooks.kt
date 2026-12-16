@@ -83,12 +83,15 @@ object P514bHooks {
                 line("SAFETY", safetyCopies() > copies)
             }
             "crash" -> {
+                // ChatGPT F08: the rows the stopped update added (its new card) go again; the rows that were there stay.
+                val rowsBefore = rows().map { it.key to it.sha256 }.toSet()
                 CardPackFiles.testCheckpoint = { if (it == "assets") throw java.io.IOException("Hobbies Test stop at $it") }
                 val r = try { installPack(CardPackSamples.pack(CardPackSamples.V2, 2), "v2-crash") } finally { CardPackFiles.testCheckpoint = null }
                 line("CRASH_STOPPED", r != "ok")
                 store.recover()
                 CardPackFiles.reload(app)
                 line("CRASH_KEPT", store.read().pack(CardPackSamples.NS)?.version == 1 && !store.journalFile.exists() && store.staging.listFiles().orEmpty().isEmpty())
+                line("CRASH_ROWS", rows().map { it.key to it.sha256 }.toSet() == rowsBefore)
             }
             "update" -> {
                 line("UPDATE", installPack(CardPackSamples.pack(CardPackSamples.V2, 2), "v2"))
