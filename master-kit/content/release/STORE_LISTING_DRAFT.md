@@ -54,7 +54,7 @@ No user-to-user content, no purchases, no ads. Optional story content is dark fa
 |---|---|
 | Data collected by the developer | None. Data stays on the device unless the user turns on backup, online profile, connected apps or AI pictures |
 | Data shared with third parties | Only at the user's request: titles and progress with the user's own online profile and connected services; picture descriptions with an AI picture service |
-| Location | Approximate and precise, only for the optional gym-visit feature, processed on device, not collected or shared |
+| Location | Approximate and precise, only for an optional private habit that counts visits to a saved place, processed on device, not collected or shared |
 | Encrypted in transit | Yes |
 | User can request deletion | Yes: delete in the app, delete the online profile, uninstall |
 | Ads | No |

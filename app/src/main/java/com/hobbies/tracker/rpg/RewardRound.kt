@@ -114,7 +114,7 @@ object RewardRound {
      * (B03a corrections): claims are united, and the phone's own bookkeeping (pending moments, surprise state, and the
      * stable reward data once migrated) is kept, so a remote hero can never replace or drop the stable records.
      */
-    // D338 review F1: the merged claims decide which milestone entitlements are held (Cards.alignEnts).
+    // ChatGPT D338 F01: in this ordinary merge the phone's milestone decisions win (Cards.keepPhoneMilestones).
     fun mergeRemote(local: RpgState, remote: RpgState): RpgState = Cards.keepPhoneMilestones(local, remote.copy(
         pending = local.pending, claimed = local.claimed + remote.claimed,
         surprisesFrom = if (local.surprisesFrom > 0) local.surprisesFrom else remote.surprisesFrom,

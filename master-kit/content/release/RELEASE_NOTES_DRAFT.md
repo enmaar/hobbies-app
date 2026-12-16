@@ -34,8 +34,7 @@ private, and an even calmer car and bedtime.
 
 ### Private and calm
 - **Private box:** a locked, encrypted part of the app with a recovery code.
-- **Private habits:** prayer tracking with discreet reminders, and gym visits that count themselves. Both optional,
-  phone-only, never online.
+- **Private habits:** optional habits with discreet reminders, kept on your phone only and never online.
 - Nothing moves or pops up while you drive or at night; celebrations wait until morning.
 
 ### Coming in this release `[if built]`

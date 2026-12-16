@@ -747,6 +747,19 @@ object Stable {
                 if (cap != null && e.gold > cap) e.copy(gold = cap) else e
             })
             out += res.events
+            // P5-10 (D219, D224): the logged title's companion may come back from an expedition: rolled from the root log id
+            // (a redo reuses it), apart from the surprise cap, at most [Expeditions.DAILY_CAP] a game day, gold frozen.
+            val rid = root ?: l.id
+            val expId = Expeditions.id(rid)
+            val comp = s.companions[l.itemId.toString()]
+            val expEv = if (Expeditions.on(s, l.at) && Expeditions.on(s, root?.let { rec.times[it] } ?: l.at) && comp != null &&
+                Companions.drawable(comp) && !Companions.fallen(comp) && expId !in claimed && expId !in given &&
+                Expeditions.paidOn(rec, claimed, given) < Expeditions.DAILY_CAP)
+                Expeditions.roll(st.seed, rid)?.let { g ->
+                    val raw = if (g.kind == Expeditions.GiftKind.GOLD) gold(g.gold) else 0
+                    Expeditions.event(comp, g, rid, dk, frozen?.gold?.get(expId)?.let { minOf(it, raw) } ?: raw)
+                } else null
+            if (expEv != null) { out += expEv; given += expEv.id }
             // P5-03a (D185): combos, quiet and outside the cap: 2 and 3 distinct switched-on moments that day.
             val moms = if (winsOn) rec.moms + (l.id to DayWins.momentKey(l.moment, off)) else rec.moms
             val distinct = DayWins.liveMoments(rec.copy(moms = moms), liveIds)
@@ -770,7 +783,7 @@ object Stable {
                 wins = rec.wins + wins.filter { it.id !in rec.wins }.associate { it.id to it.gold },
                 rolls = if (root == null || frozen == null) rec.rolls + ((root ?: l.id) to FrozenRoll(
                     tier, golden != null && golden == rolled.moment,
-                    res.events.filter { it.gold > 0 }.associate { it.id to it.gold })) else rec.rolls,
+                    (res.events + listOfNotNull(expEv)).filter { it.gold > 0 }.associate { it.id to it.gold })) else rec.rolls,
             )
         }
         // Keep only the window; older logs are closed.

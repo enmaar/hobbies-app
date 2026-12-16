@@ -605,6 +605,15 @@ class Repository(
         return if (moved.status == Status.ACTIVE && to != Place.NOW) suggestNext(moved.moment) else null
     } }
 
+    /**
+     * P5-09+10 ChatGPT F02/F03: runs [block] while title [id] is Abandoned, inside the edit gate and the progress lock, so
+     * no other title change (a resume, a sync write) lands between the check and [block]'s save; null when it isn't
+     * Abandoned (or a restore runs).
+     */
+    suspend fun <T> whileAbandoned(id: Long, block: suspend () -> T): T? = edits.run(null) {
+        ops.exclusive { if (items.get(id)?.place == Place.ABANDONED) block() else null }
+    }
+
     /** B18: the Up next queue of [moment] in the order of [ids] (a drag in the Library). */
     suspend fun reorderQueue(moment: Moment, ids: List<Long>) { edits.run(Unit) {
         val changes = ops.exclusive { PlaceRules.reorder(items.byMomentStatus(moment, Status.UP_NEXT), ids).onEach { items.update(it) } }

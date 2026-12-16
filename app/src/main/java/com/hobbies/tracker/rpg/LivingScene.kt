@@ -218,7 +218,7 @@ object LivingScene {
     }
 
     /** Depth of field: the far background, blurred more towards the top (far away) and a little at the bottom. */
-    private fun depthOfField(bg: Bitmap, radius: Int, cinematic: Boolean = false): Bitmap {
+    internal fun depthOfField(bg: Bitmap, radius: Int, cinematic: Boolean = false): Bitmap {
         val w = bg.width; val h = bg.height
         val out = bg.copy(Bitmap.Config.ARGB_8888, true)
         if (radius < 1) return out
@@ -241,7 +241,7 @@ object LivingScene {
     }
 
     /** A cheap, smooth blur: shrink, then grow back with filtering, twice. */
-    private fun blur(src: Bitmap, radius: Int): Bitmap {
+    internal fun blur(src: Bitmap, radius: Int): Bitmap {
         val f = (radius / 2).coerceIn(2, 24)
         val small = Bitmap.createScaledBitmap(src, max(1, src.width / f), max(1, src.height / f), true)
         val smaller = Bitmap.createScaledBitmap(small, max(1, small.width / 2), max(1, small.height / 2), true)
@@ -299,7 +299,7 @@ object LivingScene {
      * The split-tone grade (and, for the far layer, a little more colour and contrast) baked into a layer.
      * Returns [src] untouched when [tone] is 0; otherwise a new picture and [src] is recycled.
      */
-    private fun toned(src: Bitmap, tone: Float, far: Boolean = false): Bitmap {
+    internal fun toned(src: Bitmap, tone: Float, far: Boolean = false): Bitmap {
         if (tone <= 0f) return src
         val cm = android.graphics.ColorMatrix(SceneMotion.splitTone(tone))
         if (far) {
@@ -314,7 +314,7 @@ object LivingScene {
     }
 
     /** Atmospheric haze in the light's colour, strongest just above the horizon (baked into the far layer). */
-    private fun haze(far: Bitmap, light: SceneMotion.Light, k: Float) {
+    internal fun haze(far: Bitmap, light: SceneMotion.Light, k: Float) {
         val h = far.height.toFloat(); val c0 = light.color and 0x00FFFFFF
         fun a(v: Float) = ((v * k * light.strength * 255).roundToInt().coerceIn(0, 255) shl 24) or c0
         Canvas(far).drawRect(0f, 0f, far.width.toFloat(), h, Paint().apply {
@@ -324,7 +324,7 @@ object LivingScene {
     }
 
     /** Two groups of soft light shafts (half size, blurred once), drawn scaled up and faded in turn. */
-    private fun rays(w: Int, h: Int, lx: Float, ly: Float, light: SceneMotion.Light): Pair<Bitmap, Bitmap> {
+    internal fun rays(w: Int, h: Int, lx: Float, ly: Float, light: SceneMotion.Light): Pair<Bitmap, Bitmap> {
         val hw = w / 2; val hh = h / 2
         val c0 = light.color and 0x00FFFFFF
         val fromLeft = light.x < 0.5f
@@ -353,7 +353,7 @@ object LivingScene {
     }
 
     /** A big, soft out-of-focus light (bokeh): a flat disc with a soft edge. */
-    private fun bokehBitmap(warm: Boolean): Bitmap {
+    internal fun bokehBitmap(warm: Boolean): Bitmap {
         val s = 96
         val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val col = if (warm) 0xFFDC8C else 0xFFF5DC
@@ -365,7 +365,7 @@ object LivingScene {
     }
 
     /** One soft glowing dot (a firefly's glow, or a mote of dust), drawn scaled for every particle. */
-    private fun moteBitmap(firefly: Boolean): Bitmap {
+    internal fun moteBitmap(firefly: Boolean): Bitmap {
         val s = 64
         val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val col = if (firefly) 0xD8FF8A else 0xFFF1D6

@@ -79,7 +79,7 @@ class HobbiesApp : Application() {
             // Hobbies Test (BuildConfig.IS_TEST) has no background reminders, linked-app syncs or daily backups,
             // so it never nudges you twice next to the real app. Everything can still be tried by hand.
             if (!BuildConfig.IS_TEST) {
-                Bedtime.schedule(this@HobbiesApp)
+                runCatching { Bedtime.schedule(this@HobbiesApp) }.onFailure { CrashLog.error(this@HobbiesApp, "bedtime schedule", it) }
                 com.hobbies.tracker.system.WeeklyRecap.schedule(this@HobbiesApp)
                 com.hobbies.tracker.sync.SyncWorker.ensureScheduled(this@HobbiesApp)
                 BackupWorker.ensureScheduled(this@HobbiesApp)
