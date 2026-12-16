@@ -346,7 +346,10 @@ fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
 private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val q = remember(st, e.id) { Crafting.quote(st, e.id, System.currentTimeMillis()) } ?: return
+    // Review fix: re-quoted every minute too (a recent surprise copy becomes a spare once its Undo window ends).
+    var tick by remember { mutableStateOf(System.currentTimeMillis() / 60_000) }
+    LaunchedEffect(e.id) { while (true) { kotlinx.coroutines.delay(15_000); tick = System.currentTimeMillis() / 60_000 } }
+    val q = remember(st, e.id, tick) { Crafting.quote(st, e.id, System.currentTimeMillis()) } ?: return
     // Review F4/F5: no craft button on a read-only hero or during a restore (the store refuses it anyway).
     val canChange = ctx.rpgStore.readOnly.collectAsState().value.not() && ctx.rpgStore.canChangeIdentity()
     var confirm by remember { mutableStateOf<Crafting.Quote?>(null) }

@@ -21,6 +21,7 @@ import java.io.File
  *   undo2    a second Undo (UNDO2_REFUSED)
  *   poor     with 0 gold the craft is refused and nothing is written (POOR_REFUSED, POOR_SAME)
  *   pityseed sets one pity counter (EPIC = 2) so the backup carries one
+ *   pityclear removes that counter again (after the backup, so the restore must bring it back)
  *   backup   a real backup now: FILE_CRAFTS (the file's craft counter equals the hero's)
  *   restore  restores the newest backup: RESTORE, CRAFTS_BACK
  * Always printed last: CRAFTS, INV, PROBLEM, AUDIT, GOLD, COUNTS.
@@ -94,6 +95,10 @@ object P514Hooks {
                 // A pity counter to carry through the backup (test only; a valid value the app could have written).
                 store.updateForTest { s -> s.copy(cards = s.cards.copy(pity = s.cards.pity + ("EPIC" to 2))) }
                 line("PITY_SEEDED", st().cards.pity["EPIC"] == 2)
+            }
+            "pityclear" -> {
+                store.updateForTest { s -> s.copy(cards = s.cards.copy(pity = s.cards.pity - "EPIC")) }
+                line("PITY_CLEARED", st().cards.pity["EPIC"] == null)
             }
             "backup" -> {
                 line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed")

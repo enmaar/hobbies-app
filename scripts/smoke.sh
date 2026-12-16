@@ -4478,8 +4478,8 @@ p514 "Undo puts gold and cards back exactly, once" "$(val "$r" UNDO)/$(val "$r" 
 r=$(hook --es test_p514 "find,poor,craft"); echo "$r" | grep -E "^(FOUND|POOR_REFUSED|POOR_SAME|CRAFT|CRAFTS|INV|PROBLEM|AUDIT)="
 p514 "no gold: refused, nothing written; then a second craft" "$(val "$r" POOR_REFUSED)/$(val "$r" POOR_SAME)/$(val "$r" CRAFT)/$(val "$r" CRAFTS)/$(val "$r" INV)/$(val "$r" PROBLEM)" "true/true/ok/2/true/none"
 # Review A-F2: a third craft after the backup, so the restore must really bring the counters back (crafts 2, pity EPIC 2).
-r=$(hook --es test_p514 "pityseed,backup,find,craft"); echo "$r" | grep -E "^(PITY_SEEDED|BACKUP|FILE_CRAFTS|CRAFT|CRAFTS)="
-p514 "backup carries the craft and pity counters; a third craft after it" "$(val "$r" PITY_SEEDED)/$(val "$r" BACKUP)/$(val "$r" FILE_CRAFTS)/$(val "$r" CRAFT)/$(val "$r" CRAFTS)" "true/ok/true/ok/3"
+r=$(hook --es test_p514 "pityseed,backup,find,craft,pityclear"); echo "$r" | grep -E "^(PITY_SEEDED|BACKUP|FILE_CRAFTS|CRAFT|CRAFTS|PITY_CLEARED)="
+p514 "backup carries the craft and pity counters; a third craft and a cleared counter after it" "$(val "$r" PITY_SEEDED)/$(val "$r" BACKUP)/$(val "$r" FILE_CRAFTS)/$(val "$r" CRAFT)/$(val "$r" CRAFTS)/$(val "$r" PITY_CLEARED)" "true/ok/true/ok/3/true"
 r=$(hook --es test_p514 "restore"); echo "$r" | grep -E "^(RESTORE|CRAFTS_BACK|CRAFTS|INV|PROBLEM|AUDIT)="
 p514 "restore brings the counters back exactly" "$(val "$r" RESTORE)/$(val "$r" CRAFTS_BACK)/$(val "$r" CRAFTS)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "Restored/true/2/true/none/true"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
