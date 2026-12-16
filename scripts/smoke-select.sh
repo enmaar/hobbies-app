@@ -39,6 +39,9 @@ smoke_sections() { local f; smoke_section_files | while read -r f; do grep -o '^
 smoke_layout_check() {
   local f base n names bad=0
   [ -n "$(smoke_section_files)" ] || { echo "SMOKE LAYOUT ERROR: no section files in $SMOKE_SECTIONS_DIR"; return 2; }
+  for f in "$SMOKE_SECTIONS_DIR"/*.sh; do
+    case "$(basename "$f")" in [0-9][0-9][0-9][0-9]-*.sh) ;; *) echo "SMOKE LAYOUT ERROR: $f is not named NNNN-<section>.sh, so it would never run"; bad=1 ;; esac
+  done
   while read -r f; do
     base=$(basename "$f" .sh); n=$(grep -c '^if smoke_want "' "$f")
     [ "$n" = 1 ] || { echo "SMOKE LAYOUT ERROR: $f holds $n sections (exactly one expected)"; bad=1; continue; }
@@ -187,7 +190,9 @@ smoke_self_test() {
   smoke_layout_check > /dev/null; t "layout: two sections in one file stops" "$?" "2"
   printf 'if smoke_want "ZZ-B"; then\n:\nfi\n' > "$tmp/9500-ZZ-B.sh"; rm -f "$tmp/0995-ZZ-B.sh"
   smoke_layout_check > /dev/null; t "layout: a section after Screenshots stops" "$?" "2"
-  rm -f "$tmp/9500-ZZ-B.sh"; cp "$tmp/0040-B17.sh" "$tmp/0045-B17.sh"
+  rm -f "$tmp/9500-ZZ-B.sh"; cp "$tmp/0040-B17.sh" "$tmp/ZZ-B.sh"
+  smoke_layout_check > /dev/null; t "layout: a section file without its number stops" "$?" "2"
+  rm -f "$tmp/ZZ-B.sh"; cp "$tmp/0040-B17.sh" "$tmp/0045-B17.sh"
   smoke_layout_check > /dev/null; t "layout: a section in two files stops" "$?" "2"
   rm -rf "$tmp"; SMOKE_SECTIONS_DIR=$real_dir
   SMOKE_SHARD=$job_shard; smoke_select "" > /dev/null
