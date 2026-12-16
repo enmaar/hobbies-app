@@ -1,6 +1,6 @@
 # P7-07 + P7-08 design: widget themes and portable history import/export (early, paper only)
 
-**Status:** EARLY DESIGN (paper only), written 2026-12-15 by the roadmap planning thread; picks marked (D198) were made
+**Status:** EARLY DESIGN (paper only). **P7-08 parts superseded by [`P7-08_design.md`](P7-08_design.md) (2026-12-15; D350–D355 replace D284/D285).**, written 2026-12-15 by the roadmap planning thread; picks marked (D198) were made
 by Claude under the owner's standing D198 rule and can be changed by the owner before the build. Build needs the
 dependencies integrated and its own GO (D198: approval of this plan = build GO after the batch before it merged).
 **Gates:** P7-07 G06, G15, G18; P7-08 G08, G09, G20, G24. All OPEN.
