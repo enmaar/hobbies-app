@@ -84,6 +84,7 @@ import java.io.File
  *   P4-13a (D154): test_p413 <commands> (generation queue on the free mock: plan, run, script:..., offline:..., cancel:..., get; see P413Hooks)
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
+ *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
  *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
@@ -169,6 +170,9 @@ object TestHooks {
         val p606p = intent.getStringExtra("test_p606p")
         // Its own small path: the shared handler below is at the JVM method size limit.
         if (p606p != null) { regionsHook(c.applicationContext, p606p); return }
+        // P6-07p: the sanctuary, memorial and expedition grounds proof (see P607pHooks).
+        val p607p = intent.getStringExtra("test_p607p")
+        if (p607p != null) { sanctuaryHook(c.applicationContext, p607p); return }
         // P4-10 (D148-D151): the Art lab page and its bundled test pictures (see P410Hooks).
         val artlab = intent.getStringExtra("test_artlab")
         // P4-11 (D152): the picture library through its real store and download path (see P411Hooks).
@@ -438,6 +442,18 @@ object TestHooks {
             kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
                 ?: out.append("STARTUP=still running\n")
             runCatching { P606pHooks.step(arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P6-07p: the sanctuary proof hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun sanctuaryHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P607pHooks.step(app, arg, out) }
                 .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
         }

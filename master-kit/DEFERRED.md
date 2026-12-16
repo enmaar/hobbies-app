@@ -749,3 +749,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
 - The shortcut bar must stay on screen (pinned, not inside the scrolling map card) in the real map screen; the proof only shows it in the card.
 - The animated walk (`LaunchedEffect` loop) is not exercised by the smoke run (the hook walks at once): cover it with the P6-05 renderer's frame hook or the owner's look check.
+## P6-07p sanctuary proof, review lows, 2026-12-16 (for the P6-06+07 product build)
+- No draw-time budget: the 600-companion frame time is printed as info only; the product sets a limit (AC 1 style).
+- Up to ~30 `saveLayer` calls a frame for hue-turned painted pieces; the product should bake a tinted piece set per companion instead.
+- Painted pieces keep their painted light; emblems, shrines, steles and camp are code-drawn placeholders (paid art only under a G07 envelope).
+- Synthetic expeditions: random companion/region; the product reads the frozen `exp:` ledger outcome (D219).
+- `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
+- Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
+- A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
