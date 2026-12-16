@@ -25,7 +25,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -52,26 +54,28 @@ internal fun CardArtPreview(files: Map<String, String>, onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text("Close") }
             LazyVerticalGrid(GridCells.Adaptive(104.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
                 items(order, key = { it.first }) { (id, name) ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { big = id }) {
+                    val path = files[id] ?: return@items
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = "Show big", role = Role.Button) { big = id }) {
                         coil.compose.AsyncImage(
-                            model = remember(id) { coil.request.ImageRequest.Builder(ctx).data(java.io.File(files.getValue(id))).size(312, 468).crossfade(false).build() },
-                            contentDescription = name,
+                            model = remember(path) { coil.request.ImageRequest.Builder(ctx).data(java.io.File(path)).size(312, 468).crossfade(false).build() },
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)),
                         )
-                        Text(name, color = C.Muted, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center)
+                        Text(name, color = C.Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                 }
             }
         }
     }
-    big?.let { id ->
+    val bigPath = big?.let { files[it] }
+    if (bigPath != null) {
         Dialog(onDismissRequest = { big = null }) {
             coil.compose.AsyncImage(
-                model = remember(id) { coil.request.ImageRequest.Builder(ctx).data(java.io.File(files.getValue(id))).crossfade(false).build() },
-                contentDescription = order.firstOrNull { it.first == id }?.second,
+                model = remember(bigPath) { coil.request.ImageRequest.Builder(ctx).data(java.io.File(bigPath)).size(768, 1152).crossfade(false).build() },
+                contentDescription = order.firstOrNull { it.first == big }?.second,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(Color.Black).clickable { big = null },
+                modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(Color.Black).clickable(onClickLabel = "Close", role = Role.Button) { big = null },
             )
         }
     }

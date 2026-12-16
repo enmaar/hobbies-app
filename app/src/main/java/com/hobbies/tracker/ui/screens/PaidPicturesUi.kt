@@ -95,7 +95,7 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
         if (com.hobbies.tracker.BuildConfig.IS_TEST && cardArts.isNotEmpty() && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) Row(modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton("Preview all painted cards", { preview = true })
         }
-        if (preview) CardArtPreview(cardArts) { preview = false }
+        if (preview && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) CardArtPreview(cardArts) { preview = false }
         if (HeroCreator.calm(prefs) || readOnly) return@Section
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton(if (busy) "Importing…" else "Import a picture pack", { if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream")) })
