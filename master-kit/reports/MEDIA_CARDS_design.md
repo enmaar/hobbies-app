@@ -66,4 +66,4 @@ The owner wants every tier grounded in real knowledge of the title, from the web
 
 Cost per title: about EUR 0.02–0.05 (two text calls with web search), through the same gateway and journal (rule 14). Only the title name and the tier guide go out; nothing private.
 
-**FF7 test check (lab, 2026-12-16):** a web check found 4 of 30 tiers off (the two strongest optional bosses were one tier low, the weakest of the three was one tier high, a final-boss form one tier low). Fix and repaint: card D548.
+**FF7 test check (lab, 2026-12-16):** a web check found 4 of 30 tiers off: the two strongest optional bosses were one tier low (now Deity), the weakest of the three optional bosses was two tiers high (now Epic), and a final-boss form was one tier low (now Legendary). D548 fixed the list and D549 (EUR 1) repainted those 4 cards in lab run #62: 4 of 4 painted, about EUR 0.20. Lesson: in the lab every request holds about EUR 0.50 at worst, so an envelope must leave room for refusals.
