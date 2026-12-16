@@ -1,6 +1,7 @@
 package com.hobbies.tracker.backup
 
 import android.content.Context
+import com.hobbies.tracker.repo
 import com.hobbies.tracker.story.Story
 import com.hobbies.tracker.story.StoryRules
 import com.hobbies.tracker.story.StoryShadow
@@ -15,6 +16,17 @@ import com.hobbies.tracker.story.StoryShadow
  * Report: ON, PASSES, TITLES, PLANNED, PREPARED, READ, OWED, STORED, REFUSED, SCENES, EVENTS, LAST_PLANNED, LAST_STORED,
  * VALID, ERROR, LEAK (a locked text visible), STORY_DB (story.db exists: never created by this), SAME_DB (story.db's
  * canon unchanged across this hook's last step).
+ *
+ * Turn 2 (D447/D448), the STORED engine (story.db; a safety copy first):
+ *   test_p601a store:on       : switch the stored engine on; scenes count from now
+ *   test_p601a store:on:all   : the same, every recorded achievement with a known time counts (device check only)
+ *   test_p601a store:run      : one stored pass (the app's own reconcile)
+ *   test_p601a store:failcopy : the next story safety copy fails (fail-closed check)
+ *   test_p601a store:v1       : only without a story.db: writes one as P5-01 did (version 1, switched on, the synthetic
+ *                               world on the first three titles); SEEDED=true|false
+ *   test_p601a store:get      : the stored report
+ * Stored report: S_ON, S_VERSION (story.db rows' version, 0 = none), S_PLANNED, S_PREPARED, S_READ, S_OWED, S_SCENES,
+ * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies).
  */
 object P601aHooks {
     /** story.db as it was right before and right after the hook's own last step (the real Story.reconcile may change it
@@ -25,6 +37,7 @@ object P601aHooks {
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+        if (arg.startsWith("store:")) return stored(c, arg.removePrefix("store:"), ::line)
         val before = db(c)
         when (arg) {
             "on" -> StoryShadow.switchOn(c)
@@ -42,6 +55,34 @@ object P601aHooks {
         line("LEAK", leak())
         line("STORY_DB", Story.exists(c))
         line("SAME_DB", sameDb)
+    }
+
+    private suspend fun stored(c: Context, arg: String, line: (String, Any?) -> Unit) {
+        var error = "none"
+        try {
+            when (arg) {
+                "on" -> if (!Story.engineOn(c)) error = "refused"
+                "on:all" -> if (!Story.engineOn(c, scenesFromOverride = 1L)) error = "refused"
+                "run" -> Story.reconcile(c)
+                "failcopy" -> Story.failNextCopyForTest = true
+                "v1" -> {
+                    val app = c.applicationContext
+                    val ids = app.repo.allItemsOnce().map { it.id }.sorted()
+                    val going = app.repo.activeNow().minByOrNull { it.id }?.id
+                    val three = (listOfNotNull(going) + ids.filter { it != going }).take(3)
+                    val now = System.currentTimeMillis()
+                    val base = StoryRules.activate(com.hobbies.tracker.story.StoryState(), now)
+                    val s = if (three.size == 3) com.hobbies.tracker.story.SyntheticWorld.build(base, now, three, mediaPos = 1.0) else base
+                    line("SEEDED", Story.seedV1ForTest(app, s))
+                }
+            }
+        } catch (e: com.hobbies.tracker.story.StoryError) { error = e.code }
+        val r = Story.engineReport(c)
+        line("S_ON", r.on); line("S_VERSION", r.stored); line("S_PLANNED", r.planned); line("S_PREPARED", r.prepared)
+        line("S_READ", r.read); line("S_OWED", r.owed); line("S_SCENES", r.scenes); line("S_TICKETS", r.tickets)
+        line("S_OPEN", r.openTickets); line("S_SRC", r.withSrc); line("S_REFUSED", r.refused); line("S_VALID", r.valid)
+        line("S_LEAK", r.leak); line("S_ERROR", error); line("STORY_DB", Story.exists(c))
+        line("COPIES", Backups.dir(c).listFiles().orEmpty().count { it.name.startsWith("before-${Story.SAFETY_TAG}-") })
     }
 
     /**
