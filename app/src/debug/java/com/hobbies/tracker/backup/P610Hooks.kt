@@ -15,7 +15,7 @@ import java.time.ZoneId
  *   test_p610 get                                  : ALLOWED, DEMO, YEAR, YEARS, LOGS, TOTAL, MEASURED, ESTIMATED, MONTH_SUM, LOG_SUM,
  *                                                    ACTIVE, DAYS, FIRSTS, REPLAYS, IMPORTED, FAVS, FUTURE, TALES, TALE_CLEAN, SHARE_CLEAN,
  *                                                    SHARE_NOTES_OFF, MEASURED_LOGS, NOTES_IN_SHARE, SHOWN_TOTAL, FRAMES, LIT (worked out again here from the same source).
- *   test_p610 set:demo=1|0,year=YYYY|0,month=1..12|0,parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+NOTES : the page's in-memory choices
+ *   test_p610 set:demo=1|0,year=YYYY|0,month=1..12|0,scroll=N (card index; -1 none),parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+NOTES : the page's in-memory choices
  *                                                    (parts joined with '+': a '|' would be a pipe in the adb shell command).
  */
 object P610Hooks {
@@ -28,6 +28,7 @@ object P610Hooks {
                     "demo" -> YearProof.demo = v == "1"
                     "year" -> YearProof.year = v.toInt()
                     "month" -> YearProof.month = v.toInt()
+                    "scroll" -> YearProof.scrollTo = v.toInt()
                     "parts" -> YearProof.parts = v.split('+', '|').filter { it.isNotBlank() }.map { YearReview.Part.valueOf(it) }.toSet()
                 }
             }

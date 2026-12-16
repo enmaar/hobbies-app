@@ -2682,6 +2682,8 @@ p610_fail=0
 p610() { if [ "$2" = "$3" ]; then echo "P6-10 ok: $1"; else echo "P6-10 FAILED: $1 (got '$2', expected '$3')"; p610_fail=$((p610_fail + 1)); fi; }
 year_route() { timeout 60 adb shell am start -W -n $ACT --es open_route yearproof > /dev/null; sleep "${1:-5}"; }
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+# The motion level is worked out once a minute: restart the app so it sees the animations switched on again at once.
+adb shell am force-stop $PKG
 hook --es test_ui set: > /dev/null
 fp0=$(fp)
 # The real (emulator) history first: whatever it holds, the year's totals equal its records.
@@ -2718,10 +2720,12 @@ year_route 5
 adb exec-out screencap -p > smoke/p610-top.png; show_png p610-top
 adb shell screenrecord --time-limit 6 --bit-rate 2500000 /sdcard/p610.mp4 > /dev/null 2>&1
 if adb pull /sdcard/p610.mp4 smoke/p610-path.mp4 > /dev/null 2>&1; then echo "=====MP4 p610-path"; base64 -w 4000 smoke/p610-path.mp4; echo "=====END p610-path"; fi
-for n in 1 2 3; do
-  adb shell input swipe 360 1200 360 300 600; sleep 2
-  adb exec-out screencap -p > smoke/p610-scroll$n.png; show_png p610-scroll$n
+# Scrolled by the hook (no swipe gestures): goals/titles, the month's tale, the share preview.
+for n in 3 6 7; do
+  hook --es test_p610 set:scroll=$n > /dev/null; sleep 2
+  adb exec-out screencap -p > smoke/p610-card$n.png; show_png p610-card$n
 done
+hook --es test_p610 set:scroll=0 > /dev/null
 adb shell wm size reset; adb shell wm density reset; sleep 3
 # Read only: viewing the page (both sources) left the save exactly as it was.
 p610 "the save is unchanged after viewing (same fingerprint)" "$(fp)" "$fp0"

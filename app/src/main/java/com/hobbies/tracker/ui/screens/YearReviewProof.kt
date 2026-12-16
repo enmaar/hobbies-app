@@ -85,6 +85,8 @@ object YearProof {
     var demo by mutableStateOf(false)
     var year by mutableIntStateOf(0)        // 0 = this year
     var month by mutableIntStateOf(0)       // 1..12; 0 = the best month (or this month)
+    /** Test hook only: the card to scroll to (-1 = none). */
+    var scrollTo by mutableIntStateOf(-1)
     var parts by mutableStateOf(YearReview.Part.entries.filter { it.default }.toSet())
     /** Frames of the year path painted (tests), the lanterns lit in the last frame, and the last review shown. */
     var frames = 0L; internal set
@@ -117,7 +119,10 @@ fun YearReviewProofScreen(onBack: () -> Unit) {
     val goals = remember(hero, src, year, now) { if (demo) emptyList() else YearReview.yearGoals(year, hero?.stable?.goals.orEmpty(), items, logs, today, dayOf, now) }
     val notes = remember(src) { items.mapNotNull { i -> i.note?.let { i.id to it } }.toMap() }
     val selected = YearProof.month.takeIf { it in 1..12 } ?: r.bestMonth?.monthValue ?: today.monthValue
-    PageScaffold("Year in review", onBack) {
+    // Test hook only: scroll the page to a card (the emulator check takes its screenshots this way, without swipes).
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(YearProof.scrollTo) { YearProof.scrollTo.takeIf { it >= 0 }?.let { runCatching { list.scrollToItem(it) } } }
+    PageScaffold("Year in review", onBack, list) {
         if (!YearProof.allowed) return@PageScaffold
         if (s == null) { item { Note("Loading your history…") }; return@PageScaffold }
         item {
