@@ -147,6 +147,32 @@ class F06NullIdTest {
         assertTrue(a.local.copies.keys.toString(), a.local.copies.isEmpty())
     }
 
+    @Test fun f06_aWebDeleteAfterANullIdPullStillKeepsRealUnsentChanges() = runBlocking {
+        // ChatGPT hardening: the fix above must not hide a genuine unsent change.
+        db(); val user = newUser(); val a = seeded(user)
+        webMerge(user, "item", "2", """{"id": null, "title": "Web"}""")
+        assertEquals(Outcome.Done, a.sync())
+        a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "Changed here, not sent")
+        DbRemote.su(dbUrl!!, "update public.records set deleted = true where user_id = '$user' and kind = 'item' and id = '2'")
+        assertEquals(Outcome.Done, a.sync())
+        assertNull(a.local.store.items[2])
+        assertEquals(a.local.copies.keys.toString(), 1, a.local.copies.size)
+        assertTrue(a.local.copies.values.single().contains("Changed here, not sent"))
+    }
+
+    @Test fun f06_aSessionWhoseTitleIsAddedLaterIsTaken() = runBlocking {
+        // ChatGPT hardening: a titleless session set aside is read again; once the web names its title it is taken.
+        db(); val user = newUser(); val a = seeded(user)
+        val log = LogEntry(43, 2, Moment.QUICK, MediaType.MANGA, t0, 30, 1.0, "PLUS")
+        webInsert(user, "log", "43", withField(CloudRows.log(log), "itemId", JsonNull).toString())
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("log:43" in a.store.s.unreadable)
+        webMerge(user, "log", "43", """{"itemId": 2}""")
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(log, a.local.store.logs[43])
+        assertFalse(a.store.s.unreadable.toString(), "log:43" in a.store.s.unreadable)
+    }
+
     @Test fun f06_aPlusOneHealsANullIdTitle() = runBlocking {
         db(); val user = newUser(); val a = seeded(user)
         webMerge(user, "item", "2", """{"id": null}""")

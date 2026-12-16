@@ -50,6 +50,18 @@ refused). A session with `"itemId": null` had the same decode failure.
   once and not resent; the web-delete case. `F06NullIdTest` now 11 checks.
 - LOW-RISK: one review round (D199); the fixes are bounded and were verified by the new tests on the final code.
 
+## ChatGPT review (owner, 2026-12-16 11:20 UTC): **9.3/10 ACCEPT** (governing internal score 9.1)
+- F06 technically **closed**. Setting sessions with a missing or null `itemId` aside (instead of decoding them) is
+  explicitly accepted as meeting the release precondition; no Room migration or placeholder id needed.
+- R1-R6 pass in scope; no new critical/high finding; no further code closeout or ChatGPT round.
+- A-F1 and A-F2 stay deferred; **A-F2 must be handled before the final D44 release verification** (DEFERRED).
+- Optional hardening, done as tests only (`F06NullIdTest` now 13): a genuine unsent change is still kept in a recovery
+  copy when the web deletes a title after a null-id pull; a titleless session whose title is named later is taken on
+  the next sync.
+- Remaining: CI build + targeted emulator/core run green on the PR head; the RELEASE_GATE F06 line is ticked in the next
+  register update after this PR is integrated. No owner phone checkpoint applies (LOW-RISK, no visible change; Hobbies
+  Test has no online profile). No production deployment authorized.
+
 ## Not changed / limits
 - The server, web and connector are untouched; the shared fixture `web-cases-3.json` is unchanged.
 - A titleless session stays online and set aside on every phone (it has no title to count towards). Only a web/Claude
