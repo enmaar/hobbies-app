@@ -1,6 +1,6 @@
 # P7-05a2 report: web What now, Continue, Smart order, lengths and hobby-time stats
 
-**Status:** READY FOR MERGE (LOW-RISK, D144; D342). Branch `claude/project-thread-kxdl07`. Web and test code only.
+**Status:** READY FOR MERGE (LOW-RISK, D144; D342). PR #125, branch `claude/project-thread-kxdl07`. Web and test code only.
 **Source:** Wave A of the parity audit (`reports/P7-05-06_parity_audit.md`): rows T6 (show only), T8, T9 (Continue),
 T16 (hobby time), the T2 length filter/sort and the matching part of T22. Follows P7-05a1 (PR #114).
 
