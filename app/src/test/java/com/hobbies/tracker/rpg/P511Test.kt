@@ -595,6 +595,20 @@ class P511Test {
         assertNull(Cards.problem(b2.state.value))
     }
 
+    @Test fun d338_closeoutF02_reactivatedLine_survivesAFullQueueOfUnseenCelebrations() {
+        // Review L3: with the unseen-celebration queue full, the card's line comes back as seen and nothing is dropped.
+        val (_, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25)
+        val queue = (1..Vault.MAX_UNSEEN_BIG).fold(Vault.revoke(granted.vault, setOf(e))) { v, n ->
+            Vault.big(v, "vault:other$n", null, BigMoment("level", "Level $n", "", null, tm + n), calm = false, now = tm + n) }
+        val revoked = granted.copy(cards = granted.cards.copy(ents = granted.cards.ents.mapValues { it.value.copy(revoked = true) }), vault = queue)
+        val back = Cards.alignEnts(revoked)
+        assertFalse(back.cards.ents[e]!!.revoked)
+        assertEquals(Vault.REVEALED, back.vault.entries.single { it.reward == e }.state)
+        assertEquals(queue.folded, back.vault.folded)
+        assertEquals(Vault.MAX_UNSEEN_BIG, back.vault.entries.count { it.id.startsWith("vault:other") && it.state == Vault.READY })
+    }
+
     @Test fun d338_closeoutF03_impossibleMilestones_withConsistentIdsClaimsCatalogAndCounts_areRefused() {
         val (_, granted) = granted()
         val e = Cards.entId("q25", 5, 1, 25)
@@ -603,6 +617,8 @@ class P511Test {
         fun forged(kind: String, ord: Int, at: Long? = null): RpgState {
             val e2 = Cards.entId(kind, 5, 1, ord)
             var t = base.replace(e, e2).replace(Cards.cardOf(e), Cards.cardOf(e2)).replace("\"kind\":\"q25\"", "\"kind\":\"$kind\"").replace("\"ord\":25", "\"ord\":$ord")
+                // Review L2: the rarity is Rule A's for the forged kind too, so only the impossible moment is wrong.
+                .replace("\"rarity\":\"COMMON\"", "\"rarity\":\"${Cards.rarityOf(kind).name}\"")
             val st = json.decodeFromString(RpgState.serializer(), t)
             return if (at == null) st else st.copy(cards = st.cards.copy(ents = st.cards.ents.mapValues { it.value.copy(at = at) }))
         }
@@ -614,6 +630,10 @@ class P511Test {
         assertTrue("season 0", refused(forged("season", 0)))
         assertTrue("an unsupported kind", refused(forged("vol", 1)))
         assertTrue("granted before the start", refused(forged("q25", 25, at = Cards.MS_FROM - 1)))
+        assertEquals("a milestone card for a moment that can't exist", Cards.problem(forged("finish", 2).cards))
+        assertEquals("a milestone card for a moment that can't exist", Cards.problem(forged("season", 0).cards))
+        assertEquals("a milestone card of an unsupported kind", Cards.problem(forged("vol", 1).cards))
+        assertEquals("a milestone card from before milestone cards started", Cards.problem(forged("q25", 25, at = Cards.MS_FROM - 1).cards))
     }
 
     @Test fun d338_closeoutFreshPhoneRecovery_thenRoundAndBackup_noSecondGrant() = kotlinx.coroutines.runBlocking {

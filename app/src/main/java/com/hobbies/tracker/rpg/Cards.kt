@@ -402,7 +402,8 @@ object Cards {
         for (i in items.filter { Encounters.seasonal(it) }) {
             val base = c.msBase["s:${i.id}"] ?: continue
             // Season s ended when the title is in a later season (only seasons that are out count).
-            for (s in maxOf(base, 1) until minOf(i.season, Encounters.seasonsOut(i) + 1)) out += Triple("season", i.id, 1 to s)
+            // (Review L4: never above the season bound a backup accepts.)
+            for (s in maxOf(base, 1) until minOf(i.season, Encounters.seasonsOut(i) + 1, MAX_SEASON + 1)) out += Triple("season", i.id, 1 to s)
         }
         return out
     }
@@ -502,7 +503,9 @@ object Cards {
             val id = Vault.idOf(e.id)
             val line = v.entries.firstOrNull { it.id == id }
             if (line != null && line.state != Vault.REVOKED) continue
-            v = Vault.reveal(Vault.big(v, id, e.id, moment(e, c), calm = false, now = e.at), setOf(id))
+            // Review L3: written as seen straight away, so the cap on unseen celebrations never drops it (or another one).
+            val m = moment(e, c)
+            v = Vault.put(v, VaultEntry(id, e.id, m.kind, e.at, Vault.REVEALED, Vault.levelFor(m.kind), m.title, m.text, m.rarity, m.sticker, big = true))
         }
         return st.copy(cards = c.copy(ents = ents), vault = v)
     }
