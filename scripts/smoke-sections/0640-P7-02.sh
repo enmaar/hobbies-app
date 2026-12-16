@@ -18,6 +18,10 @@ p702() { if [ "$2" = "$3" ]; then echo "P7-02 ok: $1"; else echo "P7-02 FAILED: 
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 echo "P7-02 emulator clock: $(adb shell date +%H:%M 2>/dev/null | tr -d '\r')"
 rituals_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/rituals > /dev/null; sleep "${1:-6}"; }
+# D560: the "hero untouched" baseline is taken after a settled restart, so a reward round that an earlier section
+# left for the next app start (P7-07 ends with a +1) can't land inside this section and look like a ritual change.
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p702 "reset,load,get"); echo "$r" | grep -E "^(RITUALS|DECISION|HOLD|NEXT_ALARM_MIN|FILE|POSTED)="
 lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); posted0=$(val "$r" POSTED)
 p702 "no ritual made: quiet, no alarm, no file (D274 A)" "$(val "$r" DECISION)/$(val "$r" HOLD)/$(val "$r" NEXT_ALARM_MIN)/$(val "$r" FILE)" "QUIET/NONE_MADE/none/false"
