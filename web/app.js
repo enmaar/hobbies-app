@@ -13,7 +13,7 @@ import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, off
 // the phone's own results: test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
 import { uiFromPrefs, visibleMoments, ACCENT_COLOR, TEXT_SCALE } from "./look.js";
 import * as Lib from "./library.js";
-import { parse as parseTags, label as tagLabel, inUse as tagsInUse, withTags, STARTERS as TAG_STARTERS } from "./tags.js";
+import { parse as parseTags, label as tagLabel, inUse as tagsInUse, withTags, STARTERS as TAG_STARTERS, normalize as tagNorm, MAX as TAG_MAX } from "./tags.js";
 import { sessionText, sessionsOf, lastDays } from "./history.js";
 // P7-05a2 (T6 show, T8, T9, T16): the phone's lengths, What now and Stats rules (shared cases: web-cases-2.json).
 import * as Len from "./lengths.js";
@@ -22,6 +22,8 @@ import * as Stats from "./stats.js";
 import { outMoments } from "./look.js";
 // P7-05a3/c closeout (F02-F04): the editor saves only what you changed, on the confirmed title, in the same profile.
 import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
+// P7-05b (Wave B, D465): Undo of the last +1, corrections as SET, your own length, a safe top-of-Up-next insert.
+import { undoOpen, planTop, editSpec, needsOp, undoOperation, editOperation, isManualLength, typedMinutes, MAX_LENGTH_MINUTES } from "./opsb.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
 const $app = document.getElementById("app");
@@ -161,7 +163,7 @@ async function plusOne(id) {
       return runOperation({
         call: (args) => opCall(args, epoch),
         opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
-        plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
+        plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after, before: cur, logId }; },
         source: SOURCE,
       });
     });
@@ -172,7 +174,40 @@ async function plusOne(id) {
     return;
   }
   render();
-  toast(`${MOMENTS[i.moment].emoji} ${i.title}: ${progressText(state.items.get(key) ?? plan.after)}`);
+  // P7-05b (T10): this +1 can be undone for 5 minutes, from this page, as on the phone. Only a +1 this page saw applied
+  // (a repeated answer has no planned title to go back to) and only in the profile it was made in.
+  const wrote = res.status === "applied" ? (res.results ?? []).find((r) => r.kind === "item" && String(r.id) === key && r.status === "applied") : null;
+  lastPlus = wrote ? { key, id: i.id, title: i.title, logId: res.plan.logId, before: res.plan.before, after: wrote.data, at: now, epoch } : null;
+  toast(`${MOMENTS[i.moment].emoji} ${i.title}: ${progressText(state.items.get(key) ?? plan.after)}`, lastPlus ? { label: "Undo", run: () => undoPlus() } : null);
+}
+
+// P7-05b (T10, D466): Undo of the last +1 made on this page, within 5 minutes (the phone's rule, ProgressRules.undo):
+// the title's +1 fields go back only if nothing changed them since (a newer change wins, nothing is undone), and the
+// session is removed online in the SAME request, with an operation id (a retried Undo counts once). Rewards follow by
+// themselves: the phone works them out from the sessions that are still there (as after its own Undo).
+let lastPlus = null;
+async function undoPlus() {
+  const n = lastPlus; if (!n) return;
+  if (!undoOpen(n.at, Date.now())) { lastPlus = null; toast("That +1 is more than 5 minutes old, so it stays."); return; }
+  if (n.epoch !== profile.epoch) { lastPlus = null; toast("Your online profile was replaced meanwhile, so nothing was undone."); return; }
+  if (plusBusy.has(n.key)) return;
+  plusBusy.add(n.key);
+  let res;
+  try {
+    // Review L3: the session is read again right before Undo (the server deletes without a change-number check), so a
+    // session already deleted elsewhere is not "undone" a second time from an older view.
+    // ChatGPT closeout F03: a session that couldn't be read again is never undone from the older copy (fail closed); the
+    // database checks it once more in the Undo request itself (opsb.js undoOperation).
+    if (!(await profile.reread("log", String(n.logId)))) res = { status: "unread" };
+    else res = await undoOperation({ call: (args) => opCall(args, n.epoch), note: n, seen, opId: newOpId("web:undo"), source: SOURCE });
+  } finally { plusBusy.delete(n.key); }
+  if (res.status === "unread") { toast("Couldn't check that +1 online, so nothing was undone. Try again.", { label: "Undo", run: () => undoPlus() }); return; }
+  if (lastPlus === n) lastPlus = null;
+  if (res.status === "applied" || res.status === "duplicate") { lastPlusAt.delete(n.key); render(); toast(`↩ Undone: ${n.title}`); return; }
+  render();
+  toast(res.status === "refused" ? (res.reason === "STALE" ? `${n.title} changed since that +1, so it stays.` : res.reason === "UNSURE" ? "Couldn't check that +1 safely here, so nothing was undone. Correct it in Edit instead." : "That +1 was already undone.")
+    : res.status === "logchanged" ? "That +1 was already undone or changed on another device, so nothing was changed."
+    : res.status === "deleted" ? `${n.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't undo; nothing was changed."));
 }
 
 // One operation call. P7-05a3 (T23): a newer title the server answers with (a conflict) is planned again by its row
@@ -210,6 +245,8 @@ async function finish(id, rating, note, quote, epoch = profile.epoch) {
   const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items().map(confirmedOf), promote, now); // closeout F03: confirmed titles
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.
   // P4-06 (D127): a FINISH log number taken online applies nothing; a fresh number and id are tried.
+  // P7-05b (review A M1): the next title's merge base is taken once, so a retry never sends older values over it.
+  const nxBase = next && promote ? seen.get(`item:${next.id}`)?.data ?? null : null;
   const res = await withFreshIds(() => {
     const logId = newId();
     const opId = newOpId("web:finish");
@@ -218,10 +255,9 @@ async function finish(id, rating, note, quote, epoch = profile.epoch) {
       opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
       plan: (cur) => {
         const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
-        const nx = next && promote ? seen.get(`item:${next.id}`) : null;
         return { writes: [
           { kind: "item", id: String(i.id), data: { ...p.after, rating: rating ?? cur.rating, note: note ?? cur.note, ...memQuote(quote, cur) } },
-          ...(nx ? [mergeWrite("item", nx.data, next)] : []),
+          ...(nxBase ? [mergeWrite("item", nxBase, next)] : []),
           { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
         ] };
       },
@@ -245,22 +281,23 @@ async function moveInQueue(id, dir) {
 }
 
 async function addTitle(title, moment, type, where) {
-  // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
-  if (momentOff(state.prefs, moment)) {
-    const s = await createTitle(() => [blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null })]);
-    if (!s) return;
-    toast(`Added ${s.title} to Someday: ${offText(MOMENTS[moment].label)}`);
-    return;
-  }
-  const hasActive = inMoment(moment, "ACTIVE").length > 0;
-  const q = inMoment(moment, "UP_NEXT").map((x) => x.queueOrder);
-  const status = where === "now" || !hasActive ? "ACTIVE" : "UP_NEXT";
+  // ChatGPT closeout F02: the new title belongs to the profile and account it was asked in; every try (a fresh number,
+  // or a new plan after the queue changed) is planned again on the titles as last confirmed online: whether the moment
+  // is switched off, whether it has a pick, and the queue place are all worked out inside make().
+  const epoch = profile.epoch, user = state.session?.user?.id;
   const i = await createTitle(() => {
-    const n = blankItem({ title: title.trim(), moment, type, status, queueOrder: where === "top" ? Math.min(0, ...q) - 1 : Math.max(0, ...q) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
-    return [n, ...(status === "ACTIVE" ? demoteOthers(n) : [])];
-  });
+    // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
+    if (momentOff(state.prefs, moment)) return [blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null })];
+    const status = where === "now" || inMoment(moment, "ACTIVE").length === 0 ? "ACTIVE" : "UP_NEXT";
+    const q = inMoment(moment, "UP_NEXT").map(confirmedOf);
+    // P7-05b (T12, D467): at the top, the current front title (or the pick) is the witness: a title someone else put
+    // at the top in the same seconds makes this request write nothing, and it is planned again on the new queue.
+    const top = where === "top" && status === "UP_NEXT" ? planTop(q, inMoment(moment, "ACTIVE").map(confirmedOf)[0] ?? null) : null;
+    const n = blankItem({ title: title.trim(), moment, type, status, queueOrder: top ? top.queueOrder : Math.max(0, ...q.map((x) => x.queueOrder)) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
+    return [n, ...(status === "ACTIVE" ? demoteOthers(n) : []), ...(top?.witness ? [{ id: top.witness, witness: true }] : [])];
+  }, { epoch, still: () => state.session?.user?.id === user });
   if (!i) return;
-  toast(`Added ${i.title}. Your phone will fill in the cover.`);
+  toast(i.shelf === "SOMEDAY" ? `Added ${i.title} to Someday: ${offText(MOMENTS[moment].label)}` : `Added ${i.title}. Your phone will fill in the cover.`);
 }
 
 async function removeItem(id, epoch = profile.epoch) {
@@ -276,8 +313,19 @@ async function removeItem(id, epoch = profile.epoch) {
 // ------------------------------------------------------------------ rendering
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2800); }
-const cover = (i, m) => i.coverUrl ? `<div class="cover" style="background-image:url('${esc(i.coverUrl)}')"></div>` : `<div class="cover">${m.emoji}</div>`;
+// P7-05b: a message may carry one button (Undo after a +1); it then stays a little longer.
+function toast(msg, action = null) {
+  const t = document.getElementById("toast"); t.textContent = msg;
+  if (action) { const b = document.createElement("button"); b.className = "btn small"; b.textContent = action.label; b.style.marginLeft = "10px"; b.onclick = () => { t.classList.remove("show"); action.run(); }; t.appendChild(b); }
+  t.classList.toggle("act", !!action); t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), action ? 8000 : 2800);
+}
+// Leftovers pass 3 (D500, Bug Check dry run): quotes, brackets, backslashes, spaces and control characters in a cover
+// link are percent-encoded, so the link can't end the CSS url('...') early (then HTML-escaped for the attribute).
+const cssUrl = (u) => String(u).replace(/[\\'"()<>\s\x00-\x1f\x7f]/g, (c) => {
+  const n = c.charCodeAt(0); // encodeURIComponent keeps ' ( ) as they are, so ASCII is encoded by hand
+  return n < 0x80 ? "%" + n.toString(16).toUpperCase().padStart(2, "0") : encodeURIComponent(c);
+});
+const cover = (i, m) => i.coverUrl ? `<div class="cover" style="background-image:url('${esc(cssUrl(i.coverUrl))}')"></div>` : `<div class="cover">${m.emoji}</div>`;
 
 function renderHeader() {
   const el = document.querySelector(".live");
@@ -482,9 +530,14 @@ function leftLine(i) {
   return first ? ` · ${esc(first)}` : "";
 }
 function lengthBlock(i) {
-  const t = Len.lines(i, Date.now()); if (t.source == null) return "";
-  return `<label>Length</label><p class="small" style="margin:0">${esc(t.length)} · ${esc(t.source)}${t.left.map((x) => `<br>${esc(x)}`).join("")}
-    <br><span class="faint">(change the length on your phone)</span></p>`;
+  const t = Len.lines(i, Date.now());
+  const shown = t.source == null ? "" : `<p class="small" style="margin:0">${esc(t.length)} · ${esc(t.source)}${t.left.map((x) => `<br>${esc(x)}`).join("")}</p>`;
+  // P7-05b (T6, D468): your own length, as on the phone (LengthEstimate.manual / clearManual). A look-up never replaces it.
+  return `<label>Length</label>${shown}
+    <div class="row" style="gap:6px;align-items:center;margin-top:4px"><span class="small faint">Your own length:</span>
+      <input type="number" min="0" step="1" data-len="h" placeholder="hours" style="width:90px">
+      <input type="number" min="0" step="1" data-len="m" placeholder="min" style="width:80px">
+      ${isManualLength(i.length) ? `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-len="clear"> Clear mine</label>` : ""}</div>`;
 }
 
 function viewLibrary() {
@@ -672,6 +725,27 @@ const EDIT_FIELDS = {
   SERIES: [["season", "Season"], ["episode", "Episode"], ["seasonEpisodes", "Episodes per season (e.g. 8,8,8)"], ["episodeMinutes", "Minutes per episode"]],
 };
 
+// ChatGPT closeout F04: after a save that failed, the screen shows each title only as last confirmed online in the SAME
+// profile: a title deleted (or never confirmed) there leaves the screen, and after a profile replacement (or while it is
+// being read again) the screen is left to that read; an old copy is never put back.
+function restoreConfirmed(list, epoch) {
+  if (epoch !== profile.epoch || profile.loading) return;
+  for (const x of list) {
+    const k = String(x.id), c = seen.get(`item:${k}`);
+    if (c && !c.deleted) state.items.set(k, c.data); else state.items.delete(k);
+  }
+}
+
+// P7-05b (T11, T6): an editor save with a correction or a length, as one operation (web/opsb.js planEditOp).
+async function editOp(u, spec, others, epoch) {
+  const key = String(u.id);
+  const res = await editOperation({ call: (args) => opCall(args, epoch), id: u.id, spec, others, seen, opId: newOpId(spec.set ? "web:set" : "web:length"), source: SOURCE });
+  if (res.status === "applied" || res.status === "duplicate") { render(); return true; }
+  restoreConfirmed([u, ...others], epoch); render();
+  toast(res.status === "refused" ? res.reason : res.status === "deleted" ? `${u.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
+  return false;
+}
+
 function editDialog(id) {
   const i = state.items.get(String(id)); if (!i) return;
   const m = MOMENTS[i.moment];
@@ -693,6 +767,7 @@ function editDialog(id) {
     <label>Favourite quote</label><textarea data-f="quote" rows="2" maxlength="280">${esc(i.quote ?? "")}</textarea>
     <label>Cover image link</label><input type="text" data-f="coverUrl" value="${esc(i.coverUrl ?? "")}">
     <label>Tags <span class="faint">(commas between them; up to 8)</span></label><input type="text" data-tags maxlength="240" value="${esc(parseTags(typeof i.tags === "string" ? i.tags : null).join(", "))}">
+    <div class="small faint" data-tagsover hidden></div>
     <div class="row chips" style="margin-top:4px">${TAG_STARTERS.map((t) => `<button type="button" class="chip" data-tagstart="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
     ${lengthBlock(i)}
     ${historyBlock(i)}
@@ -704,9 +779,18 @@ function editDialog(id) {
     d.querySelector("#e-cancel").onclick = () => d.close();
     // P7-05a3 (T7): a starter tag is added to (or taken out of) the tags field; nothing is saved until Save.
     const tagBox = d.querySelector("[data-tags]");
-    const tagChips = () => { const cur = parseTags(tagBox.value); d.querySelectorAll("[data-tagstart]").forEach((b) => b.classList.toggle("on", cur.includes(b.dataset.tagstart))); };
+    // Leftovers pass 3 (D500): a tag past the 8th is not kept; say so instead of dropping it silently. (Counted here, not
+    // in tags.js: the connector's tags.ts must stay an exact copy of that file.)
+    const tagsExtra = (text) => Math.max(0, new Set(String(text).split(",").map(tagNorm).filter(Boolean)).size - TAG_MAX);
+    const tagOver = d.querySelector("[data-tagsover]");
+    const tagChips = () => {
+      const cur = parseTags(tagBox.value); d.querySelectorAll("[data-tagstart]").forEach((b) => b.classList.toggle("on", cur.includes(b.dataset.tagstart)));
+      const n = tagsExtra(tagBox.value); tagOver.hidden = n === 0;
+      tagOver.textContent = n ? `Only the first ${TAG_MAX} tags are kept; ${n === 1 ? "the last one" : `the last ${n}`} won't be saved.` : "";
+    };
     d.querySelectorAll("[data-tagstart]").forEach((b) => b.onclick = () => {
       const cur = parseTags(tagBox.value); const t = b.dataset.tagstart;
+      if (!cur.includes(t) && cur.length >= TAG_MAX) { tagOver.hidden = false; tagOver.textContent = `Up to ${TAG_MAX} tags: take one out first.`; return; }
       tagBox.value = (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(", "); tagChips();
     });
     tagBox.oninput = tagChips; tagChips();
@@ -734,14 +818,23 @@ function editDialog(id) {
         queueEnd: (moment, id) => Math.max(0, ...inMoment(moment, "UP_NEXT").filter((x) => String(x.id) !== String(id)).map((x) => x.queueOrder)) + 1,
       });
       if (plan.refused) { toast(plan.refused); return; }
+      // P7-05b (T6): your own length typed in hours and minutes, or "Clear mine".
+      const lenH = d.querySelector('[data-len="h"]').value, lenM = d.querySelector('[data-len="m"]').value;
+      const typedLen = typedMinutes(lenH, lenM);
+      const lenClear = d.querySelector('[data-len="clear"]')?.checked === true;
+      if (typedLen != null && !(Number.isInteger(typedLen) && typedLen >= 1 && typedLen <= MAX_LENGTH_MINUTES)) { toast("That length isn't a sensible length (1 minute to 2000 hours)."); return; }
+      const lengthAsk = lenClear ? { clear: true } : typedLen != null ? { minutes: typedLen } : null;
       d.close();
-      if (!plan.changed) return;
+      if (!plan.changed && !lengthAsk) return;
       const u = plan.item;
       const list = [u, ...(plan.becomesActive ? demoteOthers(u) : [])];
       // The screen keeps any +1 still being saved; only the edited fields change there.
       list.forEach((x) => state.items.set(String(x.id), shownAfterEdit(state.items.get(String(x.id)), confirmedOf(x), x)));
       render();
-      const saved = await save("item", list.map((x) => ({ id: x.id, data: x })), { epoch: opened.epoch });
+      // P7-05b (T11, T6): a changed progress field (a correction, SET) or a length goes as ONE operation with an id, planned
+      // on the title as it is online (re-planned if it changed meanwhile); other edits stay a merge, as before.
+      const spec = editSpec(ok.base, u, lengthAsk);
+      const saved = needsOp(spec) ? await editOp(u, spec, list.slice(1), opened.epoch) : await save("item", list.map((x) => ({ id: x.id, data: x })), { epoch: opened.epoch });
       // B17 closeout F04: the finish only follows when the other changes were saved; otherwise nothing is finished.
       if (plan.finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
       if (plan.finishing) await finish(u.id, null, null, null, opened.epoch); else if (saved) toast("Saved ✓");

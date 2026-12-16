@@ -41,6 +41,8 @@ object CompanionPainter {
 
     /** Pieces drawn so far (the Hobbies Test hook reads it). */
     @Volatile var piecesDrawn: Long = 0; private set
+    /** Hobbies Test (smoke P5-PAIDIMP): pieces drawn from the owner's painted pictures only. */
+    @Volatile var paidPiecesDrawn: Long = 0; private set
 
     /**
      * Paints one companion with its feet at ([x], [groundY]) in canvas pixels; [unit] = pixels per rig unit (the
@@ -90,6 +92,7 @@ object CompanionPainter {
         if (pose.zzz) zzz(c, look)
         c.restore()
         piecesDrawn += painted?.size ?: CompanionRig.parts(plan).size
+        paidPiecesDrawn += painted?.size ?: 0
     }
 
     private fun body(c: Canvas, look: CompanionLook, plan: BodyPlan, form: FormShape, pose: RigPose, lightSide: Float, painted: List<CompanionArt.Piece>? = null) {

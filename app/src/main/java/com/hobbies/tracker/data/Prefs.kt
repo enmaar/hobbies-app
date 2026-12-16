@@ -97,6 +97,8 @@ data class Settings(
     val gameMaster: Boolean = true,
     /** P6-11 (D269): show the endgame ranks (badge and aura) on Hero. Off by default. On this phone only: not backed up, not synced. */
     val ranks: Boolean = false,
+    /** P6-04a: characters talk on the Hero screen (local lines only). Off by default; this phone only (not in backups). */
+    val characterTalk: Boolean = false,
 ) {
     companion object {
         /** D380 closeout F04: a stored bedtime is read as a real time of day (an old web/Claude value can be outside it). */
@@ -169,6 +171,7 @@ class Prefs(private val context: Context) {
         val reward = stringPreferencesKey("reward_bar")
         val gameMaster = booleanPreferencesKey("game_master")
         val ranks = booleanPreferencesKey("ascension_ranks")
+        val characterTalk = booleanPreferencesKey("character_talk")
         fun sync(source: String) = stringPreferencesKey("sync_$source")
         fun widgetMoment(id: Int) = stringPreferencesKey("widget_moment_$id")
     }
@@ -240,6 +243,7 @@ class Prefs(private val context: Context) {
         reward = RewardBarPrefs.decode(this[K.reward]),
         gameMaster = this[K.gameMaster] ?: true,
         ranks = this[K.ranks] ?: false,
+        characterTalk = this[K.characterTalk] ?: false,
     )
 
     suspend fun setCar(address: String?, name: String?) = context.store.edit {
@@ -342,6 +346,7 @@ class Prefs(private val context: Context) {
 
     /** P5-02c: the game master switch (this phone only). */
     suspend fun setGameMaster(on: Boolean) = context.store.edit { it[K.gameMaster] = on }
+    suspend fun setCharacterTalk(on: Boolean) = context.store.edit { it[K.characterTalk] = on }
 
     /** P6-11: the endgame ranks switch (this phone only). */
     suspend fun setRanks(on: Boolean) = context.store.edit { it[K.ranks] = on }

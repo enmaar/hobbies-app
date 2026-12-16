@@ -17,7 +17,7 @@ object Progress {
         MediaType.ANIME, MediaType.SERIES -> {
             val counts = i.seasonCounts
             if (counts.isNotEmpty() && counts.sum() > 0) {
-                val watched = counts.take(i.season - 1).sum() + i.episode
+                val watched = counts.take((i.season - 1).coerceAtLeast(0)).sum() + i.episode
                 watched.toFloat() / counts.sum()
             } else i.episodesThisSeason?.let { i.episode.toFloat() / it }
         }

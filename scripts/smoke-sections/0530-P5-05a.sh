@@ -9,6 +9,9 @@ step "P5-05a wardrobe (D200-D203): owned / worn looks, home Undo, evolution look
 # its job, never asked again. Backup format 21 (a format-20 app refuses it) brings the wardrobe back exactly. Made-up words only.
 p505a_fail=0
 p505a() { if [ "$2" = "$3" ]; then echo "P5-05a ok: $1"; else echo "P5-05a FAILED: $1 (got '$2', expected '$3')"; p505a_fail=$((p505a_fail + 1)); fi; }
+# Start from no wardrobe (an earlier section may leave one started; the Hero page's own pass would then give the new
+# hero its due looks before the checks below count them).
+hook --es test_p505a reset > /dev/null
 if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
 r=$(hook --es test_p504a "reset,start,edit,make,choose,approve"); echo "$r" | grep -E "^(APPROVE|SHOWN)="
 p505a "a universal hero is approved and shown (P5-04, mock)" "$(val "$r" APPROVE)/$(val "$r" SHOWN)" "SAVED/1"
@@ -32,7 +35,7 @@ r=$(hook --es test_p505a "round"); g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS); e
 r=$(hook --es test_p505a "wear:home:0,wear:weapon:0,wear:armor:0"); echo "$r" | grep -E "^(WEAR|WORN|SHOWN)="
 p505a "wearing the oldest owned looks changes only what is drawn" "$(val "$r" WEAR)/$(val "$r" WORN)/$(val "$r" GOLD)/$(val "$r" EARNED_GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "SAVED/0/0/0/power/$g1/$e1/$c1/true"
 r=$(hook --es test_p505a "wear:home:9"); p505a "a locked home can't be worn" "$(val "$r" WEAR)/$(val "$r" SHOWN)" "REFUSED/armor:0|home:0|weapon:0"
-r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS)="
+r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS|LOOK_LIST|EVO_JOB_LIST)="
 p505a "the starting look arrives once (mock, one job)" "$(val "$r" TRIGGERS)/$(val "$r" READY)/$(val "$r" EVO_JOBS)/$(val "$r" EVO_KEYS)" "base/1/1/1"
 r=$(hook --es test_p505a "shards,round,pump"); echo "$r" | grep -E "^(PEAK|TRIGGERS|READY|EVO_JOBS|EVO_KEYS)="
 nt=$(val "$r" TRIGGERS | tr '|' '\n' | grep -c .)
