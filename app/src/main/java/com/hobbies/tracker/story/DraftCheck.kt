@@ -49,15 +49,21 @@ object DraftCheck {
 
     /**
      * P6-01a (C05, D341): words a story text never uses. Game mechanics (a chapter can't announce or invent a payout)
-     * and guilt aimed at the owner (the story is never hostile or nagging; characters may still grieve each other). Fixed list; literary words like "gold" or
-     * "level" alone stay allowed (a gold flame, the river's level).
+     * and guilt aimed at the owner (the story is never hostile or nagging; characters may still grieve each other). Fixed
+     * list; literary words stay allowed ("gold", "shards", "level", "loot", "a purse of gold coins"); only counted payouts
+     * ("50 gold", "3 shards", "XP") and game phrases are refused.
      */
     private val gameWords = Regex(
-        "\\b(xp|experience points?|loot ?box(es)?|stickers?|shards?|gold coins?|level(l)?ed up|level up|skill points?|" +
-            "achievement unlocked|reward(s|ed)? (you|the player)|bonus (xp|gold))\\b", RegexOption.IGNORE_CASE)
+        "\\b(\\d*\\s*x\\s?p|experience points?|loot ?box(es)?|level(l)?ed[-\\s]+up|level[-\\s]+up|skill points?|" +
+            "achievement unlocked|reward(s|ed)? (you|the player)|bonus (xp|gold)|\\d+\\s*(gold|shards?|stickers?))\\b", RegexOption.IGNORE_CASE)
+    /** Guilt aimed at the owner: checked outside quoted speech only (characters may ask each other anything, D341). */
     private val guiltWords = Regex(
         "\\b(you (abandoned|forgot|neglected) (us|me|the road|your hero)|where have you been|you never come( back)? anymore|" +
             "you('ve| have) been away too long)\\b", RegexOption.IGNORE_CASE)
+    private val quoted = Regex("\"[^\"]*\"|\u201C[^\u201D]*\u201D")
+
+    /** NFKC (fullwidth letters become plain) so a lookalike spelling can't slip past the word lists. */
+    private fun norm(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFKC)
 
     /** Fixed codes only (a decoder message could quote story text). */
     fun decode(raw: String): Pair<ProposedDraft?, String?> = try {
@@ -156,7 +162,8 @@ object DraftCheck {
                     while (i < raw.length && raw[i] != '"') {
                         if (raw[i] == '\\' && i + 1 < raw.length) { sb.append(raw[i]).append(raw[i + 1]); i += 2 } else { sb.append(raw[i]); i++ }
                     }
-                    if (expectKey) { val set = keys.lastOrNull(); if (set != null && !set.add(sb.toString())) return true; expectKey = false }
+                    // Keys compare by their decoded text (review: "te\u0078t" is the same key as "text").
+                    if (expectKey) { val set = keys.lastOrNull(); if (set != null && !set.add(unescape(sb.toString()))) return true; expectKey = false }
                 }
             }
             i++
@@ -164,13 +171,18 @@ object DraftCheck {
         return false
     }
 
+    /** A JSON string body's text; on a bad escape the raw spelling (the strict decoder then refuses the draft). */
+    private fun unescape(raw: String): String = if ('\\' !in raw) raw else
+        try { (Json.parseToJsonElement("\"" + raw + "\"") as kotlinx.serialization.json.JsonPrimitive).content } catch (e: Exception) { raw }
+
     /** P6-01a content rules on everything a draft would show (fixed codes). */
     fun contentProblems(d: ProposedDraft): List<String> {
         val shown = buildList { add(d.text); d.panels.forEach { p -> add(p.caption); add(p.picture); p.lines.forEach { add(it.text) } }; d.facts.forEach { add(it.text) } }
         val out = mutableListOf<String>()
-        if (shown.any { t -> t.any { ch -> ch < ' ' && ch != '\n' } || t.any { ch -> ch in '\u202A'..'\u202E' || ch in '\u2066'..'\u2069' } }) out += "control"
-        if (shown.any { gameWords.containsMatchIn(it) }) out += "game-words"
-        if (shown.any { guiltWords.containsMatchIn(it) }) out += "guilt"
+        // Control characters and invisible format characters (bidi marks, zero-width spaces): never in a story text.
+        if (shown.any { t -> t.any { ch -> (ch < ' ' && ch != '\n') || Character.getType(ch) == Character.FORMAT.toInt() } }) out += "control"
+        if (shown.any { gameWords.containsMatchIn(norm(it)) }) out += "game-words"
+        if (shown.any { guiltWords.containsMatchIn(norm(it).replace(quoted, " ")) }) out += "guilt"
         return out
     }
 

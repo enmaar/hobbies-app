@@ -114,7 +114,7 @@ object StoryShadow {
             val events = SceneEvents.of(hero, streak)
             val seen = items.mapNotNull { i -> StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) } }
             val arcTitles = state.arcs.mapNotNull { it.itemId }.toSet()
-            val titles = items.filter { it.id > 0 && (it.status == Status.ACTIVE || it.id in arcTitles) }.map { it.id }.distinct().sorted().take(MAX_TITLES)
+            val titles = StoryEngine.titlesToPlan(items.filter { it.status == Status.ACTIVE }.map { it.id }, arcTitles, MAX_TITLES)
             val names = items.associate { it.id to it.title }
             val inp = StoryEngine.Inputs(
                 triggers = StoryRules.triggers(hero), events = events, scenesFrom = scenesFrom, seen = seen, titles = titles,

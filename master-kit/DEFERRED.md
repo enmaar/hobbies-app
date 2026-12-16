@@ -740,6 +740,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
 - Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
 
+## P6-01a turn 1 (story engine core, save-free), review lows, 2026-12-16 (for P6-01a turn 2 / P6-01b)
+- A backdated log or a new break day can merge two streak runs, which changes the `streak:<tier>:<first day>` key: one continuous streak could earn a second silver scene (the first stays read). Accepted with the design's key choice; revisit if it shows up.
+- The mock writer's filler beats ("Synthetic beat N of …") can contain a locked name of an older synthetic canon (P5-01's test world), so on such a base some mock drafts are refused (smoke checks zero refusals only on a fresh base).
+- Desk tickets carry in-memory job ids; the branch-cancel path reaches the P4-13 queue (`StoryEngine.QueueJobs`, tested) once P6-01b puts story jobs in the queue with their real job ids.
+- Validator word lists are fixed English lists (D446); a real model in P6-01b may need a measured false-positive check on its first drafts (2 tries a beat: a false positive leaves the beat planned).
+
 ## P5-12+13 (card book), 2026-12-16
 | Item | Where | Status |
 |---|---|---|

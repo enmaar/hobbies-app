@@ -264,5 +264,75 @@ class StoryEngineCoreTest {
         for (k in SceneTexts.ALL.keys) assertTrue(k, codes(SceneTexts.render(k, "Ilse", "Cinder")).isEmpty())
     }
 
-    @Test fun `the validator version is set`() { assertTrue(DraftCheck.VERSION >= 2) }
+    @Test fun `escaped spellings of one key are the same key`() {
+        val esc = "{\"te\\u0078t\":\"a\",\"text\":\"b\"}"
+        assertTrue(DraftCheck.repeatedKey(esc))
+        assertEquals("fields", DraftCheck.decode(esc).second)
+        assertFalse(DraftCheck.repeatedKey("{\"te\\u0078t\":\"a\",\"cites\":[]}"))
+    }
+
+    @Test fun `literary words and quoted speech pass, counted payouts and lookalikes do not`() {
+        fun codes(t: String) = DraftCheck.contentProblems(ProposedDraft(t))
+        for (ok in listOf("The lantern burst into shards.", "She paid in gold coins.", "Glass stickers of frost on the pane.",
+            "\"Where have you been?\" the toll-woman asked Ilse.", "\u201CYou abandoned us,\u201D the hermit told the river.",
+            "Malcolm proved the road was older than the sea.", "The box pole leaned.")) assertTrue(ok, codes(ok).isEmpty())
+        for (bad in listOf("You gained 50XP.", "Ilse earned 3 shards.", "+200 gold for the raid.", "Ilse leveled  up.", "Ilse levelled-up.",
+            "\uFF38\uFF30 for everyone.", "Where have you been? The road waited.")) assertTrue(bad, codes(bad).isNotEmpty())
+        assertEquals(listOf("control"), codes("Zero\u200Bwidth"))
+    }
+
+    @Test fun `started titles are planned first, then titles with an arc`() {
+        assertEquals(listOf(50L, 60L, 1L, 2L), StoryEngine.titlesToPlan(listOf(60L, 50L, 60L, -1L), setOf(2L, 1L, 50L, 3L), 4))
+        assertEquals(listOf(1L, 2L), StoryEngine.titlesToPlan(emptyList(), setOf(2L, 1L), 6))
+    }
+
+    @Test fun `a chapter owed with nothing written shows as pending, never fake text (AC6)`() {
+        val refuse = StoryEngine.Writer { _, _ -> "{" }
+        val p = StoryEngine.pass(start(), StoryDesk.Desk(), inputs(triggers = listOf(finish(9001, t0 + day)), titles = listOf(9001L)), refuse, ::mint)
+        val v = StoryRules.view(p.state)
+        assertEquals(1, v.owed); assertTrue(v.nodes.isEmpty()); assertTrue(v.facts.isEmpty())
+    }
+
+    @Test fun `an event that is still there but lost its time is not taken back (ledger fold)`() {
+        val s0 = start()
+        val owed = StoryRules.reconcile(s0, StoryEngine.sceneTriggers(s0, listOf(SceneTriggers.Event("level", "level:6", t0 + day)), t0), emptyList(), t0 + 2 * day).first
+        val again = StoryEngine.sceneTriggers(owed, listOf(SceneTriggers.Event("level", "level:6", 0L)), t0)
+        assertTrue(again.isEmpty())
+        assertEquals(StoryRules.OWED, StoryRules.reconcile(owed, again, emptyList(), t0 + 3 * day).first.ent("sent:level:6")!!.state)
+    }
+
+    @Test fun `a taken-back event is withdrawn even when scenes count from before the story`() {
+        // The shadow's on:all case: scenesFrom (1) is earlier than storyFrom (t0).
+        val s0 = start()
+        val tr = StoryEngine.sceneTriggers(s0, listOf(SceneTriggers.Event("level", "level:6", t0 + day)), 1L)
+        val owed = StoryRules.reconcile(s0, tr, emptyList(), t0 + 2 * day).first
+        val back = StoryEngine.sceneTriggers(owed, emptyList(), 1L)
+        assertEquals(t0 + day, back.single().at)
+        assertEquals(StoryRules.WITHDRAWN, StoryRules.reconcile(owed, back, emptyList(), t0 + 3 * day).first.ent("sent:level:6")!!.state)
+    }
+
+    @Test fun `a tier reached on a frozen day is dated by the next logged day`() {
+        val d0 = LocalDate.of(2026, 11, 2)
+        val ev = SceneEvents.streakEvents(streak(days(d0, 8) - d0.plusDays(6), d0.plusDays(9), freeze = true))
+        assertEquals(1, ev.size)
+        assertEquals(d0.plusDays(7).toEpochDay() * day + 1, ev.single().at)
+    }
+
+    @Test fun `the P4-13 queue cancels a planned story job once (QueueJobs)`() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("p601a").toFile()
+        try {
+            val gw = com.hobbies.tracker.generation.MockGenGateway(com.hobbies.tracker.generation.MockGenGateway.Persist.Memory())
+            val lib = com.hobbies.tracker.pictures.PictureLibrary(dir, com.hobbies.tracker.pictures.MemoryLibraryStore(), source = { null },
+                freeBytes = { 10L shl 30 }, generation = { 0L }, now = { t0 })
+            val jobs = com.hobbies.tracker.generation.MemoryJobStore()
+            var k = 0
+            val q = com.hobbies.tracker.generation.GenQueue(jobs, gw, lib, "com.hobbies.tracker.test",
+                { com.hobbies.tracker.generation.GenKeys.historyId(1_700_000_000_000L, -42L) }, now = { t0 }, newJobId = { "job_" + "%032x".format(++k) })
+            assertTrue(q.plan(com.hobbies.tracker.generation.GenRequest("hero", "lab.hero", "ent_test:lab.hero", route = "mock-hero")) is com.hobbies.tracker.generation.GenQueue.Planned.Added)
+            val id = jobs.all().single().jobId
+            val qj = StoryEngine.QueueJobs(q)
+            assertEquals(listOf(id), StoryEngine.cancelQueued(listOf(id, "job_" + "f".repeat(32)), qj))
+            assertFalse(qj.cancel(id))  // already cancelled: never twice
+        } finally { dir.deleteRecursively() }
+    }
 }

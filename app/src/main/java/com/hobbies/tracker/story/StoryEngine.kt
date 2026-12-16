@@ -70,7 +70,19 @@ object StoryEngine {
     /** The scene triggers now: live events plus the scene entitlements already in the canon whose event is gone (Undo). */
     fun sceneTriggers(s: StoryState, events: List<SceneTriggers.Event>, scenesFrom: Long): List<Trigger> {
         val seenBefore = s.ents.filter { it.cls == StoryRules.SCENE && it.trigger in SCENE_KINDS }.map { it.id.removePrefix("${StoryRules.ENT}:") }.toSet()
-        return SceneTriggers.triggers(events, scenesFrom, seenBefore)
+        // A taken-back event is dated at its entitlement's own time (review B L2), so reconcile never skips the withdrawal
+        // as "before the story" when scenesFrom is earlier than storyFrom.
+        return SceneTriggers.triggers(events, scenesFrom, seenBefore).map { t -> if (t.live) t else t.copy(at = s.ent(t.entId)?.at ?: t.at) }
+            .sortedWith(compareBy({ it.at }, { it.entId }))
+    }
+
+    /**
+     * The titles planned ahead (review B M3): started titles first (they are being read), then titles that already have an
+     * arc (finished ones), at most [max]. Ids only.
+     */
+    fun titlesToPlan(active: List<Long>, withArcs: Set<Long>, max: Int): List<Long> {
+        val a = active.filter { it > 0 }.distinct().sorted()
+        return (a + withArcs.filter { it > 0 && it !in a }.sorted()).take(max)
     }
 
     fun pass(s0: StoryState, desk0: StoryDesk.Desk, inp: Inputs, writer: Writer, mint: (String) -> String): Pass {

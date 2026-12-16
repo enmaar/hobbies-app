@@ -82,11 +82,16 @@ object SceneEvents {
         val used = mutableSetOf<Int>()
         var d = first
         fun week(x: LocalDate) = x.get(IsoFields.WEEK_BASED_YEAR) * 100 + x.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        val logged = s.active.sorted()
+        // A tier reached on a day without a log (frozen or saved) is known once the next day is logged (review L2):
+        // the first log of that day, or the day's own start if nothing came after it yet.
+        fun confirmedAt(day: LocalDate): Long = s.firstLogAt[day]
+            ?: logged.firstOrNull { it.isAfter(day) }?.let { s.firstLogAt[it] ?: s.dayStart(it) } ?: s.dayStart(day)
         fun count(day: LocalDate) {
             if (run == 0) start = day
             run++
             SceneTriggers.SCENE_TIERS.firstOrNull { it.days == run }?.let {
-                out += SceneTriggers.Event(SceneTriggers.STREAK, "${SceneTriggers.STREAK}:${it.name.lowercase()}:$start", s.firstLogAt[day] ?: s.dayStart(day))
+                out += SceneTriggers.Event(SceneTriggers.STREAK, "${SceneTriggers.STREAK}:${it.name.lowercase()}:$start", confirmedAt(day))
             }
         }
         while (!d.isAfter(s.today)) {
