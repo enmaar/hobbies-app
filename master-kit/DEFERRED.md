@@ -682,6 +682,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+## P6-08p (museum proof, Hobbies Test only), 2026-12-15 (for the real P6-08+09 build)
+- The journal groups by calendar day in the phone's zone, not by game day (`DayClock`, design §3.1); the real build uses the game day.
+- The hall's three pedestals use titles that are FINISHED now (a title being replayed can't stand there); the trophy room counts it.
+- Trophy tier is a proof mapping from the stars; D263/D264 decide the real one. Codex, looks/house and companion galleries, export and `colDone`/claims are not in the proof.
+- Smoke hero-hash check can turn red (fail safe) if a background reward round rewrites `rpg_state.json` while browsing.
+- P6-08p (emulator): the proof's card gallery shows plain card pictures in the D232 frames; the real P6-08 gallery should decide whether a screen full of HoloSticker shines (one offscreen layer each) stays smooth on the phone, and keep the hand-drawn gold edges (gradient `border()` + `clip` on many items lost the CI emulator).
 
 ## P6-05p (village look proof, Hobbies Test only), 2026-12-16 (for P6-05)
 - Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.
