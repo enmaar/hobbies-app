@@ -1,0 +1,71 @@
+{
+ "note": "D510 sample sticker remakes as full D232 cards (one per rarity tier); the app's own public sticker pictures as the only reference; sticker names are already public in this repository.",
+ "jobs": [
+  {
+   "key": "s-common-tidus",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "app/src/main/assets/stickers/ffx/tidus.webp"
+   ],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Tidus in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the character from the reference picture, repainted as a premium painted illustration. Keep its design, outfit, colours, hair and weapon clearly recognisable, but give it a dynamic, heroic pose and real depth. Behind it a painted scene that fits it: a sunlit seaside ruin with blue water and bright sky. The character stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, mature and grounded fantasy tone, not chibi, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "s-rare-clair-lasbard",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "app/src/main/assets/stickers/so3/clair_lasbard.webp"
+   ],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a gold frame with enhanced filigree details and emerald green accents and small green gems in the corners, a faceted emerald green gem set at the bottom centre, a subtle soft green glow around the edges. At the top a gold name plate with the word RARE in small capital letters, and directly under it a second plate with the name Clair Lasbard in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the character from the reference picture, repainted as a premium painted illustration. Keep its design, outfit, colours, hair and weapon clearly recognisable, but give it a dynamic, heroic pose and real depth. Behind it a painted scene that fits it: a misty mountain fortress town with cool green light. The character stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, mature and grounded fantasy tone, not chibi, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "s-veryrare-evrae",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "app/src/main/assets/stickers/ffx/evrae.webp"
+   ],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a richer ornate gold frame with sapphire blue accents, layered filigree and decorative corner pieces, a large faceted sapphire blue gem set at the bottom centre, a stronger blue glow and depth with a few blue light sparks. At the top a gold name plate with the word VERY RARE in small capital letters, and directly under it a second plate with the name Evrae in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the creature from the reference picture, repainted as a premium painted illustration. Keep its design, outfit, colours, hair and weapon clearly recognisable, but give it a dynamic, heroic pose and real depth. Behind it a painted scene that fits it: a stormy sky high above a burning airship deck, wind and blue lightning. The creature stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, mature and grounded fantasy tone, not chibi, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "s-epic-kuja",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "app/src/main/assets/stickers/ff9/kuja.webp"
+   ],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an elaborate bold gold frame with amethyst purple crystals and sharp ornamental spikes, a large faceted amethyst purple gem set at the bottom centre, purple magical energy and glowing particles swirling around the frame, dynamic lighting. At the top a gold name plate with the word EPIC in small capital letters, and directly under it a second plate with the name Kuja in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the creature from the reference picture, repainted as a premium painted illustration. Keep its design, outfit, colours, hair and weapon clearly recognisable, but give it a dynamic, heroic pose and real depth. Behind it a painted scene that fits it: a dark crystal hall lit by violet magic and falling feathers. The creature stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, mature and grounded fantasy tone, not chibi, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "s-legendary-gabriel-celesta",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "app/src/main/assets/stickers/so3/gabriel_celesta.webp"
+   ],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: an ornate radiant gold frame with prismatic rainbow crystals and a magenta-pink accent, a large faceted rainbow prism gem set at the bottom centre, vivid rainbow energy, rich glow and light rays bursting from behind the frame. At the top a gold name plate with the word LEGENDARY in small capital letters, and directly under it a second plate with the name Gabriel Celesta in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the creature from the reference picture, repainted as a premium painted illustration. Keep its design, outfit, colours, hair and weapon clearly recognisable, but give it a dynamic, heroic pose and real depth. Behind it a painted scene that fits it: a radiant temple in the clouds with beams of holy light. The creature stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, mature and grounded fantasy tone, not chibi, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "s-deity-dark-bahamut",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "app/src/main/assets/stickers/ffx/dark_bahamut.webp"
+   ],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a unique celestial gold frame with a tall crown-like crest on top holding a radiant crystal, wing-like gold filigree, a large faceted gem that glows with every colour set at the bottom centre, a multi-colour radiant aura, stars, nebula light and cosmic sparkles all around the frame, the ultimate ultra-premium card. At the top a gold name plate with the word DEITY in small capital letters, and directly under it a second plate with the name Dark Bahamut in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the creature from the reference picture, repainted as a premium painted illustration. Keep its design, outfit, colours, hair and weapon clearly recognisable, but give it a dynamic, heroic pose and real depth. Behind it a painted scene that fits it: a shattered starry void with a glowing ring of light behind it. The creature stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, mature and grounded fantasy tone, not chibi, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  }
+ ]
+}
