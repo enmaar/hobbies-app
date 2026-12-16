@@ -29,7 +29,8 @@ object HeroView {
     const val ID = "hero_view"
     const val OWN_LOOK = "own look"
     /** 2^53: the largest whole number JavaScript holds exactly. */
-    const val SAFE = 9_007_199_254_740_992L
+    // Review round 1: the same bound as the web (Number.MAX_SAFE_INTEGER, 2^53 - 1); beyond it a whole number is text.
+    const val SAFE = 9_007_199_254_740_991L
 
     /** The hero summary's keys that may be shown (hobby-only numbers and tier names, D279 = A). */
     val SUMMARY_KEYS = listOf("class", "level", "xp", "xpToNextLevel", "gold", "home", "weapon", "armor", "title", "stickersOwned",
@@ -79,7 +80,7 @@ object HeroView {
         if (p is JsonNull) return null
         if (p.isString) return p
         p.longOrNull?.let { return num(it) }
-        return p.content.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { p }
+        return p.content.toDoubleOrNull()?.takeIf { it.isFinite() && kotlin.math.abs(it) < SAFE }?.let { p }
     }
 
     // ------------------------------------------------------------------ readers (design §4.3, AC4, AC7)
@@ -99,8 +100,13 @@ object HeroView {
         if (v != V.toLong()) return null
         val gen = (o["heroGen"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 } ?: return null
         val epoch = when (val ep = o["epoch"]) { is JsonNull -> null; is JsonPrimitive -> if (ep.isString) ep.content else return null; else -> return null }
-        if (o["name"] !is JsonPrimitive || o["heroClass"] !is JsonPrimitive || o["summary"] !is JsonObject || o["zones"] !is JsonArray ||
-            o["story"] !is JsonArray || o["assets"] !is JsonArray || o["look"] !is JsonPrimitive) return null
+        fun textOrNull(k: String) = o[k].let { it is JsonNull || (it is JsonPrimitive && it.isString) }
+        fun count(k: String) = (o[k] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { it >= 0 } == true
+        // Review round 1 (A minor 3 / B minor 6): every field's type, the summary flat (text, numbers, true/false only).
+        if (!textOrNull("name") || !textOrNull("heroClass") || !textOrNull("look") || !count("heroFormat") || !count("bosses")) return null
+        val summary = o["summary"] as? JsonObject ?: return null
+        if (summary.values.any { it !is JsonPrimitive }) return null
+        if (o["zones"] !is JsonArray || o["story"] !is JsonArray || o["assets"] !is JsonArray) return null
         return Read(gen, epoch, o)
     }
 

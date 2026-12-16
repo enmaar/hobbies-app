@@ -919,13 +919,19 @@ class SyncEngine(
                 // their current rev) and both bases patched before the retry.
                 if (attempt < 2) pushHero(p, attempt + 1, rows.associate { r -> r.key to (if (r.data is JsonNull) JsonNull else JsonPrimitive(r.rev)) })
             }
-            "invalid" -> {
+            "invalid", "deleted", "aside" -> {
+                // Review round 1 (A MAJOR-2 / B minor 4): a view row the server refuses in any way (invalid, or a deleted
+                // or set-aside row) never holds the hero back: the hero is sent alone, with a note.
+                val refused = setOf("invalid", "deleted", "aside")
                 val heroRow = rows.firstOrNull { it.id == "hero" }
                 val viewRow = rows.firstOrNull { it.id == HeroView.ID }
-                if (p.hero != null && viewRow?.updatedBy == "invalid" && heroRow?.updatedBy != "invalid") {
+                val status = str(res, "status")
+                if (p.hero != null && viewRow?.updatedBy in refused && heroRow?.updatedBy !in refused) {
                     note(VIEW_REFUSED)
                     pushHero(HeroPush(p.hero, null, p.heroFp, p.viewFp, p.gen), attempt, bases)
-                } else note(if (p.hero == null) VIEW_REFUSED else "The hero couldn't be sent (refused).")
+                } else if (status == "invalid") note(if (p.hero == null) VIEW_REFUSED else "The hero couldn't be sent (refused).")
+                else if (p.hero == null) note(VIEW_REFUSED)
+                else throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
             }
             else -> throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
         }
@@ -1074,6 +1080,8 @@ class SyncEngine(
             var pr = state.pendingReplace
             if (pr == null) {
                 val before = readAll()
+                // Review round 1 (B minor 3): also when this phone has not seen it yet (first contact, another profile).
+                if (before.any { it.kind == "rpg" && it.id == "hero" && !it.deleted && HeroSections.newerThanMe(it.data) }) return Choice.Failed(NEWER_REFUSED)
                 // Closeout §7: the copy is exactly the profile in the preview. A change after the preview would make it a
                 // different profile (and the commit below would refuse anyway): nothing is replaced, preview again.
                 if ((before.maxOfOrNull { it.rev } ?: 0) > p.onlineRev) return Choice.Changed("The online profile changed after the preview. Nothing was replaced. Look at the new preview and confirm again.")

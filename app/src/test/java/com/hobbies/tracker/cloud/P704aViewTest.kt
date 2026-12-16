@@ -76,6 +76,17 @@ class P704aViewTest {
         assertNull("a number beyond 2^53 as a number", HeroView.read(bigNumber))
         assertNull("a huge float", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("xp" to JsonPrimitive(1e300)))))))
         assertNull(HeroView.read(JsonPrimitive("x"))); assertNull(HeroView.read(null))
+        // Review round 1: every field's type, and the web's bound (2^53 itself is beyond Number.MAX_SAFE_INTEGER).
+        assertNull("bosses not a count", HeroView.read(JsonObject(v + ("bosses" to JsonObject(emptyMap())))))
+        assertNull("heroFormat as text", HeroView.read(JsonObject(v + ("heroFormat" to JsonPrimitive("x")))))
+        assertNull("name not text", HeroView.read(JsonObject(v + ("name" to JsonPrimitive(5)))))
+        assertNull("look not text", HeroView.read(JsonObject(v + ("look" to JsonArray(emptyList())))))
+        assertNull("a nested summary value", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("gold" to JsonObject(emptyMap())))))))
+        assertNull("2^53 as a number", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("gold" to JsonPrimitive(9_007_199_254_740_992L)))))))
+        assertNotNull("2^53 - 1 is fine", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("gold" to JsonPrimitive(9_007_199_254_740_991L)))))))
+        val edge = HeroView.build(heroRow(gold = 9_007_199_254_740_992L), 3, "e1")
+        assertEquals("the writer sends 2^53 as text", JsonPrimitive("9007199254740992"), edge["summary"]!!.jsonObject["gold"])
+        assertNotNull(HeroView.read(edge))
     }
 
     @Test fun ac4_freshnessRule_viewOlder_otherGeneration_otherHistory_noView_neverStaleNumbersOrNothing() {

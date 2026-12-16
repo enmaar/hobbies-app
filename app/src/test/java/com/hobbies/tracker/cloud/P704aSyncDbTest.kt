@@ -175,6 +175,45 @@ class P704aSyncDbTest {
         assertTrue(a.shown() is HeroView.Shown.Fresh); assertHonest(a)
     }
 
+    @Test fun ac5_aDeletedViewRowNeverHoldsTheHeroBack_heroSentAlone() = runBlocking {
+        // Review round 1 (A MAJOR-2 / B minor 4): a tombstoned view row answers "deleted" for the whole atomic pair.
+        val user = newUser(); val a = seeded(user)
+        DbRemote.su(dbUrl, "select set_config('hobbies.device', coalesce((select hero_writer from public.sync_heads where user_id = '$user'::uuid), ''), false); " +
+            "update public.records set deleted = true where user_id = '$user'::uuid and kind = 'rpg' and id = '${HeroView.ID}'")
+        assertTrue(a.view()!!.deleted)
+        a.gold(777)
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(777, a.hero()!!.data.jsonObject["gold"]!!.jsonPrimitive.content.toInt())
+        assertTrue(a.engine.state.notes.any { it == SyncEngine.VIEW_REFUSED })
+        assertFalse("never a fresh view from a deleted row", a.shown() is HeroView.Shown.Fresh)
+        a.gold(778); assertEquals(Outcome.Done, a.sync())
+        assertEquals("keeps sending the hero", 778, a.hero()!!.data.jsonObject["gold"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test fun ac1_theWriterPullsAStaleOwnHeroRow_neverReplacesItsHero_nextChangeOverwritesIt() = runBlocking {
+        // Review round 1 (B minor 1): the property the retired merge tests guarded, now at the engine level.
+        val user = newUser(); val a = seeded(user)
+        a.gold(300); assertEquals(Outcome.Done, a.sync())
+        asWriter(user, "data || '{\"gold\":5,\"name\":\"Old copy\"}'::jsonb")
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("the phone's hero is untouched", 300, a.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
+        assertEquals("Hero", a.local.hero!!["name"]!!.jsonPrimitive.content)
+        a.gold(301); assertEquals(Outcome.Done, a.sync())
+        val online = a.hero()!!.data.jsonObject
+        assertEquals(301, online["gold"]!!.jsonPrimitive.content.toInt()); assertEquals("Hero", online["name"]!!.jsonPrimitive.content)
+        assertHonest(a)
+    }
+
+    @Test fun ac3_replaceMyOnlineProfile_refusesANewerHeroItHasNotSeenYet() = runBlocking {
+        // Review round 1 (B minor 3): first contact (no heroNewer yet) still never writes over a newer hero.
+        val user = newUser(); seeded(user)
+        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        val c = Dev(user, "phoneC"); c.local.makeHero()
+        val r = c.engine.replaceOnline(user, c.engine.preview { null })
+        assertTrue("refused: $r", r is SyncEngine.Choice.Failed && r.message == SyncEngine.NEWER_REFUSED)
+        assertEquals("2", c.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+    }
+
     @Test fun ac4_twentyInterleavings_neverAFalseFresh_alwaysConverges() = runBlocking {
         for (seed in 0 until 20) {
             val user = newUser(); val a = seeded(user)
@@ -292,7 +331,7 @@ class P704aSyncDbTest {
         val res = b.db.write(JsonArray(listOf(buildJsonObject { put("kind", "rpg"); put("id", HeroView.ID); put("mode", "replace"); put("base_rev", a.view()!!.rev); put("data", view) })), true, null, null, a.engine.state.epoch, "phoneB")
         assertEquals("not_writer", res["status"]!!.jsonPrimitive.content)
         assertNotNull(a.view())
-        // The web and Claude never write rpg rows (static check in P704aStaticTest); their device names are refused too.
+        // The web and Claude never write rpg rows (static check in P704aViewTest.ac10); their device names are refused too.
         val w = b.db.write(JsonArray(listOf(buildJsonObject { put("kind", "rpg"); put("id", HeroView.ID); put("mode", "replace"); put("base_rev", a.view()!!.rev); put("data", view) })), true, null, null, a.engine.state.epoch, "web-1")
         assertEquals("not_writer", w["status"]!!.jsonPrimitive.content)
     }
