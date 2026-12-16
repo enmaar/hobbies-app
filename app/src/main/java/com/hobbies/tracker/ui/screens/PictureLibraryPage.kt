@@ -113,7 +113,9 @@ object PicturesRestoreTest {
         lib.paused {
             val aside = java.io.File(c.filesDir, "library-aside-${System.currentTimeMillis()}").apply { mkdirs() }
             if (lib.blobs.exists()) java.nio.file.Files.move(lib.blobs.toPath(), java.io.File(aside, "blobs").toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-            lib.replaceForRestore(emptyList())
+            // P5-14b closeout review B-1: card pack rows stay with their packs (the registry isn't part of this test), so
+            // the safety copy before the restore still matches; their files are moved aside like every other picture.
+            lib.replaceForRestore(lib.manifest().filter { e -> e.refs.isNotEmpty() && e.refs.all { it.startsWith("cpk:") } })
         }
         "Pictures moved aside: this phone now has none. Restore your backup to bring them back."
     }

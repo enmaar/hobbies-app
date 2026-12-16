@@ -63,10 +63,14 @@ class CardPackStore(
         if (CardPacks.fingerprint(back) != CardPacks.fingerprint(r)) throw IllegalStateException("The card packs didn't save correctly.")
     }
 
-    /** Start-up: an install that stopped before its commit leaves its staging copy and journal; both go. Nothing else changes. */
+    /**
+     * Start-up: an install that stopped before its commit leaves its staging copy and journal; both go, with the library rows
+     * it added. Then any pack row the registry doesn't name is taken away ([removeOrphans]). Nothing else changes.
+     */
     suspend fun recover(): Boolean {
         var did = false
         if (journalFile.exists()) { undoUnfinished(); did = true }
+        if (registryFile.isFile && removeOrphans() > 0) did = true
         staging.listFiles()?.forEach { if (it.isFile) { it.delete(); did = true } }
         File(root, "$REGISTRY.tmp").takeIf { it.exists() }?.let { it.delete(); did = true }
         return did
@@ -126,6 +130,7 @@ class CardPackStore(
         val now = clock()
         // An earlier install that stopped (and whose start-up recovery didn't run yet) is undone first.
         if (journalFile.exists()) undoUnfinished()
+        removeOrphans()
         try {
             val before = read()
             // The preview was made against exactly this registry (also after a restore that wrote the same count).
@@ -208,6 +213,28 @@ class CardPackStore(
     }
 
     /**
+     * Closeout review B-1: a `pack.*` row that only a pack card owns and that the registry doesn't name (an install whose
+     * journal was lost) would block every backup (F06). Such rows go, with the same narrow rule as [undoUnfinished]
+     * (still that one owner; picture files stay). Runs only when no install is running: at start-up and at the start of
+     * an install, inside the save gate. Returns how many went; an unreadable registry removes nothing.
+     */
+    suspend fun removeOrphans(): Int {
+        val reg = read()
+        val known = HashMap<String, Pair<String, Int>>()
+        for (p in reg.packs) for (c in p.cards) known[CardPacks.assetId(p.ns, c.id)] = CardPacks.ref(p.ns, c.id) to c.av
+        val lib = library()
+        var n = 0
+        for (v in lib.rows()) {
+            val ref = v.refs.singleOrNull() ?: continue
+            if (!v.assetId.startsWith("pack.") || !ref.startsWith("cpk:")) continue
+            val k = known[v.assetId]
+            if (k != null && k.first == ref && v.version <= k.second) continue
+            if (lib.removeUncommitted(v.assetId, v.version, v.sha256, ref)) n++
+        }
+        return n
+    }
+
+    /**
      * Undoes what the journal's install added and the registry doesn't name, then removes the journal. When the registry
      * or the library can't be read, the journal stays (the next start or install tries again) and the error goes up.
      */
@@ -243,6 +270,8 @@ class CardPackStore(
 
     /** Exact restore: the registry becomes [r] (an empty one on a phone that never had packs writes nothing). */
     fun replaceForRestore(r: CardPacks.Registry) {
+        // Review A-4: an older install's journal means nothing after a restore (its leftover rows, if any, are orphans now).
+        journalFile.delete()
         if (r.empty && r.gen == 0L && !registryFile.exists()) return
         write(r)
     }

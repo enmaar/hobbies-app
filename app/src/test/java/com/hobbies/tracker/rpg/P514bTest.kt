@@ -223,6 +223,27 @@ class P514bTest {
             assertEquals(c.sha256, lib.row(CardPacks.assetId(CardPackSamples.NS, c.id), c.av)?.sha256)
     }
 
+    @Test fun `pack rows the registry doesn't name go at start-up even when the journal was lost`() = runBlocking {
+        val first = packs()
+        first.install(first.stageBytes(CardPackSamples.pack()), drops = true)
+        val good = manifest()
+        val reg = first.read()
+        val t = packs { if (it == "assets") throw Killed() }
+        try { t.install(t.stageBytes(CardPackSamples.pack(CardPackSamples.V2.map { if (it.id == "river-sage") it.copy(seed = 13) else it }, 2)), drops = true); fail() } catch (e: Killed) { }
+        t.journalFile.delete() // the journal is lost: its rows are orphans now
+        assertNotNull(BackupFormat.packPicturesProblem(reg, manifest()))
+        // A row a pack card shares with another owner is never touched.
+        val other = manifest().first { it.key !in good.map { g -> g.key } }
+        store.addRefs(other.assetId, other.version, setOf("hero:someone"))
+        assertTrue(packs().recover())
+        assertEquals((good.map { it.key } + other.key).sorted(), manifest().map { it.key })
+        store.rows.remove(other.key)
+        assertNull(BackupFormat.packPicturesProblem(reg, manifest()))
+        // Nothing to do on a clean phone; the named rows (all versions up to the card's) stay.
+        assertEquals(0, packs().removeOrphans())
+        assertEquals(good, manifest())
+    }
+
     @Test fun `an unfinished install keeps rows the registry names or that changed meanwhile`() = runBlocking {
         // Killed after the commit (before clean-up): the registry names every new row, so none goes.
         val s = packs { if (it == "commit") throw Killed() }
@@ -739,9 +760,19 @@ class P514bTest {
         assertTrue(RestoreEngine(e, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
         assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(e.packs))
         assertEquals(rows.sorted(), e.library.sorted())
-        // Older picture versions of the same card (kept after an update) still belong to it.
-        val older = with(rows + first.copy(version = first.version - 1).takeIf { first.version > 1 }.let { listOfNotNull(it) })
-        assertTrue(BackupCheck.inspect(BackupFormat.encode(older), true) is Inspection.Ok)
+        // Older picture versions of a card (kept after an update that changed its art) still belong to it.
+        val s2 = packs()
+        s2.install(s2.stageBytes(CardPackSamples.pack()), drops = true)
+        s2.install(s2.stageBytes(CardPackSamples.pack(CardPackSamples.V2.map { if (it.id == "river-sage") it.copy(seed = 13) else it }, 2)), drops = true)
+        val updated = s2.read()
+        val sage = updated.pack(CardPackSamples.NS)!!.card("river-sage")!!
+        assertTrue(sage.av > 1)
+        val lib2 = manifest()
+        assertTrue(lib2.any { it.assetId == CardPacks.assetId(CardPackSamples.NS, "river-sage") && it.version < sage.av })
+        assertNull(BackupFormat.packPicturesProblem(updated, lib2))
+        val u = Phone(updated).also { it.library = lib2 }
+        val usnap = RestoreEngine(u, tmp(), true, "t").snapshot()
+        assertTrue(BackupCheck.inspect(BackupFormat.encode(usnap), true) is Inspection.Ok)
     }
 
     @Test fun `restore through the store writes the registry exactly and an empty one on a phone without packs writes nothing`() {
