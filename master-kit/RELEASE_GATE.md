@@ -289,6 +289,11 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] The cloud hero row and its fingerprint never contain the ledger (web and Claude unchanged).
 - [ ] Owner note (D142/DEF-19): finishing a title within a minute of adding it gives no recap (the reward is still paid).
 
+### P7-05a3 / P7-05c — web tags, row-number fallback, Claude connector (reports/P7-05a3_report.md, P7-05c_report.md)
+- [ ] **Before the web and connector changes go live (P7-13 deploy), ChatGPT closeout F06:** the phone decodes a title
+  stored with `"id": null` and a session with `"itemId": null` by its row key (DEFERRED "P7-05a3"); `P705a3FixtureTest`
+  passes without its phoneNull exception.
+
 ### v1.1 additions (2026-12-07; nothing above removed or weakened)
 - [ ] **FQ01:** one final production release only, after P7-12 (isolated real-save rehearsal) and with each live action approved in P7-13.
 - [ ] **Production facts to start from (verified read-only in P4-01):** real app = build 1.0.77 from the old private repository, Room schema **v2**, backup format **v2**, old certificate `791948e7…ba1bc3c4`. New production certificate (D71) `44df7f95…18cf8c9f4`; signing evidence only: run 47519762404 (build 206). Not yet verified on the phone.
@@ -327,3 +332,13 @@ the tap-by-tap steps are in the report section named. Later batches add their ow
 ## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)
 - At the gym, on the release-candidate test build: Settings › Habits › Fitness › Save this spot (I'm at the gym now); Automatic check on, location "Allow all the time"; train 30+ minutes without opening the app; the Gym card shows "Visit counted automatically" and the Hero XP bar rose by the visit XP (gold and gear unchanged). Remind the owner at release.
 
+
+## D340 sign-in link check (2026-12-15): real-app check at release
+Hobbies Test has no online profile, so the real sign-in can only be checked on the release candidate (real app, owner's phone):
+- Settings › Online profile: sign out (if signed in), type your email, Send link; open the email on the phone and tap the link: "Signed in to your online profile ✓" and sync works.
+- Tap the same email link a second time: the app says you're already signed in and nothing changes.
+- The 6-digit code path still signs in (sign out, Send link, type the code from the email).
+Wait at least 60 seconds between two emails to the same address (the server refuses faster re-sends, and "Send again" has no error catch yet, DEFERRED). These checks send about 8 emails; mind the project's email limit.
+- Wrong account (closeout F01-F05): sign out; Send link to a second address B you own; tap "Use another email"; Send link to your address A. Tap B's email link: the app says the link is for another email address and stays signed out. Tap A's link: signed in as A.
+- Cancelled request: sign out, Send link, then "Use another email" (cancel) before tapping the link; tap the link: the app says it wasn't asked for on this phone and nothing changes. Send link again and use the newest email's link: signed in.
+- Send again: Send link, wait 60 seconds, Send again; tapping the link from the newest email signs in.

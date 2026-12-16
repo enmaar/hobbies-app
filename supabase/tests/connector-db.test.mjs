@@ -475,6 +475,156 @@ check("closeout: a new operation after the replacement works normally", (await g
   await su("update public.hobbies_wire set wire = 1, wire_min = 1");
 }
 
+// ------------------------------------------------------------------ P7-05a3/c ChatGPT closeout (F01, F04, F05, F07)
+{
+  const raw = (id) => su("select data, data::text t from public.records where user_id = $1 and kind = 'item' and id = $2", [U, String(id)]).then((x) => x.rows[0]);
+  /** Runs `during` once, right before (or after) the connector's first read that `match`es. */
+  async function racing(match, during, fn, after = false) {
+    const orig = globalThis.fetch; let done = false;
+    globalThis.fetch = async (url, init) => {
+      const hit = !done && match(String(url));
+      if (hit) done = true;
+      if (hit && !after) await during();
+      const res = await orig(url, init);
+      if (hit && after) await during();
+      return res;
+    };
+    try { return await fn(); } finally { globalThis.fetch = orig; }
+  }
+  const listRead = (u) => u.includes("records?") && u.includes("kind=eq.item") && !u.includes("&id=eq.");
+  const oneRead = (id) => (u) => u.includes("records?") && u.includes("kind=eq.item") && u.includes(`&id=eq.${id}&`);
+  const phoneEdit = (id, patch) => asService(async (c) => {
+    const row = (await c.query("select data, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [U, String(id)])).rows[0];
+    const head = (await c.query("select epoch from public.sync_heads where user_id = $1", [U])).rows[0];
+    return (await c.query("select public.hobbies_write(p_writes => $1::jsonb, p_atomic => true, p_epoch => $2, p_device => 'phoneA', p_source => 'phone', p_user => $3::uuid) as r",
+      [JSON.stringify([{ kind: "item", id: String(id), mode: "replace", base_rev: +row.rev, data: { ...row.data, ...patch } }]), head?.epoch ?? null, U])).rows[0].r.status;
+  });
+
+  // F01: the phone's progress, rating, status, tags and a new optional field land between update_item's read of the title
+  // and its read of the whole list: Claude's rename keeps every one of them (the edit is planned on the first read).
+  await put("item", item({ id: 700, title: "Race me", status: "ON_HOLD", shelf: "", chapter: 5, rating: null, tags: "old" }));
+  r = await racing(listRead, () => phoneEdit(700, { chapter: 6, rating: 4, status: "UP_NEXT", tags: "phone,new", note: "from phone" }),
+    () => call("update_item", { id: 700, changes: { title: "Renamed by Claude" } }));
+  let g = await get(700);
+  check("F01 a phone edit between update_item's two reads stays (progress, rating, status, tags, new field) and the rename lands",
+    !r.error && g.title === "Renamed by Claude" && g.chapter === 6 && g.rating === 4 && g.status === "UP_NEXT" && g.tags === "phone,new" && g.note === "from phone", JSON.stringify([r, g]));
+  await put("item", item({ id: 701, title: "Race tags", status: "UP_NEXT", queueOrder: 3, chapter: 2 }));
+  r = await racing(listRead, () => phoneEdit(701, { chapter: 3, tags: "phone" }), () => call("update_item", { id: 701, changes: { tags: ["claude"] } }));
+  g = await get(701);
+  check("F01 Claude's tag edit and the phone's +1 between the reads: both stay (tags = the last intentional edit, Claude's)",
+    !r.error && g.tags === "claude" && g.chapter === 3, JSON.stringify([r, g]));
+  // Also when Claude's edit moves the title (status, queue place, demotion of the old pick): only the moved fields are Claude's.
+  await put("item", item({ id: 702, title: "Old pick", status: "ACTIVE", moment: "DECK", type: "GAME", hoursPlayed: 1 }));
+  await put("item", item({ id: 703, title: "New pick", status: "UP_NEXT", moment: "DECK", type: "GAME", hoursPlayed: 2, queueOrder: 1 }));
+  r = await racing(listRead, async () => { await phoneEdit(702, { hoursPlayed: 1.5 }); await phoneEdit(703, { hoursPlayed: 2.5, rating: 3 }); },
+    () => call("update_item", { id: 703, changes: { status: "ACTIVE" } }));
+  const g702 = await get(702), g703 = await get(703);
+  check("F01 a status change with a demotion keeps the phone's newer play time and rating on both titles",
+    !r.error && g703.status === "ACTIVE" && g703.hoursPlayed === 2.5 && g703.rating === 3 && g702.status === "UP_NEXT" && g702.hoursPlayed === 1.5, JSON.stringify([r, g702, g703]));
+
+  // F05: missing, null and string ids: an ordinary edit keeps the stored id exactly as it was (no id field sent).
+  {
+    const c = await pool.connect();
+    try {
+      await c.query("alter table public.records disable trigger records_check_ids");
+      const rest = JSON.stringify({ ...item({}), id: undefined, title: "No id" });
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '710', $2::jsonb, 'phone')", [U, rest]);
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '711', $2::jsonb, 'phone')", [U, JSON.stringify({ ...item({ title: "Null id" }), id: null })]);
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '712', $2::jsonb, 'phone')", [U, JSON.stringify({ ...item({ title: "Text id" }), id: "712" })]);
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '713', $2::jsonb, 'phone')", [U, JSON.stringify({ ...item({ title: "Wrong id" }), id: 714 })]);
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '715', $2::jsonb, 'phone')", [U, '{"id": 715.0, "title": "Float id", "type": "MANGA", "moment": "QUICK", "status": "UP_NEXT", "queueOrder": 0}']);
+    } finally { await c.query("alter table public.records enable trigger records_check_ids"); c.release(); }
+  }
+  for (const [id, want] of [[710, "absent"], [711, "null"], [712, "text"]]) {
+    r = await call("update_item", { id, changes: { rating: 5, tags: ["kept"] } });
+    const x = await raw(id);
+    const idOk = want === "absent" ? !("id" in x.data) : want === "null" ? x.data.id === null : x.data.id === "712";
+    check(`F05 an edit of a title with ${want === "absent" ? "no" : want === "null" ? "a null" : "a text"} id field keeps it that way`, !r.error && idOk && x.data.rating === 5 && x.data.tags === "kept", JSON.stringify([r, x.t]));
+  }
+  for (const [id, what] of [[713, "an id field naming another number"], [715, "an id written as 715.0"]]) {
+    const t0 = (await raw(id)).t;
+    r = await call("update_item", { id, changes: { title: "Should not land" } });
+    const r2 = await call("log_progress", { id });
+    check(`F05 ${what}: edit and +1 are refused, the row is unchanged`, !!r.error && !!r2.error && (await raw(id)).t === t0, JSON.stringify([r, r2]));
+  }
+  // +1 and Finish on a row without an id field, with the phone's +1 in between: one step each, one log each.
+  {
+    const c = await pool.connect();
+    try {
+      await c.query("alter table public.records disable trigger records_check_ids");
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '720', $2::jsonb, 'phone')", [U, JSON.stringify({ ...item({ title: "Bare plus", status: "UP_NEXT", queueOrder: 30, chapter: 10 }), id: undefined })]);
+      await c.query("insert into public.records(user_id, kind, id, data, updated_by) values ($1, 'item', '721', $2::jsonb, 'phone')", [U, JSON.stringify({ ...item({ title: "Bare finish", moment: "DECK", type: "GAME", status: "UP_NEXT", queueOrder: 30 }), id: undefined })]);
+    } finally { await c.query("alter table public.records enable trigger records_check_ids"); c.release(); }
+  }
+  const logsOf = async (id) => (await logs()).filter((l) => String(l.itemId) === String(id));
+  let raced2 = false;
+  const orig2 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (!raced2 && String(url).includes("rpc/hobbies_write")) { raced2 = true; await phonePlus(720); } return orig2(url, init); };
+  r = await call("log_progress", { id: 720, operation_id: "f05-bare-plus" });
+  globalThis.fetch = orig2;
+  check("F05 +1 on a row without an id field, phone +1 in between (conflict, planned again): both count, one Claude session",
+    !r.error && (await get(720)).chapter === 12 && (await logsOf(720)).length === 1, JSON.stringify([r, await get(720), await logsOf(720)]));
+  r = await call("log_progress", { id: 720, operation_id: "f05-bare-plus" });
+  check("F05 the same +1 again is a duplicate (no second step or session)", r.duplicate === true && (await get(720)).chapter === 12 && (await logsOf(720)).length === 1, JSON.stringify(r));
+  raced2 = false;
+  globalThis.fetch = async (url, init) => { if (!raced2 && String(url).includes("rpc/hobbies_write")) { raced2 = true; await phoneEdit(721, { hoursPlayed: 9 }); } return orig2(url, init); };
+  r = await call("finish_item", { id: 721 });
+  globalThis.fetch = orig2;
+  const fin721 = (await logsOf(721)).filter((l) => l.kind === "FINISH");
+  check("F05 Finish on a row without an id field after a phone edit: finished once, one FINISH log, the phone's play time stays",
+    !r.error && (await get(721)).status === "FINISHED" && (await get(721)).hoursPlayed === 9 && fin721.length === 1, JSON.stringify([r, await get(721), fin721]));
+  r = await call("finish_item", { id: 721 });
+  check("F05 finishing it again adds no second FINISH log", r.alreadyFinished === true && (await logsOf(721)).filter((l) => l.kind === "FINISH").length === 1, JSON.stringify(r));
+
+  // Review round: a retried +1 (duplicate) reports the title as read now, not the operation's old answer.
+  await put("item", item({ id: 725, title: "Dup report", status: "UP_NEXT", queueOrder: 40, chapter: 1 }));
+  await call("log_progress", { id: 725, operation_id: "dup-725" });
+  await phonePlus(725); await phonePlus(725);
+  r = await call("log_progress", { id: 725, operation_id: "dup-725" });
+  check("review: a duplicate +1 reports the current progress (chapter 4) and changes nothing", r.duplicate === true && r.item?.progress === "chapter 4" && (await get(725)).chapter === 4 && (await logsOf(725)).length === 1, JSON.stringify([r, await get(725)]));
+
+  // F05: two intentional tag edits, the last one wins; list tags and future fields survive unrelated edits.
+  await put("item", item({ id: 730, title: "Two edits", status: "UP_NEXT", queueOrder: 31 }));
+  await call("update_item", { id: 730, changes: { tags: ["first"] } });
+  await call("update_item", { id: 730, changes: { tags: "second, third" } });
+  check("F05 two tag edits: the last one wins", (await get(730)).tags === "second,third", JSON.stringify(await get(730)));
+  await put("item", { ...item({ id: 731, title: "Other client", status: "UP_NEXT", queueOrder: 32 }), tags: ["list", "tags"], futureField: { deep: [1, 2] }, zzNew: "x" });
+  r = await call("update_item", { id: 731, changes: { title: "Renamed other", rating: 2 } });
+  const x731 = await get(731);
+  check("F05 an unrelated edit keeps list tags and unknown future fields exactly", !r.error && JSON.stringify(x731.tags) === '["list","tags"]' && JSON.stringify(x731.futureField) === '{"deep":[1,2]}' && x731.zzNew === "x" && x731.title === "Renamed other", JSON.stringify(x731));
+
+  // F04: the online profile is replaced from the phone while Claude is working (a new save history that reuses the
+  // same numbers for other titles). Nothing Claude planned on the old profile lands in the new one.
+  const replace = async (rows) => {
+    await su("update public.sync_heads set epoch = $2 where user_id = $1", [U, `epoch-${Math.random().toString(36).slice(2, 12)}`]);
+    for (const [id, data] of rows) await su("update public.records set data = $3::jsonb where user_id = $1 and kind = 'item' and id = $2", [U, String(id), JSON.stringify(data)]);
+  };
+  await put("item", item({ id: 740, title: "Old history title", status: "UP_NEXT", queueOrder: 33, rating: null }));
+  const newer740 = item({ id: 740, title: "New history title", status: "UP_NEXT", queueOrder: 33, rating: 1, chapter: 77 });
+  r = await racing(oneRead(740), () => replace([[740, newer740]]), () => call("update_item", { id: 740, changes: { rating: 5, title: "Claude's rename" } }), true);
+  g = await get(740);
+  check("F04 update_item planned on the old profile is refused after a replacement; the new title is untouched",
+    /replaced/.test(r.error ?? "") && g.title === "New history title" && g.rating === 1 && g.chapter === 77, JSON.stringify([r, g]));
+  await put("item", item({ id: 741, title: "Old delete target", status: "UP_NEXT", queueOrder: 34 }));
+  const newer741 = item({ id: 741, title: "New history keeper", status: "UP_NEXT", queueOrder: 34 });
+  r = await racing(oneRead(741), () => replace([[741, newer741]]), () => call("delete_item", { id: 741 }), true);
+  check("F04 delete_item planned on the old profile is refused; the new title with the same number stays",
+    /replaced/.test(r.error ?? "") && (await get(741))?.title === "New history keeper", JSON.stringify([r, await get(741)]));
+  await put("item", item({ id: 742, title: "Old plus", status: "UP_NEXT", queueOrder: 35, chapter: 1 }));
+  const l742 = (await logsOf(742)).length;
+  r = await racing(oneRead(742), () => replace([[742, item({ id: 742, title: "New plus", status: "UP_NEXT", queueOrder: 35, chapter: 50 })]]), () => call("log_progress", { id: 742 }), true);
+  check("F04 a +1 planned on the old profile is refused: no step and no session in the new one",
+    /replaced/.test(r.error ?? "") && (await get(742)).chapter === 50 && (await logsOf(742)).length === l742, JSON.stringify([r, await get(742)]));
+
+  // F07: the favourites filter takes the same yes/no values as every other yes/no field.
+  await put("item", item({ id: 750, title: "Fav filter", status: "UP_NEXT", queueOrder: 36, favorite: true }));
+  const favs = async (v) => (await call("list_items", { favorite: v }));
+  const [ft, fs, f1, ff, f0, fn, fbad] = [await favs(true), await favs("true"), await favs(1), await favs(false), await favs("false"), await favs(null), await favs("yes")];
+  const onlyFav = (x) => x.items?.length > 0 && x.items.every((i) => i.favorite === true);
+  check("F07 favorite true / \"true\" / 1 = only favourites; false / \"false\" / nothing = all; anything else is refused",
+    onlyFav(ft) && onlyFav(fs) && onlyFav(f1) && ff.count > ft.count && f0.count === ff.count && fn.count === ff.count && /true or false/.test(fbad.error ?? ""), JSON.stringify([ft.count, fs.count, f1.count, ff.count, f0.count, fn.count, fbad]));
+}
+
 await pool.end();
 await admin.query(`drop database if exists ${DB}`);
 await admin.end();

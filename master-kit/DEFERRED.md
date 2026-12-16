@@ -75,7 +75,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | P4-04 internal review round 2 (2026-12-08) | The Stats "TODAY" line and the Home "hobbies today" total still count a log dated later today (D117 covered Week/Month/Year/All, the week view and goal, the 14-day bars, the heatmap and both recaps). Left as it is because `Snapshot.today` also drives the streak and daily goal (rule 5: reward-adjacent history must not change silently); change only with a "from" timestamp | Stats / Home, a later stats batch | Open |
 | P4-04 internal review round 3 (2026-12-08) | A name search with one Steam result and a single Wikipedia page "Title (… video game)" that carry no year or creator still counts as one work and uses the top match (two or more pages of one source always ask). Possible: read the year from the Wikipedia "(YYYY video game)" suffix | Quick add / metadata, later metadata batch | Open |
 | P4-04 internal review round 3 (2026-12-08) | RAWG and Steam keys are sent as `?key=` in the address (pre-existing; both providers take the key there; `Redact.kt` scrubs `key=` from error texts). Revisit if either offers a header | metadata / sync | Open |
-| P4-04 internal review round 3 (2026-12-08) | Add a test that a second IGDB call within the token lifetime reuses the cached token (one POST to the token address); the cached token is not tied to the key it was made with (short-lived instances, minimal impact) | test tooling | Open |
+| P4-04 internal review round 3 (2026-12-08) | Add a test that a second IGDB call within the token lifetime reuses the cached token (one POST to the token address); the cached token is not tied to the key it was made with (short-lived instances, minimal impact) | test tooling | Done (leftovers group 1): `LengthsLookupTest.igdbTokenIsReusedUntilItExpires` (one token request within its lifetime, a new one after expiry) |
 | P4-04 closeout review (2026-12-08) | Info lookups can't tell the owner's own numbers from ones a provider filled in earlier: attaching a different work keeps the old creator/year/chapter total/episodes (only empty values are filled). Track where each value came from | rethink / metadata | Open |
 | P4-04 closeout review (2026-12-08) | Quick add: going back to the asked title re-asks only when typed the same (case-insensitive), not via `sameTitle`; only the latest asked title re-asks; editing away and back keeps "typed by you"; a source-changed type on a retry keeps the earlier choices | rethink / quick add | Open |
 | P4-04 closeout review (2026-12-08) | A replayed best-fit scroll card accepts an Up next title, while a first plan only picks the current title; and the in-memory replay (learning off, driving) is lost if Android ends the app process | rethink / scroll card | Open |
@@ -93,10 +93,10 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B25 review | Real-device check of the background release check, the daily digest notification and the driving retry (Hobbies Test has no background run) | release gate / owner check | Open: kept for the final gate (P7-12 under C09; RELEASE_GATE B25 + P4-05) |
 | P4-05 internal review A-F6 | One wrong count spike from a provider (e.g. 10 → 500 → 11) silences that title's alerts until the count passes the spike, or you unlink and link it again (picking the same entry again keeps its high since the closeout, correction 3) (high-water trade-off, D118: missed, never repeated). Possible later: forget a high that no later answer confirms within N checks | rethink | Open |
 | P4-05 internal review A-F1 | "Use my online profile on this phone" replaces the save without an immediate release reconcile; covered by the digest's own fingerprint guard and the reconcile at the next check / alarm / app start (no wrong alert possible), a direct call would need a Context in the sync engine | rethink | Open (low) |
-| P4-05 closeout review A-F4/L3 | Picking a match for a title that is switched off or not on a followed list shows "Linked. Checking…" although no answer is stored until it is followed (by design, correction 5); show "Linked" only in that case | UI polish, next release-screen batch | open (low) |
+| P4-05 closeout review A-F4/L3 | Picking a match for a title that is switched off or not on a followed list shows "Linked. Checking…" although no answer is stored until it is followed (by design, correction 5); show "Linked" only in that case | UI polish, next release-screen batch | Done (leftovers group 1): `Releases.linkedToast` says "Linked" only for a switched-off or not-followed title (`LinkedToastTest`) |
 | P4-05 closeout review B-L2 | A restore does not take the release-store lock while turning its guard on: a digest claimed microseconds before can still post save A's notification as the restore begins (save B's release state is never lost; the post-restore reconcile corrects the file) | restore coordination, P4-06/P7 | open (info) |
 | P4-05 closeout review B-L4 | RpgStore and CompletionInbox read "guard first, generation second", which leaves the old generation/guard window in those paths (pre-existing; the new RestoreEpoch write order does not make them worse) | rewards/restore, P4-07 | open (low) |
-| P4-05 closeout docs | The comment above `ReleaseAlerts.epoch()` still says the generation goes up before the guard turns on; since the round-1 fix it is the reverse (`data/RestoreEpoch.kt` is right). Comment only, left unchanged so the tested app code stays 984b7ee | next code commit touching ReleaseAlerts | open (cosmetic) |
+| P4-05 closeout docs | The comment above `ReleaseAlerts.epoch()` still says the generation goes up before the guard turns on; since the round-1 fix it is the reverse (`data/RestoreEpoch.kt` is right). Comment only, left unchanged so the tested app code stays 984b7ee | next code commit touching ReleaseAlerts | Done (leftovers group 1): checked; the comment already says the guard turns on before the generation goes up, matching `data/RestoreEpoch.kt` |
 | P4-05 closeout review B-L1 | The device line LEGACY_LINES_HONEST only proves something when LEGACY_PENDING ≥ 1; assert that in smoke.sh | test tooling | Fixed in closeout round 2 (smoke asserts LEGACY_PENDING ≥ 1) |
 | P4-05 round 2 review A-L2 | A title action checked "same title" against the library before the store lock only; "Use my online profile" replaces the library without a restore generation | restore coordination | Fixed in closeout round 2 (the memory's own title stamp is checked again at commit; test actionOnALibraryReplacedWithoutARestoreNeverOverwritesOtherMemory) |
 | P4-05 round 2 review L3 | The library write hook marks a leaving title away before the row is written; if that Room transaction then rolls back, the title rebaselines once (one silent answer, its queued releases dropped) | rethink | open (low) |
@@ -214,7 +214,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-10 scores | Manga panel style: both models paint instead of ink (66 / 62, conditional); needs its own prompt work before use | manga / sticker art batch | Open |
 | P4-10 scores | AI sprite strips: idle barely moves, walk loop not clean (58 / 56, conditional); motion stays code-driven puppet pieces (D146) | not used | Open (info) |
 | P4-10 D148 | Settlement uses one price table ($5/$8/$30) for every model; reconciliation matched within €0.10 here, but a per-model price table is needed before regular use | before the first paid product run (re-dated in P4-13a) | Partly resolved in P4-13a: `finance/routes.json` prices each route and model; the P4-10 lab adapter still settles from one table |
-| P4-10 review A8 | Art lab parallax ignores the app's motion setting (Hobbies Test-only viewer) | when the art is used in the real app | Open (info) |
+| P4-10 review A8 | Art lab parallax ignores the app's motion setting (Hobbies Test-only viewer) | when the art is used in the real app | Done (leftovers group 1): the art lab drift follows the motion setting (Calm 40 %, Off still) |
 
 
 ## P4-11 (permanent picture library) internal reviews, 2026-12-11
@@ -309,9 +309,9 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P4-14b ChatGPT closeout (F01–F05) internal verification, 2026-12-13
 | Source | Finding | Target | Status |
 |---|---|---|---|
-| P4-14b closeout verification (A2, B2) — FIXED in 3e1dbbb (ChatGPT F03-R) | `SyncEngine.adopt()` after "Replace my online profile" or "Recover from online" records the hero fingerprint after the network round trip, so a mark made during that action counts as sent until the hero next changes (older than P4-14b; nothing is lost on the phone). Fix: take the fingerprint inside the same `local.exclusive` as the staged rows / the replace | next sync change | Open |
-| P4-14b closeout verification (A3) — FIXED in 3e1dbbb (ChatGPT F01-R) | Recovering from the online profile does not raise the restore generation, so a mark already in flight can land on the recovered hero (serialised by the progress lock; a recover safety copy exists) | next sync change | Open (info) |
-| P4-14b closeout verification (A4) | `ProgressOps.kt` lock-order comment says rewards are updated after the lock is released; a mark's round now runs inside it (order progress → hero file, as restore) | next change to ProgressOps | Open (info) |
+| P4-14b closeout verification (A2, B2) — FIXED in 3e1dbbb (ChatGPT F03-R) | `SyncEngine.adopt()` after "Replace my online profile" or "Recover from online" records the hero fingerprint after the network round trip, so a mark made during that action counts as sent until the hero next changes (older than P4-14b; nothing is lost on the phone). Fix: take the fingerprint inside the same `local.exclusive` as the staged rows / the replace | next sync change | Done (already fixed in 3e1dbbb: `adopt` takes the hero fingerprint read under the same lock, `SyncEngine.kt` `heroFp`; status corrected by leftovers group 1) |
+| P4-14b closeout verification (A3) — FIXED in 3e1dbbb (ChatGPT F01-R) | Recovering from the online profile does not raise the restore generation, so a mark already in flight can land on the recovered hero (serialised by the progress lock; a recover safety copy exists) | next sync change | Done (already fixed in 3e1dbbb: recovery swaps the hero through `MarkGuard.replacing`, `RpgStore.kt`; status corrected by leftovers group 1) |
+| P4-14b closeout verification (A4) | `ProgressOps.kt` lock-order comment says rewards are updated after the lock is released; a mark's round now runs inside it (order progress → hero file, as restore) | next change to ProgressOps | Done (leftovers group 1): lock-order comment names the mark round exception (progress lock → hero file) |
 | P4-14b closeout verification (B3, A5) | `MarkFlowTest` drives a model of `RpgStore.process` (the real wiring is read, not run); F02 tests compare with the values before the zone change, not fixed numbers | none (accepted) | Open (info) |
 | P4-14b closeout verification (B4) | The `restorefile:` device hook reads the hero after the restore guard is released; a reward round started in that gap could make `RESTORED_HERO_EXACT` flaky (read inside `beforeRelease` if it ever does) | if it flakes | Open (info) |
 | P4-14b closeout verification (B a) | The new zone-mark floor uses the marks, not the ledger, freeze or quest-day moments that `markTime` uses (B03b behaviour, not needed for Cozy days) | next day-rule change | Open (info) |
@@ -320,17 +320,17 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Source | Finding | Target | Status |
 |---|---|---|---|
 | P4-14b re-review verification (A2, B2) | After `recoverOnline` no hero fingerprint is recorded until the next sync sends the hero; if another phone takes the hero in that gap, `heroLost` keeps an unneeded "hero-not-sent" copy and a misleading note (nothing lost); each recovery is followed by one identical hero rewrite. Fix: `replaceHero` returns the fingerprint of the exact hero written (under HeroBook's lock) and `adopt` records it | next sync change | Open |
-| P4-14b re-review verification (A1) — FIXED in 3acedc8 (ChatGPT final check) | `heroLost` and the read-only replace call `MarkGuard.heroReplaced()` before HeroBook's lock: a mark already inside its locked save can land on the old hero just before it is overwritten (user sees DONE for a gone mark; the recovered hero is unaffected). Fix: bump inside `HeroBook.replaceFromCloud`'s lock | next sync change | Open (info) |
-| P4-14b re-review verification (A3) — FIXED in 3acedc8 (AtomicLong) | `MarkGuard` counter is a volatile `++` (not atomic); syncs run one at a time. Fix: `AtomicLong` | next change to MarkGuard | Open (info) |
+| P4-14b re-review verification (A1) — FIXED in 3acedc8 (ChatGPT final check) | `heroLost` and the read-only replace call `MarkGuard.heroReplaced()` before HeroBook's lock: a mark already inside its locked save can land on the old hero just before it is overwritten (user sees DONE for a gone mark; the recovered hero is unaffected). Fix: bump inside `HeroBook.replaceFromCloud`'s lock | next sync change | Done (already fixed in 3acedc8: `MarkGuard.replacing` wraps the swap; status corrected by leftovers group 1) |
+| P4-14b re-review verification (A3) — FIXED in 3acedc8 (AtomicLong) | `MarkGuard` counter is a volatile `++` (not atomic); syncs run one at a time. Fix: `AtomicLong` | next change to MarkGuard | Done (already fixed in 3acedc8: `AtomicLong`; status corrected by leftovers group 1) |
 | P4-14b re-review verification (B3) | F01-R tests drive a model of `RpgStore.process`, not `RpgStore` (real wiring read in code) | none (accepted) | Open (info) |
 
 ## P4-14b ChatGPT final check (token vs hero swap) internal verification, 2026-12-13
 | Source | Finding | Target | Status |
 |---|---|---|---|
-| P4-14b final verification (A1) | The committed regression test is single-threaded; cross-thread safety rests on reasoning plus a scratch stress test (0 violations). Optional: commit a small multi-thread stress test | next change to MarkGuard | Open (info) |
+| P4-14b final verification (A1) | The committed regression test is single-threaded; cross-thread safety rests on reasoning plus a scratch stress test (0 violations). Optional: commit a small multi-thread stress test | next change to MarkGuard | Done (leftovers group 1): `MarkGuardStressTest` (4 readers, 20,000 replacements, 0 violations) |
 | P4-14b final verification (A2/B1) | A tap from a screen not yet refreshed after a swap applies to the new hero (as any action); `apply` re-checks `Stable.canMark` | none | Open (info) |
-| P4-14b final verification (A3/B3) | `MarkFlowTest` KDoc names `[Recovering.recoverVia]`, which doesn't exist | next touch of MarkFlowTest | Open (info) |
-| P4-14b final verification (A4) | `MarkGuard.replacing`: the order running++ before gen++ is load-bearing; add a comment | next change to MarkGuard | Open (info) |
+| P4-14b final verification (A3/B3) | `MarkFlowTest` KDoc names `[Recovering.recoverVia]`, which doesn't exist | next touch of MarkFlowTest | Done (leftovers group 1): KDoc now names `[Recovering.recover]` |
+| P4-14b final verification (A4) | `MarkGuard.replacing`: the order running++ before gen++ is load-bearing; add a comment | next change to MarkGuard | Done (leftovers group 1): comment added in `MarkGuard.replacing` |
 
 | P4-12b design check (L6) | Tombstones of deleted private records stay in every encrypted box copy; no purge option yet. A readable private export (with explicit owner controls) is not in P4-12b | P7-08 (export) / later privacy hardening (P7-09) | Open; D355 = A (2026-12-16): no readable private export; tombstone purge stays for P7-09 |
 | P4-12b internal review (A L6 / B L5) | Two "is the box on?" checks (`PrivateBox.isOn` files vs `BoxEngine` meta) can disagree after a crash at restore-keys on a new phone (UI shows Switch on, copies say BOX-OFF; safe) | P4-17 (re-targeted by P4-15a; not reachable by P4-15a features beyond what P4-12b reviewed) → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
@@ -350,7 +350,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-12b closeout verifiers A L2 / B 2 | The rotation-rollback notice is cleared only by a later successful rotation | P4-17 (re-targeted by P4-15a; not reachable by P4-15a features beyond what P4-12b reviewed) → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | P4-12b closeout verifiers A L3 / B 3 | On the same phone right after a rolled-back rotation, a restore with no code answers E44 ("Your code opens an older copy") until the next backup prunes the orphan copy; wording wrong when no code was typed; `restoreLatest` docs don't mention E44 | P4-15 | Done in P4-15a for the real UI (no code typed: asks for the newest code); docs wording → P4-17 |
 | P4-12b closeout verifier B (N3 leftover) | A folder that was used and then removed keeps the old key forever (fails closed); a new folder releases it, the old folder's copies stay | P4-17 (re-targeted by P4-15a; not reachable by P4-15a features beyond what P4-12b reviewed) → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
-| P4-12b closeout verifier B 4 | Boxes made before `25446f2` have no FOLDER_USED mark until their next folder copy (Hobbies Test installs only) | none (test builds only) | Open |
+| P4-12b closeout verifier B 4 | Boxes made before `25446f2` have no FOLDER_USED mark until their next folder copy (Hobbies Test installs only) | none (test builds only) | Closed (no action: test builds only; small-leftovers pass 2026-12-16) |
 | P4-12b closeout | No emulator step for E44 / "Restore the older copy" (unit tests only) | P4-15 smoke | Done in P4-15a (smoke P4-15 E44 / older copy / L4 steps) |
 | P4-12b final check (A info) | A corrupted stored recovery-wrap hash gives E21 on renew, and a new code then needs a working phone key (E20): needs a damaged key.json | later privacy hardening (P7-09) | Open (info) |
 | P4-12b build | Dormancy of the real app and "an older app ignores the pointer" are shown by code reading and the existing restore suite, not by a dedicated executed test | Ultimate Bug Check | Open |
@@ -360,7 +360,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 |---|---|---|---|
 | P4-15a review A F2 / B F2 | Non-interference row 7 is runtime-proven only for the reward round, hero walk and the real SyncEngine + DbRemote path (`P415SyncNonInterferenceTest`); CloudSync, AI requests, widget, status row and recap texts are covered structurally by `scripts/check-private-boundary.sh`; no negative control (a box write wired to sync). The game backup differs only by the P4-12b `extras.privateBox` pointer | P4-16 / phase-end audit | Done in the P4 safety closeout (2026-12-14): runtime check on the device (smoke P4-SAFE): the sync's outgoing rows, the status row, the widget data and the queued AI jobs are identical before and after prayer marks, and a planted needle (negative control) is seen in the sync rows, status row and widget. Still open: the AI channel is checked only to stay empty and needle-free (Hobbies Test has no queued AI jobs), with no runtime negative control; its separation stays structural (`check-private-boundary.sh`) → P4 safety closeout follow-ups |
 | P4-15a review A F8 | Close times are not enforced: a late mark stays allowed until the date rolls (deliberate, pinned by `HabitTest`) | owner taste at phone test | Open |
-| P4-15a review A F9 | Concurrent `Habits.refresh()` can publish an older snapshot after a newer one (display only; claims decided under the lock) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open (P4-16 decides detection on a fresh box read instead, so only the screen is affected) |
+| P4-15a review A F9 | Concurrent `Habits.refresh()` can publish an older snapshot after a newer one (display only; claims decided under the lock) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Done (small-leftovers pass 2026-12-16: `Habits.refresh` runs one at a time behind a lock, so an older read can no longer be published after a newer one) |
 | P4-15a review A F12 | Tapping Track prayer creates `noBackupFilesDir/private/` before the code is confirmed (isOn stays false, no key or pointer) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | P4-15a review A F12 / B F10 | Total size limit 8 MiB (about 25,000 marks, ~14 years of 5 a day, sooner with P4-16): writes are refused (E45, nothing lost) and "Delete prayer data" frees little (tombstones + claims stay); restore is not size-limited, so a restored box above 8 MiB refuses later writes. Needs compaction or a higher limit | P5 / P7 | Open |
 | P4-15a review A F12 | L4 key rule holds only when no backup runs between the older-copy restore and the newest-copy restore (a backup in between keeps the old key current; nothing lost) | P4-17 | Done in the P4-15a closeout (ChatGPT F03: pending key, `aBackupBetweenRestoresNeverKeepsTheOldKey`) |
@@ -368,7 +368,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P4-15a round 2 B N2 | A combined Maghrib+Isha group closes at Isha's start when Isha is at or after midnight | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | P4-15a round 2 A new 2 | Near 65° with extreme opt-in offsets the "open + 1 h" fallback can leave Today on yesterday for up to an hour after Fajr | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | P4-15a round 2 A new 3 | `Habits.refuse()` checks earlier dates against today's prayer setup, not the setup history (same as the screen) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
-| P4-15a review B Info | Prayer time reference is the PrayTimes 2.3.2 algorithm (Makkah Isha patched), not institution timetables; southern latitudes in the table only to −34°; duplicate KDoc in `system/CrashLog.kt`; redundant Json warning in two tests | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
+| P4-15a review B Info | Prayer time reference is the PrayTimes 2.3.2 algorithm (Makkah Isha patched), not institution timetables; southern latitudes in the table only to −34°; duplicate KDoc in `system/CrashLog.kt`; redundant Json warning in two tests | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Partly done (small-leftovers pass 2026-12-16: duplicate KDoc in `CrashLog.kt` merged, the two tests reuse their `json`); the PrayTimes reference and −34° table notes stay Open (info) |
 | P4-15a review A F3 / B F5 | No device evidence for "Use my location once" on API 26–30 (code: network provider only, exceptions = no location) | owner phone test | Open |
 
 ## P4-15a closeout (ChatGPT F01–F04 internal verification), 2026-12-13
@@ -384,10 +384,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P4-16 (gym visits + weekly fitness rules, D162) internal reviews, 2026-12-13
 | Finding | What | Target | Status |
 |---|---|---|---|
-| Review B F7 (minor) | Write down the rest-week cap order: the 6-a-year cap is applied in date order while the weeks are evaluated, the year is the Monday's year, and a rest record on a week that was met uses no slot. Never more than 6 rest weeks count, nothing is paid twice | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
+| Review B F7 (minor) | Write down the rest-week cap order: the 6-a-year cap is applied in date order while the weeks are evaluated, the year is the Monday's year, and a rest record on a week that was met uses no slot. Never more than 6 rest weeks count, nothing is paid twice | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Done (small-leftovers pass 2026-12-16: written on `FitnessRules.REST_CAP`) |
 | Round 2 B N1 / A F7 | After a box restore the restored spots get alerts at once, but alerts of spots that existed only in the replaced box stay registered until they first fire; they then remove themselves ("nospot"), no visit is counted | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open (harmless leftover registration) |
 | Round 2 B N2 | Delete reads the spot ids for alert removal from the screen snapshot, not a fresh box read (ids are stable; a missed alert removes itself on its first event) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
-| Round 2 A N2 | `runCatching` around the restore follow-up also swallows a coroutine cancellation (harmless there) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
+| Round 2 A N2 | `runCatching` around the restore follow-up also swallows a coroutine cancellation (harmless there) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Done (small-leftovers pass 2026-12-16: `afterPrivateBoxChange` passes a cancellation on, other errors still ignored) |
 | Design V6 / G09 | Automatic stay detection in Hobbies Test only runs while the owner's 14-day test switch is on; real-world reliability (Doze, OEM battery savers, indoor GPS) is proven only by the owner phone test, not by the emulator | Release (owner 2026-12-13 23:14 UTC: at-the-gym steps 4-7 on Hobbies Test deferred until the app is finished; remind the owner then; not a P4-17 blocker) → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 
 ## P4-16 ChatGPT closeout (F01–F04 internal verification), 2026-12-13
@@ -430,10 +430,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Finding | What | Target | Status |
 |---|---|---|---|
 | Review A F2 / B round 2 F2 | Replay bosses (run 2+) are shown without a number ("no reliable number right now"): a number needs the B21 replay caps that count only logged progress in the run (design §3.1). | P5-02b or later | Open |
-| Round 2 A 1 | A replay of a title with an unknown length says "no reliable number right now" instead of "length not known" (the replay check comes first). Wording only. | P5-02b | Open |
+| Round 2 A 1 | A replay of a title with an unknown length says "no reliable number right now" instead of "length not known" (the replay check comes first). Wording only. | P5-02b | Done (small-leftovers pass 2026-12-16: the unknown length is checked first, so a replay says "length not known"; `NextRewardTest`) |
 | Round 2 A 3 | After an undo, an unpaid drop at or below the current drop count is not hinted on the bar (the next reward round pays it; nothing is promised wrongly). | later polish | Open |
 | Review A F6 | The new item below the hero card moves Hero's tiles one row down; full-suite Hero checks that read the tiles should be watched at the phase-end full run. | P4-17b / phase-end run → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
-| Review B F6 | Calm mode is read when the bar is drawn (quiet hours are not reactive): it changes at the next redraw or the minute tick. Colour only; wording is always neutral. | none (accepted) | Open |
+| Review B F6 | Calm mode is read when the bar is drawn (quiet hours are not reactive): it changes at the next redraw or the minute tick. Colour only; wording is always neutral. | none (accepted) | Closed (accepted, no action; small-leftovers pass 2026-12-16) |
 
 
 ## P4-17c (key age in private box copies, D168) internal reviews
@@ -460,7 +460,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Review B 5 | E47 needs a game backup on this phone that points to a box; a brand-new phone with only the folder gets no "other box" warning (it restores the newest box the code opens) | when the folder's game backups are read for pointers | Open (info) |
 | Review A 7 / B 6 | No unit test proves that `AndroidLocalSave.exclusive` takes the save gate (the B04b device run exercises it); while a backup checks picture files under the gate, a sync waits holding the progress lock, so a +1 can wait that long (delay only, no deadlock) | P7-09 performance pass | Open (info) |
 | Review A 5 | E47 relies on the pointer order by run (`PrivateBox.prepareBest`); see "P4-12b final check (A L3/L4)" L4 | with L4 | Open (info) |
-| Review B 7 | A new gym spot id is checked against current spots only, not old stay records (2^48 ids) | none | Open (info) |
+| Review B 7 | A new gym spot id is checked against current spots only, not old stay records (2^48 ids) | none | Closed (no action: 2^48 ids; small-leftovers pass 2026-12-16) |
 | ChatGPT closeout verifier A 1 / B 1 | The device fixture's +1 goes to the lowest active title from earlier sections (could find none), and its "new numbers above" lines can pass without the fix when the table counter is already higher (the "floors set at restore" line is the discriminating one) | next smoke tidy-up | Open (low) |
 | ChatGPT closeout verifier A 4 | Saves restored by an older app version are not reconciled at start-up (floors raised only by restores from now on) | P7-12 rehearsal check | Open (low) |
 | ChatGPT closeout verifier A 5 / B F03 | `newestBackupBox` counts "before-restore" safety copies too, so right after a game restore from another box E47 may warn about the right code (a warning only, the owner can choose); its file scan has no own test | P7-09 | Open (low) |
@@ -485,7 +485,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | P5-02b review A-F5 | After the switch-over the week before the switch-over week is never judged again: a late or offline log for it arriving after the update's first round can no longer clear that raid (design §3.2) | rethink | Open (accepted by design) |
 | P5-02b review A-F8 | The ledger checkpoint's `foldedIds` grows by about 19 bytes per folded reward id (same order as `claimed`) | rethink | Open |
 | P5-02b review B-F4 note | After an in-app restore of a pre-switch backup in the same app run, the switch-over is stamped again without a new safety copy (the restore made its own) | rethink | Done in the ChatGPT closeout (F04): the copy is bound to the save it was made of |
-| P5-02b review r2 B-N1 | A quest paid and then undone still shows Skip; tapping it only says "Couldn't skip" (nothing changes) | numbers follow-up | Open |
+| P5-02b review r2 B-N1 | A quest paid and then undone still shows Skip; tapping it only says "Couldn't skip" (nothing changes) | numbers follow-up | Done (small-leftovers pass 2026-12-16: `QuestBook.canAct` hides Swap/Skip on a paid quest; `QuestCanActTest`) |
 | P5-02b review r2 A-N4 | A +1 landing in the same instant as a Swap tap can make a just-finished quest look unlocked; at worst that one quest's pay is lost, never paid twice | rethink | Open |
 | P5-02b review r2 A-N3 | The device check builds today's saved day through the test hook; the reward round's own first assignment is proved by unit tests only (the emulator can't wait for 04:00) | rethink | Open (accepted) |
 | P5-02b closeout final B | A clock set more than 35 days forward for one round, then corrected, closes today and the current raid week (their records were dropped); the app can't tell a mistaken jump from real time passing | rethink | Open |
@@ -606,6 +606,23 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
   that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb | Open
 
+## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
+Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.
+- [Medium] A token refresh answered 408 or 429 signs the phone out of the online profile (`CloudAuth` treats every 4xx as "session gone"); sync stops until an email sign-in. Treat 408/429 as "can't reach right now". After PR #111 (same file); cloud code = ChatGPT review. | P7-09 | Open
+- [Low] Server rows are read loosely (`HttpRemote.rows`: missing `rev` = 0, missing `deleted` = false, missing `kind`/`id` = NPE) and the pull cursor takes the page maximum, so a malformed answer could move it back. Refuse such a page whole; cursor `max(state.rev, page max)`. Sync = ChatGPT review. | P7-09 / P7-04 | Open
+- [Low] `RewardRound.mergeRemote` takes gold, shards, stickers and freezes from the online copy while claims are united: an older online hero would lower gold without repaying. Only test hooks call it today. Never wire it into sync as it is. | P7-04 | Open
+- [Low] A stale widget or notification +1 can still log progress on a switched-off moment (only the shortcut checks `offMoments`, P4-03 F04). Owner taste: same rule everywhere? | P7-07 / P7-10 | Open
+- [Low] The Claude connector runs JSON-RPC batch calls in parallel on one shared store; two edits to the same title in one batch can fail with a spurious "refused" (server compare-and-set keeps data safe). Run them one by one. supabase/* = owner merge + deploy. | P7-06 | Open
+- [Low] The hero file and stickers are read on the main thread at app start (`RpgStore(this)` in `HobbiesApp`), and `MainActivity` reads settings with `runBlocking`. Slow start on slow storage. | P7-09 PERF | Open
+- [Low] `Repository.seedOnce` checks the restore guard once and is not inside `edits.run`, so a restore started in that window (first start after a seed bump only) could race it. Wrap in `edits.run`. (`Repository.kt` is changed by open PRs.) | P7-09 | Open
+- [Low] Backup reading: `opsOf` and `privateBoxOf` ignore a damaged section instead of refusing the file (only reachable with a hand-made seal). R4: refuse whole. Backup = ChatGPT review. | P7-08 (StrictRead, D352) | Open
+- [Low] An unreadable hero file is now kept aside and reported (D380); a next step could block hero writes and show the owner a notice until it is looked at (needs a UI line and an owner choice). `completions.json` unreadable still starts empty (recaps only). | P7-09 | Open
+- [Low] Web: a cover link inside CSS `url('...')` can break out of the CSS (CSS only, no script; no more reach than a cover link already has). Encode for CSS or set it via `style.backgroundImage`. | P7-05 | Open
+- [Info] The sign-in link scheme is hard-coded `hobbies` (`MainActivity`, `CloudAuth`); Hobbies Test registers `hobbies-test`, so link sign-in can't work there (it has no online profile, so nothing breaks today). | P7-04 | Open
+- [Low] Fix-review lows (PR B): the new no-delete fallback in `LocalFiles.replace` has no test that makes the first rename fail (needs a test switch); the bedtime clamp on read (`Prefs`) and the damaged-box-pointer branch in `Backups.localBoxNames` are verified by reading only (need an Android context). | P7-09 | Open
+- [Low] PR #133 closeout verification: (a) box pruning is skipped silently while backups keep failing or while one phone backup stays unreadable (fails safe; log a repeated `SKIPPED_*` once a day or show it on the box status line; consider pruning when only the folder copy failed); (b) `BoxRoots.inFolder` treats a malformed folder backup or damaged pointer as naming nothing while the phone side now treats it as uncertain (align when next touched); (c) start-up restore recovery inspects its own safety copy, so a safety copy written by a build before the sync clamp with a raw out-of-range bedtime would end in "needs recovery" (negligible); (d) `localBoxNames(dir.listFiles())` is evaluated outside `maintainBox`'s try (a listing SecurityException on internal storage would surface after a successful backup); (e) `BoxUpkeep.FAILED` can't happen today (`PrivateBox.prune` is guarded). | P7-09 | Open
+- [Process] Database tests (`supabase/tests/*-db*`, `hero-readback`) need a disposable Postgres and were not run in this dry run; P7-12 step 1 must run them. | P7-12 | Open
+
 ## P5-06a (encounters), 2026-12-15 (for P5-06b)
 - **Activation must** (done in P5-06b) stamp `stable.encountersFrom` only after a checked safety copy (fail closed), like P5-05a's start; a hero that is still on stable version 0 is migrated first (the migration builds a fresh stable record).
 - **Cap-exhausted day (AC 6)** and the encounter bundle / final bundle sizes: D209 numbers card; pay the `enc:<id>:win` claim only for wins at or after the numbers' own from-stamp (rule 5).
@@ -627,9 +644,46 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Review r2: restoring an older v23 backup can replay an already-seen clip (display only, nothing paid). No upper bound on times in `problem` (nit).
 - ChatGPT closeout: after restoring a save from before the rollout, the online companions are not taken (F05); the next rollout rebuilds them with the same seeds, so renames and form dates are lost (display only).
 - ChatGPT closeout: `forReplace`'s last fallback (phone's own record invalid) drops the rollout time; evolution times may be out of order (display only); a skip tapped before the clip-start callback leaves the clip waiting.
+## P5-09+10 (companion lifecycle, expeditions), 2026-12-15
+- (Verification 2's five-minute stale-round line is closed by ChatGPT F03: tick order replaced the clock window.)
+- Closeout verification r1 (lows): `Repository.putOnHold` and `backToQueue` write titles without the progress lock, so they can slip between `whileAbandoned`'s check and the fall (a later round undoes or revives; nothing pays); the nested edit gate in `LifeConfirm.abandon` can make a sync pause wait its 3 s timeout; the widget update in `changeCompanions` runs inside the progress lock / Room transaction (Glance only queues it); the F03 tick link is covered by `lifeChanged` + the emulator `confirm` step, not a unit test through `RpgStore`.
+- Closeout r2 (low): a replacing hero with an empty identity counts as the same hero (P5-04a/P5-05a convention, shared with the wardrobe), so it keeps the phone's gift stamp; the `sameHero` wiring is tested at the `Companions` level only; on REFUSED the confirm message still says "waiting".
+- ChatGPT F05 (deferred under D73, inside the approved D219/D224 contract): the replay record keeps the dice, not the gift's actual disposition. A winning root blocked by the 2-a-day cap can get its gift on a later redo after an earlier gift of that day was undone; the day still pays at most 2 and nothing pays twice. Record the cap-blocked disposition if the contract is ever tightened.
+- When the clock was set back, gifts open at the rollout time instead of 04:00 of the next game day (only logs after the rollout; rule 5 holds).
+- Keepsake names and gift kinds are re-derived with the current `Expeditions.RULE`; a future rule change must keep rule 1's roll for old claims.
+- The Undo window is judged at the next round's time, not the resume time (a resume by sync more than 10 minutes later is a revival); the sync-arrived Abandon is asked through the Waiting list's button, not a prompt.
+- No upper bound on the number of life events in `problem()` (nit). The vault line class of an `exp` gift is "surprise" while its ledger class is "companion" (cosmetic).
+- Pair interactions near the hero (design §3 relationships) are a text line only; the scene animation of friends goes to P6-07 presentation.
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+
+## P6-05p (village look proof, Hobbies Test only), 2026-12-16 (for P6-05)
+- Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.
+- Layer builds are not cancellable: a fast run of chip changes builds each one (only the last is shown).
+- Frame-time numbers skew during the crossfade after a rebuild (two pictures drawn); the numbers are draw-call record time, not GPU time (gfxinfo printed as info).
+- A gate plate can show the old locked/open state for one crossfade.
+- The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.
+## Sign-in link check (D340), 2026-12-15 (for P7-09)
+- Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
+- Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
+## P6-10p (year in review proof), review lows, 2026-12-16 (for the real P6-10 build)
+- Smoke section name: the design says `review`; the proof uses `P6-10`. The build picks one.
+- Yearly goals are read only in the proof; the design wants them editable from the year view (P5-02 goals with a 31 Dec date).
+- Tales are built from counts only; the design wants unlocked story events (G14, P5-01 canon) with the template text as fallback.
+- Locale: the tales use English month names while the page uses the phone's locale. Pick one.
+- The year path allocates Paths and Brushes every frame, and the Android 12+ blur layer redraws each frame: cache them with `drawWithCache` in the product renderer.
+- Replaying a typed-in title moves `finishedAt`, so without run records the typed-in mark is lost (the records path keeps it).
+- Months use game days (design §3) and the existing Monthly recap uses calendar days, so 00:00–04:00 logs on the 1st can land in a different month. Align them in the build.
+- There is no fixture with private-box data in the export test yet (AC5). Add it in the build together with the real share image.
+
+## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
+- ~~**Before `msFrom` is ever stamped:** frozen denominator, vault line/calm handling + celebration, fixed start~~ done with D338 (B20 anchor proven by `d338_aShorterLengthGrantsNoMilestoneCard…`; `Cards.round` vault lines; `MS_FROM`). Still open: milestone cards have no picture yet (local template until P5-12/13 art).
+- **D338 review lows:** milestone entitlements are keyed by item id, so a title deleted and added again (new id) can earn its 25/50/75/finish cards again for the same work (boss drops behave the same way today); a failing safety copy is retried every round until it works (same as the P5-11 rollout); a hero with no stable runs (`run == null`) judges the raw fraction. ~~After an online copy brings back a card, its vault line stays "taken back"~~ fixed by the ChatGPT D338 closeout (F02).
+- **P5-13:** record `ref`s are not unique (an Undo + redo, a milestone redo, two reconciles at one seq); use the list position or (ref, at) as the key, never `ref` alone. (Review A-F7.)
+- ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D337): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
+- **Closeout review lows:** Hobbies Test backups made by the earlier P5-11 test builds in the not-yet-noted window are refused at restore (test app only); `Cards.note` in `replaceFromCloud` sits outside the `try` (pure, no data risk) and its log line comes before the write; an online replace with a sticker the album migration trades away leaves a paired album use + import gain (provenance noise); reconcile refs `reconcile:<seq>#n` repeat (P5-13: never key on them); a hero with odd counts never rolls out (Ultimate Bug Check: confirm none in the isolated real-save copy).
+- Back-filled `kill` records carry no tier (`pull` null): the ledger doesn't keep it; shown as "odds unknown". (Review B-F2.)
 
 ## P6-02p (cinematic proof), review lows, 2026-12-15 (for the real P6-02b/P6-03 build)
 - The confetti decision reads the burst animation during composition (whole reveal recomposes for 1.4 s); read it in a layer.
@@ -646,6 +700,81 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - A title shared to the web app is lost when you first have to sign in by email link (the link opens a new page); the pairing-code sign-in keeps it.
 - JavaScript trim() and Kotlin trim() differ on a few control characters (U+001C-U+001F, U+FEFF) in tag and search folding; no practical effect.
 - Gradle does not list `test-fixtures/` as an input of `testDebugUnitTest`: a fixture-only change can leave the shared-case tests up to date (not re-run) locally or from a build cache. Declare the folder as a test input in `app/build.gradle.kts` (owner-merged file).
+
+## P7-05a2 (web What now, lengths, stats; LOW, D342)
+- Moment order and `setAside` are copied in `web/library.js`, `look.js`, `whatnow.js`, `stats.js` instead of one shared
+  import; equivalent today, could drift.
+- `web/lengths.js lengthOf` reads a badly shaped `length` leniently (truncates non-integer minutes, drops a bad episode
+  list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
+- Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
+  clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+
+## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
+- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+  `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
+  title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
+  (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
+  (`web-cases-3.json` rows, `P705a3FixtureTest` phoneNull exception removed) BEFORE the web and connector changes are
+  activated in production (P7-13 deploy). Listed in `RELEASE_GATE.md`.
+- Claude connector (`supabase/functions/hobbies-mcp`): same row-number fallback for rows without `id` (done in P7-05c).
+- Closeout: the connector now reads the save history (`hobbies_head`) before any record, also for read-only tools: when
+  that call fails, a read fails too (fail closed; before, reads worked without it). One extra small call per request.
+- Closeout review: after a refusal for a replaced profile, `save()`'s catch adds "Couldn't save; check your connection."
+  after the right message (nothing is written). After a refused +1 the screen may briefly show the old title until the
+  reload (writes on it are refused as deleted).
+- Closeout: `webPlus()` in `supabase/tests/p705a3-closeout-db.test.mjs` is a line-for-line copy of `app.js plusOne()`'s
+  operation (app.js needs a browser); a later tidy-up could move that operation into a module both use.
+- Edit window: a 9th tag is dropped silently (as on the phone's toggle); a short hint would help.
+
+## Test-gap pass (tests only), 2026-12-16
+- T-1 (LOW, cosmetic): `Progress.hours` rounds the minutes after cutting off the hours, so 1.999 h reads "1h 60m played" (and 0.9999 h "60m played") instead of "2h played". Pinned as it is today in `ProgressTextGapTest`; a fix changes that line on purpose. No data effect. **Done** (small-leftovers pass 2026-12-16, PR #118: total minutes rounded first; `ProgressTextGapTest` line flipped, `ProgressHoursTest`).
+- Coverage (local Jacoco run, not committed; 32.6 % of lines): pure rules are mostly 90 %+. The untested parts are Android-bound glue that JVM unit tests can't reach without Robolectric or a fake `Context`: `Backups` restore/backup orchestration (13 %), `RpgStore` (0.2 %), `Prefs.applyPortable`/`toSettings` (20 %), `SyncEngine`/`CloudSync`, widget drawing, `HeroCreator.importLocked`. Their logic is covered through the engines they call (`RestoreEngine`, `BackupFormat`, `Ledger`, `SyncMerge`) and the emulator smoke run. No new ledger/rewards tests in this pass: `Ledger` (99.5 %) and the reward rules were already covered (`LedgerTest`, the P50x tests). Proposed home: P7-09/P7-11 (decide whether a test-only Robolectric dependency is worth it).
+- `scripts/syncwrite-check.mjs` runs inside the unit tests (`SyncwriteCheckTest`, fails on CI without Node.js). It needs Node.js 22.18+ (imports the connector's `.ts`). A direct step in `build.yml` would be cleaner (owner-merged file). Like `test-fixtures/`, the files it reads (`scripts/`, `web/`, the connector) are not Gradle inputs of `testDebugUnitTest`, so locally a change only there can leave it "up to date"; CI has no build cache and always runs it.
+
+## P6-01p + P6-04p (story engine and characters proofs), review lows, 2026-12-16 (for P6-01a / P6-04a)
+- Strict draft decode refuses unknown keys but accepts a repeated key (`{"text":"a","text":"b"}`: the last one wins). P6-01a's validator should pre-parse and refuse any repeated key.
+- P6-04a design constraint (reviewer B2, fixed in the proof): tombstones must cover the event ref, not only the memory id, or a story.db restored from before an unlock re-remembers a deleted event memory on the next reconcile.
+- The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
+- Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
+
+## P5-12+13 (card book), 2026-12-16
+| Item | Where | Status |
+|---|---|---|
+| 1000+ synthetic cards: scroll smoothness and memory on a real phone; landscape and TalkBack checked by a person | P5-15 benchmark / phone session | Open |
+| B33-T04 route timing (≤ 300 ms) measured on a real phone | P5-15 benchmark | Open |
+| Spoiler covers in notifications, recap, vault preview, widgets and exports: no milestone card exists until the switch (G05/G19 numbers approved 2026-12-16); apply `CardShelf.locked` there in the milestone activation follow-up | P5-11 activation follow-up | Open |
+| Paid D232 card art for milestone cards and the remake of all sticker cards (D233 C) | own G07 envelope card | Open |
+| History shows the source, date and odds but not the title or boss behind a copy (§3.6 "title/boss"): `CardAcq.ref` is a ledger ref; resolving it to a library title or boss name needs a Room lookup per line. Matters once milestone and kill cards exist (review P5-12 B1/A1) | P5-11 activation follow-up | Open |
+| Card inspection opens as a plain dialog; the shared-element growth from the grid (§3.5) is not built (only the B33-T04 cover route has shared elements) (review B3/A1) | P5-15 polish | Open |
+| Shine has a drag control only; no keyboard/D-pad nudge (§3.5 "touch/keyboard fallback") (review B4) | P5-15 polish / P7 accessibility pass | Open |
+| At FULL motion the shared cover also flies between Home and Library (same `cover-<id>` key on both), not only to the detail page; harmless, keep or limit to `item/{id}` (review A4) | P5-15 polish | Open |
+| `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
+| A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
+
+## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
+- The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
+- Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.
+- Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
+- The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
+- D274 decided A (owner, 2026-12-16): no more card needed.
+- Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
+- Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
+- Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.
+- Final review nits: the Right now card doesn't tick on the real clock while open; `plan()` called 00:00–04:00 covers 6 future days.
+
+## P6-06p (world map regions proof), review lows, 2026-12-16 (for the P6-06+07 build)
+- Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
+- The shortcut bar must stay on screen (pinned, not inside the scrolling map card) in the real map screen; the proof only shows it in the card.
+- The animated walk (`LaunchedEffect` loop) is not exercised by the smoke run (the hook walks at once): cover it with the P6-05 renderer's frame hook or the owner's look check.
+## P6-07p sanctuary proof, review lows, 2026-12-16 (for the P6-06+07 product build)
+- No draw-time budget: the 600-companion frame time is printed as info only; the product sets a limit (AC 1 style).
+- Up to ~30 `saveLayer` calls a frame for hue-turned painted pieces; the product should bake a tinted piece set per companion instead.
+- Painted pieces keep their painted light; emblems, shrines, steles and camp are code-drawn placeholders (paid art only under a G07 envelope).
+- Synthetic expeditions: random companion/region; the product reads the frozen `exp:` ledger outcome (D219).
+- `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
+- Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
+- A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
 ## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
 - Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.
 - The hero lab renders the painted scene live (`HeroArt.render`), not the cached P6-05 scene with "last safe picture" fallback; on failure it shows text.

@@ -42,6 +42,25 @@ class LengthsLookupTest {
         assertTrue(f.asked.all { it.startsWith("https://id.twitch.tv/") || it.startsWith("https://api.igdb.com/") })
     }
 
+    /** DEFERRED P4-04 round 3: a second IGDB search within the token's lifetime reuses it (one token request). */
+    @Test fun igdbTokenIsReusedUntilItExpires() = runBlocking {
+        val f = FakeFetch(mapOf(
+            "https://id.twitch.tv/oauth2/token" to """{"access_token":"t","expires_in":5000,"token_type":"bearer"}""",
+            "https://api.igdb.com/v4/games" to """[{"id":7,"name":"Hollow Knight","first_release_date":1487894400}]""",
+            "https://api.igdb.com/v4/game_time_to_beats" to """[{"game_id":7,"hastily":97200,"normally":144000,"completely":226800,"count":120}]""",
+        ))
+        var clock = 1_000L
+        val l = Lengths(f, { clock }, { day })
+        fun tokenAsks() = f.asked.count { it == Lengths.TOKEN_URL }
+        l.find("Hollow Knight", MediaType.GAME, igdbKeys)
+        clock += 60_000 // a minute later: still valid
+        l.find("Hollow Knight", MediaType.GAME, igdbKeys)
+        assertEquals(1, tokenAsks())
+        clock += 5_000_000 // past expires_in (minus the 60 s margin): a fresh token
+        l.find("Hollow Knight", MediaType.GAME, igdbKeys)
+        assertEquals(2, tokenAsks())
+    }
+
     @Test fun gameWithoutKeysLooksNothingUp() = runBlocking {
         val f = FakeFetch(emptyMap())
         assertTrue(lengths(f).find("Hollow Knight", MediaType.GAME, Lengths.Keys()).isEmpty())

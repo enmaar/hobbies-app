@@ -136,9 +136,14 @@ object Ledger {
     /** P5-03a (D184, C05): the day's first win (inside the surprise cap) and the quiet combo (own class). */
     const val FIRST_WIN = "first-win"
     const val COMBO = "combo"
+    /** P5-10 (D219, the D139 class reserved for companions): an expedition gift. */
+    const val COMPANION = "companion"
+
+    /** P5-11 (D227, C05): a milestone card entitlement (own class, outside the surprise cap; off until `msFrom`). */
+    const val MILESTONE_CARD = "milestone-card"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
-    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO)
+    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
 
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {
@@ -152,6 +157,7 @@ object Ledger {
         "goal" -> GOAL
         DayWins.FIRST -> FIRST_WIN
         DayWins.COMBO -> COMBO
+        Expeditions.KIND -> COMPANION
         else -> QUEST
     }
 
@@ -356,7 +362,8 @@ object Ledger {
      * D141: the hero as the online profile gets it (no ledger, no vault: phone only). P5-04a (D194): the identity text and
      * its pictures' asset ids + SHA-256 stay in (read-only for web and Claude); picture bytes are never in the hero file.
      */
-    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger(), vault = RewardVault())
+    // P5-11 (D226, D335): the card book's provenance and entitlements stay on the phone too (Cards.forCloud).
+    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger(), vault = RewardVault(), cards = Cards.forCloud(st.cards))
 
     /**
      * After an exact restore or a profile recovery ([why]): D142 (DEF-20) the untagged celebrations that came with the
@@ -409,7 +416,8 @@ object Shop {
         var refund = 0
         got.forEach { s -> if ((stickers[s.id] ?: 0) > 0) refund += s.rarity.refund; stickers[s.id] = (stickers[s.id] ?: 0) + 1 }
         val n = st.copy(gold = st.gold - Gear.PACK_COST + refund, goldEarned = st.goldEarned + refund, packsOpened = st.packsOpened + 1, stickers = stickers)
-        return Ledger.record(st, n, "shop:pack:${st.packsOpened + 1}", Ledger.SPEND, now, refund = refund) to got
+        // P5-11 (D228): the pack's cards get their records (odds table `pack`, this Lucky Star rank) in the same write.
+        return Cards.note(Ledger.record(st, n, "shop:pack:${st.packsOpened + 1}", Ledger.SPEND, now, refund = refund), now) to got
     }
 
     /**
