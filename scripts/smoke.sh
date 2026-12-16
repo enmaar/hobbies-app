@@ -2701,6 +2701,7 @@ h1=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d 
 p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "$h1" ] && echo same || echo "'$h0' -> '$h1'")" "same"
 # Part 1, still: the demo history (in memory only) with the hall held still: counts and a screenshot of every tab.
 hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,still=1 > /dev/null
+sleep 3; echo "P6-08p: app memory after the demo switch: $(adb shell dumpsys meminfo "$PKG" | grep -E 'TOTAL PSS|Native Heap  |Java Heap|Graphics' | tr -s ' ' | tr -d '\r' | tr '\n' '|')"
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 museum_route 6
 b=$(hook --es test_p608p get)
@@ -2715,8 +2716,10 @@ adb exec-out screencap -p > smoke/p608p-hall.png; show_png p608p-hall
 p608p_alive=1
 p608p_lost() {
   echo "P6-08p FAILED: the emulator went away while scrolling with off='$1'"; p608p_fail=$((p608p_fail + 1)); p608p_alive=0
-  echo "P6-08p: last phone log lines:"; tail -n 80 smoke/p608p-logcat.txt
-  echo "P6-08p: runner memory (every 3 s):"; tail -n 15 smoke/p608p-host.txt
+  echo "P6-08p: crash, kill and memory lines in the phone log:"
+  grep -E "FATAL|AndroidRuntime|Process: com.hobbies|lowmemorykiller|lmkd|Fatal signal|DEBUG   :|OutOfMemory|ANR in|hobbies.tracker.test.*(died|Killing)|EGL_emulation.*hobbies|gralloc|GLConsumer" smoke/p608p-logcat.txt | grep -v "D/BtGatt" | tail -n 60
+  echo "P6-08p: last phone log lines:"; tail -n 30 smoke/p608p-logcat.txt
+  echo "P6-08p: runner memory (every 3 s):"; grep -v "qemu_rss=0M" smoke/p608p-host.txt | tail -n 25
   echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault|trap" | tail -n 20
 }
 # Steps: screen size x drawing parts (all parts off / all on). gfxinfo shows how slow this screen's frames are.
