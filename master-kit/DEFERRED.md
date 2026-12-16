@@ -639,3 +639,4 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Smart Home order on the web shows your own order: the "fits right now" moment first needs the What now port (P7-05a2).
 - A title shared to the web app is lost when you first have to sign in by email link (the link opens a new page); the pairing-code sign-in keeps it.
 - JavaScript trim() and Kotlin trim() differ on a few control characters (U+001C-U+001F, U+FEFF) in tag and search folding; no practical effect.
+- Gradle does not list `test-fixtures/` as an input of `testDebugUnitTest`: a fixture-only change can leave the shared-case tests up to date (not re-run) locally or from a build cache. Declare the folder as a test input in `app/build.gradle.kts` (owner-merged file).

@@ -45,17 +45,22 @@ export function normalized(u) {
 
 /**
  * The legacy nested "ui" object (test builds 146-152), read only when the row has no "ui." fields at all
- * (UiPrefs.fromJson). A field of the wrong kind makes the phone drop the whole object (defaults), so it does here too.
+ * (UiPrefs.fromJson, a lenient reader): a number or true/false where a name is expected is read as its text (an unknown
+ * name then gives the default), "true"/"false" texts count as switches, a null field keeps its default; a field of a kind
+ * that can't be read that way (an object, or a list where a name belongs) drops the whole object (defaults).
  */
 function fromLegacy(o) {
   if (o == null || typeof o !== "object" || Array.isArray(o)) return null;
+  const prim = (v) => v === null || ["string", "number", "boolean"].includes(typeof v);
   const u = { ...DEFAULTS };
   for (const k of ["density", "textSize", "motion", "holo", "accent", "startTab", "homeOrder"]) {
-    if (o[k] == null) continue; if (!isStr(o[k])) return null; u[k] = o[k];
+    if (o[k] == null) continue; if (!prim(o[k])) return null; u[k] = String(o[k]);
   }
-  for (const k of ["covers", "smartWhatNow", "kobo"]) { if (o[k] == null) continue; if (!isBool(o[k])) return null; u[k] = o[k]; }
+  for (const k of ["covers", "smartWhatNow", "kobo"]) {
+    if (o[k] == null) continue; const b = jbool(o[k]); if (b == null) return null; u[k] = b;
+  }
   for (const k of ["momentOrder", "hidden"]) {
-    if (o[k] == null) continue; if (!Array.isArray(o[k]) || !o[k].every(isStr)) return null; u[k] = o[k];
+    if (o[k] == null) continue; if (!Array.isArray(o[k]) || !o[k].every((x) => x !== null && prim(x))) return null; u[k] = o[k].map(String);
   }
   return normalized(u);
 }

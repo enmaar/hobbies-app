@@ -40,8 +40,12 @@ Two fresh-context reviewers: **8.7** (9.2 once F1 fixed) and **9.3**. Fixes appl
 - F1 (medium): larger text sizes pushed dialog buttons off-screen (zoom × vw/vh). Dialog and toast sizes now divide by
   `--zoom`; checked at LARGEST, 1366×700: the Edit dialog stays inside the screen.
 - Android install needs raster icons: 192/512 PNG added; apple-touch-icon is the PNG.
-- Fixture gaps: 3-letter main-title cases (catch a `>= 3` mutation) and the legacy `{ui:{density:5, accent:"ROSE"}}`
-  case (the phone answers VIOLET: a wrong-typed field drops the whole legacy object, as the web does).
+- Fixture gaps: 3-letter main-title cases (catch a `>= 3` mutation) and three legacy nested-`ui` cases. The phone's
+  lenient reader keeps `accent: "ROSE"` next to `density: 5` and reads `covers: "false"`; the web's first port dropped
+  the whole object. `look.js fromLegacy` now reads the same way, proven by `P705aFixtureTest` (run with `--rerun`).
+- Process note: Gradle does not see `test-fixtures/` as a test input, so a fixture-only change can leave the unit test
+  "up to date" locally (and possibly from CI's cache). Local runs here use `--rerun`; DEFERRED asks for the fixture folder
+  as a declared test input (`app/build.gradle.kts`, owner-merged).
 - Deferred (DEFERRED.md "P7-05a1"): the Kobo switch stored as the text "true" (web `=== true` in both `look.js` and
   `places.js`, phone `booleanOrNull`; change both together), Smart-first order (a2), a share is lost when you sign in by
   email link first, trim() differences for control characters.
