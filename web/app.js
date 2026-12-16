@@ -13,7 +13,7 @@ import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, off
 // the phone's own results: test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
 import { uiFromPrefs, visibleMoments, ACCENT_COLOR, TEXT_SCALE } from "./look.js";
 import * as Lib from "./library.js";
-import { parse as parseTags, label as tagLabel, inUse as tagsInUse, withTags, STARTERS as TAG_STARTERS } from "./tags.js";
+import { parse as parseTags, label as tagLabel, inUse as tagsInUse, withTags, STARTERS as TAG_STARTERS, normalize as tagNorm, MAX as TAG_MAX } from "./tags.js";
 import { sessionText, sessionsOf, lastDays } from "./history.js";
 // P7-05a2 (T6 show, T8, T9, T16): the phone's lengths, What now and Stats rules (shared cases: web-cases-2.json).
 import * as Len from "./lengths.js";
@@ -319,7 +319,13 @@ function toast(msg, action = null) {
   if (action) { const b = document.createElement("button"); b.className = "btn small"; b.textContent = action.label; b.style.marginLeft = "10px"; b.onclick = () => { t.classList.remove("show"); action.run(); }; t.appendChild(b); }
   t.classList.toggle("act", !!action); t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), action ? 8000 : 2800);
 }
-const cover = (i, m) => i.coverUrl ? `<div class="cover" style="background-image:url('${esc(i.coverUrl)}')"></div>` : `<div class="cover">${m.emoji}</div>`;
+// Leftovers pass 3 (D500, Bug Check dry run): quotes, brackets, backslashes, spaces and control characters in a cover
+// link are percent-encoded, so the link can't end the CSS url('...') early (then HTML-escaped for the attribute).
+const cssUrl = (u) => String(u).replace(/[\\'"()<>\s\x00-\x1f\x7f]/g, (c) => {
+  const n = c.charCodeAt(0); // encodeURIComponent keeps ' ( ) as they are, so ASCII is encoded by hand
+  return n < 0x80 ? "%" + n.toString(16).toUpperCase().padStart(2, "0") : encodeURIComponent(c);
+});
+const cover = (i, m) => i.coverUrl ? `<div class="cover" style="background-image:url('${esc(cssUrl(i.coverUrl))}')"></div>` : `<div class="cover">${m.emoji}</div>`;
 
 function renderHeader() {
   const el = document.querySelector(".live");
@@ -761,6 +767,7 @@ function editDialog(id) {
     <label>Favourite quote</label><textarea data-f="quote" rows="2" maxlength="280">${esc(i.quote ?? "")}</textarea>
     <label>Cover image link</label><input type="text" data-f="coverUrl" value="${esc(i.coverUrl ?? "")}">
     <label>Tags <span class="faint">(commas between them; up to 8)</span></label><input type="text" data-tags maxlength="240" value="${esc(parseTags(typeof i.tags === "string" ? i.tags : null).join(", "))}">
+    <div class="small faint" data-tagsover hidden></div>
     <div class="row chips" style="margin-top:4px">${TAG_STARTERS.map((t) => `<button type="button" class="chip" data-tagstart="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
     ${lengthBlock(i)}
     ${historyBlock(i)}
@@ -772,9 +779,18 @@ function editDialog(id) {
     d.querySelector("#e-cancel").onclick = () => d.close();
     // P7-05a3 (T7): a starter tag is added to (or taken out of) the tags field; nothing is saved until Save.
     const tagBox = d.querySelector("[data-tags]");
-    const tagChips = () => { const cur = parseTags(tagBox.value); d.querySelectorAll("[data-tagstart]").forEach((b) => b.classList.toggle("on", cur.includes(b.dataset.tagstart))); };
+    // Leftovers pass 3 (D500): a tag past the 8th is not kept; say so instead of dropping it silently. (Counted here, not
+    // in tags.js: the connector's tags.ts must stay an exact copy of that file.)
+    const tagsExtra = (text) => Math.max(0, new Set(String(text).split(",").map(tagNorm).filter(Boolean)).size - TAG_MAX);
+    const tagOver = d.querySelector("[data-tagsover]");
+    const tagChips = () => {
+      const cur = parseTags(tagBox.value); d.querySelectorAll("[data-tagstart]").forEach((b) => b.classList.toggle("on", cur.includes(b.dataset.tagstart)));
+      const n = tagsExtra(tagBox.value); tagOver.hidden = n === 0;
+      tagOver.textContent = n ? `Only the first ${TAG_MAX} tags are kept; ${n === 1 ? "the last one" : `the last ${n}`} won't be saved.` : "";
+    };
     d.querySelectorAll("[data-tagstart]").forEach((b) => b.onclick = () => {
       const cur = parseTags(tagBox.value); const t = b.dataset.tagstart;
+      if (!cur.includes(t) && cur.length >= TAG_MAX) { tagOver.hidden = false; tagOver.textContent = `Up to ${TAG_MAX} tags: take one out first.`; return; }
       tagBox.value = (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(", "); tagChips();
     });
     tagBox.oninput = tagChips; tagChips();
