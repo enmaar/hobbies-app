@@ -83,4 +83,4 @@ The amendment history of rules 18, 19 and 21 and the earlier wider RISKY definit
    - Secret scans must not match the bare word "token" (the hero's streak-freeze tokens).
    - CI artifact downloads (`*.blob.core.windows.net`) are blocked in cloud sessions: print what you need into the job log.
    - ChatGPT may refuse a large diff full of SQL security words (security definer, grant, tamper) as a "cybersecurity risk", and then the whole chat stays flagged: give the owner a fresh chat, neutral wording and smaller split diffs.
-   - A targeted run with `B04b` (or `B04a`) also needs its setup sections `B03a,B03b` (they make the hero with seed 0 that those checks expect): use `[smoke-only:B03a,B03b,B04a,B04b]`, never `B04b` alone.
+   - A targeted run with `B04b` also needs its setup sections `B03a,B03b` (they make the hero with seed 0 that B04b expects): use `[smoke-only:B03a,B03b,B04a,B04b]`, never `B04b` alone.
