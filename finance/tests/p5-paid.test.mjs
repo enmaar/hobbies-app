@@ -473,39 +473,13 @@ test("D538 media card test set: 30 cards in story order, no picture shown, one e
     let threw = false; try { checkJobs(raw.map((x, i) => i ? x : { ...x, ...bad }), "p5-12m-1"); } catch { threw = true; }
     ok(threw, "accepted " + why);
   }
-  const { j, gw } = await labJournal();
-  try {
-    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-1" });
-    const none = fakeOpenAI();
-    const p1 = loadJobs(".", undefined, { variant: "p5-12m-1" });
-    await rejects(generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_media_cards/, "no D538 yet");
-    eq(none.calls.length, 0, "D511 never pays for it");
-    await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-1" });
-    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-2" }), /never written again/, "one envelope for both runs");
-    // Part 2 first: it pays from the same D538 envelope (nothing held yet, so every card fits).
-    const p2 = loadJobs(".", undefined, { variant: "p5-12m-2" });
-    const r2 = await generate(gw, { jobs: p2, variant: "p5-12m-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
-    eq(r2.filter((r) => r.status === "settled").length, 15, "part 2 pays from the D538 envelope");
-  } finally { await j.close(); }
-});
-
-test("D538: a refused media card is held and the rest of its part still runs", async () => {
-  const { j, gw } = await labJournal();
-  try {
-    await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-1" });
-    const p1 = loadJobs(".", undefined, { variant: "p5-12m-1" });
-    // Part 1 with a refused first card. The fake answer costs about 1.5 times a real media card and the held card
-    // keeps its 60-cent worst case, so EUR 2 stops part 1 early: only the D538 amount ever stops a card, never the refusal.
-    const f = fakeOpenAI([{ status: 400, code: "moderation_blocked" }]);
-    const r1 = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
-    ok(r1[0].status !== "settled", "the first card was refused");
-    ok(r1.filter((r) => r.status === "settled").length >= 1, "a refused card never stops the next one");
-    ok(r1.slice(1).every((r) => r.status === "settled" || (r.status === "deferred" && /approval amount/.test(r.why))), "only the D538 amount stops one");
-    ok(f.calls.every((c) => /generations$/.test(c.url)), "no picture sent: the generations route");
-    const again = fakeOpenAI();
-    const r1b = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
-    eq(r1b.filter((r) => r.status === "already_done").length, r1.filter((r) => r.status === "settled").length, "settled cards never paid again");
-  } finally { await j.close(); }
+  // D545 review F1: both D538 parts are retired after run #46; nothing is ever sent for them again.
+  const none = fakeOpenAI();
+  for (const v of ["p5-12m-1", "p5-12m-2"]) {
+    ok(!/[ ,]p5-12m-/.test(readFileSync(".github/workflows/lab.yml", "utf8").split("options: [main")[1].split("]")[0]), "not offered in the workflow");
+    await rejects(generate(null, { jobs: loadJobs(".", undefined, { variant: v }), variant: v, apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /retired; nothing was sent/, v + " retired");
+  }
+  eq(none.calls.length, 0, "nothing sent");
 });
 
 test("D545 more: the rest of the media set from a fresh EUR 3 envelope; refused keys never again, D538 never pays", async () => {
@@ -518,10 +492,16 @@ test("D545 more: the rest of the media set from a fresh EUR 3 envelope; refused 
   eq(more.length, 11, "8 deferred + 3 reworded");
   ok(more.every((x) => !settled.includes(x.key) && !refused.includes(x.key)), "never a painted or refused key");
   ok(refused.every((k) => more.some((x) => x.key === k + "-r2" && x.prompt !== first.find((f) => f.key === k).prompt)), "refused cards reworded under -r2");
-  ok(more.every((x, i) => i === 0 || x.step >= more[i - 1].step), "story order");
+  const plain = more.filter((x) => !x.key.endsWith("-r2"));
+  ok(plain.every((x, i) => i === 0 || x.step >= plain[i - 1].step), "story order");
+  ok(more.slice(8).every((x) => x.key.endsWith("-r2")), "reworded cards last: a repeat refusal never pushes out a card never tried");
+  const p2keys = loadJobs(".", undefined, { variant: "p5-12n-2" }).map((x) => x.key);
+  ok(more.every((x) => !p2keys.includes(x.key)), "part 1 and part 2 never overlap");
+  ok(!first.some((f) => p2keys.includes(f.key)), "part 2 holds no D538 part-1 card");
+  let off = false; try { checkJobs(JSON.parse(readFileSync("lab/p5-12m/more-1.json", "utf8")).jobs.map((x, i) => i ? x : { ...x, key: "k-ff7-cloud-strife" }), "p5-12n-1"); } catch { off = true; }
+  ok(off, "a painted key is refused at run time");
   ok(more.every((x) => x.refs.length === 0 && !PRIVATE.test(x.prompt) && !/nudity|mature|captive|flesh|little|young|girl|boy|charging|falling|laser/i.test(x.prompt)), "gentle, no picture");
   eq(runOf("p5-12n-2").v.file, runOf("p5-12m-2").v.file, "part 2 is the same cards");
-  ok(more.every((x) => logicalKey(x, "p5-12n-1") !== logicalKey(x, "p5-12m-1")), "new logical keys");
   let bad = false; try { checkJobs(JSON.parse(readFileSync("lab/p5-12m/jobs-1.json", "utf8")).jobs.map((x, i) => i ? x : { ...x, key: x.key + "-r2" }), "p5-12m-1"); } catch { bad = true; }
   ok(bad, "a D538 card can't carry a retry key");
   const { j, gw } = await labJournal();
@@ -536,8 +516,7 @@ test("D545 more: the rest of the media set from a fresh EUR 3 envelope; refused 
     eq(r.filter((x) => x.status === "settled").length, 11, "part 1 rest settles from D545");
     const p2 = loadJobs(".", undefined, { variant: "p5-12n-2" });
     const r2 = await generate(gw, { jobs: p2, variant: "p5-12n-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
-    ok(r2.filter((x) => x.status === "settled").length >= 13, "part 2 from the same D545 envelope");
-    ok(r2.every((x) => x.status === "settled" || (x.status === "deferred" && /approval amount/.test(x.why))), "only the D545 amount stops one");
+    eq(r2.filter((x) => x.status === "settled").length, 15, "part 2 from the same D545 envelope");
   } finally { await j.close(); }
 });
 

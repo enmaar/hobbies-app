@@ -1,36 +1,6 @@
 {
- "note": "D545 part 1: the cards run #46 did not paint (8 deferred, same keys) and its 3 refused cards reworded under new keys (-r2), in story order.",
+ "note": "D545 part 1: the 8 cards run #46 did not paint (same keys), then its 3 refused cards reworded under new keys (-r2), last so a repeat refusal never pushes out a card that was never tried.",
  "jobs": [
-  {
-   "key": "k-ff7-tifa-lockhart-r2",
-   "step": 0,
-   "model": "gpt-image-2.5-flare",
-   "size": "1024x1536",
-   "quality": "medium",
-   "background": "opaque",
-   "refs": [],
-   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Tifa Lockhart in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the kind-hearted martial artist with long dark hair and leather gloves, striking a calm, confident guard stance behind the counter of a cozy wooden tavern in warm lamp light. It is Tifa Lockhart from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
-  },
-  {
-   "key": "k-ff7-guard-scorpion-r2",
-   "step": 0,
-   "model": "gpt-image-2.5-flare",
-   "size": "1024x1536",
-   "quality": "medium",
-   "background": "opaque",
-   "refs": [],
-   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Guard Scorpion in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a giant mechanical scorpion security robot, standing guard on a steel walkway inside a glowing green reactor, one red sensor eye lit. It is Guard Scorpion from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
-  },
-  {
-   "key": "k-ff7-reno-r2",
-   "step": 20,
-   "model": "gpt-image-2.5-flare",
-   "size": "1024x1536",
-   "quality": "medium",
-   "background": "opaque",
-   "refs": [],
-   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a gold frame with enhanced filigree details and emerald green accents and small green gems in the corners, a faceted emerald green gem set at the bottom centre, a subtle soft green glow around the edges. At the top a gold name plate with the word RARE in small capital letters, and directly under it a second plate with the name Reno in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the red-haired agent in a loose black suit with goggles and a short metal baton, smirking and twirling a baton on a quiet city rooftop at night. It is Reno from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
-  },
   {
    "key": "k-ff7-rude",
    "step": 20,
@@ -110,6 +80,36 @@
    "background": "opaque",
    "refs": [],
    "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a richer ornate gold frame with sapphire blue accents, layered filigree and decorative corner pieces, a large faceted sapphire blue gem set at the bottom centre, a stronger blue glow and depth with a few blue light sparks. At the top a gold name plate with the word VERY RARE in small capital letters, and directly under it a second plate with the name Vincent Valentine in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the pale gunman in a red cloak and a golden claw, rising from a coffin in a dark mansion basement. It is Vincent Valentine from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-tifa-lockhart-r2",
+   "step": 0,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Tifa Lockhart in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the warm-hearted barkeeper with long dark hair, smiling as she polishes a glass behind the counter of a cozy wooden tavern in warm lamp light. It is Tifa Lockhart, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-guard-scorpion-r2",
+   "step": 0,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a clean polished silver metal frame with a thin simple gold trim and small corner ornaments, a clear white diamond gem set at the bottom centre, calm and readable, minimal effects, no glow. At the top a gold name plate with the word COMMON in small capital letters, and directly under it a second plate with the name Guard Scorpion in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: a giant mechanical scorpion security robot, standing guard on a steel walkway inside a glowing green reactor, one red sensor eye lit. It is Guard Scorpion from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
+  },
+  {
+   "key": "k-ff7-reno-r2",
+   "step": 20,
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A premium fantasy trading card, portrait, seen straight on and filling the whole picture. Frame: a gold frame with enhanced filigree details and emerald green accents and small green gems in the corners, a faceted emerald green gem set at the bottom centre, a subtle soft green glow around the edges. At the top a gold name plate with the word RARE in small capital letters, and directly under it a second plate with the name Reno in elegant serif lettering; spell both exactly like that, no other text anywhere. Inside the frame, full painted art filling the window: the red-haired agent in a loose black suit with goggles and a short metal baton, smirking and twirling a baton on a quiet city rooftop at night. It is Reno from Final Fantasy VII, as fans know the character, repainted as a premium painted illustration in a dynamic pose with real depth and its own world around it. The figure stays fully inside the art window, not cut off by the frame. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light, rich colours, glow and particles only as strong as this card's tier, grounded fantasy tone, not chibi, tasteful and family-friendly, no gore. Outside the card's rounded corners plain black. No watermark, no logo, no signature, no extra text."
   }
  ]
 }
