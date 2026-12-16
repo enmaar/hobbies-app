@@ -418,13 +418,10 @@ object TestHooks {
         "test_p601a" to { app, arg, out -> P601aHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
-<<<<<<< HEAD
         // P7-08p (D485): history import preview and the export files, synthetic fixtures only (see P708pHooks).
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
-=======
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
->>>>>>> origin/integration
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {
