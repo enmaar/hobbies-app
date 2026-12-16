@@ -275,7 +275,8 @@ object Cards {
         var folded = c.folded
         for (e in fresh) {
             val src = srcOf(e)
-            val pull = pulls[e.ref] ?: pullOf(src)
+            // P5-14 review B-F3: an explicit null (a drop turned by pity) means "no odds"; a missing ref uses its source's table.
+            val pull = if (e.ref in pulls) pulls[e.ref] else pullOf(src)
             var copy = 0
             for ((k, n) in e.d.stickers) {
                 if (k.isBlank()) continue
@@ -625,6 +626,7 @@ object Cards {
         val bad = st.stickers.keys.firstOrNull { it.startsWith(KIND + "_") && !safeNewId(it) }
         if (bad != null) return "a card with an invalid id"
         if (!invariant(st)) return "card records that don't match the card counts"
+        Crafting.problem(st)?.let { return it }
         for (e in st.cards.ents.values) if ((e.id in st.claimed) == e.revoked) return "a milestone card whose claim doesn't match it"
         return null
     }

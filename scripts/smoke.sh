@@ -4477,11 +4477,19 @@ r=$(hook --es test_p514 "undo,undo2"); echo "$r" | grep -E "^(UNDO|UNDO_BACK|UND
 p514 "Undo puts gold and cards back exactly, once" "$(val "$r" UNDO)/$(val "$r" UNDO_BACK)/$(val "$r" UNDO2_REFUSED)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "ok/true/true/true/none/true"
 r=$(hook --es test_p514 "find,poor,craft"); echo "$r" | grep -E "^(FOUND|POOR_REFUSED|POOR_SAME|CRAFT|CRAFTS|INV|PROBLEM|AUDIT)="
 p514 "no gold: refused, nothing written; then a second craft" "$(val "$r" POOR_REFUSED)/$(val "$r" POOR_SAME)/$(val "$r" CRAFT)/$(val "$r" CRAFTS)/$(val "$r" INV)/$(val "$r" PROBLEM)" "true/true/ok/2/true/none"
-r=$(hook --es test_p514 "backup,restore"); echo "$r" | grep -E "^(BACKUP|FILE_CRAFTS|RESTORE|CRAFTS_BACK|CRAFTS|INV|PROBLEM|AUDIT)="
-p514 "backup carries the craft and pity counters; restore brings them back" "$(val "$r" BACKUP)/$(val "$r" FILE_CRAFTS)/$(val "$r" RESTORE)/$(val "$r" CRAFTS_BACK)/$(val "$r" INV)/$(val "$r" PROBLEM)" "ok/true/Restored/true/true/none"
+# Review A-F2: a third craft after the backup, so the restore must really bring the counters back (crafts 2, pity EPIC 2).
+r=$(hook --es test_p514 "pityseed,backup,find,craft"); echo "$r" | grep -E "^(PITY_SEEDED|BACKUP|FILE_CRAFTS|CRAFT|CRAFTS)="
+p514 "backup carries the craft and pity counters; a third craft after it" "$(val "$r" PITY_SEEDED)/$(val "$r" BACKUP)/$(val "$r" FILE_CRAFTS)/$(val "$r" CRAFT)/$(val "$r" CRAFTS)" "true/ok/true/ok/3"
+r=$(hook --es test_p514 "restore"); echo "$r" | grep -E "^(RESTORE|CRAFTS_BACK|CRAFTS|INV|PROBLEM|AUDIT)="
+p514 "restore brings the counters back exactly" "$(val "$r" RESTORE)/$(val "$r" CRAFTS_BACK)/$(val "$r" CRAFTS)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "Restored/true/2/true/none/true"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
 dump_ui p514-book > /dev/null
 p514 "the card book says missing cards can be crafted" "$(grep -c 'Tap a missing card to craft it' smoke/p514-book-ui.xml | tr -d ' ')" "1"
+# Review A-F3 (D230): the shop sells no sticker pack any more (the streak freeze row proves the shop is on screen).
+timeout 60 adb shell am start -W -n $ACT --es open_route hero/shop > /dev/null; sleep 6
+dump_ui p514-shop > /dev/null
+grep -q 'text="Streak freeze"' smoke/p514-shop-ui.xml || { scroll_to "Streak freeze" > /dev/null; dump_ui p514-shop > /dev/null; }
+p514 "the shop has no sticker pack" "$(grep -c 'text="Streak freeze"' smoke/p514-shop-ui.xml | tr -d ' ')/$(grep -c 'text="Sticker pack"' smoke/p514-shop-ui.xml | tr -d ' ')" "1/0"
 echo "P5-14 device checks failed: $p514_fail"
 crashes=$((crashes + p514_fail))
 fi

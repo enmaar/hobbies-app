@@ -61,13 +61,21 @@ object Crafting {
         data class No(val why: String) : Result
     }
 
-    /** Spare copies of [r]: sticker cards with more than one copy, the most-copied first, then by id. */
-    fun sparesOf(st: RpgState, r: Rarity): List<Pair<String, Int>> =
-        st.stickers.filter { (id, n) -> n > 1 && Stickers.byId[id]?.rarity == r }.map { it.key to it.value - 1 }
+    /**
+     * Spare copies of [r]: sticker cards with more than one copy, the most-copied first, then by id. Review B-F2: a copy a
+     * surprise gave less than [Surprises.UNDO_WINDOW_MS] ago can still be taken back by that log's Undo, so it is never
+     * offered as a spare (a later take-back could otherwise remove a card's last copy).
+     */
+    fun sparesOf(st: RpgState, r: Rarity, now: Long): List<Pair<String, Int>> {
+        val revocable = HashMap<String, Int>()
+        st.recentSurprises.values.forEach { g -> val k = g.sticker; if (k != null && now - g.at < Surprises.UNDO_WINDOW_MS) revocable[k] = (revocable[k] ?: 0) + 1 }
+        return st.stickers.filter { (id, _) -> Stickers.byId[id]?.rarity == r }
+            .map { (id, n) -> id to n - 1 - (revocable[id] ?: 0) }.filter { it.second > 0 }
             .sortedWith(compareBy({ -it.second }, { it.first }))
+    }
 
     /** The cost of [id] now, or null when it isn't a craftable card at all (not a sticker card). */
-    fun quote(st: RpgState, id: String): Quote? {
+    fun quote(st: RpgState, id: String, now: Long): Quote? {
         val s = Stickers.byId[id] ?: return null
         val r = s.rarity
         val base = GOLD[r]
@@ -75,7 +83,7 @@ object Crafting {
         val near = base != null && missing in 1..NEAR_MISSING
         val gold = if (base == null) 0 else if (near) base / 2 else base
         val need = SPARES[r] ?: 0
-        val pool = sparesOf(st, r)
+        val pool = sparesOf(st, r, now)
         val have = pool.sumOf { it.second }
         val take = ArrayList<Pair<String, Int>>()
         var todo = need
@@ -96,7 +104,7 @@ object Crafting {
      * (price, spares, gold, ownership) refuses it and nothing is written.
      */
     fun craft(st: RpgState, shown: Quote, now: Long): Result {
-        val q = quote(st, shown.card) ?: return Result.No("This card can't be crafted.")
+        val q = quote(st, shown.card, now) ?: return Result.No("This card can't be crafted.")
         q.why?.let { return Result.No(it) }
         if (q != shown) return Result.No("Something changed. Look at the price again.")
         val stickers = st.stickers.toMutableMap()
@@ -151,12 +159,15 @@ object Crafting {
      * [pity] the counters (rarity name -> duplicates in a row; markers `x:<event>`). Returns the card to give and the new
      * counters. Deterministic: the missing card is picked from the hero's seed and the event id.
      */
-    fun protect(got: Sticker, eventId: String, have: Map<String, Int>, pity: Map<String, Int>, seed: Long): Pair<Sticker, Map<String, Int>> {
+    fun protect(got: Sticker, eventId: String, have: Map<String, Int>, pity: Map<String, Int>, seed: Long, redo: Boolean = false): Pair<Sticker, Map<String, Int>> {
         if (Stickers.byId[got.id] == null) return got to pity
         val key = got.rarity.name
-        if ((have[got.id] ?: 0) <= 0) return got to (pity - key) // a new card of this rarity: the run starts over
         val mark = MARK + eventId
         val forced = mark in pity
+        // Review A-F1/B-F1: a redo (the same surprise paid again after its Undo) is the frozen outcome: it never moves the
+        // counters, so Undo + add again can't farm them. Only a drop that was protected the first time is protected again.
+        if (redo && !forced) return got to pity
+        if ((have[got.id] ?: 0) <= 0) return got to (if (redo) pity else pity - key) // a new card of this rarity: the run starts over
         val n = pity[key] ?: 0
         if (!forced && n < PITY_AFTER) return got to (pity + (key to n + 1))
         val miss = Stickers.ofRarity(got.rarity).filter { (have[it.id] ?: 0) <= 0 }.sortedBy { it.id }
@@ -172,6 +183,12 @@ object Crafting {
         val next = (marks.values.maxOrNull() ?: 0) + 1
         val keep = (marks + (mark to next)).entries.sortedByDescending { it.value }.take(MARKS_MAX).associate { it.key to it.value }
         return p.filterKeys { !it.startsWith(MARK) } + keep
+    }
+
+    /** Review F4/F5: the craft counter is never below the highest `craft:<n>` in the ledger (refs are never reused). */
+    fun problem(st: RpgState): String? {
+        val top = st.ledger.entries.asSequence().filter { it.cls == Ledger.CRAFT }.mapNotNull { it.ref.removePrefix("craft:").toIntOrNull() }.maxOrNull() ?: 0
+        return if (st.cards.crafts < top) "an invalid craft count" else null
     }
 
     /** A saved book's crafting fields: null = valid, else what is wrong (the backup is refused whole). */

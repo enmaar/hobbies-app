@@ -41,7 +41,7 @@ class P514Test {
     @Test fun quote_midPrices_sparesMostCopiedFirst_lastCopyNeverOffered() {
         val target = commons[0]
         val st = hero(mapOf(commons[1].id to 3, commons[2].id to 2, commons[3].id to 1, rares[0].id to 5))
-        val q = Crafting.quote(st, target.id)!!
+        val q = Crafting.quote(st, target.id, t0)!!
         assertNull(q.why)
         assertEquals(60, q.gold)
         assertEquals(2, q.need)
@@ -50,13 +50,13 @@ class P514Test {
         assertEquals(listOf(180, 500, 1200, 3000), listOf(Rarity.RARE, Rarity.VERY_RARE, Rarity.EPIC, Rarity.LEGENDARY).map { Crafting.GOLD[it] })
         assertEquals(listOf(2, 2, 1, 1), listOf(Rarity.RARE, Rarity.VERY_RARE, Rarity.EPIC, Rarity.LEGENDARY).map { Crafting.SPARES[it] })
         assertFalse("Deity is not craftable (achievements only)", Crafting.craftable(Rarity.DEITY))
-        assertNull("only sticker cards are craftable", Crafting.quote(st, "crd_" + "a".repeat(32)))
+        assertNull("only sticker cards are craftable", Crafting.quote(st, "crd_" + "a".repeat(32), t0))
     }
 
     @Test fun craft_oneEntry_exactCost_noRefund_lastCopyKept_recordsBalance() {
         val target = commons[0]
         val st = hero(mapOf(commons[1].id to 2, commons[2].id to 2, rares[0].id to 1))
-        val q = Crafting.quote(st, target.id)!!
+        val q = Crafting.quote(st, target.id, t0)!!
         assertEquals(listOf(commons[1].id to 1, commons[2].id to 1), q.spares)
         val after = ok(Crafting.craft(st, q, t0))
         assertEquals(st.gold - 60, after.gold)
@@ -76,7 +76,7 @@ class P514Test {
         assertFalse("a craft is a spend, never a reward id", "craft:1" in after.claimed)
         checks(after)
         // The next craft gets the next ref.
-        val q2 = Crafting.quote(after.copy(stickers = after.stickers + (commons[3].id to 4)), commons[4].id)!!
+        val q2 = Crafting.quote(after.copy(stickers = after.stickers + (commons[3].id to 4)), commons[4].id, t0)!!
         val after2 = ok(Crafting.craft(after.copy(stickers = after.stickers + (commons[3].id to 4)), q2, t0 + min))
         assertEquals("craft:2", after2.ledger.entries.last().ref)
     }
@@ -84,21 +84,21 @@ class P514Test {
     @Test fun refused_insufficientGold_spares_owned_deity_notRolledOut_nothingWritten() {
         val target = rares[0]
         val poor = hero(mapOf(rares[1].id to 3), gold = 179)
-        val q = Crafting.quote(poor, target.id)!!
+        val q = Crafting.quote(poor, target.id, t0)!!
         assertEquals("You need 180 gold.", q.why)
         assertTrue(Crafting.craft(poor, q, t0) is Crafting.Result.No)
         val noSpares = hero(mapOf(rares[1].id to 2))
-        assertEquals("You need 2 spare rare copies (you have 1).", Crafting.quote(noSpares, target.id)!!.why)
+        assertEquals("You need 2 spare rare copies (you have 1).", Crafting.quote(noSpares, target.id, t0)!!.why)
         val owned = hero(mapOf(target.id to 1, rares[1].id to 5))
-        assertEquals("You already own this card.", Crafting.quote(owned, target.id)!!.why)
+        assertEquals("You already own this card.", Crafting.quote(owned, target.id, t0)!!.why)
         of(Rarity.DEITY).firstOrNull()?.let { deity ->
-            assertEquals("Deity cards come only from real achievements.", Crafting.quote(hero(mapOf(commons[1].id to 1)), deity.id)!!.why)
+            assertEquals("Deity cards come only from real achievements.", Crafting.quote(hero(mapOf(commons[1].id to 1)), deity.id, t0)!!.why)
         }
         val raw = RpgState(heroClass = "MONK", gold = 9999, stickers = mapOf(rares[1].id to 5))
-        assertEquals("Your card book isn't ready yet. Earn any reward first.", Crafting.quote(raw, target.id)!!.why)
+        assertEquals("Your card book isn't ready yet. Earn any reward first.", Crafting.quote(raw, target.id, t0)!!.why)
         // A quote that looked fine is refused when it is stale: nothing written.
         val st = hero(mapOf(rares[1].id to 3))
-        val shown = Crafting.quote(st, target.id)!!
+        val shown = Crafting.quote(st, target.id, t0)!!
         val changed = st.copy(stickers = st.stickers + (rares[2].id to 4))
         val r = Crafting.craft(changed, shown, t0)
         assertTrue("different spares now: refused", r is Crafting.Result.No)
@@ -115,17 +115,17 @@ class P514Test {
         val gone = set.filter { it.id != missing.id && it.id != spare.id }.take(2).map { it.id }.toSet()
         val have = set.filter { it.id != missing.id && it.id !in gone }.associate { it.id to if (it.id == spare.id) 5 else 1 }
         val st = hero(have)
-        val q = Crafting.quote(st, missing.id)!!
+        val q = Crafting.quote(st, missing.id, t0)!!
         assertTrue("3 missing in the set", q.near)
         assertEquals(Crafting.GOLD.getValue(missing.rarity) / 2, q.gold)
         val far = hero(mapOf(spare.id to 5))
-        assertFalse(Crafting.quote(far, missing.id)!!.near)
+        assertFalse(Crafting.quote(far, missing.id, t0)!!.near)
     }
 
     @Test fun undo_withinFiveMinutes_exactlyBack_onlyOnce_notAfterLaterChange() {
         val target = commons[0]
         val st = hero(mapOf(commons[1].id to 3))
-        val crafted = ok(Crafting.craft(st, Crafting.quote(st, target.id)!!, t0))
+        val crafted = ok(Crafting.craft(st, Crafting.quote(st, target.id, t0)!!, t0))
         assertNotNull(Crafting.undoable(crafted, t0 + 4 * min))
         assertNull("5 minutes", Crafting.undoable(crafted, t0 + 5 * min))
         val back = ok(Crafting.undo(crafted, t0 + 2 * min))
@@ -212,7 +212,7 @@ class P514Test {
         assertNotNull(Cards.problem(CardBook(pity = mapOf("RARE" to 1))))
         // Hero file / backup: the counters survive exactly.
         val st = hero(mapOf(commons[1].id to 3))
-        val crafted = ok(Crafting.craft(st, Crafting.quote(st, commons[0].id)!!, t0)).let { it.copy(cards = it.cards.copy(pity = mapOf("EPIC" to 2))) }
+        val crafted = ok(Crafting.craft(st, Crafting.quote(st, commons[0].id, t0)!!, t0)).let { it.copy(cards = it.cards.copy(pity = mapOf("EPIC" to 2))) }
         val json = Json { encodeDefaults = false }
         val back = BackupFormat.decodeHero(json.encodeToJsonElement(RpgState.serializer(), crafted))
         assertEquals(crafted.cards, back.cards)
@@ -220,5 +220,53 @@ class P514Test {
         // The online row never carries crafting state (phone only).
         assertEquals(0, Cards.forCloud(crafted.cards).crafts)
         assertTrue(Cards.forCloud(crafted.cards).pity.isEmpty())
+    }
+
+    @Test fun redoOfASurprise_isFrozen_undoRedoCannotFarmPity() {
+        // Review A-F1/B-F1: a chest duplicate at counter 4, then ten Undo + add again cycles: the same card every time and
+        // the counter stays where the first payment left it.
+        val dup = commons[0]
+        val base0 = hero(mapOf(dup.id to 1))
+        var st = base0.copy(cards = base0.cards.copy(pity = mapOf(Rarity.COMMON.name to 4)))
+        val ev = listOf(RpgEvent("chest:77", "chest", 0, 0, "daily", "Chest"))
+        st = RewardRound.pay(st, ev, t0, firstTime = false) { _, _ -> dup }.state
+        assertEquals(5, st.cards.pity[Rarity.COMMON.name])
+        assertEquals(2, st.stickers[dup.id])
+        repeat(10) { i ->
+            // The Undo: the copy goes back with a correction linked to the surprise (as Surprises.revokeUndone books it).
+            val back = st.copy(stickers = st.stickers + (dup.id to st.stickers.getValue(dup.id) - 1), claimed = st.claimed - "chest:77",
+                gold = st.gold - 5, goldEarned = st.goldEarned - 5)
+            st = Ledger.record(st, back, "undo:chest:77:${i + 1}", Ledger.CORRECTION, t0 + i, link = "chest:77")
+            val pay = RewardRound.pay(st, ev, t0 + i, firstTime = false) { _, _ -> dup }
+            assertEquals("the frozen outcome", dup, pay.got.single().second)
+            st = pay.state
+            assertEquals("counters never move on a redo", 5, st.cards.pity[Rarity.COMMON.name])
+            checks(st)
+        }
+        // A genuinely new duplicate afterwards is the one the counter protects.
+        val next = RewardRound.pay(st, listOf(RpgEvent("quest:n", "quest", 0, 0, "daily", "Q")), t0 + 20, firstTime = false) { _, _ -> dup }
+        assertTrue(next.got.single().second != dup)
+        // Review B-F3: the protected copy's record shows no odds (the pull didn't decide it).
+        val rec = next.state.cards.acq.last()
+        assertEquals("quest:n", rec.ref); assertNull(rec.pull)
+        assertNull(CardShelf.odds(rec.pull, rec.luck, rec.let { Rarity.COMMON }))
+    }
+
+    @Test fun aCopyASurpriseCanStillTakeBack_isNeverASpare() {
+        // Review B-F2: Y's second copy came from a chest 2 minutes ago (its log's Undo could take it back).
+        val y = commons[1]
+        val st = hero(mapOf(y.id to 2, commons[2].id to 3)).copy(recentSurprises = mapOf("chest:1" to SurpriseGift(t0 - 2 * min, sticker = y.id)))
+        assertEquals(listOf(commons[2].id to 2), Crafting.sparesOf(st, Rarity.COMMON, t0))
+        assertEquals("after the Undo window it is a spare again", listOf(commons[2].id to 2, y.id to 1), Crafting.sparesOf(st, Rarity.COMMON, t0 + 20 * min))
+        val q = Crafting.quote(st, commons[0].id, t0)!!
+        assertTrue(q.spares.none { it.first == y.id })
+    }
+
+    @Test fun crafts_neverBelowTheHighestCraftRef() {
+        val st = hero(mapOf(commons[1].id to 3))
+        val crafted = ok(Crafting.craft(st, Crafting.quote(st, commons[0].id, t0)!!, t0))
+        assertNull(Crafting.problem(crafted))
+        assertNotNull("a lowered counter would reuse craft:1", Crafting.problem(crafted.copy(cards = crafted.cards.copy(crafts = 0))))
+        assertNotNull(Cards.problem(crafted.copy(cards = crafted.cards.copy(crafts = 0))))
     }
 }

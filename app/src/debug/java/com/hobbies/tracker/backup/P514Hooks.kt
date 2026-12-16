@@ -20,6 +20,7 @@ import java.io.File
  *   undo     undoes it (UNDO=ok; UNDO_BACK = gold and counts exactly as before the craft)
  *   undo2    a second Undo (UNDO2_REFUSED)
  *   poor     with 0 gold the craft is refused and nothing is written (POOR_REFUSED, POOR_SAME)
+ *   pityseed sets one pity counter (EPIC = 2) so the backup carries one
  *   backup   a real backup now: FILE_CRAFTS (the file's craft counter equals the hero's)
  *   restore  restores the newest backup: RESTORE, CRAFTS_BACK
  * Always printed last: CRAFTS, INV, PROBLEM, AUDIT, GOLD, COUNTS.
@@ -46,7 +47,7 @@ object P514Hooks {
             }
             "find" -> {
                 val q = Stickers.all.asSequence().filter { (st().stickers[it.id] ?: 0) <= 0 }
-                    .mapNotNull { Crafting.quote(st(), it.id) }.firstOrNull { it.why == null }
+                    .mapNotNull { Crafting.quote(st(), it.id, System.currentTimeMillis()) }.firstOrNull { it.why == null }
                 target = q?.card; shown = q
                 line("FOUND", if (q == null) "no" else "yes")
                 line("Q_GOLD", q?.gold); line("Q_NEED", q?.need)
@@ -81,13 +82,18 @@ object P514Hooks {
                 val keep = st().gold
                 store.updateForTest { s -> Ledger.record(s, s.copy(gold = 0), "fix:test-gold:$now", Ledger.COMP, now, note = "Hobbies Test gold") }
                 val id = target
-                val q = id?.let { Crafting.quote(st(), it) }
+                val q = id?.let { Crafting.quote(st(), it, System.currentTimeMillis()) }
                 val s0 = st()
                 val r = if (q == null) RpgStore.Buy.No("none") else store.craftCard(store.identityToken(), q.copy(why = null))
                 line("POOR_REFUSED", r is RpgStore.Buy.No)
                 line("POOR_SAME", st().ledger.seq == s0.ledger.seq && st().stickers == s0.stickers)
                 val later = System.currentTimeMillis() + 1
                 store.updateForTest { s -> Ledger.record(s, s.copy(gold = keep), "fix:test-gold:$later", Ledger.COMP, later, note = "Hobbies Test gold") }
+            }
+            "pityseed" -> {
+                // A pity counter to carry through the backup (test only; a valid value the app could have written).
+                store.updateForTest { s -> s.copy(cards = s.cards.copy(pity = s.cards.pity + ("EPIC" to 2))) }
+                line("PITY_SEEDED", st().cards.pity["EPIC"] == 2)
             }
             "backup" -> {
                 line("BACKUP", if (Backups.backupNow(app).isSuccess) "ok" else "failed")
@@ -99,7 +105,7 @@ object P514Hooks {
             "restore" -> {
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
-                line("CRAFTS_BACK", st().cards.crafts == craftsAtBackup)
+                line("CRAFTS_BACK", st().cards.crafts == craftsAtBackup && st().cards.pity["EPIC"] == 2)
             }
         }
         val s = st()

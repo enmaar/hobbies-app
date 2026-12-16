@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -345,7 +346,9 @@ fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
 private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val q = remember(st, e.id) { Crafting.quote(st, e.id) } ?: return
+    val q = remember(st, e.id) { Crafting.quote(st, e.id, System.currentTimeMillis()) } ?: return
+    // Review F4/F5: no craft button on a read-only hero or during a restore (the store refuses it anyway).
+    val canChange = ctx.rpgStore.readOnly.collectAsState().value.not() && ctx.rpgStore.canChangeIdentity()
     var confirm by remember { mutableStateOf<Crafting.Quote?>(null) }
     val spares = q.spares.joinToString(", ") { (k, n) -> (Stickers.byId[k]?.name ?: k) + if (n > 1) " ×$n" else "" }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -355,7 +358,7 @@ private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
             if (spares.isNotEmpty()) Text("Uses: $spares. Your last copy of a card is never used.", color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         q.why?.let { Text(it, color = C.Faint, fontSize = 12.sp, textAlign = TextAlign.Center) }
-        if (q.why == null) com.hobbies.tracker.ui.components.TextAction("Craft this card", { confirm = q }, description = "Craft this card for ${q.gold} gold")
+        if (q.why == null && canChange) com.hobbies.tracker.ui.components.TextAction("Craft this card", { confirm = q }, description = "Craft this card for ${q.gold} gold")
     }
     confirm?.let { shown ->
         AlertDialog(
@@ -383,6 +386,7 @@ private fun UndoCraft(st: RpgState, id: String, state: AppState) {
     val scope = rememberCoroutineScope()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val e = Crafting.undoable(st, now)?.takeIf { it.d.stickers[id] == 1 } ?: return
+    if (ctx.rpgStore.readOnly.collectAsState().value || !ctx.rpgStore.canChangeIdentity()) return
     LaunchedEffect(e.seq) { while (true) { kotlinx.coroutines.delay(5_000); now = System.currentTimeMillis() } }
     TextButton(onClick = {
         scope.launch {
