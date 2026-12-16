@@ -4122,7 +4122,10 @@ r=$(hook --es test_p512 "backup,touch,restore"); echo "$r" | grep -E "^(BACKUP|F
 p512 "backup carries the cabinet and spoiler mode; restore brings them back" "$(val "$r" BACKUP)/$(val "$r" FILE_FAV_SAME)/$(val "$r" RESTORE)/$(val "$r" FAV_BACK)/$(val "$r" FAV)" "ok/true/Restored/true/9"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
 dump_ui p512-book > /dev/null
-p512 "Hero opens the card book with the cabinet" "$(grep -c 'text="Card book: [0-9]* of [0-9]*"' smoke/p512-book-ui.xml | tr -d ' ')/$(grep -c 'text="⭐ Cabinet 9/9"' smoke/p512-book-ui.xml | tr -d ' ')" "1/1"
+# The cabinet row sits under the book's info block; on a small emulator screen it starts below the fold.
+p512_book=$(grep -c 'text="Card book: [0-9]* of [0-9]*"' smoke/p512-book-ui.xml | tr -d ' ')
+grep -q 'text="⭐ Cabinet 9/9"' smoke/p512-book-ui.xml || { scroll_to "⭐ Cabinet 9/9" > /dev/null; dump_ui p512-cabinet > /dev/null; cp smoke/p512-cabinet-ui.xml smoke/p512-book-ui.xml; }
+p512 "Hero opens the card book with the cabinet" "$p512_book/$(grep -c 'text="⭐ Cabinet 9/9"' smoke/p512-book-ui.xml | tr -d ' ')" "1/1"
 adb exec-out screencap -p > smoke/p512-book.png
 echo "P5-12 device checks failed: $p512_fail"
 crashes=$((crashes + p512_fail))
