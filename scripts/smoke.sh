@@ -2677,7 +2677,7 @@ step "P6-08p museum proof: trophy room, journal, halls, collections and monument
 # The proof only reads saved history (or an in-memory demo history); it writes, pays, claims and stores nothing.
 # Checks: the screen draws (HD-2D hall frames move), every tab opens, the demo history has its "not recorded" rows and a
 # monument, 5 000 rows page by 100 without a gap or repeat on the device, the hero file is unchanged after browsing the
-# phone's own history, Motion Off stands still, +1 still works. Screenshots and a short recording go into the log.
+# phone's own history, Motion Off stands still, +1 still works. Screenshots go into the log.
 p608p_fail=0
 p608p() { if [ "$2" = "$3" ]; then echo "P6-08p ok: $1"; else echo "P6-08p FAILED: $1 (got '$2', expected '$3')"; p608p_fail=$((p608p_fail + 1)); fi; }
 museum_route() { timeout 60 adb shell am start -W -n $ACT --es open_route museum > /dev/null; sleep "${1:-5}"; }
@@ -2746,24 +2746,25 @@ p608p "5 000-row history: every row once, in order (${r//$'\n'/ })" "$(val "$r" 
 check p608p-looks
 # Part 2, motion (last, so a lost device cannot cost the screenshots). force=1: the hall moves also in quiet hours (a
 # night run is CALM, still by design); Motion Off still wins over it. Control first, at the hall on screen (review A1).
-for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+# The emulator's software GPU needs seconds per frame of this screen and goes away under minutes of motion, so the
+# motion runs at the small default screen size, only for a few seconds, and frames are counted over 12 s (a phone
+# draws ~60 a second). No recording: at this frame rate it would show nothing.
+adb shell wm size reset; adb shell wm density reset; sleep 3
 hook --es test_p608p set:tab=TROPHIES,top=1,still=0,force=1 > /dev/null
 museum_route 4
-a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 3; b=$(val "$(hook --es test_p608p get)" FRAMES)
-p608p "control: the hall on screen moves at full motion" "$([ -n "$a" ] && [ "${b:-0}" -gt $(( a + 10 )) ] && echo yes || echo "$a -> $b")" "yes"
-adb shell screenrecord --time-limit 5 --bit-rate 2000000 /sdcard/p608p.mp4 > /dev/null 2>&1 &
-rec_pid=$!
-wait "$rec_pid"
-if adb pull /sdcard/p608p.mp4 smoke/p608p-hall.mp4 > /dev/null 2>&1; then echo "=====MP4 p608p-hall"; base64 -w 4000 smoke/p608p-hall.mp4; echo "=====END p608p-hall"; fi
+a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 12; b=$(val "$(hook --es test_p608p get)" FRAMES)
+hook --es test_p608p set:still=1 > /dev/null
+p608p "control: the hall on screen moves at full motion" "$([ -n "$a" ] && [ "${b:-0}" -gt $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
 hook --es test_ui set:motion=OFF > /dev/null
-# force stays on: Motion Off must win over it.
-hook --es test_p608p set:top=1,force=1 > /dev/null
+# force stays on and still is off: Motion Off must win over force.
+hook --es test_p608p set:top=1,still=0,force=1 > /dev/null
 museum_route 5
-a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p608p get)" FRAMES)
-p608p "Motion Off: the hall stands still" "$([ -n "$a" ] && [ -n "$b" ] && [ "$b" -le $(( a + 6 )) ] && echo yes || echo "$a -> $b")" "yes"
+a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 12; b=$(val "$(hook --es test_p608p get)" FRAMES)
+p608p "Motion Off: the hall stands still" "$([ -n "$a" ] && [ -n "$b" ] && [ "$b" -le $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
+# Hold still before the owner's motion level comes back (else force would start the motion again).
+hook --es test_p608p set:still=1,force=0 > /dev/null
 hook --es test_ui set: > /dev/null
-hook --es test_p608p set:demo=0,force=0,still=0 > /dev/null
-adb shell wm size reset; adb shell wm density reset; sleep 3
+hook --es test_p608p set:demo=0 > /dev/null
 r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
