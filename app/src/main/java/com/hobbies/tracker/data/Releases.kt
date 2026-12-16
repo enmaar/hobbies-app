@@ -364,6 +364,12 @@ object Releases {
 
     fun switchedOn(w: TitleWatch) = w.follow ?: true
 
+    /**
+     * DEFERRED P4-05 closeout A-F4/L3: the note after picking a match. A title that is switched off or not on a followed
+     * list stores no answer until it is followed, so it says only "Linked" (no check is promised).
+     */
+    fun linkedToast(i: Item, w: TitleWatch): String = if (eligible(i) && switchedOn(w)) "Linked. Checking…" else "Linked"
+
     fun following(f: ReleaseFile, i: Item): Boolean = f.enabled && eligible(i) && switchedOn(f.watch(i))
 
     fun clampHour(h: Int) = h.coerceIn(FIRST_HOUR, LAST_HOUR)

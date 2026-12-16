@@ -299,6 +299,31 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] **P4-02 carry-forward:** after a restore, verify on a device at Full motion that the night stash is handed over exactly once (expected state per `P402Expect`; the emulator run only covered the "kept" branch).
 - Still open and unchanged: B04b strict hero read-back (UNRESOLVED blocker), B19 phone retests, real Drive folder backup never verified on a phone, physical TalkBack / predictive Back / low-end / background-digest checks, D85 deploy order, full Ultimate Bug Check.
 
+## Phase 4–5 batch checks (pointers added 2026-12-15, P7-11 prep; each report's steps are binding, nothing here replaces them)
+The cumulative list above stopped at P4-07. Each line names what the Ultimate Bug Check repeats on the release candidate;
+the tap-by-tap steps are in the report section named. Later batches add their own line here when accepted.
+- [ ] **P4-08** design system: look matches `UI_UX_SPEC.md` on the candidate (reports/P4-08.md §13).
+- [ ] **P4-09b / P4-13a** money: C02 F01–F06 on the candidate journal; mock queue failure, gateway off/back (reports/P4-13.md §7).
+- [ ] **P4-10 / P4-10m** lab art and living scene: Cinematic motion calm in car/bedtime (reports/P4-10m.md).
+- [ ] **P4-11** picture library: import, offline, "Check all" (reports/P4-11.md §7).
+- [ ] **P4-12a** pictures in backups: real Drive folder backup, `hobbies-*-pictures`, simulated new phone, exact restore; renamed-copy case (reports/P4-12.md §7; DEFERRED P4-12a B-L2c, A-F5).
+- [ ] **P4-12b / P4-17c** private box: code, wrong code refused, "Restore game only" keeps private records, new code + key age (reports/P4-12b.md §7, P4-17c.md §5).
+- [ ] **P4-13b** AI Workshop: planned/cancel/retry, no names or codes shown (reports/P4-13b.md §7).
+- [ ] **P4-14b** favourite hobby + Cozy: safety backup before the pick, +20 % only after it; Kobo favourite while off (reports/P4-14b.md §7; DEFERRED P4-14b round 2).
+- [ ] **P4-15a / P4-15b** prayer: times vs local timetable, mark/undo once, nothing about missed prayers; reminders discreet on the lock screen, re-arm after reboot (reports/P4-15.md §7, P4-15b.md §6).
+- [ ] **P4-16** gym: the deferred at-the-gym check below.
+- [ ] **P4-SAFE**: none extra (emulator).
+- [ ] **P5-01** story rails (format 16): off by default; backup to the real Drive folder + restore (reports/P5-01.md).
+- [ ] **P5-02a/b/c + numbers** (format 17): next-reward line numbers right on real titles; quests after 04:00, Skip/Swap, Busy day; goals; game master switch (reports P5-02a/02b/02b-numbers/02c, owner steps).
+- [ ] **P5-03a/b** (formats 18–19): streak tier text, first win, two-hobby combo, waits at night/car; reward vault (reports/P5-03a.md, P5-03b.md).
+- [ ] **P5-04a/b** (format 20): hero creator, approved hero look/sheet, pack import refuses non-cut-out figures (D318) (reports/P5-04a.md, P5-04b.md).
+- [ ] **P5-05a** (format 21): wardrobe older home at current sky, buy + Undo within 2 minutes (reports/P5-05a.md).
+- [ ] **P5-06a/b** (format 22): fights won on catch-up pay once, restore keeps them (reports/P5-06a.md, P5-06b.md).
+- [ ] **P5-07a**: boss on Home, overview, stage gallery; spoiler-locked stages (reports/P5-07a.md).
+- [ ] **P5-08p / P5-08a** (format 23): companions, forms, scene; calm motion (reports/P5-08a.md).
+- [ ] **P5-PICa**: in-app picture route stays mock/off until P5-PICb; no paid dispatch (reports/P5-PICa.md).
+- [ ] Each newer backup format (14 … 23, and later) restores exactly on the candidate; the previous app refuses it.
+
 ## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)
 - At the gym, on the release-candidate test build: Settings › Habits › Fitness › Save this spot (I'm at the gym now); Automatic check on, location "Allow all the time"; train 30+ minutes without opening the app; the Gym card shows "Visit counted automatically" and the Hero XP bar rose by the visit XP (gold and gear unchanged). Remind the owner at release.
 
