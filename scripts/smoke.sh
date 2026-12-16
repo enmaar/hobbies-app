@@ -2907,7 +2907,8 @@ crashes=$((crashes + p5paid_fail))
 fi
 if smoke_want "P6-06p"; then
 step "P6-06 proof: world map regions (Settings > About > Regions proof), Hobbies Test only"
-# Made-up facts in memory (nothing saved, synced, paid or rewarded). Checks: the page opens, only the village is open at
+# Made-up facts in memory (nothing saved, synced, paid or rewarded). The page is opened (a crash fails `check`); the hook
+# reads the page's own state and walks at once (the animated walk is the owner's look check). Checks: only the village is open at
 # first, locked places show no name, a finished title opens its family's region, the hero walks to an open place and
 # its NPC card shows, a locked place can't be entered, a switched-off moment hides its region and switching it on brings
 # it back open (derived, not stored), a validated story unlock opens the story place, every place is also a list row.

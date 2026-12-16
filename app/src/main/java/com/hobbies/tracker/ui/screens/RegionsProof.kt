@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +21,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Moment
@@ -86,8 +90,10 @@ fun LazyListScope.regionsProofItems() {
                 .semantics { contentDescription = "World map: " + views.joinToString(", ") { it.label } }
                 .pointerInput(views) {
                     detectTapGestures { o ->
+                        // Only a tap on (or near) a place counts (review: no walk from a tap on empty map).
+                        val r = 0.1f * minOf(size.width, size.height)
                         val hit = views.minByOrNull { v -> val dx = v.x * size.width - o.x; val dy = v.y * size.height - o.y; dx * dx + dy * dy }
-                        if (hit != null) p.tap(hit.id)
+                        if (hit != null) { val dx = hit.x * size.width - o.x; val dy = hit.y * size.height - o.y; if (dx * dx + dy * dy <= r * r) p.tap(hit.id) }
                     }
                 }) {
                 val center = Offset(0.5f * size.width, 0.5f * size.height)
@@ -103,7 +109,7 @@ fun LazyListScope.regionsProofItems() {
                 }
                 drawCircle(Color(0xFFFFF1C9), size.minDimension * 0.025f, Offset(p.hero.first * size.width, p.hero.second * size.height))
             }
-            p.card?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text) }
+            p.card?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Regions.SHORTCUTS.forEach { s -> SecondaryButton(s, {}, Modifier.weight(1f)) }
             }
@@ -117,7 +123,9 @@ fun LazyListScope.regionsProofItems() {
             p.views().forEach { v ->
                 Text((if (v.open) "● " else "○ ") + v.label + (v.blurb?.let { ": $it" } ?: ""), color = if (v.open) C.Text else C.Faint,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().clickable(enabled = v.open) { p.tap(v.id) }.padding(vertical = Space.xs))
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = v.open) { p.tap(v.id) }
+                        .semantics(mergeDescendants = true) { contentDescription = if (v.open) v.label + (v.blurb?.let { ", $it" } ?: "") else "${Regions.LOCKED_LABEL}, not open yet" }
+                        .padding(vertical = Space.xs))
             }
         }
     }

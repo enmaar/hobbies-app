@@ -48,7 +48,7 @@ object Regions {
     /** What the map shows. A locked place has NO name, blurb or NPC (spoiler wall): only a neutral silhouette label. */
     data class View(val id: String, val open: Boolean, val name: String?, val blurb: String?, val x: Float, val y: Float, val npcs: List<String>) {
         /** The text equivalent for TalkBack and the list (B40-T03). */
-        val label: String get() = if (open) name!! else LOCKED_LABEL
+        val label: String get() = if (open) name ?: LOCKED_LABEL else LOCKED_LABEL
     }
 
     const val LOCKED_LABEL = "Locked place"
@@ -92,7 +92,7 @@ object Regions {
         "npc.stacks.archivist" to "The archivist whispers. \"Quiet now. The books are listening too.\"",
         "npc.keep.herald" to "The herald lifts a banner. \"Your finished quests fly above these walls.\"",
         "npc.arcade.tinker" to "A tinker grins. \"These screens glow for the games you chose to finish.\"",
-        "npc.dusk.ferrier" to "The ferrier unties the boat. \"Evening waters are calm. One more episode, then sleep.\"",
+        "npc.dusk.ferrier" to "The ferrier unties the boat. \"Evening waters are calm. Rest well.\"",
         "npc.ford.hermit" to "The hermit points at the water. \"You crossed here once. The river remembers.\"",
     )
 

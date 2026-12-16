@@ -76,10 +76,24 @@ class RegionsTest {
     }
 
     @Test fun cardTextsAreShortCalmAndRewardFree() {
-        val banned = Regex("\\b(xp|gold|coins?|loot|reward|streak|missed|lazy|should|must|hurry)\\b", RegexOption.IGNORE_CASE)
+        val banned = Regex("\\b(xp|gold|coins?|loot|reward|bonus|prize|earn|streak|missed|lazy|should|must|hurry|episode)\\b", RegexOption.IGNORE_CASE)
         Regions.ALL_CARDS.forEach {
             assertTrue(it, it.length <= 140); assertFalse(it, it.contains('\n')); assertFalse(it, banned.containsMatchIn(it))
         }
+    }
+
+    @Test fun everyMomentHasExactlyOneRegion() {
+        Moment.entries.forEach { m -> assertEquals(m.name, 1, Regions.CATALOG.count { it.family == m }) }
+    }
+
+    @Test fun placeNamesAndBlurbsAreCalmAndRewardFree() {
+        val banned = Regex("\\b(xp|gold|coins?|loot|reward|bonus|prize|earn|streak|missed|lazy|should|must|hurry)\\b", RegexOption.IGNORE_CASE)
+        Regions.CATALOG.flatMap { listOf(it.name, it.blurb) }.forEach { assertFalse(it, banned.containsMatchIn(it)) }
+    }
+
+    @Test fun theProofRouteIsHobbiesTestOnly() {
+        assertEquals("regions", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("regions", isTest = true, workshopOn = false))
+        assertNull(com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("regions", isTest = false, workshopOn = true))
     }
 
     @Test fun everyDestinationIsAlsoARow() {
@@ -92,7 +106,8 @@ class RegionsTest {
     /** AC7: no reward, money or save code can take a world event: none of it references the world package. */
     @Test fun noRewardOrSavePathReferencesTheWorld() {
         val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
-        val guarded = listOf("rpg", "generation", "data", "backup", "sync", "story", "habit", "prayer", "fitness")
+        val guarded = listOf("rpg", "generation", "data", "backup", "sync", "story", "habit", "prayer", "fitness", "cloud", "net", "widget", "pictures", "privatebox")
+        guarded.forEach { assertTrue("missing package $it", File(root, it).isDirectory) }
         val hits = guarded.flatMap { d -> File(root, d).walkTopDown().filter { it.isFile && it.extension == "kt" }
             .filter { it.readText().contains("com.hobbies.tracker.world") || it.readText().contains("Regions.") }.map { it.path }.toList() }
         assertEquals(emptyList<String>(), hits)
@@ -101,5 +116,9 @@ class RegionsTest {
             val imports = f.readLines().filter { it.startsWith("import com.hobbies.tracker.") }
             assertEquals(f.path, listOf("import com.hobbies.tracker.data.Moment"), imports)
         }
+        // The proof page and its hook (the code that drives taps, walks and cards) reach no reward, money or save code.
+        val drivers = listOf(File(root, "ui/screens/RegionsProof.kt"), File(root.path.replace("main", "debug"), "backup/P606pHooks.kt"))
+        val forbidden = Regex("com\\.hobbies\\.tracker\\.(rpg|generation|backup\\.(?!P606p)|sync|cloud|pictures|privatebox|data\\.(?!Moment\\b))|\\brepo\\b|rpgStore|Ledger|claim")
+        drivers.forEach { f -> assertTrue("missing ${f.path}", f.isFile); assertFalse(f.path, forbidden.containsMatchIn(f.readText())) }
     }
 }

@@ -687,3 +687,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-04a design constraint (reviewer B2, fixed in the proof): tombstones must cover the event ref, not only the memory id, or a story.db restored from before an unlock re-remembers a deleted event memory on the next reconcile.
 - The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
 - Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
+
+## P6-06p (world map regions proof), review lows, 2026-12-16 (for the P6-06+07 build)
+- Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
+- The shortcut bar must stay on screen (pinned, not inside the scrolling map card) in the real map screen; the proof only shows it in the card.
+- The animated walk (`LaunchedEffect` loop) is not exercised by the smoke run (the hook walks at once): cover it with the P6-05 renderer's frame hook or the owner's look check.

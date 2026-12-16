@@ -23,7 +23,10 @@ object P606pHooks {
             arg == "story:on" -> p.storyRead = true
             arg == "story:off" -> p.storyRead = false
             arg.startsWith("tap:") -> { p.card = null; p.tap(arg.removePrefix("tap:")); p.arrive() }
+            arg == "get" -> Unit
+            else -> line("ERR", "unknown command $arg")
         }
+        if (arg.startsWith("finish:") && runCatching { Moment.valueOf(arg.removePrefix("finish:")) }.isFailure) line("ERR", "unknown moment")
         val v = p.views()
         line("ALLOWED", p.allowed)
         line("VISIBLE", v.size)
