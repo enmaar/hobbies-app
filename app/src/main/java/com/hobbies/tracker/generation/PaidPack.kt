@@ -13,8 +13,8 @@ import java.util.zip.ZipFile
  * the public repository (D317 route; owner card D376 pending); the owner imports a pack file.
  *
  * This file only READS and CHECKS a pack: nothing is stored, nothing touches the save, backups, sync or IDs. The import
- * into the app's picture library is the RISKY follow-up batch, which also pins the exact approved slot list here
- * (today only the private builder pins it; this reader checks each set's shape: both boss stages, look + four sheets). Pure JVM (unit-tested); a phone check of the decoded
+ * into the app's picture library is [PaidImport] (D385); a real pack must hold exactly the owner-approved slots of its set,
+ * each the exact approved paid file ([APPROVED]). Pure JVM (unit-tested); a phone check of the decoded
  * pictures comes in as [decodes]. A whole pack can be 60+ MB, so it is read from a [ZipFile] (random access): every
  * picture is streamed and checked once here, and the preview reads one picture at a time with [bytes] (checked again).
  */
@@ -44,8 +44,168 @@ object PaidPack {
         val source: Source, val pieces: List<List<Int>> = emptyList(),
     )
 
+    /** P5-08b (D386): which title a companion slot was painted for, and its rig template (the private slot map stays in the pack). */
     @Serializable
-    data class Manifest(val format: Int, val kind: String, val route: String, val set: String, val tool: Int = 1, val pictures: List<Picture>)
+    data class PackCompanion(val item: Long, val plan: String)
+
+    @Serializable
+    data class Manifest(
+        val format: Int, val kind: String, val route: String, val set: String, val tool: Int = 1, val pictures: List<Picture>,
+        /**
+         * Wardrobe packs (D385, ChatGPT F01): SHA-256 of the approved hero look picture the looks were painted from (the
+         * hero pack's look, kept on the phone as the hero version's chosen look); must be [APPROVED_HERO].
+         */
+        val hero: String = "",
+        /** Companion packs (D386): slot (`c1`..) -> the title and rig template it was painted for. */
+        val companions: Map<String, PackCompanion> = emptyMap(),
+        /** ChatGPT F01: a random 64-hex value inside the pinned digest ([canonical]), so the private parts can't be guessed from the pin. */
+        val nonce: String = "",
+    )
+
+    /**
+     * ChatGPT F01: the exact approved content of a pack as one text: nonce, route, set, hero binding, every companion's
+     * title and rig, every picture's slot, bytes, size, picture and paid-source hashes and piece boxes. Its SHA-256 must be
+     * the pinned [APPROVED_PACKS] value of the set, so no binding fact can change while the pictures stay genuine.
+     * Byte for byte the same as `canonical()` in `scripts/paid-pack.py`.
+     */
+    fun canonical(m: Manifest): String = buildString {
+        append("hobbies-paid-pack-approved-v1\n")
+        append("nonce=").append(m.nonce).append('\n')
+        append("route=").append(m.route).append('\n')
+        append("set=").append(m.set).append('\n')
+        append("hero=").append(m.hero).append('\n')
+        for ((cid, c) in m.companions.toSortedMap()) append("cmp=").append(cid).append('|').append(c.item).append('|').append(c.plan).append('\n')
+        for (p in m.pictures.sortedBy { it.slot }) {
+            append("pic=").append(p.slot).append('|').append(p.sha256).append('|').append(p.source.sha256).append('|').append(p.bytes)
+                .append('|').append(p.width).append('|').append(p.height).append('|').append(p.mime).append('|')
+                .append(p.pieces.joinToString(";") { b -> b.joinToString(",") }).append('\n')
+        }
+    }
+
+    fun approvedDigest(m: Manifest): String = HeroPack.sha256(canonical(m).toByteArray(Charsets.UTF_8))
+
+    /**
+     * ChatGPT F01: the approved hero look the wardrobe looks were painted from (D197 pick, from the P5-04b hero pack; the
+     * pack builder checks that the hero pack's reference is the wardrobe lab run's reference). A hash of a picture only.
+     */
+    const val APPROVED_HERO = "a71fcdb859ab101fcca1dc4096707fefdd94085c59851c1cc3fb83e88ab8e3ad"
+
+    /** ChatGPT F01: set -> SHA-256 of the approved pack's [canonical] text (printed by `scripts/paid-pack.py`). */
+    val APPROVED_PACKS: Map<String, String> = mapOf(
+        "wardrobe" to "d12be83af3c31ed672d6d19522ce7c584c42c60392ec71c4853e366dc0c6906f",
+        "boss" to "54b0f903cc637e9f971be6d7d57bd6b80efd9a12813e6aad9d8edee78e0c43d3",
+        "companion" to "bd788a1af8b64a1db2a5c3174323a279dd480c3d3111ba0bb197408b78dee1ad",
+    )
+
+    /**
+     * Review r1 (D385): the approved cut-outs themselves, pinned too. Slot -> SHA-256 of the exact picture in the pack (the
+     * private builder is deterministic), so "the approved pictures" holds for the bytes the phone keeps, not only for the
+     * paid file a manifest names. A rebuilt pack with other cut-outs needs a new pin (a code change), never a silent swap.
+     */
+    val APPROVED_PICTURES: Map<String, String> = mapOf(
+        "wardrobe-base" to "90736d1374db24bbd135de962e8a28dc877882328389d69191d4c75dc7db3a49",
+        "wardrobe-w4" to "43bb65092c26110cc3bacd399016ae3830e1728a8a44eca3e94bf41ed951a0da",
+        "wardrobe-a2" to "fa02ae5a8d2cfbfa2a05ce16ce7ad51d61ca197cb0168876d42208da8f561304",
+        "boss-chorus-gryphon-1" to "0cddc70bf27326859294f51bc69637df372f3d899e2b6ac82388c8092fbc6b77",
+        "boss-chorus-gryphon-2" to "92e4137e0e238c1a5a7b28343f9b3cd8deca3c23aa137b6a0a6d57f2c2ce3135",
+        "boss-brushstroke-kitsune-1" to "865ad01716c98827e6d57c70df4c7acf7f5d211dde58f71ac216d40a8ba44c90",
+        "boss-brushstroke-kitsune-2" to "a8d9e330698b99c94b506a0ee9211dc42476497f4197736a6cfd42d755dc61a1",
+        "boss-page-revenant-1" to "b933f09faaeafd4fc2f874f17fa0d47cabcef9f90454f506f0ac0ff61eed767b",
+        "boss-page-revenant-2" to "5c4fedbb373fc0460070ae84d24b19f012b4c00efc298216c65bd65ba5c0aeae",
+        "boss-save-point-warden-1" to "09a7d059057abacd4e501df8fc9845485b748d77052a77ea40f4bd493e8d9780",
+        "boss-save-point-warden-2" to "f75633ee014e487c8f9aa4bcd652ab5c9cbaed66ecf7365e0091c465539c53ca",
+        "boss-pixel-behemoth-1" to "29e1e947749670dde16613b7141718fd638998d00f9289875a47d1890bd75e22",
+        "boss-pixel-behemoth-2" to "16065a53193fb4ee04f2caf4e42bf3139ef54ad49ea6bb5d39583820c780c78e",
+        "boss-season-basilisk-1" to "28cb9976fa5a1f9814ccdd5f3edc59fb735a3f0a3f3d2b9d874618d179f7ddcb",
+        "boss-season-basilisk-2" to "65d52af5712b590f8ccf1c1b8fac149fd6f3a7682a317fef90750e6c49ccb5c8",
+        "companion-c1-look" to "1b2f3ed5b4590673f033f047f63296de54a668c982dcea6dec8aed2e5797b8ad",
+        "companion-c1-form1" to "12574d4694f964bc0e33ade6af05e33bf4da6ac1b061ff5ed7abd4386276718e",
+        "companion-c1-form2" to "3ecae21d7475399edc103ec83125cc56463d290c1461a8be227fa9bcc2fcc825",
+        "companion-c1-form3" to "955e2f66cef1ebf51bd6fb59c19b2802f97e48765627d0c4ae11f5eed9fbccf9",
+        "companion-c1-form4" to "bef8ed29e83ee94a07578dd98f6b2e4f8f94421458948e05570bd038b7dd788b",
+        "companion-c2-look" to "b86e1ad68e9c87410b727d6e1105fced59e6e50581935a8eab6c500948f8fc6c",
+        "companion-c2-form1" to "7d6f50b9944dd0adc0f9247b7aa0263951d92bf23b707c7c7a7dcfb14e4680e4",
+        "companion-c2-form2" to "453bebfe73ab46d906e58316880047676aa3781df2ea713a66d5d9de982700ef",
+        "companion-c2-form3" to "80b9d2258ff3768393bcb2e2815d4bd3613ed98258ea2603dab65e813867edf1",
+        "companion-c2-form4" to "87c660e3494e4574b44954e2b9f8c308f75d8834f9c08694f5023ccf12e06ef2",
+        "companion-c3-look" to "3379804c83648f953636bc3a0d53542c643ae9218eaca7ace03e71ae06f433ea",
+        "companion-c3-form1" to "918ac3199b6ed41e2fc521dec1cd50e4dac60c6dd996d30c00a2d6ba80126536",
+        "companion-c3-form2" to "f960cd516c69ec77f9a02fcf986ce06502dbe7970a0fa3be40df551e8a0dee69",
+        "companion-c3-form3" to "faf28d9dc0e568f256a45fbb275e209ea0d426e9f210048a68b937eef792c3e8",
+        "companion-c3-form4" to "a6023c5f4b3c5c8e77cb389e06ea22c58dd9afca35085671cefdd7c939bd3d86",
+        "companion-c4-look" to "540d12249a33c8212031c0aabb098c4e4937b196aa685d4faa26da518a8ea59a",
+        "companion-c4-form1" to "8e6912ad48dcb9ba4e8fdf53e7c3e086d70289ee4324ea8de6766c3c24ace8f6",
+        "companion-c4-form2" to "01611736c2fa98a667f5c84855d438ab60de81912c96f455a8ac3201390ee51b",
+        "companion-c4-form3" to "4fb9a77d80df72f9f2d4ec3741a5d50ab9bd57468eb5d701a43d8c179a170235",
+        "companion-c4-form4" to "6095975fa557a8e582330d3485669ed18ae4f0344ff7b04d9df5c30d36708620",
+        "companion-c5-look" to "6a10df246215e3d0202eeee252f5efc76fe6e01dc96db7e4d2ac113e4fa9e457",
+        "companion-c5-form1" to "1bfd51b928e4cf85b4c72d25f42d0c2e73e83deab60986c8255c5e82c44fa8c1",
+        "companion-c5-form2" to "53ba2258d7ef54aef77f14791ab4835f86e07186b341434c53a23456c5074644",
+        "companion-c5-form3" to "d01cedb53e3bcb1f103fd3dbd145c5dcfa7dd1c2d96abe1d21427ba8f6e55ce3",
+        "companion-c5-form4" to "4acd8472d109a33c8cff4b4b1c08c16a5d637a3cc15b3352e1a400b67389394c",
+        "companion-c6-look" to "80c9d179e639ca17ce1fc2662fef8c464d1938d8135d7301d2c4a7a33a31f340",
+        "companion-c6-form1" to "840fdc12fa9bdfbdd83b3857d364c7522060b137129f95757ad718ca68012e64",
+        "companion-c6-form2" to "f107ab67a75b44c4eafb2856ef395eaec99216a2429517c1eeb40d05ae8abc43",
+        "companion-c6-form3" to "f55447dec56d45bada763ed254dabd8027e18b9fad815082ba393a5434e63c32",
+        "companion-c6-form4" to "6c05f97c47ba47c1c4020ef7a0c72c2ba1835de5fc2f89ce053a62c9a84d011f"
+    )
+
+    /** The rig templates a companion picture may be painted for (`BodyPlan` names). */
+    val PLANS = setOf("QUAD", "BIRD")
+
+    /**
+     * D385 (paid picture import): the exact owner-approved set, pinned. Slot -> SHA-256 of the paid lab output it was cut
+     * from (D204 wardrobe, D330 boss stage 1, D332 boss stage 2 repaint, D331 companions; = the run's provenance and
+     * journal hash). A real pack holds exactly the slots of its set, each from exactly this paid file; nothing else is
+     * ever imported. (Hashes of the paid files only: no picture or title is in this public file.)
+     */
+    val APPROVED: Map<String, String> = mapOf(
+        "wardrobe-base" to "d59e224852883c82ed11c20902fbe4985cfd585b3244af8c46b04e1da87de704",
+        "wardrobe-w4" to "bb4f5090028e181efc065d3928f91f421b5aa84585464ac352c028b2560650bd",
+        "wardrobe-a2" to "8d255f592a16a4acc994ca2edc5197acb48300cff8b0eb4e511851a33e11d92f",
+        "boss-chorus-gryphon-1" to "f0a0590a0f0c51d12789093290f40fb3abf7590f2f5e2423529a03535e1c2c7d",
+        "boss-chorus-gryphon-2" to "456d8d47760ee34c99491ba7b3d0777a580672e42aeb8038641077862b42d0e5",
+        "boss-brushstroke-kitsune-1" to "ec4d06786a091fa9aa93b30ad2e91e9e10318a9da1e323d391fd8ac65d3b72a7",
+        "boss-brushstroke-kitsune-2" to "19c5beb660b50e6e5092f755cc3558e145a4ca692be763ef27832d35830af5bc",
+        "boss-page-revenant-1" to "93b419b9b418fdb1a2dcff7be50124e99472344078d1e6a833f514aacd4ba195",
+        "boss-page-revenant-2" to "f8cc339a129efab7037830b8fe32d8614c96e0f5e674e23ba3f8c6c57bbdcbf8",
+        "boss-save-point-warden-1" to "d540a69c408b6da7b91ac699816703e6e58f71ea8dc521f31c0dd81e5f8bd9da",
+        "boss-save-point-warden-2" to "906db92878b6f1582f683e2f8ce9afab36e5e66ffaa800f52ab5358695a3b03a",
+        "boss-pixel-behemoth-1" to "6ca62a1dd89f8e304c47d978d05048892c52bf2be225f59ef1f83dd2da4a7c37",
+        "boss-pixel-behemoth-2" to "18f91ee785218563344c24df9a429c880aae6d2a6d832dbd79596d093a77fcf0",
+        "boss-season-basilisk-1" to "5991514c001c7a85ce15e0c55e127466f5763e18b067a1cd8d5bf510a61e0e64",
+        "boss-season-basilisk-2" to "3e39bc24105e05d010caf3b0a5dc6e47d99125977ccaa1fe01fc48a01a71abdd",
+        "companion-c1-look" to "d0f0d2a34427a665796ad4fe92fac3ec52aee2f1b89321862bde3196e3719c97",
+        "companion-c1-form1" to "a093bf8edca608da956ce10c42397711f33873e3ae74bfe8f9d689805b2d686a",
+        "companion-c1-form2" to "933b5c5a378de0565a9b54636066650600fbc8f1ac2eea820e8c4477f395392f",
+        "companion-c1-form3" to "483f6807c34367d241a2bfc625495a1c0c9150fa5531d282dd0b3ec6f9fd9d55",
+        "companion-c1-form4" to "b5e4e72ed592da920aa038df65192146b904930e8c400379c636c2486eaaab11",
+        "companion-c2-look" to "6183c9add56846153ac5a670abfea922dce8007862abe86473e95635bdb1239d",
+        "companion-c2-form1" to "f8006d80163633d67abef49f52f12628f5ef6e973fc406a6edd7eba57a93d83f",
+        "companion-c2-form2" to "aa1765d26006800e598118612cb9b9bfa0a5cfaf8c97834df8e1413ac31dc2d3",
+        "companion-c2-form3" to "ac15f25a4b1ddf91544e12b2ab4f9ebee3daf3f763dafabec9f89180c93e8e7c",
+        "companion-c2-form4" to "9dd96c76cad503a87e56001facab1b0f6eb866e4c259cb2b0f0069de1ea374e3",
+        "companion-c3-look" to "3f181445d1203d04e58714e85f9ad150f8c4c7cecc881be8dbf385158b4b045e",
+        "companion-c3-form1" to "150cf5c228186945a92fd054bfa376d87f4256a00a5a35f57b9c80f895480a56",
+        "companion-c3-form2" to "3c94c9f656a2f7f28d5da99c8e9f692c8524055a54d48c3a58cc076e01e26dd5",
+        "companion-c3-form3" to "62c3877a37931f7022dfacd70126b14d61860ac8f669b8cc3261d38fbde93f38",
+        "companion-c3-form4" to "691362056f4ec7df932d0eb7d5bf503aebead55210d7b28f5ef6f694d2400afe",
+        "companion-c4-look" to "2f2d7da98b9c5eaa13091ddd8847da90b5b465b485fdc8c22d893c9b72c43e20",
+        "companion-c4-form1" to "fd98f297a5c1818c877f03a6f8ee87fc3eb14327c2a7aa40e0b934e97129cc25",
+        "companion-c4-form2" to "15d316d0363ade24a23239a0db7c755feda963218b9c6e0bea6c5257be93fc95",
+        "companion-c4-form3" to "34a5be4bf5043992c37d05f2be7356a3e84dd52e5ad3204131c896ec5eb3e736",
+        "companion-c4-form4" to "b124b6fa40f0a43caa97257406e1f00a4737a7df31ffa14ef979b2464b37389b",
+        "companion-c5-look" to "0705f65712f898f313e238a10e024571e40a0b761bbca3d93de57617f5ac5e61",
+        "companion-c5-form1" to "29b379be4f7fb1627a75c746a49c3d59a254840d8876a9e8241a45be12802b9e",
+        "companion-c5-form2" to "2a110948ca0dc7e6cbae36217fb9964ba5340c71fcee3a9d882e2eb1951801a9",
+        "companion-c5-form3" to "3f6ad1d9195a21fb3630d12861118cf6ed69d22d673cbc1e8641392b4c916cf7",
+        "companion-c5-form4" to "b45a050a2d6dccdd8494cd70dfa2703da360511f9a3b2b1713510afdb57cd802",
+        "companion-c6-look" to "713fbc699baf9ecc604f9d214e18e74cb60f553ab4a75ed888b8900333cb6035",
+        "companion-c6-form1" to "07ced86eab3d5c522d8d278ce40fefe5aa031c10de5c542c7ddf20f7e3a4f216",
+        "companion-c6-form2" to "095eb4f17d114def136f23505802bb7106ca38cc86dcbf24a877b6a5f5020a86",
+        "companion-c6-form3" to "49ebfaf6a2065c2d74a3fc2363fb51709aff1888c8ddd463e965b77d53557d14",
+        "companion-c6-form4" to "176129f0803aab2bab0d1191262fb30b13814f908044920c10a2d5d406a0ca0a",
+    )
 
     /** Which set a slot belongs to, or null for an unknown slot. */
     fun setOf(slot: String): String? = when {
@@ -72,7 +232,7 @@ object PaidPack {
      * What is wrong with a manifest, or null. Real packs (route [ROUTE]) hold one set and are whole: each boss has both
      * stages, each companion its look and four piece sheets. Every picture is a PNG cut-out with its source's paid hash.
      */
-    fun problem(m: Manifest, allowSynthetic: Boolean = false): String? {
+    fun problem(m: Manifest, allowSynthetic: Boolean = false, approvedPacks: Map<String, String> = APPROVED_PACKS): String? {
         val slots = m.pictures.map { it.slot }
         val real = m.route == ROUTE
         return when {
@@ -94,6 +254,17 @@ object PaidPack {
             } -> "This picture pack is damaged (a piece sheet's pieces are wrong)."
             bosses(m).values.any { it.size != 2 } -> "This picture pack is missing a boss stage."
             real && companions(m).values.any { it.size != 5 } -> "This picture pack is missing a companion picture."
+            // D385: a real pack is exactly its set's approved pictures, each cut from exactly the paid file.
+            real && slots.toSet() != APPROVED.keys.filter { setOf(it) == m.set }.toSet() -> "This picture pack doesn't hold the approved pictures."
+            real && m.pictures.any { APPROVED[it.slot] != it.source.sha256 || APPROVED_PICTURES[it.slot] != it.sha256 } -> "A picture in this pack isn't one of the approved paid pictures."
+            real && m.set == "wardrobe" && !HEX.matches(m.hero) -> "This picture pack doesn't say which hero it was painted for."
+            real && m.set == "wardrobe" && m.hero != APPROVED_HERO -> "These hero looks weren't painted for the approved hero."
+            real && m.set != "wardrobe" && m.hero.isNotEmpty() -> "This picture pack is damaged (a hero for the wrong set)."
+            m.companions.keys != companions(m).keys && (real || m.companions.isNotEmpty()) -> "This picture pack doesn't say which title each companion is for."
+            m.companions.values.any { it.item <= 0 || it.plan !in PLANS } || m.companions.values.map { it.item }.distinct().size != m.companions.size ->
+                "This picture pack is damaged (a companion's title is wrong)."
+            real && !HEX.matches(m.nonce) -> "This picture pack is damaged (no approval seal)."
+            real && approvedDigest(m) != approvedPacks[m.set] -> "This picture pack isn't the approved one (its details were changed)."
             else -> null
         }
     }
