@@ -79,9 +79,9 @@ object P50910Hooks {
             cmd == "fall" -> mine()?.let { id -> line("FALL", fallWord(com.hobbies.tracker.rpg.LifeConfirm.letGo(store.lifePorts(repo), id, store.identityToken()))) }
             cmd == "confirm" -> mine()?.let { id -> line("FALL", fallWord(com.hobbies.tracker.rpg.LifeConfirm.abandon(store.lifePorts(repo), id, store.identityToken()))); runCatching { store.process() } }
             cmd == "stalefall" -> mine()?.let { id ->
-                // A token from before a restore generation moved: nothing at all changes (title and companion).
+                // A token from before an online hero replacement (an empty one): nothing at all changes (title and companion).
                 val old = store.identityToken()
-                com.hobbies.tracker.backup.RestoreGuard.active = true; com.hobbies.tracker.backup.RestoreGuard.active = false
+                com.hobbies.tracker.rpg.RpgStore.markGuard.replacing { }
                 line("FALL", fallWord(com.hobbies.tracker.rpg.LifeConfirm.abandon(store.lifePorts(repo), id, old)))
                 line("PLACE", repo.get(id)?.place)
             }

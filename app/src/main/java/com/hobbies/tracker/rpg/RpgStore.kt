@@ -633,7 +633,7 @@ class RpgStore(private val context: Context) {
             if (n.copy(companions = st.stable.companions) != st.stable) { refused = true; return@update st }
             if (n.companions.keys != st.stable.companions.keys) { refused = true; return@update st }
             // ChatGPT F03: a life story written here (a confirmed fall) is ordered against the reward rounds' reads.
-            if (n.companions.any { (k, v) -> v.life != st.stable.companions[k]?.life }) book.noteLife()
+            if (Companions.lifeChanged(st.stable, n)) book.noteLife()
             st.copy(stable = n)
         }
         return when {

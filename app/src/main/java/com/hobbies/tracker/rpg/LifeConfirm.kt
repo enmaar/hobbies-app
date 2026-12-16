@@ -6,12 +6,14 @@ package com.hobbies.tracker.rpg
  *
  * Abandon with the companion's dialog: refused at once when the save changed since the dialog opened (a restore or an
  * online hero replacement: the token no longer holds), so nothing moves. Otherwise, inside the library's edit gate (a
- * restore or an online title change waits for it), the title moves to Abandoned and then, under the progress lock with
- * the title still Abandoned, the one fall is written with the same token. A replacement landing between the move and
- * the fall voids only the fall: the title stays abandoned and the companion simply waits (the Waiting list can let it go).
+ * restore waits for it; an online title sync waits at most its own short timeout, which is why every step below checks
+ * again), the title moves to Abandoned and then, under the progress lock with the title still Abandoned, the one fall is
+ * written with the same token (checked again under the hero lock). A replacement landing between the move and the fall
+ * voids only the fall: the title stays abandoned and the companion waits ([Outcome.MOVED_WAITING]; the Waiting list can
+ * let it go).
  */
 object LifeConfirm {
-    enum class Outcome { FELL, STALE, NOT_ABANDONED, REFUSED, FAILED }
+    enum class Outcome { FELL, STALE, MOVED_WAITING, NOT_ABANDONED, REFUSED, FAILED }
 
     interface Ports {
         /** The dialog's save still holds (no restore or online hero replacement since). */
@@ -32,7 +34,11 @@ object LifeConfirm {
         return p.gate(Outcome.STALE) {
             if (!p.still(token)) return@gate Outcome.STALE
             p.abandon(itemId)
-            fallNow(p, itemId, token)
+            // Verification r1: the title has moved; any fall that doesn't happen now leaves the companion waiting.
+            when (val o = fallNow(p, itemId, token)) {
+                Outcome.FELL, Outcome.NOT_ABANDONED -> o
+                else -> Outcome.MOVED_WAITING
+            }
         }
     }
 
@@ -56,6 +62,7 @@ object LifeConfirm {
     fun words(o: Outcome): String? = when (o) {
         Outcome.FELL -> null
         Outcome.STALE -> "Nothing changed: the save changed while the question was open."
+        Outcome.MOVED_WAITING -> "Abandoned. Its companion is waiting: you can let it go from the Waiting list."
         Outcome.NOT_ABANDONED -> "That title isn't abandoned any more."
         Outcome.REFUSED -> "That companion can't fall now."
         Outcome.FAILED -> "Couldn't save. Nothing changed."

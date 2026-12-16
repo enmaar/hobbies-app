@@ -332,6 +332,15 @@ class P50910Test {
         assertNull(Companions.problem(back.stable))
     }
 
+    @Test fun lifeChanged_marksOnlyLifeWrites() {
+        // The store orders a write against the rounds' reads exactly when this is true (RpgStore.changeCompanions).
+        val s = Sim(manga(1)).ready()
+        val a = s.st.stable
+        assertFalse(Companions.lifeChanged(a, a))
+        assertFalse(Companions.lifeChanged(a, a.copy(companions = a.companions + ("1" to s.c(1).copy(name = "Pip")))))
+        assertTrue(Companions.lifeChanged(a, Companions.fall(a, 1, s.now)!!))
+    }
+
     @Test fun concurrentResume_beforeTheNextRound_isTheUndo_identicalTimestamp() {
         // ChatGPT F03: the confirm wrote the fall, the owner resumed at once (same millisecond); the next round reads after
         // both and undoes the fall (no memorial), exactly once.
@@ -440,6 +449,12 @@ class P50910Test {
         val kept = Companions.forReplace(mine, bad)
         assertEquals(mine.companions, kept.companions); assertEquals(mine.companionsFrom, kept.companionsFrom); assertEquals(mine.giftsFrom, kept.giftsFrom)
         assertNull(Companions.problem(kept))
+        // A different hero (deliberate other save): never the phone's stamp next to its claims; its own when valid, else none.
+        val other = mine.copy(giftsFrom = mine.giftsFrom + 3 * day)
+        assertEquals(other.giftsFrom, Companions.forReplace(mine, other, sameHero = false).giftsFrom)
+        assertEquals(0L, Companions.forReplace(mine, older, sameHero = false).giftsFrom)
+        assertEquals(0L, Companions.forReplace(mine, bad, sameHero = false).giftsFrom)
+        assertNull(Companions.problem(Companions.forReplace(mine, bad, sameHero = false)))
         // The sync merge keeps it as well.
         assertEquals(mine.giftsFrom, RewardRound.mergeRemote(s.st, s.st.copy(stable = older)).stable.giftsFrom)
     }
@@ -506,7 +521,8 @@ class P50910Test {
         // One landing between the title write and the fall: no fall; the companion just waits (can be let go later).
         run {
             val s = stamped(); val p = Ports(s); val t = p.token(); p.beforeFall = { p.gen++ }
-            assertEquals(LifeConfirm.Outcome.STALE, LifeConfirm.abandon(p, 1, t))
+            assertEquals(LifeConfirm.Outcome.MOVED_WAITING, LifeConfirm.abandon(p, 1, t))
+            assertEquals(Shelf.ABANDONED, s.item(1).shelf)
             assertTrue(s.c(1).life.isEmpty())
             assertEquals(Companions.Where.WAITING, Companions.where(s.c(1), s.item(1)))
             p.beforeFall = {}
@@ -543,19 +559,28 @@ class P50910Test {
 
     @Test fun f07_expeditionBackupRestore_noDuplicatePayout() {
         val s = stamped()
-        var n = 0
-        while (s.exps().isEmpty() && n < 40) { s.log(1); s.later(min); s.process(); n++ }
-        assertTrue("some expedition gift happened", s.exps().isNotEmpty())
+        fun logUntilGift(max: Int): Int { val n0 = s.exps().size; var n = 0; while (s.exps().size == n0 && n < max) { s.log(1); s.later(min); s.process(); n++ }; return s.exps().size - n0 }
+        assertTrue("an expedition gift before the backup", logUntilGift(60) > 0)
+        // The backup point: the hero as a backup file holds it, and the history then.
         val saved = json.encodeToJsonElement(RpgState.serializer(), s.st)
-        val gold = s.st.gold; val claims = s.st.claimed; val ledger = s.st.ledger; val days = s.st.stable.surpriseDays; val trips = Expeditions.trips(s.st)
-        // Rounds after the backup, then the restore: exactly the saved hero, and rounds over the same history pay nothing.
-        repeat(2) { s.later(min); s.process() }
+        val savedLogs = s.logs.toList()
+        val gold = s.st.gold; val claims = s.st.claimed; val ledger = s.st.ledger; val days = s.st.stable.surpriseDays
+        // Later play pays more gifts…
+        s.later(day); assertTrue("a gift after the backup", logUntilGift(60) > 0)
+        // …then the restore: hero and history back exactly to the backup point.
         s.st = BackupFormat.decodeHero(saved)
+        s.logs.clear(); s.logs.addAll(savedLogs)
         assertEquals(claims, s.st.claimed); assertEquals(gold, s.st.gold); assertEquals(ledger, s.st.ledger); assertEquals(days, s.st.stable.surpriseDays)
-        val before = s.exps().size
+        val n0 = s.paid.size
         repeat(3) { s.process() }
-        assertEquals("no expedition paid twice", before, s.exps().size)
-        assertEquals(gold, s.st.gold); assertEquals(claims, s.st.claimed); assertEquals(trips, Expeditions.trips(s.st))
+        assertTrue("rounds over the restored history pay nothing again", s.paid.drop(n0).none { Expeditions.isExp(it.id) })
+        assertEquals(gold, s.st.gold)
+        // New play after the restore (new log ids, as the restore raises the id floors) pays only new gifts, still ≤ 2 a day.
+        val m0 = s.paid.size
+        repeat(30) { s.log(1); s.later(min); s.process() }
+        val again = s.paid.drop(m0).filter { Expeditions.isExp(it.id) }.map { it.id }
+        assertTrue("no expedition id paid twice", again.none { it in claims } && again.size == again.toSet().size)
+        assertTrue(s.st.stable.surpriseDays.values.all { d -> d.seen.toSet().count { Expeditions.id(it) in s.st.claimed } <= 2 })
         assertTrue(Ledger.audit(s.st).let { it.ok && it.overPaid.isEmpty() })
     }
 }

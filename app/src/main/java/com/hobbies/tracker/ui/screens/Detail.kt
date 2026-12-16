@@ -121,7 +121,8 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     // P5-09: abandoning a title whose companion is alive asks first; without one it moves as before.
     fun abandon() {
         val c = heroState.stable.companions[i.id.toString()]
-        if (com.hobbies.tracker.rpg.Companions.active(heroState.stable) && c != null && com.hobbies.tracker.rpg.Companions.drawable(c) && !com.hobbies.tracker.rpg.Companions.fallen(c))
+        // Verification r1: a hero that can't change now (read-only, restore) gets the plain move; the companion waits.
+        if (ctx.rpgStore.canChangeIdentity() && com.hobbies.tracker.rpg.Companions.active(heroState.stable) && c != null && com.hobbies.tracker.rpg.Companions.drawable(c) && !com.hobbies.tracker.rpg.Companions.fallen(c))
             confirmAbandon = c to ctx.rpgStore.identityToken()
         else state.moveTo(i, Place.ABANDONED)
     }

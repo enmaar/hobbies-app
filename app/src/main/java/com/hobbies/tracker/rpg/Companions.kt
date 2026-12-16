@@ -291,6 +291,9 @@ object Companions {
     /** A resume this soon after a fall is the Undo of that fall (no memorial), like the surprise Undo window. */
     const val UNDO_MS = Surprises.UNDO_WINDOW_MS
 
+    /** ChatGPT F03: true when a write changed some companion's life story (the store then orders it against rounds). */
+    fun lifeChanged(old: StableRewards, new: StableRewards): Boolean = new.companions.any { (k, v) -> v.life != old.companions[k]?.life }
+
     /** ChatGPT F04: alive -> fell -> fallen -> revived -> alive …; an undone fall happens while alive and leaves it alive. */
     fun lifeStoryOk(life: List<CompanionLife>): Boolean {
         var alive = true
@@ -454,7 +457,7 @@ object Companions {
      * recovery replace): its companions only when they pass [problem] (else none: the next round rolls out again, baseline);
      * the phone's own companions (if any) are kept over it, with the phone's rollout time.
      */
-    fun forReplace(local: StableRewards, remote: StableRewards): StableRewards {
+    fun forReplace(local: StableRewards, remote: StableRewards, sameHero: Boolean = true): StableRewards {
         val ok = problem(remote) == null
         val theirs = if (ok) remote.companions else emptyMap()
         val book = theirs + local.companions
@@ -470,6 +473,9 @@ object Companions {
         // stamped on the very same rollout time and the phone has none yet. Anything else: none (a later round stamps).
         val gifts = when {
             from <= 0L -> 0L
+            // Verification r1 (ChatGPT F01, different save): another hero brings its own claims, so never the phone's stamp
+            // next to them; its own stamp when its record passes the check, else none (a later round stamps from then on).
+            !sameHero -> if (ok && remote.companionsFrom > 0L) remote.giftsFrom else 0L
             active(local) && from == local.companionsFrom && local.giftsFrom > 0L -> local.giftsFrom
             ok && remote.giftsFrom > 0L && from == remote.companionsFrom -> remote.giftsFrom
             else -> 0L
@@ -477,7 +483,7 @@ object Companions {
         val n = remote.copy(companions = book, companionsFrom = from, giftsFrom = gifts)
         if (problem(n) != null) {
             // The phone's own record as it was (its companions, rollout and stamp); never a mix with a damaged copy.
-            val mine = remote.copy(companions = local.companions, companionsFrom = if (local.companions.isEmpty()) 0L else local.companionsFrom, giftsFrom = if (local.companions.isEmpty()) 0L else local.giftsFrom)
+            val mine = remote.copy(companions = local.companions, companionsFrom = if (local.companions.isEmpty()) 0L else local.companionsFrom, giftsFrom = if (local.companions.isEmpty() || !sameHero) 0L else local.giftsFrom)
             return if (problem(mine) == null) mine else mine.copy(giftsFrom = 0L)
         }
         return if (n == remote) remote else n
