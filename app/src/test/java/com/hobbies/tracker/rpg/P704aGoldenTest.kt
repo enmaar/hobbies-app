@@ -109,7 +109,8 @@ class P704aGoldenTest {
     )
 
     @Test fun ac2_composeAndCloudAreByteEqualToTheOldRules_onEveryFormatAndPair() {
-        val heroes = (14..26).map { heroOf(it) } + fixtures() + RpgState()
+        // One hero per save format up to the current one (27 = P6-01a story save, kept in story.db: no new hero field).
+        val heroes = (14..com.hobbies.tracker.backup.BackupFormat.CURRENT).map { heroOf(it) } + fixtures() + RpgState()
         assertTrue("at least one hero per format 14-26 and the fixtures", heroes.size >= 13 + 5)
         var pairs = 0
         for (h in heroes) assertEquals("cloud", enc(legacyCloud(h)), enc(HeroSections.forCloud(h)))

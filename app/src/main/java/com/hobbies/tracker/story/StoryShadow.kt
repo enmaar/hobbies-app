@@ -3,15 +3,11 @@ package com.hobbies.tracker.story
 import android.content.Context
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Ids
-import com.hobbies.tracker.data.Status
-import com.hobbies.tracker.repo
-import com.hobbies.tracker.rpgStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.ZoneId
 
 /**
  * P6-01a, save-free part: the story engine ([StoryEngine]) on this phone's REAL hero and library, in memory only, behind
@@ -88,7 +84,7 @@ object StoryShadow {
         if (!allowed) return@withLock false
         val base = runCatching { Story.readForBackup(c) }.getOrNull() ?: StoryState()
         state = if (base.active) base else StoryRules.activate(base, scenesFromOverride?.coerceAtMost(now) ?: now)
-        desk = StoryDesk.Desk()
+        desk = StoryDesk.Desk(state.tickets)
         scenesFrom = scenesFromOverride ?: now
         _scenes.value = emptyList()
         _status.value = Report(on = true)
@@ -109,26 +105,10 @@ object StoryShadow {
         if (!cur.on || !allowed) return@withLock cur
         if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock cur
         val next = try {
-            val hero = c.rpgStore.state.value
-            val snap = c.repo.snapshotNow()
-            val items = snap.items
-            val firstLog = HashMap<java.time.LocalDate, Long>()
-            for (l in snap.logs) { val d = snap.gameDayOf(l.at); val old = firstLog[d]; if (old == null || l.at < old) firstLog[d] = l.at }
-            val zone = ZoneId.systemDefault()
-            val streak = SceneEvents.StreakDays(snap.activeDays, snap.pauseDays, snap.savedDays, snap.freeze,
-                snap.gameDayOf(now), firstLog, dayStart = { d -> d.atTime(4, 0).atZone(zone).toInstant().toEpochMilli() })
-            val events = SceneEvents.of(hero, streak)
-            val seen = items.mapNotNull { i -> StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) } }
-            val arcTitles = state.arcs.mapNotNull { it.itemId }.toSet()
-            val titles = StoryEngine.titlesToPlan(items.filter { it.status == Status.ACTIVE }.map { it.id }, arcTitles, MAX_TITLES)
-            val names = items.associate { it.id to it.title }
-            val inp = StoryEngine.Inputs(
-                triggers = StoryRules.triggers(hero), events = events, scenesFrom = scenesFrom, seen = seen, titles = titles,
-                hero = hero.name.ifBlank { "the hero" },
-                companion = hero.stable.companions.values.maxByOrNull { it.born }?.name?.ifBlank { null } ?: "the companion",
-                companionOf = { id -> hero.stable.companions[id.toString()]?.name?.ifBlank { null } },
-                titleName = { id -> names[id].orEmpty() }, now = now,
-            )
+            val g = StoryInputs.gather(c, now)
+            val inp = g.of(state, scenesFrom)
+            val titles = inp.titles
+            val events = inp.events
             val p = StoryEngine.pass(state, desk, inp, StoryEngine.MockStoryWriter) { kind -> Ids.minted(kind) }
             state = p.state; desk = p.desk
             val fresh = p.scenes().mapNotNull { (u, n) ->

@@ -159,9 +159,16 @@ import java.security.MessageDigest
  *   pack writes no section. A format-25 app would ignore the section (an exact restore would keep packs the save doesn't
  *   have, and a redo could draw from another pool), so the version goes up and those apps refuse the file. v1–v25 files
  *   still restore exactly; they say nothing about packs, so the phone's packs stay as they are (like pictures before v14).
+ * - v27 (P6-01a turn 2, D241, D243, D447, D448; save chain after P5-14b): the same layout; `extras.story` is story
+ *   version 2 (see [com.hobbies.tracker.story.StoryBackup]): a node may carry `lang`, `src` (the writer job id and validator
+ *   version that produced its text) and `panels` (its panel script), and the canon may carry `scenesFrom` (the story
+ *   engine's scene clock) and `tickets` (the story desk's writer requests: tries, stored job ids, open requests). A
+ *   format-26 app would refuse the new fields only by luck of its strict decoder and could not tell the versions apart, so
+ *   the version goes up and those apps refuse the file. v16–v26 story sections (version 1) still restore exactly: read
+ *   with P5-01's exact spelling and upgraded in memory (defaults: `lang` en, no `src`, no panels, engine off, no tickets).
  */
 object BackupFormat {
-    const val CURRENT = 26
+    const val CURRENT = 27
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -324,7 +331,8 @@ object BackupFormat {
     fun storyOf(d: BackupData): com.hobbies.tracker.story.StoryState? {
         if (d.version < STORY_SINCE) return null
         val e = d.extras[EXTRA_STORY] ?: return com.hobbies.tracker.story.StoryState()
-        return com.hobbies.tracker.story.StoryBackup.decode(e)
+        // P6-01a turn 2 (D448): formats 16–26 hold story version 1 (P5-01's spelling, upgraded on read); 27+ version 2.
+        return com.hobbies.tracker.story.StoryBackup.decode(e, d.version)
     }
 
     /**

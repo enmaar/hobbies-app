@@ -5,9 +5,8 @@ import com.hobbies.tracker.generation.GenQueue
 /**
  * P6-01a (design `master-kit/reports/P6-01_P6-04_design.md` §3.1, D240/D243): the story engine core. Pure: one [pass]
  * runs the whole loop on a canon it is handed and returns the new canon; it never reads or writes story.db, the hero,
- * a backup or the network. Save-free part of P6-01a: the caller ([StoryShadow]) keeps the result in memory only; the
- * save-chain turn adds the D241 node fields (`lang`, `src`, `panels`), `scenesFrom` in [StoryState] and the D242 text
- * result on the job wire, and then stores what this returns.
+ * a backup or the network. [StoryShadow] keeps a result in memory only; turn 2 (D447) stores it: [passStored] runs on
+ * story.db's canon (its tickets and `scenesFrom`) and [Story.reconcile] writes the result in one transaction.
  *
  * One pass, in the C03 order (a claim exists → entitlement → unlock, never the other way):
  * 1. Reconcile the recorded triggers: true finishes, encounter wins, companion falls/revivals ([StoryRules.triggers])
@@ -106,10 +105,28 @@ object StoryEngine {
             s = r.state; desk = r.desk
             when (r.outcome) { StoryDesk.Outcome.STORED -> stored++; StoryDesk.Outcome.REFUSED, StoryDesk.Outcome.GAVE_UP -> { refused++; codes += r.codes } ; else -> {} }
         }
-        val (s3, u2) = StoryRules.reconcile(s, triggers, emptyList(), inp.now)
+        val (s3r, u2) = StoryRules.reconcile(s, triggers, emptyList(), inp.now)
+        // D447: the canon carries its desk (text, `src` and tickets change together).
+        val s3 = desk.into(s3r).sorted()
         StoryRules.problem(s3)?.let { throw StoryError("engine:$it") }
         StoryRules.transitionProblem(s0, s3)?.let { throw StoryError("engine:$it") }
         return Pass(s3, desk, (u1 + u2).sortedWith(compareBy({ it.at }, { it.id })), plan.added.size, stored, refused, codes.distinct().sorted())
+    }
+
+    /**
+     * P6-01a turn 2 (D447): the same [pass] on a stored canon: the desk is the canon's own tickets, the scene clock is its
+     * own `scenesFrom`, and the result carries the tickets back, so the caller stores text, tickets and unlocks in one
+     * write. A canon whose engine is off (`scenesFrom` 0) is returned unchanged.
+     */
+    fun passStored(s0: StoryState, inp: Inputs, writer: Writer, mint: (String) -> String): Pass {
+        if (!s0.active || s0.scenesFrom <= 0) return Pass(s0, StoryDesk.Desk(s0.tickets), emptyList(), 0, 0, 0, emptyList())
+        return pass(s0, StoryDesk.Desk(s0.tickets), inp.copy(scenesFrom = s0.scenesFrom), writer, mint)
+    }
+
+    /** Switches the engine on for a stored canon (D243 `scenesFrom`, set once; the story is switched on too if it wasn't). */
+    fun switchOn(s: StoryState, scenesFrom: Long): StoryState {
+        val a = StoryRules.activate(s, scenesFrom)
+        return if (a.scenesFrom > 0) a else a.copy(scenesFrom = scenesFrom.coerceAtLeast(1))
     }
 
     // ------------------------------------------------------------------------------- choices and branch cancel (FQ09)
@@ -125,6 +142,12 @@ object StoryEngine {
         val (s1, cancelled) = StoryRules.choose(s, choiceId, option, now)
         val (d1, jobs) = StoryDesk.cancel(desk, cancelled)
         return Chosen(s1, d1, cancelled, jobs)
+    }
+
+    /** [choose] on a stored canon (D447): its own tickets are the desk, and the closed tickets go back into the canon. */
+    fun chooseStored(s: StoryState, choiceId: String, option: String, now: Long): Chosen {
+        val c = choose(s, StoryDesk.Desk(s.tickets), choiceId, option, now)
+        return c.copy(state = c.desk.into(c.state).sorted())
     }
 
     /** Where queued story jobs are cancelled. In memory now; the P4-13 queue once story jobs exist there (P6-01b). */
