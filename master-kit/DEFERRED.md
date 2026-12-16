@@ -635,6 +635,13 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
 - Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
 
+## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
+- **Before `msFrom` is ever stamped (numbers card):** milestones judge the current boss %; freeze the denominator per run (or record the crossing log) so a metadata change (e.g. fewer total chapters) grants nothing new (design §3.3/AC3); give milestone cards their vault line / calm handling (D187/D188, §3.8) and a celebration; stamp `msFrom` from a fixed owner value so an exact restore of an older file can't switch them off silently. (Reviews A-F2, B-F5.)
+- **P5-13:** record `ref`s are not unique (an Undo + redo, a milestone redo, two reconciles at one seq); use the list position or (ref, at) as the key, never `ref` alone. (Review A-F7.)
+- ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D337): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
+- **Closeout review lows:** Hobbies Test backups made by the earlier P5-11 test builds in the not-yet-noted window are refused at restore (test app only); `Cards.note` in `replaceFromCloud` sits outside the `try` (pure, no data risk) and its log line comes before the write; an online replace with a sticker the album migration trades away leaves a paired album use + import gain (provenance noise); reconcile refs `reconcile:<seq>#n` repeat (P5-13: never key on them); a hero with odd counts never rolls out (Ultimate Bug Check: confirm none in the isolated real-save copy).
+- Back-filled `kill` records carry no tier (`pull` null): the ledger doesn't keep it; shown as "odds unknown". (Review B-F2.)
+
 ## P6-02p (cinematic proof), review lows, 2026-12-15 (for the real P6-02b/P6-03 build)
 - The confetti decision reads the burst animation during composition (whole reveal recomposes for 1.4 s); read it in a layer.
 - The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
@@ -650,3 +657,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - A title shared to the web app is lost when you first have to sign in by email link (the link opens a new page); the pairing-code sign-in keeps it.
 - JavaScript trim() and Kotlin trim() differ on a few control characters (U+001C-U+001F, U+FEFF) in tag and search folding; no practical effect.
 - Gradle does not list `test-fixtures/` as an input of `testDebugUnitTest`: a fixture-only change can leave the shared-case tests up to date (not re-run) locally or from a build cache. Declare the folder as a test input in `app/build.gradle.kts` (owner-merged file).
+
+## P7-05a2 (web What now, lengths, stats; LOW, D342)
+- Moment order and `setAside` are copied in `web/library.js`, `look.js`, `whatnow.js`, `stats.js` instead of one shared
+  import; equivalent today, could drift.
+- `web/lengths.js lengthOf` reads a badly shaped `length` leniently (truncates non-integer minutes, drops a bad episode
+  list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
+- Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
+  clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.

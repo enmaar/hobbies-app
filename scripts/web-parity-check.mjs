@@ -7,6 +7,9 @@ import * as look from "../web/look.js";
 import * as lib from "../web/library.js";
 import * as tags from "../web/tags.js";
 import * as hist from "../web/history.js";
+import * as len from "../web/lengths.js";
+import * as wn from "../web/whatnow.js";
+import * as stats from "../web/stats.js";
 
 const fx = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases.json", import.meta.url), "utf8"));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -50,5 +53,40 @@ check("last 7 game days", hist.lastDays(logs, () => "Europe/Brussels", base, 7).
   [["2026-12-14", 1, 10], ["2026-12-13", 2, 5]]);
 check("sessions of a title", hist.sessionsOf(logs, "1").map((l) => l.at), [base, base - 10 * 3600000]);
 
-console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions)` : `${fail} FAILURES of ${ran}`);
+// P7-05a2: lengths, What now, stats (test-fixtures/p7-05a/web-cases-2.json; the phone runs P705a2FixtureTest).
+const f2 = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases-2.json", import.meta.url), "utf8"));
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+// The main world (top level) and the boundary worlds (f2.worlds) run the same checks.
+function world(w, tag) {
+  const byId = new Map(w.items.map((i) => [i.id, i]));
+  const T0 = w.now;
+  for (const c of w.lengths) {
+    const i = byId.get(c.id);
+    const l = len.left(i, T0);
+    check(`${tag} length ${i.title}`, { id: c.id, whole: len.whole(i, T0), left: { ...l, text: l.left ? len.text(l.left) : null },
+      episodes: i.type === "ANIME" || i.type === "SERIES" ? len.episodes(i, len.whole(i, T0)) : null, group: len.lengthGroup(i), fraction: len.fraction(i),
+      almostDone: wn.almostDone(i, T0), lines: len.lines(i, T0) }, c);
+  }
+  for (const c of w.library) check(`${tag} library length ${JSON.stringify(c.filter)}`, lib.apply(w.items, c.filter).map((i) => i.id), c.ids);
+  for (const c of w.steps) { const i = byId.get(c.id); check(`${tag} story ${i.title}`, { id: c.id, story: wn.story(i), stepNeed: wn.stepNeed(i) }, c); }
+  for (const c of w.whatnow) {
+    const r = wn.rank(w.items, w.logs, c.ask, c.now, f2.tz, c.hidden, c.bedtime);
+    check(`${tag} what now ${JSON.stringify(c.ask)} bed ${c.bedtime} @${c.now}`, r.map((x) => ({ id: x.item.id, reasons: x.reasons, ok: true })),
+      c.ranked.map((x, n) => ({ id: x.id, reasons: x.reasons, ok: r[n] != null && near(r[n].score, x.score) })));
+  }
+  for (const c of w.quick) check(`${tag} quick pick ${c.smart} ${c.out} bed ${c.bedtime} @${c.now}`, wn.quickPick(w.items, w.logs, c.smart, c.out, c.bedtime, c.now, f2.tz), c.pick);
+  for (const c of w.stats) {
+    const sm = stats.summary(c.period, w.items, w.logs, c.today, f2.tz, T0);
+    check(`${tag} stats ${c.period} ${c.today}`, { summary: sm, line: stats.timeLine(sm.time) }, { summary: c.summary, line: c.line });
+  }
+}
+world({ ...f2, now: f2.whatnow[0].now }, "main");
+for (const w of f2.worlds) world(w, w.name);
+for (const c of f2.fmt) check(`fmt ${c.m}`, len.fmt(c.m), c.fmt);
+const T0 = f2.whatnow[0].now;
+// Web-only: a `length` that isn't an object is read as none (the web never trusts a badly shaped row).
+check("length not an object", len.whole({ id: 1, type: "GAME", hoursPlayed: 1, percent: 0, length: "x" }, T0), null);
+check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: false }), wn.bedtimeOf({ bedtimeHour: 23, bedtimeMinute: 5 })], [1350, null, 1385]);
+
+console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats)` : `${fail} FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;
