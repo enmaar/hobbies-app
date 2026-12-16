@@ -16,8 +16,8 @@ const USAGE = { input_tokens: 2600, input_tokens_details: { text_tokens: 300, im
 let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
-const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1" };
+const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -92,6 +92,7 @@ test("each envelope: the card amount, 2 tries, exact words, written once ever (a
     try {
       const v = FIRST[name];
       await rejects(approveEnvelope(j.admin, { ownerWords: " ", source: "x", variant: v }), /exact words/, name + " empty words");
+      // D204 and D332 share the same words; their envelopes stay apart by variant, category and the once-only write.
       for (const other of Object.values(WORDS).filter((w) => w !== WORDS[name]))
         await rejects(approveEnvelope(j.admin, { ownerWords: other, source: "x", variant: v }), new RegExp(`aren't the owner's ${r.decision.id} words`), name + " another card's words");
       const second = await j.as("fin_owner_admin");
@@ -226,6 +227,38 @@ test("the output cache: sealed, only lab-send's key opens it, a changed file is 
   const o = out(), c = out();
   for (const n of ["b-ink-wyrm-st1.png", "c2-form3.png", `hero-${HERO_PICK}.png`, "results.json", "paid-provenance.json"]) writeFileSync(join(o, n), png);
   eq(cacheOut(o, c, KEY), 2, "only boss/companion pictures are cached (never the hero look or the records)");
+});
+
+test("D332 stage-2 repaint: own envelope, draws on the first run's stage 1 from the cache, never pays from D330 or D204", async () => {
+  const jobs = loadJobs(".", undefined, { variant: "p5-07b-r2" });
+  eq(jobs.length, 6, "6 repaints");
+  ok(jobs.every((x) => x.refs.length === 1 && x.refs[0] === `@output:${x.key.replace("-st2-r2", "-st1")}` && x.size === "1024x1536"), "each from its own stage 1, portrait");
+  ok(jobs.every((x) => /badly beaten/.test(x.prompt) && /no gore/.test(x.prompt)), "dramatic, mature damage, no gore");
+  const raw = JSON.parse(readFileSync("lab/p5-07b/jobs-r2.json", "utf8")).jobs;
+  let threw = false; try { checkJobs(raw.map((x, i) => i ? x : { ...x, refs: ["@output:b-pixel-behemoth-st1"] }), "p5-07b-r2"); } catch { threw = true; }
+  ok(threw, "accepted a repaint from another boss's stage 1");
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.boss, source: "test", variant: "p5-07b" });
+    await approveEnvelope(j.admin, { ownerWords: WORDS.wardrobe, source: "test", variant: "p5-05b-r1" });
+    const none = fakeOpenAI();
+    await rejects(generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss_redo/, "no D332 yet");
+    eq(none.calls.length, 0, "D330/D204 never pay for it");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.bossRedo, source: "test", variant: "p5-07b-r2" });
+    // First boss run made stage 1 pictures and kept them in the cache; a fresh runner gets them back.
+    const d1 = out(), cache = out();
+    await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
+    eq(cacheOut(d1, cache, KEY), 12, "first run cached");
+    const d2 = out(); eq(cacheIn(cache, d2, KEY), 12, "back on the new runner");
+    const f = fakeOpenAI();
+    const res = await generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(res.filter((r) => r.status === "settled").length, 6, "6 repaints settled");
+    ok(f.calls.every((c) => c.form && c.form.getAll("image[]").length === 1), "each with its stage 1 attached");
+    eq(cacheOut(d2, out(), KEY), 18, "repaints are cached too");
+    const without = fakeOpenAI();
+    const r3 = await generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: without, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r3.every((r) => r.status === "already_done"), "not paid again"); eq(without.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
 });
 
 await run("p5-paid");
