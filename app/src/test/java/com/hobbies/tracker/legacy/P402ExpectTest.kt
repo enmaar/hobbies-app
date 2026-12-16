@@ -175,4 +175,27 @@ class P402ExpectTest {
         assertEquals("+d:ready", P402Expect.vaultDiff(vault, vault.copy(entries = vault.entries + line("d", v.READY))))
         assertEquals("b:ready->revoked", P402Expect.vaultDiff(vault, with(1, vault.entries[1].copy(state = v.REVOKED))))
     }
+
+    @Test fun d437_theScreenNeverRevealsASecretOrHintSmallLine() {
+        val v = com.hobbies.tracker.rpg.Vault
+        for (lvl in listOf(v.SECRET, v.HINT)) {
+            val secret = vault.copy(entries = vault.entries + line("s", v.READY).copy(level = lvl))
+            assertEquals(null, P402Expect.screenSteps(secret, v.reveal(secret, setOf("s"))))
+        }
+    }
+
+    @Test fun d437_anExactRestoreHidesTheFilesBigMomentsAndARecoveryDoesNot() {
+        val v = com.hobbies.tracker.rpg.Vault
+        val withBig = vault.copy(entries = vault.entries + line("late", v.READY, big = true).copy(at = 99))
+        val hidden = P402Expect.afterRestoreVault(withBig, "50 restore")
+        assertEquals(v.REVEALED, hidden.entries.first { it.id == "b" }.state) // big, earned before the mark
+        assertEquals(v.READY, hidden.entries.first { it.id == "late" }.state) // big, earned after the mark
+        assertEquals(v.WAITING, hidden.entries.first { it.id == "a" }.state) // small lines are not touched
+        assertEquals(withBig, P402Expect.afterRestoreVault(withBig, "50 recovery"))
+        assertEquals(withBig, P402Expect.afterRestoreVault(withBig, "none"))
+        assertEquals(withBig, P402Expect.afterRestoreVault(withBig, null))
+        // A restore that failed to hide a file's big moment is refused (a backward step from the expected hidden vault).
+        assertEquals("woken:0 revealed:0", P402Expect.screenSteps(hidden, hidden))
+        assertEquals(null, P402Expect.screenSteps(hidden, withBig))
+    }
 }
