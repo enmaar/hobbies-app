@@ -39,6 +39,8 @@ object Story {
     suspend fun reconcile(c: Context): List<UnlockRecord> = fixedCodes {
         val guard = com.hobbies.tracker.backup.RestoreGuard
         if (!exists(c)) return@fixedCodes emptyList()
+        // Closeout review N1: while a restore (or a needed recovery) holds the guard, nothing to do (no "restore-active" error).
+        if (guard.active) return@fixedCodes emptyList()
         upgradeIfNeeded(c)
         // Read the hero and titles of THIS save: a restore that starts after this point bumps the generation, and the
         // result is then dropped inside the lock (a restore replaces the canon under the same lock), so chapters owed

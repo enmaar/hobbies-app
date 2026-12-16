@@ -97,6 +97,10 @@ all 13 passed after the fixes.
 - Kept as **mandatory P6-01b activation prerequisites** (DEFERRED "P6-01a turn 2"): the paid writer's per-node try limit
   comes from the non-rewindable journal (not the restorable tickets), and orphan OPEN tickets are closed on start-up.
 
+**Closeout verification (D110, fresh reviewer, high effort): 9.3, ACCEPT**, F01–F05 all fixed, no data-loss, corruption,
+restore, update or signing finding; hooks and device-check expectations unchanged. N1 (low) applied: `Story.reconcile`
+returns early while the restore guard is on instead of raising `restore-active`. N2 (info) in DEFERRED.
+
 ### Final evidence (F04)
 - Local, final code: full unit suite **2,275 tests, 0 failures, 10 skipped**; `check-story-wall.sh`, `check-test-hooks.sh`,
   `ids-check.mjs` (300 PASS) green.
