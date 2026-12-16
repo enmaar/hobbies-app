@@ -2702,7 +2702,8 @@ p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "
 # Part 1, still: the demo history (in memory only) with the hall held still: counts and a screenshot of every tab.
 hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,still=1 > /dev/null
 sleep 3; echo "P6-08p: app memory after the demo switch: $(adb shell dumpsys meminfo "$PKG" | grep -E 'TOTAL PSS|Native Heap  |Java Heap|Graphics' | tr -s ' ' | tr -d '\r' | tr '\n' '|')"
-adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+# Screenshots at the emulator's own small size: its software GPU needs seconds per frame of this screen, and at
+# 720x1440 it lost the device in some runs (larger owner screenshots were taken once and kept in the project files).
 museum_route 6
 b=$(hook --es test_p608p get)
 p608p "13 trophies in the demo trophy room" "$(val "$b" TROPHIES)" "13"
@@ -2732,6 +2733,8 @@ for tb in HALLS JOURNAL COLLECTIONS; do
   [ "$tb" = HALLS ] && { hook --es test_p608p set:scroll=9 > /dev/null; sleep 4; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
   if ! timeout 15 adb get-state > /dev/null 2>&1; then p608p_lost "screenshots, tab $tb"; break; fi
 done
+fi
+if [ "$p608p_alive" = 1 ]; then
 r=$(hook --es test_p608p get)
 p608p "the card gallery shows owned cards" "$([ "$(val "$r" CARDS)" -gt 0 ] && echo yes || echo "$(val "$r" CARDS)")" "yes"
 hook --es test_p608p set:tab=JOURNAL,filter=all > /dev/null; museum_route 3
@@ -2747,9 +2750,8 @@ check p608p-looks
 # Part 2, motion (last, so a lost device cannot cost the screenshots). force=1: the hall moves also in quiet hours (a
 # night run is CALM, still by design); Motion Off still wins over it. Control first, at the hall on screen (review A1).
 # The emulator's software GPU needs seconds per frame of this screen and goes away under minutes of motion, so the
-# motion runs at the small default screen size, only for a few seconds, and frames are counted over 12 s (a phone
+# motion runs only for a few seconds, and frames are counted over 12 s (a phone
 # draws ~60 a second). No recording: at this frame rate it would show nothing.
-adb shell wm size reset; adb shell wm density reset; sleep 3
 hook --es test_p608p set:tab=TROPHIES,top=1,still=0,force=1 > /dev/null
 museum_route 4
 a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 12; b=$(val "$(hook --es test_p608p get)" FRAMES)
