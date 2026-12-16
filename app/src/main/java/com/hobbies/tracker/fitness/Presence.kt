@@ -17,6 +17,10 @@ object Presence {
     const val RETRY_MS = 10 * 60_000L
     const val JITTER_MS = 5 * 60_000L
     const val EXPIRY_MS = 4 * 60 * 60_000L
+    /** P7-09 BAT-1: a write that keeps failing is retried more and more slowly, at most this far apart ... */
+    const val RETRY_MAX_MS = 2 * 60 * 60_000L
+    /** ... and given up this long after the stay began (the stay record stays; the next re-arm closes it, no reading). */
+    const val RETRY_GIVE_UP_MS = 24 * 60 * 60_000L
     /** One-tap check (V2): a reading counts within this distance and accuracy. */
     const val CHECK_RADIUS_M = 150.0
     const val CHECK_ACCURACY_M = 100f
@@ -74,6 +78,28 @@ object Presence {
         if (r.confirmsOutside) return Next.Close
         // A confirmed reading inside: counts once the stay reached its time (measured to THIS reading, never to a callback).
         return if (now >= old.enteredAt + STAY_MS) Next.Count(dayOf(old)) else Next.Wait(old.copy(pendingExit = null), old.enteredAt + STAY_MS)
+    }
+
+    /**
+     * P7-09 BAT-1 (DEFERRED "Closeout B L1"): when to try again after a failed write for a stay that began at [enteredAt],
+     * or null to stop. Every 10 minutes while the stay can still count; after that the wait grows with the time already
+     * spent (about doubling each try, at most [RETRY_MAX_MS]); after [RETRY_GIVE_UP_MS] no alarm at all. Decided from
+     * [enteredAt] alone, so no counter is stored (no save-format change).
+     */
+    fun retryAt(enteredAt: Long, now: Long): Long? {
+        val age = now - enteredAt
+        if (age >= RETRY_GIVE_UP_MS) return null
+        val wait = if (age <= EXPIRY_MS) RETRY_MS else (age - EXPIRY_MS).coerceIn(RETRY_MS, RETRY_MAX_MS)
+        return now + wait
+    }
+
+    /**
+     * P7-09 BAT-1/BAT-2: does the decision for this event need a location reading at all? No for an exit or alarm without
+     * an open stay (driving past a spot) and for an alarm on a stay past [EXPIRY_MS] (it closes whatever the reading says).
+     */
+    fun needsReading(kind: String, old: PresenceBody?, now: Long): Boolean = when (kind) {
+        "enter" -> false
+        else -> old != null && (kind == "exit" || now - old.enteredAt <= EXPIRY_MS)
     }
 
     /** Metres between two points (haversine; good to well under a metre at these distances). */

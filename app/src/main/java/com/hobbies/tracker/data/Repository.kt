@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -56,9 +57,17 @@ class Repository(
         val app = context.applicationContext as? com.hobbies.tracker.HobbiesApp
         if (app == null) emit(null) else emitAll(app.rpg.state)
     }
-    /** Worked out off the main thread: the B03a freeze walk reads the whole history (and migrates an older hero once). */
+    /**
+     * Worked out off the main thread: the B03a freeze walk reads the whole history (and migrates an older hero once).
+     * P7-09 PERF-1: ONE shared copy for the whole app. Before, every screen and widget that collected it ran its own full
+     * titles + history query and history walk on every change (about a dozen at once). Shared while anyone collects it and
+     * for 5 s after (a screen turn or tab switch doesn't start it again); the last value is dropped when nobody collects
+     * (replay expiry 0), so a later collector never sees an old one first. Every collector is a long-lived screen or widget
+     * collector; one-off reads use [snapshotNow], which always reads the database itself.
+     */
     val snapshot: Flow<Snapshot> = combine(allItems, allLogs, prefs.flow, heroFlow) { i, l, p, h -> withSavedDays(Snapshot(i, l, p.streakFreeze, p.choseHobby, PauseDays.of(p)), h, p.dayRuleAt) }
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
     fun item(id: Long): Flow<Item?> = items.byId(id)
     suspend fun get(id: Long) = items.get(id)

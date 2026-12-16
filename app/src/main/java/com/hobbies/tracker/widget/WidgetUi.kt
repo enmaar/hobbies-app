@@ -24,6 +24,7 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.padding
+import androidx.glance.layout.height
 import androidx.glance.layout.size
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -78,24 +79,34 @@ internal fun coverAction(c: Context, item: Item, s: Settings): Action =
 
 internal fun plusAction(item: Item): Action = actionRunCallback<PlusOneAction>(actionParametersOf(PlusOneAction.KEY to item.id))
 
+/** P7-09 A11Y-2: the smallest thing a finger has to hit (home-screen widgets get no touch expansion). */
+internal val WidgetTouch = 48.dp
+
+/**
+ * The round +1. P7-09 A11Y-2: the circle keeps its size and look, but sits in a clickable box of at least 48 dp, and
+ * TalkBack hears "Add 1 chapter to <title>".
+ */
 @Composable
 internal fun PlusCircle(item: Item, accent: Color, size: Dp = 40.dp) {
-    Box(
-        modifier = GlanceModifier.size(size).cornerRadius(size / 2).background(accent).clickable(plusAction(item)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(ImageProvider(R.drawable.ic_plus), contentDescription = item.type.plusLabel, colorFilter = ColorFilter.tint(cp(WBg)), modifier = GlanceModifier.size(size * 0.55f))
+    val hit = if (size < WidgetTouch) WidgetTouch else size
+    Box(modifier = GlanceModifier.size(hit).clickable(plusAction(item)), contentAlignment = Alignment.Center) {
+        Box(modifier = GlanceModifier.size(size).cornerRadius(size / 2).background(accent), contentAlignment = Alignment.Center) {
+            Image(ImageProvider(R.drawable.ic_plus), contentDescription = com.hobbies.tracker.ui.screens.plusSpoken(item.type.plusLabel, item.title),
+                colorFilter = ColorFilter.tint(cp(WBg)), modifier = GlanceModifier.size(size * 0.55f))
+        }
     }
 }
 
+/** Undo after a +1. P7-09 A11Y-2: the pill keeps its look inside a 48 dp tall clickable box. */
 @Composable
 internal fun UndoPill(label: String?, accent: Color) {
-    Box(
-        modifier = GlanceModifier.cornerRadius(14.dp).background(accent.copy(alpha = 0.22f)).clickable(actionRunCallback<UndoAction>())
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("✓ ${label ?: "Added"} · Undo", style = style(accent, 12, true), maxLines = 1)
+    Box(modifier = GlanceModifier.height(WidgetTouch).clickable(actionRunCallback<UndoAction>()), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = GlanceModifier.cornerRadius(14.dp).background(accent.copy(alpha = 0.22f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✓ ${label ?: "Added"} · Undo", style = style(accent, 12, true), maxLines = 1)
+        }
     }
 }
 

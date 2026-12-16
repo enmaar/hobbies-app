@@ -246,7 +246,7 @@ private fun CompactCard(moment: Moment, item: Item?, info: CardInfo, actions: Ca
             ProgressBarLine(v, accent, 4.dp, caption = false)
         }
         Spacer(Modifier.width(10.dp))
-        PlusButton(item.type.plusLabel.substringBefore(' '), accent, onLongClick = { actions.amount(item) }) { actions.plus(item) }
+        PlusButton(item.type.plusLabel.substringBefore(' '), accent, onLongClick = { actions.amount(item) }, title = item.title, step = item.type.plusLabel) { actions.plus(item) }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More for ${item.title}", tint = C.Muted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = C.Surface2) {
@@ -334,7 +334,7 @@ private fun NormalCard(moment: Moment, item: Item?, info: CardInfo, actions: Car
 private fun CardButtons(item: Item, info: CardInfo, actions: CardActions, accent: Color, wrap: Boolean) {
     if (!wrap) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }) { actions.plus(item) }
+            PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }, title = item.title) { actions.plus(item) }
             Spacer(Modifier.weight(1f))
             AppButton(item, actions)
             TimerButton(item, info, actions)
@@ -346,7 +346,7 @@ private fun CardButtons(item: Item, info: CardInfo, actions: CardActions, accent
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box(Modifier.align(Alignment.CenterVertically)) {
-                PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }) { actions.plus(item) }
+                PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }, title = item.title) { actions.plus(item) }
             }
             Row(Modifier.align(Alignment.CenterVertically)) {
                 AppButton(item, actions)
@@ -395,7 +395,7 @@ private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: Card
             ProgressBarLine(v, accent, 8.dp, caption = true)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }) { actions.plus(item) }
+                PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }, title = item.title) { actions.plus(item) }
                 Spacer(Modifier.weight(1f))
                 AppButton(item, actions)
                 TimerButton(item, info, actions)

@@ -197,9 +197,13 @@ class MomentWidget : GlanceAppWidget() {
                     }
                     Spacer(GlanceModifier.defaultWeight())
                     if (item != null) {
+                        // P7-09 A11Y-2: the small Undo keeps its look inside a 48 dp clickable box.
                         if (st.undoVisible) Box(
-                            modifier = GlanceModifier.cornerRadius(14.dp).background(Color(0xCC130F1A)).clickable(androidx.glance.appwidget.action.actionRunCallback<UndoAction>()).padding(horizontal = 8.dp, vertical = 5.dp),
-                        ) { Text("Undo", style = style(accent, 11, true)) }
+                            modifier = GlanceModifier.size(WidgetTouch).clickable(androidx.glance.appwidget.action.actionRunCallback<UndoAction>()),
+                            contentAlignment = Alignment.TopEnd,
+                        ) {
+                            Box(modifier = GlanceModifier.cornerRadius(14.dp).background(Color(0xCC130F1A)).padding(horizontal = 8.dp, vertical = 5.dp)) { Text("Undo", style = style(accent, 11, true)) }
+                        }
                         else PlusCircle(item, accent, 34.dp)
                     }
                 }
