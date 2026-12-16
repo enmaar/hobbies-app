@@ -391,7 +391,8 @@ private fun BuildUp(kind: String, build: Celebration.Build, color: Color, progre
             )
             Spacer(Modifier.height(16.dp))
             com.hobbies.tracker.ui.components.SecondaryButton("Skip", onSkip)
-            Spacer(Modifier.height(24.dp))
+            // Emulator recording: the app's bottom bar sits above this layer, so the button stays clear of it.
+            Spacer(Modifier.height(128.dp))
         }
     }
 }
