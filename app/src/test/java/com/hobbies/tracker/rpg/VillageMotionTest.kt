@@ -181,6 +181,75 @@ class VillageMotionTest {
         s.reset(); assertEquals(0, s.count())
     }
 
+    @Test fun a_tap_lands_where_the_picture_shows_it() {
+        assertEquals(0f, VillageMotion.tapToWorld(0f, 0f, 1080f), 0f)
+        assertEquals(VIEW_W, VillageMotion.tapToWorld(0f, 1080f, 1080f), 0.01f)
+        assertEquals(700f + VIEW_W / 2, VillageMotion.tapToWorld(700f, 540f, 1080f), 0.01f)
+        assertEquals(700f, VillageMotion.tapToWorld(700f, 10f, 0f), 0f) // no size yet: nothing moves
+    }
+
+    @Test fun the_map_has_home_in_front_regions_far_and_locked_places_by_rule() {
+        val open = VillageMotion.mapPlaces(4, gateLocked = false)
+        val locked = VillageMotion.mapPlaces(4, gateLocked = true)
+        assertEquals(open.map { it.id }, locked.map { it.id }) // derived, stable ids
+        assertEquals(open.size, open.map { it.id }.toSet().size)
+        val home = open.single { it.kind == VillageMotion.Kind.HOME }
+        assertTrue("home is the nearest place", open.all { it === home || it.y < home.y })
+        assertEquals(4, home.tier)
+        assertTrue(open.all { it.x in 0f..VIEW_W && it.y in VillageMotion.HORIZON..VillageMotion.VIEW_H })
+        assertTrue(locked.single { it.id == "rgn:east-gate" }.locked)
+        assertFalse(open.single { it.id == "rgn:east-gate" }.locked)
+        // Two regions stay locked whatever the gate chip says (spoiler wall shown at all times in the proof).
+        assertEquals(2, open.count { it.locked })
+        // Depth: far is smaller, near is full size.
+        assertTrue(VillageMotion.depthScale(VillageMotion.HORIZON) < VillageMotion.depthScale(300f))
+        assertEquals(1f, VillageMotion.depthScale(VillageMotion.VIEW_H), 1e-6f)
+        assertTrue(VillageMotion.placeHeight(home) > VillageMotion.placeHeight(open.first { it.kind == VillageMotion.Kind.HOUSE }))
+    }
+
+    @Test fun a_tap_on_a_place_selects_it_and_the_nearer_place_wins() {
+        val places = VillageMotion.mapPlaces(5, gateLocked = true)
+        val home = places.single { it.id == "bld:home" }
+        assertEquals("bld:home", VillageMotion.hit(places, home.x, home.y - VillageMotion.placeHeight(home) / 2)?.id)
+        for (p in places) assertEquals(p.id, VillageMotion.hit(places, p.x, p.y - 4f)?.id)
+        assertNull(VillageMotion.hit(places, 5f, 5f)) // the sky
+        assertNull(VillageMotion.hit(places, home.x, home.y + 40f)) // below the home
+        // An overlap: a point inside both a far region's box and the nearer cottage's box picks the cottage.
+        val cottage = places.single { it.id == "bld:neighbour-west" }
+        val far = places.single { it.id == "rgn:reading-hill" }
+        val y = cottage.y - VillageMotion.placeHeight(cottage) + 2f
+        if (y in far.y - VillageMotion.placeHeight(far)..far.y + 8f) assertEquals(cottage.id, VillageMotion.hit(places, (cottage.x + far.x) / 2, y)?.id)
+    }
+
+    @Test fun the_map_camera_pushes_in_gently_and_never_past_the_edges() {
+        assertEquals(VillageMotion.MAP_HOME_CAM, VillageMotion.mapCamFor(null))
+        for (p in VillageMotion.mapPlaces(5, false)) {
+            val c = VillageMotion.mapCamFor(p)
+            assertTrue(c.zoom > 1f && c.zoom < 1.5f)
+            val halfW = VIEW_W / (2 * c.zoom); val halfH = VillageMotion.VIEW_H / (2 * c.zoom)
+            assertTrue(c.fx - halfW >= -0.01f && c.fx + halfW <= VIEW_W + 0.01f)
+            assertTrue(c.fy - halfH >= -0.01f && c.fy + halfH <= VillageMotion.VIEW_H + 0.01f)
+        }
+        var cam = VillageMotion.MAP_HOME_CAM
+        val target = VillageMotion.mapCamFor(VillageMotion.mapPlaces(5, false).first())
+        repeat(200) { cam = VillageMotion.follow(cam, target, 1f / 30f) }
+        assertEquals(target.zoom, cam.zoom, 0.01f); assertEquals(target.fx, cam.fx, 0.1f)
+    }
+
+    @Test fun map_spirits_and_cloud_shadows_stay_on_the_ground() {
+        for (i in 0 until 300) {
+            val v = VillageMotion.mapVillager(i, 7f)
+            val y = VillageMotion.mapLaneY(v.lane)
+            assertTrue(v.x in 0f..VIEW_W && y > VillageMotion.HORIZON && y <= VillageMotion.VIEW_H)
+        }
+        for (i in 0 until 3) for (t in listOf(0f, 50f, 999f)) {
+            val (x, y, r) = VillageMotion.cloudShadow(i, t)
+            assertTrue(x in -200f..VIEW_W + 200f && y > VillageMotion.HORIZON && r > 0f)
+        }
+        // Clouds drift.
+        assertTrue(VillageMotion.cloudShadow(0, 0f).first != VillageMotion.cloudShadow(0, 5f).first)
+    }
+
     @Test fun the_village_page_exists_only_in_the_hobbies_test() {
         assertEquals("village", SettingsRoutes.pageKey("village", isTest = true, workshopOn = false))
         assertNull(SettingsRoutes.pageKey("village", isTest = false, workshopOn = true))

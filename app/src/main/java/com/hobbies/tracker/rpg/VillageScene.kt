@@ -189,9 +189,11 @@ object VillageScene {
         for (p in places.sortedBy { if (it.back) 0 else 1 }) {
             when (p.kind) {
                 Kind.HOME, Kind.HOUSE -> {
-                    val b = art.house(p.tier) ?: continue
-                    val hh = HOUSE_H * p.scale; val ww = b.width * hh / b.height
+                    val hh = HOUSE_H * p.scale
                     val bottom = if (p.back) GROUND_TOP + 22f else PATH_TOP + 4f
+                    // Missing picture: a simple code-drawn house, never a gap (design §3.8, review).
+                    val b = art.house(p.tier) ?: run { codeHouse(c, p.x, bottom, hh); null } ?: continue
+                    val ww = b.width * hh / b.height
                     hp.colorFilter = if (p.back) haze else null
                     c.drawBitmap(b, null, RectF(p.x - ww / 2, bottom - hh, p.x + ww / 2, bottom), hp)
                     hp.colorFilter = null
@@ -259,6 +261,13 @@ object VillageScene {
         0.08f, 0.08f, 0.08f, 0f, 30f,
         0f, 0f, 0f, 0.92f, 0f,
     ))
+
+    private fun codeHouse(c: Canvas, x: Float, bottom: Float, h: Float) {
+        val w = h * 0.9f
+        c.drawRect(x - w * 0.35f, bottom - h * 0.55f, x + w * 0.35f, bottom, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB8A07C.toInt() })
+        c.drawPath(Path().apply { moveTo(x - w * 0.45f, bottom - h * 0.52f); lineTo(x, bottom - h * 0.92f); lineTo(x + w * 0.45f, bottom - h * 0.52f); close() },
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5A4A78.toInt() })
+    }
 
     /** Code-drawn gate (no lab picture, e.g. outside the Hobbies Test): a simple torii. */
     internal fun torii(c: Canvas, x: Float, bottom: Float, locked: Boolean) {
