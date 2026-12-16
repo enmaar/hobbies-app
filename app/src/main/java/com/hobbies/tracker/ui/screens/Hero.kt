@@ -110,11 +110,11 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val prefs by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     val s = snap
+    // P7-09 PERF-5: the full hero derivation runs off the main thread; the screen keeps the last hero while a new one is worked out.
+    val computed = rememberHero(s, st, prefs.unlocked, prefs.streakFreeze, "hero screen")
     if (st.cls == null) { ClassPicker(padding); return }
     if (s == null) return
-    val result = remember(st, s, prefs.unlocked, prefs.streakFreeze) {
-        runCatching { Rpg.hero(s, st, prefs.unlocked, prefs.streakFreeze) }.onFailure { CrashLog.error(ctx, "hero screen", it) }
-    }
+    val result = computed ?: return
     val hero = result.getOrNull() ?: run { HeroError(padding, result.exceptionOrNull()); return }
     // B15: the open part survives leaving the tab, rotation and the app being closed in the background.
     var sectionKey by rememberSaveable { mutableStateOf(HeroSection.OVERVIEW.key) }
