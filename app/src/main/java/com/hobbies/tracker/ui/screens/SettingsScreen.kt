@@ -120,6 +120,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     NOTIFICATIONS("notifications", "Notifications", Icons.Outlined.NotificationsActive, C.Amber),
     APPS("apps", "Connected apps", Icons.Outlined.Link, Color(0xFF5EEAD4)),
     WIDGETS("widgets", "Widgets & shortcuts", Icons.Outlined.Widgets, C.Violet),
+    /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
+    WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet),
     BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
     ABOUT("about", "About & diagnostics", Icons.Outlined.Info, C.Muted),
     DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet),
@@ -337,7 +339,15 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                     item { GameInfoCard(s, state) }
                 }
 
-                SettingsPage.WIDGETS -> item { WidgetsCard() }
+                SettingsPage.WIDGETS -> {
+                    item { WidgetsCard() }
+                    // P7-07 proof: the lab previews (Hobbies Test only; the live widgets are unchanged).
+                    if (BuildConfig.IS_TEST) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.WIDGET_LAB.icon, SettingsPage.WIDGET_LAB.tint, "Widget lab", "P7-07 widget looks and the hero scene widget (Hobbies Test only)") { onOpen(SettingsPage.WIDGET_LAB) }
+                        }
+                    }
+                }
 
                 SettingsPage.BACKUP -> {
                     item { BackupSection(state, s) }
@@ -372,6 +382,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.DESIGN -> if (BuildConfig.IS_TEST) designSystemItems() else Unit  // never drawn in the real app (D52)
                 SettingsPage.ART_LAB -> if (BuildConfig.IS_TEST) artLabItems() else Unit  // P4-10: never drawn in the real app
+                SettingsPage.WIDGET_LAB -> if (BuildConfig.IS_TEST) widgetLabItems() else Unit  // P7-07 proof: never drawn in the real app
                 SettingsPage.PICTURES -> if (BuildConfig.IS_TEST) pictureLibraryItems() else Unit  // P4-11: never drawn in the real app
                 SettingsPage.GEN_QUEUE -> if (BuildConfig.IS_TEST) generationQueueItems() else Unit  // P4-13a: never drawn in the real app
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
