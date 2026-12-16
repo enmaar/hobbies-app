@@ -458,13 +458,9 @@ object EconomySim {
                 for (k in 1..9) if (h.weaponTier >= k && out.weaponDay[k] < 0) out.weaponDay[k] = dp.day
                 for (k in 1..9) if (h.armorTier >= k && out.armorDay[k] < 0) out.armorDay[k] = dp.day
                 if (out.allPerksDay < 0 && st.perks.values.sum() >= Perk.entries.sumOf { it.max }) out.allPerksDay = dp.day
-<<<<<<< HEAD
-                if ((dp.day + 1) in cfg.checkpoints) { out.levelAt[dp.day + 1] = h.level; out.goldAt[dp.day + 1] = st.goldEarned; out.refundsAt[dp.day + 1] = out.packRefunds; out.xpAt[dp.day + 1] = h.xp; out.fingerprintAt[dp.day + 1] = fp(h) }
-=======
                 for (set in StickerSet.entries) if (set !in out.setDay && Stickers.inSet(set).isNotEmpty() && Stickers.inSet(set).all { (st.stickers[it.id] ?: 0) > 0 }) out.setDay[set] = dp.day
                 if ((dp.day + 1) in cfg.checkpoints) out.distinctAt[dp.day + 1] = st.stickers.count { it.value > 0 }
-                if ((dp.day + 1) in cfg.checkpoints) { out.levelAt[dp.day + 1] = h.level; out.goldAt[dp.day + 1] = st.goldEarned; out.xpAt[dp.day + 1] = h.xp; out.fingerprintAt[dp.day + 1] = fp(h) }
->>>>>>> origin/integration
+                if ((dp.day + 1) in cfg.checkpoints) { out.levelAt[dp.day + 1] = h.level; out.goldAt[dp.day + 1] = st.goldEarned; out.refundsAt[dp.day + 1] = out.packRefunds; out.xpAt[dp.day + 1] = h.xp; out.fingerprintAt[dp.day + 1] = fp(h) }
             }
         }
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
