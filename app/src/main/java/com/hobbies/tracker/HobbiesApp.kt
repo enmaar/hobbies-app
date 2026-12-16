@@ -86,6 +86,10 @@ class HobbiesApp : Application() {
                 com.hobbies.tracker.sync.SyncWorker.ensureScheduled(this@HobbiesApp)
                 BackupWorker.ensureScheduled(this@HobbiesApp)
                 runCatching { com.hobbies.tracker.system.ReleaseAlerts.reschedule(this@HobbiesApp) }
+                // P7-01 (D273): the daily free Discover refresh (does nothing until Discover was used once).
+                runCatching { com.hobbies.tracker.discovery.DiscoverWorker.ensureScheduled(this@HobbiesApp) }
+                // P7-02 (D274 A): the next ritual window alarm; nothing is armed until the owner makes a ritual.
+                runCatching { com.hobbies.tracker.rituals.RitualEngine.reschedule(this@HobbiesApp) }
             }
             runCatching { repo.seedOnce() }
             // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.

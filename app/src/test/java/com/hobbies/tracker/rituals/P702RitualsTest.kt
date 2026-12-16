@@ -181,17 +181,18 @@ class P702RitualsTest {
         assertEquals(1, s.rituals[0].ignores)
     }
 
-    @Test fun `removing a ritual keeps the one-a-day limit and the real app refuses the page`() {
-        val p = com.hobbies.tracker.ui.screens.RitualsProof
-        p.reset(); p.useSample(); p.clockMin = 19 * 60 + 5
-        assertNull(p.add(Moment.QUICK, weekdays + setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), 19 * 60, 20 * 60 + 30, "a"))
-        assertNull(p.add(Moment.DECK, weekdays + setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), 19 * 60, 20 * 60 + 30, "b"))
-        assertTrue(p.fire() is Rituals.Decision.Nudge)
-        p.remove(p.state.rituals.first().key)
-        assertEquals(Rituals.Hold.ALREADY_NUDGED, hold(p.decision()))
-        p.reset()
-        assertNull(com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("rituals", isTest = false, workshopOn = true))
-        assertEquals("rituals", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("rituals", isTest = true, workshopOn = false))
+    @Test fun `removing a ritual keeps the one-a-day limit and the page is in every build`() {
+        val all = weekdays + setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+        val a = Rituals.Ritual(Rituals.keyFor("a"), Moment.QUICK, all, 19 * 60, 20 * 60 + 30, "a")
+        val b = Rituals.Ritual(Rituals.keyFor("b"), Moment.DECK, all, 19 * 60, 20 * 60 + 30, "b")
+        val deck = Item(id = 2, title = "G", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE)
+        val w = world(at(monday, 19, 5), items = listOf(manga, deck))
+        val (d, s1) = Rituals.decideAndMark(Rituals.State(listOf(a, b)), w)
+        assertTrue(d is Rituals.Decision.Nudge)
+        val removed = s1.copy(rituals = s1.rituals.filterNot { it.key == (d as Rituals.Decision.Nudge).ritual.key })
+        assertEquals(Rituals.Hold.ALREADY_NUDGED, hold(Rituals.decide(removed, w)))
+        // P7-02 build: Settings › Notifications › Rituals exists in the real app too.
+        assertEquals("rituals", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("rituals", isTest = false, workshopOn = false))
     }
 
     @Test fun `a later window of another ritual is shown before the first ritual's already done`() {

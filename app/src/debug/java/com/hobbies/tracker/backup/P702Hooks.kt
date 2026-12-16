@@ -2,86 +2,126 @@ package com.hobbies.tracker.backup
 
 import android.app.NotificationManager
 import android.content.Context
+import com.hobbies.tracker.data.DayRules
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.repo
+import com.hobbies.tracker.rituals.RitualEngine
 import com.hobbies.tracker.rituals.RitualSim
+import com.hobbies.tracker.rituals.RitualStore
 import com.hobbies.tracker.rituals.Rituals
 import com.hobbies.tracker.rpgStore
-import com.hobbies.tracker.ui.screens.RitualsProof
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.DayOfWeek
+import java.time.ZoneId
 
 /**
- * P7-02 proof (Hobbies Test only): the Rituals page's controller. Comma-separated steps, then KEY=value lines.
- *   reset                  : forget the page's rituals (memory only), back to the real clock, driving and permission
- *   load                   : read the owner's titles, logs and settings (read only), as the page does
- *   sample                 : use the practice fortnight's sample titles and no logs (deterministic checks and screenshots)
- *   clock:HH:MM | clock:now: the page's pretend time
- *   drive:1|0, notify:1|0  : the page's "Pretend I'm driving" / "Notifications allowed" switches
- *   add:<MOMENT>:<days>:<start>:<end> : Make one (days = weekdays|weekends|all; start/end in minutes after midnight)
- *   idea:<n>               : "Make it a ritual" on idea n
- *   fire                   : the preview's Send (marks today first, never posts)
- *   nottoday               : "Not today" on the first ritual
- *   open:<view>            : scroll target for screenshots: sim (open the fortnight) / nosim
- *   get                    : nothing
- * Every call prints ALLOWED, RITUALS, IDEAS, DECISION (NUDGE|IN_APP|QUIET), HOLD, TITLE, TEXT, WHY, ALARMS (the plan the
- * real build would arm), SIM_* (the practice fortnight), POSTED (notifications Hobbies Test shows right now), LIB (a
- * digest of the owner's titles and logs) and HERO, so the device check can prove the page changed nothing.
+ * P7-02 (Hobbies Test hooks): the real ritual engine and its phone-only file, with a hook clock. Hobbies Test never
+ * posts a ritual notification and arms no alarm (no background reminders), so "fire" runs the alarm's exact steps
+ * (settle, decide, save "nudged today", then the post step, skipped here) and reports what it would have posted.
+ *   reset                     : delete files/rituals.json, forget the screen copy and the hook world
+ *   load                      : read and settle the file, as the page does
+ *   sample                    : the practice fortnight's sample titles and no logs (deterministic checks)
+ *   day:+N / clock:HH:MM      : the hook clock: N game days after today, at HH:MM (default today, real time)
+ *   drive:1|0, notify:1|0     : the hook world's driving / notification permission, for THIS call only (review: a
+ *                               value left over from an earlier call must never change a later check)
+ *   add:<MOMENT>:<days>:<start>:<end> : Make one (days = weekdays|weekends|all; minutes after midnight)
+ *   fire                      : the window alarm (never posts in Hobbies Test)
+ *   inapp                     : Home's in-app card is drawn
+ *   nottoday / opened / resume / off / remove : on the first ritual
+ *   get                       : nothing
+ * Every call prints RITUALS, KEYS_OK, DECISION (NUDGE|IN_APP|QUIET), HOLD, TITLE, TEXT, WHY, NUDGES, NEXT_ALARM_MIN
+ * (minutes from the hook time to the alarm the real app would arm), FILE, POSTED (ritual notifications showing),
+ * LIB (digest of the owner's titles and logs) and HERO.
  */
 object P702Hooks {
+    private var dayOffset = 0L
+    private var clockMin: Int? = null
+    private var sample = false
+    private var driving: Boolean? = null
+    private var notify: Boolean? = null
+
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+
+    private fun now(): Long {
+        val today = DayRules.gameDay(System.currentTimeMillis(), zone).plusDays(dayOffset)
+        val m = clockMin ?: return if (dayOffset == 0L) System.currentTimeMillis() else today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val date = if (m < DayRules.RESET_HOUR * 60) today.plusDays(1) else today
+        return date.atTime(m / 60, m % 60).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    private fun applyWorld() {
+        RitualEngine.testWorld = { w ->
+            var x = w
+            if (sample) x = x.copy(items = RitualSim.items, logs = emptyList(), offMoments = emptySet(), bedtimeOn = true, bedtimeMin = 22 * 60 + 30)
+            driving?.let { x = x.copy(driving = it) }
+            notify?.let { x = x.copy(canNotify = it) }
+            x
+        }
+    }
+
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         val app = c.applicationContext
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
-        val p = RitualsProof
+        fun first() = RitualEngine.state.rituals.firstOrNull()?.key
+        driving = null; notify = null
         arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { cmd ->
-            withContext(Dispatchers.Main) {
-                when {
-                    cmd == "reset" -> p.reset()
-                    cmd == "load" -> Unit
-                    cmd == "sample" -> p.useSample()
-                    cmd == "clock:now" -> p.clockMin = null
-                    cmd.startsWith("clock:") -> cmd.removePrefix("clock:").split(':').let { (h, m) -> p.clockMin = h.toInt() * 60 + m.toInt() }
-                    cmd.startsWith("drive:") -> p.driving = cmd.endsWith("1")
-                    cmd.startsWith("notify:") -> p.canNotify = cmd.endsWith("1")
-                    cmd.startsWith("add:") -> {
-                        val (m, d, s, e) = cmd.removePrefix("add:").split(':')
-                        val days = when (d) { "weekdays" -> RitualsProof.DAY_CHOICES[0].second; "weekends" -> RitualsProof.DAY_CHOICES[1].second; else -> RitualsProof.DAY_CHOICES[2].second }
-                        line("REFUSED", p.add(Moment.valueOf(m), days, s.toInt(), e.toInt(), "after dinner") ?: "none")
-                    }
-                    cmd.startsWith("idea:") -> line("ADOPTED", p.ideas().getOrNull(cmd.removePrefix("idea:").toInt())?.let { p.adopt(it) ?: "ok" } ?: "no idea")
-                    cmd == "fire" -> line("FIRED", when (val d = p.fire()) { is Rituals.Decision.Nudge -> "NUDGE"; is Rituals.Decision.Quiet -> d.hold })
-                    cmd == "nottoday" -> p.state.rituals.firstOrNull()?.let { p.notToday(it.key) }
-                    cmd == "open:sim" -> p.simOpen = true
-                    cmd == "open:nosim" -> p.simOpen = false
-                    cmd == "get" -> Unit
-                    else -> line("ERROR", "unknown step $cmd")
+            when {
+                cmd == "reset" -> {
+                    withContext(Dispatchers.IO) { File(app.filesDir, RitualStore.FILE).delete(); File(app.filesDir, RitualStore.FILE + ".bad").delete() }
+                    dayOffset = 0; clockMin = null; sample = false; driving = null; notify = null
+                    withContext(Dispatchers.Main) { RitualEngine.resetMemory() }
                 }
+                cmd == "load" -> RitualEngine.load(app, now())
+                cmd == "sample" -> sample = true
+                cmd.startsWith("day:") -> dayOffset = cmd.removePrefix("day:").removePrefix("+").toLong()
+                cmd.startsWith("clock:") -> clockMin = cmd.removePrefix("clock:").let { if (it == "now") null else it.split(':').let { (h, m) -> h.toInt() * 60 + m.toInt() } }
+                cmd.startsWith("drive:") -> driving = cmd.endsWith("1")
+                cmd.startsWith("notify:") -> notify = cmd.endsWith("1")
+                cmd.startsWith("add:") -> {
+                    val (_, m, d, s, e) = cmd.split(':')
+                    val days = when (d) {
+                        "weekdays" -> setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
+                        "weekends" -> setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+                        else -> DayOfWeek.entries.toSet()
+                    }
+                    applyWorld()
+                    line("REFUSED", RitualEngine.add(app, Moment.valueOf(m), days, s.toInt(), e.toInt(), "after dinner", now()) ?: "none")
+                }
+                cmd == "fire" -> {
+                    applyWorld()
+                    val f = RitualEngine.fire(app, now(), post = false)
+                    line("FIRED", when (val d = f.decision) { is Rituals.Decision.Nudge -> if (d.inAppOnly) "IN_APP" else "NUDGE"; is Rituals.Decision.Quiet -> d.hold.name })
+                    line("WOULD_POST", f.decision is Rituals.Decision.Nudge && !(f.decision as Rituals.Decision.Nudge).inAppOnly)
+                    line("RETRY_MIN", f.retryAt?.let { (it - now()) / 60_000 } ?: "none")
+                }
+                cmd == "inapp" -> { applyWorld(); line("INAPP", RitualEngine.inAppCard(app, now())?.ritual?.key?.let { "card" } ?: "none") }
+                cmd == "nottoday" -> first()?.let { RitualEngine.notToday(app, it, now()) }
+                cmd == "opened" -> first()?.let { RitualEngine.opened(app, it, now()) }
+                cmd == "resume" -> first()?.let { RitualEngine.resume(app, it) }
+                cmd == "off" -> first()?.let { RitualEngine.setOn(app, it, false) }
+                cmd == "remove" -> first()?.let { RitualEngine.remove(app, it) }
+                cmd == "get" -> Unit
+                else -> line("ERROR", "unknown step $cmd")
             }
-            if (cmd == "load") p.load(app)
         }
-        line("ALLOWED", p.allowed)
-        line("SAMPLE", p.sample)
-        line("RITUALS", p.state.rituals.joinToString("|") { "${it.key}:${it.moment}:${it.startMin}-${it.endMin}:${if (it.paused) "paused" else if (it.on) "on" else "off"}:${it.ignores}" }.ifEmpty { "none" })
-        line("KEYS_OK", p.state.rituals.all { Rituals.KEY.matches(it.key) })
-        line("IDEAS", p.ideas().joinToString("|") { "${it.moment}:${Rituals.hhmm(it.startMin)}-${Rituals.hhmm(it.endMin)}:${it.sessions}" }.ifEmpty { "none" })
-        when (val d = p.decision()) {
-            is Rituals.Decision.Nudge -> { line("DECISION", if (d.inAppOnly) "IN_APP" else "NUDGE"); line("HOLD", "none"); line("TITLE", d.title); line("TEXT", d.text); line("WHY", d.why) }
-            is Rituals.Decision.Quiet -> { line("DECISION", "QUIET"); line("HOLD", d.hold); line("TEXT", d.text) }
-        }
-        // Per allowed moment: has a step (pick or Up next) : already done today (so the device check picks a free one).
-        p.world().let { w -> Rituals.ALLOWED.forEach { m -> line("MOMENT_$m", "${Rituals.step(m, p.items) != null}:${Rituals.doneToday(m, p.logs, w.gameDay, w.zone)}:${m in p.offMoments}") } }
-        line("NUDGED_TODAY", p.state.nudgedOn(p.world().gameDay))
-        line("ALARMS", Rituals.plan(p.state, java.time.Instant.ofEpochMilli(p.now()).atZone(p.zone).toLocalDateTime(), 7).size)
-        val sim = p.sim
-        line("SIM_NUDGES", sim.days.sumOf { d -> d.events.count { it.kind == RitualSim.Kind.NUDGE || it.kind == RitualSim.Kind.IN_APP } })
-        line("SIM_MAX_PER_DAY", sim.nudgesPerDay.values.maxOrNull() ?: 0)
-        line("SIM_AT_NIGHT", sim.days.sumOf { d -> d.events.count { (it.kind == RitualSim.Kind.NUDGE || it.kind == RitualSim.Kind.IN_APP) && (it.at.hour >= 21 || it.at.hour < 4) } })
-        line("SIM_PAUSED_DAY", sim.days.firstOrNull { d -> d.events.any { it.kind == RitualSim.Kind.PAUSED } }?.n ?: 0)
-        line("SIM_WORDS_OK", sim.days.all { d -> d.events.all { Rituals.calm(it.text) } })
-        // C09: the proof never posts. Every notification Hobbies Test shows right now (the drive/timer ones of other
-        // sections are not expected here; the device check compares before and after).
+        applyWorld()
+        val st = RitualEngine.load(app, now())
+        val w = RitualEngine.world(app, now())
+        val d = Rituals.decide(st, w)
+        line("SAMPLE", sample)
+        line("RITUALS", st.rituals.joinToString("|") { "${it.moment}:${it.startMin}-${it.endMin}:${if (it.paused) "paused" else if (it.on) "on" else "off"}:${it.ignores}" }.ifEmpty { "none" })
+        line("KEYS_OK", st.rituals.all { Rituals.KEY.matches(it.key) } && st.rituals.map { it.key }.distinct().size == st.rituals.size)
+        line("CREATED", st.rituals.joinToString("|") { it.createdDay.toString() }.ifEmpty { "none" })
+        line("DECISION", when (d) { is Rituals.Decision.Nudge -> if (d.inAppOnly) "IN_APP" else "NUDGE"; is Rituals.Decision.Quiet -> "QUIET" })
+        line("HOLD", (d as? Rituals.Decision.Quiet)?.hold ?: "none")
+        (d as? Rituals.Decision.Nudge)?.let { line("TITLE", it.title); line("TEXT", it.text); line("WHY", it.why); line("CALM", Rituals.calm(it.title + " " + it.text + " " + it.why)) }
+        line("NUDGES", st.nudges.joinToString("|") { "${it.day}:${it.outcome}${if (it.inApp) ":inapp" else ""}" }.ifEmpty { "none" })
+        line("NEXT_ALARM_MIN", RitualEngine.nextAlarm(st, now())?.let { (it - now()) / 60_000 } ?: "none")
+        line("FILE", File(app.filesDir, RitualStore.FILE).exists())
         val nm = app.getSystemService(NotificationManager::class.java)
-        line("POSTED", runCatching { nm.activeNotifications.size }.getOrDefault(-1))
+        line("POSTED", runCatching { nm.activeNotifications.count { it.notification.channelId == com.hobbies.tracker.system.Notifier.CH_RITUALS } }.getOrDefault(-1))
         val snap = app.repo.snapshotNow()
         val j = kotlinx.serialization.json.Json
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(

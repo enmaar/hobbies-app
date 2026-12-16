@@ -238,7 +238,7 @@ object Rpg {
             MediaType.GAME -> if (i.percent > 0) Parts("pct", i.percent.toDouble(), 100.0) else work(i.hoursPlayed * 60)
             MediaType.ANIME, MediaType.SERIES -> {
                 val counts = i.seasonCounts
-                if (counts.isNotEmpty() && counts.sum() > 0) Parts("ep:" + counts.joinToString(","), (counts.take(i.season - 1).sum() + i.episode).toDouble(), counts.sum().toDouble())
+                if (counts.isNotEmpty() && counts.sum() > 0) Parts("ep:" + counts.joinToString(","), (counts.take(i.seasonsBefore).sum() + i.episode).toDouble(), counts.sum().toDouble())
                 else work(i.episode * mpu)
             }
         }
@@ -254,7 +254,7 @@ object Rpg {
         kind == "ch" -> i.chapter.toDouble()
         kind == "left" -> if (i.minutesLeft != null && (i.totalMinutes ?: 0) > 0) ((den?.takeIf { it > 0 } ?: i.totalMinutes!!.toDouble()) - i.minutesLeft) else null
         kind.startsWith("ep:") -> kind.removePrefix("ep:").split(',').mapNotNull { it.toIntOrNull() }.let { c ->
-            if (i.season - 1 <= c.size) (c.take(i.season - 1).sum() + i.episode).toDouble() else null
+            if (i.seasonsBefore <= c.size) (c.take(i.seasonsBefore).sum() + i.episode).toDouble() else null
         }
         kind.startsWith("min:") -> kind.removePrefix("min:").toDoubleOrNull()?.let { mpu ->
             when (i.type) {
@@ -334,7 +334,7 @@ object Rpg {
             MediaType.GAME -> i.hoursPlayed * 60
             MediaType.EBOOK -> i.percent / 100.0 * totalMinutes(i)
             MediaType.ANIME, MediaType.SERIES -> {
-                val earlier = i.seasonCounts.take((i.season - 1).coerceAtLeast(0)).sum()
+                val earlier = i.seasonCounts.take(i.seasonsBefore).sum()
                 (earlier + i.episode) * minutesPerUnit(i)
             }
         }

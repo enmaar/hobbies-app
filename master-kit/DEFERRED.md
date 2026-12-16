@@ -733,6 +733,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too. **Done for the display rules** (leftovers pass 3, D500): it can (the web's edit box and the connector store any whole number); `Progress.fraction`, `WhatNow.almostDone` and `NextReward` (`limitOf`, `advance`) read season 0 or less like season 1 (`SeasonZeroTest`). **Still open [Medium] (reward path, not changed in a leftovers pass):** `RpgEngine` `parts` (`ep:` line, `RpgEngine.kt:241`) and `progressIn` still call `take(i.season - 1)` and throw for such a title. One ACTIVE series with season 0 or less and known episode counts makes the whole hero calculation and every reward round fail (`Rpg.hero`, `advanceRuns`; `RpgStore.process` only logs it): no XP, loot or quests for any title until it is fixed. The `NextReward` clamp only takes effect once `parts` is clamped (`bossLoot` calls `parts` first). Also `ui/screens/Detail.kt:464` writes `counts[i.season - 1]` and throws when episodes this season are typed on such a title. Clamp them with a reward-path review (rule 5) and decide whether the web/connector should refuse a season below 1.
+  **DONE 2026-12-16 (D520-D522, `reports/SEASON0_fix.md`):** the phone counts season <= 0 as season 1 everywhere (engine,
+  next reward, Progress, What now, Detail editor), the web editor refuses it, the connector refusal is its own owner-merged PR.
+- Season-0 fix review (L2/F3, Low): `Item.episodesThisSeason` still reads nothing for season <= 0, so a +1 on such an
+  (old web/Claude) row never rolls into the next season and Detail's "Episodes this season" box is empty until the
+  season is fixed. Reading season 1 there would roll season 0 -> season 1 at episode 1 (progress backwards); fix only
+  together with a one-time season 0 -> 1 repair of such rows.
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
@@ -812,12 +818,27 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
 | A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
 
+## P7-01 build (discovery), 2026-12-16
+- **Paid AI text in Discover (D272 B):** needs its own G07 envelope card and a gateway text-job route (financial contract change, one at a time, rule 18); until then the real app's "Ask AI why" answers "not switched on yet, nothing sent or spent".
+- **C09 physical background test (G23):** the daily Discover refresh (and P7-02 ritual alarms) must pass the physical window (reboot, Doze, permission revoke, duplicate job, clean-up) before the real app's release (RELEASE_GATE).
+- From P7-01p, still open: TVmaze US-only schedule; AniList "(0 ratings)" wording; Open Library sorted search slow (honest timeout).
+- Review lows (fix round): Steam's review summary still answers "too big" for some games even with `num_per_page=0` (games may show "No rating"; try `appreviews` with `filter=summary` or the store `appdetails` metacritic score later); the background refresh merges the whole fetch under the lock (fine at today's sizes); the Someday preview has no cover image yet; "Ask AI why" is hidden in the real app until the D272 envelope exists (shown again by the same switch).
+- Rule-27 gotcha candidate: a new top-level screen must be added to `SettingsRoutes.topRouteAllowed`, or `open_route` links (smoke screenshots, shortcuts) silently land on Home (P7-01 first run).
+
+## P7-02 build (rituals), review lows, 2026-12-16
+- The Home in-app card is read once when Home opens; it does not appear while Home stays open as a window starts (next visit shows it).
+- A "Not today" from a nudge posted before a time-zone change compares the game day of the new zone.
+- Notification "Open" when the title was deleted meanwhile opens Home (the tap still counts as answered).
+- The alarm uses `setWindow` (10 min); the exact start can be up to 10 minutes late by design (no exact-alarm permission).
+- Fix check N3: the Rituals page shows "Rituals" as page title and card title (CardTitle ignores LocalCardTitles); cosmetic, and the smoke "page drawn" check should look for a page-only text when this changes.
+
 ## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
 - The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
 - Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.
 - Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
 - The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
 - D274 decided A (owner, 2026-12-16): no more card needed.
+- **Done in the P7-02 build:** the three final-review lows below (createdDay + Not-today days, in-app recorded only when drawn, settle before acting), SecureRandom keys, saved state (AC8).
 - Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
 - Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
 - Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.
