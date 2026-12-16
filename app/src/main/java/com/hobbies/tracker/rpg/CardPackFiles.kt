@@ -127,7 +127,9 @@ object CardPackFiles {
     }
 
     /** For a backup: the registry (none on a phone without packs, and no folder is created). */
-    fun readForBackup(c: Context): CardPacks.Registry = if (!root(c).exists()) CardPacks.Registry() else store(c).readForBackup()
+    fun readForBackup(c: Context): CardPacks.Registry = if (!root(c).exists()) CardPacks.Registry() else
+        // Review B-N1: a damaged file's error quotes it (pack titles); callers log and show only this fixed text.
+        try { store(c).readForBackup() } catch (e: Exception) { throw IllegalStateException("The card packs list on this phone can't be read.") }
 
     /** The phone's real decode: size first, then the whole picture at a quarter size (every byte is read). */
     private fun decodes(b: ByteArray): Boolean {

@@ -84,7 +84,6 @@ fun LazyListScope.cardPackItems() {
     CardPackPage.staged?.let { s ->
         item(key = "cardpacks-preview") {
             val ctx = LocalContext.current
-            val scope = rememberCoroutineScope()
             val p = s.plan
             HCard {
                 CardTitle(p.title, when (p.how) {
@@ -119,7 +118,6 @@ fun LazyListScope.cardPackItems() {
     }
     item(key = "cardpacks-list") {
         val ctx = LocalContext.current
-        val scope = rememberCoroutineScope()
         @Suppress("UNUSED_VARIABLE") val t = CardPackPage.tick
         var confirm by remember { mutableStateOf<CardPacks.Pack?>(null) }
         val packs = PackCatalog.registry.packs.sortedWith(compareBy({ !it.installed }, { it.title.lowercase() }))
