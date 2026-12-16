@@ -657,6 +657,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
 
+## P6-05p (village look proof, Hobbies Test only), 2026-12-16 (for P6-05)
+- Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.
+- Layer builds are not cancellable: a fast run of chip changes builds each one (only the last is shown).
+- Frame-time numbers skew during the crossfade after a rebuild (two pictures drawn); the numbers are draw-call record time, not GPU time (gfxinfo printed as info).
+- A gate plate can show the old locked/open state for one crossfade.
+- The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.
 ## Sign-in link check (D340), 2026-12-15 (for P7-09)
 - Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
 - Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.

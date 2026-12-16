@@ -84,6 +84,7 @@ import java.io.File
  *   P4-13a (D154): test_p413 <commands> (generation queue on the free mock: plan, run, script:..., offline:..., cancel:..., get; see P413Hooks)
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
+ *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
  *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
@@ -145,6 +146,10 @@ object TestHooks {
         val scene = intent.getStringExtra("test_scene")
         // P5-08p (D217): the companion rig proof beside the hero (see P508pHooks).
         val p508p = intent.getStringExtra("test_p508p")
+        // P6-05p (D255/D256): the walkable village proof (see P605pHooks).
+        val p605p = intent.getStringExtra("test_p605p")
+        // Its own small path: the shared handler below is at the JVM method size limit.
+        if (p605p != null) { villageHook(c.applicationContext, p605p); return }
         // P6-10 proof: the year in review page, read only (see P610Hooks).
         val p610 = intent.getStringExtra("test_p610")
         // P7-02 proof: the Rituals page's controller (see P702Hooks).
@@ -417,6 +422,18 @@ object TestHooks {
                     out.append("PROGRESS=").append(a?.let { "${it.chapter}/${it.season}x${it.episode}/${it.percent}/${it.minutesLeft}/${it.hoursPlayed}" } ?: "").append('\n')
                 }
             }.onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P6-05p: the village proof hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun villageHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P605pHooks.step(arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
         }
     }

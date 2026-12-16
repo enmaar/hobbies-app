@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Landscape
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
@@ -128,6 +129,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF)),
     /** P4-15 (D161): private habits (prayer), kept only in the private box. */
     HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B)),
+    /** P6-05p (D255/D256): the walkable village proof, Hobbies Test only. */
+    VILLAGE("village", "Village test", Icons.Outlined.Landscape, Color(0xFFE3C58B)),
     /** P6-02/P6-03 proof: cinematic scenes, vault reveal and reader layouts (Hobbies Test only). */
     CINEMA("cinema", "Cinematic proof", Icons.Outlined.AutoAwesome, Color(0xFFFFD27A)),
     /** P6-01 proof: story planner, draft checker, mock writer and big-achievement scenes (Hobbies Test only). */
@@ -346,6 +349,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.ART_LAB.icon, SettingsPage.ART_LAB.tint, "Art lab", "P4-10 AI art test pictures (Hobbies Test only)") { onOpen(SettingsPage.ART_LAB) }
                             NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
+                            NavRow(SettingsPage.VILLAGE.icon, SettingsPage.VILLAGE.tint, "Village test", "P6-05p walkable village look (Hobbies Test only)") { onOpen(SettingsPage.VILLAGE) }
                             NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals (proof)", "P7-02 gentle reminders you choose, read only (Hobbies Test only)") { onOpen(SettingsPage.RITUALS) }
                             NavRow(SettingsPage.CINEMA.icon, SettingsPage.CINEMA.tint, "Cinematic proof", "P6-02/03 scenes, vault reveal and readers (Hobbies Test only)") { onOpen(SettingsPage.CINEMA) }
                             NavRow(SettingsPage.STORY_ENGINE.icon, SettingsPage.STORY_ENGINE.tint, "Story engine proof", "P6-01 plan, write (mock), finish, read (Hobbies Test only)") { onOpen(SettingsPage.STORY_ENGINE) }
@@ -361,6 +365,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.GEN_QUEUE -> if (BuildConfig.IS_TEST) generationQueueItems() else Unit  // P4-13a: never drawn in the real app
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
                 SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b test page: never drawn in the real app
+                SettingsPage.VILLAGE -> if (BuildConfig.IS_TEST) villageProofItems() else Unit  // P6-05p: never drawn in the real app
                 SettingsPage.CINEMA -> if (BuildConfig.IS_TEST) cinematicProofItems() else Unit  // P6-02/03 proof: never drawn in the real app
                 SettingsPage.STORY_ENGINE -> if (BuildConfig.IS_TEST) storyEngineProofItems() else Unit  // P6-01 proof: never drawn in the real app
                 SettingsPage.CHARACTERS -> if (BuildConfig.IS_TEST) charactersProofItems() else Unit  // P6-04 proof: never drawn in the real app
