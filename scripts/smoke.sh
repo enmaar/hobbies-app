@@ -2715,7 +2715,7 @@ p610 "the demo note appears only once My notes is switched on, still without ids
 hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES > /dev/null
 check p610-page
 # Screenshots and a short recording for the owner (demo year only), printed into the log as base64.
-adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+# Default screen size: resizing the screen with this page open stopped the emulator in four runs.
 year_route 5
 adb exec-out screencap -p > smoke/p610-top.png; show_png p610-top
 adb shell screenrecord --time-limit 6 --bit-rate 2500000 /sdcard/p610.mp4 > /dev/null 2>&1
@@ -2726,7 +2726,6 @@ for n in 3 6 7; do
   adb exec-out screencap -p > smoke/p610-card$n.png; show_png p610-card$n
 done
 hook --es test_p610 set:scroll=0 > /dev/null
-adb shell wm size reset; adb shell wm density reset; sleep 3
 # Read only: viewing the page (both sources) left the save exactly as it was.
 p610 "the save is unchanged after viewing (same fingerprint)" "$(fp)" "$fp0"
 # Motion Off: one still frame (no endless redraw).
