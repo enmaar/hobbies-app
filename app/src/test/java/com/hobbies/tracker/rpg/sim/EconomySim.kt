@@ -141,6 +141,8 @@ object EconomySim {
         val spent = LinkedHashMap<String, Long>()
         /** Duplicate-sticker refunds from packs the player bought (gold recycled by the shop, not a reward). */
         var packRefunds = 0L
+        /** P6-11s: [packRefunds] so far at each checkpoint (reward gold = goldEarned − refunds). */
+        val refundsAt = LinkedHashMap<Int, Long>()
         /** Each moment's XP without the class bonus (exact: the bonus moments earned at 1.2x). */
         val baseXpByMoment = LinkedHashMap<Moment, Double>()
         /** The first integrity problems seen (empty in a clean run). */
@@ -356,7 +358,7 @@ object EconomySim {
                 for (k in 1..9) if (h.weaponTier >= k && out.weaponDay[k] < 0) out.weaponDay[k] = dp.day
                 for (k in 1..9) if (h.armorTier >= k && out.armorDay[k] < 0) out.armorDay[k] = dp.day
                 if (out.allPerksDay < 0 && st.perks.values.sum() >= Perk.entries.sumOf { it.max }) out.allPerksDay = dp.day
-                if ((dp.day + 1) in cfg.checkpoints) { out.levelAt[dp.day + 1] = h.level; out.goldAt[dp.day + 1] = st.goldEarned; out.xpAt[dp.day + 1] = h.xp; out.fingerprintAt[dp.day + 1] = fp(h) }
+                if ((dp.day + 1) in cfg.checkpoints) { out.levelAt[dp.day + 1] = h.level; out.goldAt[dp.day + 1] = st.goldEarned; out.refundsAt[dp.day + 1] = out.packRefunds; out.xpAt[dp.day + 1] = h.xp; out.fingerprintAt[dp.day + 1] = fp(h) }
             }
         }
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
