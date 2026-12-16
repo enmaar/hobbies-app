@@ -84,12 +84,14 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
         Text(if (cardArts.isEmpty()) "Painted sticker cards: none yet. Import the card pack to see your cards painted in the card book."
             else "Painted sticker cards kept on this phone: ${cardArts.size}. Your owned cards show them in the card book.",
             color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        // D568: importing card pictures is a quiet, owner-started file pick that shows nothing big: it stays available in
+        // quiet hours and at bedtime; only while driving (and on a read-only hero) it is hidden.
+        if (!readOnly && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) Row(modifier = Modifier.padding(top = 8.dp)) {
+            SecondaryButton(if (busy) "Importing…" else "Import card pictures", { if (!busy) cardImporter.launch(arrayOf("application/zip", "application/octet-stream")) })
+        }
         if (HeroCreator.calm(prefs) || readOnly) return@Section
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton(if (busy) "Importing…" else "Import a picture pack", { if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream")) })
-        }
-        Row(modifier = Modifier.padding(top = 8.dp)) {
-            SecondaryButton(if (busy) "Importing…" else "Import card pictures", { if (!busy) cardImporter.launch(arrayOf("application/zip", "application/octet-stream")) })
         }
     }
 }
