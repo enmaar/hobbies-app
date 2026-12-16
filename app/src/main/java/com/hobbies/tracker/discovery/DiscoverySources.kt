@@ -195,7 +195,7 @@ object DiscoverySources {
                             .onFailure { note("steam details $id: ${it.javaClass.simpleName}") }.getOrNull()
                         if (details?.type != "game" || details.adult) return@withPermit null
                         // Review L4: Steam purchases only, the number the store page shows by default.
-                        val reviews = runCatching { parseSteamReviews(net.get("https://store.steampowered.com/appreviews/$id?json=1&filter=all&num_per_page=1&language=all&purchase_type=steam")) }
+                        val reviews = runCatching { parseSteamReviews(net.get("https://store.steampowered.com/appreviews/$id?json=1&filter=all&num_per_page=0&language=all&purchase_type=steam")) }
                             .onFailure { note("steam reviews $id: ${it.javaClass.simpleName} ${it.message?.take(60)}") }.getOrNull()
                             ?: null.also { note("steam reviews $id: no summary") }
                         Candidate(

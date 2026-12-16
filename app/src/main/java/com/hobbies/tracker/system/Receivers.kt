@@ -141,6 +141,8 @@ class BootReceiver : BroadcastReceiver() {
             Bedtime.schedule(context)
             WeeklyRecap.schedule(context)
             runCatching { ReleaseAlerts.reschedule(context) }
+            // P7-02: the next ritual window (one alarm; nothing when no ritual is on).
+            runCatching { com.hobbies.tracker.rituals.RitualEngine.reschedule(context) }
         }
         if (intent.action == Intent.ACTION_TIMEZONE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) {
             runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.process() }
@@ -166,6 +168,12 @@ class MidnightReceiver : BroadcastReceiver() {
             WindDown.ACTION_MORNING -> WindDown.morning(context)
             WeeklyRecap.ACTION -> WeeklyRecap.fire(context)
             ReleaseAlerts.ACTION_DIGEST -> ReleaseAlerts.fire(context)
+            // P7-02: the ritual window alarm and the nudge's "Not today" button.
+            com.hobbies.tracker.rituals.RitualEngine.ACTION_FIRE -> runCatching { com.hobbies.tracker.rituals.RitualEngine.fire(context) }
+            // A "Not today" from an older day's nudge does nothing (review: it would quiet the wrong day).
+            com.hobbies.tracker.rituals.RitualEngine.ACTION_NOT_TODAY -> intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)
+                ?.takeIf { com.hobbies.tracker.rituals.Rituals.KEY.matches(it) }
+                ?.let { runCatching { com.hobbies.tracker.rituals.RitualEngine.notToday(context, it, forDay = intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_DAY)) } }
             else -> {
                 com.hobbies.tracker.widget.WidgetUpdater.update(context)
                 Midnight.schedule(context)
@@ -173,6 +181,8 @@ class MidnightReceiver : BroadcastReceiver() {
                 runCatching { com.hobbies.tracker.fitness.FitnessApp.onDayChange(context) }
                 // P4-15b review A F4: a daily safety net, so a failed re-arm never stops prayer reminders for long.
                 runCatching { com.hobbies.tracker.habit.Habits.refresh(context); com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(context) }
+                // P7-02 review: the same daily safety net for the ritual alarm (nothing in Hobbies Test, nothing with no ritual).
+                runCatching { com.hobbies.tracker.rituals.RitualEngine.reschedule(context) }
             }
         }
     }

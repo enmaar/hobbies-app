@@ -2,6 +2,7 @@
 
 package com.hobbies.tracker
 
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
@@ -93,7 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0), navigationBarStyle = SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
-        handle(intent)
+        handle(intent, restored = savedInstanceState != null)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -152,13 +153,20 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, restored: Boolean = false) {
         intent ?: return
         val id = intent.getLongExtra(EXTRA_ITEM, -1)
         if (id > 0) pendingItem = id
+        // P7-02: a ritual nudge was tapped: counts as answered (never as ignored). Only a well-formed local key, and only
+        // for a real tap: not when Android re-creates the screen or reopens it from Recents with the old intent (review).
+        val replay = restored || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)?.takeIf { !replay && com.hobbies.tracker.rituals.Rituals.KEY.matches(it) }?.let { k ->
+            intent.removeExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)
+            lifecycleScope.launch { runCatching { com.hobbies.tracker.rituals.RitualEngine.opened(applicationContext, k) } }
+        }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            it == "week" || it == "library" || it == "releases" || it == "habits" || it == "year" || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -384,9 +392,11 @@ class MainActivity : ComponentActivity() {
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
-                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } })
                     }
                 }
+                // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
+                composable("discover") { com.hobbies.tracker.ui.screens.DiscoverScreen(onBack = { if (!nav.popBackStack()) nav.navigate("library") }) }
                 composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }) }
                 // P6-10: the year in review (D266-D268).
                 composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
