@@ -733,7 +733,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
-- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+- **P7-05a3 F06 review leftovers (D455, Low, not regressions; ChatGPT 9.3: keep deferred, A-F2 BEFORE the final D44
+  release verification):** (A-F1) `collisionIn` compares `CloudRows.item(cur)` with
+  the RAW online JSON, so a never-sent local title whose online twin differs only by a missing or `null` `id` pauses
+  syncing (D44) instead of matching; compare decoded values instead (check what else that would match). (A-F2) a session
+  without a title on the number of a never-sent session made here is set aside without a D44 note; the local session
+  stays unsent silently; add a note or pause when `sessionWithoutTitle` and a local log without a hash exist. (Info) a
+  normal sync sets a titleless session aside without a user note (only "Use my online profile" mentions it).
+- **DONE 2026-12-16 (D455, `reports/P7-05a3_F06_report.md`; ChatGPT 9.3 ACCEPT; `"itemId": null` sessions are SET
+  ASIDE instead of decoded, see D455): RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
   `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
   title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
   (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
@@ -797,6 +805,22 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
+- (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
+- After 20 newer protections a protected surprise's mark is gone and its redo is a plain duplicate (the frozen card itself is kept in the mark since the ChatGPT closeout, F03). Neither favours the player nor moves counters.
+- An Undo whose craft was folded into the ledger checkpoint (4,000+ entries later) is checked by shape only (ChatGPT F05): the fold keeps seqs, not entries.
+- (Closeout verifier A) The Undo button keeps its hero token per craft ref; if a restore brings back a hero with that same craft still in its window, Undo says "can't change right now" until the screen redraws (fails safe, nothing written).
+- (Closeout verifier B, L1) Hobbies Test data from the earlier P5-14 test builds (old `craft:<n>` refs or `x:<event>` marks) is refused by the stricter check; never shipped. Phone tests use fresh Hobbies Test data.
+
+## P7-07 (widget looks build), review lows, 2026-12-16
+- `WidgetWording.source()` ("measured by Steam") is not shown on any widget yet (Now has the room); add when the Now card is next touched.
+- Long progress lines can be cut on narrow one-line All-moments rows ("S2 · Episode 5 of 12 · about 2 h left (estimated)"); check on the phone.
+- C09: 24 h widget update count on a real launcher, resize and deep-link taps, offline refresh and low memory are not emulator-proven (phone / Ultimate Bug Check).
+- Android's own device backup copies Glance's per-widget files (`datastore/`), so a restored widget with a re-used id could get an old look (harmless; unknown looks draw Cozy).
+- Hero scene: drawn live, not from the cached P6-05 scene; an upstream flow error ends that Glance session's updates until the next one (the draw itself keeps the last good picture).
+- `MomentWidget` reads its chosen moment once per Glance session (pre-existing); Settings › Widget looks could list ghost widget ids a launcher never cleaned up.
+- The look screen draws the widget twice per new Glance session on the hero scene (first frame + flow); harmless cost.
 
 ## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
 - Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.
