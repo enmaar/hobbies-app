@@ -349,3 +349,9 @@ Before the real app relies on them: one physical test window on the owner's phon
 daily Discover refresh and the ritual alarms: reboot re-arms, Doze delays but never doubles, a duplicate alarm/job the
 same day does nothing, revoking notification permission turns a nudge into an in-app card only, removing every ritual
 clears its alarm, and no production notification appears outside a ritual the owner made (D274 A).
+
+## P7-13 launch prep (2026-12-16, D490–D494; paper only)
+- The launch-day runbook (go/no-go G1–G8, steps L0–L7) and the per-step rollback table are in
+  `reports/P7-13_launch_prep.md`; the owner's real-app settings checklist (D288 hook, part A before launch day, part B
+  after the restore) is `reports/P7-13_owner_settings_checklist.md`. Nothing above is replaced; P7-11 re-checks both
+  against the release candidate.
