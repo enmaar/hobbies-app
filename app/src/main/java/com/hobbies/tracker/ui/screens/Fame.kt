@@ -73,9 +73,7 @@ import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.accent
 import com.hobbies.tracker.widget.CoverCache
 import java.io.File
-import java.time.Instant
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -173,15 +171,16 @@ fun RecapScreen(onBack: () -> Unit) {
 
 object Recap {
     suspend fun draw(c: Context, s: Snapshot, month: YearMonth): Bitmap {
-        val zone = ZoneId.systemDefault()
-        fun inMonth(t: Long) = YearMonth.from(Instant.ofEpochMilli(t).atZone(zone)) == month
+        // P6-10 (P6-10p review): months by game day, like the year in review, so 00:00-04:00 on the 1st counts for the
+        // month before in both places.
+        fun inMonth(t: Long) = YearMonth.from(s.gameDayOf(t)) == month
         // P4-04 review round 1 (D117): the monthly recap leaves out logs and finishes dated later than now, like Stats.
         val now = System.currentTimeMillis()
         val logs = com.hobbies.tracker.data.Wellbeing.notFuture(s.logs, now).filter { inMonth(it.at) }
         val finished = s.items.filter { com.hobbies.tracker.data.Wellbeing.finishedBy(it, now) && inMonth(it.finishedAt!!) }.sortedBy { it.finishedAt }
         val perMoment = Moment.entries.associateWith { m -> logs.filter { it.moment == m }.sumOf { it.minutes } }.filterValues { it > 0 }
         val total = logs.sumOf { it.minutes }
-        val days = logs.map { s.dayOf(it.at) }.toSet().size
+        val days = logs.map { s.gameDayOf(it.at) }.toSet().size
         val chapters = logs.filter { it.type == com.hobbies.tracker.data.MediaType.MANGA }.sumOf { it.units }.toInt()
         val episodes = logs.filter { it.type == com.hobbies.tracker.data.MediaType.ANIME || it.type == com.hobbies.tracker.data.MediaType.SERIES }.sumOf { it.units }.toInt()
         val gameH = logs.filter { it.type == com.hobbies.tracker.data.MediaType.GAME }.sumOf { it.units }

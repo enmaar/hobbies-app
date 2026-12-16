@@ -12,7 +12,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** P6-10 proof (early design §6 AC 1-5): the derived year in review. */
+/** P6-10 (design §6 AC 1-5, D266-D268): the derived year in review. */
 class YearReviewTest {
     private val utc = ZoneOffset.UTC
     private fun at(y: Int, m: Int, d: Int, h: Int = 12, min: Int = 0, zone: ZoneId = utc) = LocalDateTime.of(y, m, d, h, min).atZone(zone).toInstant().toEpochMilli()
@@ -199,5 +199,77 @@ class YearReviewTest {
         assertTrue(rings.all { it.id.matches(Regex("goal_[0-9a-f]{32}")) })
         assertTrue(rings.any { it.done }) // The Glass Archive is finished in November
         assertTrue(rings.any { !it.done && it.fraction > 0f })
+    }
+
+    // ---- P6-10 build (D267, D268) ----
+
+    @Test fun sharingDefaultsAreD268A() {
+        assertEquals(setOf(YearReview.Part.TOTALS, YearReview.Part.MOMENTS, YearReview.Part.FINISHED, YearReview.Part.FAVOURITES), YearReview.DEFAULT_PARTS)
+        assertFalse(YearReview.Part.HABITS.default)
+        assertFalse(YearReview.Part.NOTES.default)
+    }
+
+    /** AC5: a private-box fixture (prayer and gym marks) never reaches a share as anything but one count of days. */
+    @Test fun privateBoxDataReachesAShareOnlyAsACountOfDays() {
+        fun mark(habit: String, d: LocalDate, slot: String, live: Boolean = true) =
+            com.hobbies.tracker.habit.Mark(com.hobbies.tracker.habit.HabitIds.eventId(habit, d, slot), habit, d, slot, at(d.year, d.monthValue, d.dayOfMonth, 6), live)
+        val marks = listOf(
+            mark("prayer", LocalDate.of(2026, 1, 2), "fajr"), mark("prayer", LocalDate.of(2026, 1, 2), "isha"),
+            mark("fitness", LocalDate.of(2026, 3, 9), "visit"), mark("prayer", LocalDate.of(2026, 4, 1), "dhuhr", live = false),
+            mark("prayer", LocalDate.of(2025, 12, 31), "fajr"), mark("fitness", LocalDate.of(2026, 8, 20), "visit"),
+        )
+        assertEquals(3, YearReview.habitDays(marks, 2026))
+        assertEquals(1, YearReview.habitDays(marks, 2025))
+        val r = YearReview.of(2026, listOf(item(1, "Lantern", finished = at(2026, 5, 1), rating = 5, note = "secret note")), listOf(log(1, at(2026, 5, 1), 30)), far, LocalDate.of(2026, 12, 31), calendar)
+        val notes = mapOf(1L to "secret note")
+        val def = YearReview.shareText(r, YearReview.DEFAULT_PARTS, notes, YearReview.habitDays(marks, 2026))
+        assertFalse(def.contains("Habit")); assertFalse(def.contains("secret note"))
+        val all = YearReview.shareText(r, YearReview.Part.entries.toSet(), notes, YearReview.habitDays(marks, 2026))
+        assertTrue(all.contains("Habits kept on 3 days"))
+        for (bad in listOf("prayer", "fajr", "isha", "dhuhr", "fitness", "visit", "gym", "spot_", "prv_", "habit:", "goal_", "@"))
+            assertFalse("share holds '$bad'", all.lowercase().contains(bad))
+        assertEquals(all, YearReview.shareLines(r, YearReview.Part.entries.toSet(), notes, 3).joinToString("\n"))
+        // No habits kept: no habits line even when switched on.
+        assertFalse(YearReview.shareText(r, YearReview.Part.entries.toSet(), notes, 0).contains("Habit"))
+    }
+
+    @Test fun welcomeBackOnlyAfterAWeekAndNeverAboutLoss() {
+        val today = LocalDate.of(2026, 6, 20)
+        assertEquals(null, YearReview.welcome(null, today, calendar, 3, emptyList()))
+        assertEquals(null, YearReview.welcome(at(2026, 6, 14), today, calendar, 3, emptyList()))
+        val w = YearReview.welcome(at(2026, 6, 13), today, calendar, 2, listOf(Moment.CAR to "Lantern Road", Moment.QUICK to "Ember", Moment.DECK to "Third"))!!
+        assertEquals(7, w.days)
+        assertTrue(w.lines.any { it.contains("2 surprises are waiting") })
+        assertEquals(2, w.lines.count { it.startsWith("Ready to continue") })
+        assertTrue(YearReview.welcome(at(2026, 1, 1), today, calendar, 1, emptyList())!!.lines.any { it.startsWith("1 surprise is waiting") })
+        val text = w.lines.joinToString(" ").lowercase()
+        for (bad in listOf("lost", "missed", "streak", "broke", "penalty", "behind", "should")) assertFalse("welcome says '$bad'", text.contains(bad))
+    }
+
+    @Test fun aYearlyGoalIsAnOrdinaryGoalDatedThirtyFirstDecember() {
+        val now = at(2026, 3, 1)
+        val g = YearReview.newYearGoal(2026, GoalBook.TIME, null, Moment.QUICK, 120.0, now, emptyList())!!
+        assertEquals("2026-12-31", g.due)
+        assertTrue(g.id.matches(Regex("goal_[0-9a-f]{32}")))
+        assertEquals(GoalBook.ONCE, g.period)
+        assertEquals(now, g.vfrom)
+        // Only work logged after the goal was made counts (P5-02 rule); it shows in 2026's rings, not 2025's.
+        val logs = listOf(log(1, at(2026, 2, 1), 90), log(2, at(2026, 4, 1), 60))
+        val ring = YearReview.yearGoals(2026, listOf(g), listOf(item(1)), logs, LocalDate.of(2026, 5, 1), calendar).single()
+        assertEquals(0.5f, ring.fraction, 0.001f)
+        assertTrue(YearReview.yearGoals(2025, listOf(g), listOf(item(1)), logs, LocalDate.of(2026, 5, 1), calendar).isEmpty())
+        // Custom goals (no measure) and invalid amounts are refused; finishing a title works.
+        assertEquals(null, YearReview.newYearGoal(2026, GoalBook.CUSTOM, null, null, 1.0, now, emptyList()))
+        assertEquals(null, YearReview.newYearGoal(2026, GoalBook.TIME, null, Moment.QUICK, 0.0, now, emptyList()))
+        assertEquals("2026-12-31", YearReview.newYearGoal(2026, GoalBook.FINISH, item(1), null, 1.0, now, emptyList())!!.due)
+    }
+
+    @Test fun monthNamesAreEnglishWhateverThePhoneLocale() {
+        val old = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            assertEquals("March", YearReview.monthName(java.time.YearMonth.of(2026, 3)))
+            assertTrue(YearReview.adventure(YearReview.Month(java.time.YearMonth.of(2026, 3), 0, 0, 0, 0, emptyMap(), emptyMap())).title.startsWith("March"))
+        } finally { java.util.Locale.setDefault(old) }
     }
 }

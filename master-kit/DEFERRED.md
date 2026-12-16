@@ -668,14 +668,14 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
 - Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
 ## P6-10p (year in review proof), review lows, 2026-12-16 (for the real P6-10 build)
-- Smoke section name: the design says `review`; the proof uses `P6-10`. The build picks one.
-- Yearly goals are read only in the proof; the design wants them editable from the year view (P5-02 goals with a 31 Dec date).
-- Tales are built from counts only; the design wants unlocked story events (G14, P5-01 canon) with the template text as fallback.
-- Locale: the tales use English month names while the page uses the phone's locale. Pick one.
-- The year path allocates Paths and Brushes every frame, and the Android 12+ blur layer redraws each frame: cache them with `drawWithCache` in the product renderer.
-- Replaying a typed-in title moves `finishedAt`, so without run records the typed-in mark is lost (the records path keeps it).
-- Months use game days (design §3) and the existing Monthly recap uses calendar days, so 00:00–04:00 logs on the 1st can land in a different month. Align them in the build.
-- There is no fixture with private-box data in the export test yet (AC5). Add it in the build together with the real share image.
+- ~~Smoke section name~~ the build keeps `P6-10` (matches the hook `test_p610`).
+- ~~Yearly goals are read only~~ P6-10: this year's goals can be added, changed and skipped on the page (D267).
+- Tales are built from counts only; the design wants unlocked story events (G14, P5-01 canon) with the template text as fallback. **Still open for P6-01:** the story is off by default and its spoiler wall (`Story.visibleStory`) gives no unlock dates per month yet; when P6-01 makes the story live, feed that month's unlocked chapters into `YearReview.adventure` and keep the template as fallback. The Welcome back card can then also name unlocked chapters.
+- ~~Locale~~ P6-10: English month names on the page, tales and share card (`YearReview.monthName`).
+- ~~The year path allocates Paths every frame~~ P6-10: paths reused (rewound) per frame; gradients were already cached.
+- Still open (low): replaying a typed-in title moves `finishedAt`, so without run records (pre-B21 saves) the "typed in" label is lost; the records path keeps it.
+- ~~Months use game days, the Monthly recap calendar days~~ P6-10: the Monthly recap counts by game day too.
+- ~~No fixture with private-box data~~ P6-10: `YearReviewTest.privateBoxDataReachesAShareOnlyAsACountOfDays`.
 
 ## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
 - ~~**Before `msFrom` is ever stamped:** frozen denominator, vault line/calm handling + celebration, fixed start~~ done with D338 (B20 anchor proven by `d338_aShorterLengthGrantsNoMilestoneCard…`; `Cards.round` vault lines; `MS_FROM`). Still open: milestone cards have no picture yet (local template until P5-12/13 art).

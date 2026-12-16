@@ -11,8 +11,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * P6-10 proof (early design `reports/P6-10-11_design.md` §3): the year in review, DERIVED from history every time.
+ * P6-10 (design `reports/P6-10-11_design.md` §3, D266-D268): the year in review, DERIVED from history every time.
  * Pure: no Android, no clock, no saving. Nothing here writes the save, the hero, sync or a reward; nothing is paid or sent.
+ * Month and day names are English, like every text of the app (one locale for the page, its tales and its share card).
  *
  * - Days: every log is placed on a day by the caller's [dayOf] (the phone passes the game day, `DayClock`), so a log at
  *   01:00 on 1 January counts for 31 December, exactly like the streak. Leap years come from `java.time`.
@@ -72,6 +73,9 @@ object YearReview {
         val topMoment: Moment? get() = perMoment.entries.sortedWith(compareByDescending<Map.Entry<Moment, Int>> { it.value }.thenBy { it.key.ordinal }).firstOrNull()?.key
         val empty: Boolean get() = logs == 0 && finishes.isEmpty()
     }
+
+    /** English month names everywhere on the page, the tales and the share card (P6-10p review: one locale). */
+    fun monthName(m: YearMonth, style: TextStyle = TextStyle.FULL): String = m.month.getDisplayName(style, Locale.ENGLISH)
 
     fun isMeasured(l: LogEntry) = l.kind == ProgressRules.KIND_TIMER || l.kind == ProgressRules.KIND_SYNC
 
@@ -198,7 +202,7 @@ object YearReview {
 
     // ---- Yearly goals (D267): ordinary P5-02 goals with a date in this year; read only, no new reward rule ----
 
-    data class YearGoal(val id: String, val label: String, val progress: Double, val target: Double, val done: Boolean) {
+    data class YearGoal(val id: String, val label: String, val progress: Double, val target: Double, val done: Boolean, val goal: PersonalGoal? = null) {
         val fraction: Float get() = if (target <= 0.0) 0f else (progress / target).toFloat().coerceIn(0f, 1f)
     }
 
@@ -210,9 +214,16 @@ object YearReview {
             .sortedWith(compareBy<PersonalGoal> { it.state == GoalBook.DONE }.thenBy { it.due }.thenBy { it.id })
             .map { g ->
                 val (p, t) = GoalBook.progress(g, logs, if (today.year > year) LocalDate.of(year, 12, 31) else today, dayOf)
-                YearGoal(g.id, goalLabel(g, titles), p, t, (g.state == GoalBook.DONE && g.doneAt.let { it == 0L || dayOf(it).year <= year }) || (t > 0 && p >= t))
+                YearGoal(g.id, goalLabel(g, titles), p, t, (g.state == GoalBook.DONE && g.doneAt.let { it == 0L || dayOf(it).year <= year }) || (t > 0 && p >= t), g)
             }
     }
+
+    /**
+     * A yearly goal (D267): an ordinary P5-02 goal with the date 31 December of [year]. Time on a hobby, a time or amount
+     * goal for a title, or finishing a title; pays exactly as D180 says (no new rule, no new field). Null when not valid.
+     */
+    fun newYearGoal(year: Int, kind: String, item: Item?, moment: Moment?, amount: Double, now: Long, existing: List<PersonalGoal>): PersonalGoal? =
+        if (kind == GoalBook.CUSTOM) null else GoalBook.create(kind, "", item, moment, amount, GoalBook.ONCE, "$year-12-31", now, existing)
 
     private fun goalLabel(g: PersonalGoal, titles: Map<Long, Item>): String {
         val what = g.item?.let { titles[it]?.title ?: "a removed title" } ?: g.moment?.let { m -> Moment.entries.firstOrNull { it.name == m }?.label } ?: ""
@@ -224,7 +235,7 @@ object YearReview {
         }
     }
 
-    // ---- The fictional monthly adventure (G14 later; D266: local template text, no paid call) ----
+    // ---- The fictional monthly adventure (D266: local template text, no paid call; story events once P6-01 is live) ----
 
     data class Adventure(val title: String, val lines: List<String>)
 
@@ -250,7 +261,7 @@ object YearReview {
      * same text. Clearly a story, never a fact; the factual recap stays the numbers.
      */
     fun adventure(m: Month): Adventure {
-        val name = m.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+        val name = monthName(m.month)
         val pick = Math.floorMod(m.month.year * 31 + m.month.monthValue * 7, 1000)
         val s = season(m.month.monthValue)
         if (m.total == 0 && m.finished + m.replays == 0) return Adventure("$name: by the fire", listOf(QUIET[pick % QUIET.size]))
@@ -270,35 +281,69 @@ object YearReview {
         return Adventure(title, lines)
     }
 
-    // ---- The share preview (D268 pending; the proof shows option A and sends nothing) ----
+    // ---- Sharing (D268 = A, owner card 2026-12-16: a preview with switches; habits and notes off by default) ----
 
     enum class Part(val label: String, val default: Boolean) {
-        TOTALS("Totals", true), MOMENTS("Moments", true), FINISHED("Finished titles", true), FAVOURITES("Favourites", true), NOTES("My notes", false),
+        TOTALS("Totals", true), MOMENTS("Moments", true), FINISHED("Finished titles", true), FAVOURITES("Favourites", true),
+        HABITS("Habit days (a count only)", false), NOTES("My notes", false),
+    }
+
+    val DEFAULT_PARTS: Set<Part> get() = Part.entries.filter { it.default }.toSet()
+
+    /**
+     * The text a share carries, from [on] only; the share picture is drawn from these same lines. Never ids, account data,
+     * notes unless switched on, or anything raw from the private box: prayer, fitness and places never appear, and the
+     * habits part (off by default) is one number of days, with no habit names, times or slots ([habitDays]).
+     */
+    fun shareText(r: Review, on: Set<Part>, notes: Map<Long, String> = emptyMap(), habitDays: Int? = null): String = shareLines(r, on, notes, habitDays).joinToString("\n")
+
+    fun shareLines(r: Review, on: Set<Part>, notes: Map<Long, String> = emptyMap(), habitDays: Int? = null): List<String> {
+        val b = ArrayList<String>()
+        b += "My hobby year ${r.year}"
+        if (Part.TOTALS in on) {
+            b += "${Progress.duration(r.total)} of hobbies on ${r.activeDays} days" +
+                if (r.total > 0) " (${Progress.duration(r.measured)} measured, ${Progress.duration(r.estimated)} estimated)" else ""
+            if (r.firsts.isNotEmpty() || r.replays.isNotEmpty()) b += "${r.firsts.size} finished, ${r.replays.size} replayed"
+        }
+        if (Part.MOMENTS in on && r.perMoment.isNotEmpty())
+            r.perMoment.entries.sortedWith(compareByDescending<Map.Entry<Moment, Int>> { it.value }.thenBy { it.key.ordinal }).forEach { (m, min) -> b += "${m.emoji} ${m.label}: ${Progress.duration(min)}" }
+        if (Part.FINISHED in on && r.firsts.isNotEmpty()) b += "Finished: " + r.firsts.joinToString(", ") { it.title }
+        if (Part.FAVOURITES in on && r.favourites.isNotEmpty()) b += "Favourites: " + r.favourites.joinToString(", ") { it.title }
+        if (Part.HABITS in on && habitDays != null && habitDays > 0) b += "Habits kept on $habitDays day${if (habitDays == 1) "" else "s"}"
+        if (Part.NOTES in on) r.favourites.mapNotNull { f -> notes[f.itemId]?.takeIf { it.isNotBlank() }?.let { "${f.title}: “${it.trim()}”" } }.forEach { b += it }
+        return b
     }
 
     /**
-     * The text a share would carry, from [on] only. Never ids, account data, notes unless switched on, or anything from
-     * the private box (prayer, fitness, location, scroll time): those are not in these records at all.
+     * The days of [year] with at least one habit kept (live marks of any habit, by the date the habit itself uses). A count
+     * only: which habit, slot or time is never part of it.
      */
-    fun shareText(r: Review, on: Set<Part>, notes: Map<Long, String> = emptyMap()): String {
-        val b = StringBuilder("My hobby year ${r.year}\n")
-        if (Part.TOTALS in on) {
-            b.append("${Progress.duration(r.total)} of hobbies on ${r.activeDays} days")
-            if (r.total > 0) b.append(" (${Progress.duration(r.measured)} measured, ${Progress.duration(r.estimated)} estimated)")
-            b.append('\n')
-            if (r.firsts.isNotEmpty() || r.replays.isNotEmpty()) b.append("${r.firsts.size} finished, ${r.replays.size} replayed\n")
-        }
-        if (Part.MOMENTS in on && r.perMoment.isNotEmpty())
-            r.perMoment.entries.sortedByDescending { it.value }.forEach { (m, min) -> b.append("${m.emoji} ${m.label}: ${Progress.duration(min)}\n") }
-        if (Part.FINISHED in on && r.firsts.isNotEmpty()) b.append("Finished: ").append(r.firsts.joinToString(", ") { it.title }).append('\n')
-        if (Part.FAVOURITES in on && r.favourites.isNotEmpty()) b.append("Favourites: ").append(r.favourites.joinToString(", ") { it.title }).append('\n')
-        if (Part.NOTES in on) r.favourites.mapNotNull { f -> notes[f.itemId]?.takeIf { it.isNotBlank() }?.let { "${f.title}: “$it”" } }.forEach { b.append(it).append('\n') }
-        return b.toString().trimEnd()
+    fun habitDays(marks: Collection<com.hobbies.tracker.habit.Mark>, year: Int): Int = marks.filter { it.live && it.date.year == year }.map { it.date }.toSet().size
+
+    // ---- Welcome back (design §3: optional, off by default; never in the car or at bedtime) ----
+
+    const val WELCOME_DAYS = 7
+
+    data class Welcome(val days: Int, val lines: List<String>)
+
+    /**
+     * After a break of at least [WELCOME_DAYS] game days since the last log: what is waiting, never what was "lost" (no
+     * streak, missed days or penalties). Null when there was no break, or there is no history yet.
+     */
+    fun welcome(lastLogAt: Long?, today: LocalDate, dayOf: (Long) -> LocalDate, vaultWaiting: Int, ready: List<Pair<Moment, String>>): Welcome? {
+        if (lastLogAt == null) return null
+        val days = java.time.temporal.ChronoUnit.DAYS.between(dayOf(lastLogAt), today).toInt()
+        if (days < WELCOME_DAYS) return null
+        val lines = ArrayList<String>()
+        lines += "Good to see you again. Everything is right where you left it."
+        if (vaultWaiting > 0) lines += if (vaultWaiting == 1) "1 surprise is waiting for you in the vault (Hero tab)." else "$vaultWaiting surprises are waiting for you in the vault (Hero tab)."
+        ready.take(2).forEach { (m, t) -> lines += "Ready to continue: ${m.emoji} $t" }
+        return Welcome(days, lines)
     }
 
     private fun fmt(n: Double) = if (n == Math.floor(n)) n.toLong().toString() else "%.1f".format(Locale.ROOT, n)
 
-    // ---- A made-up demo year (no owner data), so the proof also looks right on an empty test phone ----
+    // ---- A made-up demo year (no owner data), so Hobbies Test also looks right on an empty test phone ----
 
     object Demo {
         private const val BASE = 9_610_000L
