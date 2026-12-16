@@ -80,29 +80,17 @@ object Story {
     /** Hobbies Test only: the next story safety copy fails (device check of the fail-closed path). */
     @Volatile internal var failNextCopyForTest = false
 
+    /** D448: the version-2 rewrite and the engine switch-on, behind the safety copy and the restore guard ([StorySwitch]). */
+    private fun switch(c: Context) = StorySwitch(lock, com.hobbies.tracker.backup.RestoreGuard.epoch, { exists(c) }, { store(c) }) {
+        if (failNextCopyForTest) { failNextCopyForTest = false; error("test") }
+        com.hobbies.tracker.backup.Backups.safetyCopy(c, SAFETY_TAG)
+    }
+
     /**
      * D448: a story.db written by P5-01 (version 1) is rewritten as version 2 once, after a checked safety copy of the
      * whole phone; if the copy fails nothing is rewritten and the story waits (fail closed, [StoryError] "upgrade:no-copy").
-     * The copy is made outside the story lock (it reads the story itself).
      */
-    private suspend fun upgradeIfNeeded(c: Context) {
-        if (lock.withLock { store(c).storedVersion() } != 1) return
-        // Review B F3a: no copy of a half-restored phone.
-        if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
-        copyFirst(c)
-        lock.withLock {
-            if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
-            val st = store(c)
-            if (st.storedVersion() == 1) st.write(st.read())
-        }
-    }
-
-    private suspend fun copyFirst(c: Context) {
-        try {
-            if (failNextCopyForTest) { failNextCopyForTest = false; error("test") }
-            com.hobbies.tracker.backup.Backups.safetyCopy(c, SAFETY_TAG)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("upgrade:no-copy") }
-    }
+    private suspend fun upgradeIfNeeded(c: Context) = switch(c).upgradeIfNeeded()
 
     /**
      * P6-01a turn 2 (Hobbies Test only, D401 pattern): switches the stored engine on: `scenesFrom` (D243) is stamped once,
@@ -112,14 +100,8 @@ object Story {
      * has no story to protect: the switch-on then creates the story without a copy (D448).
      */
     suspend fun engineOn(c: Context, now: Long = System.currentTimeMillis(), scenesFromOverride: Long? = null): Boolean {
-        if (!engineAllowed || com.hobbies.tracker.backup.RestoreGuard.active) return false
-        return fixedCodes {
-            if (exists(c)) upgradeIfNeeded(c)
-            if (readForBackup(c).scenesFrom > 0) return@fixedCodes true
-            if (exists(c)) { if (com.hobbies.tracker.backup.RestoreGuard.active) return@fixedCodes false; copyFirst(c) }
-            update(c) { s -> if (s.scenesFrom > 0) s else StoryEngine.switchOn(s, (scenesFromOverride ?: now).coerceAtMost(now)) }
-            true
-        }
+        if (!engineAllowed) return false
+        return fixedCodes { switch(c).engineOn((scenesFromOverride ?: now).coerceAtMost(now)) }
     }
 
     /**

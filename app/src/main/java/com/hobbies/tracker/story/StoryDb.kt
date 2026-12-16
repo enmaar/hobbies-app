@@ -13,6 +13,7 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 /**
  * P5-01 (D170): `story.db`, the story canon's own database (schema v1, exported in `app/schemas/`). Phone only: never
@@ -67,26 +68,42 @@ internal object StoryRows {
     /** A damaged row stops with a fixed code: a decoder's own message would quote the row (story text) into error texts. */
     fun read(rows: List<StoryRow>, meta: List<StoryMetaRow>): StoryState = try { readUnchecked(rows, meta) } catch (e: StoryError) { throw e } catch (e: Exception) { throw StoryError("db:unreadable") }
 
+    /**
+     * Strict per version (D448, ChatGPT closeout F01): only the known metadata keys (`scenesFrom` from version 2), only
+     * known row kinds, each row's key equal to its record's id, version-1 node rows without any D241 field (not even at
+     * its default), and the upgraded canon must pass today's rules ([StoryRules.problem]). Fixed codes only.
+     */
     private fun readUnchecked(rows: List<StoryRow>, meta: List<StoryMetaRow>): StoryState {
         if (rows.isEmpty() && meta.isEmpty()) return StoryState()
         val m = meta.associate { it.key to it.value }
+        if (m.size != meta.size) throw StoryError("db:meta")
         val version = m["version"]?.toInt() ?: throw StoryError("db:meta")
         if (version !in 1..StoryState.VERSION) throw StoryError("db:version")
         // A version-1 database (P5-01) has no scenesFrom and no tickets (D448).
         if (version == 1 && ("scenesFrom" in m || rows.any { it.kind == "ticket" })) throw StoryError("db:version")
+        if (m.keys.any { it !in (if (version == 1) META_V1 else META_V2) }) throw StoryError("db:meta")
         if (rows.any { it.kind !in KINDS }) throw StoryError("db:kind")
-        fun <T> list(kind: String, ser: KSerializer<T>) = rows.filter { it.kind == kind }.map { json.decodeFromString(ser, it.json) }
-        return StoryState(
+        if (version == 1 && rows.any { r -> r.kind == "node" && json.parseToJsonElement(r.json).jsonObject.keys.any { it in V1_NODE_ONLY } }) throw StoryError("db:fields")
+        fun <T> list(kind: String, ser: KSerializer<T>, id: (T) -> String) = rows.filter { it.kind == kind }.map { r ->
+            json.decodeFromString(ser, r.json).also { if (id(it) != r.id) throw StoryError("db:id") }
+        }
+        val s = StoryState(
             version = version, storyFrom = m["storyFrom"]?.toLong() ?: throw StoryError("db:meta"),
             canon = m["canon"]?.toInt() ?: throw StoryError("db:meta"),
-            arcs = list("arc", Arc.serializer()), ents = list("ent", Entitlement.serializer()), nodes = list("node", Node.serializer()),
-            facts = list("fact", Fact.serializer()), choices = list("choice", Choice.serializer()), unlocks = list("unlock", UnlockRecord.serializer()),
-            frontiers = list("frontier", Frontier.serializer()),
-            scenesFrom = m["scenesFrom"]?.toLong() ?: 0L, tickets = list("ticket", DeskTicket.serializer()),
+            arcs = list("arc", Arc.serializer()) { it.id }, ents = list("ent", Entitlement.serializer()) { it.id }, nodes = list("node", Node.serializer()) { it.id },
+            facts = list("fact", Fact.serializer()) { it.id }, choices = list("choice", Choice.serializer()) { it.id },
+            unlocks = list("unlock", UnlockRecord.serializer()) { it.id }, frontiers = list("frontier", Frontier.serializer()) { it.key },
+            scenesFrom = m["scenesFrom"]?.toLong() ?: 0L, tickets = list("ticket", DeskTicket.serializer()) { it.job },
         ).sorted().let(StoryBackup::upgrade)
+        StoryRules.problem(s)?.let { throw StoryError("db:invalid:$it") }
+        return s
     }
 
     private val KINDS = setOf("arc", "ent", "node", "fact", "choice", "unlock", "frontier", "ticket")
+    private val META_V1 = setOf("version", "storyFrom", "canon")
+    private val META_V2 = META_V1 + "scenesFrom"
+    /** The D241 node fields P5-01 never wrote. */
+    private val V1_NODE_ONLY = setOf("lang", "src", "panels")
 
     /** The version the stored rows were written with (0 = an empty database), without decoding them. */
     fun storedVersion(meta: List<StoryMetaRow>): Int = meta.firstOrNull { it.key == "version" }?.value?.toIntOrNull() ?: 0

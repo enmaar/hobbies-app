@@ -89,7 +89,7 @@ class StorySaveV2Test {
         val q = StoryEngine.passStored(on, inputs(events = ev), StoryEngine.MockStoryWriter, ::mint)
         assertEquals(1, q.scenes().size)
         // The clock is set once: switching on again keeps it; a write that moves it is refused.
-        assertEquals(on, StoryEngine.switchOn(on, t0 + 9 * day).let { if (on.scenesFrom > 0) on else it })
+        assertEquals(on, StoryEngine.switchOn(on, t0 + 9 * day))
         assertEquals("scenesFrom", StoryRules.transitionProblem(q.state, q.state.copy(scenesFrom = t0 + 7 * day)))
         // A clock on a story that is off is invalid.
         assertEquals("scenes-from", StoryRules.problem(StoryState(scenesFrom = t0)))

@@ -67,6 +67,42 @@ data-loss, corruption, update, restore, signing, privacy or money finding. Fix l
 - A F5: the engine's inputs are gathered only when its clock is set.
 - A F6/B F4/B F5/B F3c: DEFERRED "P6-01a turn 2". A F8: test count corrected.
 
+## ChatGPT review and closeout (2026-12-16)
+External review: **BLOCK, 8.2/10** (F01–F05). Same architecture, D447/D448, format 27 and scope; no redesign, no new
+D-number. Failing-first: the new `StoryCloseoutTest` (13 tests) was run on the pre-fix code and **9 failed** (all F01 and
+F03 cases, and 4 of the 8 F02 race cases; the other 4 F02 cases cover boundaries the old code already stopped at), then
+all 13 passed after the fixes.
+- **F01 strict story.db reading** (`StoryRows.read`): only the known metadata keys (`version`, `storyFrom`, `canon`, plus
+  `scenesFrom` from version 2; a duplicate key is refused too) → `db:meta`; a version-1 node row with `lang`, `src` or
+  `panels`, even at its default → `db:fields`; each row's key must equal its record's id (arc/ent/node/fact/choice/
+  unlock id, frontier key, ticket job) → `db:id`; the upgraded canon must pass `StoryRules.problem` → `db:invalid:<rule>`.
+  Earlier fixed codes unchanged; the golden P5-01 rows still read back (test unchanged and green).
+- **F02 restore race**: the rewrite and the switch-on moved into `StorySwitch` (no Android; `Story` wires it to the story
+  lock, `RestoreGuard.epoch` and `Backups.safetyCopy`). Both take one restore generation (`RestoreEpoch.current()`) at
+  the start and check it at the first look (inside the lock), before the copy, after the copy and inside the lock just
+  before the write; a restore that runs, ran or started at any of those points abandons the work (rewrite:
+  `restore-active`; switch-on: `false`) and nothing is written over the restored story. The no-story.db path is tied to
+  the same generation; a story that appears there without a restore stops with `upgrade:no-copy` (no write without a
+  copy). Deterministic coroutine tests (`runBlocking`, the real `Mutex` and `RestoreEpoch`, an in-memory store with the
+  Room store's write rules): restore during the inspection, during the copy, after the copy before the write (rewrite);
+  during the switch-on copy, before the switch-on write, and creating the story on a phone without one (switch-on);
+  plus the normal one-copy paths and "restore running = refused".
+- **F03 ticket lifecycle**: an OPEN ticket is valid only on a PLANNED node with tries left (fewer than 2 REFUSED) →
+  `ticket-open` in `StoryRules.problem`, so story.db rows (`db:invalid:ticket-open`) and format-27 sections
+  (`backup:ticket-open`) that hold one are refused. `StoryRules.choose` itself now closes the cancelled nodes' open
+  tickets (CANCELLED) in the same change as the cancel, so the pick's result is always valid on its own
+  (`StoryEngine.chooseStored` returns the same canon). Hostile row and section tests.
+- **F05**: `StorySaveV2Test` compares `switchOn` on a switched-on canon directly with the canon.
+- **F04 executed evidence**: below (final code).
+- Kept as **mandatory P6-01b activation prerequisites** (DEFERRED "P6-01a turn 2"): the paid writer's per-node try limit
+  comes from the non-rewindable journal (not the restorable tickets), and orphan OPEN tickets are closed on start-up.
+
+### Final evidence (F04)
+- Local, final code: full unit suite **2,275 tests, 0 failures, 10 skipped**; `check-story-wall.sh`, `check-test-hooks.sh`,
+  `ids-check.mjs` (300 PASS) green.
+- CI on the final code commit: see "CI runs" below (Build APK + targeted emulator run `[smoke-only:P6-01a,P6-01a2]`,
+  which includes the core set: install, update over the previous build, start-up, +1, backup and restore round trip).
+
 ## Residual risks / deferred
 - The stored engine feeds no reveal yet (`StoryShadow.scenes` stays the P6-03 hook in Hobbies Test); wire the stored
   scenes into the reveal with P6-01b/P6-03 activation.

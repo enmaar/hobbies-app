@@ -264,8 +264,9 @@ object StoryRules {
     /**
      * The owner's confirmed pick (FQ09). Allowed once its question was shown (asking node unlocked) and until a node that
      * depends on it unlocks. Cancels only PLANNED/PREPARED nodes of the other options and everything depending on them;
-     * unlocked chapters, entitlements and unlock records are never touched. Returns the cancelled node ids (their queued
-     * jobs are cancelled through the generation queue by the caller; money spent stays spent, C02).
+     * unlocked chapters, entitlements and unlock records are never touched. The open desk tickets of the cancelled nodes
+     * are closed (CANCELLED) in the same change. Returns the cancelled node ids (their queued jobs are cancelled through
+     * the generation queue by the caller; money spent stays spent, C02).
      */
     fun choose(s: StoryState, choiceId: String, option: String, now: Long): Pair<StoryState, List<String>> {
         val c = s.choice(choiceId) ?: throw StoryError("choose:no-choice")
@@ -288,6 +289,8 @@ object StoryRules {
             choices = s.choices.map { if (it.id == choiceId) it.copy(pick = option, pickedAt = now) else it },
             nodes = s.nodes.map { if (it.id in cancel) it.copy(state = CANCELLED) else it },
             ents = s.ents.map { if (it.state == BOUND && it.node in cancel) it.copy(state = OWED, node = null) else it },
+            // ChatGPT closeout F03: the cancelled nodes' open requests close in the same change (D447: kept, never removed).
+            tickets = s.tickets.map { if (it.state == TICKET_OPEN && it.node in cancel) it.copy(state = TICKET_CANCELLED) else it },
         ).sorted()
         return out to cancel.sorted()
     }
@@ -442,7 +445,7 @@ object StoryRules {
     /**
      * Why the desk tickets are invalid, or null (D447): minted job and target ids, each used once; a known node; at most one
      * open request per node; a node's `src` names a stored ticket of that same node;
-     * at most [StoryDesk.MAX_TRIES] refused tries per node.
+     * at most [StoryDesk.MAX_TRIES] refused tries per node; an open request only on a PLANNED node with tries left (F03).
      */
     private fun ticketProblem(s: StoryState): String? {
         if (s.tickets.isNotEmpty() && !s.active) return "ticket"
@@ -453,7 +456,10 @@ object StoryRules {
         for (n in s.nodes) n.src?.let { src -> if (s.tickets.none { it.job == src.job && it.node == n.id && it.state == TICKET_STORED }) return "ticket-src" }
         val open = s.tickets.filter { it.state == TICKET_OPEN }.map { it.node }
         if (open.size != open.toSet().size) return "ticket-open"
-        if (s.tickets.filter { it.state == TICKET_REFUSED }.groupingBy { it.node }.eachCount().values.any { it > StoryDesk.MAX_TRIES }) return "ticket-tries"
+        val tries = s.tickets.filter { it.state == TICKET_REFUSED }.groupingBy { it.node }.eachCount()
+        if (tries.values.any { it > StoryDesk.MAX_TRIES }) return "ticket-tries"
+        // ChatGPT closeout F03: a request stays open only for a node the desk may still write (planned, tries left).
+        if (open.any { id -> s.node(id)?.state != PLANNED || (tries[id] ?: 0) >= StoryDesk.MAX_TRIES }) return "ticket-open"
         return null
     }
 
