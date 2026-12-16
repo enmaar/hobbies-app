@@ -1,0 +1,7 @@
+{"response":{"game_count":5,"games":[
+{"appid":600001,"name":"Lantern Ridge","playtime_forever":30000},
+{"appid":600002,"name":"Quiet Foundry","playtime_forever":45},
+{"appid":600003,"name":"Moss Kingdom","playtime_forever":0},
+{"appid":600004,"playtime_forever":200},
+{"appid":600005,"name":"Copper Tides","playtime_forever":125}
+]}}

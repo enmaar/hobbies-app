@@ -860,6 +860,14 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
 - Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
 
+## P7-08p (history import preview + export files, 2026-12-16; for the P7-08 save-chain build)
+- A title with a stored value outside the portable limits (e.g. a rating outside 1–5 from an outside edit) makes the portable export refuse whole instead of exporting; decide clamp vs refuse in the import build (review A-F7).
+- The preview's plan build itself is not cancellable (reading is); fine for 10 000 rows; the real page should have a Cancel control (A-F6).
+- A process kill in the middle of copying a verified export to the picked document can leave a partial file there (the temp route only guards up to delivery); the real page could write a `.part` document and rename where the provider allows (A, R2 note).
+- `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5).
+- One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5).
+- `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4).
+
 ## P6-04a save-free (2026-12-16, PR #151)
 | # | Finding | Severity | Where to fix |
 |---|---|---|---|
