@@ -295,7 +295,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
         // Far layer: arches and moonlit windows, softly out of focus (tilt-shift).
         // Baked once per size and blurred in software (like LivingScene's depth of field); each frame only moves the
         // picture (parallax). A live RenderEffect blur on every frame made the emulator's software GPU go away.
-        if ("baked" !in MuseumProof.off) Spacer(Modifier.fillMaxSize().baked(3.dp, shift = { sin(t() * 0.25f) * 8f }, onFrame = { MuseumProof.frames++ }) {
+        if ("baked" !in MuseumProof.off) Spacer(remember(t) { Modifier.fillMaxSize().baked(3.dp, shift = { sin(t() * 0.25f) * 8f }, onFrame = { MuseumProof.frames++ }) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1030), Color(0xFF2A1A2E), Color(0xFF3A2418))))
             val px = 0f
             val n = 5
@@ -315,7 +315,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
                 drawRect(Brush.horizontalGradient(listOf(Color(0xFF4A3424), Color(0xFF2A1C16)), cx + w / 2 + 6f, cx + size.width / n - w / 2 - 6f),
                     Offset(cx + w / 2 + 6f, topY - 10f), Size(size.width / n - w - 12f, bot - topY + 10f))
             }
-        })
+        } })
         // Mid layer (sharp): light rays, floor, plinths with trophies and their shadows.
         Canvas(Modifier.fillMaxSize()) {
             val floorY = size.height * 0.66f
@@ -373,11 +373,11 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
             }
         }
         // Near layer: a dark railing out of focus at the bottom edge (tilt-shift foreground).
-        if ("baked" !in MuseumProof.off) Spacer(Modifier.fillMaxSize().baked(6.dp) {
+        if ("baked" !in MuseumProof.off) Spacer(remember { Modifier.fillMaxSize().baked(6.dp) {
             val y = size.height * 0.9f
             drawRect(Color(0xFF0A0608), Offset(0f, y), Size(size.width, size.height - y))
             for (i in 0..14) drawRect(Color(0xFF120A0C), Offset(i * size.width / 14f - 6f, y - 26f), Size(12f, 30f))
-        })
+        } })
         // Warm grade and vignette.
         Canvas(Modifier.fillMaxSize()) {
             drawRect(Color(0x12FFB454))
@@ -552,7 +552,8 @@ private fun DrawScope.drawStillFrame(tier: Rarity, size: Size) {
 @Composable
 private fun FramedCard(tier: Rarity, name: String, t: () -> Float, modifier: Modifier = Modifier, caption: String? = null, art: @Composable BoxScope.() -> Unit) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).tierFrame(tier, t)) {
+        // Remembered: a new modifier on every recomposition would bake the frame again (and upload a new bitmap).
+        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).then(remember(tier, t) { Modifier.tierFrame(tier, t) })) {
             Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF140E1C)), content = art)
             // Rarity name plate.
             // Drawn by hand: the gradient border() + clip() pair lost the emulator's software GPU (13 plates at once).
@@ -760,7 +761,7 @@ private fun CollectionRow(p: CollectionsPreview.Progress) {
 @Composable
 private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
     Box(Modifier.fillMaxWidth().height(200.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
-        Spacer(Modifier.fillMaxSize().baked(2.dp) {
+        Spacer(remember { Modifier.fillMaxSize().baked(2.dp) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2B1D4A), Color(0xFF8A4A5E), Color(0xFFE59A62))))
             drawCircle(Color(0x66FFE0B0), size.height * 0.18f, Offset(size.width * 0.8f, size.height * 0.42f))
             val hill = Path().apply {
@@ -769,7 +770,7 @@ private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Fl
                 lineTo(size.width, size.height); lineTo(0f, size.height); close()
             }
             drawPath(hill, Color(0xFF3A2A44))
-        })
+        } })
         Canvas(Modifier.fillMaxSize()) {
             val ground = size.height * 0.78f
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2A1E22), Color(0xFF140E10)), ground, size.height), Offset(0f, ground), Size(size.width, size.height - ground))
