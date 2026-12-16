@@ -182,7 +182,14 @@ fun CloudSection(state: AppState) {
                     busy = false
                 }
             }) { Text("Sign in with code") }
-            TextButton(onClick = { scope.launch { cloud.auth.sendLink(session.pendingEmail); state.toast("Sent again") } }) { Text("Send again") }
+            // Leftovers pass 3 (D500): a network failure here shows a message instead of closing the app, like the first Send.
+            TextButton(onClick = {
+                scope.launch {
+                    runCatching { cloud.auth.sendLink(session.pendingEmail) }
+                        .onSuccess { state.toast("Sent again") }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; state.toast(it.message ?: "Couldn't send the email") }
+                }
+            }) { Text("Send again") }
             TextButton(onClick = { scope.launch { cloud.auth.cancelPending() } }) { Text("Use another email", color = C.Muted) }
         }
     }
