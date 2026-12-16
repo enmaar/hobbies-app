@@ -2681,44 +2681,43 @@ step "P6-08p museum proof: trophy room, journal, halls, collections and monument
 p608p_fail=0
 p608p() { if [ "$2" = "$3" ]; then echo "P6-08p ok: $1"; else echo "P6-08p FAILED: $1 (got '$2', expected '$3')"; p608p_fail=$((p608p_fail + 1)); fi; }
 museum_route() { timeout 60 adb shell am start -W -n $ACT --es open_route museum > /dev/null; sleep "${1:-5}"; }
-for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
 hook --es test_ui set: > /dev/null
+# Diagnostics: earlier runs lost the emulator as soon as this screen redrew continuously. Keep the phone's log and the
+# runner's memory while the section runs, and print their tails if the device goes away.
+adb logcat -c 2>/dev/null; adb logcat -v time > smoke/p608p-logcat.txt 2>&1 &
+p608p_lc=$!
+( while sleep 3; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used=" $3 "M avail=" $7 "M"}') $(ps -C qemu-system-x86_64-headless,qemu-system-x86_64 -o rss= 2>/dev/null | awk '{s+=$1} END {print "qemu_rss=" int(s/1024) "M"}')"; done ) > smoke/p608p-host.txt 2>&1 &
+p608p_host=$!
 r=$(hook --es test_p608p get)
 p608p "the Hobbies Test may show the proof" "$(val "$r" ALLOWED)" "true"
 # Read-only: the hero file is the same before and after browsing the phone's own history in every tab.
 h0=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d '\r' | cut -d' ' -f1)
-hook --es test_p608p set:demo=0,tab=TROPHIES > /dev/null
+hook --es test_p608p set:demo=0,still=1,tab=TROPHIES > /dev/null
 museum_route 5
 for tb in JOURNAL HALLS COLLECTIONS TROPHIES; do hook --es test_p608p set:tab=$tb > /dev/null; sleep 2; done
 r=$(hook --es test_p608p get)
 p608p "the proof opened on the phone's own history" "$(val "$r" SHOWN):$(val "$r" DEMO_SHOWN)" "true:false"
 h1=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d '\r' | cut -d' ' -f1)
 p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "$h1" ] && echo same || echo "'$h0' -> '$h1'")" "same"
-# The demo history (in memory only). force=1: the hall moves also in quiet hours (a night run is CALM, which stands
-# still by design); Motion Off still wins over it (checked below).
-hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,force=1 > /dev/null
+# Part 1, still: the demo history (in memory only) with the hall held still: counts and a screenshot of every tab.
+hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,still=1 > /dev/null
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 museum_route 6
-a=$(hook --es test_p608p get); sleep 3; b=$(hook --es test_p608p get)
-p608p "the museum hall is drawn and moves" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 10 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
+b=$(hook --es test_p608p get)
 p608p "13 trophies in the demo trophy room" "$(val "$b" TROPHIES)" "13"
 p608p "history rows from every source (more than the 400 logs)" "$([ "$(val "$b" ROWS)" -gt 400 ] && echo yes || echo "$(val "$b" ROWS)")" "yes"
 p608p "unknown times are shown as not recorded" "$([ "$(val "$b" NOT_RECORDED)" -ge 1 ] && echo yes || echo no)" "yes"
 p608p "real and RPG rows both exist" "$([ "$(val "$b" REAL)" -gt 0 ] && [ "$(val "$b" RPG)" -gt 0 ] && echo yes || echo "$(val "$b" REAL)/$(val "$b" RPG)")" "yes"
 p608p "at least one monument stands (a complete card set)" "$([ "$(val "$b" MONUMENTS)" -ge 1 ] && echo yes || echo "$(val "$b" MONUMENTS)")" "yes"
 adb exec-out screencap -p > smoke/p608p-hall.png; show_png p608p-hall
-adb shell input swipe 360 1200 360 300 600; sleep 2
+adb shell input swipe 360 1200 360 300 600; sleep 3
 adb exec-out screencap -p > smoke/p608p-trophies.png; show_png p608p-trophies
-adb shell screenrecord --time-limit 6 --bit-rate 2500000 /sdcard/p608p.mp4 > /dev/null 2>&1 &
-rec_pid=$!
-sleep 1; adb shell input swipe 360 300 360 1200 800; wait "$rec_pid"
-if adb pull /sdcard/p608p.mp4 smoke/p608p-hall.mp4 > /dev/null 2>&1; then echo "=====MP4 p608p-hall"; base64 -w 4000 smoke/p608p-hall.mp4; echo "=====END p608p-hall"; fi
 for tb in HALLS JOURNAL COLLECTIONS; do
   hook --es test_p608p set:tab=$tb > /dev/null; museum_route 4
-  adb shell input swipe 360 1200 360 400 600; sleep 2
+  adb shell input swipe 360 1200 360 400 600; sleep 3
   n=$(echo "$tb" | tr 'A-Z' 'a-z')
   adb exec-out screencap -p > "smoke/p608p-$n.png"; show_png "p608p-$n"
-  [ "$tb" = HALLS ] && { adb shell input swipe 360 1200 360 300 600; sleep 2; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
+  [ "$tb" = HALLS ] && { adb shell input swipe 360 1200 360 300 600; sleep 3; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
 done
 r=$(hook --es test_p608p get)
 p608p "the card gallery shows owned cards" "$([ "$(val "$r" CARDS)" -gt 0 ] && echo yes || echo "$(val "$r" CARDS)")" "yes"
@@ -2728,28 +2727,40 @@ p608p "the journal loads its first page of 100" "$(val "$(hook --es test_p608p g
 hook --es test_p608p set:filter=rpg > /dev/null; sleep 2; r=$(hook --es test_p608p get)
 p608p "the RPG filter loads all RPG rows ($(val "$r" RPG))" "$(val "$r" LOADED)" "$(val "$r" RPG)"
 hook --es test_p608p set:filter=all > /dev/null
-adb shell wm size reset; adb shell wm density reset; sleep 3
 # B39-T01: 5 000 rows keyset-paged by 100 on the device.
 r=$(hook --es test_p608p page:5000)
 p608p "5 000-row history: every row once, in order (${r//$'\n'/ })" "$(val "$r" PAGED_UNIQUE):$(val "$r" PAGED_IN_ORDER)" "true:true"
 check p608p-looks
-# Motion Off: the hall stands still. First the control at the same place (the hall on screen, review A1): it moves.
-hook --es test_p608p set:tab=TROPHIES,top=1,force=1 > /dev/null
+# Part 2, motion (last, so a lost device cannot cost the screenshots). force=1: the hall moves also in quiet hours (a
+# night run is CALM, still by design); Motion Off still wins over it. Control first, at the hall on screen (review A1).
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+hook --es test_p608p set:tab=TROPHIES,top=1,still=0,force=1 > /dev/null
 museum_route 4
 a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 3; b=$(val "$(hook --es test_p608p get)" FRAMES)
-p608p "control: the hall on screen moves at full motion" "$([ "$b" -gt $(( a + 10 )) ] && echo yes || echo "$a -> $b")" "yes"
+p608p "control: the hall on screen moves at full motion" "$([ -n "$a" ] && [ "${b:-0}" -gt $(( a + 10 )) ] && echo yes || echo "$a -> $b")" "yes"
+adb shell screenrecord --time-limit 5 --bit-rate 2000000 /sdcard/p608p.mp4 > /dev/null 2>&1 &
+rec_pid=$!
+wait "$rec_pid"
+if adb pull /sdcard/p608p.mp4 smoke/p608p-hall.mp4 > /dev/null 2>&1; then echo "=====MP4 p608p-hall"; base64 -w 4000 smoke/p608p-hall.mp4; echo "=====END p608p-hall"; fi
 hook --es test_ui set:motion=OFF > /dev/null
 # force stays on: Motion Off must win over it.
 hook --es test_p608p set:top=1,force=1 > /dev/null
 museum_route 5
 a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p608p get)" FRAMES)
-p608p "Motion Off: the hall stands still" "$([ "$b" -le $(( a + 6 )) ] && echo yes || echo "$a -> $b")" "yes"
+p608p "Motion Off: the hall stands still" "$([ -n "$a" ] && [ -n "$b" ] && [ "$b" -le $(( a + 6 )) ] && echo yes || echo "$a -> $b")" "yes"
 hook --es test_ui set: > /dev/null
-hook --es test_p608p set:demo=0,force=0 > /dev/null
+hook --es test_p608p set:demo=0,force=0,still=0 > /dev/null
+adb shell wm size reset; adb shell wm density reset; sleep 3
 r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 check p608p
+kill "$p608p_lc" "$p608p_host" 2>/dev/null
+if ! adb get-state > /dev/null 2>&1; then
+  echo "P6-08p: the device went away. Last phone log lines:"; tail -n 120 smoke/p608p-logcat.txt
+  echo "P6-08p: runner memory (every 3 s):"; tail -n 40 smoke/p608p-host.txt
+  echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault" | tail -n 20
+fi
 echo "P6-08p device checks failed: $p608p_fail"
 crashes=$((crashes + p608p_fail))
 

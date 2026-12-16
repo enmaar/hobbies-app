@@ -120,6 +120,8 @@ object MuseumProof {
     var journalFilter by mutableStateOf<Boolean?>(null)
     /** Hook: run the hall's motion even at night or while driving (proves the drawing moves; nothing else changes). */
     var forceMotion by mutableStateOf(false)
+    /** Hook: hold the hall still (for screenshots; wins over [forceMotion]). */
+    var forceStill by mutableStateOf(false)
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
 
@@ -162,7 +164,7 @@ private fun motionTime(): () -> Float {
     val t = remember { mutableFloatStateOf(0f) }
     // Motion Off always wins over the hook's force (it is the owner's own setting).
     val level = LocalMotion.current
-    val full = level == MotionLevel.FULL || (MuseumProof.forceMotion && level != MotionLevel.OFF)
+    val full = !MuseumProof.forceStill && (level == MotionLevel.FULL || (MuseumProof.forceMotion && level != MotionLevel.OFF))
     LaunchedEffect(full) {
         if (!full) return@LaunchedEffect
         val start = withFrameNanos { it } - (t.floatValue * 1e9f).toLong()
