@@ -32,7 +32,9 @@ export const KEY_COLOURS = Object.freeze({ grey: "#C8C8C8", green: "#00B140" });
 /** D510: the app's own sticker pictures (public in this repository) that a sample card may show the model. */
 export const STICKER_DIR = "app/src/main/assets/stickers/";
 /** D511: one card per sticker, keyed by set and sticker file (stable, unique across the three sets). */
-const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*$/;
+const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/; // review B F3: a first card never ends in -r<n>
+/** D512: a redone card (own scene per character) keeps its card's key plus -r2, so it never collides with the first one. */
+const CARD_KEY_R2 = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*-r2$/;
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -82,8 +84,20 @@ export const RUNS = Object.freeze({
       "p5-12c-6": { file: "lab/p5-12c/jobs-6.json", count: 19, key: CARD_KEY, card: true },
       "p5-12c-7": { file: "lab/p5-12c/jobs-7.json", count: 19, key: CARD_KEY, card: true },
       "p5-12c-8": { file: "lab/p5-12c/jobs-8.json", count: 19, key: CARD_KEY, card: true },
-      "p5-12c-9": { file: "lab/p5-12c/jobs-9.json", count: 12, key: CARD_KEY, card: true }
+      "p5-12c-9": { file: "lab/p5-12c/jobs-9.json", count: 12, key: CARD_KEY, card: true },
+      // D512 (owner card 2026-12-16 14:43 UTC): the first 76 cards (parts 1-4) redone with each character's own scene;
+      // the first 56 from this envelope's spare requests, the last 20 from the D512 envelope below.
+      "p5-12c-r1": { file: "lab/p5-12c/redo-1.json", count: 19, key: CARD_KEY_R2, card: true },
+      "p5-12c-r2": { file: "lab/p5-12c/redo-2.json", count: 19, key: CARD_KEY_R2, card: true },
+      "p5-12c-r3": { file: "lab/p5-12c/redo-3.json", count: 18, key: CARD_KEY_R2, card: true },
     }),
+  }),
+  stickerCardsRedo: Object.freeze({
+    // Owner card 2026-12-16 14:43 UTC (D512): "A: Redo all 76, limit EUR 10" = EUR 2 more for the last 20 redos (and
+    // margin), own category, written once ever.
+    decision: Object.freeze({ id: "D512", words: "A: Redo all 76, limit EUR 10" }),
+    category: "lab_sticker_cards_redo", requests: 40, amountCents: 200, lock: 512512, tag: "p5-12r",
+    variants: Object.freeze({ "p5-12c-r4": { file: "lab/p5-12c/redo-4.json", count: 20, key: CARD_KEY_R2, card: true } }),
   }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
