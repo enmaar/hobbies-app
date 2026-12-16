@@ -56,6 +56,8 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.Text
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Progress
@@ -197,10 +199,11 @@ class MomentWidget : GlanceAppWidget() {
                     }
                     Spacer(GlanceModifier.defaultWeight())
                     if (item != null) {
+                        // P7-09a: the row keeps its small look; the 48 dp touch box is laid over the corner below.
                         if (st.undoVisible) Box(
-                            modifier = GlanceModifier.cornerRadius(14.dp).background(Color(0xCC130F1A)).clickable(androidx.glance.appwidget.action.actionRunCallback<UndoAction>()).padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = GlanceModifier.cornerRadius(14.dp).background(Color(0xCC130F1A)).padding(horizontal = 8.dp, vertical = 5.dp),
                         ) { Text("Undo", style = style(accent, 11, true)) }
-                        else PlusCircle(item, accent, 34.dp)
+                        else PlusCircle(item, accent, 34.dp, clickable = false)
                     }
                 }
                 Spacer(GlanceModifier.defaultWeight())
@@ -214,6 +217,15 @@ class MomentWidget : GlanceAppWidget() {
                         LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(3.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
                     }
                 }
+            }
+            // P7-09a A11Y-2: a 48 dp touch box over the small +1 / Undo in the corner (the tile's top row keeps its size).
+            if (item != null) Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+                val spoken = if (st.undoVisible) "Undo the last +1" else com.hobbies.tracker.ui.screens.plusSpoken(item.type.plusLabel, item.title)
+                Box(
+                    modifier = GlanceModifier.width(if (st.undoVisible) 64.dp else WidgetTouch).height(WidgetTouch)
+                        .semantics { contentDescription = spoken }
+                        .clickable(if (st.undoVisible) androidx.glance.appwidget.action.actionRunCallback<UndoAction>() else plusAction(item)),
+                ) {}
             }
         }
     }

@@ -73,7 +73,8 @@ class HeroWidget : GlanceAppWidget() {
     }
 
     private fun flow(c: Context): Flow<HeroWidgetState> =
-        combine(c.rpgStore.state, c.repo.snapshot, c.repo.prefs.flow, skyTicker()) { st, snap, p, sky -> (if (st.cls == null) null else Rpg.hero(snap, st, p.unlocked, p.streakFreeze)) to sky }
+        // P7-09 PERF-5: the hero is worked out only when the hero, history or settings change, not again on every sky tick.
+        combine(combine(c.rpgStore.state, c.repo.snapshot, c.repo.prefs.flow) { st, snap, p -> if (st.cls == null) null else Rpg.hero(snap, st, p.unlocked, p.streakFreeze) }, skyTicker()) { h, sky -> h to sky }
             .distinctUntilChangedBy { (h, sky) -> sky to h?.let { listOf(it.level, it.xpThisLevel, it.hp, it.state.gold, it.state.home, it.state.wardrobe.shown, it.state.wardrobe.peak, it.weaponTier, it.armorTier, it.homeDamaged, it.dayDone, it.titleText, it.state.name, it.cls, it.completedSets.size) } }
             .map { (h, _) -> build(c, h) }
             .catch { e -> CrashLog.error(c, "hero widget", e); emit(HeroWidgetState(null, null)) }
