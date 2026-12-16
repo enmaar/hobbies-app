@@ -96,7 +96,16 @@ class HeroBook(
     // ------------------------------------------------------------------ load (finding 3)
 
     private fun load(): RpgState {
-        val st = runCatching { decode(file.readText()) }.getOrDefault(RpgState())
+        val st = runCatching { decode(file.readText()) }.getOrElse { e ->
+            // Bug Check dry run (D380): a hero file that exists but can't be read is copied aside, byte for byte, before
+            // anything can write a new hero over it, and reported (no contents), so it can still be recovered.
+            if (file.exists()) runCatching {
+                File(dir, "rpg_state.unreadable-${clock()}.json").let { aside -> if (!aside.exists()) file.copyTo(aside) }
+            }.onFailure { report("hero load copy", it) }
+            // Review fix: only the error's kind is reported (a decode message can quote part of the file).
+            if (file.exists()) report("hero load", IllegalStateException("hero file unreadable (${e::class.simpleName})"))
+            RpgState()
+        }
         return cleanStickers(st)
     }
 
