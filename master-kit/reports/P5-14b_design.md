@@ -79,7 +79,7 @@ that the owner did not approve, and the three built-in sets stay exactly as they
   public repo; the kit's "sync manifest/assets" is met by the owner's backups (P4-12) and exact restore. Web shows no cards
   today and stays so; the connector summary (`RpgStore.cloudJson`) keeps `stickersOwned`, and `stickersTotal` counts
   built-in plus installed cards.
-- Missing image (deleted, corrupt) -> generic rarity template; ownership unchanged; re-import repairs it.
+- Missing image (deleted, corrupt) -> generic rarity template; ownership unchanged; removing the pack and installing it again (or a newer version) repairs it. A re-import of the same installed version is refused (aligned with the build, D560).
 - No automatic remote download and no network use. Generating a pack with AI would be a separate, gateway-bound job
   (AM-02, G07) and is not part of this batch.
 

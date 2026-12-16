@@ -174,7 +174,9 @@ class NowWidget : GlanceAppWidget() {
                     Text(WidgetWording.line(item), style = style(muted, 12), maxLines = 1)
                     if (!small) {
                         Spacer(GlanceModifier.height(4.dp))
-                        Text(pick?.reason ?: "", style = style(if (look == WidgetStyle.COZY) WFaint else muted, 11), maxLines = 2)
+                        // D560 (P7-07 review low): where the number comes from ("measured by Steam"), when an app measured it.
+                        Text(listOfNotNull(WidgetWording.source(item), pick?.reason?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            style = style(if (look == WidgetStyle.COZY) WFaint else muted, 11), maxLines = 2)
                     }
                     Progress.fraction(item)?.let { f ->
                         Spacer(GlanceModifier.height(6.dp))

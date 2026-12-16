@@ -803,6 +803,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Coverage (local Jacoco run, not committed; 32.6 % of lines): pure rules are mostly 90 %+. The untested parts are Android-bound glue that JVM unit tests can't reach without Robolectric or a fake `Context`: `Backups` restore/backup orchestration (13 %), `RpgStore` (0.2 %), `Prefs.applyPortable`/`toSettings` (20 %), `SyncEngine`/`CloudSync`, widget drawing, `HeroCreator.importLocked`. Their logic is covered through the engines they call (`RestoreEngine`, `BackupFormat`, `Ledger`, `SyncMerge`) and the emulator smoke run. No new ledger/rewards tests in this pass: `Ledger` (99.5 %) and the reward rules were already covered (`LedgerTest`, the P50x tests). Proposed home: P7-09/P7-11 (decide whether a test-only Robolectric dependency is worth it).
 - `scripts/syncwrite-check.mjs` runs inside the unit tests (`SyncwriteCheckTest`, fails on CI without Node.js). It needs Node.js 22.18+ (imports the connector's `.ts`). A direct step in `build.yml` would be cleaner (owner-merged file). Like `test-fixtures/`, the files it reads (`scripts/`, `web/`, the connector) are not Gradle inputs of `testDebugUnitTest`, so locally a change only there can leave it "up to date"; CI has no build cache and always runs it.
 
+## Test-gap pass 2 (tests only), 2026-12-16
+- TG2-1 (LOW, unreachable today): `Rituals.holdText(BEFORE_WINDOW | AFTER_WINDOW, null)` reads "…opens at null." / "…closed at null." `Rituals.decide` always passes the ritual for these two, so no screen shows it; a later caller could. Fix: fall back to "later today" / "earlier" without a ritual. Not pinned by `RitualsGapTest`.
+- TG2-2 (LOW, cosmetic): `Discover.whenText` decides "today" in the zone it is given but formats with `DateFormat` in the JVM's default zone. Production always passes the default zone, so nothing shows wrong; pass the zone to the formatter if another caller appears.
+- TG2-3 (LOW, Hobbies Test only): `WidgetLooks.capOverride` replaces the payload cap and can also raise it (only the test hook sets it, to lower it). Clamp to `min(override, CAP_BYTES)` if the hook is ever reused.
+- Coverage still out of reach of JVM tests (needs a fake `Context` / Robolectric, see the first test-gap pass): `CardPackFiles` (0 %), `WardrobeJobs.pump`, `RitualEngine` alarm/lock paths, the `Discover` controller's file and network parts, `WidgetLooks` Glance state, `PaidImport.import/refresh`. Their rules are covered through the pure functions they call and the emulator sections P5-14b, P7-02, P7-01, P7-07 and the paid-import section.
+
 ## Paid picture import (D385–D387), 2026-12-16
 - Companion piece boxes and the wardrobe stash are outside the save: after a restore on a new phone the pack must be imported again to show paid art (attached looks stay).
 - ~~Hobbies Test only: a pending mock look job made with the old key may be planned again with the new key.~~ Fixed in review r1 (`Wardrobe.keyFor`: a pending look keeps its key).
@@ -847,14 +853,14 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - **C09 physical background test (G23):** the daily Discover refresh (and P7-02 ritual alarms) must pass the physical window (reboot, Doze, permission revoke, duplicate job, clean-up) before the real app's release (RELEASE_GATE).
 - From P7-01p, still open: TVmaze US-only schedule; AniList "(0 ratings)" wording; Open Library sorted search slow (honest timeout).
 - Review lows (fix round): Steam's review summary still answers "too big" for some games even with `num_per_page=0` (games may show "No rating"; try `appreviews` with `filter=summary` or the store `appdetails` metacritic score later); the background refresh merges the whole fetch under the lock (fine at today's sizes); the Someday preview has no cover image yet; "Ask AI why" is hidden in the real app until the D272 envelope exists (shown again by the same switch).
-- Rule-27 gotcha candidate: a new top-level screen must be added to `SettingsRoutes.topRouteAllowed`, or `open_route` links (smoke screenshots, shortcuts) silently land on Home (P7-01 first run).
+- Rule-27 gotcha candidate: a new top-level screen must be added to `SettingsRoutes.topRouteAllowed`, or `open_route` links (smoke screenshots, shortcuts) silently land on Home (P7-01 first run). *Kept (pass 4, D560): seen once; rule 27 adds a line when a mistake repeats.*
 
 ## P7-02 build (rituals), review lows, 2026-12-16
 - The Home in-app card is read once when Home opens; it does not appear while Home stays open as a window starts (next visit shows it).
 - A "Not today" from a nudge posted before a time-zone change compares the game day of the new zone.
 - Notification "Open" when the title was deleted meanwhile opens Home (the tap still counts as answered).
 - The alarm uses `setWindow` (10 min); the exact start can be up to 10 minutes late by design (no exact-alarm permission).
-- Fix check N3: the Rituals page shows "Rituals" as page title and card title (CardTitle ignores LocalCardTitles); cosmetic, and the smoke "page drawn" check should look for a page-only text when this changes.
+- Fix check N3: the Rituals page shows "Rituals" as page title and card title (CardTitle ignores LocalCardTitles); cosmetic, and the smoke "page drawn" check should look for a page-only text when this changes. **Done** (leftovers pass 4, D560: the first card shows only its explanation on its own page; smoke `P7-02` looks for "manga after dinner" and counts "Rituals" once).
 
 ## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
 - The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
@@ -866,7 +872,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
 - Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
 - Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.
-- Final review nits: the Right now card doesn't tick on the real clock while open; `plan()` called 00:00–04:00 covers 6 future days.
+- Final review nits: the Right now card doesn't tick on the real clock while open; `plan()` called 00:00–04:00 covers 6 future days. *Kept (pass 4): a call before 04:00 gives the same 6 future days as a call that evening (today's window already past); the only caller asks 8 days and arms just the next alarm, so nothing is missed. The ticking card is cosmetic.*
 
 ## P6-06p (world map regions proof), review lows, 2026-12-16 (for the P6-06+07 build)
 - Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
@@ -889,7 +895,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - (Closeout verifier B, L1) Hobbies Test data from the earlier P5-14 test builds (old `craft:<n>` refs or `x:<event>` marks) is refused by the stricter check; never shipped. Phone tests use fresh Hobbies Test data.
 
 ## P7-07 (widget looks build), review lows, 2026-12-16
-- `WidgetWording.source()` ("measured by Steam") is not shown on any widget yet (Now has the room); add when the Now card is next touched.
+- `WidgetWording.source()` ("measured by Steam") is not shown on any widget yet (Now has the room); add when the Now card is next touched. **Done** (leftovers pass 4, D560: the Now widget's lower line starts with it when an app measured the number; not on the small size or the Cover look).
 - Long progress lines can be cut on narrow one-line All-moments rows ("S2 · Episode 5 of 12 · about 2 h left (estimated)"); check on the phone.
 - C09: 24 h widget update count on a real launcher, resize and deep-link taps, offline refresh and low memory are not emulator-proven (phone / Ultimate Bug Check).
 - Android's own device backup copies Glance's per-widget files (`datastore/`), so a restored widget with a re-used id could get an old look (harmless; unknown looks draw Cozy).
@@ -903,7 +909,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Update budget measured 20 s idle on the style lab only; C09's 24 h count and the hero lab's day/night ticker belong to the build. Lab widgets have no periodic update (`updatePeriodMillis=0`), so home-screen lab widgets can go stale between Glance sessions.
 - `build.yml` does not grep the built real-app manifest for `LabWidgetReceiver` (owner-only file); `WidgetLabTest` checks the source manifests. Add one line when build.yml is next changed by the owner.
 - Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
-- Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
+- Nits: "sample art" chip also shows on Minimal (which draws no picture) *(already fixed in the P7-07 build: `sample` needs a look other than Minimal; checked in pass 4)*; `cap:<n>` hook throws on bad input (test only) *(already fixed: `P707Hooks` reads it with `toIntOrNull()`; checked in pass 4)*; the smoke cover threshold assumes a 150×225 ARGB cover.
 
 ## P5-14b (card packs, 2026-12-16; reviews 9.2 / 9.2)
 - **Damaged `card-packs/registry.json` stops backups and restores until repaired** (like the story store). Needs storage corruption of an atomic, read-back file. Fix later: keep a last-good copy, or let a restore proceed with the unreadable file set aside. Track in P7-11.
@@ -911,7 +917,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Closeout review B-1 (partly fixed): a phone whose registry names a card without its library row (only by storage damage) can't make a checked backup or safety copy until repaired (orphan rows are removed automatically; the Hobbies Test "new phone" helper keeps pack rows). Fix later: re-register missing pack rows from the registry as files-needed rows. Track in P7-11.
 - ChatGPT F10: the ZIP reader checks each entry's local header name and offset, not that its method, flags, CRC and sizes match the central directory (the bytes are still size-capped and every picture is hashed and decoded). Fix with the next pack format change.
 - Spoilers: an EPIC+ pack spoiler card that drops is celebrated with name and art; "Hide again" only for milestone spoilers; spares list and Hobbies Test picture library show pack spoiler names.
-- Re-import of an installed pack at the same version (to repair a missing picture) is refused; remove + reinstall repairs it. Design §3.4 text to align.
+- Re-import of an installed pack at the same version (to repair a missing picture) is refused; remove + reinstall repairs it. Design §3.4 text to align. **Done** (leftovers pass 4, D560: `P5-14b_design.md` §3.4 now says so).
 - Owned pack cards are not listed in the card book when no registry describes them (counts stay; show as "unknown pack card").
 - Removing a pack or adding a card to a completed set takes its cosmetic title away; removed packs count toward the 50-pack cap; no free-space check before staging (copy failure cleans up); 1000 drop steps block remove; "Nothing changed" shown after a test-only commit-point stop.
 - Restoring a v14–25 backup also checks the phone's kept pack picture files: a damaged one rolls that restore back (fails safe).
@@ -922,9 +928,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A title with a stored value outside the portable limits (e.g. a rating outside 1–5 from an outside edit) makes the portable export refuse whole instead of exporting; decide clamp vs refuse in the import build (review A-F7).
 - The preview's plan build itself is not cancellable (reading is); fine for 10 000 rows; the real page should have a Cancel control (A-F6).
 - A process kill in the middle of copying a verified export to the picked document can leave a partial file there (the temp route only guards up to delivery); the real page could write a `.part` document and rename where the provider allows (A, R2 note).
-- `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5).
-- One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5).
-- `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4).
+- `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5). **Done** (leftovers pass 4, D560: such a title keys on its own NFKC text marked "~", invisible emoji marks dropped; `P708ImportTest.normalisation` and `emojiOnlyTitlesNoLongerMatchEachOther`).
+- One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5). *Kept (pass 4): loosening a strict-reader limit is an import-safety choice (R4) for the P7-08 build.*
+- `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4). *Kept (pass 4): no effect today.*
 
 ## P6-04a save-free (2026-12-16, PR #151)
 | # | Finding | Severity | Where to fix |
@@ -932,6 +938,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | A-L3 / B-F5 | Talk silence covers quiet hours (21:00–04:00) and driving, not an owner bedtime set before 21:00 (same app-wide rule as the game master, `HeroCreator.calm`). | L | Real-app activation of P6-04 (with the memory part) or a shared calm helper |
 | B-F6 | The talk line is recomputed when its LazyColumn item scrolls back into view, so a reaction may turn into a greeting and an open answer closes. Cosmetic, nothing written. | L | P6-04 memory part (hoist the scene to the screen) |
 | B-N2 | Older P6-04p quiet lines (`hero.cheerful/stern/curious.quiet.1`, `cmp.f3.quiet.1`) have two short sentences; STYLE_GUIDE §6 says one. | L | Next bank wording pass (same keys) |
+
+## Leftovers pass 4 (D560, 2026-12-16, PR #193)
+- Smoke P7-02 "hero untouched" compared `RpgState.hashCode()` in memory. With P7-07 run first, the hash differs after an app restart while `rpg_state.json` is field-for-field identical (run on 819756d). The section now checks the saved hero; the cause of the unstable in-memory hash (a field that doesn't survive a reload the same way) is not traced. Low: nothing saved changes. Look at it with the next hero-format change or P7-11.
 
 ## D540 (emulator update test skips lab builds, 2026-12-16, PR #185)
 | ID | Finding | Sev | Target |
@@ -953,6 +962,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app.
 - Review B (info): SQLite WAL/journal files may briefly keep deleted memory text on the disk until the next checkpoint; app-private storage. Consider `secure_delete` / a checkpoint after a forget before real-app exposure.
 - Review A F5 (mostly removed by F1b): the `failcopy` test switch is one-shot and global; any other story write could consume it. Keep device checks ordered so nothing else writes in between.
+- ChatGPT closeout (2026-12-16): F05 (export vs forget) is coordinated in `Story.exportMemoriesFile`/`dropExport` (epoch + lock) but has no unit test (needs a Context); add with instrumented tests. A copy another app already received is outside the app's control.
+- ChatGPT closeout F04 note: active summaries must equal `Memories.clean(summary)`, so a later change to the banned-word list could make stored memories invalid and block reading: any such change needs a matching upgrade or a "from" date (same as N2 above).
 
 ## P7-04a (hero sync contract, 2026-12-16)
 | ID | Finding | Sev | Target |
@@ -974,9 +985,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | scope (D556 pick 4) | A11Y-6 in `Library.kt` (switch rows read twice) and A11Y-11 (Stats weekday column fixed 30×120 dp, `maxLines = 1` titles) | L | P7-09 proper, after #155 merges |
 | scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition) and PERF-7 rest (widgets' own snapshot collectors and forced updates) | L | P7-09 proper |
 | review A6 / B5 | Several P7-09d tests only read source text; the repo has no Robolectric/Compose semantics harness to check toggleable, checkbox and stepper nodes, `CoverCache.blurFor` or the `forItem` query on a real database | L | P7-09 proper / P7-11 (test harness decision) |
-- ChatGPT closeout (2026-12-16): F05 (export vs forget) is coordinated in `Story.exportMemoriesFile`/`dropExport` (epoch + lock) but has no unit test (needs a Context); add with instrumented tests. A copy another app already received is outside the app's control.
-- ChatGPT closeout F04 note: active summaries must equal `Memories.clean(summary)`, so a later change to the banned-word list could make stored memories invalid and block reading: any such change needs a matching upgrade or a "from" date (same as N2 above).
-
 
 ## P6-08 (museum, save-free part), 2026-12-16 (fix check 9.2; for the P6-08+09 save-chain build or later)
 - P6-08: remove or align the old "five-stars" set in the P6-08p proof's `CollectionsPreview` (the real catalog has no rating set, D441) before P6-09 reads collections.

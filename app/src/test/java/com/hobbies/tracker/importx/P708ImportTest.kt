@@ -249,6 +249,24 @@ class P708ImportTest {
     @Test fun normalisation() {
         assertEquals("glass orchard", ImportPlan.norm("The  Glass Orchard!"))
         assertEquals("full", ImportPlan.norm("ＦＵＬＬ")) // NFKC
+        // D560: emoji- or punctuation-only titles key on their own symbols, so two different ones never match.
+        assertNotEquals(ImportPlan.norm("🌙"), ImportPlan.norm("⭐"))
+        assertNotEquals(ImportPlan.norm("?!"), ImportPlan.norm("..."))
+        assertEquals(ImportPlan.norm("🌙  ✨"), ImportPlan.norm(" 🌙 ✨ "))
+        assertNotEquals(ImportPlan.norm("🌙"), ImportPlan.norm(""))
+        assertEquals("", ImportPlan.norm("   "))
+        assertEquals("", ImportPlan.norm(null))
+        assertEquals(ImportPlan.norm("⭐"), ImportPlan.norm("⭐\uFE0F")) // invisible emoji marks don't split a title
+        assertEquals(ImportPlan.norm("❤"), ImportPlan.norm("❤\uFE0F"))
+    }
+
+    @Test fun emojiOnlyTitlesNoLongerMatchEachOther() {
+        // D560 (P7-08p review B-F5): in the preview, a different emoji-only title is NEW, the same one is a MATCH.
+        val lib = listOf(item(1, "🌙", MediaType.ANIME))
+        fun row(n: Int, t: String) = ImportRow(n, ImportSource.MAL, "$n", t, MediaType.ANIME, RowStatus.FINISHED)
+        val plan = ImportPlan.build(Parsed(ImportSource.MAL, listOf(row(1, "⭐"), row(2, "🌙"), row(3, "?!")), emptyList()), lib, emptyList())
+        assertEquals(listOf(RowKind.NEW, RowKind.MATCH, RowKind.NEW), plan.rows.map { it.kind })
+        assertEquals(listOf(1L), plan.rows[1].matches)
         assertEquals(ImportPlan.family(MediaType.EBOOK), ImportPlan.family(MediaType.AUDIOBOOK))
         assertNotEquals(ImportPlan.family(MediaType.ANIME), ImportPlan.family(MediaType.MANGA))
     }
