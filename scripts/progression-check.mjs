@@ -33,4 +33,6 @@ for (const [name, impl] of [["web", web], ["connector", connector]]) {
   }
 }
 console.log(fail === 0 ? `PASS: ${ran} case runs (web + connector), ${fx.cases.length} cases in the file` : `${fail} FAILURES`);
-process.exit(fail === 0 ? 0 : 1);
+if (fail !== 0) process.exit(1);
+// P7-05a: the web's shared parity cases run here too, so CI's existing step covers them (build.yml is owner-merged).
+await import("./web-parity-check.mjs");

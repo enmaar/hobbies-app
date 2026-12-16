@@ -8,6 +8,12 @@ import { makeProfile, PAGE_SELECT } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
 import { newWebId } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
+// P7-05a (T1-T4, T13-T15): the phone's look, Library rules, duplicate check and session history (checked in CI against
+// the phone's own results: test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
+import { uiFromPrefs, visibleMoments, ACCENT_COLOR, TEXT_SCALE } from "./look.js";
+import * as Lib from "./library.js";
+import { parse as parseTags, label as tagLabel, inUse as tagsInUse } from "./tags.js";
+import { sessionText, sessionsOf, lastDays } from "./history.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
 const $app = document.getElementById("app");
@@ -34,7 +40,15 @@ const TYPE_LABEL = { AUDIOBOOK: "Audiobook", MANGA: "Manga", EBOOK: "E-book", GA
 const PLUS_LABEL = { AUDIOBOOK: "+1 chapter", MANGA: "+1 chapter", EBOOK: "+5%", GAME: "+1 hour", ANIME: "+1 episode", SERIES: "+1 episode" };
 const STATUS_LABEL = { ACTIVE: "Current pick", UP_NEXT: "Up next", ON_HOLD: "On hold", FINISHED: "Finished" };
 
-const state = { session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "" };
+const state = {
+  session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "",
+  // P7-05a: Library filters (the phone's groups; AND between groups, OR inside one) and its two views.
+  lib: { moment: null, places: [], types: [], platforms: [], tags: [], favoritesOnly: false, sort: "SMART", view: "titles" },
+  tabChosen: false, // the phone's start tab is used until you pick a tab here
+  shared: Lib.sharedTitle(new URLSearchParams(location.search)), // P7-05a (T14): a title shared to the installed web app
+};
+// The share is read once; the address bar is cleaned so a reload or a bookmark never adds it again.
+if (state.shared != null) history.replaceState(null, "", location.pathname + location.hash);
 
 // P4-06 (D126): new titles and sessions get random numbers from 2^52 up (never the same as any number made before).
 function newId() { return newWebId(); }
@@ -244,8 +258,27 @@ function renderHeader() {
   if (el) { el.classList.toggle("on", state.live); el.textContent = state.live ? "Live" : "Connecting…"; }
 }
 
+// P7-05a (T1): the phone's look (accent, text size, density, covers, calm motion), read from the settings row. Read only:
+// the web never writes these fields.
+function applyLook() {
+  const ui = uiFromPrefs(state.prefs);
+  const root = document.documentElement;
+  root.style.setProperty("--violet", ACCENT_COLOR[ui.accent]);
+  // Text size: the whole page scales (zoom), like the phone's extra size on top of the system font size.
+  // Review F1: sizes in vw/vh inside a zoomed page grow with the zoom, so dialogs and the toast divide by --zoom (style.css).
+  document.body.style.zoom = TEXT_SCALE[ui.textSize] === 1 ? "" : String(TEXT_SCALE[ui.textSize]);
+  root.style.setProperty("--zoom", String(TEXT_SCALE[ui.textSize]));
+  document.body.dataset.density = ui.density;
+  document.body.dataset.covers = ui.covers ? "on" : "off";
+  document.body.dataset.motion = ui.motion;
+  // The phone's start tab, until a tab is picked here (Hero and Stats have no web tab yet: Now).
+  if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : "now";
+  return ui;
+}
+
 function render() {
   if (!state.session) return renderLogin();
+  const ui = applyLook();
   const tabs = [["now", "Now"], ["library", "Library"], ["settings", "Settings"]];
   $app.innerHTML = `
     <header>
@@ -254,11 +287,14 @@ function render() {
       <div class="grow"></div>
       <span class="live"></span>
     </header>
-    <main>${state.tab === "now" ? viewNow() : state.tab === "library" ? viewLibrary() : viewSettings()}</main>`;
+    <main>${state.tab === "now" ? viewNow(ui) : state.tab === "library" ? viewLibrary() : viewSettings()}</main>`;
   renderHeader();
+  // P7-05a (T14): a title shared to the installed web app opens Add, filled in, once you are signed in.
+  // Only once the library is read, so the duplicate check sees every title.
+  if (state.shared != null && state.loaded) { const t = state.shared; state.shared = null; addDialog(null, t); }
 }
 
-function viewNow() {
+function viewNow(ui) {
   // B03b: "today" is the game day (04:00 to 04:00) in the phone's time zone, as on the phone.
   const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   // B04a: the daily goal counts DIFFERENT moments (as the phone does), not the number of logs.
@@ -268,8 +304,15 @@ function viewNow() {
   const streak = state.status?.streak?.current;
   return `
     <p class="muted" style="margin-top:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
-    <div class="grid">${Object.entries(MOMENTS).filter(([key]) => !momentOff(state.prefs, key)).map(([key, m]) => momentCard(key, m)).join("")}</div>
+    <div class="grid">${visibleMoments(ui, null).map((key) => momentCard(key, MOMENTS[key])).join("")}</div>
+    ${hiddenNote(ui)}
     ${heroCard()}`;
+}
+
+// P7-05a (T1): moments hidden on the phone stay hidden here too; their titles are still in Library.
+function hiddenNote(ui) {
+  const hidden = ui.hidden.filter((m) => !momentOff(state.prefs, m));
+  return hidden.length ? `<p class="faint small" style="margin-top:12px">Hidden on your phone: ${hidden.map((m) => `${MOMENTS[m].emoji} ${MOMENTS[m].label}`).join(", ")}. Their titles are in Library.</p>` : "";
 }
 
 // P5-04a (D194): the universal hero's words, read only (made and changed on the phone only).
@@ -313,22 +356,68 @@ function momentCard(key, m) {
   </section>`;
 }
 
+// P7-05a (T2-T4, T15): the phone's Library: one search over every moment, filter groups (moment, place, type, tag,
+// favourites), the phone's sort orders, the Someday and Caught up shelves with a way back to Up next, and the sessions of
+// the last week. Length filters and the Length sort follow with the phone's length rules.
+const LIB_PLACES = ["ACTIVE", "UP_NEXT", "SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED", "FINISHED", "ARCHIVED"];
+const BACK_FROM = ["SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED"];
+
 function viewLibrary() {
-  const f = state.filter.toLowerCase();
-  const list = items().filter((i) => !f || [i.title, i.creator, i.year, i.note].some((x) => x && String(x).toLowerCase().includes(f)))
-    .sort((a, b) => Object.keys(MOMENTS).indexOf(a.moment) - Object.keys(MOMENTS).indexOf(b.moment) || Object.keys(STATUS_LABEL).indexOf(a.status) - Object.keys(STATUS_LABEL).indexOf(b.status) || byQueue(a, b));
-  return `<div class="card">
-    <div class="row" style="margin-bottom:10px"><input type="text" id="filter" placeholder="Search ${list.length} titles…" value="${esc(state.filter)}" style="max-width:340px">
-      <span style="flex:1"></span><button class="btn primary" data-add="DECK">Add a title</button></div>
-    <div style="overflow-x:auto"><table>
-      <tr><th>Title</th><th>Moment</th><th>Status</th><th>Progress</th><th></th></tr>
+  const L = state.lib;
+  const all = items();
+  const chip = (attr, value, on, text) => `<button class="chip ${on ? "on" : ""}" data-${attr}="${esc(value)}">${text}</button>`;
+  const views = `<div class="row" style="margin-bottom:10px">${chip("libview", "titles", L.view === "titles", "Titles")}${chip("libview", "sessions", L.view === "sessions", "Sessions this week")}
+    <span style="flex:1"></span><button class="btn primary" data-add="DECK">Add a title</button></div>`;
+  if (L.view === "sessions") return `<div class="card">${views}${viewSessions()}</div>`;
+  const f = { text: state.filter, moment: L.moment, places: L.places, types: L.types, platforms: L.platforms, tags: L.tags, favoritesOnly: L.favoritesOnly, sort: L.sort };
+  const list = Lib.apply(all, f);
+  const tags = tagsInUse(all);
+  const searching = state.filter.trim() !== "";
+  return `<div class="card">${views}
+    <div class="row" style="margin-bottom:8px">
+      <input type="text" id="filter" placeholder="Search all ${all.length} titles…" value="${esc(state.filter)}" style="max-width:340px">
+      <select id="lib-moment" title="Moment" style="max-width:190px" ${searching ? "disabled" : ""}><option value="">All moments</option>${Object.entries(MOMENTS).map(([k, m]) => `<option value="${k}" ${L.moment === k ? "selected" : ""}>${m.emoji} ${m.label}</option>`).join("")}</select>
+      <select id="lib-sort" title="Sort" style="max-width:170px">${Object.entries(Lib.SORTS).map(([k, l]) => `<option value="${k}" ${L.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+    </div>
+    <div class="row chips">${LIB_PLACES.map((p) => chip("libplace", p, L.places.includes(p), PLACE_LABEL[p])).join("")}</div>
+    <div class="row chips">${Object.entries(TYPE_LABEL).map(([t, l]) => chip("libtype", t, L.types.includes(t), l)).join("")}
+      ${chip("libfav", "1", L.favoritesOnly, "★ Favourites")}</div>
+    ${Lib.platforms(all).length > 1 ? `<div class="row chips">${Lib.platforms(all).map((p) => chip("libplatform", p, L.platforms.includes(p), esc(p))).join("")}</div>` : ""}
+    ${tags.length ? `<div class="row chips">${tags.map((t) => chip("libtag", t, L.tags.includes(t), "# " + esc(tagLabel(t)))).join("")}</div>` : ""}
+    ${searching ? `<p class="faint small" style="margin:4px 0">Searching every moment.</p>` : ""}
+    ${list.length ? `<div style="overflow-x:auto"><table>
+      <tr><th>Title</th><th>Moment</th><th>Place</th><th>Progress</th><th></th></tr>
       ${list.map((i) => `<tr>
-        <td>${i.favorite === true ? `<span title="Favourite" style="color:#ffb454">★</span> ` : ""}<span class="title" data-edit="${i.id}" style="cursor:pointer">${esc(i.title)}</span>${i.rating ? ` <span class="faint small">${"★".repeat(i.rating)}</span>` : ""}</td>
+        <td>${i.favorite === true ? `<span title="Favourite" style="color:#ffb454">★</span> ` : ""}<span class="title" data-edit="${i.id}" style="cursor:pointer">${esc(i.title)}</span>${i.rating ? ` <span class="faint small">${"★".repeat(i.rating)}</span>` : ""}
+          ${parseTags(i.tags).length ? `<div class="small faint">${parseTags(i.tags).map((t) => "#" + esc(t)).join(" ")}</div>` : ""}</td>
         <td class="small">${MOMENTS[i.moment].emoji} ${MOMENTS[i.moment].label}</td>
         <td><span class="pill">${PLACE_LABEL[placeOf(i)]}</span></td>
         <td class="small muted">${esc(progressText(i))}</td>
-        <td><button class="btn small" data-edit="${i.id}">Edit</button></td></tr>`).join("")}
-    </table></div></div>`;
+        <td><div class="row" style="flex-wrap:nowrap">${BACK_FROM.includes(placeOf(i)) && !refusesPlace(state.prefs, i.moment, "UP_NEXT") ? `<button class="btn small" data-back="${i.id}" title="Back to the end of Up next">↩ Up next</button>` : ""}<button class="btn small" data-edit="${i.id}">Edit</button></div></td></tr>`).join("")}
+    </table></div>` : `<p class="muted">${esc(Lib.emptyText(f, all.length === 0))}</p>`}</div>`;
+}
+
+// P7-05a (T15): the sessions of the last 7 game days (04:00 to 04:00 in the phone's time zone), read only.
+function viewSessions() {
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const days = lastDays([...state.logs.values()], (t) => zoneAt(state.zones, t, tz), Date.now(), 7);
+  if (!days.length) return `<p class="muted">No sessions in the last 7 days.</p>`;
+  const name = (l) => state.items.get(String(l.itemId))?.title ?? "A deleted title";
+  return days.map((d) => `<h3 class="dayhead">${esc(new Date(d.day + "T12:00:00Z").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }))}
+      <span class="faint small">${d.sessions.length} session${d.sessions.length === 1 ? "" : "s"}${d.minutes ? ` · about ${Math.round(d.minutes)} min` : ""}</span></h3>
+    <table>${d.sessions.map((l) => `<tr><td class="small faint" style="width:64px">${esc(new Date(l.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: zoneAt(state.zones, l.at, tz) }))}</td>
+      <td>${MOMENTS[l.moment]?.emoji ?? ""} ${state.items.has(String(l.itemId)) ? `<span class="title" data-edit="${l.itemId}" style="cursor:pointer">${esc(name(l))}</span>` : `<span class="muted">${esc(name(l))}</span>`}</td>
+      <td class="small muted">${esc(sessionText(l))}</td></tr>`).join("")}</table>`).join("");
+}
+
+// P7-05a (T3/T4): a Someday, Paused, Caught up or Abandoned title back to the end of its moment's Up next (the phone's
+// PlaceRules.move; never into a switched-off moment).
+async function backToUpNext(id) {
+  const i = state.items.get(String(id)); if (!i) return;
+  if (refusesPlace(state.prefs, i.moment, "UP_NEXT")) { toast(offText(MOMENTS[i.moment].label)); return; }
+  const u = Lib.backToUpNext(items(), i);
+  if (!u) return;
+  if (await saveItems([u])) toast(`${MOMENTS[i.moment].emoji} ${i.title} is back in Up next.`);
 }
 
 const SETTINGS = [
@@ -407,9 +496,12 @@ function dialog(html, onReady) {
   return d;
 }
 
-function addDialog(moment) {
+function addDialog(moment, prefill = "") {
+  // A title shared to the web app has no moment yet: the first one shown on Home.
+  moment ??= visibleMoments(uiFromPrefs(state.prefs), null)[0] ?? "DECK";
   dialog(`<h2>Add a title</h2>
-    <label>Title</label><input type="text" id="a-title" autofocus>
+    <label>Title</label><input type="text" id="a-title" autofocus value="${esc(prefill)}">
+    <div id="a-dups" class="small"></div>
     <div class="fields">
       <div><label>Moment</label><select id="a-moment">${Object.entries(MOMENTS).map(([k, m]) => `<option value="${k}" ${k === moment ? "selected" : ""}>${m.emoji} ${m.label}</option>`).join("")}</select></div>
       <div><label>Type</label><select id="a-type"></select></div>
@@ -421,8 +513,22 @@ function addDialog(moment) {
     fillTypes();
     d.querySelector("#a-moment").onchange = fillTypes;
     d.querySelector("#a-cancel").onclick = () => d.close();
+    // P7-05a (T13): the phone's duplicate check (B19) over the whole library, shown while you type; never merged or
+    // skipped silently: with a match, Add asks once more ("Add it anyway").
+    let ackFor = null;
+    const dupsOf = (t) => Lib.duplicates(items(), t);
+    const showDups = () => {
+      const t = d.querySelector("#a-title").value.trim();
+      const dups = t ? dupsOf(t) : [];
+      ackFor = null;
+      d.querySelector("#a-ok").textContent = "Add";
+      d.querySelector("#a-dups").innerHTML = dups.length ? `<p class="warn">Already in your library: ${dups.slice(0, 5).map((x) => `<b>${esc(x.title)}</b> (${MOMENTS[x.moment]?.emoji ?? ""} ${esc(MOMENTS[x.moment]?.label ?? x.moment)} · ${esc(PLACE_LABEL[placeOf(x)])})`).join(", ")}${dups.length > 5 ? ` and ${dups.length - 5} more` : ""}</p>` : "";
+    };
+    d.querySelector("#a-title").oninput = showDups;
+    showDups();
     const go = async () => {
       const t = d.querySelector("#a-title").value.trim(); if (!t) return;
+      if (dupsOf(t).length && ackFor !== t) { ackFor = t; d.querySelector("#a-ok").textContent = "Add it anyway"; return; }
       d.close();
       await addTitle(t, d.querySelector("#a-moment").value, d.querySelector("#a-type").value, d.querySelector("#a-where").value);
     };
@@ -460,6 +566,8 @@ function editDialog(id) {
     <label>Note</label><input type="text" data-f="note" maxlength="140" value="${esc(i.note ?? "")}">
     <label>Favourite quote</label><textarea data-f="quote" rows="2" maxlength="280">${esc(i.quote ?? "")}</textarea>
     <label>Cover image link</label><input type="text" data-f="coverUrl" value="${esc(i.coverUrl ?? "")}">
+    ${parseTags(i.tags).length ? `<label>Tags</label><div class="small">${parseTags(i.tags).map((t) => `<span class="pill">#${esc(t)}</span>`).join(" ")} <span class="faint">(change tags on your phone)</span></div>` : ""}
+    ${historyBlock(i)}
     <div class="dialog-actions">
       <button class="btn danger" id="e-del">Delete</button><span class="grow"></span>
       <button class="btn" id="e-cancel">Cancel</button><button class="btn primary" id="e-save">Save</button>
@@ -507,6 +615,16 @@ function editDialog(id) {
       if (finishing) await finish(u.id, null, null, null); else if (saved) toast("Saved ✓");
     };
   });
+}
+
+// P7-05a (T15): the title's sessions, newest first (read only).
+function historyBlock(i) {
+  const list = sessionsOf([...state.logs.values()], i.id);
+  if (!list.length) return `<label>History</label><p class="faint small" style="margin:0">No sessions yet.</p>`;
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `<label>History · ${list.length} session${list.length === 1 ? "" : "s"}</label><div class="history"><table>${list.slice(0, 30).map((l) => `<tr>
+    <td class="small faint">${esc(new Date(l.at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneAt(state.zones, l.at, tz) }))}</td>
+    <td class="small">${esc(sessionText(l))}</td></tr>`).join("")}</table>${list.length > 30 ? `<p class="faint small">and ${list.length - 30} older</p>` : ""}</div>`;
 }
 
 // B17: a quote is only written once set; clearing a set quote stores "" so the removal syncs (blank = no quote).
@@ -628,7 +746,14 @@ document.addEventListener("click", async (e) => {
   const t = e.target.closest("button, [data-edit]"); if (!t) return;
   const d = t.dataset;
   try {
-    if (d.tab) { state.tab = d.tab; if (d.tab === "settings") await loadKeys(); render(); }
+    if (d.tab) { state.tab = d.tab; state.tabChosen = true; if (d.tab === "settings") await loadKeys(); render(); }
+    else if (d.libview) { state.lib.view = d.libview; render(); }
+    else if (d.libplace) { state.lib.places = toggle(state.lib.places, d.libplace); render(); }
+    else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
+    else if (d.libplatform) { state.lib.platforms = toggle(state.lib.platforms, d.libplatform); render(); }
+    else if (d.libtag) { state.lib.tags = toggle(state.lib.tags, d.libtag); render(); }
+    else if (d.libfav) { state.lib.favoritesOnly = !state.lib.favoritesOnly; render(); }
+    else if (d.back) await backToUpNext(d.back);
     else if (d.plus) await plusOne(d.plus);
     else if (d.edit) editDialog(d.edit);
     else if (d.finish) finishDialog(d.finish);
@@ -652,8 +777,13 @@ document.addEventListener("input", (e) => {
   }
 });
 
+const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
 document.addEventListener("change", async (e) => {
-  const el = e.target; if (!el.dataset.pref) return;
+  const el = e.target;
+  if (el.id === "lib-moment") { state.lib.moment = el.value || null; render(); return; }
+  if (el.id === "lib-sort") { state.lib.sort = el.value; render(); return; }
+  if (!el.dataset.pref) return;
   const k = el.dataset.pref, kind = el.dataset.kind;
   const v = kind === "bool" ? el.value === "true" : kind === "number" ? Math.round(Number(el.value)) : el.value.trim();
   state.prefs = { ...state.prefs, [k]: v };
@@ -668,7 +798,7 @@ sb.auth.onAuthStateChange((event, session) => {
   state.session = session;
   if (!session) { if (channel) sb.removeChannel(channel); channel = null; const p = localStorage.getItem("hobbies-pending"); renderLogin(p || undefined); return; }
   localStorage.removeItem("hobbies-pending");
-  if (session.user.id !== was) { loadAll(); goLive(); }
+  if (session.user.id !== was) { state.loaded = false; loadAll().finally(() => { state.loaded = true; render(); }); goLive(); }
   else if (event === "TOKEN_REFRESHED") sb.realtime.setAuth(session.access_token);
 });
 
