@@ -11,7 +11,8 @@
   {"tags":["","  ",","],"encoded":""},
   {"tags":["Émotionnel","ÇA"],"encoded":"émotionnel,ça"},
   {"tags":["tab\there","line\nbreak"],"encoded":"tab here,line break"},
-  {"tags":["x y"],"encoded":"x y"}
+  {"tags":["x y"],"encoded":"x y"},
+  {"tags":["cozy\u001f","﻿cozy"," short　"," funny "],"encoded":"cozy,﻿cozy,short,funny"}
  ],
  "withTags": [
   {"stored":null,"tags":[],"result":null},

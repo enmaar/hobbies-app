@@ -8,9 +8,14 @@ export const MAX_LEN = 24;
 // Java's \s (the phone's Regex("\\s+")) is ASCII whitespace only; JavaScript's \s also matches other spaces.
 const JAVA_SPACES = /[ \t\n\x0B\f\r]+/g;
 
+// Kotlin's trim() (Char.isWhitespace): Java whitespace plus every space separator; unlike JavaScript's trim() it keeps
+// U+FEFF and removes U+001C-U+001F.
+const KT_EDGES = /^[\t\n\v\f\r\x1C-\x1F\p{Zs}\p{Zl}\p{Zp}]+|[\t\n\v\f\r\x1C-\x1F\p{Zs}\p{Zl}\p{Zp}]+$/gu;
+const ktTrim = (s) => s.replace(KT_EDGES, "");
+
 /** One tag in its stored spelling ("" when nothing is left). */
 export function normalize(raw) {
-  return String(raw ?? "").replace(/,/g, " ").trim().replace(JAVA_SPACES, " ").toLowerCase().slice(0, MAX_LEN).trim();
+  return ktTrim(ktTrim(String(raw ?? "").replace(/,/g, " ")).replace(JAVA_SPACES, " ").toLowerCase().slice(0, MAX_LEN));
 }
 
 /** The tags of a stored text: normalized, without empties or duplicates, at most MAX. */

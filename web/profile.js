@@ -2,7 +2,8 @@
 // writing through hobbies_write. Moved out of app.js unchanged (P4-06 closeout) so CI can run the real code paths
 // (createTitle, save, loadAll) against a real database: app.js passes the Supabase client in, tests pass their own.
 import { mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
-import { wireRefusal, rowNumber, withRowId } from "./ids.js";
+import { wireRefusal, rowNumber } from "./ids.js";
+import { withRowId } from "./rowid.js";
 
 /**
  * P4-06 closeout (correction 4): the columns read with every row. `id_text` and `item_text` are the exact texts of the

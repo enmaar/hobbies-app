@@ -3,6 +3,7 @@
 // Also checks the web-only pieces with no phone twin (session lines, the shared-title reader).
 // Run: node scripts/web-parity-check.mjs (CI runs it from scripts/progression-check.mjs).
 import * as idsW from "../web/ids.js";
+import { withRowId } from "../web/rowid.js";
 import { readFileSync } from "node:fs";
 import * as look from "../web/look.js";
 import * as lib from "../web/library.js";
@@ -92,16 +93,16 @@ for (const c of f3.withTags) check(`tags withTags ${c.stored} ${c.tags}`, tags.w
 for (const c of f3.toggle) check(`tags toggle ${c.stored} ${c.tag}`, tags.toggle(c.stored == null ? {} : { tags: c.stored }, c.tag).tags ?? null, c.result);
 for (const c of f3.rows) {
   const n = idsW.rowNumber(c.kind, c.key, c.data, false);
-  check(`row id ${c.kind}:${c.key} ${JSON.stringify(c.data)}`, { number: n, id: n == null ? null : idsW.withRowId(c.kind, c.key, c.data, false).id }, { number: c.number, id: c.id });
+  check(`row id ${c.kind}:${c.key} ${JSON.stringify(c.data)}`, { number: n, id: n == null ? null : withRowId(c.kind, c.key, c.data, false).id }, { number: c.number, id: c.id });
 }
 // Web-only: a row is never changed in place, deleted rows and other kinds pass through, and the server's exact id texts
 // win over what JavaScript read (7.0 is read as 7, but its text "7.0" is not the row's number: set aside, kept as it is).
 {
-  const d = { title: "x" }; const r = idsW.withRowId("item", "7", d, false);
+  const d = { title: "x" }; const r = withRowId("item", "7", d, false);
   check("row id: a copy, the read row untouched", [r.id, d.id, r === d], [7, undefined, false]);
-  check("row id: deleted / prefs / list pass through", [idsW.withRowId("item", "7", d, true), idsW.withRowId("prefs", "main", d, false), idsW.withRowId("item", "7", null, false)], [d, d, null]);
-  const odd = { id: 7 }; check("row id: exact texts win", idsW.withRowId("item", "7", odd, false, { id: "7.0", itemId: null }), odd);
-  const same = { id: 7 }; check("row id: already right, same object", idsW.withRowId("item", "7", same, false) === same, true);
+  check("row id: deleted / prefs / list pass through", [withRowId("item", "7", d, true), withRowId("prefs", "main", d, false), withRowId("item", "7", null, false)], [d, d, null]);
+  const odd = { id: 7 }; check("row id: exact texts win", withRowId("item", "7", odd, false, { id: "7.0", itemId: null }), odd);
+  const same = { id: 7 }; check("row id: already right, same object", withRowId("item", "7", same, false) === same, true);
 }
 
 // Web-only: a `length` that isn't an object is read as none (the web never trusts a badly shaped row).

@@ -48,8 +48,9 @@ class P705a3FixtureTest {
             assertEquals("number $o", o["number"]!!.jsonPrimitive.longOrNull, number)
             val id = number?.let { if (kind == "item") CloudRows.itemOf(data, it)?.id else CloudRows.logOf(data, it)?.id }
             // The web shows and changes a readable row by its number. The phone reads the same number from the key, except
-            // that it can't decode a row whose `id` is JSON null (non-null Long): that row stays unread there (counted,
-            // retried) until a web or phone write gives it its `id` (DEFERRED "P7-05a3").
+            // that it can't decode a title whose `id` is JSON null or a session whose `itemId` is JSON null (non-null Long):
+            // the phone counts that row as unreadable; a web +1 or Finish (a full replace) writes `id` and heals a title,
+            // a web edit (a merge) doesn't. Known phone gap, DEFERRED "P7-05a3". Only these cases skip the phone compare.
             // (Also a session whose `itemId` is JSON null.) Any other row the phone can't read would fail here.
             val phoneNull = id == null && number != null && (data.jsonObject["id"] is JsonNull || (kind == "log" && data.jsonObject["itemId"] is JsonNull))
             if (!phoneNull) assertEquals("id $o", o["id"]!!.jsonPrimitive.longOrNull, id)

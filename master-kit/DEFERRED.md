@@ -654,3 +654,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+
+## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
+- Phone: `CloudRows.itemOf` / `logOf` can't decode a title with `"id": null` or a session with `"itemId": null`
+  (non-null Long, no coercion); the server and web read such a title by its key. Drop a JSON-null `id` before decoding.
+  A web +1/Finish heals a title (full replace writes `id`); a web edit (merge) doesn't.
+- Claude connector (`supabase/functions/hobbies-mcp`): same row-number fallback for rows without `id` (connector batch).
+- Edit window: a 9th tag is dropped silently (as on the phone's toggle); a short hint would help.

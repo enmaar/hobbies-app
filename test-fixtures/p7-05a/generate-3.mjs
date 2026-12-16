@@ -3,10 +3,10 @@
 // are written here; the phone's P705a3FixtureTest and scripts/web-parity-check.mjs must agree with them.
 import { writeFileSync } from "node:fs";
 const T = await import(new URL("../../web/tags.js", import.meta.url).href);
-const I = await import(new URL("../../web/ids.js", import.meta.url).href);
+const I = { ...(await import(new URL("../../web/ids.js", import.meta.url).href)), ...(await import(new URL("../../web/rowid.js", import.meta.url).href)) };
 
 const lists = [[], ["cozy"], [" Cozy ", "cozy", "COZY"], ["a,b", "  x   y  "], ["comfort rewatch", "short"], ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
-  ["abcdefghijklmnopqrstuvwxyz0123"], ["", "  ", ","], ["Émotionnel", "ÇA"], ["tab\there", "line\nbreak"], ["x y"]];
+  ["abcdefghijklmnopqrstuvwxyz0123"], ["", "  ", ","], ["Émotionnel", "ÇA"], ["tab\there", "line\nbreak"], ["x y"], ["cozy\u001f", "\ufeffcozy", "\u2028short\u3000", "\u00a0funny\u00a0"]];
 const encode = lists.map((l) => ({ tags: l, encoded: T.encode(l) }));
 const starts = [null, "", "cozy", "cozy,short", "Cozy, SHORT ,cozy"];
 const withTags = starts.flatMap((s) => [[], ["cozy"], ["funny", "cozy"]].map((l) => ({ stored: s, tags: l, result: T.withTags(s == null ? {} : { tags: s }, l).tags ?? null })));

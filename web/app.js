@@ -6,7 +6,8 @@ import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFini
 import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
 import { makeProfile, PAGE_SELECT } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
-import { newWebId, withRowId } from "./ids.js";
+import { newWebId } from "./ids.js";
+import { withRowId } from "./rowid.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 // P7-05a (T1-T4, T13-T15): the phone's look, Library rules, duplicate check and session history (checked in CI against
 // the phone's own results: test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
@@ -252,7 +253,7 @@ async function addTitle(title, moment, type, where) {
 
 async function removeItem(id) {
   const i = state.items.get(String(id));
-  const logs = [...state.logs.values()].filter((l) => l.itemId === i.id);
+  const logs = [...state.logs.values()].filter((l) => String(l.itemId) === String(i.id));
   state.items.delete(String(id)); logs.forEach((l) => state.logs.delete(String(l.id)));
   render();
   await save("item", [{ id: i.id, data: i, deleted: true }]); // its sessions are deleted with it, in the same step
@@ -702,7 +703,7 @@ function editDialog(id) {
       d.close(); await removeItem(i.id);
     };
     d.querySelector("#e-save").onclick = async () => {
-      const u = { ...i };
+      let u = { ...i };
       let place = placeOf(i);
       d.querySelectorAll("[data-f]").forEach((el) => {
         const k = el.dataset.f; let v = el.value.trim();
@@ -738,6 +739,14 @@ function editDialog(id) {
       if (u.status === "ACTIVE") u.startedAt ??= Date.now();
       if (u.moment !== i.moment && u.status === "UP_NEXT") u.queueOrder = Math.max(0, ...inMoment(u.moment, "UP_NEXT").map((x) => x.queueOrder)) + 1;
       d.close();
+      // P7-05a3 review: only the fields changed in this dialog are put on the NEWEST title (the phone may have changed
+      // the title while the dialog was open); an untouched field never brings back the value the dialog opened with.
+      const fresh = state.items.get(String(i.id));
+      if (fresh && fresh !== i) {
+        const out = { ...fresh };
+        for (const k of new Set([...Object.keys(u), ...Object.keys(i)])) if (JSON.stringify(u[k]) !== JSON.stringify(i[k])) out[k] = u[k];
+        u = out;
+      }
       const saved = await saveItems([u, ...(u.status === "ACTIVE" ? demoteOthers(u) : [])]);
       // B17 closeout F04: the finish only follows when the other changes were saved; otherwise nothing is finished.
       if (finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
