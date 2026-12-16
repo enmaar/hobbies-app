@@ -3984,7 +3984,8 @@ p510 "gifts switched on for the test, companion with the hero" "$(val "$r" GIFTS
 e0=$(val "$r" EXP)
 r=$(hook --es test_p50910 "round,round,round")
 p510 "rounds and app opens alone bring nothing" "$(val "$r" EXP)" "$e0"
-r=$(hook --es test_p50910 "plus:20"); echo "$r" | grep -E "^(PLUS|EXP|EXP_TODAY_MAX|AUDIT)="
+r=$(hook --es test_p50910 "plus:20"); echo "$r" | grep -E "^(PLUS|PLUS_LOGS|EXP|EXP_TODAY_MAX|AUDIT)="
+p510 "20 separate +1 logs" "$(val "$r" PLUS_LOGS)" "20"
 p510 "20 genuine +1s: some expedition gifts, at most 2 on a game day, ledger clean" "$([ "$(val "$r" EXP)" -gt "$e0" ] && echo some || echo none)/$([ "$(val "$r" EXP_TODAY_MAX)" -le 2 ] && echo capped || echo "$(val "$r" EXP_TODAY_MAX)")/$(val "$r" AUDIT)" "some/capped/true"
 e1=$(val "$r" EXP); g1=$(val "$r" GOLD)
 r=$(hook --es test_p50910 "round,round")

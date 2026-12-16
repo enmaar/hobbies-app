@@ -20,7 +20,7 @@ import java.io.File
  *   add        adds the made-up manga as the quick pick (chapter 10 of 100)
  *   round      one reward round
  *   gifton     TEST ONLY: switches expedition gifts on now (instead of 04:00 of the next game day)
- *   plus:<n>   n real +1 taps on the made-up manga (the +1 button's path, each with its reward round)
+ *   plus:<n>   n real +1 taps on the made-up manga (the +1 button's path, each with its reward round, 750 ms apart)
  *   abandon    moves it to Abandoned WITHOUT the confirm (what a sync or the web does): its companion must wait
  *   fall       the confirm's path: its companion falls through the store (bound to the current save)
  *   backdate   TEST ONLY: moves its last life event 11 minutes back (so a resume is a revival, not the Undo)
@@ -65,8 +65,14 @@ object P50910Hooks {
             cmd == "gifton" -> store.updateForTest { st -> if (Companions.active(st.stable)) st.copy(stable = st.stable.copy(giftsFrom = System.currentTimeMillis() - 1000)) else st }
             cmd.startsWith("plus:") -> mine()?.let { id ->
                 var ok = 0
-                repeat(cmd.removePrefix("plus:").toInt()) { if (repo.plusOne(id) != null) ok++; runCatching { store.process() } }
+                val before = repo.snapshotNow().logs.count { it.itemId == id }
+                repeat(cmd.removePrefix("plus:").toInt()) {
+                    // Apart by more than the double-tap window (600 ms), so each one is its own log.
+                    kotlinx.coroutines.delay(com.hobbies.tracker.data.DOUBLE_TAP_MS + 150)
+                    if (repo.plusOne(id) != null) ok++; runCatching { store.process() }
+                }
                 line("PLUS", ok)
+                line("PLUS_LOGS", repo.snapshotNow().logs.count { it.itemId == id } - before)
             }
             cmd == "abandon" -> mine()?.let { id -> repo.moveTo(id, Place.ABANDONED); runCatching { store.process() } }
             cmd == "fall" -> mine()?.let { id -> line("FALL", store.changeCompanions(store.identityToken()) { Companions.fall(it, id, System.currentTimeMillis()) }) }
