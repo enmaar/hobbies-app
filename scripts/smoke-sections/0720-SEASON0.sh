@@ -8,12 +8,15 @@ step "SEASON0 season-0 series (D520): one active series with season 0 no longer 
 s0_fail=0
 s0() { if [ "$2" = "$3" ]; then echo "SEASON0 ok: $1"; else echo "SEASON0 FAILED: $1 (got '$2', expected '$3')"; s0_fail=$((s0_fail + 1)); fi; }
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
-r=$(hook --es test_season0 "reset,add,round,hero,fraction,cards"); echo "$r" | grep -E "^(SEASON|ROUND|HERO|NEXT|FRACTION|CARDS)="
+r=$(hook --es test_season0 "reset,add,round,hero,fraction,cards"); echo "$r" | grep -E "^(SEASON|ROUND|HERO|NEXT|FRACTION|CARDS|BASE)="
 s0 "a series stored with season 0" "$(val "$r" SEASON)" "0"
 s0 "the reward round runs with it active" "$(val "$r" ROUND)" "ok"
 s0 "the hero and the next reward list are worked out" "$(val "$r" HERO)" "ok"
 s0 "its progress reads as season 1 (3 of 24 episodes)" "$(val "$r" FRACTION)" "0.125"
 s0 "the card book still passes the backup check" "$(val "$r" CARDS)" "ok"
+# Review N1: where milestone cards have started, the season-0 title's baseline is stored as season 1 (0 on the old code).
+echo "SEASON0 milestone baseline: $(val "$r" BASE)"
+s0 "its milestone baseline is season 1 (or milestone cards not started here)" "$(case "$(val "$r" BASE)" in 1|none) echo ok ;; *) val "$r" BASE ;; esac)" "ok"
 r=$(hook --es test_season0 "plus"); echo "$r" | grep -E "^(PLUS|ROUND)="
 s0 "a +1 on it and the round after it" "$(val "$r" PLUS)/$(val "$r" ROUND)" "ok/ok"
 # Home shows the series' progress bar (Progress.fraction): the app must still be running after opening it.

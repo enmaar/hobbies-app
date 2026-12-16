@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.first
  *   hero     the hero and the next reward list from the real save: HERO = ok, NEXT = how many
  *   fraction Progress.fraction of the made-up series (as Home shows it): FRACTION
  *   negative stores season -1 on it (as a connector edit could): SEASON
- *   cards    the card book passes the check every backup runs (review F1): CARDS = ok or the problem
+ *   cards    the card book passes the check every backup runs (review F1): CARDS = ok or the problem; BASE = the
+ *            series' milestone season baseline (1 for season <= 0 since D520; none while milestone cards aren't started)
  *   detail   the Detail editor's "Episodes this season" (12) on it, saved: SEASON_AFTER, COUNTS_AFTER
  */
 object SeasonZeroHooks {
@@ -56,7 +57,11 @@ object SeasonZeroHooks {
                 if (i != null) repo.save(i.copy(season = -1))
                 line("SEASON", mine()?.season)
             }
-            "cards" -> line("CARDS", com.hobbies.tracker.rpg.Cards.problem(app.rpgStore.state.value) ?: "ok")
+            "cards" -> {
+                val st = app.rpgStore.state.value
+                line("CARDS", com.hobbies.tracker.rpg.Cards.problem(st) ?: "ok")
+                line("BASE", mine()?.let { st.cards.msBase["s:${it.id}"] } ?: "none")
+            }
             "plus" -> {
                 val id = mine()?.id
                 line("PLUS", if (id != null && repo.plusOne(id) != null) "ok" else "none")
