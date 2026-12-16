@@ -7,7 +7,7 @@
 - Your hobbies, your hero and your private habits live **on your phone**.
 - Nothing leaves your phone unless **you** turn on a feature that needs it: a backup folder, the online profile, a
   connected app or AI pictures.
-- Your **private box** (private habits like prayer or gym visits) never goes online. Its backup copy is encrypted
+- Your **private box** (your private habits) never goes online. Its backup copy is encrypted
   with a key only your phone and your recovery code can open.
 - There are **no ads, no analytics, no tracking** and nothing to buy.
 - Hobbies does not sell or share your data with anyone.
@@ -38,12 +38,12 @@ Hobbies is a personal app made and used by its owner. Questions: {contact}.
 reward history in detail, and anything from the private box to an AI service.
 
 ## Location
-Location is used only for gym visits, and only if you turn them on. Hobbies checks on the phone whether you are at a
-gym spot you saved. It does not keep a trail of where you go and does not upload your location.
+Location is used only by an optional private habit that counts visits to a place you save, and only if you turn it
+on. Hobbies checks on the phone whether you are at that saved place. It does not keep a trail of where you go and does not upload your location.
 
 ## Permissions
 Each permission is asked for only when you turn on the feature that needs it, and the app works without it:
-notifications (+1 and reminders), Bluetooth (car), location (gym visits), notification access (following Listen),
+notifications (+1 and reminders), Bluetooth (car), location (the optional place-visit habit), notification access (following Listen),
 accessibility and usage access (the scroll catcher), display over other apps (opening Listen in the car), exact alarms (on-time reminders),
 battery optimisation exception (reliable background work), and internet (the features in the table above).
 

@@ -18,7 +18,7 @@ help pages and release texts". Docs only. Used later by P7-10 (About page), P7-1
 - **Only what is built.** Each text says what the app really does. Lines for parts not yet integrated are marked
   `[if built]` and are checked at P7-11 against the release candidate; anything unbuilt is removed, never promised.
 - **No private data.** No real titles, library, routines, times, places, saves or owner details. Private habits are
-  named only as decided on card H1 (see `../help/README.md`).
+  never named in public texts: they say "private habits" (owner card H1 = A, 2026-12-16).
 - **No third-party names in marketing text** beyond the connected apps the app really talks to, and never the names of
   the games the sticker sets are drawn from.
 - Placeholders: `{version}`, `{date}`, `{contact}` (a contact address the owner chooses; never committed here if it is
