@@ -2696,7 +2696,7 @@ h1=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d 
 p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "$h1" ] && echo same || echo "'$h0' -> '$h1'")" "same"
 # The demo history (in memory only). force=1: the hall moves also in quiet hours (a night run is CALM, which stands
 # still by design); Motion Off still wins over it (checked below).
-hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,force=1,blur=1 > /dev/null
+hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,force=1 > /dev/null
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 museum_route 6
 a=$(hook --es test_p608p get); sleep 3; b=$(hook --es test_p608p get)
@@ -2707,9 +2707,6 @@ p608p "unknown times are shown as not recorded" "$([ "$(val "$b" NOT_RECORDED)" 
 p608p "real and RPG rows both exist" "$([ "$(val "$b" REAL)" -gt 0 ] && [ "$(val "$b" RPG)" -gt 0 ] && echo yes || echo "$(val "$b" REAL)/$(val "$b" RPG)")" "yes"
 p608p "at least one monument stands (a complete card set)" "$([ "$(val "$b" MONUMENTS)" -ge 1 ] && echo yes || echo "$(val "$b" MONUMENTS)")" "yes"
 adb exec-out screencap -p > smoke/p608p-hall.png; show_png p608p-hall
-# The real blur (RenderEffect) is shown in the still above; it is switched off for the scrolling shots, because the
-# emulator's software GPU went away while scrolling blurred layers in the first run.
-hook --es test_p608p set:blur=0 > /dev/null; museum_route 3
 adb shell input swipe 360 1200 360 300 600; sleep 2
 adb exec-out screencap -p > smoke/p608p-trophies.png; show_png p608p-trophies
 adb shell screenrecord --time-limit 6 --bit-rate 2500000 /sdcard/p608p.mp4 > /dev/null 2>&1 &
@@ -2748,7 +2745,7 @@ museum_route 5
 a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p608p get)" FRAMES)
 p608p "Motion Off: the hall stands still" "$([ "$b" -le $(( a + 6 )) ] && echo yes || echo "$a -> $b")" "yes"
 hook --es test_ui set: > /dev/null
-hook --es test_p608p set:demo=0,force=0,blur=1 > /dev/null
+hook --es test_p608p set:demo=0,force=0 > /dev/null
 r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done

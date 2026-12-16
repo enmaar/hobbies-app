@@ -48,9 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -119,8 +121,6 @@ object MuseumProof {
     var journalFilter by mutableStateOf<Boolean?>(null)
     /** Hook: run the hall's motion even at night or while driving (proves the drawing moves; nothing else changes). */
     var forceMotion by mutableStateOf(false)
-    /** Real depth-of-field blur (RenderEffect). The emulator run switches it off while scrolling (software GPU). */
-    var blur by mutableStateOf(true)
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
 
@@ -281,10 +281,11 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
     val tiers = top.map { MuseumProof.trophyTier(it.rating, false) }
     Box(Modifier.fillMaxWidth().height(300.dp).semantics { contentDescription = "Museum hall" }) {
         // Far layer: arches and moonlit windows, softly out of focus (tilt-shift).
-        Canvas(Modifier.fillMaxSize().then(if (MuseumProof.blur) Modifier.blur(3.dp) else Modifier)) {
-            MuseumProof.frames++
+        // Baked once per size and blurred in software (like LivingScene's depth of field); each frame only moves the
+        // picture (parallax). A live RenderEffect blur on every frame made the emulator's software GPU go away.
+        Spacer(Modifier.fillMaxSize().baked(3.dp, shift = { sin(t() * 0.25f) * 8f }, onFrame = { MuseumProof.frames++ }) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1030), Color(0xFF2A1A2E), Color(0xFF3A2418))))
-            val px = sin(t() * 0.25f) * 8f
+            val px = 0f
             val n = 5
             for (i in 0 until n) {
                 val cx = size.width * (i + 0.5f) / n + px
@@ -302,7 +303,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
                 drawRect(Brush.horizontalGradient(listOf(Color(0xFF4A3424), Color(0xFF2A1C16)), cx + w / 2 + 6f, cx + size.width / n - w / 2 - 6f),
                     Offset(cx + w / 2 + 6f, topY - 10f), Size(size.width / n - w - 12f, bot - topY + 10f))
             }
-        }
+        })
         // Mid layer (sharp): light rays, floor, plinths with trophies and their shadows.
         Canvas(Modifier.fillMaxSize()) {
             val floorY = size.height * 0.66f
@@ -360,11 +361,11 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
             }
         }
         // Near layer: a dark railing out of focus at the bottom edge (tilt-shift foreground).
-        Canvas(Modifier.fillMaxSize().then(if (MuseumProof.blur) Modifier.blur(6.dp) else Modifier)) {
+        Spacer(Modifier.fillMaxSize().baked(6.dp) {
             val y = size.height * 0.9f
             drawRect(Color(0xFF0A0608), Offset(0f, y), Size(size.width, size.height - y))
             for (i in 0..14) drawRect(Color(0xFF120A0C), Offset(i * size.width / 14f - 6f, y - 26f), Size(12f, 30f))
-        }
+        })
         // Warm grade and vignette.
         Canvas(Modifier.fillMaxSize()) {
             drawRect(Color(0x1AFFB454), blendMode = BlendMode.Overlay)
@@ -382,6 +383,34 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
             }
         }
     }
+}
+
+/**
+ * A layer drawn once per size into a bitmap, blurred in software by down- and up-scaling (the LivingScene way, no
+ * RenderEffect), then drawn each frame with an optional horizontal [shift] (parallax). [onFrame] runs on every draw.
+ */
+private fun Modifier.baked(blur: androidx.compose.ui.unit.Dp, shift: (() -> Float)? = null, onFrame: (() -> Unit)? = null, draw: DrawScope.() -> Unit): Modifier =
+    drawWithCache {
+        val pad = if (shift != null) 12.dp.toPx() else 0f
+        val w = (size.width + 2 * pad).toInt().coerceAtLeast(1)
+        val h = size.height.toInt().coerceAtLeast(1)
+        val img = ImageBitmap(w, h)
+        CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), Size(w.toFloat(), h.toFloat()), draw)
+        val out = softBlur(img.asAndroidBitmap(), blur.toPx().toInt()).asImageBitmap()
+        onDrawBehind {
+            onFrame?.invoke()
+            drawImage(out, Offset(-pad + (shift?.invoke() ?: 0f), 0f))
+        }
+    }
+
+private fun softBlur(src: android.graphics.Bitmap, radius: Int): android.graphics.Bitmap {
+    val f = (radius / 2).coerceIn(2, 24)
+    val small = android.graphics.Bitmap.createScaledBitmap(src, maxOf(1, src.width / f), maxOf(1, src.height / f), true)
+    val smaller = android.graphics.Bitmap.createScaledBitmap(small, maxOf(1, small.width / 2), maxOf(1, small.height / 2), true)
+    val up = android.graphics.Bitmap.createScaledBitmap(smaller, small.width, small.height, true)
+    val out = android.graphics.Bitmap.createScaledBitmap(up, src.width, src.height, true)
+    if (small !== src) small.recycle(); smaller.recycle(); up.recycle()
+    return out
 }
 
 private fun DrawScope.drawTrophyCup(base: Offset, w: Float, tier: Rarity) {
@@ -669,16 +698,16 @@ private fun CollectionRow(p: CollectionsPreview.Progress) {
 @Composable
 private fun MonumentVillage(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
     Box(Modifier.fillMaxWidth().height(200.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
-        Canvas(Modifier.fillMaxSize().then(if (MuseumProof.blur) Modifier.blur(2.dp) else Modifier)) {
+        Spacer(Modifier.fillMaxSize().baked(2.dp) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2B1D4A), Color(0xFF8A4A5E), Color(0xFFE59A62))))
             drawCircle(Color(0x66FFE0B0), size.height * 0.18f, Offset(size.width * 0.8f, size.height * 0.42f))
             val hill = Path().apply {
                 moveTo(0f, size.height * 0.62f)
-                for (i in 0..8) { val x = size.width * i / 8f; lineTo(x, size.height * (0.55f + 0.06f * sin(i * 1.3f + t() * 0.05f))) }
+                for (i in 0..8) { val x = size.width * i / 8f; lineTo(x, size.height * (0.55f + 0.06f * sin(i * 1.3f))) }
                 lineTo(size.width, size.height); lineTo(0f, size.height); close()
             }
             drawPath(hill, Color(0xFF3A2A44))
-        }
+        })
         Canvas(Modifier.fillMaxSize()) {
             val ground = size.height * 0.78f
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2A1E22), Color(0xFF140E10)), ground, size.height), Offset(0f, ground), Size(size.width, size.height - ground))
