@@ -51,7 +51,7 @@ jobs:
     # B04b: a THROWAWAY database for Hobbies Test's isolated test server (made-up user, synthetic data). Never the live project.
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_PASSWORD: throwaway-test-only
         ports: ["5432:5432"]

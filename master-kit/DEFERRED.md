@@ -959,3 +959,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `DraftCheck.problems` (story drafts) uses a plain `contains`, so "Side tale 1" locked would wrongly refuse a draft that
   names "Side tale 12" (too strict, never a leak).
 - P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
+
+## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| scope (D556 pick 4) | A11Y-5 outside the title page: roles/click labels/selected state in `Library.kt`, `Hero.kt`, `Sheets.kt`, `InterceptActivity.kt` and the `BossDefeated.kt` rating stars (`stateDescription`) | L | P7-09 proper, after #149/#155 merge |
+| scope (D556 pick 4) | A11Y-6 in `Library.kt` (switch rows read twice) and A11Y-11 (Stats weekday column fixed 30×120 dp, `maxLines = 1` titles) | L | P7-09 proper, after #155 merges |
+| scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition) and PERF-7 rest (widgets' own snapshot collectors and forced updates) | L | P7-09 proper |
+| review A6 / B5 | Several P7-09d tests only read source text; the repo has no Robolectric/Compose semantics harness to check toggleable, checkbox and stepper nodes, `CoverCache.blurFor` or the `forItem` query on a real database | L | P7-09 proper / P7-11 (test harness decision) |
