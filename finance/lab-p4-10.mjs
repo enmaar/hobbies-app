@@ -82,16 +82,8 @@ export function checkJobs(jobs) {
 
 export const logicalKey = (job) => `${CATEGORY}:p4-10/${job.key}:s1#1`;
 
-/** ECB reference rate (USD per 1 EUR) and its date, from the ECB daily file. */
-export async function ecbUsdRate(fetchImpl = globalThis.fetch) {
-  const res = await fetchImpl("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml");
-  if (!res.ok) throw new Error("ECB rate not available (status " + res.status + ")");
-  const xml = await res.text();
-  const date = (xml.match(/time=['"](\d{4}-\d{2}-\d{2})['"]/) ?? [])[1];
-  const rate = (xml.match(/currency=['"]USD['"]\s+rate=['"]([0-9.]+)['"]/) ?? [])[1];
-  if (!date || !rate) throw new Error("ECB file without a USD rate");
-  return { rate, date };
-}
+// ECB reference rate (USD per 1 EUR): moved to fx.mjs (P5-PICb1, shared with the in-app gateway), re-exported here.
+export { ecbUsdRate } from "./fx.mjs";
 
 /** lab-admin: writes the two approvals with the owner's exact card words (owner role). Refuses a second envelope. */
 export async function approveEnvelope(admin, { ownerWords, source, now = new Date(), variant = "main" }) {

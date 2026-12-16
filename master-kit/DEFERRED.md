@@ -589,7 +589,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   nonce store at P5-PICb); CI installs Deno 2.9.9 from npm without a checksum (P5-PICb: lockfile or checksum);
   `HttpGenGateway.open` uses `runBlocking` (IO dispatcher only); no overall download deadline (per-read timeouts
   only); `recover()` during an unlocked download only requeues (untested); a restored DISPATCHED job after its ack goes
-  to NEEDS_REVIEW instead of being repaired from the backup folder. | P5-PICb / first paid product run | Open
+  to NEEDS_REVIEW instead of being repaired from the backup folder. | P5-PICb1 (D525): Deno pinned by lockfile with integrity hashes (`finance/deno-tool`); L-03 / N-1 / trusted view re-checked against the route-driven adapter (report). Re-dated: nonce store (all actions idempotent) and the phone items (`runBlocking`, download deadline, recover() during step 2, B-11) → P5-PICb2; JOB_BIND growth (info) and N-2 views/triggers → P7-11 audit; monthly reconciliation run → first real app spending (release) | Open (partly) |
 ## P5-05a (wardrobe), 2026-12-15 (for P5-05b and later)
 - P5-05b: real evolution pictures through the lab route after the D204 envelope card; the request text = identity spec + sheet + body-shape words for strength looks (D202), never gym, visits, weeks or dates; the starting look's build follows the strength stage reached at activation.
 - P5-05b / VDES-03: stances (pose variants of the rig) and the auras' final look are taste choices; P5-05a draws two still glows only.
@@ -606,11 +606,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   paid run:** a budget wait longer than the journal's 4-day exchange-rate
   limit stays waiting under its key ("exchange rate too old"); needs an "unsent intent rate refresh" journal entry
   (P5-PICb, Neon upgrade). (2) If the phone's queue table is lost (not a save restore), a re-ask whose server copy is
-  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb | Open
+  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb Resolved in P5-PICb1 (D525): (1) `fin.refresh_intent_fx` / INTENT_FX (tests `p5-picb` FX ×3); (2) `status` answers a gone copy with `gone` + its `sha256` (the journal keeps only the hash; the phone checks the backup copy by hash) |
 - **P5-PICa closeout verification lows:** `PictureLibrary.remote()` is a deny-list (gen/http/https), better: sources
   declare themselves; the ack pass lists and reads the backup folder per picture (list once per pass or read by id);
   lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
-  that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb | Open
+  that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb2 (phone side; re-dated by D525) | Open
 
 ## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
 Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.

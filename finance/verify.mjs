@@ -58,7 +58,13 @@ export function rebuild(rows) {
       case "INTENT":
         if (keys.has(p.logical_key)) throw new Error("rebuild: duplicate logical key in the chain " + p.logical_key);
         keys.add(p.logical_key);
-        intents.set(r.intent, { id: r.intent, logical_key: p.logical_key, status: "ACTIVE", worst: amt }); break;
+        intents.set(r.intent, { id: r.intent, logical_key: p.logical_key, status: "ACTIVE", worst: amt,
+          fx_rate: p.fx_rate == null ? null : String(p.fx_rate), fx_date: p.fx_date ?? null }); break;
+      case "INTENT_FX": {   // P5-PICb1: a waiting, never-sent intent's newer rate and recomputed worst case
+        const i = intents.get(r.intent);
+        if (!i) throw new Error("rebuild: an exchange-rate refresh for an unknown intent " + r.intent);
+        i.worst = amt; i.fx_rate = String(p.fx_rate); i.fx_date = p.fx_date; break;
+      }
       case "INTENT_STATUS": intents.get(r.intent).status = p.status; break;
       case "RESERVE":
         attempts.set(r.attempt, { id: r.attempt, intent: r.intent, account: r.account, win: r.win, approval: r.approval,
@@ -117,9 +123,13 @@ export async function compareWithLive(db, rows) {
     }
   }
   if ((await db.query("select count(*)::int n from fin.v_attempt")).rows[0].n !== rb.attempts.size) diffs.push("attempt count");
-  for (const r of (await db.query("select id, status, logical_key from fin.v_intent")).rows) {
+  // P5-PICb1 (design check F3): the worst case, rate and rate date too (an INTENT_FX refresh changes them).
+  for (const r of (await db.query("select id, status, logical_key, worst_cents::text as worst, fx_rate::text as fx_rate, to_char(fx_date, 'YYYY-MM-DD') as fx_date from fin.v_intent")).rows) {
     const i = rb.intents.get(r.id);
     if (!i || i.status !== r.status || i.logical_key !== r.logical_key) diffs.push(`intent ${r.id}`);
+    else if (i.worst !== Number(r.worst) || (i.fx_rate !== null && Number(i.fx_rate) !== Number(r.fx_rate)) || (i.fx_date ?? null) !== r.fx_date) {
+      diffs.push(`intent ${r.id} worst/rate/date: live ${r.worst}/${r.fx_rate}/${r.fx_date}, chain ${i.worst}/${i.fx_rate}/${i.fx_date}`);
+    }
   }
   // Both directions: a chain-only intent or approval (missing from the live views) is a difference too.
   if ((await db.query("select count(*)::int n from fin.v_intent")).rows[0].n !== rb.intents.size) diffs.push("intent count");
