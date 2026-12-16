@@ -11,7 +11,7 @@ export const pg = require("pg");
 const base = () => ({ host: process.env.PGHOST ?? "localhost", port: +(process.env.PGPORT ?? 5432) });
 const ROLE_PW = (r) => "throwaway-" + r;
 
-export async function freshJournal(name, { testMode = true, genesis = true, preP413ForUpgradeTest = false, preP5ForUpgradeTest = false } = {}) {
+export async function freshJournal(name, { testMode = true, genesis = true, preP413ForUpgradeTest = false, preP5ForUpgradeTest = false, preP5bForUpgradeTest = false } = {}) {
   await assertDisposable(pg);
   const root = new pg.Client({ ...base(), user: process.env.PGUSER ?? "postgres", password: process.env.PGPASSWORD, database: "postgres" });
   await root.connect();
@@ -19,8 +19,8 @@ export async function freshJournal(name, { testMode = true, genesis = true, preP
   await root.query(`create database ${name}`);
   await root.end();
   const su = await connect(name, process.env.PGUSER ?? "postgres", process.env.PGPASSWORD);
-  try { await install(su, { testMode, preP413ForUpgradeTest, preP5ForUpgradeTest }); } catch (e) { await su.end().catch(() => {}); throw e; }
-  for (const r of loginRolesAt(preP413ForUpgradeTest ? "pre" : preP5ForUpgradeTest ? "p413" : "post")) {
+  try { await install(su, { testMode, preP413ForUpgradeTest, preP5ForUpgradeTest, preP5bForUpgradeTest }); } catch (e) { await su.end().catch(() => {}); throw e; }
+  for (const r of loginRolesAt(preP413ForUpgradeTest ? "pre" : preP5ForUpgradeTest ? "p413" : preP5bForUpgradeTest ? "p5pic" : "post")) {
     await su.query(`alter role ${r} login password '${ROLE_PW(r)}'`);
   }
   const clients = [];

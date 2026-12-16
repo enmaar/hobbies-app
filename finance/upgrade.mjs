@@ -4,7 +4,7 @@
 // the exported rows are identical field by field (hashes included), every balance, intent and attempt is the same, and
 // an independent rebuild of the chain still equals the live views. Any difference rolls the whole upgrade back.
 // It never writes a ledger entry. Run as the installer (the same login that installed the journal).
-import { JOURNAL_SQL, JOURNAL_P413_SQL, JOURNAL_P5PIC_SQL, applyGrants, GRANTS, READ_HELPERS, ROLES, fnAt, loginRolesAt } from "./install.mjs";
+import { JOURNAL_SQL, JOURNAL_P413_SQL, JOURNAL_P5PIC_SQL, JOURNAL_P5PICB_SQL, applyGrants, GRANTS, READ_HELPERS, ROLES, fnAt, loginRolesAt } from "./install.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 
 /** The money picture of a journal, for the before/after comparison (amounts as text: exact). */
@@ -23,8 +23,10 @@ const hasFn = async (db, name) =>
   (await db.query("select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'fin' and p.proname = $1", [name])).rowCount > 0;
 /** P4-13a's functions are installed. */
 export async function hasP413(db) { return hasFn(db, "create_job_intent"); }
-/** Fully upgraded: P4-13a's and P5-PICa's functions are installed. */
-export async function isUpgraded(db) { return (await hasP413(db)) && (await hasFn(db, "app_month_raise")); }
+/** P5-PICa's functions are installed. */
+export async function hasP5pic(db) { return hasFn(db, "app_month_raise"); }
+/** Fully upgraded: P4-13a's, P5-PICa's and P5-PICb1's functions are installed. */
+export async function isUpgraded(db) { return (await hasP413(db)) && (await hasP5pic(db)) && (await hasFn(db, "refresh_intent_fx")); }
 
 /** name -> the rest of its CREATE statement (argument list, attributes and body) of every function a SQL file creates. */
 function statementsOf(sql) {
@@ -36,8 +38,8 @@ function statementsOf(sql) {
 const RENAMED = [["reserve", "_reserve_any"], ["mark_sending", "_mark_sending_any"]];
 
 /**
- * The functions a journal must have: "pre" = as journal.sql installs it, "p413" = after the P4-13a upgrade, "post" =
- * after the P5-PICa upgrade (and every new install).
+ * The functions a journal must have: "pre" = as journal.sql installs it, "p413" = after the P4-13a upgrade, "p5pic" =
+ * after the P5-PICa upgrade, "post" = after the P5-PICb1 upgrade (and every new install).
  */
 export function expectedFunctions(stage) {
   const want = statementsOf(JOURNAL_SQL);
@@ -45,7 +47,8 @@ export function expectedFunctions(stage) {
     for (const [from, to] of RENAMED) want.set(to, want.get(from));
     for (const [k, v] of statementsOf(JOURNAL_P413_SQL)) want.set(k, v);
   }
-  if (stage === "post") for (const [k, v] of statementsOf(JOURNAL_P5PIC_SQL)) want.set(k, v);
+  if (stage === "p5pic" || stage === "post") for (const [k, v] of statementsOf(JOURNAL_P5PIC_SQL)) want.set(k, v);
+  if (stage === "post") for (const [k, v] of statementsOf(JOURNAL_P5PICB_SQL)) want.set(k, v);
   return want;
 }
 
@@ -143,13 +146,17 @@ export async function upgrade(db) {
     // Final closeout F07: the journal must be exactly the expected pre-upgrade contract BEFORE anything is replaced
     // (the upgrade overwrites some functions: a changed one would otherwise be silently "repaired" and pass).
     // P5-PICa: a journal is upgraded from where it stands: P4-09b/P4-10 ("pre") or P4-13a ("p413").
-    const from = (await hasP413(db)) ? "p413" : "pre";
+    // P5-PICb1: or P5-PICa ("p5pic").
+    const from = (await hasP5pic(db)) ? "p5pic" : (await hasP413(db)) ? "p413" : "pre";
     const pre = await contractProblems(db, { stage: from, inTransaction: true });
     if (pre.length) throw new Error("upgrade: the journal's functions are not the expected contract before the upgrade (" + pre.join("; ") + "); nothing changed");
     if (from === "pre") await db.query(JOURNAL_P413_SQL);
     // The app gateway's own login role (nologin until the owner sets its password, D147 Console-reset step).
-    await db.query("do $$ begin if not exists (select 1 from pg_roles where rolname = 'fin_app_gateway') then create role fin_app_gateway nologin; end if; end $$");
-    await db.query(JOURNAL_P5PIC_SQL);
+    if (from !== "p5pic") {
+      await db.query("do $$ begin if not exists (select 1 from pg_roles where rolname = 'fin_app_gateway') then create role fin_app_gateway nologin; end if; end $$");
+      await db.query(JOURNAL_P5PIC_SQL);
+    }
+    await db.query(JOURNAL_P5PICB_SQL);
     await db.query("set role fin_owner");
     await applyGrants(db);
     const after = await snapshot(db);
