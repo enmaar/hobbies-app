@@ -3,6 +3,7 @@
 // Anything uncertain is held at its worst case; nothing is ever re-sent automatically.
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { paidLabAllowed, OPENAI_PROVIDER_ACCOUNT } from "./openai-provider.mjs";
+import { paidAppAllowed, APP_ACCOUNT, LAB_ACCOUNT } from "./openai-images.mjs";
 
 export class FailClosed extends Error {}
 export class Crash extends Error {}   // test-only: simulates the process being killed at a step
@@ -14,7 +15,11 @@ export class Crash extends Error {}   // test-only: simulates the process being 
  */
 export class Gateway {
   constructor({ db, provider, worker, crashAfter = null, timeoutMs = 5000, env = process.env }) {
-    const paid = provider?.name === "openai" && provider.providerAccount === OPENAI_PROVIDER_ACCOUNT && paidLabAllowed(env);
+    // P5-PICb1: the route-driven product adapter: the lab twin only inside a lab-send run, the app route only behind the
+    // function's own switch (PICTURES_PAID=1 + its key). Anything else still fails closed.
+    const paid = (provider?.name === "openai" && provider.providerAccount === OPENAI_PROVIDER_ACCOUNT && paidLabAllowed(env))
+      || (provider?.name === "openai-images" && ((provider.providerAccount === LAB_ACCOUNT && paidLabAllowed(env))
+                                               || (provider.providerAccount === APP_ACCOUNT && paidAppAllowed(env))));
     if (!provider || (provider.name !== "mock" && !paid)) {
       throw new FailClosed("a paid provider is accepted only inside an owner-started lab-send run (D138, P4-10)");
     }
@@ -42,10 +47,16 @@ export class Gateway {
 
   crash(step) { if (this.crashAfter === step) throw new Crash("killed after " + step); }
 
-  /** Runs one attempt of an existing intent. Returns { status, attempt?, reason? }. */
-  async run(intentId) {
+  /**
+   * Runs one attempt of an existing intent. Returns { status, attempt?, reason? }. opts.t1Seen (P4-13a, a product try 2):
+   * the journal position at which the runner checked try 1; the journal then refuses to reserve or send if try 1's
+   * picture was recorded after it.
+   */
+  async run(intentId, opts = {}) {
     await this.start();
-    const r = (await this.q("select fin.reserve($1, $2) as r", [intentId, this.lease])).rows[0].r;
+    const r = ("t1Seen" in opts
+      ? await this.q("select fin.reserve_try($1, $2, $3) as r", [intentId, this.lease, opts.t1Seen])
+      : await this.q("select fin.reserve($1, $2) as r", [intentId, this.lease])).rows[0].r;
     if (!r.ok) return { status: r.already_done ? "already_done" : r.deferred ? "deferred" : "refused", reason: r.reason };
     const attempt = r.attempt;
     this.crash("reserve");
