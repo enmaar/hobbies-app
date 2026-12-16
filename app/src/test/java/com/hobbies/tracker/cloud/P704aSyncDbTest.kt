@@ -401,6 +401,29 @@ class P704aSyncDbTest {
         assertEquals("Newer", a.hero()!!.data.jsonObject["name"]!!.jsonPrimitive.content)
     }
 
+    @Test fun recheck_aFailedTakeOnceReadableKeepsTheBlock_theHeldBackHeroIsNeverSentOverIt() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        asWriter(user, "data || '{\"name\":\"Newer\"}'::jsonb")
+        assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroNewer)
+        a.gold(999)
+        // Readable again, but taking it fails on this phone (bad decode, disk): still blocked, nothing sent over it.
+        setOnline(user, HeroSections.FORMAT_KEY, "1")
+        a.local.heroReplaceFails = true
+        assertEquals(Outcome.Done, a.sync()); assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.engine.state.heroNewer)
+        assertTrue("rpg:hero" in a.engine.state.unreadable)
+        assertTrue(a.local.heroRO)
+        assertEquals("Newer", a.hero()!!.data.jsonObject["name"]!!.jsonPrimitive.content)
+        assertTrue(a.hero()!!.data.jsonObject["gold"]!!.jsonPrimitive.content.toInt() != 999)
+        // Once the take works, the online hero is taken first.
+        a.local.heroReplaceFails = false
+        assertEquals(Outcome.Done, a.sync())
+        assertFalse(a.engine.state.heroNewer)
+        assertEquals("Newer", a.local.hero!!["name"]!!.jsonPrimitive.content)
+        assertEquals("Newer", a.hero()!!.data.jsonObject["name"]!!.jsonPrimitive.content)
+    }
+
     @Test fun ac3_pullWhileAnotherPhoneWrites_andHeroLost_aNewerHeroIsShownNeverReplaced() = runBlocking {
         val user = newUser(); val a = seeded(user)
         // Phone B recovers the profile and becomes the writer.

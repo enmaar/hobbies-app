@@ -471,7 +471,7 @@ class SyncEngine(
                     // Internal re-check (closeout M2): the hero this phone was blocked on (a newer app's, or the old writer's
                     // sent during a handover) is readable now: it is newer than this phone's copy, so it is taken, never
                     // overwritten by the copy held back while it was blocked.
-                    if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true; notes += "Your hero online can be read by this version now and was brought to this phone." } else bad += r.key
+                    if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true; notes += "Your hero online can be read by this version now and was brought to this phone." } else { bad += r.key; newer = true } // re-review NEW-1: a failed take keeps the block (fail closed), never lets the held-back copy be sent over it
                 } else if (state.heroElsewhere) {
                     if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true } else bad += r.key
                 } else if (local.heroHasClass() && r.updatedBy != "phone" && r.rev != s.revs[r.key]) {
@@ -844,7 +844,7 @@ class SyncEngine(
      * fingerprint). Nothing while another device writes the hero or the online hero is from a newer app (D531).
      */
     private suspend fun heroPushNow(): HeroPush? {
-        if (state.heroElsewhere || state.heroNewer || !local.heroHasClass()) return null
+        if (state.heroElsewhere || state.heroNewer || "rpg:hero" in state.unreadable || !local.heroHasClass()) return null
         val gen = state.heroGen ?: headGen
         val cur = local.heroFingerprint()
         if (state.hashes["rpg:hero"] == cur && state.hashes[VIEW_KEY] == viewFp(cur, gen, state.epoch)) return null
