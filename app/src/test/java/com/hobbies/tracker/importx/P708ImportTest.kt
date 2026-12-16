@@ -249,6 +249,13 @@ class P708ImportTest {
     @Test fun normalisation() {
         assertEquals("glass orchard", ImportPlan.norm("The  Glass Orchard!"))
         assertEquals("full", ImportPlan.norm("ＦＵＬＬ")) // NFKC
+        // D560: emoji- or punctuation-only titles key on their own symbols, so two different ones never match.
+        assertNotEquals(ImportPlan.norm("🌙"), ImportPlan.norm("⭐"))
+        assertNotEquals(ImportPlan.norm("?!"), ImportPlan.norm("..."))
+        assertEquals(ImportPlan.norm("🌙  ✨"), ImportPlan.norm(" 🌙 ✨ "))
+        assertNotEquals(ImportPlan.norm("🌙"), ImportPlan.norm(""))
+        assertEquals("", ImportPlan.norm("   "))
+        assertEquals("", ImportPlan.norm(null))
         assertEquals(ImportPlan.family(MediaType.EBOOK), ImportPlan.family(MediaType.AUDIOBOOK))
         assertNotEquals(ImportPlan.family(MediaType.ANIME), ImportPlan.family(MediaType.MANGA))
     }

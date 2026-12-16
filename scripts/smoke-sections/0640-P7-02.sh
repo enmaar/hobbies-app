@@ -31,7 +31,8 @@ r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); p702 "after
 r=$(hook --es test_p702 "sample,day:+1,clock:19:10,notify:1,fire"); p702 "the drawn card counts as today's one nudge" "$(val "$r" FIRED)" "ALREADY_NUDGED"
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 rituals_route 8; dump_ui p702-page > /dev/null
-p702 "the Rituals page is drawn (Settings › Notifications › Rituals)" "$(grep -c 'text="Rituals"' smoke/p702-page-ui.xml)" "1"
+p702 "the Rituals page is drawn (Settings › Notifications › Rituals)" "$(grep -c 'manga after dinner' smoke/p702-page-ui.xml)" "1"
+p702 "the page says Rituals once (top bar only, D560)" "$(grep -o 'text="Rituals"' smoke/p702-page-ui.xml | wc -l | tr -d ' ')" "1"
 adb exec-out screencap -p > smoke/p702-page.png; show_png p702-page
 adb shell wm size reset; adb shell wm density reset; sleep 3
 r=$(hook --es test_p702 "reset,sample,day:+1,clock:19:05,add:QUICK:all:1140:1230,fire"); p702 "the alarm saves 'nudged today' and would post one silent nudge" "$(val "$r" FIRED)/$(val "$r" WOULD_POST)/$(echo "$r" | grep -c "^NUDGES=.*:SHOWN")" "NUDGE/true/1"
