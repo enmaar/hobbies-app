@@ -57,7 +57,7 @@ data class WardrobeState(
     /** Earned code-drawn extras (D203), never taken away. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val earned: List<String> = emptyList(),
     /**
-     * D382 (P5-05a ChatGPT F05): this hero's random look key (64 hex), minted once, never changed. Every look and job
+     * D385 (P5-05a ChatGPT F05): this hero's random look key (64 hex), minted once, never changed. Every look and job
      * made after it is keyed by it, so no look id, job or picture name can be worked out from the hero id alone. Never
      * online ([Wardrobe.forCloud]); kept in backups and, outside the save, in [WardrobeKeys] (a restore of an older save
      * gets the same key back). Empty in every hero from before (format ≤ 24): their looks keep their ids (rule 4).
@@ -259,7 +259,7 @@ object Wardrobe {
     /**
      * Review r1: stable, opaque ids. The same hero, version and trigger always get the same look id (a look re-attached
      * after a restore keeps its id, so a pinned look stays pinned) and the same job trigger `t<16 hex>`, so no job, picture
-     * or backup manifest shows which kind of milestone it was. [key] = [heroKey] for gear looks (D382: the hero's random key; [legacyKey] only finds older ones); the private box's
+     * or backup manifest shows which kind of milestone it was. [key] = [heroKey] for gear looks (D385: the hero's random key; [legacyKey] only finds older ones); the private box's
      * own secret for fitness looks (WardrobeJobs), so a fitness job can't be matched from the hero file.
      */
     val KEY = Regex("^[0-9a-f]{64}$")
@@ -267,11 +267,11 @@ object Wardrobe {
     /** A new random look key (64 hex). */
     fun newKey(): String = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
-    /** D382: sets the look key once (an existing key is never replaced). Only a started wardrobe gets one. */
+    /** D385: sets the look key once (an existing key is never replaced). Only a started wardrobe gets one. */
     fun withKey(st: RpgState, key: String): RpgState =
         if (!active(st) || KEY.matches(st.wardrobe.key) || !KEY.matches(key)) st else st.copy(wardrobe = st.wardrobe.copy(key = key))
 
-    /** P5-05a's readable key (the hero id): only to FIND looks and jobs made before D382, never for a new one. */
+    /** P5-05a's readable key (the hero id): only to FIND looks and jobs made before D385, never for a new one. */
     fun legacyKey(st: RpgState) = "wardrobe:${st.identity.id}"
 
     /**
@@ -284,18 +284,27 @@ object Wardrobe {
     fun lookId(key: String, hid: String, v: Int, trigger: String) = "wlk_" + hmac(key, "look:$hid:v$v:$trigger").take(32)
     fun jobTrigger(key: String, hid: String, v: Int, trigger: String) = "t" + hmac(key, "job:$hid:v$v:$trigger").take(16)
     /**
-     * D382 (ChatGPT F05): the key of NEW looks and jobs: the hero's random key once it has one, else (only before the key
+     * D385 (ChatGPT F05): the key of NEW looks and jobs: the hero's random key once it has one, else (only before the key
      * is minted, e.g. an older save) the legacy key. Callers that make looks mint the key first ([withKey]).
      */
     fun heroKey(st: RpgState) = if (KEY.matches(st.wardrobe.key)) "wardrobe-k:${st.wardrobe.key}" else legacyKey(st)
 
     /**
-     * Review r1: the key for trigger [t] of version [v]: the one its existing look was made with (a look from before D382
-     * keeps its legacy key, so its job and picture keep their names and nothing is asked twice), else [heroKey].
+     * ChatGPT F02 (fail closed): the key for trigger [t] of version [v].
+     * - The trigger already has a look (pending or READY, any age): the key its id was made with (save key, a key kept
+     *   outside the save, or the legacy key), or **null** when none of them made it: nothing new is ever planned or
+     *   attached under another name for an existing look.
+     * - No look, but a picture was imported for it before ([tok], the job trigger kept outside the save): the key that
+     *   gives that same trigger, or null.
+     * - Neither: [heroKey] (a new look).
      */
-    fun keyFor(st: RpgState, v: Int, t: String, kept: List<String> = emptyList()): String {
-        val look = st.wardrobe.looks.firstOrNull { it.identityV == v && it.trigger == t } ?: return heroKey(st)
-        return keys(st, kept).firstOrNull { lookId(it, st.identity.id, v, t) == look.id } ?: heroKey(st)
+    fun keyFor(st: RpgState, v: Int, t: String, kept: List<String> = emptyList(), tok: String? = null): String? {
+        val hid = st.identity.id
+        val ks = keys(st, kept)
+        val look = st.wardrobe.looks.firstOrNull { it.identityV == v && it.trigger == t }
+        if (look != null) return ks.firstOrNull { lookId(it, hid, v, t) == look.id }
+        if (tok != null) return ks.firstOrNull { jobTrigger(it, hid, v, t) == tok }
+        return heroKey(st)
     }
 
     private fun hmac(key: String, msg: String): String =
@@ -337,7 +346,7 @@ object Wardrobe {
 
     // ------------------------------------------------------------------ sync (design §3.8)
 
-    /** D382: the online copy never carries the look key (so the gateway's and the web's job names can't be reproduced). */
+    /** D385: the online copy never carries the look key (so the gateway's and the web's job names can't be reproduced). */
     fun forCloud(w: WardrobeState): WardrobeState = if (w.key.isEmpty()) w else w.copy(key = "")
 
     /** The phone is the only writer: a merge keeps this phone's wardrobe (like the vault and the identity). */
@@ -353,7 +362,7 @@ object Wardrobe {
      */
     fun forReplace(local: WardrobeState, remote: WardrobeState, sameHero: Boolean = true): WardrobeState {
         if (!sameHero || remote.empty) return local.copy(buy = null)
-        // D382: the online copy has no key (forCloud); this phone's key, if any, always stays.
+        // D385: the online copy has no key (forCloud); this phone's key, if any, always stays.
         if (local.empty) return remote.copy(buy = null, key = local.key)
         val keys = (local.looks + remote.looks).map { it.identityV to it.trigger }.distinct()
         val looks = keys.map { k ->

@@ -1,4 +1,4 @@
-# Paid picture import — wardrobe look key + pack import (RISKY, format 25, D382–D384)
+# Paid picture import — wardrobe look key + pack import (RISKY, format 25, D385–D387)
 
 **Batch:** P5-05b (wardrobe looks) + P5-07b (boss stages) + P5-08b (companion pieces) import, with the P5-05a ChatGPT
 F05 key change. **Risk:** RISKY (rule 21): new backup format 25. **Sync / IDs / save format: yes** (save field, a new
@@ -13,7 +13,7 @@ packs (D375), without the phone ever downloading or paying, and close P5-05a F05
 gateway.
 
 ## What was built
-1. **Look key (P5-05a F05, D382 (1)).** `WardrobeState.key`: a random 64-hex key made once per wardrobe on the phone
+1. **Look key (P5-05a F05, D385 (1)).** `WardrobeState.key`: a random 64-hex key made once per wardrobe on the phone
    (`Wardrobe.newKey`, SecureRandom). New look ids and job triggers are HMACs with `wardrobe-k:<key>`; the old
    reproducible key `wardrobe:<hero id>` is only used to *find* looks and jobs made before (rule 4: no `wlk_` id is
    re-keyed; existing attached looks stay as they are).
@@ -26,10 +26,10 @@ gateway.
      made with an earlier key are still recognised (`WardrobeJobs.recover(kept)`).
    - **Backup format 25:** a key field in a backup older than 25, or a malformed key, is refused ("The hero looks in
      this backup are damaged: a wrong look key."). Formats ≤ 24 restore unchanged (key made at the next pump).
-2. **Pinned approved set (D382 (2)).** `PaidPack.APPROVED` = the 45 owner-approved slots, each with the SHA-256 of
+2. **Pinned approved set (D385 (2)).** `PaidPack.APPROVED` = the 45 owner-approved slots, each with the SHA-256 of
    the exact paid lab file it was cut from. A real pack must hold exactly the approved slots of its set, each from its
    approved file; anything else is refused. The synthetic route (made-up fixture) is accepted only in Hobbies Test.
-3. **Hero binding (D382 (3)).** A wardrobe pack names the hero it was painted for: `hero` = SHA-256 of the hero pack's
+3. **Hero binding (D385 (3)).** A wardrobe pack names the hero it was painted for: `hero` = SHA-256 of the hero pack's
    description (`paid-pack.py --hero-pack`). Looks attach only while the shown hero version comes from the pack route
    and matches; other heroes keep the free mock art and a calm note says why.
 4. **Import (`generation/PaidImport.kt`).** One import at a time; the file is staged in the cache within
@@ -37,11 +37,11 @@ gateway.
    app-private `hero-packs/<sha256>` (`HeroPack.keep`, same store as the hero pack), and a small stash
    (`paid-pictures.json`, outside the save) records which slots are kept. Nothing in the pack is trusted after that
    without the sha check on read.
-5. **Wardrobe looks (D382 (4)).** On the Hero page refresh, each *due* trigger of the shown version (base, w4, a2 from
+5. **Wardrobe looks (D385 (4)).** On the Hero page refresh, each *due* trigger of the shown version (base, w4, a2 from
    the approved set) that has no READY look gets its paid picture as a library version of the look's own target, with
    the same entitlement/target scheme as a mock job (new key), attached append-only like a job result (a READY look is
    never overwritten). Guarded by the library generation and the save token (`registerIf/fetchIf`, `MarkGuard`).
-6. **Bosses and companions, save-free (D383).** Library ids `boss.paid.<slug>.s<n>` and `cmp.paid.<item>.f<n>`
+6. **Bosses and companions, save-free (D386).** Library ids `boss.paid.<slug>.s<n>` and `cmp.paid.<item>.f<n>`
    (refs `paid:boss:<slug>:<n>`, `paid:cmp:<item>:<n>`); a re-import with other bytes becomes the next version (at most
    8). Boss art is keyed by the creature kind (unknown kind = free art). Stage picture 1 for the first half of the
    stages, 2 for the second half and a defeated boss. Companion pieces: the 5 piece boxes of a form sheet are matched to
@@ -56,9 +56,9 @@ gateway.
    scene; cleanup.
 
 ## Decisions
-- **D382** look key + approved pin + hero binding + look attach (above, 1–5).
-- **D383** bosses/companions stay out of the save (library ids, stage halves, rig fit).
-- **D384** small picks: the import lives on the Hero overview (not Settings); the pack file is the only route
+- **D385** look key + approved pin + hero binding + look attach (above, 1–5).
+- **D386** bosses/companions stay out of the save (library ids, stage halves, rig fit).
+- **D387** small picks: the import lives on the Hero overview (not Settings); the pack file is the only route
   (no download); max 8 re-import versions per picture.
 
 ## Known limits (DEFERRED)
@@ -85,11 +85,11 @@ the 45 approved file hashes (hashes only) and a made-up fixture (coloured shapes
 ## Reviews
 Two fresh-context reviewers (rule 19, R1–R6, high effort), round 1: **A 9.1, B 9.0** (both ACCEPT WITH MINOR
 FOLLOW-UP; no data-loss, corruption, update, restore or signing finding). Fixes (verified by the round-2 check):
-- The format-25 key refusal test now reseals each changed file, so the D382 rule itself refuses it (exact message;
+- The format-25 key refusal test now reseals each changed file, so the D385 rule itself refuses it (exact message;
   format 24 with a key, short, uppercase and padded keys; a format-24 file without a key still restores).
 - One key mint at a time (`WardrobeJobs.ensureKey` behind a mutex); `WardrobeKeys.latest` (the key a save named most
   recently, moved to the end each time a save names it) replaces "oldest".
-- A trigger whose look was made before D382 (pending) keeps that look's key for its job and picture
+- A trigger whose look was made before D385 (pending) keeps that look's key for its job and picture
   (`Wardrobe.keyFor`), so it is never asked twice and its id stays.
 - The approved cut-outs themselves are pinned too (`PaidPack.APPROVED_PICTURES`), not only the paid files.
 - A re-import refreshes the boss and companion picture caches at once (`PaidImport.imports`).
@@ -101,3 +101,46 @@ Deferred: the online hero copy still lists ready gear looks' job targets (needed
 copy); P5-05b's gateway must not read the hero row, or strip them then (DEFERRED).
 Round 2 (each reviewer checked its fixes and every touched file): **A 9.3, B 9.3** (ACCEPT); their doc nits applied.
 Then the owner's ChatGPT review (pack in the private project files).
+
+## ChatGPT review 7.7 (BLOCK) and closeout
+The owner's ChatGPT review (2026-12-16 07:35 UTC) scored 7.7 with three HIGH and two MEDIUM findings. All five are
+fixed in this closeout (none deferred). No new artwork, spending or feature; every approved picture byte, stable id
+and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs).
+- **F01 pack bindings sealed.** Each pack now carries a random nonce, and `PaidPack.APPROVED_PACKS` pins, per set, the
+  SHA-256 of one canonical text holding every binding fact: route, set, hero, each companion's slot, item and body plan,
+  and each picture's slot, hashes, size, type and piece boxes. Changing any fact with genuine picture bytes is refused
+  ("isn't the approved one"). The nonce stops anyone recovering the private companion map from the public pin. The
+  wardrobe pack is bound to the approved reference itself: the hero look's picture hash (`APPROVED_HERO`), which the
+  pack builder checks against the hero pack's and the wardrobe lab run's provenance; on the phone looks attach only to
+  a hero version whose chosen look is that picture. Tests: every binding fact changed one at a time with genuine bytes.
+- **F02 look names fail closed.** `Wardrobe.keyFor` no longer falls back to the current key for a look it can't name:
+  it returns nothing, and that look gets no job and no picture until its name is found (logged once). The import writes
+  each look's name (`hid:v:trigger -> token`) to `paid-pictures.json` before the look exists, and `keyFor` recovers the
+  exact key from it, so an imported look (job = none) is never planned again under another name. The look key itself is
+  in the save (format 25) and in Android's device transfer; `wardrobe-keys.json` and the stash stay outside the save.
+  The old test that expected the fallback is replaced (legacy, pending, READY, several keys, missing key).
+- **F03 one import, all or nothing.** A journal (`paid-import.pending.json`) lists the files new to the import; then the
+  files are kept, then the stash is written (the commit point), then the journal goes. A refused or interrupted import
+  is undone at the next start (new files only; nothing else changes). Library registration and look attachment run
+  after the commit and resume on every refresh; the screen shows how many pictures are still waiting. Boss and companion
+  registrations now also stop during a restore (restore generation), like the looks. Fault points `keep:<n>`, `stash`,
+  `register`, `attach` (Hobbies Test only) prove each step.
+- **F04 companion cache.** A cached piece set is valid only for its picture hash, body plan and import/restore
+  generation; an import or a restore clears it, and a load that started before is dropped.
+- **F05 refresh signal.** `PaidImport.revision` moves only after a library registration or look attachment succeeded
+  (or a pack was committed); boss and companion screens follow it without being reopened.
+- **Backup privacy.** The look key is in Hobbies backups (owner's own backup folder) and Android's own backup of
+  `rpg_state.json`; never online (`Ledger.forCloud`). Owner card posted 2026-12-16 (keep it in backups, recommended).
+- Still a MUST before P5-05b's paid gateway: cloud job names (DEFERRED).
+
+### Closeout evidence (executed)
+- `./gradlew testDebugUnitTest` (local): **1,937 tests, 0 failures, 1 skipped**. The skipped one is
+  `theOwnersRealPacksAreAccepted` (needs the private packs, `PAID_PACKS_DIR`); run locally with them:
+  `PaidImportTest` 17, `PaidPackTest` 6, `P505aTest` 26, **0 skipped, 0 failures**.
+- `paid-pack.py --self-test`, `check-test-hooks.sh`, `check-private-boundary.sh`, `ids-check.mjs`, hook tests: ok.
+- Emulator `[smoke-only:P5-PAIDIMP,P5-PAID,P5-05a]` (core set + sections) on the final head: see the PR checks. New
+  steps: restore of a real format-24 backup made before the look key (old backup restore), import racing a restore,
+  an interrupted import at `keep:3` and at `stash` (nothing changes), a failed registration then a refresh (resumes,
+  revision moves), and a repeated import (no new rows, same look).
+- Not executed: a real two-phone device transfer (Android's own transfer can't run in CI; covered by the
+  `rpg_state.json` backup rule and the restore test).

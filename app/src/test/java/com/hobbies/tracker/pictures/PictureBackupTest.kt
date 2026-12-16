@@ -161,7 +161,7 @@ class PictureBackupTest {
         val p = Phone("a")
         p.own("hero.a", png(64, 48, 1)); p.own("world.b", png(32, 32, 2), w = 32, h = 32); p.own("card.c", png(64, 48, 3), ready = false)
         val d = p.engine().snapshot()
-        assertEquals(25, d.version) // D382: 25; P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16 (story); P4-14b: 15 (marks); the manifest is unchanged
+        assertEquals(25, d.version) // D385: 25; P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16 (story); P4-14b: 15 (marks); the manifest is unchanged
         val lib = BackupFormat.libraryOf(d)!!
         assertEquals(listOf("card.c", "hero.a", "world.b"), lib.map { it.assetId })
         assertEquals(listOf("PENDING", "BYTES", "BYTES"), lib.map { it.need })
@@ -235,7 +235,7 @@ class PictureBackupTest {
         assertTrue(BackupCheck.inspect(with(extra), true) is Inspection.Problem)
     }
 
-    @Test fun format26_is_refused() = runBlocking { // D382: 25 is today's format, so the next one is refused
+    @Test fun format26_is_refused() = runBlocking { // D385: 25 is today's format, so the next one is refused
         val p = Phone("a")
         val d = p.engine().snapshot()
         val r = BackupCheck.inspect(BackupFormat.encode(BackupFormat.seal(d.copy(version = 26, checksum = null))), true)

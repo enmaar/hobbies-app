@@ -100,13 +100,13 @@ private object BossArt {
 }
 
 /**
- * P5-07b (D383): the owner's imported paid picture of a creature kind (1 = its first half, 2 = battered), decoded off the
+ * P5-07b (D386): the owner's imported paid picture of a creature kind (1 = its first half, 2 = battered), decoded off the
  * main thread at a bounded size and cached; null when none is imported (the real app then draws the fallback card).
  */
 private object PaidBossArt {
     private val cache = LruCache<String, ImageBitmap>(6)
     suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
-        val key = "${com.hobbies.tracker.generation.PaidImport.imports.value}:$kind:$n"
+        val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             val f = runCatching { com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull() ?: return@withContext null
@@ -124,7 +124,7 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val ctx = LocalContext.current
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
     val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
-    val imported by com.hobbies.tracker.generation.PaidImport.imports.collectAsState()
+    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
     val paid by produceState<ImageBitmap?>(null, kind, pn, imported) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
     val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
     Box(modifier.background(C.Line)) {

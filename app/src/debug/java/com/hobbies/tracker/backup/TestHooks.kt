@@ -91,7 +91,7 @@ import java.io.File
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
- *   D382–D384 paid picture import: test_p5paidi reset | map | import | tampered | refresh | load | dropkey | fault:key | get (see P5PaidImportHooks)
+ *   D385–D387 paid picture import: test_p5paidi reset | map | import | tampered | refresh | load | dropkey | fault:key | get (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
@@ -152,7 +152,7 @@ object TestHooks {
         val p702 = intent.getStringExtra("test_p702")
         // D375: the paid picture preview page, read only (see P5PaidHooks).
         val p5paid = intent.getStringExtra("test_p5paid")
-        // D382-D384: its own small path (the shared handler below is at the JVM method size limit).
+        // D385-D387: its own small path (the shared handler below is at the JVM method size limit).
         intent.getStringExtra("test_p5paidi")?.let { paidImportHook(c.applicationContext, it); return }
         // P6-02/P6-03 proof: the Cinematic proof page (see P602pHooks).
         val p602p = intent.getStringExtra("test_p602p")

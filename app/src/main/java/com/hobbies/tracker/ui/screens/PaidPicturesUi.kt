@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * P5-05b / P5-07b / P5-08b (D382–D384): Hero › Overview › "Painted pictures". The owner opens a paid picture pack file
+ * P5-05b / P5-07b / P5-08b (D385–D387): Hero › Overview › "Painted pictures". The owner opens a paid picture pack file
  * (wardrobe looks, boss stages, companion pieces); nothing is downloaded or paid on the phone. Same gate as the hero
  * creator (C06: Hobbies Test now, the real app at release) and hidden in the car, at bedtime and in quiet hours.
  */
@@ -45,25 +45,26 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
     if (!HeroCreator.enabled) return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    val counts by produceState(emptyMap<String, Int>(), tick) { value = withContext(Dispatchers.IO) { PaidImport.counts(ctx) } }
+    val revision by PaidImport.revision.collectAsState()
+    val pending by PaidImport.pending.collectAsState()
+    val counts by produceState(emptyMap<String, Int>(), revision) { value = withContext(Dispatchers.IO) { PaidImport.counts(ctx) } }
     val importer = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             busy = true
-            val why = withContext(NonCancellable + Dispatchers.IO) {
+            val result = withContext(NonCancellable + Dispatchers.IO) {
                 PaidImport.import(ctx, ctx.rpgStore.identityToken()) { ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file couldn't be opened.") }
             }
             busy = false
-            tick++
-            state.toast(why ?: "Pictures imported. Your hero's looks, bosses and companions use them as they are reached.")
+            state.toast(result.message)
         }
     }
     Section("🎨 Painted pictures") {
         val w = counts["wardrobe"] ?: 0; val b = counts["boss"] ?: 0; val c = counts["companion"] ?: 0
         Text(
             if (w + b + c == 0) "Import the picture packs you approved: hero looks, boss stages and companions. Nothing is paid here."
-            else "Kept on this phone: $w hero looks, $b boss pictures, $c companion pictures. Each shows once it's reached.",
+            else "Kept on this phone: $w hero looks, $b boss pictures, $c companion pictures. Each shows once it's reached." +
+                (if (pending > 0) " $pending still being set up; that finishes on a later visit." else ""),
             color = C.Muted, fontSize = 13.sp,
         )
         if (HeroCreator.calm(prefs) || readOnly) return@Section
@@ -80,7 +81,7 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
 @Composable
 internal fun PaidPicturesPass(st: RpgState, shown: List<CompanionRec>, calm: Boolean, readOnly: Boolean) {
     val ctx = LocalContext.current
-    val imported by PaidImport.imports.collectAsState()
+    val imported by PaidImport.revision.collectAsState()
     val cleared by CompanionArt.cleared.collectAsState()
     LaunchedEffect(imported, cleared, st.wardrobe.peak, st.wardrobe.v, st.identity.shown, shown.map { it.id to it.form }, calm) {
         if (!HeroCreator.enabled || calm || readOnly) return@LaunchedEffect
@@ -92,9 +93,9 @@ internal fun PaidPicturesPass(st: RpgState, shown: List<CompanionRec>, calm: Boo
                 for (form in listOf(comp.form, comp.form - 1).filter { it >= 0 }.distinct()) {
                     val f = CompanionArt.painted(form, comp.forms)
                     val key = CompanionArt.paidKey(comp.item, f)
-                    if (CompanionArt.paid.containsKey(key)) continue
                     runCatching {
-                        PaidImport.companionSheet(ctx, comp.item, plan.name, f)?.let { (file, boxes) -> CompanionArt.loadPaid(key, plan, file, boxes) }
+                        // F04: loaded again whenever the picture, the rig or the cache generation differs.
+                        PaidImport.companionSheet(ctx, comp.item, plan.name, f)?.let { sh -> CompanionArt.loadPaid(key, plan, sh.file, sh.boxes, sh.sha256) }
                     }.onFailure { CrashLog.error(ctx, "paid pieces", it) }
                 }
             }

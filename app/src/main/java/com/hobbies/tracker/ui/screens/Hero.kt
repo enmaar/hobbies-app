@@ -174,7 +174,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val companionsWithHero = remember(st.stable.companions, st.stable.companionsFrom, s.items) {
         if (com.hobbies.tracker.rpg.Companions.active(st.stable)) com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).map { it.first } else emptyList()
     }
-    // P5-05b / P5-07b / P5-08b (D382–D384): imported paid pictures into the library, due looks attached, pieces loaded.
+    // P5-05b / P5-07b / P5-08b (D385–D387): imported paid pictures into the library, due looks attached, pieces loaded.
     PaidPicturesPass(st, companionsWithHero, calmNow, heroReadOnly)
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = companionsWithHero

@@ -42,18 +42,29 @@ object CompanionArt {
 
     fun piecesFor(plan: BodyPlan, index: Int, count: Int): List<Piece>? = forms[key(plan, index, count)]
 
-    // ------------------------------------------------------------------ P5-08b (D383): paid piece sheets of real companions
+    // ------------------------------------------------------------------ P5-08b (D386): paid piece sheets of real companions
 
     /** The painted form (1..[FORMS]) a companion's form index shows; 3 or 5 forms reuse the 4 paintings, spread evenly. */
     fun painted(form: Int, forms: Int): Int = if (forms <= 1) 1 else 1 + Math.round(form.coerceIn(0, forms - 1) * (FORMS - 1f) / (forms - 1f))
 
-    /** Paid pieces per `<item>:<painted form>`, loaded off the main thread by the Hero screen; empty = the free creature. */
-    @Volatile var paid: Map<String, List<Piece>> = emptyMap(); private set
+    /**
+     * Paid pieces per `<item>:<painted form>`, loaded off the main thread by the Hero screen; none = the free creature.
+     * ChatGPT F04: an entry is valid only for the exact picture it was cut from ([PaidEntry.sha256]), the rig it was fitted
+     * to and the cache generation it was loaded in; [clearPaid] (a new import, a restore) starts a new generation, so a
+     * load that was still running then is never shown.
+     */
+    class PaidEntry(val sha256: String, val plan: BodyPlan, val gen: Long, val pieces: List<Piece>)
+    @Volatile var paid: Map<String, PaidEntry> = emptyMap(); private set
+    @Volatile var paidGen: Long = 0; private set
     fun paidKey(item: Long, f: Int) = "$item:$f"
-    fun paidFor(item: Long, form: Int, forms: Int): List<Piece>? = paid[paidKey(item, painted(form, forms))]
-    @Synchronized fun putPaid(key: String, pieces: List<Piece>) { paid = paid + (key to pieces) }
-    /** Forgets the loaded paid pieces (Hobbies Test reset; a new import loads them again). */
-    @Synchronized fun clearPaid() { paid = emptyMap(); cleared.value = cleared.value + 1 }
+    fun paidFor(item: Long, form: Int, forms: Int, plan: BodyPlan): List<Piece>? =
+        paid[paidKey(item, painted(form, forms))]?.takeIf { it.plan == plan && it.gen == paidGen }?.pieces
+    /** Whether [key] holds exactly picture [sha] for [plan] in this generation (nothing to load). */
+    fun hasPaid(key: String, sha: String, plan: BodyPlan): Boolean = paid[key]?.let { it.sha256 == sha && it.plan == plan && it.gen == paidGen } == true
+    /** Stores pieces loaded in generation [gen]; dropped when the generation moved on meanwhile. */
+    @Synchronized fun putPaid(key: String, e: PaidEntry): Boolean { if (e.gen != paidGen) return false; paid = paid + (key to e); return true }
+    /** Forgets the loaded paid pieces (a new import, a restore, Hobbies Test reset); they load again. */
+    @Synchronized fun clearPaid() { paid = emptyMap(); paidGen++; cleared.value = cleared.value + 1 }
     /** Bumped by [clearPaid]: the Hero page's picture pass keys on it, so dropped pieces load again at once. */
     val cleared = kotlinx.coroutines.flow.MutableStateFlow(0)
 
@@ -115,8 +126,9 @@ object CompanionArt {
      * Cuts the fitted pieces out of a paid sheet [file] (off the main thread) and keeps them under [key]. The sheet is
      * decoded at half size at most (a 1536 px sheet stays well under 4 MB), each piece copied out once.
      */
-    fun loadPaid(key: String, plan: BodyPlan, file: java.io.File, boxes: List<List<Int>>): Boolean {
-        if (paid.containsKey(key)) return true
+    fun loadPaid(key: String, plan: BodyPlan, file: java.io.File, boxes: List<List<Int>>, sha256: String): Boolean {
+        val gen = paidGen
+        if (hasPaid(key, sha256, plan)) return true
         val specs = fit(plan, boxes) ?: return false
         val o = BitmapFactory.Options().apply { inSampleSize = 2 }
         val sheet = runCatching { BitmapFactory.decodeFile(file.path, o) }.getOrNull() ?: return false
@@ -134,8 +146,7 @@ object CompanionArt {
                 }
                 Piece(sp, bmp)
             }
-            putPaid(key, pieces)
-            return true
+            return putPaid(key, PaidEntry(sha256, plan, gen, pieces))
         }
     }
 

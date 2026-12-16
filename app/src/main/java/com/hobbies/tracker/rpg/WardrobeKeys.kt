@@ -7,7 +7,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 /**
- * D382 (P5-05a ChatGPT F05): the wardrobe look keys this phone ever used, per hero id, kept OUTSIDE the game save (like
+ * D385 (P5-05a ChatGPT F05): the wardrobe look keys this phone ever used, per hero id, kept OUTSIDE the game save (like
  * the identity anchor): never online, never in a backup, never rewound by a restore. A restore of a save from before the
  * key (or of another phone's save) therefore still finds the looks and jobs made with an earlier key, and a hero without
  * a key in its save gets the key it had before, so nothing is asked (or paid) again under a new name.

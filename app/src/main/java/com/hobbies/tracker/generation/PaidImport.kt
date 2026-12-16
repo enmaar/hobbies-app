@@ -27,17 +27,17 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * P5-05b / P5-07b / P5-08b (D382–D384): imports the owner's approved paid picture packs (built privately by
+ * P5-05b / P5-07b / P5-08b (D385–D387): imports the owner's approved paid picture packs (built privately by
  * `scripts/paid-pack.py`, read and checked by [PaidPack]) into the app. Same route as the hero pack (D317): nothing is
  * downloaded or paid on the phone, the owner opens a pack file, every picture is checked before anything is kept.
  *
  * - **Kept outside the save first:** each picture's bytes go to the app-private `hero-packs/<sha256>` folder (the library's
  *   `pack:` source) and the list of kept pictures to `paid-pictures.json` ([Stash]). A restore never rewinds either, so a
  *   picture is never imported (or paid) twice; a new phone imports the pack again (free).
- * - **Bosses and companions (save-free, D383):** one library picture per creature kind and stage (`boss.paid.<kind>.s<n>`)
+ * - **Bosses and companions (save-free, D386):** one library picture per creature kind and stage (`boss.paid.<kind>.s<n>`)
  *   and per title and painted form (`cmp.paid.<item>.f<n>`), owned by a stable ref; the screens look them up by those ids.
  *   Nothing is written in the hero file, so no backup format, sync or reward rule changes for them.
- * - **Wardrobe looks (D382):** only for the hero the looks were painted from (the shown version came from a hero pack with
+ * - **Wardrobe looks (D385):** only for the hero the looks were painted from (the shown version came from a hero pack with
  *   the same description hash), only for a trigger that is due (never ahead, never a second look, never over a READY look),
  *   with the hero's random look key (P5-05a F05) in the picture id; the look then enters the save through the P5-05a
  *   attach rules (append-only `wlk_` look, picture asset id + SHA-256). w4 and a2 wait in the stash until reached.
@@ -62,12 +62,24 @@ object PaidImport {
     data class Stash(
         val format: Int = STASH_FORMAT,
         val pictures: List<Kept> = emptyList(),
-        /** The wardrobe pack's hero (SHA-256 of the hero description), or empty. */
+        /** The wardrobe pack's hero (SHA-256 of the approved hero look picture), or empty. */
         val hero: String = "",
         val companions: Map<String, PaidPack.PackCompanion> = emptyMap(),
+        /**
+         * ChatGPT F02: every wardrobe look a pack picture was given to, `<hero id>:<version>:<trigger>` -> the job trigger
+         * token used (an HMAC: names nothing without the key). Written before the library row and the look exist, never
+         * rewound by a restore, so the look comes back under exactly the same name, or not at all (fail closed).
+         */
+        val looks: Map<String, String> = emptyMap(),
     ) {
         fun kept(slot: String) = pictures.firstOrNull { it.slot == slot }
     }
+
+    fun lookRef(hid: String, v: Int, t: String) = "$hid:$v:$t"
+
+    /** The wardrobe triggers of hero [hid]'s version [v] that a pack picture was given to (never planned as mock jobs). */
+    fun importedTriggers(dir: File, hid: String, v: Int): Set<String> =
+        readStash(dir).looks.keys.mapNotNull { k -> k.split(':').takeIf { it.size == 3 && it[0] == hid && it[1] == v.toString() }?.get(2) }.toSet()
 
     // ------------------------------------------------------------------ ids (pure)
 
@@ -88,9 +100,15 @@ object PaidImport {
     /** The wardrobe trigger of a wardrobe slot (`wardrobe-w4` -> `w4`), or null. */
     fun trigger(slot: String): String? = slot.removePrefix("wardrobe-").takeIf { slot.startsWith("wardrobe-") && PaidPack.setOf(slot) == "wardrobe" }
 
-    /** Whether the wardrobe pictures in [stash] belong to hero version [ver] (D382): the same hero description, from a hero pack. */
-    fun forHero(stash: Stash, ver: IdentityVersion, synthetic: Boolean): Boolean =
-        synthetic || (Wardrobe.KEY.matches(stash.hero) && ver.route == Identity.PACK_ROUTE && HeroPack.sha256(ver.description.trim().toByteArray(Charsets.UTF_8)) == stash.hero)
+    /**
+     * Whether the wardrobe pictures in [stash] belong to hero version [ver] (D385, ChatGPT F01): the version came from a
+     * hero pack and its chosen look is exactly the approved hero look ([PaidPack.APPROVED_HERO]) the pack was painted from.
+     */
+    fun forHero(stash: Stash, ver: IdentityVersion, synthetic: Boolean): Boolean {
+        if (synthetic) return true
+        val look = ver.candidates.firstOrNull { it.assetId == ver.chosen }?.sha256 ?: return false
+        return ver.route == Identity.PACK_ROUTE && stash.hero == PaidPack.APPROVED_HERO && look == stash.hero
+    }
 
     /** The stash after importing [m] (with its pictures kept): same slots replaced, others kept; binding facts merged. */
     fun merged(old: Stash, m: PaidPack.Manifest): Stash {
@@ -123,52 +141,120 @@ object PaidImport {
         if (readStash(dir) != s) throw IOException("The picture list didn't read back.")
     }
 
-    // ------------------------------------------------------------------ import
+    // ------------------------------------------------------------------ import: staging, commit, recovery (ChatGPT F03)
 
-    private val importCount = kotlinx.coroutines.flow.MutableStateFlow(0)
-    /** Counts imports this run: the screens' picture caches key on it, so a re-imported pack shows at once. */
-    val imports: kotlinx.coroutines.flow.StateFlow<Int> = importCount
+    private val rev = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /**
+     * ChatGPT F05: goes up once pictures newly reached the library (or a look was attached, or a pack was committed); the
+     * screens' picture caches key on it, so a picture registered late shows without reopening the screen.
+     */
+    val revision: kotlinx.coroutines.flow.StateFlow<Int> = rev
+    private fun bump() = rev.update { it + 1 }
+
+    private val pend = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** ChatGPT F03: kept pictures not in the library yet (or looks held back) after the last pass: the card says so. */
+    val pending: kotlinx.coroutines.flow.StateFlow<Int> = pend
 
     /** Hobbies Test (smoke): which title (and rig) a synthetic pack's companion slot stands for (the made-up pack names item 1). */
     @Volatile var syntheticCompanionsForTest: Map<String, PaidPack.PackCompanion>? = null
 
     /**
-     * Imports a pack file. Returns null on success (then [refresh] has run) or a plain reason (nothing changed). A synthetic
-     * (made-up) pack is accepted only in Hobbies Test.
+     * Unit tests / Hobbies Test: the next pass through this point fails as a full disk or a killed app would.
+     * Points: `keep:<n>` (before the n-th picture is kept, 0-based), `stash` (before the list is committed), `register`
+     * (before a library registration), `attach` (before a look is attached).
      */
-    suspend fun import(c: Context, token: MarkGuard.Token?, open: () -> java.io.InputStream): String? {
-        if (!importing.compareAndSet(false, true)) return "Pictures are already being imported."
+    @Volatile var failAtForTest: String? = null
+    private fun fault(point: String) { if (failAtForTest == point) { failAtForTest = null; throw IOException("Hobbies Test fault at $point") } }
+
+    /** The journal of an import in progress: the pictures it is adding that weren't on the phone before. */
+    @Serializable
+    data class Journal(val format: Int = 1, val added: List<String> = emptyList())
+
+    fun journalFile(dir: File) = File(dir, "paid-import.pending.json")
+
+    /**
+     * ChatGPT F03: the import's persistent step, all or nothing. A journal names the pictures new to this phone first;
+     * then every picture is kept; then the list (the commit point); then the journal goes. A failure before the commit
+     * takes the new pictures away again ([rollback]), so a refused or interrupted import leaves the phone as it was; the
+     * same happens at the next start for an import that was killed. Returns the committed list. Pure files (unit-tested).
+     */
+    internal fun commit(dir: File, m: PaidPack.Manifest, bytes: (String) -> ByteArray): Stash = synchronized(this) {
+        rollback(dir)
+        val added = m.pictures.map { it.sha256 }.distinct().filter { !HeroPack.file(dir, it).isFile }
+        writeAtomic(dir, journalFile(dir), json.encodeToString(Journal.serializer(), Journal(added = added)))
+        try {
+            for ((n, p) in m.pictures.withIndex()) { fault("keep:$n"); HeroPack.keep(dir, bytes(p.slot)) }
+            fault("stash")
+            val next = merged(readStash(dir), m)
+            writeStash(dir, next)
+            if (!journalFile(dir).delete() && journalFile(dir).exists()) throw IOException("The import journal couldn't be closed.")
+            next
+        } catch (e: Exception) {
+            rollback(dir)
+            throw e
+        }
+    }
+
+    /**
+     * ChatGPT F03: undoes an import that didn't reach its commit: removes the pictures its journal added that the kept list
+     * doesn't name, then the journal. Nothing else is touched (pictures that were there before stay). Safe to repeat.
+     */
+    fun rollback(dir: File) = synchronized(this) {
+        val jf = journalFile(dir)
+        if (!jf.exists()) return@synchronized
+        val j = runCatching { json.decodeFromString(Journal.serializer(), jf.readText()) }.getOrNull()
+        val named = readStash(dir).pictures.map { it.sha256 }.toSet()
+        j?.added?.filter { Regex("^[0-9a-f]{64}$").matches(it) && it !in named }?.forEach { HeroPack.file(dir, it).delete(); File(HeroPack.dir(dir), "$it.part").delete() }
+        jf.delete()
+    }
+
+    private fun writeAtomic(dir: File, f: File, text: String) {
+        dir.mkdirs()
+        val part = File(dir, f.name + ".part")
+        FileOutputStream(part).use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+        if (!part.renameTo(f)) { part.delete(); throw IOException("Couldn't write ${f.name}.") }
+    }
+
+    /** The outcome of an import: [ok] (committed) and what to tell the owner. */
+    data class Result(val ok: Boolean, val message: String)
+
+    /**
+     * Imports a pack file: read and checked in the cache (nothing kept), committed ([commit]), then brought into the
+     * library ([refresh]). A synthetic (made-up) pack is accepted only in Hobbies Test.
+     */
+    suspend fun import(c: Context, token: MarkGuard.Token?, open: () -> java.io.InputStream): Result {
+        if (!importing.compareAndSet(false, true)) return Result(false, "Pictures are already being imported.")
         try { return importLocked(c, token, open) } finally { importing.set(false) }
     }
 
-    private suspend fun importLocked(c: Context, token: MarkGuard.Token?, open: () -> java.io.InputStream): String? {
+    private suspend fun importLocked(c: Context, token: MarkGuard.Token?, open: () -> java.io.InputStream): Result {
         val app = c.applicationContext
-        val staged = try { File.createTempFile("paid-pack-", ".zip", app.cacheDir) } catch (e: Exception) { return "This picture pack couldn't be read." }
+        val staged = try { File.createTempFile("paid-pack-", ".zip", app.cacheDir) } catch (e: Exception) { return Result(false, "This picture pack couldn't be read.") }
         try {
             val pack = try {
                 open().use { i -> FileOutputStream(staged).use { o -> copyBounded(i, o) } }
                 PaidPack.read(staged, allowSynthetic = BuildConfig.IS_TEST, decodes = ::decodes)
             } catch (e: IOException) {
-                return e.message ?: "This picture pack couldn't be read."
+                return Result(false, e.message ?: "This picture pack couldn't be read.")
             } catch (e: OutOfMemoryError) {
-                return "This picture pack is too large for this phone."
+                return Result(false, "This picture pack is too large for this phone.")
             } catch (e: Exception) {
-                CrashLog.error(c, "paid pack read", e); return "This picture pack couldn't be read."
+                CrashLog.error(c, "paid pack read", e); return Result(false, "This picture pack couldn't be read.")
             }
             var m = pack.manifest
             if (m.route == PaidPack.SYNTHETIC) syntheticCompanionsForTest?.let { map -> m = m.copy(companions = m.companions + map.filterKeys { it in m.companions }) }
-            val dir = app.filesDir
+            // The commit runs under the pass lock, so no pass writes the list at the same time.
             try {
-                // Every picture's bytes are kept first (read again from the pack, checked again), then the list names them.
-                for (p in m.pictures) HeroPack.keep(dir, pack.bytes(p.slot))
-                writeStash(dir, merged(readStash(dir), m))
+                refreshing.withLock { commit(app.filesDir, m) { slot -> pack.bytes(slot) } }
             } catch (e: Exception) {
-                CrashLog.error(c, "paid pack keep", e); return "The pictures couldn't be kept. Nothing changed."
+                CrashLog.error(c, "paid pack keep", e); return Result(false, "The pictures couldn't be kept. Nothing changed.")
             }
-            importCount.update { it + 1 }
             CompanionArt.clearPaid()
-            refresh(c, token)
-            return null
+            bump()
+            val done = runCatching { refresh(c, token) }.onFailure { CrashLog.error(c, "paid refresh", it) }.getOrNull()
+            val left = done?.pending ?: m.pictures.size
+            return Result(true, if (left == 0) "Pictures imported. Your hero's looks, bosses and companions use them as they are reached."
+                else "Pictures kept. $left of them are still being set up; that finishes the next time you open your hero.")
         } finally { staged.delete() }
     }
 
@@ -197,91 +283,125 @@ object PaidImport {
 
     // ------------------------------------------------------------------ into the library and the save
 
-    /** What [refresh] did (Hobbies Test hook and the Hero page's line). */
-    data class Done(val bosses: Int, val companions: Int, val looks: Int, val waiting: Int, val note: String? = null)
+    /** What [refresh] did (Hobbies Test hook and the Hero page's line); [pending] = kept but not set up yet (resumes next pass). */
+    data class Done(val bosses: Int, val companions: Int, val looks: Int, val waiting: Int, val note: String? = null, val pending: Int = 0)
+
+    @Volatile private var lastGeneration: Long? = null
 
     /**
-     * Brings the kept pictures into the picture library and attaches due wardrobe looks. Safe to repeat (same ids, same
-     * bytes: nothing new); never in the car or at bedtime (the caller checks). A row whose id holds other bytes (a pack
-     * built again) gets the next version; a READY look is never changed.
+     * Brings the kept pictures into the picture library and attaches due wardrobe looks. Safe to repeat and to stop at any
+     * point (same ids, same bytes: nothing new; the next pass resumes); never in the car or at bedtime (the caller checks).
+     * Every registration is tied to the library's restore generation (ChatGPT F03): a restore that starts meanwhile wins
+     * and this pass's leftovers wait for the next one. A row whose id holds other bytes (a pack built again) gets the next
+     * version; a READY look is never changed.
      */
     suspend fun refresh(c: Context, token: MarkGuard.Token?): Done = refreshing.withLock {
         val app = c.applicationContext
+        rollback(app.filesDir)
         val stash = readStash(app.filesDir)
-        if (stash.pictures.isEmpty()) return@withLock Done(0, 0, 0, 0)
+        if (stash.pictures.isEmpty()) { pend.value = 0; return@withLock Done(0, 0, 0, 0) }
         val lib = Libraries.get(app)
+        val g0 = lib.generationNow() ?: run { pend.value = stash.pictures.size; return@withLock Done(0, 0, 0, 0, pending = stash.pictures.size) }
+        // ChatGPT F04: a restore (new library generation) drops the loaded pieces; they load again from what is there now.
+        if (lastGeneration != null && lastGeneration != g0) CompanionArt.clearPaid()
+        lastGeneration = g0
         val now = System.currentTimeMillis()
         val all = runCatching { lib.rows() }.getOrDefault(emptyList()).groupBy { it.assetId }
-        var bosses = 0; var comps = 0
+        var bosses = 0; var comps = 0; var pending = 0; var changed = false
         for (k in stash.pictures) {
             val slot = k.slot
-            PaidPack.boss(slot)?.let { (s, n) -> if (ensure(c, lib, all, bossAsset(s, n), "boss", k, bossRef(s, n), now) != null) bosses++ }
+            PaidPack.boss(slot)?.let { (s, n) ->
+                val r = ensure(c, lib, all, bossAsset(s, n), "boss", k, bossRef(s, n), now, g0) { true }
+                if (r != null) { bosses++; changed = changed || r.second } else pending++
+            }
             PaidPack.companion(slot)?.let { (cid, pic) ->
                 val item = stash.companions[cid]?.item ?: return@let
                 val f = pic.removePrefix("form").toIntOrNull() ?: return@let
-                if (ensure(c, lib, all, companionAsset(item, f), "companion", k, companionRef(item, f), now) != null) comps++
+                val r = ensure(c, lib, all, companionAsset(item, f), "companion", k, companionRef(item, f), now, g0) { true }
+                if (r != null) { comps++; changed = changed || r.second } else pending++
             }
         }
-        val (looks, waiting, note) = runCatching { attachLooks(c, token, stash, lib, all, now) }.onFailure { CrashLog.error(c, "paid looks", it) }.getOrDefault(Triple(0, 0, null))
-        Done(bosses, comps, looks, waiting, note)
+        val l = runCatching { attachLooks(c, token, lib, all, now) }.onFailure { CrashLog.error(c, "paid looks", it) }.getOrNull()
+        val held = l?.held ?: 0
+        if ((l?.attached ?: 0) > 0) changed = true
+        pend.value = pending + held
+        if (changed) bump()
+        Done(bosses, comps, l?.attached ?: 0, l?.waiting ?: 0, l?.note, pending + held)
     }
 
-    /** The library version of [assetId] holding exactly [k]'s bytes, registered and READY; null when it can't be. */
+    /**
+     * The library version of [assetId] holding exactly [k]'s bytes, registered and READY, and whether this call made it
+     * READY; null when it can't be now (registered and fetched only while the restore generation is still [g0] and [ours]).
+     */
     private suspend fun ensure(c: Context, lib: PictureLibrary, all: Map<String, List<AssetVersion>>, assetId: String, kind: String, k: Kept, ref: String, now: Long,
-                               g0: Long? = null, ours: (() -> Boolean)? = null): AssetVersion? {
+                               g0: Long, ours: () -> Boolean): Pair<AssetVersion, Boolean>? {
         val rows = all[assetId].orEmpty()
         val same = rows.firstOrNull { it.sha256 == k.sha256 }
-        if (same != null && same.state == DownloadState.READY && ref in same.refs) return same
+        if (same != null && same.state == DownloadState.READY && ref in same.refs) return same to false
         val v = same?.version ?: ((rows.maxOfOrNull { it.version } ?: 0) + 1)
         if (v > MAX_VERSIONS) return null // readers look at versions 1..MAX_VERSIONS only; more re-imports than that stay on the free art
         val row = AssetVersion(assetId, v, kind, k.sha256, k.bytes, k.mime, k.width, k.height, HeroPack.SOURCE + ":" + k.sha256,
             provider = "openai", model = MODEL, jobRef = ROUTE, createdAt = now, refs = setOf(ref))
-        val reg = runCatching { if (g0 != null && ours != null) lib.registerIf(row, g0, ours) else lib.register(row) }.onFailure { CrashLog.error(c, "paid register", it) }.getOrNull()
+        val reg = runCatching { fault("register"); lib.registerIf(row, g0, ours) }.onFailure { CrashLog.error(c, "paid register", it) }.getOrNull()
         if (reg !is Registered.New && reg !is Registered.Same) return null
-        val f = runCatching { if (g0 != null && ours != null) lib.fetchIf(assetId, v, g0, ours) else lib.fetch(assetId, v) }.onFailure { CrashLog.error(c, "paid fetch", it) }.getOrNull()
-        return when (f) { is Fetched.Ready -> f.v; is Fetched.AlreadyReady -> f.v; else -> null }
+        val f = runCatching { lib.fetchIf(assetId, v, g0, ours) }.onFailure { CrashLog.error(c, "paid fetch", it) }.getOrNull()
+        return when (f) { is Fetched.Ready -> f.v to true; is Fetched.AlreadyReady -> f.v to (same?.state != DownloadState.READY); else -> null }
     }
 
+    private data class Looks(val attached: Int, val waiting: Int, val held: Int, val note: String?)
+
     /**
-     * D382: the due wardrobe looks of the shown hero version get their paid picture. Returns (attached now, waiting in the
-     * stash for a later trigger, a note when the pictures belong to another hero).
+     * D385: the due wardrobe looks of the shown hero version get their paid picture. ChatGPT F02: each look's name comes
+     * from the key it was (or will be) made with: an existing look keeps its own key, a picture given before keeps the
+     * job trigger recorded in the kept list ([Stash.looks], written before the row and the look); when that key isn't on
+     * this phone any more the look is held back (fail closed), never renamed.
      */
-    private suspend fun attachLooks(c: Context, token: MarkGuard.Token?, stash: Stash, lib: PictureLibrary, all: Map<String, List<AssetVersion>>, now: Long): Triple<Int, Int, String?> {
+    private suspend fun attachLooks(c: Context, token: MarkGuard.Token?, lib: PictureLibrary, all: Map<String, List<AssetVersion>>, now: Long): Looks {
+        val dir = c.applicationContext.filesDir
+        var stash = readStash(dir)
         val kept = stash.pictures.filter { trigger(it.slot) != null }
-        if (kept.isEmpty()) return Triple(0, 0, null)
+        if (kept.isEmpty()) return Looks(0, 0, 0, null)
         val store = c.applicationContext.rpgStore
         val st0 = store.state.value
-        if (!Wardrobe.active(st0)) return Triple(0, kept.size, null)
-        val ver = Identity.shown(st0.identity) ?: return Triple(0, kept.size, null)
-        if (!forHero(stash, ver, kept.all { it.route == PaidPack.SYNTHETIC })) return Triple(0, kept.size, "These hero looks were painted for another hero, so they aren't used.")
+        if (!Wardrobe.active(st0)) return Looks(0, kept.size, 0, null)
+        val ver = Identity.shown(st0.identity) ?: return Looks(0, kept.size, 0, null)
+        if (!forHero(stash, ver, kept.all { it.route == PaidPack.SYNTHETIC })) return Looks(0, kept.size, 0, "These hero looks were painted for another hero, so they aren't used.")
         val hid = st0.identity.id
         store.changeWardrobe(token) { Wardrobe.noteVersion(it, ver.v) }
-        val key = WardrobeJobs.ensureKey(c, token) ?: return Triple(0, kept.size, null)
-        val g0 = lib.generationNow() ?: return Triple(0, kept.size, null)
+        WardrobeJobs.ensureKey(c, token) ?: return Looks(0, kept.size, 0, null)
+        val g0 = lib.generationNow() ?: return Looks(0, kept.size, 0, null)
         val h0 = Generation.history(c)
         fun ours() = token != null && RpgStore.markGuard.still(token) && Generation.history(c) == h0 && store.state.value.identity.id == hid
         val sheetSha = Identity.picture(ver, "scene")?.sha256 ?: ""
-        val hk = "wardrobe-k:$key"
-        val keptKeys = com.hobbies.tracker.rpg.WardrobeKeys.keys(c.applicationContext.filesDir, hid)
-        var attached = 0
+        val keptKeys = com.hobbies.tracker.rpg.WardrobeKeys.keys(dir, hid)
+        var attached = 0; var held = 0
         for ((i, k) in kept.withIndex()) {
             val t = trigger(k.slot)!!
             val st = store.state.value
             if (t !in Wardrobe.triggers(st.wardrobe, ver.v) || st.wardrobe.looks.any { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY }) continue
-            // Review r1: a trigger with a pending look from before keeps that look's key (same names, nothing twice).
-            val lk = Wardrobe.keyFor(st, ver.v, t, keptKeys)
+            val ref = lookRef(hid, ver.v, t)
+            val known = stash.looks[ref]
+            val lk = Wardrobe.keyFor(st, ver.v, t, keptKeys, known)
+            if (lk == null) { held++; continue }
             val tok = Wardrobe.jobTrigger(lk, hid, ver.v, t)
-            val row = ensure(c, lib, all, Wardrobe.target(hid, ver.v, tok), "hero", k, Wardrobe.entitlement(hid, ver.v, tok), now, g0, ::ours) ?: continue
+            if (known == null) {
+                // Write-ahead: the name is kept before any row or look carries it.
+                stash = stash.copy(looks = stash.looks + (ref to tok))
+                if (runCatching { writeStash(dir, stash) }.onFailure { CrashLog.error(c, "paid look name", it) }.isFailure) { stash = readStash(dir); held++; continue }
+            }
+            val row = ensure(c, lib, all, Wardrobe.target(hid, ver.v, tok), "hero", k, Wardrobe.entitlement(hid, ver.v, tok), now, g0, ::ours)?.first
+            if (row == null) { held++; continue }
+            if (runCatching { fault("attach") }.isFailure) { held++; continue }
             val r = store.changeWardrobe(token) { s ->
-                if (s.identity.id != hid || Wardrobe.heroKey(s) != hk || Wardrobe.keyFor(s, ver.v, t, keptKeys) != lk) null
+                if (s.identity.id != hid || Wardrobe.keyFor(s, ver.v, t, keptKeys, tok) != lk) null
                 else Wardrobe.attach(s, ver.v, t, now + i, sheetSha, { Wardrobe.lookId(lk, hid, ver.v, t) }, row.assetId, row.version, row.sha256, job = null)
             }
             if (store.state.value.wardrobe.looks.any { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY && it.sha256 == row.sha256 } &&
-                (r == RpgStore.IdentityResult.SAVED)) attached++
+                (r == RpgStore.IdentityResult.SAVED)) attached++ else held++
         }
         val st = store.state.value
         val waiting = kept.count { k -> st.wardrobe.looks.none { it.identityV == ver.v && it.trigger == trigger(k.slot) && it.state == Wardrobe.READY } }
-        return Triple(attached, waiting, null)
+        return Looks(attached, waiting, held, if (held > 0) "Some hero looks are held back for now; they are set up on a later visit." else null)
     }
 
     // ------------------------------------------------------------------ for the screens
@@ -290,13 +410,16 @@ object PaidImport {
     suspend fun bossFile(c: Context, kind: String, n: Int): File? = readyFile(c, bossAsset(slug(kind), n))
 
     /** The READY painted piece sheet of [item]'s painted form [f] (1..4) with its piece boxes, or null (free creature). */
-    suspend fun companionSheet(c: Context, item: Long, plan: String, f: Int): Pair<File, List<List<Int>>>? {
+    suspend fun companionSheet(c: Context, item: Long, plan: String, f: Int): Sheet? {
         val stash = readStash(c.applicationContext.filesDir)
         val cid = stash.companions.entries.firstOrNull { it.value.item == item }?.takeIf { it.value.plan == plan }?.key ?: return null
         val k = stash.kept("companion-$cid-form$f") ?: return null
         val file = readyFile(c, companionAsset(item, f), k.sha256) ?: return null
-        return file to k.pieces
+        return Sheet(file, k.pieces, k.sha256)
     }
+
+    /** A painted piece sheet ready to load: its file, piece boxes and the checked picture's SHA-256 (the cache's identity, F04). */
+    data class Sheet(val file: File, val boxes: List<List<Int>>, val sha256: String)
 
     private suspend fun readyFile(c: Context, assetId: String, sha: String? = null): File? {
         if (!Libraries.exists(c)) return null

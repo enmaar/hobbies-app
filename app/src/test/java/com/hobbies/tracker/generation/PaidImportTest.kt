@@ -29,7 +29,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Paid picture import (D382–D384): the pinned approved set and the pack bindings ([PaidPack.problem]), the outside-save
+ * Paid picture import (D385–D387): the pinned approved set and the pack bindings ([PaidPack.problem]), the outside-save
  * picture list ([PaidImport.merged]), the screen rules (boss picture per stage, painted form per companion form, the
  * hero binding), the companion rig fit ([CompanionArt.fit]), the P5-05a F05 look key ([Wardrobe], [WardrobeKeys],
  * [WardrobeJobs.recover]) and format 25. The device part (library rows, attach, pieces drawn) is the smoke section P5-PAIDIMP.
@@ -40,17 +40,21 @@ class PaidImportTest {
     private val hex = { n: Int -> "%064x".format(n) }
     private val tmp = File(System.getProperty("java.io.tmpdir"), "paidimport-${System.nanoTime()}").apply { mkdirs() }
 
-    // ------------------------------------------------------------------ the approved set (D382)
+    // ------------------------------------------------------------------ the approved set (D385)
 
     private fun pic(slot: String, src: String = PaidPack.APPROVED[slot] ?: hex(9), pieces: List<List<Int>> = if (slot.contains("-form")) List(5) { listOf(it * 10, 0, 8, 8) } else emptyList()) =
         PaidPack.Picture(slot, "$slot.png", PaidPack.APPROVED_PICTURES[slot] ?: hex(slot.hashCode() and 0xffff), 100, 64, 64, "image/png", PaidPack.Source("v", "1", "k", "", src, "grey"), pieces)
 
-    private fun real(set: String, edit: (List<PaidPack.Picture>) -> List<PaidPack.Picture> = { it }, hero: String = if (set == "wardrobe") hex(77) else "",
+    private fun real(set: String, edit: (List<PaidPack.Picture>) -> List<PaidPack.Picture> = { it }, hero: String = if (set == "wardrobe") PaidPack.APPROVED_HERO else "",
                      companions: Map<String, PaidPack.PackCompanion>? = null): PaidPack.Manifest {
         val pics = PaidPack.APPROVED.keys.filter { PaidPack.setOf(it) == set }.map { pic(it) }
         val comps = companions ?: if (set == "companion") (1..6).associate { "c$it" to PaidPack.PackCompanion(it + 10L, if (it == 3 || it == 6) "BIRD" else "QUAD") } else emptyMap()
-        return PaidPack.Manifest(PaidPack.FORMAT, PaidPack.KIND, PaidPack.ROUTE, set, 1, edit(pics), hero, comps)
+        return PaidPack.Manifest(PaidPack.FORMAT, PaidPack.KIND, PaidPack.ROUTE, set, 1, edit(pics), hero, comps, nonce = hex(31337))
     }
+
+    /** ChatGPT F01: the made-up packs above sealed as if approved (the real seal is checked with the owner's packs below). */
+    private val sealed = PaidPack.SETS.associateWith { PaidPack.approvedDigest(real(it)) }
+    private fun problem(m: PaidPack.Manifest) = PaidPack.problem(m, approvedPacks = sealed)
 
     @Test fun theApprovedSetIsPinned_45Pictures() {
         assertEquals(45, PaidPack.APPROVED.size)
@@ -59,34 +63,65 @@ class PaidImportTest {
         assertEquals("every paid file is different", 45, PaidPack.APPROVED.values.toSet().size)
         assertEquals("the cut-outs are pinned for the same slots", PaidPack.APPROVED.keys, PaidPack.APPROVED_PICTURES.keys)
         assertEquals(45, PaidPack.APPROVED_PICTURES.values.filter { Regex("^[0-9a-f]{64}$").matches(it) }.toSet().size)
-        for (s in PaidPack.SETS) assertNull(s, PaidPack.problem(real(s)))
+        for (s in PaidPack.SETS) assertNull(s, problem(real(s)))
     }
 
     @Test fun aRealPackOutsideTheApprovedSetIsRefused() {
-        assertEquals("This picture pack doesn't hold the approved pictures.", PaidPack.problem(real("wardrobe", { it.dropLast(1) })))
-        assertEquals("A picture in this pack isn't one of the approved paid pictures.", PaidPack.problem(real("boss", { l -> l.map { if (it.slot == "boss-season-basilisk-2") pic(it.slot, src = hex(5)) else it } })))
+        assertEquals("This picture pack doesn't hold the approved pictures.", problem(real("wardrobe", { it.dropLast(1) })))
+        assertEquals("A picture in this pack isn't one of the approved paid pictures.", problem(real("boss", { l -> l.map { if (it.slot == "boss-season-basilisk-2") pic(it.slot, src = hex(5)) else it } })))
         // Review r1: the right paid file named, but another cut-out inside: refused too.
-        assertEquals("A picture in this pack isn't one of the approved paid pictures.", PaidPack.problem(real("boss", { l -> l.map { if (it.slot == "boss-season-basilisk-2") it.copy(sha256 = hex(6)) else it } })))
+        assertEquals("A picture in this pack isn't one of the approved paid pictures.", problem(real("boss", { l -> l.map { if (it.slot == "boss-season-basilisk-2") it.copy(sha256 = hex(6)) else it } })))
         // The first (unused) stage-2 basilisk would have another paid hash: refused like any other picture.
-        assertNotNull(PaidPack.problem(real("boss", { l -> l.map { if (it.slot.endsWith("-2")) pic(it.slot, src = hex(it.slot.length)) else it } })))
-        assertEquals("This picture pack doesn't say which hero it was painted for.", PaidPack.problem(real("wardrobe", hero = "")))
-        assertEquals("This picture pack is damaged (a hero for the wrong set).", PaidPack.problem(real("boss", hero = hex(1))))
-        assertEquals("This picture pack doesn't say which title each companion is for.", PaidPack.problem(real("companion", companions = emptyMap())))
+        assertNotNull(problem(real("boss", { l -> l.map { if (it.slot.endsWith("-2")) pic(it.slot, src = hex(it.slot.length)) else it } })))
+        assertEquals("This picture pack doesn't say which hero it was painted for.", problem(real("wardrobe", hero = "")))
+        assertEquals("This picture pack is damaged (a hero for the wrong set).", problem(real("boss", hero = hex(1))))
+        assertEquals("This picture pack doesn't say which title each companion is for.", problem(real("companion", companions = emptyMap())))
         assertEquals("This picture pack doesn't say which title each companion is for.",
-            PaidPack.problem(real("companion", companions = (1..5).associate { "c$it" to PaidPack.PackCompanion(it.toLong(), "QUAD") })))
+            problem(real("companion", companions = (1..5).associate { "c$it" to PaidPack.PackCompanion(it.toLong(), "QUAD") })))
         val dup = (1..6).associate { "c$it" to PaidPack.PackCompanion(1L, "QUAD") }
-        assertEquals("This picture pack is damaged (a companion's title is wrong).", PaidPack.problem(real("companion", companions = dup)))
+        assertEquals("This picture pack is damaged (a companion's title is wrong).", problem(real("companion", companions = dup)))
         val badPlan = (1..6).associate { "c$it" to PaidPack.PackCompanion(it.toLong(), "SNAKE") }
-        assertEquals("This picture pack is damaged (a companion's title is wrong).", PaidPack.problem(real("companion", companions = badPlan)))
+        assertEquals("This picture pack is damaged (a companion's title is wrong).", problem(real("companion", companions = badPlan)))
     }
 
     /** The owner's real packs (private, never in the repository): run with PAID_PACKS_DIR set; skipped otherwise. */
+    @Test fun theApprovedSealCoversEveryBindingFact_metadataTamperingRefused() {
+        // ChatGPT F01: genuine pictures (the pinned hashes) with any binding fact changed: refused as not the approved pack.
+        val why = "This picture pack isn't the approved one (its details were changed)."
+        for (s in PaidPack.SETS) assertNull(problem(real(s)))
+        val c = real("companion")
+        assertEquals(why, problem(c.copy(companions = c.companions + ("c2" to PaidPack.PackCompanion(999, "QUAD")))))
+        assertEquals(why, problem(c.copy(companions = c.companions + ("c1" to PaidPack.PackCompanion(11, "BIRD")))))
+        assertEquals(why, problem(c.copy(companions = c.companions.mapValues { (k, v) -> if (k == "c1") v.copy(item = 12) else if (k == "c2") v.copy(item = 11) else v })))
+        assertEquals(why, problem(real("companion", { l -> l.map { if (it.slot == "companion-c1-form1") it.copy(pieces = it.pieces.map { b -> listOf(b[0] + 1, b[1], b[2], b[3]) }) else it } })))
+        assertEquals(why, problem(c.copy(nonce = hex(1))))
+        assertEquals(why, problem(real("boss", { l -> l.map { if (it.slot == "boss-pixel-behemoth-1") it.copy(width = it.width + 1) else it } })))
+        assertEquals("This picture pack is damaged (no approval seal).", problem(c.copy(nonce = "")))
+        // The wardrobe pack must name the approved hero look.
+        assertEquals("These hero looks weren't painted for the approved hero.", problem(real("wardrobe", hero = hex(77))))
+        // The seal is the same text in the builder and the app (cross-language check on the made-up fixture).
+        val fx = PaidPack.read(File(fixtures(), "synthetic-pack.zip"), allowSynthetic = true).manifest
+        assertEquals(File(fixtures(), "synthetic-pack.digest").readText().trim(), PaidPack.approvedDigest(fx))
+    }
+
+    private fun fixtures(): File = listOf(File("test-fixtures/p5-paid"), File("../test-fixtures/p5-paid")).first { it.isDirectory }
+
     @Test fun theOwnersRealPacksAreAccepted() {
         val dir = System.getenv("PAID_PACKS_DIR")?.let(::File)
         assumeTrue(dir != null && dir.isDirectory)
         for (s in PaidPack.SETS) {
             val p = PaidPack.read(File(dir, "paid-$s.zip"))
             assertEquals(s, p.manifest.set)
+            assertEquals("the real pack carries the pinned seal", PaidPack.APPROVED_PACKS[s], PaidPack.approvedDigest(p.manifest))
+            // ChatGPT F01: the genuine pictures with only a binding fact changed are refused.
+            val m = p.manifest
+            val tampered = when (s) {
+                "wardrobe" -> m.copy(hero = hex(5))
+                "boss" -> m.copy(nonce = hex(6))
+                else -> m.copy(companions = m.companions.mapValues { (k, v) -> if (k == "c1") v.copy(item = v.item + 1000) else v })
+            }
+            assertNotNull("$s: tampered binding", PaidPack.problem(tampered))
+            if (s == "companion") assertNotNull(PaidPack.problem(m.copy(pictures = m.pictures.map { if (it.pieces.isNotEmpty()) it.copy(pieces = it.pieces.reversed()) else it })))
             assertEquals(PaidPack.APPROVED.keys.filter { PaidPack.setOf(it) == s }.toSet(), p.manifest.pictures.map { it.slot }.toSet())
             p.manifest.pictures.filter { it.pieces.isNotEmpty() }.forEach { sh ->
                 val plan = BodyPlan.valueOf(p.manifest.companions.getValue(PaidPack.companion(sh.slot)!!.first).plan)
@@ -100,9 +135,9 @@ class PaidImportTest {
     @Test fun theListMergesBySlot_andKeepsBindings() {
         val wardrobe = real("wardrobe")
         val a = PaidImport.merged(PaidImport.Stash(), wardrobe)
-        assertEquals(3, a.pictures.size); assertEquals(hex(77), a.hero)
+        assertEquals(3, a.pictures.size); assertEquals(PaidPack.APPROVED_HERO, a.hero)
         val b = PaidImport.merged(a, real("companion"))
-        assertEquals(33, b.pictures.size); assertEquals(hex(77), b.hero); assertEquals(6, b.companions.size)
+        assertEquals(33, b.pictures.size); assertEquals(PaidPack.APPROVED_HERO, b.hero); assertEquals(6, b.companions.size)
         // The same pack again: nothing new; a rebuilt pack replaces its own slots only.
         assertEquals(b, PaidImport.merged(b, real("companion")))
         val again = PaidImport.merged(b, real("wardrobe", { l -> l.map { it.copy(sha256 = hex(4242)) } }))
@@ -123,20 +158,24 @@ class PaidImportTest {
         assertEquals("w4", PaidImport.trigger("wardrobe-w4")); assertNull(PaidImport.trigger("boss-x-1"))
     }
 
-    private fun packVersion(description: String, route: String = Identity.PACK_ROUTE) =
-        IdentityVersion(1, t0, Identity.APPROVED, description, route = route)
+    private fun packVersion(look: String, route: String = Identity.PACK_ROUTE): IdentityVersion {
+        val c1 = IdentityPicture("c1", 1, "hero.x.v1.c1.r1", 1, look)
+        return IdentityVersion(1, t0, Identity.APPROVED, "words", route = route, candidates = listOf(c1), chosen = c1.assetId)
+    }
 
-    @Test fun wardrobeLooksOnlyForTheHeroTheyWerePaintedFor() {
-        val words = "An adult man, a monk."
-        val stash = PaidImport.Stash(hero = HeroPack.sha256(words.toByteArray()))
-        assertTrue(PaidImport.forHero(stash, packVersion(" $words "), synthetic = false))
-        assertFalse("another hero", PaidImport.forHero(stash, packVersion("An adult woman."), synthetic = false))
-        assertFalse("a hero not made from a pack", PaidImport.forHero(stash, packVersion(words, route = "mock-hero"), synthetic = false))
-        assertFalse("no hero named", PaidImport.forHero(PaidImport.Stash(), packVersion(words), synthetic = false))
+    @Test fun wardrobeLooksOnlyForTheApprovedHeroLook() {
+        // ChatGPT F01: bound to the actual approved reference identity (the hero version's chosen look picture).
+        val stash = PaidImport.Stash(hero = PaidPack.APPROVED_HERO)
+        assertTrue(PaidImport.forHero(stash, packVersion(PaidPack.APPROVED_HERO), synthetic = false))
+        assertFalse("another hero look", PaidImport.forHero(stash, packVersion(hex(8)), synthetic = false))
+        assertFalse("a hero not made from a pack", PaidImport.forHero(stash, packVersion(PaidPack.APPROVED_HERO, route = "mock-hero"), synthetic = false))
+        assertFalse("a list naming another hero", PaidImport.forHero(PaidImport.Stash(hero = hex(8)), packVersion(hex(8)), synthetic = false))
+        assertFalse("no hero named", PaidImport.forHero(PaidImport.Stash(), packVersion(PaidPack.APPROVED_HERO), synthetic = false))
+        assertFalse("no chosen look", PaidImport.forHero(stash, IdentityVersion(1, t0, Identity.APPROVED, "w", route = Identity.PACK_ROUTE), synthetic = false))
         assertTrue("the made-up pack (Hobbies Test only)", PaidImport.forHero(PaidImport.Stash(), packVersion("x", route = "mock-hero"), synthetic = true))
     }
 
-    // ------------------------------------------------------------------ the companion rig fit (D383)
+    // ------------------------------------------------------------------ the companion rig fit (D386)
 
     @Test fun fit_readsTheSheetLayout_feetOnTheGround() {
         // The c1-form3 layout as the builder wrote it (boxes in x order, not row order).
@@ -161,7 +200,7 @@ class PaidImportTest {
         assertNull(CompanionArt.fit(BodyPlan.QUAD, boxes.map { it.take(3) }))
     }
 
-    // ------------------------------------------------------------------ the look key (P5-05a ChatGPT F05, D382)
+    // ------------------------------------------------------------------ the look key (P5-05a ChatGPT F05, D385)
 
     private fun hero(key: String = ""): RpgState {
         val sheet = Identity.SHEET.mapIndexed { i, s -> IdentityPicture(s, 1, "hero.$hid.v1.$s.r1", 1, hex(i + 1)) }
@@ -201,7 +240,7 @@ class PaidImportTest {
 
     @Test fun lookKey_recoveryFindsLooksMadeWithAnyEarlierKey_withTheirOwnIds() {
         val k1 = Wardrobe.newKey()
-        // A legacy look's job (made before D382) and a look made with k1 — the save lost both (an older restore).
+        // A legacy look's job (made before D385) and a look made with k1 — the save lost both (an older restore).
         val st = hero(k1)
         val ver = Identity.shown(st.identity)!!
         fun job(key: String, t: String, n: Int): GenJob {
@@ -258,7 +297,7 @@ class PaidImportTest {
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-24 app refuses it", BackupCheck.inspect(text, true, current = 24) is Inspection.Ok)
         // A key inside a file that says format 24, or a malformed key: refused, never repaired. Review r1: each file is
-        // sealed again after the change, so the seal passes and the D382 rule itself is what refuses it.
+        // sealed again after the change, so the seal passes and the D385 rule itself is what refuses it.
         val d = BackupFormat.decode(text)
         fun sealed(x: com.hobbies.tracker.data.BackupData) = BackupFormat.encode(BackupFormat.seal(x))
         assertTrue("an untouched resealed file is fine", BackupCheck.inspect(sealed(d), true) is Inspection.Ok)
@@ -275,21 +314,122 @@ class PaidImportTest {
         assertTrue(Ids.minted("wlk").startsWith("wlk_"))
     }
 
-    @Test fun keyFor_aPendingLookFromBeforeKeepsItsKey() {
-        val k1 = Wardrobe.newKey()
+    @Test fun keyFor_failsClosed_legacyPendingReadyMultipleAndMissingKeys() {
+        val k0 = Wardrobe.newKey(); val k1 = Wardrobe.newKey()
         val legacyHero = hero()
         val legacy = Wardrobe.legacyKey(legacyHero)
-        // A pending base look made before D382 (legacy key), then the hero gets its random key.
-        val pending = Wardrobe.attach(legacyHero, 1, Wardrobe.BASE, t0, "x", { Wardrobe.lookId(legacy, hid, 1, Wardrobe.BASE) }, null, 0, null, null)
-        val st = Wardrobe.withKey(pending, k1)
-        assertEquals(Wardrobe.PENDING, st.wardrobe.looks.single().state)
-        assertEquals("the pending look's job keeps its legacy name", legacy, Wardrobe.keyFor(st, 1, Wardrobe.BASE))
-        assertEquals("a trigger without a look uses the hero key", "wardrobe-k:$k1", Wardrobe.keyFor(st, 1, "w4"))
-        // A look made with a key kept outside the save is found through that key.
-        val k0 = Wardrobe.newKey()
-        val older = Wardrobe.attach(hero(), 1, Wardrobe.BASE, t0, "x", { Wardrobe.lookId("wardrobe-k:$k0", hid, 1, Wardrobe.BASE) }, null, 0, null, null)
-        val now = Wardrobe.withKey(older, k1)
-        assertEquals("wardrobe-k:$k0", Wardrobe.keyFor(now, 1, Wardrobe.BASE, listOf(k0)))
-        assertEquals("unknown key: the hero key (never a crash)", "wardrobe-k:$k1", Wardrobe.keyFor(now, 1, Wardrobe.BASE))
+        fun look(st: RpgState, key: String, t: String, ready: Boolean) = Wardrobe.attach(st, 1, t, t0, "x", { Wardrobe.lookId(key, hid, 1, t) },
+            if (ready) "a" else null, if (ready) 1 else 0, if (ready) hex(3) else null, null)
+        // Legacy, pending: keeps the legacy key (its job and picture keep their names).
+        val legacyPending = Wardrobe.withKey(look(legacyHero, legacy, Wardrobe.BASE, false), k1)
+        assertEquals(Wardrobe.PENDING, legacyPending.wardrobe.looks.single().state)
+        assertEquals(legacy, Wardrobe.keyFor(legacyPending, 1, Wardrobe.BASE))
+        // READY made with the save's key.
+        val ready = look(hero(k1), "wardrobe-k:$k1", Wardrobe.BASE, true)
+        assertEquals("wardrobe-k:$k1", Wardrobe.keyFor(ready, 1, Wardrobe.BASE))
+        // Multiple keys: made with k0 (kept outside the save), the save now has k1.
+        val multi = Wardrobe.withKey(look(hero(), "wardrobe-k:$k0", Wardrobe.BASE, false), k1)
+        assertEquals("wardrobe-k:$k0", Wardrobe.keyFor(multi, 1, Wardrobe.BASE, listOf(k1, k0)))
+        // Missing key: the look's key isn't on this phone: null (nothing planned or attached under another name).
+        assertNull(Wardrobe.keyFor(multi, 1, Wardrobe.BASE))
+        assertNull(Wardrobe.keyFor(look(hero(k1), "wardrobe-k:$k0", Wardrobe.BASE, true), 1, Wardrobe.BASE, listOf(k1)))
+        // No look, a picture given before (its job trigger kept outside the save): that key, or null.
+        val tok0 = Wardrobe.jobTrigger("wardrobe-k:$k0", hid, 1, Wardrobe.BASE)
+        assertEquals("wardrobe-k:$k0", Wardrobe.keyFor(hero(k1), 1, Wardrobe.BASE, listOf(k0), tok0))
+        assertNull("the key behind the kept name is gone", Wardrobe.keyFor(hero(k1), 1, Wardrobe.BASE, emptyList(), tok0))
+        val tokLegacy = Wardrobe.jobTrigger(legacy, hid, 1, Wardrobe.BASE)
+        assertEquals(legacy, Wardrobe.keyFor(hero(k1), 1, Wardrobe.BASE, emptyList(), tokLegacy))
+        // Neither: a new look gets the hero's key.
+        assertEquals("wardrobe-k:$k1", Wardrobe.keyFor(hero(k1), 1, "w4"))
+    }
+
+    // ------------------------------------------------------------------ import commit / rollback (ChatGPT F03)
+
+    private fun pngBytes(n: Int) = ByteArray(64 + n) { (it * 7 + n).toByte() }
+
+    private fun packOf(n: Int, set: String = "boss"): Pair<PaidPack.Manifest, Map<String, ByteArray>> {
+        val slots = PaidPack.APPROVED.keys.filter { PaidPack.setOf(it) == set }.take(n)
+        val bytes = slots.mapIndexed { i, sl -> sl to pngBytes(i) }.toMap()
+        val pics = slots.map { sl -> pic(sl).copy(sha256 = HeroPack.sha256(bytes.getValue(sl)), bytes = bytes.getValue(sl).size.toLong()) }
+        return PaidPack.Manifest(PaidPack.FORMAT, PaidPack.KIND, PaidPack.ROUTE, set, 1, pics, nonce = hex(1)) to bytes
+    }
+
+    private fun files(dir: File) = HeroPack.dir(dir).listFiles()?.map { it.name }?.sorted().orEmpty()
+
+    @Test fun commit_isAllOrNothing_atEveryStep() {
+        val (m, bytes) = packOf(4)
+        val shared = File(tmp, "shared").apply { mkdirs() }
+        // A picture that was already on the phone (e.g. the hero pack's) is never removed by a rollback.
+        HeroPack.keep(shared, bytes.getValue(m.pictures[1].slot))
+        val before = files(shared)
+        for (point in listOf("keep:0", "keep:1", "keep:3", "stash")) {
+            PaidImport.failAtForTest = point
+            assertTrue(point, runCatching { PaidImport.commit(shared, m) { bytes.getValue(it) } }.isFailure)
+            assertEquals("$point: the phone is as it was", before, files(shared))
+            assertFalse(point, PaidImport.journalFile(shared).exists())
+            assertEquals(point, PaidImport.Stash(), PaidImport.readStash(shared))
+        }
+        PaidImport.failAtForTest = null
+        val st = PaidImport.commit(shared, m) { bytes.getValue(it) }
+        assertEquals(4, st.pictures.size)
+        assertEquals(st, PaidImport.readStash(shared))
+        assertFalse(PaidImport.journalFile(shared).exists())
+        // The same pack again: the same list and files.
+        val files1 = files(shared)
+        assertEquals(st, PaidImport.commit(shared, m) { bytes.getValue(it) })
+        assertEquals(files1, files(shared))
+    }
+
+    @Test fun anImportKilledBeforeItsCommit_isUndoneAtTheNextStart_aCommittedOneIsKept() {
+        val (m, bytes) = packOf(3)
+        val d = File(tmp, "killed").apply { mkdirs() }
+        // Killed after two pictures were kept (the journal names all three new ones).
+        val added = m.pictures.map { it.sha256 }
+        File(d, "paid-import.pending.json").writeText("""{"format":1,"added":${added.joinToString(",", "[", "]") { "\"$it\"" }}}""")
+        m.pictures.take(2).forEach { HeroPack.keep(d, bytes.getValue(it.slot)) }
+        assertEquals(2, files(d).size)
+        PaidImport.rollback(d)
+        assertEquals(emptyList<String>(), files(d))
+        assertFalse(PaidImport.journalFile(d).exists())
+        // Killed after the commit but before the journal went: nothing is removed.
+        val st = PaidImport.commit(d, m) { bytes.getValue(it) }
+        File(d, "paid-import.pending.json").writeText("""{"format":1,"added":${added.joinToString(",", "[", "]") { "\"$it\"" }}}""")
+        PaidImport.rollback(d)
+        assertEquals(3, files(d).size)
+        assertEquals(st, PaidImport.readStash(d))
+        // A damaged journal names nothing: nothing removed, the journal goes.
+        PaidImport.journalFile(d).writeText("{broken")
+        PaidImport.rollback(d)
+        assertEquals(3, files(d).size); assertFalse(PaidImport.journalFile(d).exists())
+    }
+
+    @Test fun lookNamesAreKeptOutsideTheSave_andSurviveAMerge() {
+        val st = PaidImport.Stash(looks = mapOf(PaidImport.lookRef(hid, 1, "base") to "t" + "a".repeat(16)))
+        val d = File(tmp, "names").apply { mkdirs() }
+        val merged = PaidImport.merged(st, real("boss"))
+        assertEquals(st.looks, merged.looks)
+        // Written and read back like the rest of the list.
+        val (m, bytes) = packOf(1)
+        PaidImport.commit(d, m) { bytes.getValue(it) }
+        assertEquals(emptySet<String>(), PaidImport.importedTriggers(d, hid, 1))
+    }
+
+    // ------------------------------------------------------------------ the companion pieces cache (ChatGPT F04)
+
+    @Test fun piecesCache_validOnlyForItsPictureRigAndGeneration() {
+        CompanionArt.clearPaid()
+        val key = CompanionArt.paidKey(5, 1)
+        val g = CompanionArt.paidGen
+        assertTrue(CompanionArt.putPaid(key, CompanionArt.PaidEntry(hex(1), BodyPlan.QUAD, g, emptyList())))
+        assertNotNull(CompanionArt.paidFor(5, 0, 4, BodyPlan.QUAD))
+        assertNull("another rig", CompanionArt.paidFor(5, 0, 4, BodyPlan.BIRD))
+        assertTrue(CompanionArt.hasPaid(key, hex(1), BodyPlan.QUAD))
+        assertFalse("another picture (re-import): loaded again", CompanionArt.hasPaid(key, hex(2), BodyPlan.QUAD))
+        // A restore or a new import starts a new generation: old pieces are not shown, a load still running is dropped.
+        CompanionArt.clearPaid()
+        assertNull(CompanionArt.paidFor(5, 0, 4, BodyPlan.QUAD))
+        assertFalse("a load begun before the clear", CompanionArt.putPaid(key, CompanionArt.PaidEntry(hex(1), BodyPlan.QUAD, g, emptyList())))
+        assertNull(CompanionArt.paidFor(5, 0, 4, BodyPlan.QUAD))
+        CompanionArt.clearPaid()
     }
 }

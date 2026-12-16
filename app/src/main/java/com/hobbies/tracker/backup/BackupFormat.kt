@@ -142,7 +142,7 @@ import java.security.MessageDigest
  *   look unexplained), so the version goes up and those apps refuse the file. v1–v23 files still restore exactly (an
  *   empty book is not written) and mean "cards not rolled out yet": the next round rolls out again after its own checked
  *   safety copy (back-filled from that file's ledger, the rest legacy). Sticker ids and counts never change.
- * - v25 (paid picture import, D382, P5-05a ChatGPT F05): the same layout; the hero's `wardrobe` may carry `key` (the hero's
+ * - v25 (paid picture import, D385, P5-05a ChatGPT F05): the same layout; the hero's `wardrobe` may carry `key` (the hero's
  *   random look key, 64 hex, minted once; never online). Looks and jobs made after it are named with it, so none can be
  *   worked out from the hero id. A format-24 app would drop it without a word (new looks would then be named from the hero
  *   id again and a lost look could be asked for again), so the version goes up and those apps refuse the file. v1–v24 files
@@ -495,7 +495,7 @@ object BackupCheck {
             return Inspection.Problem("The cards in this backup are damaged: $it.")
         }
         if (hero != null && !hero.cards.empty && data.version < 24) return Inspection.Problem("The cards in this backup are damaged: cards in a format ${data.version} file.")
-        // D382: a look key appears only in format 25+; a malformed key is refused (never "fixed" into a new name).
+        // D385: a look key appears only in format 25+; a malformed key is refused (never "fixed" into a new name).
         if (hero != null && hero.wardrobe.key.isNotEmpty() && (data.version < 25 || !com.hobbies.tracker.rpg.Wardrobe.KEY.matches(hero.wardrobe.key)))
             return Inspection.Problem("The hero looks in this backup are damaged: a wrong look key.")
         // P4-12a (D153): the picture manifest must be whole and valid, or nothing is restored.

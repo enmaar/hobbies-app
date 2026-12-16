@@ -13,7 +13,7 @@ import java.util.zip.ZipFile
  * the public repository (D317 route; owner card D376 pending); the owner imports a pack file.
  *
  * This file only READS and CHECKS a pack: nothing is stored, nothing touches the save, backups, sync or IDs. The import
- * into the app's picture library is [PaidImport] (D382); a real pack must hold exactly the owner-approved slots of its set,
+ * into the app's picture library is [PaidImport] (D385); a real pack must hold exactly the owner-approved slots of its set,
  * each the exact approved paid file ([APPROVED]). Pure JVM (unit-tested); a phone check of the decoded
  * pictures comes in as [decodes]. A whole pack can be 60+ MB, so it is read from a [ZipFile] (random access): every
  * picture is streamed and checked once here, and the preview reads one picture at a time with [bytes] (checked again).
@@ -44,21 +44,61 @@ object PaidPack {
         val source: Source, val pieces: List<List<Int>> = emptyList(),
     )
 
-    /** P5-08b (D383): which title a companion slot was painted for, and its rig template (the private slot map stays in the pack). */
+    /** P5-08b (D386): which title a companion slot was painted for, and its rig template (the private slot map stays in the pack). */
     @Serializable
     data class PackCompanion(val item: Long, val plan: String)
 
     @Serializable
     data class Manifest(
         val format: Int, val kind: String, val route: String, val set: String, val tool: Int = 1, val pictures: List<Picture>,
-        /** Wardrobe packs (D382): SHA-256 of the hero description the looks were painted from (binds them to that hero). */
+        /**
+         * Wardrobe packs (D385, ChatGPT F01): SHA-256 of the approved hero look picture the looks were painted from (the
+         * hero pack's look, kept on the phone as the hero version's chosen look); must be [APPROVED_HERO].
+         */
         val hero: String = "",
-        /** Companion packs (D383): slot (`c1`..) -> the title and rig template it was painted for. */
+        /** Companion packs (D386): slot (`c1`..) -> the title and rig template it was painted for. */
         val companions: Map<String, PackCompanion> = emptyMap(),
+        /** ChatGPT F01: a random 64-hex value inside the pinned digest ([canonical]), so the private parts can't be guessed from the pin. */
+        val nonce: String = "",
     )
 
     /**
-     * Review r1 (D382): the approved cut-outs themselves, pinned too. Slot -> SHA-256 of the exact picture in the pack (the
+     * ChatGPT F01: the exact approved content of a pack as one text: nonce, route, set, hero binding, every companion's
+     * title and rig, every picture's slot, bytes, size, picture and paid-source hashes and piece boxes. Its SHA-256 must be
+     * the pinned [APPROVED_PACKS] value of the set, so no binding fact can change while the pictures stay genuine.
+     * Byte for byte the same as `canonical()` in `scripts/paid-pack.py`.
+     */
+    fun canonical(m: Manifest): String = buildString {
+        append("hobbies-paid-pack-approved-v1\n")
+        append("nonce=").append(m.nonce).append('\n')
+        append("route=").append(m.route).append('\n')
+        append("set=").append(m.set).append('\n')
+        append("hero=").append(m.hero).append('\n')
+        for ((cid, c) in m.companions.toSortedMap()) append("cmp=").append(cid).append('|').append(c.item).append('|').append(c.plan).append('\n')
+        for (p in m.pictures.sortedBy { it.slot }) {
+            append("pic=").append(p.slot).append('|').append(p.sha256).append('|').append(p.source.sha256).append('|').append(p.bytes)
+                .append('|').append(p.width).append('|').append(p.height).append('|').append(p.mime).append('|')
+                .append(p.pieces.joinToString(";") { b -> b.joinToString(",") }).append('\n')
+        }
+    }
+
+    fun approvedDigest(m: Manifest): String = HeroPack.sha256(canonical(m).toByteArray(Charsets.UTF_8))
+
+    /**
+     * ChatGPT F01: the approved hero look the wardrobe looks were painted from (D197 pick, from the P5-04b hero pack; the
+     * pack builder checks that the hero pack's reference is the wardrobe lab run's reference). A hash of a picture only.
+     */
+    const val APPROVED_HERO = "a71fcdb859ab101fcca1dc4096707fefdd94085c59851c1cc3fb83e88ab8e3ad"
+
+    /** ChatGPT F01: set -> SHA-256 of the approved pack's [canonical] text (printed by `scripts/paid-pack.py`). */
+    val APPROVED_PACKS: Map<String, String> = mapOf(
+        "wardrobe" to "d12be83af3c31ed672d6d19522ce7c584c42c60392ec71c4853e366dc0c6906f",
+        "boss" to "54b0f903cc637e9f971be6d7d57bd6b80efd9a12813e6aad9d8edee78e0c43d3",
+        "companion" to "bd788a1af8b64a1db2a5c3174323a279dd480c3d3111ba0bb197408b78dee1ad",
+    )
+
+    /**
+     * Review r1 (D385): the approved cut-outs themselves, pinned too. Slot -> SHA-256 of the exact picture in the pack (the
      * private builder is deterministic), so "the approved pictures" holds for the bytes the phone keeps, not only for the
      * paid file a manifest names. A rebuilt pack with other cut-outs needs a new pin (a code change), never a silent swap.
      */
@@ -114,7 +154,7 @@ object PaidPack {
     val PLANS = setOf("QUAD", "BIRD")
 
     /**
-     * D382 (paid picture import): the exact owner-approved set, pinned. Slot -> SHA-256 of the paid lab output it was cut
+     * D385 (paid picture import): the exact owner-approved set, pinned. Slot -> SHA-256 of the paid lab output it was cut
      * from (D204 wardrobe, D330 boss stage 1, D332 boss stage 2 repaint, D331 companions; = the run's provenance and
      * journal hash). A real pack holds exactly the slots of its set, each from exactly this paid file; nothing else is
      * ever imported. (Hashes of the paid files only: no picture or title is in this public file.)
@@ -192,7 +232,7 @@ object PaidPack {
      * What is wrong with a manifest, or null. Real packs (route [ROUTE]) hold one set and are whole: each boss has both
      * stages, each companion its look and four piece sheets. Every picture is a PNG cut-out with its source's paid hash.
      */
-    fun problem(m: Manifest, allowSynthetic: Boolean = false): String? {
+    fun problem(m: Manifest, allowSynthetic: Boolean = false, approvedPacks: Map<String, String> = APPROVED_PACKS): String? {
         val slots = m.pictures.map { it.slot }
         val real = m.route == ROUTE
         return when {
@@ -214,14 +254,17 @@ object PaidPack {
             } -> "This picture pack is damaged (a piece sheet's pieces are wrong)."
             bosses(m).values.any { it.size != 2 } -> "This picture pack is missing a boss stage."
             real && companions(m).values.any { it.size != 5 } -> "This picture pack is missing a companion picture."
-            // D382: a real pack is exactly its set's approved pictures, each cut from exactly the paid file.
+            // D385: a real pack is exactly its set's approved pictures, each cut from exactly the paid file.
             real && slots.toSet() != APPROVED.keys.filter { setOf(it) == m.set }.toSet() -> "This picture pack doesn't hold the approved pictures."
             real && m.pictures.any { APPROVED[it.slot] != it.source.sha256 || APPROVED_PICTURES[it.slot] != it.sha256 } -> "A picture in this pack isn't one of the approved paid pictures."
             real && m.set == "wardrobe" && !HEX.matches(m.hero) -> "This picture pack doesn't say which hero it was painted for."
+            real && m.set == "wardrobe" && m.hero != APPROVED_HERO -> "These hero looks weren't painted for the approved hero."
             real && m.set != "wardrobe" && m.hero.isNotEmpty() -> "This picture pack is damaged (a hero for the wrong set)."
             m.companions.keys != companions(m).keys && (real || m.companions.isNotEmpty()) -> "This picture pack doesn't say which title each companion is for."
             m.companions.values.any { it.item <= 0 || it.plan !in PLANS } || m.companions.values.map { it.item }.distinct().size != m.companions.size ->
                 "This picture pack is damaged (a companion's title is wrong)."
+            real && !HEX.matches(m.nonce) -> "This picture pack is damaged (no approval seal)."
+            real && approvedDigest(m) != approvedPacks[m.set] -> "This picture pack isn't the approved one (its details were changed)."
             else -> null
         }
     }
