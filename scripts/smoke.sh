@@ -2868,11 +2868,20 @@ r=$(hook --es test_p5paidi "dropkey,refresh")
 p5pi "a save without its key gets the same key back from this phone (format-24 restore)" "$(val "$r" KEY)/$(val "$r" KEY_SAME)/$(val "$r" LOOK_ID)" "true/true/$id1"
 r=$(hook --es test_p5paidi "load")
 p5pi "the test companion gets its painted pieces (seven on the rig)" "$(val "$r" CMP_PAINTED)/$(val "$r" CMP_PIECES)" "true/7"
-d0=$(val "$r" PIECES_DRAWN)
+# Review r1: the hook's pieces are dropped again, so the Hero page's own pass must load them and the scene draw paid ones.
+r=$(hook --es test_p5paidi "clearpieces")
+p5pi "the painted pieces are dropped before the Hero page opens" "$(val "$r" CMP_PAINTED)" "false"
+d0=$(val "$r" PAID_DRAWN)
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 r=$(hook --es test_p5paidi get)
-p5pi "the Hero scene draws companions" "$([ "$(val "$r" PIECES_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PIECES_DRAWN)")" "yes"
+p5pi "the Hero page loads the painted pieces itself and the scene draws them" "$(val "$r" CMP_PAINTED)/$([ "$(val "$r" PAID_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PAID_DRAWN)")" "true/yes"
 adb exec-out screencap -p > smoke/p5paidimp-hero.png; show_png p5paidimp-hero
+# A key that can't be kept outside the save: no key is put in the save (nothing made under it); the next try works.
+r=$(hook --es test_p5paidi "dropkey,wipekeys,fault:key,ensure"); echo "$r" | grep -E "^(WIPED|ENSURED|KEY|KEY_FILE)="
+p5pi "a key that can't be kept outside the save never reaches the save" "$(val "$r" ENSURED)/$(val "$r" KEY)/$(val "$r" KEY_FILE)" "false/false/0"
+r=$(hook --es test_p5paidi "ensure")
+p5pi "the next try keeps a key first, then names it in the save" "$(val "$r" ENSURED)/$(val "$r" KEY)/$(val "$r" KEY_SAME)" "true/true/true"
+p5pi "an attached look keeps its id whatever key comes next" "$(val "$r" LOOK_ID)" "$id1"
 hook --es test_p5paidi reset > /dev/null; hook --es test_p508a reset > /dev/null
 check p5pi
 echo "P5-PAIDIMP device checks failed: $p5pi_fail"

@@ -43,7 +43,7 @@ class PaidImportTest {
     // ------------------------------------------------------------------ the approved set (D382)
 
     private fun pic(slot: String, src: String = PaidPack.APPROVED[slot] ?: hex(9), pieces: List<List<Int>> = if (slot.contains("-form")) List(5) { listOf(it * 10, 0, 8, 8) } else emptyList()) =
-        PaidPack.Picture(slot, "$slot.png", hex(slot.hashCode() and 0xffff), 100, 64, 64, "image/png", PaidPack.Source("v", "1", "k", "", src, "grey"), pieces)
+        PaidPack.Picture(slot, "$slot.png", PaidPack.APPROVED_PICTURES[slot] ?: hex(slot.hashCode() and 0xffff), 100, 64, 64, "image/png", PaidPack.Source("v", "1", "k", "", src, "grey"), pieces)
 
     private fun real(set: String, edit: (List<PaidPack.Picture>) -> List<PaidPack.Picture> = { it }, hero: String = if (set == "wardrobe") hex(77) else "",
                      companions: Map<String, PaidPack.PackCompanion>? = null): PaidPack.Manifest {
@@ -57,12 +57,16 @@ class PaidImportTest {
         assertEquals(mapOf("wardrobe" to 3, "boss" to 12, "companion" to 30), PaidPack.APPROVED.keys.groupingBy { PaidPack.setOf(it)!! }.eachCount())
         assertTrue(PaidPack.APPROVED.values.all { Regex("^[0-9a-f]{64}$").matches(it) })
         assertEquals("every paid file is different", 45, PaidPack.APPROVED.values.toSet().size)
+        assertEquals("the cut-outs are pinned for the same slots", PaidPack.APPROVED.keys, PaidPack.APPROVED_PICTURES.keys)
+        assertEquals(45, PaidPack.APPROVED_PICTURES.values.filter { Regex("^[0-9a-f]{64}$").matches(it) }.toSet().size)
         for (s in PaidPack.SETS) assertNull(s, PaidPack.problem(real(s)))
     }
 
     @Test fun aRealPackOutsideTheApprovedSetIsRefused() {
         assertEquals("This picture pack doesn't hold the approved pictures.", PaidPack.problem(real("wardrobe", { it.dropLast(1) })))
         assertEquals("A picture in this pack isn't one of the approved paid pictures.", PaidPack.problem(real("boss", { l -> l.map { if (it.slot == "boss-season-basilisk-2") pic(it.slot, src = hex(5)) else it } })))
+        // Review r1: the right paid file named, but another cut-out inside: refused too.
+        assertEquals("A picture in this pack isn't one of the approved paid pictures.", PaidPack.problem(real("boss", { l -> l.map { if (it.slot == "boss-season-basilisk-2") it.copy(sha256 = hex(6)) else it } })))
         // The first (unused) stage-2 basilisk would have another paid hash: refused like any other picture.
         assertNotNull(PaidPack.problem(real("boss", { l -> l.map { if (it.slot.endsWith("-2")) pic(it.slot, src = hex(it.slot.length)) else it } })))
         assertEquals("This picture pack doesn't say which hero it was painted for.", PaidPack.problem(real("wardrobe", hero = "")))
@@ -221,13 +225,18 @@ class PaidImportTest {
     @Test fun keysFile_keepsEveryKeyPerHero_writeAheadFailsClosed() {
         val dir = File(tmp, "keys").apply { mkdirs() }
         val k1 = Wardrobe.newKey(); val k2 = Wardrobe.newKey()
-        assertNull(WardrobeKeys.first(dir, hid))
+        assertNull(WardrobeKeys.latest(dir, hid))
         WardrobeKeys.remember(dir, hid, k1)
         WardrobeKeys.remember(dir, hid, k1)
         WardrobeKeys.remember(dir, hid, k2)
         WardrobeKeys.remember(dir, "hid_" + "d".repeat(32), k2)
         assertEquals(listOf(k1, k2), WardrobeKeys.keys(dir, hid))
-        assertEquals(k1, WardrobeKeys.first(dir, hid))
+        assertEquals(k2, WardrobeKeys.latest(dir, hid))
+        // Review r1: a key a save names again becomes the latest (a later older-save restore gets that one back).
+        WardrobeKeys.remember(dir, hid, k1)
+        assertEquals(listOf(k2, k1), WardrobeKeys.keys(dir, hid))
+        assertEquals(k1, WardrobeKeys.latest(dir, hid))
+        WardrobeKeys.remember(dir, hid, k2)
         // A failed write changes nothing (the caller then makes no look).
         WardrobeKeys.failNextForTest = true
         assertTrue(runCatching { WardrobeKeys.remember(dir, hid, Wardrobe.newKey()) }.isFailure)
@@ -248,14 +257,39 @@ class PaidImportTest {
         assertEquals(25, ok.data.version)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-24 app refuses it", BackupCheck.inspect(text, true, current = 24) is Inspection.Ok)
-        // A key inside a file that says format 24, or a malformed key: refused, never repaired.
-        val as24 = Regex("\"version\"\\s*:\\s*25").replaceFirst(text, "\"version\":24")
-        assertNotEquals(text, as24)
-        assertFalse(BackupCheck.inspect(as24, true) is Inspection.Ok)
-        assertFalse(BackupCheck.inspect(text.replace(st.wardrobe.key, "abc"), true) is Inspection.Ok)
+        // A key inside a file that says format 24, or a malformed key: refused, never repaired. Review r1: each file is
+        // sealed again after the change, so the seal passes and the D382 rule itself is what refuses it.
+        val d = BackupFormat.decode(text)
+        fun sealed(x: com.hobbies.tracker.data.BackupData) = BackupFormat.encode(BackupFormat.seal(x))
+        assertTrue("an untouched resealed file is fine", BackupCheck.inspect(sealed(d), true) is Inspection.Ok)
+        val why = "The hero looks in this backup are damaged: a wrong look key."
+        assertEquals(Inspection.Problem(why), BackupCheck.inspect(sealed(d.copy(version = 24)), true))
+        for (bad in listOf("abc", st.wardrobe.key.dropLast(1), st.wardrobe.key.uppercase(), " " + st.wardrobe.key))
+            assertEquals(bad, Inspection.Problem(why), BackupCheck.inspect(sealed(d.copy(rpg = Json.parseToJsonElement(d.rpg!!.toString().replace(st.wardrobe.key, bad)))), true))
+        // A format-24 file without a key restores as before.
+        val plain24 = BackupFormat.decode(BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), hero(), PortableSettings(), true, "test", t0)))
+        assertTrue(BackupCheck.inspect(sealed(plain24.copy(version = 24)), true) is Inspection.Ok)
         // A hero without a key writes none (older saves restore exactly).
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), hero(), PortableSettings(), true, "test", t0))
         assertFalse(plain.contains("\"key\""))
         assertTrue(Ids.minted("wlk").startsWith("wlk_"))
+    }
+
+    @Test fun keyFor_aPendingLookFromBeforeKeepsItsKey() {
+        val k1 = Wardrobe.newKey()
+        val legacyHero = hero()
+        val legacy = Wardrobe.legacyKey(legacyHero)
+        // A pending base look made before D382 (legacy key), then the hero gets its random key.
+        val pending = Wardrobe.attach(legacyHero, 1, Wardrobe.BASE, t0, "x", { Wardrobe.lookId(legacy, hid, 1, Wardrobe.BASE) }, null, 0, null, null)
+        val st = Wardrobe.withKey(pending, k1)
+        assertEquals(Wardrobe.PENDING, st.wardrobe.looks.single().state)
+        assertEquals("the pending look's job keeps its legacy name", legacy, Wardrobe.keyFor(st, 1, Wardrobe.BASE))
+        assertEquals("a trigger without a look uses the hero key", "wardrobe-k:$k1", Wardrobe.keyFor(st, 1, "w4"))
+        // A look made with a key kept outside the save is found through that key.
+        val k0 = Wardrobe.newKey()
+        val older = Wardrobe.attach(hero(), 1, Wardrobe.BASE, t0, "x", { Wardrobe.lookId("wardrobe-k:$k0", hid, 1, Wardrobe.BASE) }, null, 0, null, null)
+        val now = Wardrobe.withKey(older, k1)
+        assertEquals("wardrobe-k:$k0", Wardrobe.keyFor(now, 1, Wardrobe.BASE, listOf(k0)))
+        assertEquals("unknown key: the hero key (never a crash)", "wardrobe-k:$k1", Wardrobe.keyFor(now, 1, Wardrobe.BASE))
     }
 }

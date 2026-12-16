@@ -66,6 +66,9 @@ object P5PaidImportHooks {
             }
             cmd == "dropkey" -> store.updateForTest { st -> st.copy(wardrobe = st.wardrobe.copy(key = "")) }
             cmd == "fault:key" -> WardrobeKeys.failNextForTest = true
+            cmd == "clearpieces" -> CompanionArt.clearPaid()
+            cmd == "wipekeys" -> { val id = store.state.value.identity.id; WardrobeKeys.file(app.filesDir).delete(); line("WIPED", id.isNotBlank()) }
+            cmd == "ensure" -> line("ENSURED", com.hobbies.tracker.generation.WardrobeJobs.ensureKey(app, store.identityToken()) != null)
         }
         val st = store.state.value
         val stash = PaidImport.readStash(app.filesDir)
@@ -85,13 +88,14 @@ object P5PaidImportHooks {
         line("KEY", Wardrobe.KEY.matches(st.wardrobe.key))
         val kept = if (st.identity.id.isNotBlank()) WardrobeKeys.keys(app.filesDir, st.identity.id) else emptyList()
         line("KEY_FILE", kept.size)
-        line("KEY_SAME", kept.isNotEmpty() && kept.first() == st.wardrobe.key)
+        line("KEY_SAME", kept.isNotEmpty() && kept.last() == st.wardrobe.key)
         line("KEY_ONLINE", Ledger.forCloud(st).wardrobe.key.isNotEmpty())
         val id = testItem(); val comp = id?.let { st.stable.companions[it.toString()] }
         val pieces = comp?.let { CompanionArt.paidFor(it.item, it.form, it.forms) }
         line("CMP_PAINTED", pieces != null)
         line("CMP_PIECES", pieces?.size ?: 0)
         line("PIECES_DRAWN", CompanionPainter.piecesDrawn)
+        line("PAID_DRAWN", CompanionPainter.paidPiecesDrawn)
         line("HERO_PACK_FILES", File(app.filesDir, "hero-packs").listFiles()?.size ?: 0)
         line("KEPT_OK", stash.pictures.all { HeroPack.file(app.filesDir, it.sha256).isFile })
     }

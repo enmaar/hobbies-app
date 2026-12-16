@@ -57,6 +57,59 @@ object PaidPack {
         val companions: Map<String, PackCompanion> = emptyMap(),
     )
 
+    /**
+     * Review r1 (D382): the approved cut-outs themselves, pinned too. Slot -> SHA-256 of the exact picture in the pack (the
+     * private builder is deterministic), so "the approved pictures" holds for the bytes the phone keeps, not only for the
+     * paid file a manifest names. A rebuilt pack with other cut-outs needs a new pin (a code change), never a silent swap.
+     */
+    val APPROVED_PICTURES: Map<String, String> = mapOf(
+        "wardrobe-base" to "90736d1374db24bbd135de962e8a28dc877882328389d69191d4c75dc7db3a49",
+        "wardrobe-w4" to "43bb65092c26110cc3bacd399016ae3830e1728a8a44eca3e94bf41ed951a0da",
+        "wardrobe-a2" to "fa02ae5a8d2cfbfa2a05ce16ce7ad51d61ca197cb0168876d42208da8f561304",
+        "boss-chorus-gryphon-1" to "0cddc70bf27326859294f51bc69637df372f3d899e2b6ac82388c8092fbc6b77",
+        "boss-chorus-gryphon-2" to "92e4137e0e238c1a5a7b28343f9b3cd8deca3c23aa137b6a0a6d57f2c2ce3135",
+        "boss-brushstroke-kitsune-1" to "865ad01716c98827e6d57c70df4c7acf7f5d211dde58f71ac216d40a8ba44c90",
+        "boss-brushstroke-kitsune-2" to "a8d9e330698b99c94b506a0ee9211dc42476497f4197736a6cfd42d755dc61a1",
+        "boss-page-revenant-1" to "b933f09faaeafd4fc2f874f17fa0d47cabcef9f90454f506f0ac0ff61eed767b",
+        "boss-page-revenant-2" to "5c4fedbb373fc0460070ae84d24b19f012b4c00efc298216c65bd65ba5c0aeae",
+        "boss-save-point-warden-1" to "09a7d059057abacd4e501df8fc9845485b748d77052a77ea40f4bd493e8d9780",
+        "boss-save-point-warden-2" to "f75633ee014e487c8f9aa4bcd652ab5c9cbaed66ecf7365e0091c465539c53ca",
+        "boss-pixel-behemoth-1" to "29e1e947749670dde16613b7141718fd638998d00f9289875a47d1890bd75e22",
+        "boss-pixel-behemoth-2" to "16065a53193fb4ee04f2caf4e42bf3139ef54ad49ea6bb5d39583820c780c78e",
+        "boss-season-basilisk-1" to "28cb9976fa5a1f9814ccdd5f3edc59fb735a3f0a3f3d2b9d874618d179f7ddcb",
+        "boss-season-basilisk-2" to "65d52af5712b590f8ccf1c1b8fac149fd6f3a7682a317fef90750e6c49ccb5c8",
+        "companion-c1-look" to "1b2f3ed5b4590673f033f047f63296de54a668c982dcea6dec8aed2e5797b8ad",
+        "companion-c1-form1" to "12574d4694f964bc0e33ade6af05e33bf4da6ac1b061ff5ed7abd4386276718e",
+        "companion-c1-form2" to "3ecae21d7475399edc103ec83125cc56463d290c1461a8be227fa9bcc2fcc825",
+        "companion-c1-form3" to "955e2f66cef1ebf51bd6fb59c19b2802f97e48765627d0c4ae11f5eed9fbccf9",
+        "companion-c1-form4" to "bef8ed29e83ee94a07578dd98f6b2e4f8f94421458948e05570bd038b7dd788b",
+        "companion-c2-look" to "b86e1ad68e9c87410b727d6e1105fced59e6e50581935a8eab6c500948f8fc6c",
+        "companion-c2-form1" to "7d6f50b9944dd0adc0f9247b7aa0263951d92bf23b707c7c7a7dcfb14e4680e4",
+        "companion-c2-form2" to "453bebfe73ab46d906e58316880047676aa3781df2ea713a66d5d9de982700ef",
+        "companion-c2-form3" to "80b9d2258ff3768393bcb2e2815d4bd3613ed98258ea2603dab65e813867edf1",
+        "companion-c2-form4" to "87c660e3494e4574b44954e2b9f8c308f75d8834f9c08694f5023ccf12e06ef2",
+        "companion-c3-look" to "3379804c83648f953636bc3a0d53542c643ae9218eaca7ace03e71ae06f433ea",
+        "companion-c3-form1" to "918ac3199b6ed41e2fc521dec1cd50e4dac60c6dd996d30c00a2d6ba80126536",
+        "companion-c3-form2" to "f960cd516c69ec77f9a02fcf986ce06502dbe7970a0fa3be40df551e8a0dee69",
+        "companion-c3-form3" to "faf28d9dc0e568f256a45fbb275e209ea0d426e9f210048a68b937eef792c3e8",
+        "companion-c3-form4" to "a6023c5f4b3c5c8e77cb389e06ea22c58dd9afca35085671cefdd7c939bd3d86",
+        "companion-c4-look" to "540d12249a33c8212031c0aabb098c4e4937b196aa685d4faa26da518a8ea59a",
+        "companion-c4-form1" to "8e6912ad48dcb9ba4e8fdf53e7c3e086d70289ee4324ea8de6766c3c24ace8f6",
+        "companion-c4-form2" to "01611736c2fa98a667f5c84855d438ab60de81912c96f455a8ac3201390ee51b",
+        "companion-c4-form3" to "4fb9a77d80df72f9f2d4ec3741a5d50ab9bd57468eb5d701a43d8c179a170235",
+        "companion-c4-form4" to "6095975fa557a8e582330d3485669ed18ae4f0344ff7b04d9df5c30d36708620",
+        "companion-c5-look" to "6a10df246215e3d0202eeee252f5efc76fe6e01dc96db7e4d2ac113e4fa9e457",
+        "companion-c5-form1" to "1bfd51b928e4cf85b4c72d25f42d0c2e73e83deab60986c8255c5e82c44fa8c1",
+        "companion-c5-form2" to "53ba2258d7ef54aef77f14791ab4835f86e07186b341434c53a23456c5074644",
+        "companion-c5-form3" to "d01cedb53e3bcb1f103fd3dbd145c5dcfa7dd1c2d96abe1d21427ba8f6e55ce3",
+        "companion-c5-form4" to "4acd8472d109a33c8cff4b4b1c08c16a5d637a3cc15b3352e1a400b67389394c",
+        "companion-c6-look" to "80c9d179e639ca17ce1fc2662fef8c464d1938d8135d7301d2c4a7a33a31f340",
+        "companion-c6-form1" to "840fdc12fa9bdfbdd83b3857d364c7522060b137129f95757ad718ca68012e64",
+        "companion-c6-form2" to "f107ab67a75b44c4eafb2856ef395eaec99216a2429517c1eeb40d05ae8abc43",
+        "companion-c6-form3" to "f55447dec56d45bada763ed254dabd8027e18b9fad815082ba393a5434e63c32",
+        "companion-c6-form4" to "6c05f97c47ba47c1c4020ef7a0c72c2ba1835de5fc2f89ce053a62c9a84d011f"
+    )
+
     /** The rig templates a companion picture may be painted for (`BodyPlan` names). */
     val PLANS = setOf("QUAD", "BIRD")
 
@@ -163,7 +216,7 @@ object PaidPack {
             real && companions(m).values.any { it.size != 5 } -> "This picture pack is missing a companion picture."
             // D382: a real pack is exactly its set's approved pictures, each cut from exactly the paid file.
             real && slots.toSet() != APPROVED.keys.filter { setOf(it) == m.set }.toSet() -> "This picture pack doesn't hold the approved pictures."
-            real && m.pictures.any { APPROVED[it.slot] != it.source.sha256 } -> "A picture in this pack isn't one of the approved paid pictures."
+            real && m.pictures.any { APPROVED[it.slot] != it.source.sha256 || APPROVED_PICTURES[it.slot] != it.sha256 } -> "A picture in this pack isn't one of the approved paid pictures."
             real && m.set == "wardrobe" && !HEX.matches(m.hero) -> "This picture pack doesn't say which hero it was painted for."
             real && m.set != "wardrobe" && m.hero.isNotEmpty() -> "This picture pack is damaged (a hero for the wrong set)."
             m.companions.keys != companions(m).keys && (real || m.companions.isNotEmpty()) -> "This picture pack doesn't say which title each companion is for."

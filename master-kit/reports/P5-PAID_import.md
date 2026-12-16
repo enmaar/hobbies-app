@@ -83,4 +83,20 @@ the 45 approved file hashes (hashes only) and a made-up fixture (coloured shapes
 - Emulator: targeted run `[smoke-only:P5-PAIDIMP,P5-05a,P5-PAID]` — see the PR checks.
 
 ## Reviews
-To come: two fresh-context reviewers (R1–R6), then the owner's ChatGPT review (pack in private project files).
+Two fresh-context reviewers (rule 19, R1–R6, high effort), round 1: **A 9.1, B 9.0** (both ACCEPT WITH MINOR
+FOLLOW-UP; no data-loss, corruption, update, restore or signing finding). Fixes (verified by the round-2 check):
+- The format-25 key refusal test now reseals each changed file, so the D382 rule itself refuses it (exact message;
+  format 24 with a key, short, uppercase and padded keys; a format-24 file without a key still restores).
+- One key mint at a time (`WardrobeJobs.ensureKey` behind a mutex); `WardrobeKeys.latest` (the key a save named most
+  recently, moved to the end each time a save names it) replaces "oldest".
+- A trigger whose look was made before D382 (pending) keeps that look's key for its job and picture
+  (`Wardrobe.keyFor`), so it is never asked twice and its id stays.
+- The approved cut-outs themselves are pinned too (`PaidPack.APPROVED_PICTURES`), not only the paid files.
+- A re-import refreshes the boss and companion picture caches at once (`PaidImport.imports`).
+- An unreadable `paid-pictures.json` is set aside, never overwritten.
+- Smoke: the Hero page's own pass must load the pieces and the scene draws paid ones (`PAID_DRAWN`); a key that can't
+  be kept outside the save never reaches the save (`fault:key`).
+- Evidence: `PaidImportTest` with the owner's real packs (local `PAID_PACKS_DIR`): 12 tests, 0 skipped, 0 failures.
+Deferred: the online hero copy still lists ready gear looks' job targets (needed by a phone replaced from the online
+copy); P5-05b's gateway must not read the hero row, or strip them then (DEFERRED).
+Then the owner's ChatGPT review (pack in the private project files).

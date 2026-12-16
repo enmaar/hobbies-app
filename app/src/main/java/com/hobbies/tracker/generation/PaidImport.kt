@@ -1,5 +1,6 @@
 package com.hobbies.tracker.generation
 
+import com.hobbies.tracker.rpg.CompanionArt
 import android.content.Context
 import android.graphics.BitmapFactory
 import com.hobbies.tracker.BuildConfig
@@ -111,6 +112,10 @@ object PaidImport {
     }
 
     private fun writeStash(dir: File, s: Stash) = synchronized(this) {
+        // Review r1: an unreadable list is set aside, never overwritten blind (its pictures stay in hero-packs/).
+        val f = stashFile(dir)
+        if (f.isFile && runCatching { json.decodeFromString(Stash.serializer(), f.readText()) }.getOrNull()?.takeIf { it.format == STASH_FORMAT } == null &&
+            !f.renameTo(File(dir, "paid-pictures.unreadable-${System.currentTimeMillis()}.json"))) throw IOException("The picture list couldn't be set aside.")
         val part = File(dir, "paid-pictures.json.part")
         FileOutputStream(part).use { it.write(json.encodeToString(Stash.serializer(), s).toByteArray(Charsets.UTF_8)); it.fd.sync() }
         if (!part.renameTo(stashFile(dir))) { part.delete(); throw IOException("The picture list couldn't be kept.") }
@@ -120,6 +125,9 @@ object PaidImport {
     // ------------------------------------------------------------------ import
 
     /** Hobbies Test (smoke): which title (and rig) a synthetic pack's companion slot stands for (the made-up pack names item 1). */
+    /** Counts imports this run: the screens' picture caches key on it, so a re-imported pack shows at once. */
+    val imports = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     @Volatile var syntheticCompanionsForTest: Map<String, PaidPack.PackCompanion>? = null
 
     /**
@@ -155,6 +163,8 @@ object PaidImport {
             } catch (e: Exception) {
                 CrashLog.error(c, "paid pack keep", e); return "The pictures couldn't be kept. Nothing changed."
             }
+            imports.value = imports.value + 1
+            CompanionArt.clearPaid()
             refresh(c, token)
             return null
         } finally { staged.delete() }
@@ -250,16 +260,19 @@ object PaidImport {
         fun ours() = token != null && RpgStore.markGuard.still(token) && Generation.history(c) == h0 && store.state.value.identity.id == hid
         val sheetSha = Identity.picture(ver, "scene")?.sha256 ?: ""
         val hk = "wardrobe-k:$key"
+        val keptKeys = com.hobbies.tracker.rpg.WardrobeKeys.keys(c.applicationContext.filesDir, hid)
         var attached = 0
         for ((i, k) in kept.withIndex()) {
             val t = trigger(k.slot)!!
             val st = store.state.value
             if (t !in Wardrobe.triggers(st.wardrobe, ver.v) || st.wardrobe.looks.any { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY }) continue
-            val tok = Wardrobe.jobTrigger(hk, hid, ver.v, t)
+            // Review r1: a trigger with a pending look from before keeps that look's key (same names, nothing twice).
+            val lk = Wardrobe.keyFor(st, ver.v, t, keptKeys)
+            val tok = Wardrobe.jobTrigger(lk, hid, ver.v, t)
             val row = ensure(c, lib, all, Wardrobe.target(hid, ver.v, tok), "hero", k, Wardrobe.entitlement(hid, ver.v, tok), now, g0, ::ours) ?: continue
             val r = store.changeWardrobe(token) { s ->
-                if (s.identity.id != hid || Wardrobe.heroKey(s) != hk) null
-                else Wardrobe.attach(s, ver.v, t, now + i, sheetSha, { Wardrobe.lookId(hk, hid, ver.v, t) }, row.assetId, row.version, row.sha256, job = null)
+                if (s.identity.id != hid || Wardrobe.heroKey(s) != hk || Wardrobe.keyFor(s, ver.v, t, keptKeys) != lk) null
+                else Wardrobe.attach(s, ver.v, t, now + i, sheetSha, { Wardrobe.lookId(lk, hid, ver.v, t) }, row.assetId, row.version, row.sha256, job = null)
             }
             if (store.state.value.wardrobe.looks.any { it.identityV == ver.v && it.trigger == t && it.state == Wardrobe.READY && it.sha256 == row.sha256 } &&
                 (r == RpgStore.IdentityResult.SAVED)) attached++

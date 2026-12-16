@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,7 +106,7 @@ private object BossArt {
 private object PaidBossArt {
     private val cache = LruCache<String, ImageBitmap>(6)
     suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
-        val key = "$kind:$n"
+        val key = "${com.hobbies.tracker.generation.PaidImport.imports.value}:$kind:$n"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             val f = runCatching { com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull() ?: return@withContext null
@@ -123,7 +124,8 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val ctx = LocalContext.current
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
     val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
-    val paid by produceState<ImageBitmap?>(null, kind, pn) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
+    val imported by com.hobbies.tracker.generation.PaidImport.imports.collectAsState()
+    val paid by produceState<ImageBitmap?>(null, kind, pn, imported) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
     val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
     Box(modifier.background(C.Line)) {
         val pp = paid

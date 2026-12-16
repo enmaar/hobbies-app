@@ -289,6 +289,15 @@ object Wardrobe {
      */
     fun heroKey(st: RpgState) = if (KEY.matches(st.wardrobe.key)) "wardrobe-k:${st.wardrobe.key}" else legacyKey(st)
 
+    /**
+     * Review r1: the key for trigger [t] of version [v]: the one its existing look was made with (a look from before D382
+     * keeps its legacy key, so its job and picture keep their names and nothing is asked twice), else [heroKey].
+     */
+    fun keyFor(st: RpgState, v: Int, t: String, kept: List<String> = emptyList()): String {
+        val look = st.wardrobe.looks.firstOrNull { it.identityV == v && it.trigger == t } ?: return heroKey(st)
+        return keys(st, kept).firstOrNull { lookId(it, st.identity.id, v, t) == look.id } ?: heroKey(st)
+    }
+
     private fun hmac(key: String, msg: String): String =
         Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256")) }
             .doFinal(msg.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
