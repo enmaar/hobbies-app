@@ -62,9 +62,9 @@ import com.hobbies.tracker.ui.theme.Space
  * P6-05p village proof (design `reports/P6-05-07_design.md` §3.1, D255/D256) on a Hobbies Test-only page (Settings ›
  * About › Village test). Everything is in memory only: never saved, never in a backup or sync, nothing paid or sent,
  * and no reward code reads it.
- * - **Map** (D258 = B, owner 2026-12-16, the default): one illustrated map; tap a place to select it, the camera pushes
+ * - **Map** (D258 = A, owner 2026-12-16: map and walking village both, the default view): one illustrated map; tap a place to select it, the camera pushes
  *   in gently and the card under the picture offers its screen. Locked places stay dark in fog with no name.
- * - **Walking strip** (the option not chosen, kept for comparison): a village three screens wide, tap to walk, the
+ * - **Walking strip** (D258 = A, owner 2026-12-16 00:47 UTC: kept beside the map): a village three screens wide, tap to walk, the
  *   camera and two companions follow.
  * Chips switch the sky, weather, look, crowd size (synthetic 100/300/500 spirits for the frame-time numbers) and the
  * gate's lock. "Who is here" lists every entity (C06: nothing is reachable only by the picture).
@@ -72,7 +72,7 @@ import com.hobbies.tracker.ui.theme.Space
 object VillageProof {
     val allowed: Boolean get() = BuildConfig.IS_TEST
 
-    enum class Mode(val label: String) { MAP("Map (chosen)"), STRIP("Walking strip") }
+    enum class Mode(val label: String) { MAP("Map"), STRIP("Walking village") }
 
     var mode by mutableStateOf(Mode.MAP)
     var sky by mutableStateOf<String?>("dusk")

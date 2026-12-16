@@ -4005,9 +4005,9 @@ echo "P4-SAFE device checks failed: $psafe_fail"
 crashes=$((crashes + psafe_fail))
 fi
 if smoke_want "P6-05p"; then
-step "P6-05p village proof: the illustrated village map (D258 = B) and the walking strip (D255/D256), Hobbies Test only"
+step "P6-05p village proof: the illustrated village map and the walking village (D258 = A) (D255/D256), Hobbies Test only"
 # A Hobbies Test-only page (Settings > About > Village test), in memory only: nothing saved, paid, synced or sent.
-# Checks: the map (default, D258 = B) is built from existing painted art (east gate = P4-10 lab picture), it draws while
+# Checks: the map (default view, D258 = A) is built from existing painted art (east gate = P4-10 lab picture), it draws while
 # on screen and stops off screen, a tap on a place selects it and the camera zooms in, a tap on the sky clears it,
 # locked places show no name, every entity is a row in "Who is here" and the search finds one, the walking strip still
 # works (walk, camera, 500 spirits culled), Motion Off and calm hours (Reduced) give a still frame, +1 still works.
