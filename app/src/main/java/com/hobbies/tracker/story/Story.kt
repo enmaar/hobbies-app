@@ -58,6 +58,13 @@ object Story {
         }
     }
 
+    /**
+     * P6-04a: the locked names and phrases ([DraftCheck.lockedPhrases]), for the talk check only: a line that contains
+     * one is refused. Never shown, sent or stored. A phone without a story has none.
+     */
+    suspend fun lockedPhrases(c: Context): List<String> = if (!exists(c)) emptyList()
+        else fixedCodes { DraftCheck.lockedPhrases(lock.withLock { store(c).read() }) }
+
     /** Errors leave the story package as fixed codes only (a database or decoder message could quote story text). */
     private inline fun <T> fixedCodes(block: () -> T): T = try { block() } catch (e: StoryError) { throw e }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("io") }
