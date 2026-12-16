@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
@@ -68,29 +71,48 @@ fun Modifier.glow(color: Color, radius: Dp = 24.dp, alpha: Float = 0.35f): Modif
 fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp) {
     // B16: the bar fills smoothly; shorter when calm, instant with Motion Off (in-app or Android's Remove animations).
     val ms = com.hobbies.tracker.ui.fx.HeroMotion.barFillMs(com.hobbies.tracker.ui.fx.LocalMotion.current)
-    val anim by animateFloatAsState(fraction ?: 0f, if (ms == 0) snap() else tween(ms), label = "bar")
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))) {
+    val anim = animateFloatAsState(fraction ?: 0f, if (ms == 0) snap() else tween(ms), label = "bar")
+    // P7-09d (A11Y-10): TalkBack hears how far along the bar is (or "in progress" when the total is unknown).
+    val range = glowBarRange(fraction)
+    Box(
+        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))
+            .semantics { progressBarRangeInfo = range }
+    ) {
         if (fraction != null) {
+            // P7-09d (PERF-10): the moving fill is read while drawing, so the fill animation redraws without recomposing.
             Box(
-                Modifier.fillMaxWidth(anim.coerceAtLeast(0.02f)).fillMaxSize().clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color)))
+                Modifier.fillMaxSize().drawBehind {
+                    val f = anim.value
+                    if (f.isNaN()) return@drawBehind
+                    val w = size.width * f.coerceIn(0.02f, 1f)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color), startX = 0f, endX = w),
+                        size = Size(w, size.height),
+                        cornerRadius = CornerRadius(size.height / 2),
+                    )
+                }
             )
         } else if (com.hobbies.tracker.ui.fx.LocalMotion.current != com.hobbies.tracker.ui.fx.MotionLevel.FULL) {
             // B12: Reduced or Off motion: a still, faint stub instead of the moving shimmer.
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent))))
         } else {
             val t = rememberInfiniteTransition(label = "s")
-            val x by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "x")
+            val x = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "x")
+            // P7-09d (PERF-10): the shimmer position is read in the draw phase only (no recomposition every frame).
             Box(
-                Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent, x to color.copy(alpha = 0.45f), 1f to Color.Transparent
-                    )
-                )
+                Modifier.fillMaxSize().drawBehind {
+                    val p = x.value.coerceIn(0f, 1f)
+                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, p to color.copy(alpha = 0.45f), 1f to Color.Transparent))
+                }
             )
         }
     }
 }
+
+/** P7-09d (A11Y-10): what a [GlowBar] tells TalkBack; null (unknown total) is an indeterminate bar. */
+internal fun glowBarRange(fraction: Float?): ProgressBarRangeInfo =
+    if (fraction == null || fraction.isNaN()) ProgressBarRangeInfo.Indeterminate
+    else ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
 
 /**
  * P5-12 (B33-T04, rest of O05/DEF-17): the title card -> detail route. The NavHost sits in a shared-transition layout;

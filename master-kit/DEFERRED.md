@@ -924,3 +924,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | ID | Finding | Sev | Target |
 |---|---|---|---|
 | A-1 / B-3 | The number gates in `smoke.sh` (`>= 190/228/333`, `< 256`) and `0070-B20.sh` still assume tag numbers form one app line; D540 filters only lab lines that split off before P4-11. A lab branch cut after P4-11 that lacks a later-gated hook would slip through. Use "candidate is an ancestor of integration or contains its merge-base with HEAD", or one anchor commit per highest gate. | L | Next smoke.sh tooling pass |
+
+## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| scope (D556 pick 4) | A11Y-5 outside the title page: roles/click labels/selected state in `Library.kt`, `Hero.kt`, `Sheets.kt`, `InterceptActivity.kt` and the `BossDefeated.kt` rating stars (`stateDescription`) | L | P7-09 proper, after #149/#155 merge |
+| scope (D556 pick 4) | A11Y-6 in `Library.kt` (switch rows read twice) and A11Y-11 (Stats weekday column fixed 30×120 dp, `maxLines = 1` titles) | L | P7-09 proper, after #155 merges |
+| scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition) and PERF-7 rest (widgets' own snapshot collectors and forced updates) | L | P7-09 proper |
+

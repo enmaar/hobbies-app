@@ -143,15 +143,8 @@ fun FitnessHubCards() {
         }
         val levels = v.levelCards(com.hobbies.tracker.fitness.FitnessIds.HABIT)
         if (levels.isNotEmpty()) Text("Private level-ups: " + levels.takeLast(5).joinToString(" · ") { "Level $it" }, color = C.Muted, fontSize = 13.sp)
-        // A calm month view: a soft dot on visit days only.
-        val first = today.withDayOfMonth(1)
-        FlowRow(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 7) {
-            (0 until today.lengthOfMonth()).forEach { i ->
-                val d: LocalDate = first.plusDays(i.toLong())
-                Box(Modifier.size(22.dp).clip(CircleShape).background(if (d in fv.visits) SOFT.copy(alpha = 0.45f) else C.Surface2),
-                    contentAlignment = Alignment.Center) { Text("${d.dayOfMonth}", color = C.Faint, fontSize = 9.sp) }
-            }
-        }
+        // A calm month view: a soft dot on visit days only (P7-09d: ring + one spoken summary).
+        com.hobbies.tracker.ui.components.MonthDots(today, fv.visits.keys, SOFT, "gym visits")
     }
 }
 

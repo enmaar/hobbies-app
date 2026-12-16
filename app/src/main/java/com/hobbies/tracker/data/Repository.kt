@@ -54,6 +54,8 @@ class Repository(
     val allItems: Flow<List<Item>> = items.all()
     val activeItems: Flow<List<Item>> = items.active()
     val allLogs: Flow<List<LogEntry>> = logs.all()
+    /** P7-09d (PERF-9): only [itemId]'s logs, for the title page (not the whole table). */
+    fun logsFor(itemId: Long): Flow<List<LogEntry>> = logs.forItem(itemId)
     /** The hero's state, read when collected (the hero store is made after this repository). */
     private val heroFlow: Flow<com.hobbies.tracker.rpg.RpgState?> = kotlinx.coroutines.flow.flow {
         val app = context.applicationContext as? com.hobbies.tracker.HobbiesApp

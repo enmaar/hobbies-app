@@ -197,15 +197,8 @@ private fun StatsCard(today: LocalDate) {
         CardTitle("Your prayers", null)
         Text("This week ${st.week} · this month ${st.month} · all time ${st.all}", color = C.Text, fontSize = 14.sp)
         if (st.completeDaysThisMonth > 0) Text("Full days this month: ${st.completeDaysThisMonth}", color = C.Muted, fontSize = 13.sp)
-        // A calm month view: a soft dot on days with a mark, nothing on the others.
-        val first = today.withDayOfMonth(1)
-        FlowRow(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 7) {
-            (0 until today.lengthOfMonth()).forEach { i ->
-                val d = first.plusDays(i.toLong())
-                Box(Modifier.size(22.dp).clip(CircleShape).background(if (d in st.markedDates) Color(0xFF9BE38B).copy(alpha = 0.45f) else C.Surface2),
-                    contentAlignment = Alignment.Center) { Text("${d.dayOfMonth}", color = C.Faint, fontSize = 9.sp) }
-            }
-        }
+        // A calm month view: a soft dot on days with a mark, nothing on the others (P7-09d: ring + one spoken summary).
+        com.hobbies.tracker.ui.components.MonthDots(today, st.markedDates, Color(0xFF9BE38B), "prayer marks")
     }
 }
 

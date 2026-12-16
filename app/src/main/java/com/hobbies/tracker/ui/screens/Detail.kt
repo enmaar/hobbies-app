@@ -32,6 +32,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.stateDescription
 import com.hobbies.tracker.data.Place
 import androidx.compose.material.icons.filled.Delete
@@ -150,7 +156,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                             Text(
                                 if (i.isFavorite) "★ Favourite" else "☆ Favourite",
                                 color = if (i.isFavorite) C.Amber else C.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { scope.launch { repo.toggleFavorite(i.id) } }
+                                // P7-09d (A11Y-5): a real on/off toggle with a 48 dp touch area (the chip itself keeps its look).
+                                modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50))
+                                    .toggleable(value = i.isFavorite, role = Role.Switch) { scope.launch { repo.toggleFavorite(i.id) } }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                                     .semantics { stateDescription = if (i.isFavorite) "Favourite" else "Not a favourite" },
                             )
@@ -297,11 +305,11 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
 
                 // B17: rating, note and favourite quote (also for B38's Trophy room); editable any time, never touches rewards.
                 if (i.status == Status.FINISHED || i.rating != null || i.note != null || i.quoteText != null) {
-                    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.clickable { memories = true }) {
+                    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.clickable(onClickLabel = "Edit your verdict", role = Role.Button) { memories = true }) {
                         Column(Modifier.padding(16.dp).fillMaxWidth()) {
                             Text("YOUR VERDICT · EDIT", style = MaterialTheme.typography.labelSmall, color = C.Faint)
                             Spacer(Modifier.height(6.dp))
-                            i.rating?.let { r -> Text("★".repeat(r) + "☆".repeat(5 - r), color = C.Amber, fontSize = 24.sp) }
+                            i.rating?.let { r -> Text("★".repeat(r) + "☆".repeat(5 - r), color = C.Amber, fontSize = 24.sp, modifier = Modifier.semantics { contentDescription = "Rated $r of 5" }) }
                             i.note?.let { n -> Text("“$n”", color = C.Text) }
                             i.quoteText?.let { q -> Text("❝ $q ❞", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
                             if (i.rating == null && i.note == null && i.quoteText == null) Text("Add a rating, a note or a favourite quote", color = C.Muted, fontSize = 14.sp)
@@ -314,7 +322,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 val records = runs?.records.orEmpty().filter { !it.withdrawn }
                 if (records.isNotEmpty() || (runs?.run ?: 1) > 1) HistoryCard(records, runs?.run ?: 1, i)
                 i.description?.let { d ->
-                    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.animateContentSize().clickable { expanded = !expanded }) {
+                    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.animateContentSize()
+                        .clickable(onClickLabel = if (expanded) "Show less" else "Show more", role = Role.Button) { expanded = !expanded }
+                        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }) {
                         Column(Modifier.padding(16.dp)) {
                             Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = C.Faint)
                             Spacer(Modifier.height(6.dp))
@@ -340,8 +350,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
             Column {
                 Text("Its progress will be removed. Rewards you earned stay.")
                 // B21 (D69): finished runs stay in your history unless you choose otherwise.
-                Row(Modifier.fillMaxWidth().clickable { eraseHistory = !eraseHistory }.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Checkbox(checked = eraseHistory, onCheckedChange = { eraseHistory = it })
+                // P7-09d (A11Y-6): the row is the one checkbox (read once, with its role); the box itself only shows the state.
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp).toggleable(value = eraseHistory, role = Role.Checkbox) { eraseHistory = it }, verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = eraseHistory, onCheckedChange = null)
                     Text("Also erase its finished history", color = C.Text)
                 }
             }
@@ -418,7 +429,7 @@ private fun StatusPill(i: Item) {
 
 @Composable
 private fun ActionRow(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = tint.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
         Text(label, color = tint)
@@ -483,13 +494,17 @@ internal fun withEpisodesThisSeason(i: Item, n: Int?): Item {
 private fun Stepper(label: String, value: Int, accent: Color, step: Int = 1, min: Int = 0, max: Int = 100000, onChange: (Int) -> Unit) {
     Column {
         Text(label, color = C.Faint, fontSize = 12.sp)
-        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(C.Surface2), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onChange((value - step).coerceIn(min, max)) }) { Icon(Icons.Filled.Remove, "Less", tint = C.Muted) }
-            Text("$value", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            IconButton(onClick = { onChange((value + step).coerceIn(min, max)) }) { Icon(Icons.Filled.Add, "More", tint = accent) }
+        // P7-09d (A11Y-7): the buttons name the field ("Less Chapter") and the row says its value ("Chapter 12").
+        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(C.Surface2).semantics { stateDescription = "$label $value" }, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange((value - step).coerceIn(min, max)) }) { Icon(Icons.Filled.Remove, stepperLabel("Less", label), tint = C.Muted) }
+            Text("$value", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.widthIn(min = 48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+            IconButton(onClick = { onChange((value + step).coerceIn(min, max)) }) { Icon(Icons.Filled.Add, stepperLabel("More", label), tint = accent) }
         }
     }
 }
+
+/** P7-09d (A11Y-7): the spoken name of a Detail stepper button, e.g. "More Chapter", "Less % read". */
+internal fun stepperLabel(dir: String, label: String): String = "$dir $label"
 
 @Composable
 private fun NumberField(label: String, value: Int?, onChange: (Int?) -> Unit) {

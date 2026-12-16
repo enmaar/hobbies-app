@@ -78,25 +78,33 @@ object WidgetData {
 
     private suspend fun build(c: Context, snap: Snapshot, settings: Settings): WidgetState {
         val active = snap.items.filter { it.status == Status.ACTIVE }
-        val covers = active.associate { it.id to (it.coverUrl ?: it.bannerUrl)?.let { u -> CoverCache.get(c, u) } }
-        val blurred = covers.mapValues { (_, b) -> b?.let(CoverCache::blur) }
+        val urls = active.associate { it.id to (it.coverUrl ?: it.bannerUrl) }
+        val covers = urls.mapValues { (_, u) -> u?.let { CoverCache.get(c, it) } }
+        // P7-09d (PERF-7): the soft backdrop is made once per cover, not again on every widget build.
+        val blurred = urls.mapValues { (id, u) -> u?.let { url -> covers[id]?.let { b -> CoverCache.blurFor(url, b) } } }
         return WidgetState(active, snap, settings, covers, blurred, LocalDateTime.now())
     }
 }
 
 /** Covers are kept on the phone, so the widget still looks good without internet. */
 object CoverCache {
-    private val mem = HashMap<String, Bitmap>()
+    /** P7-09d (PERF-7): covers kept in memory, bounded by size (a cover is ~135 KB, so about 60 fit), not an endless map. */
+    internal const val MEM_BYTES = 8 * 1024 * 1024
+    private val mem = object : android.util.LruCache<String, Bitmap>(MEM_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    /** P7-09d (PERF-7): blurred backdrops by cover address, also bounded (each is tiny). */
+    private val blurs = android.util.LruCache<String, Pair<Int, Bitmap>>(64)
     private var loader: ImageLoader? = null
 
     private fun key(url: String): String = MessageDigest.getInstance("MD5").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
     suspend fun get(c: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
-        synchronized(mem) { mem[url] }?.let { return@withContext it }
+        mem.get(url)?.let { return@withContext it }
         val dir = File(c.filesDir, "covers").apply { mkdirs() }
         val file = File(dir, key(url) + ".png")
         if (file.exists()) {
-            BitmapFactory.decodeFile(file.path)?.let { b -> synchronized(mem) { mem[url] = b }; return@withContext b }
+            BitmapFactory.decodeFile(file.path)?.let { b -> mem.put(url, b); return@withContext b }
         }
         val l = loader ?: ImageLoader(c.applicationContext).also { loader = it }
         val bmp = runCatching {
@@ -104,7 +112,7 @@ object CoverCache {
             ((l.execute(req) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
         }.getOrNull()?.let { centerCrop(it, 150, 225) } ?: return@withContext null
         runCatching { file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-        synchronized(mem) { mem[url] = bmp }
+        mem.put(url, bmp)
         bmp
     }
 
@@ -115,6 +123,14 @@ object CoverCache {
         val x = (src.width - sw) / 2
         val y = (src.height - sh) / 2
         return Bitmap.createScaledBitmap(Bitmap.createBitmap(src, x, y, sw, sh), w, h, true)
+    }
+
+    /** [blur] of [src], remembered for [url] while it is the same cover picture (a new download makes a new one). */
+    fun blurFor(url: String, src: Bitmap): Bitmap {
+        // Keyed by the cover's identity, not the cover itself, so this cache never keeps an evicted cover alive.
+        val id = System.identityHashCode(src)
+        blurs.get(url)?.let { (from, b) -> if (from == id) return b }
+        return blur(src).also { blurs.put(url, id to it) }
     }
 
     /** A tiny version that the launcher stretches into a soft, blurry backdrop. */
