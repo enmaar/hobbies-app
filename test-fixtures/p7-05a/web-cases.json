@@ -1,0 +1,1175 @@
+{
+ "about": "P7-05a shared cases: the phone (P705aFixtureTest) and the web (scripts/web-parity-check.mjs) must give these answers.",
+ "look": [
+  {
+   "prefs": {},
+   "recommended": null,
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.density": "COMPACT",
+    "ui.textSize": "LARGEST",
+    "ui.covers": false,
+    "ui.accent": "ROSE",
+    "ui.startTab": "LIBRARY"
+   },
+   "recommended": "DECK",
+   "ui": {
+    "density": "COMPACT",
+    "textSize": "LARGEST",
+    "covers": false,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "ROSE",
+    "startTab": "LIBRARY",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "DECK",
+    "CAR",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.density": "HUGE",
+    "ui.accent": 3,
+    "ui.covers": "false",
+    "ui.homeOrder": "PINNED"
+   },
+   "recommended": "KOBO",
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": false,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "PINNED",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.momentOrder": [
+     "BEDTIME",
+     "DECK",
+     "DECK",
+     "NOPE"
+    ],
+    "ui.hidden.QUICK": true,
+    "ui.hidden.CAR": "true"
+   },
+   "recommended": "BEDTIME",
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "BEDTIME",
+     "DECK",
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "BIG_SCREEN"
+    ],
+    "hidden": [
+     "CAR",
+     "QUICK"
+    ],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "BEDTIME",
+    "DECK",
+    "BIG_SCREEN"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.hidden.CAR": true,
+    "ui.hidden.QUICK": true,
+    "ui.hidden.DECK": true,
+    "ui.hidden.BIG_SCREEN": true,
+    "ui.hidden.BEDTIME": true
+   },
+   "recommended": null,
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.hidden.CAR": true,
+    "ui.hidden.QUICK": true,
+    "ui.hidden.DECK": true,
+    "ui.hidden.BIG_SCREEN": true,
+    "ui.momentOn.KOBO": true,
+    "ui.hidden.KOBO": false
+   },
+   "recommended": "KOBO",
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [
+     "CAR",
+     "QUICK",
+     "DECK",
+     "BIG_SCREEN"
+    ],
+    "smartWhatNow": true,
+    "kobo": true
+   },
+   "visible": [
+    "KOBO",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.momentOn.KOBO": true,
+    "ui.homeOrder": "SMART",
+    "ui.momentOrder": [
+     "QUICK"
+    ]
+   },
+   "recommended": "DECK",
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "QUICK",
+     "CAR",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": true
+   },
+   "visible": [
+    "DECK",
+    "QUICK",
+    "CAR",
+    "KOBO",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui": {
+     "density": "LARGE",
+     "kobo": true,
+     "hidden": [
+      "DECK"
+     ]
+    }
+   },
+   "recommended": "QUICK",
+   "ui": {
+    "density": "LARGE",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [
+     "DECK"
+    ],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "QUICK",
+    "CAR",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui": {
+     "momentOrder": [
+      "DECK"
+     ]
+    },
+    "dailyGoal": 3
+   },
+   "recommended": "BEDTIME",
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "DECK",
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "BEDTIME",
+    "DECK",
+    "CAR",
+    "QUICK",
+    "BIG_SCREEN"
+   ]
+  },
+  {
+   "prefs": {
+    "ui.smartWhatNow": false,
+    "ui.motion": "OFF",
+    "ui.holo": "SOFT",
+    "ui.textSize": "SMALLER"
+   },
+   "recommended": "CAR",
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "SMALLER",
+    "covers": true,
+    "motion": "OFF",
+    "holo": "SOFT",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": false,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui": {
+     "density": 5,
+     "accent": "ROSE"
+    }
+   },
+   "recommended": null,
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "ROSE",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui": {
+     "covers": "false",
+     "textSize": "LARGER"
+    }
+   },
+   "recommended": null,
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "LARGER",
+    "covers": false,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  },
+  {
+   "prefs": {
+    "ui": {
+     "hidden": "DECK",
+     "accent": "ROSE"
+    }
+   },
+   "recommended": null,
+   "ui": {
+    "density": "NORMAL",
+    "textSize": "DEFAULT",
+    "covers": true,
+    "motion": "FULL",
+    "holo": "FULL",
+    "accent": "VIOLET",
+    "startTab": "HOME",
+    "homeOrder": "SMART",
+    "momentOrder": [
+     "CAR",
+     "QUICK",
+     "KOBO",
+     "DECK",
+     "BIG_SCREEN",
+     "BEDTIME"
+    ],
+    "hidden": [],
+    "smartWhatNow": true,
+    "kobo": false
+   },
+   "visible": [
+    "CAR",
+    "QUICK",
+    "DECK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ]
+  }
+ ],
+ "library": {
+  "items": [
+   {
+    "id": 1,
+    "title": "Pokémon Red",
+    "type": "GAME",
+    "moment": "DECK",
+    "status": "ACTIVE",
+    "queueOrder": 0,
+    "addedAt": 1700000001000,
+    "creator": "Game Freak",
+    "lastActivityAt": 1700500000000,
+    "rating": 4,
+    "linkSource": "steam"
+   },
+   {
+    "id": 2,
+    "title": "The Witcher 3: Wild Hunt",
+    "type": "GAME",
+    "moment": "DECK",
+    "status": "UP_NEXT",
+    "queueOrder": 2,
+    "addedAt": 1700000002000,
+    "favorite": true,
+    "tags": "Intense,epic"
+   },
+   {
+    "id": 3,
+    "title": "elden ring",
+    "type": "GAME",
+    "moment": "DECK",
+    "status": "UP_NEXT",
+    "queueOrder": 1,
+    "addedAt": 1700000003000,
+    "tags": "intense"
+   },
+   {
+    "id": 4,
+    "title": "One Piece",
+    "type": "MANGA",
+    "moment": "QUICK",
+    "status": "ACTIVE",
+    "queueOrder": 0,
+    "addedAt": 1700000004000,
+    "note": "Wano arc",
+    "startedAt": 1700400000000
+   },
+   {
+    "id": 5,
+    "title": "Frieren",
+    "type": "ANIME",
+    "moment": "BEDTIME",
+    "status": "ON_HOLD",
+    "queueOrder": 0,
+    "addedAt": 1700000005000,
+    "shelf": "SOMEDAY",
+    "tags": "cozy, comfort rewatch",
+    "favorite": false
+   },
+   {
+    "id": 6,
+    "title": "Dune",
+    "type": "AUDIOBOOK",
+    "moment": "CAR",
+    "status": "FINISHED",
+    "queueOrder": 0,
+    "addedAt": 1700000006000,
+    "finishedAt": 1700600000000,
+    "rating": 5,
+    "quote": "Fear is the mind-killer."
+   },
+   {
+    "id": 7,
+    "title": "Berserk",
+    "type": "MANGA",
+    "moment": "QUICK",
+    "status": "ON_HOLD",
+    "queueOrder": 0,
+    "addedAt": 1700000007000,
+    "shelf": "CAUGHT_UP",
+    "lastActivityAt": 1700550000000
+   },
+   {
+    "id": 8,
+    "title": "Hades",
+    "type": "GAME",
+    "moment": "BIG_SCREEN",
+    "status": "ON_HOLD",
+    "queueOrder": 0,
+    "addedAt": 1700000008000,
+    "shelf": "ABANDONED",
+    "rating": 2,
+    "linkSource": "psn"
+   },
+   {
+    "id": 9,
+    "title": "Severance",
+    "type": "SERIES",
+    "moment": "BEDTIME",
+    "status": "ON_HOLD",
+    "queueOrder": 0,
+    "addedAt": 1700000009000,
+    "shelf": null,
+    "lastActivityAt": 1700300000000
+   },
+   {
+    "id": 10,
+    "title": "Project Hail Mary",
+    "type": "EBOOK",
+    "moment": "KOBO",
+    "status": "ON_HOLD",
+    "queueOrder": 0,
+    "addedAt": 1700000010000,
+    "shelf": "ARCHIVED_PICK",
+    "favorite": true
+   },
+   {
+    "id": 11,
+    "title": "Andor",
+    "type": "SERIES",
+    "moment": "BEDTIME",
+    "status": "FINISHED",
+    "queueOrder": 0,
+    "addedAt": 1700000011000,
+    "finishedAt": 1700650000000,
+    "quote": "  "
+   },
+   {
+    "id": 12,
+    "title": "apex",
+    "type": "GAME",
+    "moment": "BIG_SCREEN",
+    "status": "UP_NEXT",
+    "queueOrder": 0,
+    "addedAt": 1700000012000,
+    "linkSource": "itch",
+    "creator": "Respawn"
+   },
+   {
+    "id": 13,
+    "title": "Ápex Legends",
+    "type": "GAME",
+    "moment": "DECK",
+    "status": "UP_NEXT",
+    "queueOrder": 2,
+    "addedAt": 1690000000000
+   }
+  ],
+  "cases": [
+   {
+    "filter": {},
+    "ids": [
+     4,
+     1,
+     3,
+     13,
+     2,
+     12,
+     5,
+     9,
+     7,
+     8,
+     11,
+     6,
+     10
+    ]
+   },
+   {
+    "filter": {
+     "sort": "RECENT"
+    },
+    "ids": [
+     11,
+     6,
+     7,
+     1,
+     4,
+     9,
+     12,
+     10,
+     8,
+     5,
+     3,
+     2,
+     13
+    ]
+   },
+   {
+    "filter": {
+     "sort": "ADDED"
+    },
+    "ids": [
+     12,
+     11,
+     10,
+     9,
+     8,
+     7,
+     6,
+     5,
+     4,
+     3,
+     2,
+     1,
+     13
+    ]
+   },
+   {
+    "filter": {
+     "sort": "TITLE"
+    },
+    "ids": [
+     11,
+     12,
+     7,
+     6,
+     3,
+     5,
+     8,
+     4,
+     1,
+     10,
+     9,
+     2,
+     13
+    ]
+   },
+   {
+    "filter": {
+     "sort": "RATING"
+    },
+    "ids": [
+     6,
+     1,
+     8,
+     11,
+     12,
+     7,
+     3,
+     5,
+     4,
+     10,
+     9,
+     2,
+     13
+    ]
+   },
+   {
+    "filter": {
+     "text": "pokemon"
+    },
+    "ids": [
+     1
+    ]
+   },
+   {
+    "filter": {
+     "text": "  game   freak "
+    },
+    "ids": [
+     1
+    ]
+   },
+   {
+    "filter": {
+     "text": "mind-killer"
+    },
+    "ids": [
+     6
+    ]
+   },
+   {
+    "filter": {
+     "text": "comfort"
+    },
+    "ids": [
+     5
+    ]
+   },
+   {
+    "filter": {
+     "text": "wano",
+     "moment": "DECK"
+    },
+    "ids": [
+     4
+    ]
+   },
+   {
+    "filter": {
+     "moment": "DECK"
+    },
+    "ids": [
+     1,
+     3,
+     13,
+     2
+    ]
+   },
+   {
+    "filter": {
+     "moment": "QUICK",
+     "sort": "TITLE"
+    },
+    "ids": [
+     7,
+     4
+    ]
+   },
+   {
+    "filter": {
+     "places": [
+      "SOMEDAY"
+     ]
+    },
+    "ids": [
+     5
+    ]
+   },
+   {
+    "filter": {
+     "places": [
+      "CAUGHT_UP",
+      "ABANDONED"
+     ]
+    },
+    "ids": [
+     7,
+     8
+    ]
+   },
+   {
+    "filter": {
+     "places": [
+      "ARCHIVED"
+     ]
+    },
+    "ids": [
+     10
+    ]
+   },
+   {
+    "filter": {
+     "places": [
+      "PAUSED"
+     ]
+    },
+    "ids": [
+     9
+    ]
+   },
+   {
+    "filter": {
+     "types": [
+      "GAME"
+     ],
+     "sort": "TITLE"
+    },
+    "ids": [
+     12,
+     3,
+     8,
+     1,
+     2,
+     13
+    ]
+   },
+   {
+    "filter": {
+     "types": [
+      "ANIME",
+      "SERIES"
+     ]
+    },
+    "ids": [
+     5,
+     9,
+     11
+    ]
+   },
+   {
+    "filter": {
+     "platforms": [
+      "Steam",
+      "Itch"
+     ]
+    },
+    "ids": [
+     1,
+     12
+    ]
+   },
+   {
+    "filter": {
+     "platforms": [
+      "Not linked"
+     ],
+     "moment": "DECK"
+    },
+    "ids": [
+     3,
+     13,
+     2
+    ]
+   },
+   {
+    "filter": {
+     "tags": [
+      "intense"
+     ]
+    },
+    "ids": [
+     3,
+     2
+    ]
+   },
+   {
+    "filter": {
+     "tags": [
+      "cozy",
+      "epic"
+     ]
+    },
+    "ids": [
+     2,
+     5
+    ]
+   },
+   {
+    "filter": {
+     "favoritesOnly": true
+    },
+    "ids": [
+     2,
+     10
+    ]
+   },
+   {
+    "filter": {
+     "favoritesOnly": true,
+     "types": [
+      "GAME"
+     ]
+    },
+    "ids": [
+     2
+    ]
+   },
+   {
+    "filter": {
+     "text": "x-nothing"
+    },
+    "ids": []
+   },
+   {
+    "filter": {
+     "places": [
+      "FINISHED"
+     ],
+     "sort": "SMART"
+    },
+    "ids": [
+     11,
+     6
+    ]
+   }
+  ],
+  "platforms": [
+   "Itch",
+   "PlayStation",
+   "Steam",
+   "Not linked"
+  ]
+ },
+ "sameTitle": [
+  {
+   "a": "It",
+   "b": "It: Welcome to Derry",
+   "same": false
+  },
+  {
+   "a": "Dune: Part One",
+   "b": "Dune",
+   "same": true
+  },
+  {
+   "a": "The Witcher 3",
+   "b": "witcher 3",
+   "same": true
+  },
+  {
+   "a": "A Plague Tale",
+   "b": "plague tale",
+   "same": true
+  },
+  {
+   "a": "Pokémon",
+   "b": "POKEMON",
+   "same": true
+  },
+  {
+   "a": "Elden Ring",
+   "b": "Elden Ring: Shadow of the Erdtree",
+   "same": true
+  },
+  {
+   "a": "Nier (2010)",
+   "b": "NieR",
+   "same": true
+  },
+  {
+   "a": "Halo",
+   "b": "Halo 2",
+   "same": false
+  },
+  {
+   "a": "",
+   "b": "x",
+   "same": false
+  },
+  {
+   "a": "!!!",
+   "b": "???",
+   "same": false
+  },
+  {
+   "a": "Mass Effect – Legendary",
+   "b": "mass effect",
+   "same": true
+  },
+  {
+   "a": "Ⅻ Kingdoms",
+   "b": "12 kingdoms",
+   "same": false
+  },
+  {
+   "a": "Anime",
+   "b": "an ime",
+   "same": false
+  },
+  {
+   "a": "Dune: Part Two",
+   "b": "Dun",
+   "same": false
+  },
+  {
+   "a": "Dun: Part Two",
+   "b": "Dun",
+   "same": false
+  },
+  {
+   "a": "Dun: Part Two",
+   "b": "Dun: Other",
+   "same": false
+  }
+ ],
+ "norm": [
+  {
+   "s": "The Witcher 3: Wild Hunt",
+   "norm": "witcher3wildhunt"
+  },
+  {
+   "s": "Pokémon",
+   "norm": "pokemon"
+  },
+  {
+   "s": "ﬁnal fantasy",
+   "norm": "finalfantasy"
+  },
+  {
+   "s": "An Apple",
+   "norm": "apple"
+  },
+  {
+   "s": "the",
+   "norm": "the"
+  },
+  {
+   "s": "Ⅻ",
+   "norm": "xii"
+  },
+  {
+   "s": "Œuvre",
+   "norm": "œuvre"
+  },
+  {
+   "s": "  The  Last of Us ",
+   "norm": "thelastofus"
+  }
+ ],
+ "tags": [
+  {
+   "stored": "Cozy, Comfort  Rewatch,,cozy",
+   "parsed": [
+    "cozy",
+    "comfort rewatch"
+   ]
+  },
+  {
+   "stored": " a,b,c,d,e,f,g,h,i,j",
+   "parsed": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h"
+   ]
+  },
+  {
+   "stored": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,  y\t z ",
+   "parsed": [
+    "xxxxxxxxxxxxxxxxxxxxxxxx",
+    "y z"
+   ]
+  },
+  {
+   "stored": "",
+   "parsed": []
+  },
+  {
+   "stored": null,
+   "parsed": []
+  },
+  {
+   "stored": "INTENSE",
+   "parsed": [
+    "intense"
+   ]
+  }
+ ],
+ "backToUpNext": [
+  {
+   "id": 5,
+   "top": false,
+   "expect": {
+    "status": "UP_NEXT",
+    "shelf": "",
+    "queueOrder": 1,
+    "finishedAt": null
+   }
+  },
+  {
+   "id": 7,
+   "top": true,
+   "expect": {
+    "status": "UP_NEXT",
+    "shelf": "",
+    "queueOrder": -1,
+    "finishedAt": null
+   }
+  },
+  {
+   "id": 9,
+   "top": false,
+   "expect": {
+    "status": "UP_NEXT",
+    "shelf": null,
+    "queueOrder": 1,
+    "finishedAt": null
+   }
+  },
+  {
+   "id": 8,
+   "top": false,
+   "expect": {
+    "status": "UP_NEXT",
+    "shelf": "",
+    "queueOrder": 1,
+    "finishedAt": null
+   }
+  }
+ ]
+}

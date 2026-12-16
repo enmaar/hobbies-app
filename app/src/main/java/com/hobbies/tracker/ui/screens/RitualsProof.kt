@@ -228,11 +228,11 @@ private fun NowCard() {
         GroupLabel("Try another moment")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xxs), verticalAlignment = Alignment.CenterVertically) {
             val cur = p.clockMin ?: (t.hour * 60 + t.minute)
-            TextAction("−1 h", { p.clockMin = Math.floorMod(cur - 60, 24 * 60) })
-            TextAction("−15 min", { p.clockMin = Math.floorMod(cur - 15, 24 * 60) })
-            TextAction("+15 min", { p.clockMin = Math.floorMod(cur + 15, 24 * 60) })
-            TextAction("+1 h", { p.clockMin = Math.floorMod(cur + 60, 24 * 60) })
-            if (p.clockMin != null) TextAction("Now", { p.clockMin = null })
+            TextAction("−1h", { p.clockMin = Math.floorMod(cur - 60, 24 * 60) }, description = "One hour earlier")
+            TextAction("−15", { p.clockMin = Math.floorMod(cur - 15, 24 * 60) }, description = "15 minutes earlier")
+            TextAction("+15", { p.clockMin = Math.floorMod(cur + 15, 24 * 60) }, description = "15 minutes later")
+            TextAction("+1h", { p.clockMin = Math.floorMod(cur + 60, 24 * 60) }, description = "One hour later")
+            if (p.clockMin != null) TextAction("Now", { p.clockMin = null }, description = "Back to the real time")
         }
         SwitchRow("Pretend I'm driving", if (p.realDriving) "You are driving now (from the app)" else null, p.driving) { p.driving = it }
         SwitchRow("Notifications allowed", if (!p.realCanNotify) "Android has them off for Hobbies Test" else null, p.canNotify) { p.canNotify = it }
