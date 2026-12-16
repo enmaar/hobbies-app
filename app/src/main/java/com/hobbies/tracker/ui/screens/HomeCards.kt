@@ -210,7 +210,7 @@ fun ProgressBarLine(v: ProgressView, accent: Color, height: androidx.compose.ui.
                     x += r * 4
                 }
             }
-        } else GlowBar(v.fraction, accent, height = height)
+        } else GlowBar(v.fraction, accent, height = height, announce = false) // P7-09d: the merged line already says the %
         // The words only where the bar alone could mislead: unknown, not started, or (B13 closeout) a show with a
         // separate whole-series line, where the bar says "This season (S2): …" so the two figures can't be mixed up.
         if (caption && (v.completion != Completion.KNOWN || v.extra?.startsWith("Whole series") == true)) Text(
