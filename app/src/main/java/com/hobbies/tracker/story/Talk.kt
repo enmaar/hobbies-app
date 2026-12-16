@@ -40,6 +40,11 @@ object Talk {
     /** The game master's reward words plus guilt words (P5-02c list + §3.2). */
     private val banned = Regex("\\b(xp|gold|loot|stickers?|shards?|levels?|rewards?|claims?|bonus|unlock(s|ed)?|pay(s|out)?|coins?|lonely|miss(ed)? you|abandon(ed)?|disappointed|you forgot|where were you|guilt)\\b", RegexOption.IGNORE_CASE)
 
+    private val placeholder = Regex("\\{[a-z]+\\}")
+
+    /** P6-04a: true when [s] would trip the reward/guilt check (a title or name like "Gold Rush" is left out instead). */
+    fun bannedWords(s: String) = banned.containsMatchIn(s)
+
     private fun fill(t: String, c: Context, extra: Map<String, String> = emptyMap()): String {
         var s = t.replace("{hero}", c.hero).replace("{companion}", c.companion)
         c.title?.let { s = s.replace("{title}", it) }; c.boss?.let { s = s.replace("{boss}", it) }
@@ -77,7 +82,7 @@ object Talk {
     /** Mode 2: the question bubbles the visible data can answer right now (a future question is always offered: it deflects). */
     fun bubbles(c: Context): List<String> = buildList {
         if (c.view.facts.any { it.kind == "place" }) add("ask.where")
-        if (c.title != null) { add("ask.who.companion"); add("ask.title") }
+        if (c.title != null) { if (c.companion.isNotBlank()) add("ask.who.companion"); add("ask.title") }
         if (c.view.facts.any { it.kind == "event" || it.kind == "character" }) add("ask.recap")
         if (c.boss != null) add("ask.boss")
         if (c.legends.isNotEmpty()) add("ask.legend")
@@ -138,6 +143,8 @@ object Talk {
         if (s == null) return null
         val t = s.text.trim()
         if (t.isEmpty() || t.length > MAX_LINE || '\n' in t || banned.containsMatchIn(t)) return null
+        // P6-04a: an unfilled placeholder ("{title}" with no title) never shows.
+        if (placeholder.containsMatchIn(t)) return null
         val visible = view.facts.map { it.id }.toSet()
         if (s.cites.any { it !in visible }) return null
         if (locked.any { it.isNotBlank() && t.contains(it, ignoreCase = true) }) return null
@@ -145,7 +152,9 @@ object Talk {
     }
 
     /** [check], falling back to the cached quiet line. */
-    fun show(c: Context, s: Said?, locked: List<String>): Said? = if (s == null) null else check(s, c.view, locked) ?: cached(c, s.speaker, "talk.rejected")
+    fun show(c: Context, s: Said?, locked: List<String>): Said? = if (s == null) null
+        // P6-04a review B-F2: the cached line is checked too (a hero name could hold a locked phrase); refused → nothing.
+        else check(s, c.view, locked) ?: check(cached(c, s.speaker, "talk.rejected"), c.view, locked)
 }
 
 /**

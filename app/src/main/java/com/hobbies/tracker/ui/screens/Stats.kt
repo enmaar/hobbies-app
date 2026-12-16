@@ -118,12 +118,12 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShortcutCard("🏆", "Hall of fame", "${s.finished()} finished", C.Amber, Modifier.weight(1f), onHall)
-                ShortcutCard("📅", "Monthly recap", java.time.LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.getDefault()), C.Rose, Modifier.weight(1f), onRecap)
+                ShortcutCard("📅", "Monthly recap", com.hobbies.tracker.data.YearReview.monthName(java.time.YearMonth.from(s.gameDayOf(System.currentTimeMillis()))), C.Rose, Modifier.weight(1f), onRecap)
             }
         }
-        // P6-10 proof (Hobbies Test only): the year in review, read only.
-        if (com.hobbies.tracker.ui.screens.YearProof.allowed) item {
-            ShortcutCard("🏮", "Year in review (test)", "Your year as twelve lanterns, goals, tales and a share preview. Read only.", C.Amber, Modifier.fillMaxWidth(), onYear)
+        // P6-10: the year in review (D266-D268).
+        item {
+            ShortcutCard("🏮", "Year in review", "Your year as twelve lanterns, yearly goals, monthly tales and a card to share.", C.Amber, Modifier.fillMaxWidth(), onYear)
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,0 +1,75 @@
+name: Hero read-back rehearsal
+
+# B04b hero read-back tooling (D505-D509, owner 2026-12-16: "the hero read back test can use a throwaway"):
+# the release order rehearsed on a THROWAWAY local Supabase stack (real Supabase Postgres image, GoTrue sign-in with real
+# JWTs, PostgREST behind Kong) started on this runner only, with made-up users and made-up saves. Never linked to a
+# hosted project; no secrets are used. The real phone code (SyncEngine + HttpRemote) replaces the online profile and the
+# hero must read back exactly (app/src/test/java/com/hobbies/tracker/cloud/StackRehearsalTest.kt).
+# Runs only when sync, hero, migration or this tooling's files change (Actions minutes, rule 26).
+
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/deploy-later/**'
+      - 'app/src/main/java/com/hobbies/tracker/cloud/**'
+      - 'app/src/main/java/com/hobbies/tracker/rpg/**'
+      - 'app/src/main/java/com/hobbies/tracker/sync/Http.kt'
+      - 'app/src/main/java/com/hobbies/tracker/data/**'
+      - 'app/build.gradle.kts'
+      - 'test-fixtures/p5-05a/**'
+      - 'app/src/test/java/com/hobbies/tracker/data/FakeProgressStore.kt'
+      - 'app/src/test/java/com/hobbies/tracker/cloud/StackRehearsalTest.kt'
+      - 'app/src/test/java/com/hobbies/tracker/cloud/MemLocalSave.kt'
+      - 'scripts/supabase-stack.sh'
+      - '.github/workflows/stack.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Start a throwaway local Supabase stack (made-up data only)
+        run: bash scripts/supabase-stack.sh start "$RUNNER_TEMP/stack.env"
+
+      - name: Rehearse the release order and the hero read-back with the real phone code
+        env:
+          HOBBIES_STACK_ENV: ${{ runner.temp }}/stack.env
+          HOBBIES_STACK_REQUIRED: '1'
+        run: ./gradlew testDebugUnitTest --tests 'com.hobbies.tracker.cloud.StackRehearsalTest' --rerun
+
+      - name: Evidence (steps that passed; must be 8 tests, none skipped)
+        if: always()
+        run: |
+          f=$(ls app/build/test-results/testDebugUnitTest/TEST-com.hobbies.tracker.cloud.StackRehearsalTest.xml 2>/dev/null || true)
+          [ -n "$f" ] || { echo "no rehearsal results"; exit 1; }
+          grep -o '<testsuite [^>]*>' "$f" | grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"'
+          grep -o 'STACK-REHEARSAL[^<&]*' "$f" || true
+          grep -q 'tests="8" skipped="0" failures="0" errors="0"' "$f"
+
+      - name: Stop and delete the throwaway stack
+        if: always()
+        run: bash scripts/supabase-stack.sh stop
