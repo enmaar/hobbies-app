@@ -60,8 +60,11 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
     if (!TalkSwitch.offered || !prefs.characterTalk) return
     val ctx = LocalContext.current
     // The visible story and the locked phrases (for the check only); a failed read keeps nothing (never a crash).
+    // ChatGPT F02: the restore generation is taken before the story is read; a memory kept from this conversation after a
+    // restore belongs to the save before it and is dropped.
+    var gen by remember { mutableStateOf(Story.generation()) }
     val story by produceState<Triple<StoryView, List<String>, List<com.hobbies.tracker.story.Legend>>?>(null, hero.asOf) {
-        try { value = Triple(Story.visibleStory(ctx), Story.lockedPhrases(ctx), Story.prologue(ctx)) } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk story", e) }
+        try { val g = Story.generation(); value = Triple(Story.visibleStory(ctx), Story.lockedPhrases(ctx), Story.prologue(ctx)); gen = g } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk story", e) }
     }
     val (view, locked, legends) = story ?: return
     // Review A-L2: a minute tick, so a reaction ends after its minute and quiet hours starting on an open screen silence it.
@@ -77,6 +80,8 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
         }.onFailure { CrashLog.error(ctx, "talk", it) }.getOrNull()
     } ?: return
     val (c, scene, lines) = shown
+    // ChatGPT F03: when these lines were put on screen: one stable occurrence per shown line for bookmarks.
+    val shownAt = remember(lines) { System.currentTimeMillis() }
     // P6-04a save part (D247, D403): the significant events since the memory clock are remembered (local, story.db only).
     var memTick by remember { mutableStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(hero.asOf, logs.size) {
@@ -99,7 +104,7 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
         val name = talkText(s, c).first.substringBefore(": ", "").ifBlank { c.hero }
         val who = if (s.speaker.kind == "companion") "companion" else "hero"
         scope.launch {
-            try { if (Story.bookmark(ctx, who, name, s)) { kept = true; memTick++ } } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk bookmark", e) }
+            try { if (Story.bookmark(ctx, gen, who, name, s, shownAt)) { kept = true; memTick++ } } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk bookmark", e) }
         }
     }
     Column(Modifier.padding(top = 8.dp)) {
@@ -119,7 +124,7 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
                 answer = TalkLive.answer(c, scene, b, locked)
                 // D247 C: a short automatic summary of the conversation topic (never the lines), once per topic per day.
                 if (answer != null) scope.launch {
-                    try { if (Story.rememberTalk(ctx, "hero", b, TalkLive.summaryValues(c))) memTick++ } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk summary", e) }
+                    try { if (Story.rememberTalk(ctx, gen, "hero", b, TalkLive.summaryValues(c))) memTick++ } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk summary", e) }
                 }
             }, description = "Ask: $q")
         }
@@ -136,8 +141,10 @@ fun MemoriesCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var tick by remember { mutableStateOf(0) }
+    // ChatGPT F02: edit and forget carry the restore generation the list was read in (a stale list changes nothing).
+    var gen by remember { mutableStateOf(Story.generation()) }
     val list by produceState<List<StoryMemory>?>(null, tick) {
-        value = try { Story.memories(ctx) } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e); emptyList() }
+        value = try { val g = Story.generation(); Story.memories(ctx).also { gen = g } } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e); emptyList() }
     }
     var editing by remember { mutableStateOf<StoryMemory?>(null) }
     var forgetting by remember { mutableStateOf<StoryMemory?>(null) }
@@ -166,7 +173,7 @@ fun MemoriesCard() {
             onDismissRequest = { editing = null },
             title = { Text("Edit memory") },
             text = { androidx.compose.material3.OutlinedTextField(text, { text = it.take(com.hobbies.tracker.story.Memories.MAX_SUMMARY) }, singleLine = true) },
-            confirmButton = { TextAction("Save", { editing = null; run { Story.editMemory(ctx, m.id, text) } }, enabled = text.isNotBlank()) },
+            confirmButton = { TextAction("Save", { editing = null; run { Story.editMemory(ctx, gen, m.id, text) } }, enabled = text.isNotBlank()) },
             dismissButton = { TextAction("Cancel", { editing = null }) },
         )
     }
@@ -175,7 +182,7 @@ fun MemoriesCard() {
             onDismissRequest = { forgetting = null },
             title = { Text("Forget this memory?") },
             text = { Text("It is removed at once and doesn't come back, also when an older backup is restored on this phone.") },
-            confirmButton = { TextAction("Forget", { forgetting = null; run { Story.deleteMemory(ctx, m.id) } }, danger = true) },
+            confirmButton = { TextAction("Forget", { forgetting = null; run { Story.deleteMemory(ctx, gen, m.id) } }, danger = true) },
             dismissButton = { TextAction("Keep", { forgetting = null }) },
         )
     }
@@ -185,12 +192,9 @@ private const val MAX_SHOWN = 30
 
 /** The plain-text export, as a file through Android's share sheet (cache only, overwritten next time; like the story export). */
 private suspend fun shareMemories(c: android.content.Context) {
-    val text = Story.exportMemories(c)
-    val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val dir = java.io.File(c.cacheDir, "shared").apply { mkdirs() }
-        val f = java.io.File(dir, Story.EXPORT_NAME).apply { writeText(text) }
-        androidx.core.content.FileProvider.getUriForFile(c, "${c.packageName}.files", f)
-    }
+    // ChatGPT F05: written by the story code, never after a forget that happened while it was being made (then null).
+    val f = Story.exportMemoriesFile(c) ?: return
+    val uri = androidx.core.content.FileProvider.getUriForFile(c, "${c.packageName}.files", f)
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_STREAM, uri)
         .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     c.startActivity(android.content.Intent.createChooser(send, "Share memories").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

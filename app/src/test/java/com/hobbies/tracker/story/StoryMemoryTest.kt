@@ -175,9 +175,19 @@ class StoryMemoryTest {
         assertEquals(3, s.memories.count { it.source == "talk" })
         assertTrue(s.memories.all { it.scope == "personal" && !it.summary.contains('{') })
         val said = Talk.Said(Talk.Speaker.HERO, "hero.calm.open.day.1", "Onward, then.")
-        s = Memories.bookmark(s, mint(), "hero", "Ilse", said, t0 + 2 * day, emptySet())
-        assertEquals(s, Memories.bookmark(s, mint(), "hero", "Ilse", said, t0 + 2 * day + 1, emptySet()))  // double tap
+        val shownAt = t0 + 2 * day - 5_000
+        s = Memories.bookmark(s, mint(), "hero", "Ilse", said, shownAt, t0 + 2 * day, emptySet())
+        assertEquals(s, Memories.bookmark(s, mint(), "hero", "Ilse", said, shownAt, t0 + 2 * day + 1, emptySet()))  // double tap
         assertEquals(1, s.memories.count { it.source == "bookmark" })
+        // ChatGPT F03: the same shown line again after an edit, or after a forget (also with only its tombstone), is no new copy.
+        val kept = s.memories.single { it.source == "bookmark" }
+        val edited = Memories.edit(s, kept.id, "A line I liked.")
+        assertEquals(edited, Memories.bookmark(edited, mint(), "hero", "Ilse", said, shownAt, t0 + 3 * day, emptySet()))
+        val forgotten = Memories.delete(s, kept.id)
+        assertEquals(forgotten, Memories.bookmark(forgotten, mint(), "hero", "Ilse", said, shownAt, t0 + 3 * day, emptySet()))
+        assertEquals(edited, Memories.bookmark(edited, mint(), "hero", "Ilse", said, shownAt, t0 + 3 * day, Memories.tombstonesOf(kept)))
+        // The same line shown again later is a new occurrence (a new bookmark is allowed).
+        assertEquals(2, Memories.bookmark(edited, mint(), "hero", "Ilse", said, t0 + 3 * day, t0 + 3 * day, emptySet()).memories.count { it.source == "bookmark" })
         assertNull(StoryRules.problem(s))
         // The record and the event have no field for a private habit, place, time of day, note or rating (C04, G09).
         val private = setOf("prayer", "fitness", "gym", "place", "location", "note", "rating", "minutes", "moment")
@@ -189,7 +199,7 @@ class StoryMemoryTest {
     @Test fun `relevant memories are at most five, recall uses events only, and the export holds only active summaries`() {
         var s = Memories.start(StoryState(), t0)
         s = Memories.remember(s, (1..8).map { Memories.Event("hero", "boss", "boss:e$it", t0 + it, mapOf("boss" to "Warden $it")) }, emptySet(), ::mint)
-        s = Memories.bookmark(s, mint(), "hero", "Ilse", Talk.Said(Talk.Speaker.HERO, "k", "Onward."), t0 + 100, emptySet())
+        s = Memories.bookmark(s, mint(), "hero", "Ilse", Talk.Said(Talk.Speaker.HERO, "k", "Onward."), t0 + 100, t0 + 100, emptySet())
         assertEquals(Memories.MAX_IN_REQUEST, Memories.relevant(s, "hero").size)
         assertTrue(Memories.recall(s, "hero", "seed")!!.contains("Warden 8"))
         val gone = s.memories.first { it.ref == "boss:e8" }
@@ -236,7 +246,7 @@ class StoryMemoryTest {
     private fun goldenRows() = golden("story-v2-rows.tsv").lines().filter { it.isNotBlank() }.map { l -> l.split('\t', limit = 3).let { StoryRow(it[0], it[1], it[2]) } } to
         golden("story-v2-meta.tsv").lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { StoryMetaRow(it[0], it[1]) } }
 
-    private class Phone(var story: StoryState = StoryState(), val tombs: Set<String> = emptySet()) : SaveStores {
+    private class Phone(var story: StoryState = StoryState(), var tombs: Set<String> = emptySet(), val onReplace: (Phone) -> Unit = {}) : SaveStores {
         var items = listOf(Item(id = 1, title = "Test 1", type = MediaType.MANGA, moment = Moment.QUICK, description = "Synthetic test title"))
         var logs = emptyList<LogEntry>(); var settings = PortableSettings(dailyGoal = 2); var hero = RpgState()
         override suspend fun readItems() = items
@@ -247,7 +257,7 @@ class StoryMemoryTest {
         override suspend fun readHero() = hero
         override suspend fun writeHero(s: RpgState) { hero = s }
         override suspend fun readStory() = story
-        override suspend fun replaceStory(s: StoryState) { story = s }
+        override suspend fun replaceStory(s: StoryState) { onReplace(this); story = Memories.applyTombstones(s, tombs) }
         override fun memoryTombstones() = tombs
     }
     private fun tmp() = Files.createTempDirectory("story3").toFile()
@@ -364,5 +374,103 @@ class StoryMemoryTest {
         val third = first.copy(id = mint(), ref = "finish:third")
         MemoryTombstones.add(f, Memories.tombstonesOf(third))
         assertEquals(Memories.tombstonesOf(first) + Memories.tombstonesOf(third), MemoryTombstones.read(f))
+    }
+    // ------------------------------------------------------------------------------------------ ChatGPT closeout F01-F06
+
+    @Test fun `F01 a forget cut short after its tombstone is hidden everywhere it is read and stored with the next change`() {
+        val s = canon()
+        val m = s.memories.first { it.state == StoryRules.MEM_ACTIVE && it.source == "talk" }
+        val f = java.io.File(tmp(), "memory-tombstones.txt")
+        MemoryTombstones.add(f, Memories.tombstonesOf(m))   // the tombstone is durable; the app dies before story.db changes
+        val tombs = MemoryTombstones.read(f)
+        val view = Memories.applyTombstones(s, tombs)          // what Story.readForBackup returns after the restart
+        assertTrue(Memories.active(view).none { it.id == m.id })
+        assertFalse(Memories.export(view, java.time.ZoneOffset.UTC).contains(m.summary))
+        assertFalse(StoryBackup.encode(view).toString().contains(m.summary))
+        assertNull(StoryRules.problem(view))
+        // The next memory change (Story.changeMemories applies the list to every write) stores the delete, as a normal write.
+        val next = Memories.applyTombstones(Memories.edit(s, s.memories.first { it.source == "finish" && it.state == StoryRules.MEM_ACTIVE }.id, "Edited."), tombs).sorted()
+        assertNull(StoryRules.transitionProblem(s, next))
+        assertEquals(StoryRules.MEM_DELETED, next.memories.first { it.id == m.id }.state)
+    }
+
+    @Test fun `F01 a forget that finishes while a restore runs is kept, and the restore still passes its check`() = runBlocking {
+        val s = canon()
+        val ok = BackupCheck.inspect(BackupFormat.encode(RestoreEngine(Phone(s), tmp(), true, "t").snapshot()), true) as Inspection.Ok
+        val m = s.memories.first { it.state == StoryRules.MEM_ACTIVE && it.source == "talk" }
+        // The restore engine reads the (empty) list first; the forget's tombstone lands before the story is replaced (the
+        // story store re-reads the list in its own lock, like Story.replaceForRestore).
+        val phone = Phone(s, emptySet(), onReplace = { it.tombs = Memories.tombstonesOf(m) })
+        assertTrue(RestoreEngine(phone, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
+        assertEquals(StoryRules.MEM_DELETED, phone.story.memories.first { it.id == m.id }.state)
+        assertEquals(Memories.applyTombstones(s, Memories.tombstonesOf(m)), phone.story)
+    }
+
+    @Test fun `F02 a memory change commits only with no restore running and none since its inputs were read`() {
+        assertTrue(Story.commitAllowed(false, 7, 7))
+        assertTrue(Story.commitAllowed(false, null, 7))
+        assertFalse(Story.commitAllowed(false, 6, 7))   // a restore ran since the conversation or list was shown
+        assertFalse(Story.commitAllowed(true, 7, 7))    // a restore is running
+        assertFalse(Story.commitAllowed(true, null, 7))
+    }
+
+    @Test fun `F04 memories that the app would never make are refused in story db rows and in a backup`() = runBlocking {
+        val s = canon()
+        val m = s.memories.first { it.state == StoryRules.MEM_ACTIVE && it.source == "talk" }
+        val bad = listOf(
+            m.copy(ref = m.ref + " "),                                   // trailing space (would differ once trimmed)
+            m.copy(ref = " " + m.ref),
+            m.copy(ref = m.ref.replaceFirst(":", ":\r")),               // a carriage return inside
+            m.copy(summary = "We wondered\rtogether."),
+            m.copy(summary = "We wondered about {boss}."),                // a placeholder left in
+            m.copy(summary = "We wondered  "),                            // not trimmed
+            m.copy(at = s.memoriesFrom - 1),                              // from before the memory clock
+        )
+        // Control: the same rewrite with the memory unchanged is still a good backup (so a refusal below is the memory's).
+        for (b in listOf(m) + bad) {
+            val broken = s.copy(memories = s.memories.map { if (it.id == m.id) b else it })
+            if (b != m) {
+                assertNotNull(b.toString(), StoryRules.problem(broken))
+                val (rows, meta) = StoryRows.of(broken)
+                try { StoryRows.read(rows, meta); fail("rows accepted: $b") } catch (e: StoryError) { }
+            }
+            // The same memory in an otherwise valid format-28 backup: the whole backup is refused.
+            val text = BackupFormat.encode(RestoreEngine(Phone(s), tmp(), true, "t").snapshot())
+            var hits = 0
+            fun swap(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+                is JsonObject -> if ((e["id"] as? JsonPrimitive)?.content == m.id && "ref" in e) {
+                    hits++
+                    JsonObject(e + mapOf("ref" to JsonPrimitive(b.ref), "summary" to JsonPrimitive(b.summary), "at" to JsonPrimitive(b.at)))
+                } else JsonObject(e.mapValues { swap(it.value) })
+                is JsonArray -> JsonArray(e.map { swap(it) })
+                else -> e
+            }
+            val evil = swap(Json.parseToJsonElement(text)).toString()
+            assertEquals(1, hits)
+            val verdict = BackupCheck.inspect(evil, true)
+            if (b == m) assertTrue(verdict.toString(), verdict is Inspection.Ok) else assertTrue(b.toString(), verdict is Inspection.Problem)
+        }
+        assertTrue(StoryRules.memoryRefOk(m.ref))
+    }
+
+    @Test fun `F04 the tombstone list reads lines exactly as written and refuses refs story db would refuse`() {
+        val f = java.io.File(tmp(), "memory-tombstones.txt")
+        val m = mem()
+        f.writeText("ref:hero:${m.ref} \n ${m.id}\nref:hero:${m.ref}\nref:nobody:${m.ref}\n${m.id}\n")
+        assertEquals(setOf("ref:hero:${m.ref}", m.id), MemoryTombstones.read(f))
+        MemoryTombstones.add(f, setOf("ref:hero:x\ry", "ref:hero: x"))   // refused refs are never written
+        assertEquals(setOf("ref:hero:${m.ref}", m.id), MemoryTombstones.read(f))
+    }
+
+    @Test fun `F06 a full tombstone list refuses a new line and never drops an old one`() {
+        val f = java.io.File(tmp(), "memory-tombstones.txt")
+        val first = mint()
+        f.writeText((listOf(first) + (2..MemoryTombstones.MAX_LINES).map { mint() }).joinToString("\n", postfix = "\n"))
+        assertEquals(MemoryTombstones.MAX_LINES, MemoryTombstones.read(f).size)
+        val before = f.readText()
+        val e = runCatching { MemoryTombstones.add(f, setOf(mint())) }.exceptionOrNull()
+        assertEquals("tombstones:full", (e as StoryError).code)
+        assertEquals(before, f.readText())
+        assertTrue(first in MemoryTombstones.read(f))
     }
 }

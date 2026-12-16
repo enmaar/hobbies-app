@@ -31,6 +31,11 @@ r=$(hook --es test_p604m talk); p604m "a conversation summary (D247 C)" "$(val "
 r=$(hook --es test_p604m talk); p604m "once per topic and day" "$(val "$r" M_TALK)" "1"
 r=$(hook --es test_p604m keep); p604m "a bookmarked line" "$(val "$r" M_KEPT):$(val "$r" M_VALID)" "1:ok"
 r=$(hook --es test_p604m edit); p604m "edit" "$(val "$r" M_EDITED):$(val "$r" M_VALID)" "1:ok"
+# ChatGPT F03: keeping the same shown line again (after an edit) keeps no second copy.
+r=$(hook --es test_p604m keep); p604m "the same shown line kept again: still one bookmark" "$(val "$r" M_KEPT):$(val "$r" M_EDITED)" "1:1"
+a2=$(val "$r" M_ACTIVE)
+# ChatGPT F02: talk, bookmark, edit and forget read before a restore change nothing.
+r=$(hook --es test_p604m stale); p604m "memory actions from an older restore generation change nothing" "$(val "$r" M_STALE):$(val "$r" M_ACTIVE):$(val "$r" M_EDITED)" "false:false:false:false:$a2:1"
 active=$(val "$r" M_ACTIVE)
 r=$(hook --es test_p501 backup)
 p604m "the backup is format $BACKUP_FORMAT_NOW" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)" "ok/$BACKUP_FORMAT_NOW"

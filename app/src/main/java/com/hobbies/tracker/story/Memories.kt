@@ -66,7 +66,7 @@ object Memories {
         var out = s
         for (e in events.sortedWith(compareBy({ it.at }, { it.ref }))) {
             if (e.source !in EVENT_SOURCES || e.character !in StoryRules.MEM_CHARACTERS || e.at < s.memoriesFrom) continue
-            if (e.ref.isBlank() || e.ref.length > StoryRules.MAX_MEMORY_REF || '\n' in e.ref || known(out, e.character, e.ref, tombs)) continue
+            if (!StoryRules.memoryRefOk(e.ref) || known(out, e.character, e.ref, tombs)) continue
             val tpl = TalkBank.line("mem.${e.source}") ?: continue
             val text = clean(e.values.entries.fold(tpl) { t, (k, v) -> t.replace("{$k}", v) }) ?: continue
             out = out.copy(memories = out.memories + StoryMemory(mint(), e.character, e.source, e.ref, e.at, text, scopeOf(e.source), StoryRules.MEM_ACTIVE))
@@ -80,17 +80,21 @@ object Memories {
      */
     fun talked(s: StoryState, id: String, character: String, bubble: String, day: String, at: Long, values: Map<String, String>, tombs: Set<String>): StoryState {
         val ref = "talk:$bubble:$day"
-        if (character !in StoryRules.MEM_CHARACTERS || known(s, character, ref, tombs)) return s
+        if (!StoryRules.memoryRefOk(ref) || character !in StoryRules.MEM_CHARACTERS || known(s, character, ref, tombs)) return s
         val tpl = TalkBank.line("mem.talk.$bubble") ?: return s
         val text = clean(values.entries.fold(tpl) { t, (k, v) -> t.replace("{$k}", v) }) ?: return s
         val st = start(s, at)
         return st.copy(memories = st.memories + StoryMemory(id, character, "talk", ref, at, text, "personal", StoryRules.MEM_ACTIVE)).sorted()
     }
 
-    /** Bookmarks one shown line (the only way a line is kept word for word). [ref] = the line's key + when it was said. */
-    fun bookmark(s: StoryState, id: String, character: String, speakerName: String, said: Talk.Said, at: Long, tombs: Set<String>): StoryState {
-        val ref = "${said.key}@$at"
-        if (character !in StoryRules.MEM_CHARACTERS || known(s, character, ref, tombs)) return s
+    /**
+     * Bookmarks one shown line (the only way a line is kept word for word). The ref is the line's key + [shownAt], when
+     * that line was put on screen: one stable occurrence, so tapping it again (also after an edit or a forget, deleted
+     * memories and tombstones included) never keeps a second copy (ChatGPT F03). [at] = the tap.
+     */
+    fun bookmark(s: StoryState, id: String, character: String, speakerName: String, said: Talk.Said, shownAt: Long, at: Long, tombs: Set<String>): StoryState {
+        val ref = "${said.key}@$shownAt"
+        if (shownAt <= 0 || !StoryRules.memoryRefOk(ref) || character !in StoryRules.MEM_CHARACTERS || known(s, character, ref, tombs)) return s
         val text = clean((TalkBank.line("mem.bookmark") ?: return s).replace("{speaker}", speakerName).replace("{line}", said.text)) ?: return s
         // A double tap on the same shown line is one bookmark (proof review A F5).
         if (active(s).any { it.source == "bookmark" && it.character == character && it.summary == text }) return s

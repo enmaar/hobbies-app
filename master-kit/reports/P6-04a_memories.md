@@ -77,6 +77,28 @@ its memories stay Hobbies Test only until the owner approves G21's memory half).
     calendar date. Doc fixes (`memoryProblem` KDoc, `BackupFormat.storyOf` comment).
   - Rest in `DEFERRED.md` "P6-04a save part".
 
+- **Fix check** (fresh reviewer, on 4b13d5a): 9.2 ACCEPT; CI on 4b13d5a green (Build APK 49891060331, targeted emulator
+  run 49891060489).
+- **ChatGPT** (owner, 2026-12-16 20:29 UTC): 7.5 BLOCK, F01-F06. Closeout:
+  - F01: `Story.readForBackup` (every memory reader, the backup and the export) applies this phone's tombstones inside the
+    story lock; every memory write applies them too, so a forget cut short after its tombstone is hidden and stored with
+    the next change. `deleteMemory` writes the tombstone and the canon in one story-lock section after the restore checks;
+    `replaceForRestore` re-reads the list in the lock and the restore check compares with the list as it is then.
+    Tests: interrupted forget (view, export, backup, next write) and a forget landing during a restore.
+  - F02: talk summary, bookmark, edit and forget carry the restore generation their screen data was read in
+    (`Story.generation()`); `Story.commitAllowed` drops a change when a restore runs or ran since. Unit test + device
+    check `test_p604m stale` (all four refused, nothing changes).
+  - F03: a bookmark's ref is the line's key + when that line was put on screen (`shownAt`), so the same shown line is
+    kept once, also after an edit or a forget (any state and tombstones count). Tests + device check (keep again after edit).
+  - F04: one canonical ref rule `StoryRules.memoryRefOk` (no control character, no outer space, bounded) used when making,
+    reading story.db, backups and the tombstone list (read exactly, never trimmed); an active summary must equal
+    `Memories.clean`; nothing before the memory clock. Tests through `StoryRows.read` and `BackupCheck.inspect` (with a
+    control case proving the rewrite itself is accepted).
+  - F05: the text export is written by `Story.exportMemoriesFile` under a lock with a forget counter: an export read
+    before a forget is never written after it; a cached file that can't be removed is emptied or fails with a fixed code.
+  - F06: the tombstone list is never trimmed; when full (100,000 lines) a forget is refused and nothing changes. Test.
+  Unit suite 2,373 tests, 0 failures (after merging integration).
+
 ## Acceptance (design §5, the parts in this batch)
 - AC4: every older story section (formats 16–26 version 1, 27 version 2) restores into version 3 exactly; altered or
   mixed sections are refused; an older app refuses format 28; round trip equal (`StoryMemoryTest`, `StorySaveV2Test`,

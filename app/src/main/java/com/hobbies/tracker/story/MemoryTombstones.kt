@@ -15,8 +15,11 @@ import java.io.File
  */
 internal object MemoryTombstones {
     private const val NAME = "memory-tombstones.txt"
-    /** Far above any real use; a longer list keeps its newest lines. */
-    private const val MAX_LINES = 50_000
+    /**
+     * Far above any real use (two lines per forgotten memory). ChatGPT F06: a full list is never trimmed (an old line
+     * dropped would let a restore bring that memory back): the next forget is refused instead.
+     */
+    internal const val MAX_LINES = 100_000
     private val lock = Any()
 
     private fun file(c: Context) = File(c.applicationContext.noBackupFilesDir, NAME)
@@ -26,13 +29,14 @@ internal object MemoryTombstones {
     fun add(c: Context, ids: Set<String>) = synchronized(lock) { add(file(c), ids) }
 
     /** Pure file parts (unit-tested without Android). */
-    fun read(f: File): Set<String> = if (!f.exists()) emptySet() else f.readLines(Charsets.UTF_8).map { it.trim() }.filter { ok(it) }.toSet()
+    fun read(f: File): Set<String> = if (!f.exists()) emptySet() else f.readLines(Charsets.UTF_8).filter { ok(it) }.toSet()
 
     fun add(f: File, ids: Set<String>) {
         val have = read(f)
         val new = ids.filter { ok(it) && it !in have }
         if (new.isEmpty()) return
-        val all = (have.toList() + new).takeLast(MAX_LINES)
+        if (have.size + new.size > MAX_LINES) throw StoryError("tombstones:full")
+        val all = have.toList() + new
         f.parentFile?.mkdirs()
         // The shared durable write (flushed to the disk, read back, renamed or atomically replaced): never deletes the old
         // list first, so a failed write leaves the earlier tombstones exactly as they were.
@@ -40,7 +44,15 @@ internal object MemoryTombstones {
         catch (e: Exception) { throw StoryError("tombstones:io") }
     }
 
-    /** An id (`mem_…`) or an event tombstone (`ref:<character>:<ref>`); one line, bounded. */
-    private fun ok(s: String) = s.isNotBlank() && s.length <= StoryRules.MAX_MEMORY_REF + 32 && '\n' !in s &&
-        (StoryRules.isMinted(s, StoryRules.MEM) || s.startsWith("ref:"))
+    /**
+     * An id (`mem_…`) or an event tombstone (`ref:<character>:<ref>`) whose ref passes the same canonical rule as story.db
+     * ([StoryRules.memoryRefOk]); read exactly as written (ChatGPT F04: never trimmed or otherwise normalised).
+     */
+    private fun ok(s: String): Boolean {
+        if (StoryRules.isMinted(s, StoryRules.MEM)) return true
+        if (!s.startsWith("ref:")) return false
+        val rest = s.removePrefix("ref:")
+        val character = rest.substringBefore(':', "")
+        return character in StoryRules.MEM_CHARACTERS && StoryRules.memoryRefOk(rest.substringAfter(':'))
+    }
 }

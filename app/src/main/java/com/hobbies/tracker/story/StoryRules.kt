@@ -482,6 +482,13 @@ object StoryRules {
      * most [Memories.MAX_SUMMARY] characters, a deleted one has none (its text is gone, D247); the memory clock is never
      * negative and memories other than bookmarks exist only once it started.
      */
+    /**
+     * ChatGPT F04: the one canonical memory ref, used when a memory is made, read from story.db or a backup, and in the
+     * tombstone list: not blank, at most [MAX_MEMORY_REF] characters, no control character (so no line break or carriage
+     * return) and no leading or trailing space. Anything else is refused, never normalised.
+     */
+    fun memoryRefOk(ref: String) = ref.isNotBlank() && ref.length <= MAX_MEMORY_REF && ref == ref.trim() && ref.none { it.isISOControl() }
+
     private fun memoryProblem(s: StoryState): String? {
         if (s.memoriesFrom < 0) return "memories-from"
         if (s.memories.size > MAX_MEMORIES) return "mem-count"
@@ -489,13 +496,17 @@ object StoryRules {
         if (s.memories.map { it.character to it.ref }.toSet().size != s.memories.size) return "mem-ref-twice"
         for (m in s.memories) {
             if (!isMinted(m.id, MEM) || m.character !in MEM_CHARACTERS || m.source !in Memories.SOURCES || m.scope !in MEM_SCOPES || m.state !in MEM_STATES) return "mem"
-            if (m.at <= 0 || m.ref.isBlank() || m.ref.length > MAX_MEMORY_REF || '\n' in m.ref) return "mem"
+            if (m.at <= 0 || !memoryRefOk(m.ref)) return "mem"
             if (m.scope != Memories.scopeOf(m.source)) return "mem-scope"
             when (m.state) {
-                MEM_ACTIVE -> if (m.summary.isBlank() || m.summary != m.summary.trim() || m.summary.length > Memories.MAX_SUMMARY || '\n' in m.summary) return "mem-summary"
+                // ChatGPT F04: an active summary is exactly what the app itself would keep (Memories.clean: one trimmed line,
+                // no control character, no placeholder, no reward or guilt word, at most MAX_SUMMARY characters).
+                MEM_ACTIVE -> if (m.summary.any { it.isISOControl() } || Memories.clean(m.summary) != m.summary) return "mem-summary"
                 MEM_DELETED -> if (m.summary.isNotEmpty()) return "mem-summary"
             }
             if (s.memoriesFrom == 0L) return "memories-from"
+            // ChatGPT F04: nothing is remembered from before the memory clock.
+            if (m.at < s.memoriesFrom) return "mem-before-clock"
         }
         return null
     }

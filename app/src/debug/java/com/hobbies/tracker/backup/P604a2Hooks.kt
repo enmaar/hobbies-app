@@ -16,7 +16,8 @@ import com.hobbies.tracker.story.Talk
  *   test_p604m events     : the memory clock starts (once, set back by 1 hour so the smoke's +1 counts) and the significant
  *                           events are remembered
  *   test_p604m talk       : the automatic summary of "What happens next?" today (D247 C)
- *   test_p604m keep       : bookmarks one synthetic shown line
+ *   test_p604m keep       : bookmarks one synthetic shown line (the same shown occurrence every time: kept once)
+ *   test_p604m stale      : talk, bookmark, edit and forget with the previous restore generation: M_STALE=false:false:false:false
  *   test_p604m edit       : edits the newest active memory
  *   test_p604m del        : forgets the newest active memory (tombstone first)
  * Output: M_VERSION (stored story version), M_CLOCK (memory clock running), M_ACTIVE, M_DELETED, M_TALK, M_KEPT, M_EDITED,
@@ -26,6 +27,9 @@ import com.hobbies.tracker.story.Talk
 object P604a2Hooks {
     @Volatile private var lastForgotten: String? = null
     private const val EDITED = "Edited synthetic memory."
+    private val SAID = Talk.Said(Talk.Speaker.HERO, "hero.calm.open.day.1", "A synthetic line worth keeping.")
+    /** ChatGPT F03: one shown occurrence for this process: keeping the same line again never keeps a second copy. */
+    private val shownAt = System.currentTimeMillis()
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -36,11 +40,21 @@ object P604a2Hooks {
                 "v2" -> line("SEEDED", Story.reseedV2ForTest(app) { s -> if (s.active) s else StoryRules.activate(s, System.currentTimeMillis()) })
                 "failcopy" -> Story.failNextCopyForTest = true
                 "events" -> line("REMEMBERED", Story.rememberEvents(app, clockAt = System.currentTimeMillis() - 3_600_000L, start = true))
-                "talk" -> line("REMEMBERED", Story.rememberTalk(app, "hero", "ask.next", mapOf("hero" to "Synthetic hero")))
-                "keep" -> line("REMEMBERED", Story.bookmark(app, "hero", "Synthetic hero",
-                    Talk.Said(Talk.Speaker.HERO, "hero.calm.open.day.1", "A synthetic line worth keeping."), System.currentTimeMillis()))
-                "edit" -> Story.memories(app).firstOrNull()?.let { line("CHANGED", Story.editMemory(app, it.id, EDITED)) }
-                "del" -> Story.memories(app).firstOrNull()?.let { lastForgotten = it.id; line("CHANGED", Story.deleteMemory(app, it.id)) }
+                "talk" -> line("REMEMBERED", Story.rememberTalk(app, Story.generation(), "hero", "ask.next", mapOf("hero" to "Synthetic hero")))
+                "keep" -> line("REMEMBERED", Story.bookmark(app, Story.generation(), "hero", "Synthetic hero", SAID, shownAt))
+                "edit" -> Story.memories(app).firstOrNull()?.let { line("CHANGED", Story.editMemory(app, Story.generation(), it.id, EDITED)) }
+                "del" -> Story.memories(app).firstOrNull()?.let { lastForgotten = it.id; line("CHANGED", Story.deleteMemory(app, Story.generation(), it.id)) }
+                // ChatGPT F02: every memory action read in an older restore generation changes nothing.
+                "stale" -> {
+                    val old = Story.generation() - 1
+                    val first = Story.memories(app).firstOrNull()
+                    line("M_STALE", listOf(
+                        Story.rememberTalk(app, old, "hero", "ask.where", mapOf("hero" to "Synthetic hero")),
+                        Story.bookmark(app, old, "hero", "Synthetic hero", SAID, shownAt + 1),
+                        first?.let { Story.editMemory(app, old, it.id, "Stale edit.") } ?: false,
+                        first?.let { Story.deleteMemory(app, old, it.id) } ?: false,
+                    ).joinToString(":"))
+                }
             }
         } catch (e: StoryError) { error = e.code }
         val r = Story.memoryReport(app)

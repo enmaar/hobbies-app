@@ -374,7 +374,10 @@ class RestoreEngine(
         if (expected != actual) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (dayRuleAt != null && stores.readDayRuleAt() != dayRuleAt) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (ui != null && stores.readUi() != ui) throw IllegalStateException("The restored save didn't match the backup when checked.")
-        if (com.hobbies.tracker.story.StoryBackup.fingerprint(stores.readStory()) != com.hobbies.tracker.story.StoryBackup.fingerprint(story))
+        // P6-04a (ChatGPT F01): the tombstone list only grows; the store applied the newest one in its own lock, so the
+        // check uses the list as it is now (a forget finished during this restore is kept, never undone).
+        if (com.hobbies.tracker.story.StoryBackup.fingerprint(stores.readStory()) !=
+            com.hobbies.tracker.story.StoryBackup.fingerprint(com.hobbies.tracker.story.Memories.applyTombstones(story, stores.memoryTombstones())))
             throw IllegalStateException("The restored story didn't match the backup when checked.")
         if (packs != null && com.hobbies.tracker.rpg.CardPacks.fingerprint(stores.readPacks()) != com.hobbies.tracker.rpg.CardPacks.fingerprint(packs))
             throw IllegalStateException("The restored card packs didn't match the backup when checked.")
