@@ -890,7 +890,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Update budget measured 20 s idle on the style lab only; C09's 24 h count and the hero lab's day/night ticker belong to the build. Lab widgets have no periodic update (`updatePeriodMillis=0`), so home-screen lab widgets can go stale between Glance sessions.
 - `build.yml` does not grep the built real-app manifest for `LabWidgetReceiver` (owner-only file); `WidgetLabTest` checks the source manifests. Add one line when build.yml is next changed by the owner.
 - Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
-- Nits: "sample art" chip also shows on Minimal (which draws no picture) *(already fixed in the P7-07 build: `sample` needs a look other than Minimal; checked in pass 4)*; `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
+- Nits: "sample art" chip also shows on Minimal (which draws no picture) *(already fixed in the P7-07 build: `sample` needs a look other than Minimal; checked in pass 4)*; `cap:<n>` hook throws on bad input (test only) *(already fixed: `P707Hooks` reads it with `toIntOrNull()`; checked in pass 4)*; the smoke cover threshold assumes a 150×225 ARGB cover.
 
 ## P5-14b (card packs, 2026-12-16; reviews 9.2 / 9.2)
 - **Damaged `card-packs/registry.json` stops backups and restores until repaired** (like the story store). Needs storage corruption of an atomic, read-back file. Fix later: keep a last-good copy, or let a restore proceed with the unreadable file set aside. Track in P7-11.
@@ -909,7 +909,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A title with a stored value outside the portable limits (e.g. a rating outside 1–5 from an outside edit) makes the portable export refuse whole instead of exporting; decide clamp vs refuse in the import build (review A-F7).
 - The preview's plan build itself is not cancellable (reading is); fine for 10 000 rows; the real page should have a Cancel control (A-F6).
 - A process kill in the middle of copying a verified export to the picked document can leave a partial file there (the temp route only guards up to delivery); the real page could write a `.part` document and rename where the provider allows (A, R2 note).
-- `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5). **Done** (leftovers pass 4, D560: such a title keys on its own NFKC text marked "~"; `P708ImportTest.normalisation`).
+- `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5). **Done** (leftovers pass 4, D560: such a title keys on its own NFKC text marked "~", invisible emoji marks dropped; `P708ImportTest.normalisation` and `emojiOnlyTitlesNoLongerMatchEachOther`).
 - One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5). *Kept (pass 4): loosening a strict-reader limit is an import-safety choice (R4) for the P7-08 build.*
 - `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4). *Kept (pass 4): no effect today.*
 

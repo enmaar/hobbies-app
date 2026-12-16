@@ -94,12 +94,14 @@ data class ImportPlan(
         }
 
         private val articles = Regex("^(the|a|an) ")
+        private val invisible = Regex("[\uFE0E\uFE0F\u200D]")
 
         /**
          * §3.3: NFKC, lower case, punctuation removed, spaces folded, a leading English article dropped.
          * D560 (review B-F5): a title of only emoji or punctuation would fold to "" and match every other such title; it
          * keys on its own NFKC text instead, marked with "~" (never produced by the folded form, which has only letters,
-         * digits and spaces), so only the same symbols match.
+         * digits and spaces), so only the same symbols match. Invisible emoji marks (text/emoji variation selectors and
+         * the zero-width joiner) are dropped first, so "⭐" and "⭐️" still match (review).
          */
         fun norm(s: String?): String {
             if (s == null) return ""
@@ -108,7 +110,7 @@ data class ImportPlan(
             for (ch in n) sb.append(if (ch.isLetterOrDigit()) ch else ' ')
             val folded = sb.toString().trim().replace(Regex("\\s+"), " ").replace(articles, "")
             if (folded.isNotEmpty()) return folded
-            val raw = n.trim().replace(Regex("\\s+"), " ")
+            val raw = n.replace(invisible, "").trim().replace(Regex("\\s+"), " ")
             return if (raw.isEmpty()) "" else "~$raw"
         }
 
