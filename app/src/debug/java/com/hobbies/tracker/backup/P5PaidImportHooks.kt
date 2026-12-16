@@ -34,7 +34,7 @@ import java.io.File
  * get lines: ERROR, STASH, BOSS_ROWS / CMP_ROWS (READY paid rows), BOSS_FILES (both stages of the sample's Pixel Behemoth
  * readable), LOOK (state of this hero version's base look), LOOK_PAID (its picture is the pack's), LOOKS, WAITING, KEY (the save
  * has a look key), KEY_FILE (keys kept outside the save for this hero), KEY_SAME (the save's key is the latest kept one),
- * KEY_ONLINE (the online copy carries a key), CMP_PAINTED (paid pieces loaded for the test companion), CMP_PIECES, PIECES_DRAWN, PAID_DRAWN (pieces drawn from painted pictures only).
+ * KEY_ONLINE (the online copy carries a key), CMP_PAINTED (paid pieces loaded for the test companion), CMP_PIECES, PIECES_DRAWN, PAID_DRAWN (pieces drawn from painted pictures only), CALM (night or car: the Hero page loads no pictures).
  */
 object P5PaidImportHooks {
     private var lastError: String = "none"
@@ -99,6 +99,7 @@ object P5PaidImportHooks {
         line("CMP_PIECES", pieces?.size ?: 0)
         line("PIECES_DRAWN", CompanionPainter.piecesDrawn)
         line("PAID_DRAWN", CompanionPainter.paidPiecesDrawn)
+        line("CALM", com.hobbies.tracker.generation.HeroCreator.calm(app.repo.prefs.get()))
         line("HERO_PACK_FILES", File(app.filesDir, "hero-packs").listFiles()?.size ?: 0)
         line("KEPT_OK", stash.pictures.all { HeroPack.file(app.filesDir, it.sha256).isFile })
     }

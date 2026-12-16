@@ -2875,7 +2875,12 @@ d0=$(val "$r" PAID_DRAWN)
 timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 2
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 r=$(hook --es test_p5paidi get)
-p5pi "the Hero page loads the painted pieces itself and the scene draws them" "$(val "$r" CMP_PAINTED)/$([ "$(val "$r" PAID_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PAID_DRAWN)")" "true/yes"
+if [ "$(val "$r" CALM)" = "true" ]; then
+  # Quiet hours (the runner's night) or the car: the Hero page's picture pass must stay away (D384); free art is drawn.
+  p5pi "at night / in the car the Hero page loads no painted pieces (free art stays)" "$(val "$r" CMP_PAINTED)/$(val "$r" PAID_DRAWN)" "false/${d0:-0}"
+else
+  p5pi "the Hero page loads the painted pieces itself and the scene draws them" "$(val "$r" CMP_PAINTED)/$([ "$(val "$r" PAID_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PAID_DRAWN)")" "true/yes"
+fi
 adb exec-out screencap -p > smoke/p5paidimp-hero.png; show_png p5paidimp-hero
 # A key that can't be kept outside the save: no key is put in the save (nothing made under it); the next try works.
 r=$(hook --es test_p5paidi "dropkey,wipekeys,fault:key,ensure"); echo "$r" | grep -E "^(WIPED|ENSURED|KEY|KEY_FILE)="
