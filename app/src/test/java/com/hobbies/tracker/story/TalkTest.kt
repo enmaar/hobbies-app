@@ -107,40 +107,40 @@ class TalkTest {
     }
 
     @Test fun `memories - events once, bookmarks only, delete stays deleted after restoring an older copy (AC8)`() {
-        var b = Memories.Book()
-        b = Memories.remember(b, "m1", "hero", "finish", "unlock:finish:9001:1", t0, mapOf("title" to "Nine Bells"))
-        b = Memories.remember(b, "m1b", "hero", "finish", "unlock:finish:9001:1", t0 + 1, mapOf("title" to "Nine Bells"))  // same event
-        b = Memories.remember(b, "m2", "companion", "evolve", "evolve:c1:2", t0 + 2, mapOf("companion" to "Cinder"))
+        var b = MemoriesProof.Book()
+        b = MemoriesProof.remember(b, "m1", "hero", "finish", "unlock:finish:9001:1", t0, mapOf("title" to "Nine Bells"))
+        b = MemoriesProof.remember(b, "m1b", "hero", "finish", "unlock:finish:9001:1", t0 + 1, mapOf("title" to "Nine Bells"))  // same event
+        b = MemoriesProof.remember(b, "m2", "companion", "evolve", "evolve:c1:2", t0 + 2, mapOf("companion" to "Cinder"))
         assertEquals(2, b.active.size)
         assertEquals("The day the tale of Nine Bells closed behind us.", b.active.first().summary)
         // A private habit is no source at all.
-        assertEquals(b, Memories.remember(b, "m3", "hero", "prayer", "x", t0, emptyMap()))
+        assertEquals(b, MemoriesProof.remember(b, "m3", "hero", "prayer", "x", t0, emptyMap()))
         // Conversations: only bookmarked lines, never a transcript.
         val said = Talk.Said(Talk.Speaker.HERO, "hero.curious.finish.1", "So that is how Nine Bells ends.")
-        b = Memories.bookmark(b, "m4", "hero", "Ilse", said, t0 + 3)
+        b = MemoriesProof.bookmark(b, "m4", "hero", "Ilse", said, t0 + 3)
         assertEquals(3, b.active.size); assertEquals("personal", b.active.last().scope)
-        b = Memories.edit(b, "m4", "Ilse said something about Nine Bells.")
+        b = MemoriesProof.edit(b, "m4", "Ilse said something about Nine Bells.")
         val backup = b.list  // a backup made now
-        b = Memories.delete(b, "m4")
+        b = MemoriesProof.delete(b, "m4")
         assertTrue(b.list.first { it.id == "m4" }.let { it.deleted && it.summary.isEmpty() })
         // Restoring the older backup on the same phone: deleted again. On a new phone (no tombstones): it comes back.
-        assertTrue(Memories.restore(backup, b.tombstones).active.none { it.id == "m4" })
-        assertTrue(Memories.restore(backup, emptySet()).active.any { it.id == "m4" })
+        assertTrue(MemoriesProof.restore(backup, b.tombstones).active.none { it.id == "m4" })
+        assertTrue(MemoriesProof.restore(backup, emptySet()).active.any { it.id == "m4" })
         // At most five relevant memories, newest first, same character.
-        repeat(8) { i -> b = Memories.remember(b, "r$i", "hero", "boss", "kill:$i", t0 + 10 + i, mapOf("boss" to "Warden $i")) }
-        val rel = Memories.relevant(b, "hero")
+        repeat(8) { i -> b = MemoriesProof.remember(b, "r$i", "hero", "boss", "kill:$i", t0 + 10 + i, mapOf("boss" to "Warden $i")) }
+        val rel = MemoriesProof.relevant(b, "hero")
         assertEquals(5, rel.size); assertEquals("r7", rel.first().id); assertTrue(rel.all { it.character == "hero" })
         // Recall line: one remembered moment, filled, no reward or guilt words.
-        val line = Memories.recall(b, "hero", "seed")!!
+        val line = MemoriesProof.recall(b, "hero", "seed")!!
         assertFalse(line.contains('{')); assertFalse(words.containsMatchIn(line))
     }
 
     @Test fun `a request would carry only D246 option A fields - no private data can be planted (AC9)`() {
         val s = world(); val c = ctx(s)
-        var b = Memories.Book()
-        b = Memories.remember(b, "m1", "hero", "finish", "u1", t0, mapOf("title" to "Nine Bells"))
-        val r = Memories.request(c, b, "hero", "Tell me about the ford", 0.42)
-        val names = Memories.Request::class.java.declaredFields.map { it.name }.filter { !it.startsWith("$") }.toSet()
+        var b = MemoriesProof.Book()
+        b = MemoriesProof.remember(b, "m1", "hero", "finish", "u1", t0, mapOf("title" to "Nine Bells"))
+        val r = MemoriesProof.request(c, b, "hero", "Tell me about the ford", 0.42)
+        val names = MemoriesProof.Request::class.java.declaredFields.map { it.name }.filter { !it.startsWith("$") }.toSet()
         assertEquals(setOf("titleName", "progress", "canon", "message", "memories"), names)
         assertEquals(c.view.facts.map { it.text }, r.canon)
         // Temperament and role choose local lines only: never in a request (D194).
@@ -163,19 +163,19 @@ class TalkTest {
     }
 
     @Test fun `review - a deleted event memory stays deleted when its event replays, recall lines pass the check`() {
-        var b = Memories.remember(Memories.Book(), "m1", "hero", "finish", "unlock:finish:1:1", t0, mapOf("title" to "Nine Bells"))
+        var b = MemoriesProof.remember(MemoriesProof.Book(), "m1", "hero", "finish", "unlock:finish:1:1", t0, mapOf("title" to "Nine Bells"))
         val old = b.list
-        b = Memories.delete(b, "m1")
-        b = Memories.restore(old, b.tombstones)
-        b = Memories.remember(b, "m2", "hero", "finish", "unlock:finish:1:1", t0 + 5, mapOf("title" to "Nine Bells"))
+        b = MemoriesProof.delete(b, "m1")
+        b = MemoriesProof.restore(old, b.tombstones)
+        b = MemoriesProof.remember(b, "m2", "hero", "finish", "unlock:finish:1:1", t0 + 5, mapOf("title" to "Nine Bells"))
         assertTrue(b.active.isEmpty())
         // A double tap bookmarks once; a bookmark is not recalled as a phrase.
         val said = Talk.Said(Talk.Speaker.HERO, "hero.curious.finish.1", "So that is how Nine Bells ends.")
-        b = Memories.bookmark(b, "m3", "hero", "Ilse", said, t0 + 6)
-        b = Memories.bookmark(b, "m4", "hero", "Ilse", said, t0 + 7)
+        b = MemoriesProof.bookmark(b, "m3", "hero", "Ilse", said, t0 + 6)
+        b = MemoriesProof.bookmark(b, "m4", "hero", "Ilse", said, t0 + 7)
         assertEquals(1, b.active.size)
-        assertNull(Memories.recall(b, "hero", "x"))
-        b = Memories.remember(b, "m5", "hero", "boss", "kill:1", t0 + 8, mapOf("boss" to "W".repeat(130)))
-        assertNull(Memories.recall(b, "hero", "x"))  // over 140 characters: not shown
+        assertNull(MemoriesProof.recall(b, "hero", "x"))
+        b = MemoriesProof.remember(b, "m5", "hero", "boss", "kill:1", t0 + 8, mapOf("boss" to "W".repeat(130)))
+        assertNull(MemoriesProof.recall(b, "hero", "x"))  // over 140 characters: not shown
     }
 }

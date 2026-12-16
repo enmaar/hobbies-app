@@ -100,9 +100,25 @@ data class UnlockRecord(val id: String, val ent: String, val node: String, val a
 @Serializable
 data class Frontier(val itemId: Long, val run: Int, val pos: Double) { val key: String get() = "$itemId:$run" }
 
+/**
+ * P6-04a save part (D244, D247, D403): one thing a character remembers. [id] = minted `mem_<32 hex>`. [character] = who
+ * remembers it (`hero`, `companion`, `all`); [source] = what made it ([Memories.SOURCES]); [ref] = the stable event it
+ * came from (a claim, unlock, choice or form id; `talk:<bubble>:<game day>` for a conversation summary; `<line key>@<time>`
+ * for a bookmark), so one event is remembered once. [summary] = a short local-template text (at most
+ * [Memories.MAX_SUMMARY] characters, no transcript). [state] ACTIVE or DELETED: a deleted memory keeps only its id, source
+ * and ref (its text is gone at once) and never comes back by a normal write. [scope] `story` (an event) or `personal`
+ * (a conversation). Phone only: story.db and the Hobbies backup (format 28), never synced or sent (D246 summaries only
+ * for P6-04b's request, not built).
+ */
+@Serializable
+data class StoryMemory(
+    val id: String, val character: String, val source: String, val ref: String, val at: Long,
+    val summary: String, val scope: String, val state: String,
+)
+
 @Serializable
 data class StoryState(
-    /** Story section version: 1 = P5-01 (formats 16–26), 2 = P6-01a turn 2 (D241, format 27). Older canons are upgraded on read. */
+    /** Story section version: 1 = P5-01 (formats 16–26), 2 = P6-01a turn 2 (D241, format 27), 3 = P6-04a (memories, format 28). Older canons are upgraded on read. */
     val version: Int = VERSION,
     /** Set once when the story is switched on (0 = off). Nothing before it earns story (C05, B40-T01). */
     val storyFrom: Long = 0,
@@ -118,8 +134,12 @@ data class StoryState(
     val scenesFrom: Long = 0,
     /** D447 (story version 2): the story desk's writer requests, sorted by job id. */
     val tickets: List<DeskTicket> = emptyList(),
+    /** D403 (story version 3): automatic event memories count only events at or after this time; 0 = memories never started. Set once. */
+    val memoriesFrom: Long = 0,
+    /** D244/D247 (story version 3): what the characters remember, sorted by id; never removed (a delete keeps a tombstone). */
+    val memories: List<StoryMemory> = emptyList(),
 ) {
-    companion object { const val VERSION = 2 }
+    companion object { const val VERSION = 3 }
     val active: Boolean get() = storyFrom > 0
     val isEmpty: Boolean get() = this == StoryState()
     fun node(id: String) = nodes.firstOrNull { it.id == id }
@@ -131,7 +151,7 @@ data class StoryState(
     fun sorted() = copy(
         arcs = arcs.sortedBy { it.id }, ents = ents.sortedBy { it.id }, nodes = nodes.sortedBy { it.id }, facts = facts.sortedBy { it.id },
         choices = choices.sortedBy { it.id }, unlocks = unlocks.sortedBy { it.id }, frontiers = frontiers.sortedBy { it.key },
-        tickets = tickets.sortedBy { it.job },
+        tickets = tickets.sortedBy { it.job }, memories = memories.sortedBy { it.id },
     )
 }
 
