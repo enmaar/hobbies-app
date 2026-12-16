@@ -217,6 +217,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 NextRewardBar(hero, prefs, readOnly = heroReadOnly)
                 if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
                 CompanionLine(st.stable, s.items, calmNow) { sectionKey = HeroSection.COMPANIONS.key }
+                TalkLine(hero, s.items, s.logs, prefs) // P6-04a: characters talk (switch, Hobbies Test only for now)
             }
         }
         if (heroReadOnly) item(key = "hero-readonly") {
