@@ -688,6 +688,31 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
 - Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
 
+## P5-12+13 (card book), 2026-12-16
+| Item | Where | Status |
+|---|---|---|
+| 1000+ synthetic cards: scroll smoothness and memory on a real phone; landscape and TalkBack checked by a person | P5-15 benchmark / phone session | Open |
+| B33-T04 route timing (≤ 300 ms) measured on a real phone | P5-15 benchmark | Open |
+| Spoiler covers in notifications, recap, vault preview, widgets and exports: no milestone card exists until the switch (G05/G19 numbers approved 2026-12-16); apply `CardShelf.locked` there in the milestone activation follow-up | P5-11 activation follow-up | Open |
+| Paid D232 card art for milestone cards and the remake of all sticker cards (D233 C) | own G07 envelope card | Open |
+| History shows the source, date and odds but not the title or boss behind a copy (§3.6 "title/boss"): `CardAcq.ref` is a ledger ref; resolving it to a library title or boss name needs a Room lookup per line. Matters once milestone and kill cards exist (review P5-12 B1/A1) | P5-11 activation follow-up | Open |
+| Card inspection opens as a plain dialog; the shared-element growth from the grid (§3.5) is not built (only the B33-T04 cover route has shared elements) (review B3/A1) | P5-15 polish | Open |
+| Shine has a drag control only; no keyboard/D-pad nudge (§3.5 "touch/keyboard fallback") (review B4) | P5-15 polish / P7 accessibility pass | Open |
+| At FULL motion the shared cover also flies between Home and Library (same `cover-<id>` key on both), not only to the detail page; harmless, keep or limit to `item/{id}` (review A4) | P5-15 polish | Open |
+| `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
+| A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
+
+## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
+- The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
+- Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.
+- Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
+- The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
+- D274 decided A (owner, 2026-12-16): no more card needed.
+- Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
+- Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
+- Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.
+- Final review nits: the Right now card doesn't tick on the real clock while open; `plan()` called 00:00–04:00 covers 6 future days.
+
 ## P6-06p (world map regions proof), review lows, 2026-12-16 (for the P6-06+07 build)
 - Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
 - The shortcut bar must stay on screen (pinned, not inside the scrolling map card) in the real map screen; the proof only shows it in the card.
