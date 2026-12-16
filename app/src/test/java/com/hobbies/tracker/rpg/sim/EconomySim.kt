@@ -12,15 +12,12 @@ import com.hobbies.tracker.rpg.Hero
 import com.hobbies.tracker.rpg.HeroClass
 import com.hobbies.tracker.rpg.Ledger
 import com.hobbies.tracker.rpg.Perk
-import com.hobbies.tracker.rpg.Rarity
 import com.hobbies.tracker.rpg.RewardRound
 import com.hobbies.tracker.rpg.Rpg
 import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpg.Shop
 import com.hobbies.tracker.rpg.Stable
 import com.hobbies.tracker.rpg.Stat
-import com.hobbies.tracker.rpg.StickerSet
-import com.hobbies.tracker.rpg.Sticker
 import com.hobbies.tracker.rpg.Stickers
 import java.time.Instant
 import java.time.LocalDate
@@ -72,34 +69,7 @@ object EconomySim {
         val switchTo: HeroClass? = null,
         /** P4-14b (D157): the favourite hobby picked right after the hero's set-up (null = keep the class rule). */
         val favourite: Moment? = null,
-        /** P5-14 sim: false = the gold-bought random pack is retired (D230); leftover gold then waits or goes to crafting. */
-        val packs: Boolean = true,
-        /** P5-14 sim: a candidate crafting rule (null = no crafting, as today). */
-        val craft: Craft? = null,
-        /** P5-14 sim: a candidate duplicate protection for earned drops (null = none, as today). */
-        val protect: Protect? = null,
     )
-
-    /**
-     * P5-14 sim (D229): a candidate crafting rule. Pick a missing card, pay [gold] plus [spares] spare copies of that
-     * rarity, get exactly that card. Spares are copies above one (the last copy of a card is never taken); spending them
-     * gives no gold back. A set with at most [nearMissing] cards left costs [nearFactor] of the gold (near-complete fallback).
-     * Only rarities in [craftable] can be crafted.
-     */
-    data class Craft(
-        val id: String, val gold: Map<Rarity, Int>, val spares: Map<Rarity, Int>,
-        val nearMissing: Int = 0, val nearFactor: Double = 1.0, val craftable: Set<Rarity> = Rarity.entries.toSet(),
-    )
-
-    /**
-     * P5-14 sim: duplicate protection for EARNED drops (quests, raids, surprises, kills; packs are retired). After [after]
-     * duplicates of one rarity in a row, the next duplicate of that rarity becomes a missing card of the same rarity
-     * (rarity never changes, odds unchanged). [after] = 0 protects every duplicate (reference only).
-     */
-    data class Protect(val id: String, val after: Int)
-
-    /** Gold the sim player keeps back when crafting (as the 500 kept back when buying packs). */
-    const val CRAFT_RESERVE = 500
 
     /** The activity of a whole run. Drawn from [seed] only: rewards never change what is played. */
     fun plan(p: Profile, seed: Long): List<DayPlan> {
@@ -216,26 +186,6 @@ object EconomySim {
         val xpByTitle = LinkedHashMap<String, Double>()
         /** Titles finished, with the day they were finished. */
         val finishedOn = LinkedHashMap<Long, Int>()
-        // ---- P5-14 sim (cards)
-        /** Distinct cards owned at each checkpoint day. */
-        val distinctAt = LinkedHashMap<Int, Int>()
-        /** First day each sticker set was complete (absent = never). */
-        val setDay = LinkedHashMap<StickerSet, Int>()
-        /** Cards crafted per rarity, gold spent on crafting, spare copies used. */
-        val crafted = IntArray(Rarity.entries.size)
-        var craftGold = 0L
-        var sparesUsed = 0
-        /** Must stay 0: crafts that took the last copy of a card, or changed gold by anything but the price (count of events). */
-        var lastCopyTaken = 0
-        var craftRefund = 0L
-        /** Earned duplicates turned into a missing card by the protection rule. */
-        var protectedDrops = 0
-        /** Duplicate copies gained from earned drops (after protection). */
-        var earnedDuplicates = 0
-        /** Milestone crossings that would be card entitlements (P5-11 kinds): q25, q50, q75, season, finish:<TYPE>. */
-        val milestones = LinkedHashMap<String, Int>()
-        /** Distinct cards per rarity at the end. */
-        val ownedByRarity = IntArray(Rarity.entries.size)
     }
 
     /** Runs [p] once with [seed] under [cfg]. The time zone is UTC unless the plan travels (restored afterwards). */
@@ -293,40 +243,9 @@ object EconomySim {
                 out.packRefunds += n.gold - (st.gold - Gear.PACK_COST)
                 st = Ledger.guard(st, n, now); out.spent.merge("pack", Gear.PACK_COST.toLong(), { a, b -> a + b }); return true
             }
-            fun craftOne(): Boolean {
-                val c = cfg.craft ?: return false
-                val owned = { id: String -> (st.stickers[id] ?: 0) > 0 }
-                // The sim player takes the cheapest missing card it can pay for (lowest rarity first, then by id).
-                val missing = Stickers.all.filter { !owned(it.id) && it.rarity in c.craftable }.sortedWith(compareBy({ it.rarity.ordinal }, { it.id }))
-                for (card in missing) {
-                    val r = card.rarity
-                    val left = Stickers.inSet(card.set).count { !owned(it.id) }
-                    val base = c.gold.getValue(r)
-                    val gold = if (c.nearMissing > 0 && left <= c.nearMissing) (base * c.nearFactor).toInt() else base
-                    val need = c.spares[r] ?: 0
-                    if (st.gold < gold + CRAFT_RESERVE) continue
-                    // Spare copies of this rarity, the most-copied card first; never the last copy of any card.
-                    val spares = st.stickers.filter { (id, n) -> n > 1 && Stickers.byId[id]?.rarity == r }.toList().sortedWith(compareBy({ -it.second }, { it.first }))
-                    if (spares.sumOf { it.second - 1 } < need) continue
-                    val next = st.stickers.toMutableMap()
-                    var todo = need
-                    for ((id, n) in spares) { if (todo == 0) break; val take = minOf(todo, n - 1); next[id] = n - take; todo -= take; watch.spent(id, take) }
-                    if (next.any { (id, n) -> (st.stickers[id] ?: 0) > 0 && n < 1 }) out.lastCopyTaken++
-                    next[card.id] = 1
-                    val n = st.copy(gold = st.gold - gold, stickers = next)
-                    val before = st
-                    st = Ledger.guard(st, Ledger.record(st, n, "craft:${out.crafted.sum() + 1}", Ledger.SPEND, now), now)
-                    if (st.goldEarned != before.goldEarned || st.gold != before.gold - gold) out.craftRefund++
-                    out.crafted[r.ordinal]++; out.craftGold += gold; out.sparesUsed += need
-                    out.spent.merge("craft", gold.toLong(), { a, b -> a + b })
-                    return true
-                }
-                return false
-            }
-            fun extras() { if (cfg.craft != null) while (craftOne()) Unit else if (cfg.packs) while (st.gold >= Gear.PACK_COST + 500 && pack()) Unit }
             when (cfg.spending) {
-                Spending.HOMES_FIRST -> { while (home()) Unit; if (st.home >= Gear.homes.size - 1) extras() }
-                Spending.STICKERS_FIRST -> { if (cfg.craft != null || !cfg.packs) extras() else while (st.gold >= Gear.PACK_COST && pack()) Unit }
+                Spending.HOMES_FIRST -> { while (home()) Unit; if (st.home >= Gear.homes.size - 1) while (st.gold >= Gear.PACK_COST + 500 && pack()) Unit }
+                Spending.STICKERS_FIRST -> { while (st.gold >= Gear.PACK_COST && pack()) Unit }
             }
         }
 
@@ -339,30 +258,14 @@ object EconomySim {
             if (gone.isNotEmpty() && out.problems.size < 20) out.problems += gone.map { "lost: $it" }
         }
 
-        // P5-14 sim: duplicates in a row per rarity (the `pity` counter the design keeps in the cards block).
-        val dupRun = IntArray(Rarity.entries.size)
-        fun protectDrop(got: Sticker, id: String, s: RpgState, picked: MutableSet<String>): Sticker {
-            val owned = (s.stickers[got.id] ?: 0) > 0 || got.id in picked
-            if (!owned) { picked += got.id; dupRun[got.rarity.ordinal] = 0; return got }
-            val p = cfg.protect
-            if (p == null || dupRun[got.rarity.ordinal] < p.after) { dupRun[got.rarity.ordinal]++; out.earnedDuplicates++; return got }
-            val miss = Stickers.ofRarity(got.rarity).filter { (s.stickers[it.id] ?: 0) == 0 && it.id !in picked }.sortedBy { it.id }
-            if (miss.isEmpty()) { out.earnedDuplicates++; return got }
-            val x = miss[Random((s.seed xor id.hashCode().toLong()) * 131 + 17).nextInt(miss.size)]
-            dupRun[got.rarity.ordinal] = 0; picked += x.id; out.protectedDrops++
-            return x
-        }
-
         fun round(now: Long) {
             val snap = snapAt(now)
             val (h, ev) = RewardRound.prepare(st, snap, emptySet(), true, now)
             var s = h.state
             if (ev.isNotEmpty() || h.level != s.lastLevel) {
                 val before = s
-                val picked = HashSet<String>()
                 val pay = RewardRound.pay(s, ev, now, first) { pull, id ->
-                    val got = Rpg.roll(pull, s.perk(Perk.LUCKY), Random((s.seed xor id.hashCode().toLong()) * 31 + id.length))
-                    protectDrop(got, id, s, picked)
+                    Rpg.roll(pull, s.perk(Perk.LUCKY), Random((s.seed xor id.hashCode().toLong()) * 31 + id.length))
                 }
                 out.duplicatePaid += ev.size - ev.distinctBy { it.id }.size + ev.count { it.id in before.claimed }
                 // What was actually paid: never an id that was already claimed before this round, never one id twice.
@@ -394,7 +297,6 @@ object EconomySim {
             items[i.id] = plan1.after
             plan1.log?.let { logs += it.copy(id = nextLog++) }
             out.finished++
-            out.milestones.merge("finish:${i.type}", 1) { a, b -> a + b }
             out.finishedOn[i.id] = ((now - T0) / DAY).toInt()
             val n = shelf.newTitle(i.moment, now)
             items[n.id] = n; out.started++
@@ -430,8 +332,6 @@ object EconomySim {
             out.logs++; out.minutes += minutes
             val q1 = (Rpg.fraction(next) * 4).toInt()
             if (q1 > q0) out.quarterMilestones += q1 - q0
-            for (k in (q0 + 1)..minOf(q1, 3)) out.milestones.merge("q${25 * k}", 1) { a, b -> a + b }
-            if (next.season > cur.season) out.milestones.merge("season", 1) { a, b -> a + b }
             if (atEnd(next)) finish(next, now + 60_000)
             return true
         }
@@ -458,8 +358,6 @@ object EconomySim {
                 for (k in 1..9) if (h.weaponTier >= k && out.weaponDay[k] < 0) out.weaponDay[k] = dp.day
                 for (k in 1..9) if (h.armorTier >= k && out.armorDay[k] < 0) out.armorDay[k] = dp.day
                 if (out.allPerksDay < 0 && st.perks.values.sum() >= Perk.entries.sumOf { it.max }) out.allPerksDay = dp.day
-                for (set in StickerSet.entries) if (set !in out.setDay && Stickers.inSet(set).isNotEmpty() && Stickers.inSet(set).all { (st.stickers[it.id] ?: 0) > 0 }) out.setDay[set] = dp.day
-                if ((dp.day + 1) in cfg.checkpoints) out.distinctAt[dp.day + 1] = st.stickers.count { it.value > 0 }
                 if ((dp.day + 1) in cfg.checkpoints) { out.levelAt[dp.day + 1] = h.level; out.goldAt[dp.day + 1] = st.goldEarned; out.refundsAt[dp.day + 1] = out.packRefunds; out.xpAt[dp.day + 1] = h.xp; out.fingerprintAt[dp.day + 1] = fp(h) }
             }
         }
@@ -468,7 +366,6 @@ object EconomySim {
         out.missedDays = h.missedDays.size
         out.finalLevel = h.level; out.finalXp = h.xp; out.finalGold = st.gold; out.finalShards = st.shards; out.finalHome = st.home
         out.stickersDistinct = st.stickers.size
-        st.stickers.forEach { (id, n) -> if (n > 0) Stickers.byId[id]?.let { out.ownedByRarity[it.rarity.ordinal]++ } }
         out.stickersTotal = Stickers.all.size
         out.setsDone = h.completedSets.size
         h.stats.forEach { (k, v) -> out.statHours[k] = v - 1 }
@@ -504,8 +401,6 @@ object EconomySim {
         private val perks = HashMap<String, Int>()
         private var home = 0; private var level = 0; private var weapon = 0; private var armor = 0
         private var issues = 0
-        /** P5-14 sim: spare copies a craft used are a spend, not a loss. */
-        fun spent(id: String, n: Int) { stickers[id] = (stickers[id] ?: 0) - n }
         fun ledger(st: RpgState): List<String> {
             val a = Ledger.audit(st)
             val out = ArrayList<String>()

@@ -295,7 +295,7 @@ private fun NormalCard(moment: Moment, item: Item?, info: CardInfo, actions: Car
                 val v = ProgressView.of(item)
                 Row {
                     if (covers) {
-                        Cover(item, Modifier.width(92.dp).height(132.dp).glow(accent, 10.dp, 0.3f).clip(RoundedCornerShape(16.dp)), emojiSize = 32)
+                        Cover(item, Modifier.width(92.dp).height(132.dp).glow(accent, 10.dp, 0.3f).clip(RoundedCornerShape(16.dp)), emojiSize = 32, shared = true)
                         Spacer(Modifier.width(14.dp))
                     }
                     // With a cover the text column is at least as tall as the cover; the bar and buttons sit at its bottom.
