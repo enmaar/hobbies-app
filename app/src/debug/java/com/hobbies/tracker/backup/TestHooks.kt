@@ -91,7 +91,7 @@ import java.io.File
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
  *   P6-10: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=…,welcome=1|0,breakdays=N (year in review; see P610Hooks)
- *   P7-02: test_p702 <steps> (ritual engine: reset, load, sample, day:, clock:, drive:, notify:, add:, fire, inapp, nottoday, opened, resume, off, remove, get; see P702Hooks)
+ *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
@@ -102,7 +102,7 @@ import java.io.File
  *   D385-D387 paid picture import: test_p5paidi reset | map | import | tampered | refresh | fault:<point> | restoreold | racerestore | ... (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
- *   P7-01: test_p701 <steps> (Discover: reset, load, refresh, offline, cat:, like, dislike:, clear, ask, someday, twice, preview, unadd:, ai, top:, daily:, get; see P701Hooks)
+ *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P7-08p: test_p708 <steps> (history import preview + export files: reset, fixture:, big, cancel, export, assets, get; see P708pHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
@@ -148,7 +148,7 @@ object TestHooks {
         "test_p508p" to { _, arg, out -> P508pHooks.step(arg, out) },
         // P6-10: the year in review page (see P610Hooks).
         "test_p610" to { app, arg, out -> P610Hooks.step(app, arg, out) },
-        // P7-02: the ritual engine and its phone-only file (see P702Hooks).
+        // P7-02 proof: the Rituals page's controller (see P702Hooks).
         "test_p702" to { app, arg, out -> P702Hooks.step(app, arg, out) },
         // P6-02/P6-03 proof: the Cinematic proof page (see P602pHooks).
         "test_p602p" to { app, arg, out -> P602pHooks.step(app, arg, out) },
@@ -414,7 +414,7 @@ object TestHooks {
         "test_p707" to { app, arg, out -> P707Hooks.step(app, arg, out) },
         "test_p606p" to { _, arg, out -> P606pHooks.step(arg, out) },
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
-        // P7-01: the Discover page's controller, store and free sources (see P701Hooks).
+        // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
         // P6-01a (save-free): the story engine on the real hero, in memory (see P601aHooks).
         "test_p601a" to { app, arg, out -> P601aHooks.step(app, arg, out) },
@@ -423,6 +423,8 @@ object TestHooks {
         "test_p514b" to { app, arg, out -> P514bHooks.step(app, arg, out) },
         // P7-08p (D485): history import preview and the export files, synthetic fixtures only (see P708pHooks).
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
+        // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
+        "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).
