@@ -17,6 +17,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.asImageBitmap
 import com.hobbies.tracker.rpgStore
 import kotlin.math.PI
@@ -114,9 +119,30 @@ object Fanfare {
 }
 
 /**
+ * P6-03: what the full-screen moments did, for the Hobbies Test checks only (counters, never shown, never saved).
+ * [phase] is "build" (the anticipation), "card" (the reveal) or "" (nothing on screen).
+ */
+object CelebrationStats {
+    @Volatile var phase: String = ""
+    @Volatile var builds: Int = 0
+    @Volatile var winBuilds: Int = 0
+    @Volatile var skips: Int = 0
+    @Volatile var cards: Int = 0
+    @Volatile var quietCards: Int = 0
+    @Volatile var lastBuildMs: Int = 0
+    /** TEST ONLY (Hobbies Test hooks): stretches the build-up so a real Back key can land inside it. Always 1 in use. */
+    @Volatile var slowForTest: Int = 1
+}
+
+/**
  * The full-screen moment: a glowing badge that pops in with rays, confetti and an animation
  * (level-up arrow, boss slash, new home). Tap anywhere to skip; it also closes by itself.
  * With Android's "Remove animations" on, it shows the same card without any movement.
+ *
+ * P6-03 (D252 "full"): first an anticipation build-up ([Celebration.build]: light gathering towards the centre, or for
+ * a boss or encounter win a short local win scene with embers and a strike), then the reveal. "Skip" is always on
+ * screen during the build-up and goes straight to the reveal (Back does the same); the reveal then plays as before.
+ * The moment counts as shown only once the reveal was on screen (the caller marks it in [onDone], D254).
  */
 @Composable
 fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
@@ -129,9 +155,27 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
     val scale = remember { Animatable(if (still) 1f else 0.2f) }
     val fade = remember { Animatable(if (still) 1f else 0f) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    // B16: Back skips it too (the reward was saved before it showed).
+    val buildKind = remember(m) { Celebration.build(m, Celebration.Show.FULL) }
+    val buildMs = remember(m) { Celebration.buildMs(m, Celebration.Show.FULL) * CelebrationStats.slowForTest.coerceIn(1, 20) }
+    var building by remember(m) { androidx.compose.runtime.mutableStateOf(buildMs > 0) }
+    val build = remember(m) { Animatable(0f) }
+    // Skip (and Back) during the build-up go straight to the reveal; once the reveal shows, Back closes it (B16).
+    val skip = { if (building) { CelebrationStats.skips++; building = false } }
     androidx.activity.compose.BackHandler { onDone() }
+    // Registered later, so it wins while the build-up runs: Back then skips to the reveal instead of closing.
+    androidx.activity.compose.BackHandler(enabled = building) { skip() }
+    androidx.compose.runtime.DisposableEffect(m) { onDispose { CelebrationStats.phase = "" } }
     LaunchedEffect(m) {
+        if (building) {
+            CelebrationStats.phase = "build"; CelebrationStats.builds++; CelebrationStats.lastBuildMs = buildMs
+            if (buildKind == Celebration.Build.WIN) CelebrationStats.winBuilds++
+            launch { fade.animateTo(1f, tween(250)) }
+            val run = launch { build.animateTo(1f, tween(buildMs, easing = LinearEasing)) }
+            androidx.compose.runtime.snapshotFlow { building to build.value }.first { !it.first || it.second >= 1f }
+            run.cancel()
+            building = false
+        }
+        CelebrationStats.phase = "card"; CelebrationStats.cards++
         // B16: the fanfare and a short buzz are optional (Settings › Appearance) and never at night, in the car or on
         // a silent phone. B16-F01: the whole policy (night, driving, Motion, Remove animations) is checked again right
         // now, just before any sound or buzz; night and driving always win.
@@ -145,6 +189,7 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
         delay(2800)
         onDone()
     }
+    if (building) { BuildUp(m.kind, buildKind, color, { build.value }, { fade.value }, skip); return }
     val spin = rememberInfiniteTransition(label = "rays")
     val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "a")
     val pulse by spin.animateFloat(0.85f, 1.1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
@@ -209,7 +254,7 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
 private fun QuietMoment(m: BigMoment, onDone: () -> Unit) {
     val rarity = m.rarity?.let { runCatching { Rarity.valueOf(it) }.getOrNull() }
     val color = Color(rarity?.color ?: when (m.kind) { "level" -> 0xFFFFD27A; "kill" -> 0xFFFF5A7A; "home" -> 0xFF9BE38B; else -> 0xFFA78BFA })
-    LaunchedEffect(m) { delay(5000); onDone() }
+    LaunchedEffect(m) { CelebrationStats.quietCards++; delay(5000); onDone() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         androidx.compose.foundation.layout.Row(
             Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
@@ -279,3 +324,74 @@ const val HOUSE_FADE_MS = 900
 
 private fun android.graphics.Bitmap.asImageBitmapSafe(): androidx.compose.ui.graphics.ImageBitmap? =
     runCatching { asImageBitmap() }.getOrNull()
+
+/**
+ * P6-03 (D252): the anticipation before a big moment's reveal. [progress] runs 0 → 1 over the build-up (read only while
+ * drawing, so the screen is not recomposed each frame). GATHER: motes spiral in towards a growing glow. WIN: a short
+ * local win scene: embers rise, the light gathers, and near the end a strike flashes across. Nothing here is generated or
+ * paid; the reveal follows. "Skip" is always there (it is also what TalkBack reads first).
+ */
+@Composable
+private fun BuildUp(kind: String, build: Celebration.Build, color: Color, progress: () -> Float, fade: () -> Float, onSkip: () -> Unit) {
+    val win = build == Celebration.Build.WIN
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = fade() }.background(Color(0xF20D0A12))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSkip() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Spacer(Modifier.fillMaxSize().drawWithCache {
+            val c = Offset(size.width / 2, size.height * 0.44f)
+            val glow = Brush.radialGradient(listOf(color.copy(alpha = 0.6f), Color.Transparent), c, size.minDimension * 0.5f)
+            val ember = Color(0xFFFFB066)
+            val mote = Color(0xFFFFE3A0)
+            onDrawBehind {
+                val k = progress()
+                val sec = k * (if (win) Celebration.BUILD_WIN_MS else Celebration.BUILD_MS) / 1000f
+                // The light gathers: the glow grows and brightens towards the reveal.
+                drawCircle(glow, size.minDimension * (0.18f + 0.32f * k), c, alpha = (0.25f + 0.75f * k).coerceIn(0f, 1f), blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                if (win) {
+                    // Embers rise from the bottom, faster as the strike nears.
+                    for (i in 0 until 48) {
+                        val r1 = com.hobbies.tracker.story.Cinematic.hash(41, i, 1); val r2 = com.hobbies.tracker.story.Cinematic.hash(41, i, 2)
+                        val life = ((sec * (0.35f + 0.6f * k) + r1) % 1f)
+                        val pos = Offset(size.width * r2 + sin((sec * 2f + r1 * 6f).toDouble()).toFloat() * size.width * 0.03f, size.height * (1.05f - 1.1f * life))
+                        drawCircle(ember, size.minDimension * 0.006f, pos, alpha = (1f - life) * 0.9f, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                    }
+                    // The strike: a bright diagonal slash and a flash in the last part of the build-up.
+                    if (k > 0.72f) {
+                        val t = ((k - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                        val a = Offset(size.width * (0.1f - 0.2f * (1f - t)), size.height * 0.2f)
+                        val b = Offset(size.width * (0.1f + 0.8f * t), size.height * (0.2f + 0.5f * t))
+                        drawLine(Color.White, a, b, strokeWidth = size.minDimension * 0.012f, alpha = 0.9f, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                        drawLine(color, a, b, strokeWidth = size.minDimension * 0.035f, alpha = 0.45f, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                        if (t > 0.85f) drawRect(Color.White, alpha = (1f - t) * 4f * 0.5f)
+                    }
+                } else {
+                    // Motes spiral in towards the light, faster and tighter as it builds.
+                    for (i in 0 until 56) {
+                        val r1 = com.hobbies.tracker.story.Cinematic.hash(23, i, 1); val r2 = com.hobbies.tracker.story.Cinematic.hash(23, i, 2)
+                        val life = ((sec * (0.4f + 0.7f * k) + r1) % 1f)
+                        val rad = size.minDimension * (0.7f - 0.62f * life)
+                        val ang = r2 * 6.28f + life * (3f + 4f * k)
+                        val pos = Offset(c.x + cos(ang.toDouble()).toFloat() * rad, c.y + sin(ang.toDouble()).toFloat() * rad * 1.2f)
+                        val s = size.minDimension * 0.011f
+                        drawCircle(mote, s * 2f, pos, alpha = 0.18f * life, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                        drawCircle(mote, s * 0.8f, pos, alpha = 0.8f * life, blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                    }
+                }
+            }
+        })
+        Column(
+            Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom,
+        ) {
+            Text(
+                if (win) "The final blow…" else when (kind) { "level" -> "Power gathers…"; "home" -> "Something is changing…"; else -> "Something is coming…" },
+                color = Color(0xFFF3EEF8), fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            com.hobbies.tracker.ui.components.SecondaryButton("Skip", onSkip)
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}

@@ -14,5 +14,11 @@ object QuietHours {
     const val START_HOUR = 21
     const val END_HOUR = 4
 
-    fun isQuiet(now: LocalTime = LocalTime.now()): Boolean = now.hour >= START_HOUR || now.hour < END_HOUR
+    /**
+     * P6-03: Hobbies Test checks only (set by the debug test hooks, never by app code): the clock the quiet-hours rule
+     * reads, so an emulator run at any time of day can check both the lively and the quiet case. Null = the real clock.
+     */
+    @Volatile var clockForTest: LocalTime? = null
+
+    fun isQuiet(now: LocalTime = clockForTest ?: LocalTime.now()): Boolean = now.hour >= START_HOUR || now.hour < END_HOUR
 }

@@ -280,7 +280,14 @@ class MainActivity : ComponentActivity() {
         }
         // B17: never on top of a Boss defeated recap (it waits until the recap is closed).
         if (com.hobbies.tracker.ui.screens.RecapGate.showing) return
-        ready?.takeIf { it == head }?.let { e ->
+        // P6-03: never under an open vault reveal (it would play unseen behind it and be marked shown); it waits.
+        if (com.hobbies.tracker.ui.screens.VaultReveal.openId != null) return
+        // P6-03: a moment whose vault line was revealed meanwhile (from the vault card) is not played twice.
+        LaunchedEffect(head, rpgState.vault) {
+            val h = head ?: return@LaunchedEffect
+            if (!com.hobbies.tracker.rpg.Celebration.stillToPlay(h.first, rpgState.vault)) { queue.remove(h); h.first?.let { played += it; tokens.remove(it) } }
+        }
+        ready?.takeIf { it == head }?.takeIf { com.hobbies.tracker.rpg.Celebration.stillToPlay(it.first, rpgState.vault) }?.let { e ->
             com.hobbies.tracker.rpg.BigMomentOverlay(e.second) {
                 queue.remove(e)
                 // ChatGPT F02: marked shown now that it has played (bound to the save it was read from).
@@ -440,6 +447,8 @@ class MainActivity : ComponentActivity() {
             com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
             AmountSheet(state)
             BigMoments()
+            // P6-03: the step-up vault reveal (one host, outside every scrolling list).
+            com.hobbies.tracker.ui.screens.VaultRevealHost()
             // Small banners (loot, streak) on top of everything; they never catch taps outside themselves.
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { FxHost() }
             // P4-15 (P4-12b closeout F05): a recovery code is shown only on this full-screen, screenshot-blocked layer.
