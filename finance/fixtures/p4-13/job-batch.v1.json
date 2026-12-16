@@ -1,0 +1,59 @@
+{
+ "formatVersion": 1,
+ "kind": "hobbies-gen-jobs",
+ "app": "com.hobbies.tracker.test",
+ "history": "h0123456789abcdef01234567",
+ "jobs": [
+  {
+   "jobId": "job_11111111111111111111111111111111",
+   "logicalKey": "gen:hero:ast_hero.portrait:a4d2fd6d535fcf8c:h0123456789abcdef01234567:1:1:std:t1#1",
+   "category": "hero",
+   "targetAsset": "ast_hero.portrait",
+   "targetVersion": 1,
+   "entitlementRef": "ent_hero:level-5",
+   "history": "h0123456789abcdef01234567",
+   "identityVersion": 1,
+   "canonVersion": 1,
+   "profile": "std",
+   "ordinal": 1,
+   "privacy": "ORDINARY",
+   "route": "mock-hero",
+   "priority": 0,
+   "attempt": 1
+  },
+  {
+   "jobId": "job_22222222222222222222222222222222",
+   "logicalKey": "gen:boss:ast_boss.victory-7:e593e0cc9ecdcf24:h0123456789abcdef01234567:1:1:std:t1#1",
+   "category": "boss",
+   "targetAsset": "ast_boss.victory-7",
+   "targetVersion": 1,
+   "entitlementRef": "rwd_boss:7",
+   "history": "h0123456789abcdef01234567",
+   "identityVersion": 1,
+   "canonVersion": 1,
+   "profile": "std",
+   "ordinal": 1,
+   "privacy": "ORDINARY",
+   "route": "mock-boss",
+   "priority": 1,
+   "attempt": 1
+  },
+  {
+   "jobId": "job_33333333333333333333333333333333",
+   "logicalKey": "gen:companion:ast_pet.ember-stage-2:826fea252e1c70f9:h0123456789abcdef01234567:1:1:std:t2#1",
+   "category": "companion",
+   "targetAsset": "ast_pet.ember-stage-2",
+   "targetVersion": 1,
+   "entitlementRef": "ent_pet:ember:2",
+   "history": "h0123456789abcdef01234567",
+   "identityVersion": 1,
+   "canonVersion": 1,
+   "profile": "std",
+   "ordinal": 1,
+   "privacy": "ORDINARY",
+   "route": "mock-companion",
+   "priority": 2,
+   "attempt": 2
+  }
+ ]
+}
