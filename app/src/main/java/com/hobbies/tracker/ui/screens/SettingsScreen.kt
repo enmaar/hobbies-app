@@ -344,10 +344,12 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.WIDGETS -> {
                     item { WidgetsCard() }
+                    // P7-07 (D462): each placed widget's own look.
+                    item { com.hobbies.tracker.widget.PlacedWidgetLooks() }
                     // P7-07 proof: the lab previews (Hobbies Test only; the live widgets are unchanged).
                     if (BuildConfig.IS_TEST) item {
                         HCard(padding = PaddingValues(Space.xxs)) {
-                            NavRow(SettingsPage.WIDGET_LAB.icon, SettingsPage.WIDGET_LAB.tint, "Widget lab", "P7-07 widget looks and the hero scene widget (Hobbies Test only)") { onOpen(SettingsPage.WIDGET_LAB) }
+                            NavRow(SettingsPage.WIDGET_LAB.icon, SettingsPage.WIDGET_LAB.tint, "Widget lab", "Every widget look side by side, and the hero scene by time of day (Hobbies Test only)") { onOpen(SettingsPage.WIDGET_LAB) }
                         }
                     }
                 }
@@ -530,13 +532,15 @@ private fun GameInfoCard(s: Settings, state: AppState) {
 @Composable
 private fun WidgetsCard() {
     HCard {
-        Note("Long-press your home screen › Widgets › Hobbies. There are four:")
+        Note("Long-press your home screen › Widgets › Hobbies. The main ones:")
         listOf(
             "All moments" to "Every pick with its cover and a +1 button. Make it tall to see all six.",
             "Now" to "One big cover that follows your day.",
             "One moment" to "A small cover tile, like your manga next to the Mihon icon.",
-            "Streak" to "Your goal ring, streak and week.",
+            "Streak" to "Your goal ring, streak, tier and week.",
+            "Hero scene" to "Only your painted hero scene, by time of day.",
         ).forEach { (t, d) -> SettingRow(t, d) }
+        Note("Change a widget's look below, or long-press the widget and open its settings.")
         CardDivider()
         Note("Tap a cover to jump into Listen or Mihon. After a +1 the widget shows Undo for a few seconds.")
         Note("Long-press the Hobbies icon for shortcuts, and add the \"Hobbies +1\" tile to your Quick Settings (pull down twice › edit).")

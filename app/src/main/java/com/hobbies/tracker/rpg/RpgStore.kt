@@ -693,8 +693,41 @@ class RpgStore(private val context: Context) {
         }
     }
 
-    /** A sticker pack: three stickers, common to very rare. */
-    suspend fun buyPack(): Buy {
+    /**
+     * P5-14 (D229): crafts the card of [shown] (the quote the user confirmed), bound to [token] (a restore or an online
+     * replacement voids it). Anything different under the lock (price, spares, gold, ownership) refuses it; nothing written.
+     */
+    suspend fun craftCard(token: MarkGuard.Token?, shown: Crafting.Quote): Buy = cardSpend(token) { st, now -> Crafting.craft(st, shown, now) }
+
+    /**
+     * P5-14 (D229): undoes the craft [ref] (the one its Undo button was shown for) within 5 minutes (gold and spares back,
+     * one linked correction). ChatGPT F02: any other craft, or a token from before a restore or replacement, is refused.
+     */
+    suspend fun undoCraft(token: MarkGuard.Token?, ref: String): Buy = cardSpend(token) { st, now -> Crafting.undo(st, now, ref) }
+
+    private suspend fun cardSpend(token: MarkGuard.Token?, f: (RpgState, Long) -> Crafting.Result): Buy {
+        val blocked = Buy.No("Your hero can't change right now (a restore or another phone). Nothing is lost.")
+        if (token == null || !markGuard.still(token) || !canChangeIdentity()) return blocked
+        var r: Buy = Buy.No("")
+        val now = System.currentTimeMillis()
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { r = blocked; return@update st }
+            when (val x = f(st, now)) {
+                is Crafting.Result.No -> { r = Buy.No(x.why); st }
+                is Crafting.Result.Ok -> { r = Buy.Ok(x.text); x.st }
+            }
+        }
+        if (c.outcome == HeroBook.Outcome.BLOCKED) r = blocked
+        if (c.outcome == HeroBook.Outcome.FAILED) r = Buy.No(SAVE_FAILED)
+        WidgetUpdater.update(context)
+        return r
+    }
+
+    /**
+     * A sticker pack: three stickers, common to very rare. P5-14 (D230): retired from the shop (no screen sells it any
+     * more; the kit forbids gold-bought random packs). Kept only for the Hobbies Test hooks of older smoke sections.
+     */
+    internal suspend fun buyPack(): Buy {
         var r: Buy = Buy.No("")
         update(onFail = { r = Buy.No(SAVE_FAILED) }) { st ->
             val rnd = java.util.Random(st.seed * 17 + st.packsOpened * 7919L + 3)
