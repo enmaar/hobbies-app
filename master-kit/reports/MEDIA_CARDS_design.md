@@ -38,7 +38,8 @@ Owner idea (2026-12-16): the media you consume unlocks cards *from that media*. 
 3. D537: follow story order.
 4. D538: paid test set for one title, up to EUR 2 (30 cards).
 
-## 6. Paid test set (D538, D545)
-- 17 of 30 test cards painted in the approved style (pictures only in the owner's private files); about EUR 1 real cost.
+## 6. Paid test set (D538, D545, D546)
+- D546: the last 9 cards, without the franchise phrase and with gentler wording, all painted at the first try (no refusals). Final set: 26 of 30.
+- First runs: 17 of 30 test cards painted in the approved style (pictures only in the owner's private files); about EUR 1 real cost.
 - 7 of 30 prompts were refused by the provider's moderation, at random-looking places (some named characters pass, some don't). In the lab every refusal stays held at its worst case, which used up two envelopes early.
 - **For build C (in-app):** release a documented free refusal at once; retry once with a gentler, name-light scene; never let a refused card block other cards; show the card with the free frame until its picture arrives (D539 (5)).
