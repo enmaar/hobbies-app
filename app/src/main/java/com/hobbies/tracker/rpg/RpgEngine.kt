@@ -753,7 +753,6 @@ object Rpg {
         if (st.stable.version >= Stable.VERSION) for (e in Encounters.paidWins(st.stable)) {
             out += RpgEvent(Encounters.winId(e), Encounters.WIN_KIND, g(100 * e.tier), 3 + st.perk(Perk.LOOT), "kill${e.tier}", "Defeated ${e.boss.name.ifEmpty { "your boss" }}", e.tier)
         }
-        // P6-09 (D262, D430): collection milestones crossed at or after `collectionsFrom`, once each (gold only on completion).
         // Quests and raids count from the day the hero was made. B03a: each day's quests are the ones fixed for it, and days
         // before the migration (or more than 35 days ago) are closed, so old days never pay out again.
         val clock = hero.clock
