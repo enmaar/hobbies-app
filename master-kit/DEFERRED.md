@@ -791,6 +791,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
 - After 20 newer protections a protected surprise's mark is gone and its redo is a plain duplicate (the frozen card itself is kept in the mark since the ChatGPT closeout, F03). Neither favours the player nor moves counters.
 - An Undo whose craft was folded into the ledger checkpoint (4,000+ entries later) is checked by shape only (ChatGPT F05): the fold keeps seqs, not entries.
+- (Closeout verifier A) The Undo button keeps its hero token per craft ref; if a restore brings back a hero with that same craft still in its window, Undo says "can't change right now" until the screen redraws (fails safe, nothing written).
+- (Closeout verifier B, L1) Hobbies Test data from the earlier P5-14 test builds (old `craft:<n>` refs or `x:<event>` marks) is refused by the stricter check; never shipped. Phone tests use fresh Hobbies Test data.
 
 ## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
 - Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.

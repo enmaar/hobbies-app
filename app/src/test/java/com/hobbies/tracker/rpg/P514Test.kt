@@ -218,7 +218,8 @@ class P514Test {
         // ChatGPT F05: a mark is ranked 1..20 (no overflow), names a catalog card, and each rank and event once.
         assertNotNull(Crafting.problem(ok.copy(pity = mapOf("x:chest:1#${commons[0].id}" to Int.MAX_VALUE))))
         assertNotNull(Crafting.problem(ok.copy(pity = mapOf("x:chest:1" to 1))))
-        assertNotNull(Crafting.problem(ok.copy(pity = mapOf("x:chest:1#nope" to 1))))
+        assertNotNull(Crafting.problem(ok.copy(pity = mapOf("x:chest:1#" to 1))))
+        assertNull("a card no longer in the catalog never fails a backup", Crafting.problem(ok.copy(pity = mapOf("x:chest:1#gone:card" to 1))))
         assertNotNull(Crafting.problem(ok.copy(pity = mapOf("x:chest:1#${commons[0].id}" to 1, "x:chest:2#${commons[1].id}" to 1))))
         assertNotNull(Crafting.problem(ok.copy(pity = mapOf("x:chest:1#${commons[0].id}" to 1, "x:chest:1#${commons[1].id}" to 2))))
         assertNotNull("crafting without a rolled-out book", Crafting.problem(CardBook(crafts = 1)))

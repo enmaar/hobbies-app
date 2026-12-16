@@ -95,7 +95,7 @@ data class CardBook(
     /** Milestone grants count from here (0 = off until the G05/G19 numbers card), with each run's progress then. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val msFrom: Long = 0,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val msBase: Map<String, Int> = emptyMap(),
-    /** P5-14 (D229): crafts made (the next craft is `craft:<crafts + 1>`) and pity counters ([Crafting.protect]). */
+    /** P5-14 (D229): crafts made (the next craft is `craft:<crafts + 1>:<nonce>`) and pity counters ([Crafting.protect]). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val crafts: Int = 0,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val pity: Map<String, Int> = emptyMap(),
     /** ChatGPT F04: copies ever booked by reconciling (counted before folding, so a fold can't hide them). */

@@ -8,11 +8,11 @@ package com.hobbies.tracker.rpg
  * - **Craft** ([quote], [craft]): pick a missing sticker card, see the exact cost (gold plus spare copies of the same
  *   rarity), confirm, get exactly that card. No dice. Spares are copies above one, the most-copied card first (then by id):
  *   the last copy of a card is never taken, and spending spares gives no gold back (each duplicate already paid its refund
- *   once, D10). One ledger entry `craft:<n>` (class [Ledger.CRAFT]) in one save; the card records (P5-11) book the crafted
+ *   once, D10). One ledger entry `craft:<n>:<nonce>` (class [Ledger.CRAFT]) in one save; the card records (P5-11) book the crafted
  *   copy (`craft`) and the spares (`used`, why `craft`) in the same save. A stale quote (anything changed since it was
  *   shown: price, spares, gold, ownership) is refused with nothing written.
  * - **Undo** ([undo]) within [UNDO_MS]: the last craft goes back exactly (gold and spares back, the card out) as one linked
- *   correction `undo:craft:<n>`, only while no later entry touched those cards (so no duplicate refund can be kept).
+ *   correction `undo:craft:<n>:<nonce>`, only while no later entry touched those cards (so no duplicate refund can be kept).
  * - **Pity** ([protect], earned drops only): after [PITY_AFTER] duplicates of one rarity in a row, the next duplicate of
  *   that rarity becomes a missing card of the same rarity (rarity and odds unchanged; nothing when that rarity is complete).
  *   Counters start at zero with this version (rule 5: from now on; history never pays again). A protected surprise is
@@ -279,9 +279,11 @@ object Crafting {
         for ((k, v) in c.pity) when {
             k in names -> if (v !in 1..PITY_AFTER) return "an invalid pity counter"
             k.startsWith(MARK) -> {
-                // ChatGPT F05: a mark is `x:<event>#<card>` with a catalog card, ranked 1..MARKS_MAX, each rank and event once.
+                // ChatGPT F05: a mark is `x:<event>#<card>`, ranked 1..MARKS_MAX, each rank and event once. Verifier L2: the card
+                // need not be in today's catalog (a later catalog change must never make every backup fail; [protect]
+                // falls back to the drop itself for an unknown card).
                 val (ev, card) = splitMark(k) ?: return "an invalid pity counter"
-                if (k.length > 200 || ev.isBlank() || card !in Stickers.byId) return "an invalid pity counter"
+                if (k.length > 200 || ev.isBlank() || card.isBlank() || card.length > 100) return "an invalid pity counter"
                 if (v !in 1..MARKS_MAX || !ranks.add(v) || !events.add(ev)) return "an invalid pity counter"
             }
             else -> return "an invalid pity counter"
