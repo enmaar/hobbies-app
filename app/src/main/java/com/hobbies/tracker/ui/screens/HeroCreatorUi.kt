@@ -335,8 +335,10 @@ private fun PreviewStep(
 @Composable
 private fun IdentityImage(p: IdentityPicture, label: String, modifier: Modifier, selected: Boolean = false, onClick: (() -> Unit)? = null) {
     val ctx = LocalContext.current
-    val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.sha256, p.assetId) {
-        value = withContext(Dispatchers.IO) { HeroCreator.bitmap(ctx, p)?.asImageBitmap() }
+    // P7-09d (PERF-12): thumbnails (72-140 dp) are decoded small, never as the full painting.
+    val maxPx = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.roundToPx() }
+    val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.sha256, p.assetId, maxPx) {
+        value = withContext(Dispatchers.IO) { HeroCreator.bitmap(ctx, p, maxSide = maxPx)?.asImageBitmap() }
     }
     var m = modifier.widthIn(min = Dim.touch).heightIn(min = Dim.touch).background(C.Surface2, RoundedCornerShape(12.dp))
     if (selected) m = m.border(3.dp, C.Violet, RoundedCornerShape(12.dp))
