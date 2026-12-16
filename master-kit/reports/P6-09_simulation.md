@@ -13,7 +13,7 @@ Runtime 2666 s, 4 threads, all runs on UTC. Seeds are fixed: a rerun gives the s
 |---|---|---|---|
 | 19227 | 0 | 0 | 0 |
 
-## 2. Candidate catalog and when each set is complete (median day over seeds, fresh hero)
+## 2. Candidate catalog and when each set is complete (middle of the seeds, in years, fresh hero)
 
 The proof's sets this engine can drive, one shelf per kind of title, and one long "library" set. "–" = not complete
 in that profile's run (the profile never plays that kind, or too slowly). Size = members needed to complete it.
@@ -67,7 +67,7 @@ Options: **A** token: 100 gold per set; **B** small, by size: 150 (needs up to 5
 ## 4. An existing hero: collections switched on after one year (rule 5, `collectionsFrom` = day 365)
 
 Sets already complete on the switch-on day get their mark and monument ("before records") but pay nothing; only
-sets completed later pay. This is the owner's own case (the hero already has history when P6-09 ships).
+sets completed later pay. A stand-in for an existing hero (1 year of history; the owner's real hero has more).
 
 | Profile | Sets done before (no gold) | Sets done in the next 2 years | A gold | B gold | C gold | Sets never done in the run |
 |---|---|---|---|---|---|---|
@@ -83,7 +83,7 @@ sets completed later pay. This is the owner's own case (the hero already has his
 ## 5. Scale: what the same gold buys today
 
 Home upgrades cost 150 … 6 000 gold (9 steps), a card pack 120, crafting one card 60 / 180 / 500 / 1 200 / 3 000 by
-rarity (P5-14, owner card 2026-12-16). Other one-time rewards: a daily quest 25, all quests 50, the weekly raid 200,
+rarity (P5-14 owner card 2026-12-16, commit 27ead86). Other one-time rewards: a daily quest 25, all quests 50, the weekly raid 200,
 a boss kill 100 × tier, reaching level L 20 × L. All before the Treasure perk (+15 % a rank), which the build
 should also apply to collection gold if it pays through the same rule (`g()` in `RpgEngine.events`).
 

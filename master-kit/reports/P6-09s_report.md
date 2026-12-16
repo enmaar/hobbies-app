@@ -2,7 +2,7 @@
 
 **Batch:** P6-09s (design `reports/P6-08-09_design.md` §3.3; owner card D263 2026-12-16 09:11 UTC = "B: looks + small
 gold", amount by simulation and a numbers card before the P6-09 build). **Risk:** LOW-RISK (test code only, no app
-code, no save/sync/IDs change). **Status:** READY FOR REVIEW.
+code, no save/sync/IDs change). **Status:** DONE (reviews 9.2 / 9.1, one round).
 **Code:** `app/src/test/java/com/hobbies/tracker/rpg/sim/P609CollectionSimTest.kt` (new) and three test-only fields in
 `EconomySim.kt` (`finishedWhat`, `killDays`, `setDoneDay`: written during a run, not part of any existing output or
 fingerprint).
@@ -31,8 +31,8 @@ run" (replays); the engine draws neither. The real catalog is the build's job; t
 ## What the numbers say
 1. **Integrity:** 19 227 ledger checks, 0 problems, 0 rewards paid twice, 0 earned items lost.
 2. **Sets finish slowly and then run dry:** an ordinary player finishes about 3 sets in year 1, 3 in year 2 and
-   about none in year 3; the owner-like mix 4 / 2 / 2. Card sets almost never complete within 3 years (the last rare
-   cards take long; P6-11s saw 161 of 164 after 5 years). Narrow players (one hobby) finish 0 to 2 sets in 3 years.
+   about none in year 3; the owner-like mix 4 / 2 / 2. Card sets rarely complete within 3 years (the last rare
+   cards take long; P6-11s saw 161 of 164 after 5 years): only FF X, at about 2.8 years for the busier players. Narrow players (one hobby) finish 0 to 2 sets in 3 years.
    New sets come only with new catalog versions.
 3. **Every option is tiny next to normal gold:** an ordinary player earns about 93 000 to 104 000 reward gold a year.
    Collection gold is 0.2–0.3 % of that (A), 0.8–1.0 % (B) or 2.6–4.3 % (C). Only the very low-gold "ongoing manga"
@@ -46,20 +46,34 @@ run" (replays); the engine draws neither. The real catalog is the build's job; t
 
 ## Recommendation for the D263 amount card (D430)
 **B: 150 / 300 / 500 gold by set size**, paid once on completion through the same gold rule as other rewards (so the
-Treasure perk applies), no XP. It reads as a real but small gift (like a raid or a boss kill), matches the owner's
-"a little gold", and stays under 1 % of yearly gold. Alternatives on the card: A (token) or C (bigger, still under
+Treasure perk applies), no XP. It reads as a real but small gift (like a raid or a boss kill) and matches the owner's
+"a little gold": about 1 % of yearly reward gold for ordinary and owner-like players (up to about 1.5 % with Treasure
+rank 3, which the option columns leave out), up to about 2 % for narrow players and 5 % for the very low-gold
+ongoing-manga player in its one good year. Alternatives on the card: A (token) or C (bigger, still under
 5 % of yearly gold for most players).
 
 ## Limits
 - Synthetic players, Adventure difficulty, "homes first" spending, 3 seeds; collection gold is added after the run
   (not fed back into spending), so the shop dates of P6-11s stay as they were; at these sizes the effect is a few days
   at most.
-- Card-set completion is read from the hero's completed sets after each reward round, so it can be one round late.
+- Card-set completion is read from the hero's completed sets before each round pays, so it can show on the next
+  active day's round.
+- Boss hunter counts the run's boss kills from day 1. In the real app wins before the P5-06b switch-on are legacy and
+  do not count (`Encounters`, as in the P6-08p proof), so on an existing hero boss hunter starts again and pays later:
+  §4 understates the paid sets by about one (B +300).
+- Option gold is shown before the Treasure perk; reward gold already includes it (shares up to 1.45x higher at rank 3).
+- Re-opt-in after an opt-out (D265: crossed milestones pay once) is not modelled; it changes timing, not amounts.
+- Days are counted as `(time − T0) / DAY` (T0 = 12:00), so an event can land one day early at a year boundary.
 - The candidate catalog is ours, not the build's. A catalog with more or bigger sets scales the totals in §5 of the
   simulation file linearly; the per-set amounts and shares per set stay the same.
 
 ## Review (D110/D199, one round)
-Pending.
+Two fresh-context reviewers: **9.2** and **9.1**, both accept; no data-loss, restore, signing, privacy or money risk.
+Fix list applied (LOW-RISK, no second round): "under 1 %" reworded with the real range and the Treasure note (both);
+boss hunter vs legacy wins on an existing hero, re-opt-in, day convention and Treasure added to Limits; card-set
+wording; §2 header unit; §4 called a stand-in; P5-14 source cited (27ead86); stronger checks of the new recorders in
+`shortRun`; EXECUTION_ORDER shows the review state. D430 was given to this thread by the coordinator; it goes into
+DECISIONS.md once the owner answers. R1–R6: not applicable or safe (test code only).
 
 ## Owner stop
 Card **D430** (gold amount per completed set) before the P6-09 build. Nothing else from the owner is needed for this batch.

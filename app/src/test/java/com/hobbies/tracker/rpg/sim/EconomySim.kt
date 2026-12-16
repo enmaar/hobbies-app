@@ -187,7 +187,8 @@ object EconomySim {
         val xpByTitle = LinkedHashMap<String, Double>()
         /** Titles finished, with the day they were finished. */
         val finishedOn = LinkedHashMap<Long, Int>()
-        /** P6-09s: what each finished title was (moment, type), keyed like [finishedOn]. */
+        /** P6-09s: what each finished title was (moment, type), keyed like [finishedOn]. Days in [finishedOn], [killDays] and
+         *  [setDoneDay] are (time − T0) / DAY, as [finishedOn] always was: T0 is 12:00, so morning events read as the day before. */
         val finishedWhat = LinkedHashMap<Long, Pair<Moment, MediaType>>()
         /** P6-09s: the day of every boss kill paid (one entry per kill). */
         val killDays = ArrayList<Int>()
