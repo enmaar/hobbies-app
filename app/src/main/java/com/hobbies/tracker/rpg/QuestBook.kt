@@ -228,6 +228,12 @@ object QuestBook {
     const val BONUS_QUESTS = 3
 
     /** Keys of [d] that are done or already paid (review F1: a paid quest stays locked even if its logs are undone). */
+    /**
+     * Whether the screen offers Swap/Skip for [q]: an open slot that is not done and not paid. A quest paid and then
+     * undone is locked ([lockedKeys]) and [skip] would refuse it, so it shows no Skip (DEFERRED P5-02b r2 B-N1).
+     */
+    fun canAct(q: Quest, claimed: Set<String>): Boolean = !q.done && q.state == OPEN && q.id !in claimed
+
     fun lockedKeys(d: LocalDate, done: Set<String>, claimed: Set<String>): Set<String> =
         done + claimed.filter { it.startsWith("quest:$d:") }.map { it.removePrefix("quest:$d:") }
 
