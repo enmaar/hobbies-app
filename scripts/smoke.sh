@@ -2725,7 +2725,7 @@ p608p_lost() {
 # Each step starts the app fresh on the demo, leaves parts out, and waits 40 s without touching it (earlier runs lost the
 # device within a minute of the demo showing, even without scrolling). Parts are added one at a time.
 base="hall+frame+aura+cover"
-for st in "JOURNAL:$base" "TROPHIES:$base+plate+name+caption" "TROPHIES:$base+plate+caption" "TROPHIES:$base+plate" "TROPHIES:$base" "TROPHIES:"; do
+for st in "TROPHIES:$base" "TROPHIES:frame+aura+cover" "TROPHIES:aura+cover" "TROPHIES:cover" "TROPHIES:"; do
   tb=${st%%:*}; off=${st#*:}
   adb shell am force-stop "$PKG"; sleep 2; museum_route 4
   hook --es test_p608p "set:demo=1,rows=400,tab=$tb,still=1,off=$off" > /dev/null; sleep 40

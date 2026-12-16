@@ -52,11 +52,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -523,9 +525,13 @@ private fun FramedCard(tier: Rarity, name: String, t: () -> Float, modifier: Mod
         Box(Modifier.fillMaxWidth().aspectRatio(0.7f).tierFrame(tier, t)) {
             Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF140E1C)), content = art)
             // Rarity name plate.
+            // Drawn by hand: the gradient border() + clip() pair lost the emulator's software GPU (13 plates at once).
             if ("plate" !in MuseumProof.off) Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 12.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xE61A1222))
-                    .border(1.dp, Brush.linearGradient(Gold), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 1.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp).drawBehind {
+                    val cr = CornerRadius(4.dp.toPx())
+                    drawRoundRect(Color(0xE61A1222), cornerRadius = cr)
+                    drawRoundRect(Brush.horizontalGradient(Gold, 0f, size.width), cornerRadius = cr, style = Stroke(1.dp.toPx()))
+                }.padding(horizontal = 8.dp, vertical = 1.dp),
             ) { Text(tier.label.uppercase(Locale.ROOT), color = Color(0xFFFFE8A8), fontFamily = Serif, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
         }
         if ("name" !in MuseumProof.off) Text(name, color = C.Text, fontFamily = Serif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -676,8 +682,12 @@ private fun LazyListScope.collectionItems(sets: List<CollectionsPreview.Progress
 @Composable
 private fun CollectionRow(p: CollectionsPreview.Progress) {
     val col = p.tier.col()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF17121F))
-        .border(1.dp, if (p.complete) Brush.linearGradient(Gold) else Brush.linearGradient(listOf(C.Line, C.Line)), RoundedCornerShape(12.dp)).padding(12.dp)) {
+    // Edge drawn by hand, like the card name plates (the gradient border() modifier lost the emulator's software GPU).
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).drawBehind {
+        val cr = CornerRadius(12.dp.toPx())
+        drawRoundRect(Color(0xFF17121F), cornerRadius = cr)
+        drawRoundRect(if (p.complete) Brush.horizontalGradient(Gold, 0f, size.width) else SolidColor(C.Line), cornerRadius = cr, style = Stroke(1.dp.toPx()))
+    }.padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(p.set.name, color = C.Text, fontFamily = Serif, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(if (p.complete) "Complete · ${p.set.monument.label}" else "${p.have} / ${p.need}", color = if (p.complete) Color(0xFFFFE8A8) else C.Muted, fontSize = 12.sp)
