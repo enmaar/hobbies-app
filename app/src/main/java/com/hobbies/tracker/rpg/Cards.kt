@@ -113,7 +113,8 @@ data class CardBook(
  *   the rest of each count is `legacy`. Nothing is paid, taken or re-keyed; counts and the ledger stay as they were.
  * - Every later write ([note]): new ledger entries' sticker changes become records in the same save, and anything the
  *   ledger doesn't explain is booked as `import` / `reconcile`, so the invariant always holds.
- * - Milestone cards ([milestones]) ship switched off (`msFrom = 0`, G05/G19): nothing is granted until the numbers card.
+ * - Milestone cards ([milestones]): nothing was granted before the numbers card (G05/G19); D338 starts them at the fixed
+ *   [MS_FROM] (Rule A rarities), from each run's progress at the start, after this save's checked safety copy.
  */
 object Cards {
     const val VERSION = 1
@@ -127,11 +128,18 @@ object Cards {
     /** Above this many copies in one step, a gain is booked as one folded line instead of one record per copy. */
     const val PER_COPY_MAX = 100
     /**
-     * ChatGPT F03: milestone grants are switched off in production, independently of any saved `msFrom`, until the
-     * G05/G19 numbers card is approved (a later batch flips this). While off, a saved book carrying any milestone state is
-     * refused as "from a newer version" and the reward round never grants.
+     * ChatGPT F03: milestone grants have their own switch, independent of any saved `msFrom`. D338: switched on after the
+     * owner's G05/G19 numbers card "Rule A: up to Epic" (2026-12-16 00:15:07 UTC): 25 % Common, 50 % Rare, 75 % Very
+     * rare, season end Rare, finish Epic ([rarityOf]); Legendary and Deity only from real achievements. An app with it off
+     * refuses a book carrying milestone state as "from a newer version".
      */
-    const val MILESTONES_APPROVED = false
+    const val MILESTONES_APPROVED = true
+    /**
+     * D338: the fixed activation time (the owner's card), stamped as `msFrom` whenever the book starts milestones, also
+     * again after an exact restore of an older file: the same value every time, so a restore can't silently move or switch
+     * it off. What already happened before the start is never paid: each run's progress then is its baseline (rule 5).
+     */
+    const val MS_FROM = 1_797_380_107_000L
     /** The card id prefix of new (non-sticker) cards. Registered D128 kind `crd` (Kotlin only). */
     const val KIND = "crd"
 
@@ -309,7 +317,7 @@ object Cards {
     // ------------------------------------------------------------------ milestone cards (D227; off until msFrom)
 
     /**
-     * D227 placeholder rarities (proposal for the G05/G19 numbers card; nothing is granted while `msFrom = 0`).
+     * D338 (owner card Rule A, G05/G19): 25 % Common, 50 % / volume / season end Rare, 75 % / arc Very rare, finish Epic.
      */
     fun rarityOf(kind: String): Rarity = when (kind) {
         "q25" -> Rarity.COMMON
@@ -322,15 +330,60 @@ object Cards {
     private fun runKey(item: Long, run: Int) = Runs.key(item, run)
 
     /**
-     * The numbers card's activation (not called in P5-11): stamps `msFrom` and each run's progress then, so no crossing
-     * before it ever pays (rule 5, no retroactive flood).
+     * The start of milestone cards (D338, through [round]): stamps `msFrom` ([MS_FROM]) and each run's progress then, so no
+     * crossing before it ever pays (rule 5, no retroactive flood).
      */
-    fun activateMilestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long): RpgState {
+    fun activateMilestones(st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, from: Long = MS_FROM): RpgState {
         if (!active(st.cards) || st.cards.msFrom > 0) return st
         val base = HashMap<String, Int>()
         bosses.filter { it.seg <= 1 }.forEach { b -> base[runKey(b.item.id, b.run)] = pctOf(b) }
         items.filter { Encounters.seasonal(it) }.forEach { base["s:${it.id}"] = it.season }
-        return st.copy(cards = st.cards.copy(msFrom = now, msBase = base.toSortedMap()))
+        // Baselines of a book restored from before the start keep what it already judged (never a second grant).
+        return st.copy(cards = st.cards.copy(msFrom = from, msBase = (base + st.cards.msBase).toSortedMap()))
+    }
+
+    /** D338: the book is rolled out and switched on, but milestones haven't started yet (needs this save's safety copy). */
+    fun needsStart(st: RpgState, approved: Boolean = MILESTONES_APPROVED): Boolean = approved && active(st.cards) && st.cards.msFrom == 0L
+
+    /**
+     * D338: one round of milestone cards on the real hero: the start (only with [startOk], this save's checked safety
+     * copy), then [milestones], then each new or redone card gets its vault line (a celebration: played now, or waiting in
+     * the car / at night, D187/D188) and a taken-back one turns its line "revoked". Pure; all in the caller's save.
+     */
+    fun round(
+        st: RpgState, bosses: List<Boss>, items: List<Item>, now: Long, day: String?, calm: Boolean, startOk: Boolean,
+        approved: Boolean = MILESTONES_APPROVED, from: Long = MS_FROM,
+    ): RpgState {
+        val started = if (startOk && needsStart(st, approved)) activateMilestones(st, bosses, items, now, from) else st
+        val after = milestones(started, bosses, items, now, day, approved)
+        if (after === started) return started
+        val was = started.cards.ents
+        val fresh = after.cards.ents.values.filter { !it.revoked && was[it.id]?.revoked != false }
+        val gone = after.cards.ents.values.filter { it.revoked && was[it.id]?.revoked == false }.map { it.id }.toSet()
+        if (fresh.isEmpty() && gone.isEmpty()) return after
+        var v = Vault.revoke(after.vault, gone)
+        for (e in fresh.sortedBy { it.id }) v = Vault.big(v, Vault.idOf(e.id), e.id, moment(e, after.cards), calm, now)
+        return after.copy(vault = v)
+    }
+
+    /** The celebration of a milestone card (its vault line's text): rarity, card name and what it marks. */
+    private fun moment(e: CardEnt, c: CardBook): BigMoment {
+        val r = runCatching { Rarity.valueOf(e.rarity) }.getOrDefault(Rarity.COMMON)
+        val name = c.cat[e.card]?.name.orEmpty()
+        return BigMoment(CARD_MOMENT, "${r.label} milestone card!", listOf(name, momentText(e)).filter { it.isNotBlank() }.joinToString(" · "), r.name, e.at)
+    }
+
+    /** The vault / celebration kind of a milestone card. */
+    const val CARD_MOMENT = "card"
+
+    /** What a milestone card marks, in a few words (no spoilers: a percentage, a season number or "Finished"). */
+    fun momentText(e: CardEnt): String = when (e.kind) {
+        "q25" -> "25 % done"
+        "q50" -> "Halfway"
+        "q75" -> "75 % done"
+        "season" -> "Season ${e.ord} done"
+        "finish" -> "Finished"
+        else -> "Milestone"
     }
 
     /**
@@ -349,7 +402,8 @@ object Cards {
         for (i in items.filter { Encounters.seasonal(it) }) {
             val base = c.msBase["s:${i.id}"] ?: continue
             // Season s ended when the title is in a later season (only seasons that are out count).
-            for (s in maxOf(base, 1) until minOf(i.season, Encounters.seasonsOut(i) + 1)) out += Triple("season", i.id, 1 to s)
+            // (Review L4: never above the season bound a backup accepts.)
+            for (s in maxOf(base, 1) until minOf(i.season, Encounters.seasonsOut(i) + 1, MAX_SEASON + 1)) out += Triple("season", i.id, 1 to s)
         }
         return out
     }
@@ -399,7 +453,9 @@ object Cards {
             val old = s.cards.ents[id]
             val ent = old?.copy(revoked = false, at = now, day = day) ?: CardEnt(id, kind, item, ro.first, ro.second, cardOf(id), rarityOf(kind).name, now, day)
             val before = Ledger.ensure(s, now, "update")
-            val cat = s.cards.cat[ent.card] ?: CardCat(kind, ent.rarity, item, names[item].orEmpty().take(120))
+            // D338 fix check L2: an existing catalog line (e.g. from the online row) is reused only when it matches.
+            val cat = s.cards.cat[ent.card]?.takeIf { it.kind == ent.kind && it.item == ent.item && it.rarity == ent.rarity }
+                ?: CardCat(kind, ent.rarity, item, names[item].orEmpty().take(120))
             s = before.copy(
                 stickers = before.stickers + (ent.card to (before.stickers[ent.card] ?: 0) + 1),
                 claimed = before.claimed + id,
@@ -428,8 +484,66 @@ object Cards {
         return if (cat == local.cat) local else local.copy(cat = cat)
     }
 
+    /**
+     * D338 review F1: after the online copy replaces or merges into the hero, the claims come from that copy while the
+     * phone keeps its own entitlements; each entitlement follows the hero's claims (held when claimed, revoked when not),
+     * and a revoked one's vault line turns revoked. Counts are reconciled by [note] in the same write. Nothing is paid.
+     */
+    fun alignEnts(st: RpgState): RpgState {
+        val c = st.cards
+        if (c.ents.isEmpty()) return st
+        val flip = c.ents.values.filter { it.revoked == (it.id in st.claimed) }
+        if (flip.isEmpty()) return st
+        val gone = flip.filter { !it.revoked }.map { it.id }.toSet()
+        val ents = c.ents + flip.associate { it.id to it.copy(revoked = !it.revoked) }
+        var v = Vault.revoke(st.vault, gone)
+        // ChatGPT D338 F02: a card the online copy holds again gets its own line back (same stable vault id), shown as
+        // already seen: an explicit replacement is not a new grant, so nothing is celebrated or replayed.
+        for (e in flip.filter { it.revoked }.sortedBy { it.id }) {
+            val id = Vault.idOf(e.id)
+            val line = v.entries.firstOrNull { it.id == id }
+            if (line != null && line.state != Vault.REVOKED) continue
+            // Review L3: written as seen straight away, so the cap on unseen celebrations never drops it (or another one).
+            val m = moment(e, c)
+            v = Vault.put(v, VaultEntry(id, e.id, m.kind, e.at, Vault.REVEALED, Vault.levelFor(m.kind), m.title, m.text, m.rarity, m.sticker, big = true))
+        }
+        return st.copy(cards = c.copy(ents = ents), vault = v)
+    }
+
+    /**
+     * ChatGPT D338 F01: in an ordinary merge of an online copy of the same history, the phone's milestone decisions win
+     * (the phone is their only writer and the online row never carries entitlements): a card the phone took back stays
+     * taken back (claim released, no copy), a card it granted after the online copy was made stays held, whatever the
+     * online claims and counts say, also after the Undo window and on repeated pulls. Claims, counts, provenance (the
+     * phone's book) and the vault (the phone's) stay consistent in the same write. An explicit online replacement
+     * (D45, after its checked safety copy) is separate: there the online copy wins ([alignEnts]).
+     */
+    fun keepPhoneMilestones(local: RpgState, merged: RpgState): RpgState {
+        val ents = local.cards.ents.values
+        if (ents.isEmpty()) return merged
+        val held = ents.filter { !it.revoked }.map { it.id }.toSet()
+        val gone = ents.filter { it.revoked }.map { it.id }.toSet()
+        val stickers = merged.stickers.toMutableMap()
+        for (e in ents) { val n = local.stickers[e.card]; if (n == null) stickers.remove(e.card) else stickers[e.card] = n }
+        return merged.copy(claimed = merged.claimed - gone + held, stickers = stickers)
+    }
+
     private val USE_WHY = setOf("undo", "album", "other", "reconcile", "craft")
     private val MS_KINDS = KINDS.toSet()
+    /** ChatGPT D338 F03: the milestone kinds this version grants (Rule A); `vol` and `arc` are not granted yet. */
+    private val GRANT_KINDS = setOf("q25", "q50", "q75", "season", "finish")
+    /** The highest season number a seasonal title can have (a sane bound for a saved season ordinal). */
+    private const val MAX_SEASON = 1000
+
+    /** ChatGPT D338 F03: the only ordinal and run each granted kind can have (as [due] makes them). */
+    private fun ordOk(e: CardEnt): Boolean = when (e.kind) {
+        "q25" -> e.ord == 25
+        "q50" -> e.ord == 50
+        "q75" -> e.ord == 75
+        "finish" -> e.ord == 1
+        "season" -> e.run == 1 && e.ord in 1..MAX_SEASON
+        else -> false
+    }
 
     /**
      * Whether a saved card book is valid (null) or what is wrong with it; a backup with a damaged book is refused whole
@@ -460,18 +574,28 @@ object Cards {
         for ((id, e) in c.ents) {
             if (e.id != id || e.kind !in MS_KINDS || e.card != cardOf(id) || e.item <= 0 || e.run < 1 || e.ord < 0 || e.at < 0) return "a milestone card whose id doesn't match it"
             if (id != entId(e.kind, e.item, e.run, e.ord)) return "a milestone card whose id doesn't match it"
+            // ChatGPT D338 F03: semantic checks (no other layer has them): a kind this version grants, the only ordinal
+            // that kind can have, and a grant no older than the milestone start (a card earned before it can't exist).
+            if (e.kind !in GRANT_KINDS) return "a milestone card of an unsupported kind"
+            if (!ordOk(e)) return "a milestone card for a moment that can't exist"
+            if (e.at < MS_FROM) return "a milestone card from before milestone cards started"
             if (runCatching { Rarity.valueOf(e.rarity) }.isFailure) return "a milestone card of an unknown rarity"
+            // D338: the rarity is the numbers card's rule for its kind (never a hand-made upgrade).
+            if (e.rarity != rarityOf(e.kind).name) return "a milestone card of the wrong rarity"
             val line = c.cat[e.card] ?: return "a milestone card without its catalog line"
             if (line.kind != e.kind || line.rarity != e.rarity || line.item != e.item) return "a milestone card that doesn't match its catalog line"
         }
+        // D338: the only start this app knows is the owner's fixed one (an imported or hand-made start is unsupported).
+        if (c.msFrom != 0L && c.msFrom != MS_FROM) return "an unsupported milestone start"
         if (c.ents.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
         if (c.msBase.isNotEmpty() && c.msFrom <= 0) return "milestone cards while they are switched off"
         if (c.msBase.any { (k, v) -> k.isBlank() || v < 0 || v > 100_000 }) return "an invalid milestone baseline"
-        val entCards = c.ents.values.map { it.card }.toSet()
         for ((k, cat) in c.cat) {
             if (!safeNewId(k)) return "a card with an invalid id"
-            if (cat.kind !in MS_KINDS && cat.kind !in setOf("booster", "mythic", "craft")) return "a card of an unknown kind"
-            if (cat.kind in MS_KINDS && k !in entCards) return "a milestone card without its entitlement"
+            if (cat.kind !in GRANT_KINDS && cat.kind !in setOf("booster", "mythic", "craft")) return "a card of an unknown kind"
+            // D338 review F2: a milestone catalog line is display only (name, kind, rarity): the online row carries it
+            // without the phone-only entitlement, so it may stand alone; its rarity is still Rule A's for its kind.
+            if (cat.kind in MS_KINDS && cat.rarity != rarityOf(cat.kind).name) return "a card with an invalid catalog line"
             if (cat.kind !in MS_KINDS) return "a card from a newer version of Hobbies" // boosters / mythic / crafts come later
             if (runCatching { Rarity.valueOf(cat.rarity) }.isFailure || cat.item < 0 || cat.name.length > 120) return "a card with an invalid catalog line"
         }

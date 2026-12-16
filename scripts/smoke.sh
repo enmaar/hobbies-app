@@ -4390,16 +4390,16 @@ step "P5-11 card migration (D225-D228): rollout after a checked safety copy, eve
 # The card book rolls out only after a checked safety copy (fail closed); every sticker id and count stays exactly as it was
 # (golden: the counts at reset), unfolded ledger payments become records and the rest is legacy (date unknown), so
 # legacy + records - used = counts; more rounds change nothing; a real pack purchase gets its records in the same save;
-# milestone cards stay switched off (G05/G19); backup format 24 (a format-23 app refuses it) brings the book back exactly;
+# milestone cards start at the fixed D338 time (owner card Rule A) and a 25 % crossing grants once; backup format 24 (a format-23 app refuses it) brings the book back exactly;
 # a pre-P5-11 save restores without a book and rolls out again, paying nothing. Made-up data only.
 p511_fail=0
 p511() { if [ "$2" = "$3" ]; then echo "P5-11 ok: $1"; else echo "P5-11 FAILED: $1 (got '$2', expected '$3')"; p511_fail=$((p511_fail + 1)); fi; }
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p511 "reset,failcopy,round"); echo "$r" | grep -E "^(ROUND|ON|COPY_TAG_FILES|PROBLEM)="
 copies0=$(val "$r" COPY_TAG_FILES)
-p511 "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "false/true"
-r=$(hook --es test_p511 "round"); echo "$r" | grep -E "^(ROUND|ON|COUNTS_SAME|INV|LEGACY|ACQ|USED|MS_OFF|PROBLEM|AUDIT|COPY_TAG_FILES)="
-p511 "rolled out after a checked safety copy: ids and counts kept, invariant, milestones off" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" MS_OFF)/$(val "$r" PROBLEM)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/true/none/copy/true"
+p511 "the rollout and the milestone start wait when the safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" MS_ON)/$(val "$r" COUNTS_SAME)" "false/false/true"
+r=$(hook --es test_p511 "round"); echo "$r" | grep -E "^(ROUND|ON|COUNTS_SAME|INV|LEGACY|ACQ|USED|MS_ON|ENTS|PROBLEM|AUDIT|COPY_TAG_FILES)="
+p511 "rolled out after a checked safety copy: ids and counts kept, invariant, milestones started (D338) with nothing paid for the past" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" MS_ON)/$(val "$r" ENTS)/$(val "$r" PROBLEM)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/true/0/none/copy/true"
 g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS)
 r=$(hook --es test_p511 "again"); p511 "more rounds change nothing and pay nothing" "$(val "$r" SAME)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "true/$g0/$c0"
 a0=$(val "$r" ACQ)
@@ -4413,6 +4413,17 @@ r=$(hook --es test_p511 "oldrestore"); echo "$r" | grep -E "^(OLD_RESTORE|ON|COU
 g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS)
 p511 "a pre-P5-11 save restores without a book, counts kept" "$(val "$r" OLD_RESTORE)/$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "Restored/false/true"
 r=$(hook --es test_p511 "round"); p511 "then the rollout again: same counts, invariant, nothing paid" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "true/true/true/$g1/$c1/true"
+# D338: milestone cards switched on (owner card Rule A). A made-up manga: its progress at first sight pays nothing; crossing
+# 25 % grants one Common milestone card with its vault line, once; backup + restore keep it and never grant it again.
+r=$(hook --es test_p511 "msadd,round"); echo "$r" | grep -E "^(MSADD|MS_ON|ENTS|MS_VAULT)="
+p511 "milestones started again after the old restore; a new title's start pays nothing" "$(val "$r" MSADD)/$(val "$r" MS_ON)/$(val "$r" ENTS)/$(val "$r" MS_VAULT)" "ok/true/0/0"
+r=$(hook --es test_p511 "msch:30,round"); echo "$r" | grep -E "^(ENTS|MS_VAULT|INV|PROBLEM|AUDIT)="
+p511 "crossing 25 % grants one milestone card with its vault line (record, ledger clean)" "$(val "$r" ENTS)/$(val "$r" MS_VAULT)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "1/1/true/none/true"
+m0=$(val "$r" CLAIMS)
+r=$(hook --es test_p511 "again"); p511 "more rounds grant nothing again" "$(val "$r" SAME)/$(val "$r" ENTS)/$(val "$r" CLAIMS)" "true/1/$m0"
+r=$(hook --es test_p511 "backup,touch,restore,round"); echo "$r" | grep -E "^(BACKUP|RESTORE|RESTORED_SAME|ENTS|MS_VAULT)="
+p511 "backup + restore keep the milestone card exactly; no second grant" "$(val "$r" BACKUP)/$(val "$r" RESTORE)/$(val "$r" ENTS)/$(val "$r" CLAIMS)/$(val "$r" INV)/$(val "$r" PROBLEM)" "ok/Restored/1/$m0/true/none"
+r=$(hook --es test_p511 "msdone,round"); p511 "made-up title removed; the card stays owned" "$(val "$r" MSDONE)/$(val "$r" ENTS)/$(val "$r" INV)" "ok/1/true"
 r=$(hook --es test_plus_one 1)
 p511 "core: +1 after the card migration" "$(val "$r" PLUS)" "ok"
 r=$(hook --es test_p511 "round"); p511 "the +1's round keeps the invariant" "$(val "$r" INV)/$(val "$r" PROBLEM)" "true/none"

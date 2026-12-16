@@ -300,10 +300,10 @@ class RpgStore(private val context: Context) {
             if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
             com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
         }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
-        // P5-11 (rule 21): before the card migration (the book's rollout), one checked safety copy (fail closed: without it
-        // nothing is rolled out and everything works as before). Bound to the save it was made of.
+        // P5-11 (rule 21): before the card migration (the book's rollout) and before milestone cards start (D338), one
+        // checked safety copy (fail closed: without it nothing changes and everything works as before). Bound to its save.
         val cardSave = markGuard.current()
-        val cardOk = cardSave != null && cardSave.restore == restoreGen && (cardsCopyFor == cardSave || (!Cards.active(_state.value.cards) && Cards.countsOk(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val cardOk = cardSave != null && cardSave.restore == restoreGen && (cardsCopyFor == cardSave || (((!Cards.active(_state.value.cards) && Cards.countsOk(_state.value)) || Cards.needsStart(_state.value)) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCardsCopyForTest) { failNextCardsCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, CARDS_TAG)
         }.onFailure { CrashLog.error(context, "P5-11 safety copy", it) }.isSuccess).also { if (it) cardsCopyFor = cardSave })
@@ -337,9 +337,10 @@ class RpgStore(private val context: Context) {
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
             // ChatGPT F03 (P5-09+10): falls are judged only by a round that read the titles after the last fall (tick order).
             fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
-            // P5-11: milestone cards (switched off until msFrom), in this same save. HeroBook books every later sticker
-            // change as a card record.
-            fun ward(x0: RpgState): RpgState = Cards.milestones(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString())
+            // P5-11 + D338: milestone cards start (with this save's copy) and are granted, each with its vault line (played
+            // now, or waiting in the car / at night), in this same save. HeroBook books every sticker change as a card record.
+            fun ward(x0: RpgState): RpgState = Cards.round(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
+                startOk = cardOk && markGuard.still(cardSave!!))
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
