@@ -137,6 +137,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     STORY_ENGINE("storyengine", "Story engine proof", Icons.Outlined.AutoAwesome, Color(0xFF9FC6FF)),
     /** P6-04 proof: characters talking from the made-up canon, memories and growth (Hobbies Test only). */
     CHARACTERS("characters", "Characters proof", Icons.Outlined.AutoAwesome, Color(0xFFE7A6FF)),
+    /** P6-06 proof: world map regions opened by real activity or story unlocks (Hobbies Test only). */
+    REGIONS("regions", "Regions proof", Icons.Outlined.AutoAwesome, Color(0xFF9BE38B)),
     /** D375: the paid picture packs, checked and shown read-only (Hobbies Test only). */
     PAID_PREVIEW("paidpreview", "Paid pictures preview", Icons.Outlined.Palette, Color(0xFFE3A58B)),
     /** P7-02 proof: rituals, gentle nudges and the minimum adventure (Hobbies Test only, never drawn in the real app). */
@@ -354,6 +356,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.CINEMA.icon, SettingsPage.CINEMA.tint, "Cinematic proof", "P6-02/03 scenes, vault reveal and readers (Hobbies Test only)") { onOpen(SettingsPage.CINEMA) }
                             NavRow(SettingsPage.STORY_ENGINE.icon, SettingsPage.STORY_ENGINE.tint, "Story engine proof", "P6-01 plan, write (mock), finish, read (Hobbies Test only)") { onOpen(SettingsPage.STORY_ENGINE) }
                             NavRow(SettingsPage.CHARACTERS.icon, SettingsPage.CHARACTERS.tint, "Characters proof", "P6-04 local talk, questions and memories (Hobbies Test only)") { onOpen(SettingsPage.CHARACTERS) }
+                            NavRow(SettingsPage.REGIONS.icon, SettingsPage.REGIONS.tint, "Regions proof", "P6-06 world map, locked places, walking, NPC cards (Hobbies Test only)") { onOpen(SettingsPage.REGIONS) }
                             NavRow(SettingsPage.PAID_PREVIEW.icon, SettingsPage.PAID_PREVIEW.tint, "Paid pictures preview", "Bosses, companions and wardrobe from a checked pack (Hobbies Test only)") { onOpen(SettingsPage.PAID_PREVIEW) }
                         }
                     }
@@ -369,6 +372,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.CINEMA -> if (BuildConfig.IS_TEST) cinematicProofItems() else Unit  // P6-02/03 proof: never drawn in the real app
                 SettingsPage.STORY_ENGINE -> if (BuildConfig.IS_TEST) storyEngineProofItems() else Unit  // P6-01 proof: never drawn in the real app
                 SettingsPage.CHARACTERS -> if (BuildConfig.IS_TEST) charactersProofItems() else Unit  // P6-04 proof: never drawn in the real app
+                SettingsPage.REGIONS -> if (BuildConfig.IS_TEST) regionsProofItems() else Unit  // P6-06 proof: never drawn in the real app
                 SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app

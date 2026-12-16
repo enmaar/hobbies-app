@@ -742,3 +742,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
 - Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.
 - Final review nits: the Right now card doesn't tick on the real clock while open; `plan()` called 00:00–04:00 covers 6 future days.
+
+## P6-06p (world map regions proof), review lows, 2026-12-16 (for the P6-06+07 build)
+- Register the `rgn:` derived kind in the D128 registry (`web/ids.js` `KINDS`, `scripts/ids-check.mjs`) when the real catalog moves to `assets/world/catalog.json`; the proof keeps ids in code only.
+- The shortcut bar must stay on screen (pinned, not inside the scrolling map card) in the real map screen; the proof only shows it in the card.
+- The animated walk (`LaunchedEffect` loop) is not exercised by the smoke run (the hook walks at once): cover it with the P6-05 renderer's frame hook or the owner's look check.
