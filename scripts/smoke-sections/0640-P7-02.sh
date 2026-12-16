@@ -15,6 +15,10 @@ rituals_route() { timeout 60 adb shell am start -W -n $ACT --es open_route setti
 # D437 (P5-15 full run): earlier sections in the same shard can leave big moments / vault lines that the open screen
 # takes a moment later (a hero write that is not this section's). Open the app and wait until the hero is quiet first.
 hero_quiet test_p702
+# D437 (P5-15 full run, run 49880352921): with the app open on Home, the real Home card draws a ritual at the REAL
+# clock when it falls in the sample window (19:00-20:30), recording a shown nudge on today that the day:+1 steps then
+# count as ignored. Leave Home before the section's rituals exist; the checks below drive the engine through the hook.
+adb shell input keyevent KEYCODE_HOME; sleep 1
 r=$(hook --es test_p702 "reset,load,get"); echo "$r" | grep -E "^(RITUALS|DECISION|HOLD|NEXT_ALARM_MIN|FILE|POSTED)="
 lib0=$(val "$r" LIB); hero0=$(val "$r" HERO_FIELDS); herof0=$(val "$r" HERO); posted0=$(val "$r" POSTED)
 p702 "no ritual made: quiet, no alarm, no file (D274 A)" "$(val "$r" DECISION)/$(val "$r" HOLD)/$(val "$r" NEXT_ALARM_MIN)/$(val "$r" FILE)" "QUIET/NONE_MADE/none/false"
