@@ -239,8 +239,11 @@ class MainActivity : ComponentActivity() {
         val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
         val quietN = rpgState.stash.size + rpgState.vault.entries.count { !it.big && com.hobbies.tracker.rpg.Vault.unseen(it) }
         val waitingN = rpgState.vault.entries.count { it.state == com.hobbies.tracker.rpg.Vault.WAITING }
-        LaunchedEffect(quietN, waitingN, motion) {
+        val revealOpen = com.hobbies.tracker.ui.screens.VaultReveal.openId != null
+        LaunchedEffect(quietN, waitingN, motion, revealOpen) {
             if (quietN == 0 && waitingN == 0) return@LaunchedEffect
+            // P6-03 review: never a banner under an open vault reveal (it would mark lines shown unseen); runs again after.
+            if (revealOpen) return@LaunchedEffect
             while (ctx.rpgStore.screenHandOverPausedForTest) kotlinx.coroutines.delay(1_000)
             if (motion != com.hobbies.tracker.ui.fx.MotionLevel.FULL) {
                 if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) != com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) ctx.rpgStore.wakeVault()

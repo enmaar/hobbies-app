@@ -174,9 +174,10 @@ fun VaultRevealHost() {
 private fun RevealView(e: VaultEntry, start: Int, still: Boolean, token: MarkGuard.Token?) {
     val ctx = LocalContext.current
     val id = e.id
-    var level by remember(id) { mutableIntStateOf(start) }
+    // Review: kept across a screen rotation (the Activity is recreated; the open line itself is held by VaultReveal).
+    var level by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableIntStateOf(start) }
     val buildMs = remember(id) { Celebration.revealBuildMs(start, if (still) Celebration.Show.STILL else Celebration.Show.FULL) }
-    var anticipating by remember(id) { mutableStateOf(buildMs > 0) }
+    var anticipating by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(buildMs > 0) }
     val build = remember(id) { Animatable(0f) }
     val flip = remember(id) { Animatable(0f) }
     val burst = remember(id) { Animatable(1f) }
@@ -184,7 +185,9 @@ private fun RevealView(e: VaultEntry, start: Int, still: Boolean, token: MarkGua
     val clock = remember(id) { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
     val rarity = e.rarity?.let { r -> Rarity.entries.firstOrNull { it.name == r } }
-    val color = Color(rarity?.color ?: when (e.cls) { "level" -> 0xFFFFD27A; "kill" -> 0xFFFF5A7A; "home" -> 0xFF9BE38B; else -> 0xFFFFC850 })
+    // Review: at Secret nothing about the reward shows, its colour included (one neutral gold until it steps up).
+    val color = if (level <= Vault.SECRET) SEALED
+        else Color(rarity?.color ?: when (e.cls) { "level" -> 0xFFFFD27A; "kill" -> 0xFFFF5A7A; "home" -> 0xFF9BE38B; else -> 0xFFFFC850 })
     // Clock and build-up are read only in the draw and layer phases (no recomposition per frame).
     LaunchedEffect(still) { if (!still) { val t0 = withFrameMillis { it }; while (true) { clock.longValue = withFrameMillis { it } - t0 } } }
     LaunchedEffect(id) {
@@ -205,7 +208,8 @@ private fun RevealView(e: VaultEntry, start: Int, still: Boolean, token: MarkGua
         if (level < Vault.FULL) return@LaunchedEffect
         VaultReveal.fullShown++
         val first = Vault.unseen(e)
-        if (first && ctx.rpgStore.revealVault(setOf(id), token)) VaultReveal.saved++
+        // Review: the save is not cancelled when the view closes right after Full (Done, Back, a restore).
+        if (first && kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { ctx.rpgStore.revealVault(setOf(id), token) }) VaultReveal.saved++
         if (still || !first) return@LaunchedEffect
         // Sound and buzz only where the app's rules allow them, checked again right now (night and driving win).
         val now = Motion.celebrationNow(ctx)
@@ -235,6 +239,8 @@ private fun RevealView(e: VaultEntry, start: Int, still: Boolean, token: MarkGua
     fun k() = if (anticipating) build.value else 1f
     fun sec() = clock.longValue / 1000f
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { if (anticipating) step(level) }) {
+        // The cached brushes follow the colour (neutral at Secret, the reward's own from Hint on).
+        androidx.compose.runtime.key(color) {
         Spacer(Modifier.fillMaxSize().drawWithCache {
             val bg = Brush.verticalGradient(listOf(Color(0xFF120B1C), Color(0xFF07050B)))
             val c = Offset(size.width / 2, size.height * 0.42f)
@@ -276,6 +282,7 @@ private fun RevealView(e: VaultEntry, start: Int, still: Boolean, token: MarkGua
                 drawCircle(glow, size.minDimension * 0.6f, c, alpha = lit.coerceIn(0f, 1f))
             }
         })
+        }
         if (burst.value < 1f && !still) Confetti(Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.Center).padding(bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             RevealCard(e, level, color, { shine.value }, Modifier.graphicsLayer {
@@ -374,3 +381,4 @@ private fun RevealCard(e: VaultEntry, level: Int, color: Color, shine: () -> Flo
 
 private val GOLD_FRAME = Brush.linearGradient(listOf(Color(0xFFFFE7A3), Color(0xFFB8862F), Color(0xFFFFF1C4), Color(0xFF9C6B1F)))
 private val MOTE = Color(0xFFFFE3A0)
+private val SEALED = Color(0xFFFFD98A)

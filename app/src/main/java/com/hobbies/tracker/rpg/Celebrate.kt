@@ -329,7 +329,7 @@ private fun android.graphics.Bitmap.asImageBitmapSafe(): androidx.compose.ui.gra
  * P6-03 (D252): the anticipation before a big moment's reveal. [progress] runs 0 → 1 over the build-up (read only while
  * drawing, so the screen is not recomposed each frame). GATHER: motes spiral in towards a growing glow. WIN: a short
  * local win scene: embers rise, the light gathers, and near the end a strike flashes across. Nothing here is generated or
- * paid; the reveal follows. "Skip" is always there (it is also what TalkBack reads first).
+ * paid; the reveal follows. "Skip" is always there (a real button, so TalkBack offers it).
  */
 @Composable
 private fun BuildUp(kind: String, build: Celebration.Build, color: Color, progress: () -> Float, fade: () -> Float, onSkip: () -> Unit) {

@@ -774,3 +774,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+## P6-03 (celebration reveal), review lows, 2026-12-16 (for P6-02b / P6-01a)
+- The encounter chapter offer ("Watch the scene" / "chapter on its way") waits for P6-02b chapters; today a boss/encounter win plays the local win build-up only.
+- `ProvideMotion` re-reads the situation once a minute: right after 04:00 (or a drive ending) the first big moment can still show as the still card for up to a minute (existing behaviour, not new).
+- `CelebrationStats`, `VaultReveal` counters and the test knobs (`QuietHours.clockForTest`, `slowForTest`, `command`) live in main code like the earlier `…ForTest` flags; only debug hooks set them.

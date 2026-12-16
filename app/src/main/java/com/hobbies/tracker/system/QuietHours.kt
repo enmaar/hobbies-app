@@ -1,5 +1,7 @@
 package com.hobbies.tracker.system
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import java.time.LocalTime
 
 /**
@@ -18,7 +20,7 @@ object QuietHours {
      * P6-03: Hobbies Test checks only (set by the debug test hooks, never by app code): the clock the quiet-hours rule
      * reads, so an emulator run at any time of day can check both the lively and the quiet case. Null = the real clock.
      */
-    @Volatile var clockForTest: LocalTime? = null
+    var clockForTest by androidx.compose.runtime.mutableStateOf<LocalTime?>(null)
 
     fun isQuiet(now: LocalTime = clockForTest ?: LocalTime.now()): Boolean = now.hour >= START_HOUR || now.hour < END_HOUR
 }

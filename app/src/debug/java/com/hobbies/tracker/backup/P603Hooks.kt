@@ -24,6 +24,7 @@ import java.time.LocalTime
  *   open                the vault card's tap on LINE (VaultReveal.request): OPENED, MSG
  *   tap:next|all|later|done   a button of the open reveal (Reveal, Reveal all, Later, Done)
  *   revoke              TEST ONLY: Undo takes LINE back (its state becomes revoked)
+ *   settle              TEST ONLY: marks unseen big moments left by earlier sections shown (the next played is the test's)
  *   slow:<1..20>        TEST ONLY: stretches the big moments' build-up (so the real Back key can land inside it)
  *   clean               TEST ONLY: removes every smoke603 line; clock real, drive cleared, hand-over resumed
  *   get                 nothing
@@ -86,6 +87,11 @@ object P603Hooks {
                 CelebrationStats.slowForTest = 1
             }
             cmd.startsWith("slow:") -> CelebrationStats.slowForTest = cmd.removePrefix("slow:").toIntOrNull()?.coerceIn(1, 20) ?: 1
+            cmd == "settle" -> {
+                // TEST ONLY: unseen big moments left by earlier sections are marked shown, so the next one played is ours.
+                store.updateForTest { st -> st.copy(vault = Vault.reveal(st.vault, st.vault.entries.filter { it.big && Vault.unseen(it) }.map { it.id }.toSet())) }
+                line("SETTLED", true)
+            }
             cmd == "get" -> Unit
             else -> line("ERR", "unknown command $cmd")
         }

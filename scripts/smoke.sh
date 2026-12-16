@@ -2961,9 +2961,9 @@ for k in animator_duration_scale transition_animation_scale window_animation_sca
 r=$(hook --es test_p603 get)
 p603 "viewing never changed a reward (gold, claims, ledger, stickers)" "$(val "$r" GOLD):$(val "$r" CLAIMS):$(val "$r" LEDGER):$(val "$r" STICKERS)" "$g0:$c0:$l0:$s0"
 # Big moments: a boss win builds up as a short win scene; Back skips to the card; then it is marked shown.
-hook --es test_p603 clean > /dev/null
+hook --es test_p603 "clean,pause,settle" > /dev/null
 p603_restart
-hook --es test_p603 clock:12:00 > /dev/null
+hook --es test_p603 "pause,clock:12:00,settle,resume" > /dev/null; sleep 3
 p603_rec p603-big 12; sleep 1
 hook --es test_p603 big:kill > /dev/null
 for i in $(seq 1 10); do r=$(hook --es test_p603 get); [ "$(val "$r" BIG_CARDS)" -ge 1 ] && break; sleep 1; done

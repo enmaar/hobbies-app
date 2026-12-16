@@ -105,6 +105,19 @@ class P603Test {
         assertEquals(Vault.PREVIEW, RevealSteps.start(left.entries[1]))
     }
 
+    @Test fun theStoreRevealTransformTouchesOnlyThatLine() {
+        // The exact transform RpgStore.revealVault applies (st.copy(vault = Vault.reveal(st.vault, ids))) on a full hero.
+        val other = line("vault:o2", Vault.READY)
+        val st = RpgState(gold = 50, shards = 3, home = 2, stickers = mapOf("s" to 1), claimed = setOf("k1", "o2"), log = listOf("x"),
+            vault = vaultOf(line("vault:k1", Vault.READY, Vault.SECRET, big = true, cls = "kill"), other))
+        val after = Vault.reveal(st.vault, setOf("vault:k1")).let { v -> if (v === st.vault) st else st.copy(vault = v) }
+        assertEquals(listOf(Vault.REVEALED, Vault.READY), after.vault.entries.map { it.state })
+        assertEquals(st.vault.entries.map { it.copy(state = "") }, after.vault.entries.map { it.copy(state = "") })
+        assertEquals(st, after.copy(vault = st.vault))
+        // Twice: nothing to save.
+        assertTrue(Vault.reveal(after.vault, setOf("vault:k1")) === after.vault)
+    }
+
     @Test fun revealNeverTouchesRewards() {
         // C05 / AC7: the hero is equal except that vault line's state (XP, gold, items, claimed, ledger identical).
         val st = RpgState(gold = 567, goldEarned = 900, stickers = mapOf("s1" to 2), claimed = setOf("k1"), vault = vaultOf(line("vault:k1", Vault.READY, Vault.HINT, big = true, cls = "kill")))
@@ -115,7 +128,8 @@ class P603Test {
         assertEquals(st.vault.entries.single().copy(state = Vault.REVEALED), after.vault.entries.single())
     }
 
-    @Test fun aRevokedLineNeverRevealsAndARestoredOldRevealChangesNothing() {
+    /** AC7 "reveal before restore ignored" is the P5-03b token guard (MarkFlowTest / MarkGuardStressTest), reused as is. */
+    @Test fun aRevokedLineNeverOpensOrReveals() {
         val v = Vault.revoke(vaultOf(line("vault:r", Vault.READY)), setOf("r"))
         assertNull(RevealSteps.start(v.entries.single()))
         assertTrue(RevealSteps.afterShown(v, "vault:r", Vault.FULL) === v)
