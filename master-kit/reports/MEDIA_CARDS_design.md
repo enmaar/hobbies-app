@@ -44,7 +44,7 @@ Owner idea (2026-12-16): the media you consume unlocks cards *from that media*. 
 - 7 of 30 prompts were refused by the provider's moderation, at random-looking places (some named characters pass, some don't). In the lab every refusal stays held at its worst case, which used up two envelopes early.
 - **For build C (in-app):** release a documented free refusal at once; retry once with a gentler, name-light scene; never let a refused card block other cards; show the card with the free frame until its picture arrives (D539 (5)).
 
-## 7. Rarity guide and web check (owner 2026-12-16 19:34 UTC: "the rarities are crucial"; card D547 pending)
+## 7. Rarity guide and web check (owner 2026-12-16 19:34 UTC: "the rarities are crucial"; D547 owner card 2026-12-16 19:39 UTC "Web search + second AI check")
 The owner wants every tier grounded in real knowledge of the title, from the web or an AI that looked it up.
 
 **Tier guide (fixed text, sent with every list request; the tier says how big the figure is in its own story):**
@@ -57,7 +57,7 @@ The owner wants every tier grounded in real knowledge of the title, from the web
 | Legendary | The main villain(s) and their true forms, figures the whole story turns on, top-tier optional bosses. |
 | Deity | At most 2–3 per title: the strongest beings in that world (the final form, the hardest optional bosses, gods). |
 
-**How a list is made (recommended option of D547):**
+**How a list is made (D547):**
 1. Draft: the AI text call (D535) **searches the web** about the title and returns each entry with tier, a one-line reason and 1–2 source links.
 2. Check: a second, independent AI call gets the same guide and the draft, verifies each tier with its own lookup, and flags disagreements.
 3. Settle: where they agree, the tier stands. Where they differ by one tier, the check's tier wins only if it cites a source; otherwise the draft stays. A difference of two or more tiers is re-asked once with both reasons. The list is then frozen (D477).
