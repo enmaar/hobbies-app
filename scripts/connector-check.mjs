@@ -82,9 +82,16 @@ check("+1 on a title without id: replace with its change number", [w2[0].id, w2[
   check("season 0 refused", [await call("update_item", { id: 3, changes: { season: 0 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
   check("season -2 refused", [await call("update_item", { id: 3, changes: { season: "-2" } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
   check("season 1001 refused", [await call("update_item", { id: 3, changes: { season: 1001 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
-  check("season 0.4 refused (rounds to 0)", await call("update_item", { id: 3, changes: { season: 0.4 } }), `"season" must be between 1 and 1000.`);
+  check("season 0.4 refused (rounds to 0)", [await call("update_item", { id: 3, changes: { season: 0.4 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
+  check("a valid field next to a bad season writes nothing", [await call("update_item", { id: 3, changes: { title: "Renamed", tags: ["x"], season: 0 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
+  check("add_item with season 0 refused", [await call("add_item", { title: "S0 add", type: "SERIES", moment: "BEDTIME", fields: { season: 0 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
   await call("update_item", { id: 3, changes: { season: 2 } });
   check("season 2 saved", rows.item.find((r) => r.id === "3").data.season, 2);
+  // An old row with season 0 stays editable in other fields (only a season that is sent is checked).
+  rows.item.find((r) => r.id === "3").data.season = 0;
+  const n1 = writes.length; await call("update_item", { id: 3, changes: { note: "ok" } });
+  check("an old season-0 row stays editable", [writes.length - n1, rows.item.find((r) => r.id === "3").data.season], [1, 0]);
+  rows.item.find((r) => r.id === "3").data.season = 1;
 }
 check("set-aside title not found", await call("get_item", { id: 6 }), "No item with id 6. Use list_items to find the right id.");
 check("sessions with a text itemId (the stored one and the +1's new one)", (await call("get_item", { id: 3 })).recentSessions.length, 2);

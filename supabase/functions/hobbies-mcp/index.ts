@@ -557,7 +557,7 @@ const tools: Record<string, Tool> = {
         type: { type: "string", enum: TYPES, description: "Only needed for Bedtime (ANIME or SERIES). Defaults to the moment's type." },
         status: { type: "string", enum: STATUSES },
         position: { type: "string", enum: ["top", "bottom"], description: "Where in Up next. Default bottom." },
-        fields: { type: "object", description: "Optional extra fields, e.g. {\"chapter\": 12} or {\"season\": 2, \"episode\": 3} or {\"creator\": \"...\"} or {\"tags\": [\"cozy\", \"short\"]} (at most 8 tags of 24 letters)." },
+        fields: { type: "object", description: "Optional extra fields, e.g. {\"chapter\": 12} or {\"season\": 2, \"episode\": 3} (season 1-1000) or {\"creator\": \"...\"} or {\"tags\": [\"cozy\", \"short\"]} (at most 8 tags of 24 letters)." },
       },
       required: ["title", "moment"],
     },
@@ -589,7 +589,7 @@ const tools: Record<string, Tool> = {
 
   update_item: {
     description:
-      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4}, {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"] or one comma text; [] clears them; at most 8 tags of 24 letters, lowercase). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
+      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4} (season 1-1000), {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"] or one comma text; [] clears them; at most 8 tags of 24 letters, lowercase). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
     inputSchema: {
       type: "object",
       properties: { id: idSchema, changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}.` } },
