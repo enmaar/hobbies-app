@@ -138,7 +138,7 @@ and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs
   `theOwnersRealPacksAreAccepted` (needs the private packs, `PAID_PACKS_DIR`); run locally with them:
   `PaidImportTest` 17, `PaidPackTest` 6, `P505aTest` 26, **0 skipped, 0 failures**.
 - `paid-pack.py --self-test`, `check-test-hooks.sh`, `check-private-boundary.sh`, `ids-check.mjs`, hook tests: ok.
-- Emulator `[smoke-only:P5-PAIDIMP,P5-PAID,P5-05a]` (core set + sections) on the final head: see the PR checks. New
+- Emulator `[smoke-only:P5-PAIDIMP,P5-PAID,P5-05a]` (core set + sections): green on e33c4f8 (run 49760724699) and re-run on the final head after the integration merge. New
   steps: restore of an older backup made before the import (same build, so format 25: it lacks the imported look and
   the paid library rows, not the key; a save without its key is covered by `dropkey` and the unit tests), a failed
   registration after that restore then a pass (resumes, same look name, revision moves), an import racing a restore,
@@ -147,16 +147,18 @@ and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs
 - Not executed: a real two-phone device transfer (Android's own transfer can't run in CI; covered by the
   `rpg_state.json` backup rule and the restore test).
 
-### Emulator round 1 on the closeout (run 49747783098, red) and fix
-- P5-PAIDIMP: the `fault:register,import` step could not fire (the rows were already READY) and stayed armed; the step
-  now runs after the older restore (no paid rows) and `reset` disarms faults.
-- P5-05a (5 steps): one extra look and job. The Hero page, left open by P5-PAIDIMP, runs its own look pass whenever the
-  hero changes, beside the hooks' pass; a pass that read the save after a reset in between could plan a new look under
-  the legacy key. Fixed in code: one look pass at a time (`WardrobeJobs.pump` mutex), and a pass plans nothing unless the
-  save names the key it just ensured. The section also leaves the Hero page, and P5-05a prints each look (`LOOK_LIST`).
-- Round 2 (run 49751993001) and a diagnostic round 3 (run 49755053386, prints each evolution job's look and key class):
-  P5-PAIDIMP green; P5-05a's extra look was a **w4 look planned by the Hero page's own pass** (daytime, not calm) when
-  P5-05a's first step gave the hero a new version while P5-PAIDIMP's wardrobe was still started (peak due: base and w4),
-  under the hero's own key. That is the designed behaviour (a new version gets its due looks); earlier runs were at
-  night, when the Hero page's pass stays away. Test isolation fixed: P5-PAIDIMP leaves no started wardrobe and P5-05a
-  starts from none.
+### Emulator rounds on the closeout
+- Run 49747783098 (merge head 9623ddf, closeout code): red. P5-PAIDIMP 2 (the wide `register` fault couldn't fire, rows
+  already READY, and stayed armed); P5-05a 5 (one extra look and job).
+- Run 49751993001 (005c18c: one look pass at a time, pass plans only under the save's ensured key, reset disarms faults,
+  register fault after the older restore): red. P5-PAIDIMP 1 (wrong expectation "look not back yet"); P5-05a 5 again.
+- Run 49755053386 (052874b, diagnostic: each evolution job's look and key class): P5-PAIDIMP green. P5-05a's extra look
+  was a **w4 look planned by the Hero page's own pass** (daytime, not calm) when P5-05a's first step gave the hero a new
+  version while P5-PAIDIMP's wardrobe was still started (base and w4 due), under the hero's own key, one job per look:
+  the designed behaviour, not a duplicate. Earlier green runs were at night, when that pass stays away.
+- Run 49757825020 (62071a0: P5-PAIDIMP leaves no started wardrobe, P5-05a starts from none): P5-05a green; P5-PAIDIMP 1
+  (revision 3->3): a background paid pass ran between two hook calls even after leaving the Hero page, so the wide
+  `register` fault hit a row that was already READY (a ref-only change, correctly no revision).
+- **Run 49760724699 (job 153294688804, e33c4f8): green.** Restore, `register:new` fault and the pass in one hook call
+  (nothing in between); P5-PAID 0, P5-PAIDIMP 0, P5-05a 0 failures; core set ok. Final reviewers: **A 9.2, B 9.2 ACCEPT**.
+- The merge of `integration` after that re-runs the same targeted check on the final head (see the PR).
