@@ -635,3 +635,4 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - The hall's three pedestals use titles that are FINISHED now (a title being replayed can't stand there); the trophy room counts it.
 - Trophy tier is a proof mapping from the stars; D263/D264 decide the real one. Codex, looks/house and companion galleries, export and `colDone`/claims are not in the proof.
 - Smoke hero-hash check can turn red (fail safe) if a background reward round rewrites `rpg_state.json` while browsing.
+- P6-08p (emulator): the proof's card gallery shows plain card pictures in the D232 frames; the real P6-08 gallery should decide whether a screen full of HoloSticker shines (one offscreen layer each) stays smooth on the phone, and keep the hand-drawn gold edges (gradient `border()` + `clip` on many items lost the CI emulator).

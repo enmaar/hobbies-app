@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
@@ -91,7 +93,6 @@ import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpg.Stickers
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.ui.components.Cover
-import com.hobbies.tracker.ui.components.HoloSticker
 import com.hobbies.tracker.ui.fx.LocalMotion
 import com.hobbies.tracker.ui.fx.MotionLevel
 import com.hobbies.tracker.ui.theme.C
@@ -640,10 +641,16 @@ private fun JournalRow(r: HistoryIndex.Row, zone: ZoneId) {
 @Composable
 private fun labPicture(name: String): ImageBitmap? {
     val ctx = LocalContext.current
+    // Decoded once for the whole screen at half size (every boss card shows one of two pictures).
     return remember(name) {
-        runCatching { ctx.assets.open("${ArtLab.DIR}/$name.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
+        labCache.getOrPut(name) {
+            runCatching {
+                ctx.assets.open("${ArtLab.DIR}/$name.webp").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }?.asImageBitmap()
+            }.getOrNull()
+        }
     }
 }
+private val labCache = HashMap<String, ImageBitmap?>()
 
 private fun LazyListScope.hallItems(items: List<Item>, hero: RpgState?, t: () -> Float) {
     val byId = items.associateBy { it.id }
@@ -664,13 +671,25 @@ private fun LazyListScope.hallItems(items: List<Item>, hero: RpgState?, t: () ->
     MuseumProof.cardsShown = cards.size
     item(key = "h-cards") { SectionTitle("Card gallery", "${cards.size} of ${Stickers.all.size} cards · D232 frames, tier = the card's own rarity") }
     grid("hc", cards, 3) { s, m ->
-        FramedCard(s.rarity, s.name, t, m, caption = s.set.short) { HoloSticker(s, true, Modifier.fillMaxSize()) }
+        // The plain card picture inside the D232 frame (the frame shows the rarity). HoloSticker's offscreen layer per card
+        // is too heavy for the emulator's software GPU with a screen full of them.
+        FramedCard(s.rarity, s.name, t, m, caption = s.set.short) { PlainSticker(s) }
     }
     val replays = hero?.stable?.runs?.values?.flatMap { tr -> tr.records.filter { it.run > 1 && !it.withdrawn } }.orEmpty().sortedByDescending { it.finishedAt }
     item(key = "h-replay") { SectionTitle("Replays", "${replays.size} second (or later) runs") }
     items(replays, key = { "hr-${it.id}" }) { r ->
         Text("↻ ${r.title} · run ${r.run} · ${r.progress.ifBlank { "progress ${HistoryIndex.NOT_RECORDED}" }}", color = C.Text, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
+}
+
+@Composable
+private fun PlainSticker(s: com.hobbies.tracker.rpg.Sticker) {
+    val ctx = LocalContext.current
+    val asset = s.asset
+    if (asset != null) AsyncImage(
+        model = remember(asset) { ImageRequest.Builder(ctx).data("file:///android_asset/$asset").crossfade(false).build() },
+        contentDescription = s.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp),
+    ) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(s.icon, fontSize = 34.sp) }
 }
 
 private fun LazyListScope.collectionItems(sets: List<CollectionsPreview.Progress>, t: () -> Float) {
