@@ -1,6 +1,5 @@
 package com.hobbies.tracker.ui.screens
 
-import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -162,7 +160,7 @@ private fun lanternAt(i: Int): Offset {
 
 /**
  * Twelve lanterns on a winding path through a dusk valley, one per month; the brighter a lantern, the more time that
- * month. HD-2D in code (D-style 2026-12-09): soft-focus far layers (blur, Android 12+), parallax drift, light rays,
+ * month. HD-2D in code (style 2026-12-09): hazy far layers, parallax drift, light rays,
  * fireflies, a warm grade and a vignette. Motion Off gives one still frame; Calm (also used in the car) moves slowly.
  * Tap a lantern (or a month chip below) to open its month.
  */
@@ -174,7 +172,10 @@ private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit)
         if (motion == MotionLevel.OFF) return@LaunchedEffect
         val speed = if (motion == MotionLevel.CALM) 0.4f else 1f
         var last = 0L
-        while (true) withFrameNanos { n -> if (last != 0L) t += (n - last) / 1e9f * speed; last = n }
+        // Capped like the Hero scene (SceneMotion.FPS), so the page never redraws faster than it needs to.
+        while (true) withFrameNanos { n ->
+            if (com.hobbies.tracker.rpg.SceneMotion.frameDue(n, last)) { if (last != 0L) t += (n - last) / 1e9f * speed; last = n }
+        }
     }
     val max = (r.months.maxOfOrNull { it.total } ?: 0).coerceAtLeast(1)
     val glow = r.months.map { if (it.total == 0) 0f else 0.25f + 0.75f * sqrt(it.total.toFloat() / max) }
@@ -183,8 +184,9 @@ private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit)
         Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF120D1C))
             .semantics { contentDescription = desc },
     ) {
-        // Far layers in soft focus (tilt-shift depth): sky, moon glow, mountains.
-        Canvas(Modifier.fillMaxSize().let { if (Build.VERSION.SDK_INT >= 31) it.blur(2.5.dp) else it }) { farLayers(t) }
+        // Far layers with an atmospheric haze for depth (sky, moon glow, mountains). No live blur: a blur layer redrawn every
+        // frame stalled the emulator's software renderer (first emulator run), and it costs battery on a phone too.
+        Canvas(Modifier.fillMaxSize()) { farLayers(t) }
         Canvas(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures { p ->
@@ -228,6 +230,8 @@ private fun DrawScope.farLayers(t: Float) {
     }
     ridge(0.52f, 0.10f, 3f, t * 0.010f, Color(0xFF4A2F5C))
     ridge(0.62f, 0.08f, 4f, t * 0.022f, Color(0xFF3A2550))
+    // Haze: the far valley fades into the warm dusk light (depth without a blur pass).
+    drawRect(Brush.verticalGradient(listOf(Color(0x00E0875A), Color(0x33E0875A), Color(0x00E0875A)), h * 0.35f, h * 0.75f))
 }
 
 private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int) {
@@ -254,21 +258,24 @@ private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int) {
     }
     drawPath(hill, Color(0xFF22162E))
     val road = Path()
-    (0..11).forEach { i -> val a = lanternAt(i); if (i == 0) road.moveTo(a.x * w, a.y * h + 14f) else road.lineTo(a.x * w, a.y * h + 14f) }
-    drawPath(road, Color(0x55FFD9A0), style = Stroke(width = 6f, cap = StrokeCap.Round))
-    // Lanterns: post, soft shadow, glow by the month's time.
+    (0..11).forEach { i -> val a = lanternAt(i); if (i == 0) road.moveTo(a.x * w, a.y * h + 14f * h / 260f) else road.lineTo(a.x * w, a.y * h + 14f * h / 260f) }
+    drawPath(road, Color(0x55FFD9A0), style = Stroke(width = 6f * h / 260f, cap = StrokeCap.Round))
+    // Lanterns: post, soft shadow, glow by the month's time (sizes follow the picture height, so every screen density matches).
+    val k = h / 260f
     glow.forEachIndexed { i, g ->
         val c = lanternAt(i).let { Offset(it.x * w, it.y * h) }
+        val lamp = c.copy(y = c.y - 14f * k)
         val hue = Color(MONTH_HUES[i])
         val flick = 1f + 0.06f * sin(t * 3.1f + i * 1.7f)
-        drawOval(Color(0x55000000), topLeft = Offset(c.x - 9f, c.y + 12f), size = Size(18f, 5f))
-        drawLine(Color(0xFF3B2A44), Offset(c.x, c.y + 13f), Offset(c.x, c.y - 4f), strokeWidth = 3f)
+        drawOval(Color(0x55000000), topLeft = Offset(c.x - 10f * k, c.y + 10f * k), size = Size(20f * k, 6f * k))
+        drawLine(Color(0xFF3B2A44), Offset(c.x, c.y + 13f * k), Offset(c.x, lamp.y), strokeWidth = 3f * k)
         if (g > 0f) {
-            val rad = (18f + 34f * g) * flick
-            drawCircle(Brush.radialGradient(listOf(hue.copy(alpha = 0.55f * g), hue.copy(alpha = 0f)), c.copy(y = c.y - 10f), rad), rad, c.copy(y = c.y - 10f))
+            val rad = (20f + 40f * g) * k * flick
+            drawCircle(Brush.radialGradient(listOf(hue.copy(alpha = 0.6f * g), hue.copy(alpha = 0f)), lamp, rad), rad, lamp)
         }
-        drawCircle(if (g > 0f) Color(0xFFFFF1D0) else Color(0xFF4B3D57), 5.5f, c.copy(y = c.y - 10f))
-        if (i + 1 == selected) drawCircle(Color(0xCCFFF1D0), 12f, c.copy(y = c.y - 10f), style = Stroke(width = 2f))
+        drawRoundRect(if (g > 0f) Color(0xFFFFF1D0) else Color(0xFF4B3D57), topLeft = Offset(lamp.x - 5f * k, lamp.y - 7f * k), size = Size(10f * k, 13f * k),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f * k))
+        if (i + 1 == selected) drawCircle(Color(0xCCFFF1D0), 15f * k, lamp, style = Stroke(width = 2f * k))
     }
     // Fireflies.
     for (k in 0 until 14) {
@@ -276,7 +283,7 @@ private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int) {
         val fy = 0.45f + ((k * 37) % 40) / 100f
         val p = Offset(w * (fx + 0.02f * sin(t * 0.7f + k)), h * (fy + 0.03f * sin(t * 0.9f + k * 2f)))
         val a = 0.35f + 0.35f * sin(t * 2f + k * 1.3f)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF2A8).copy(alpha = max(0f, a)), Color(0x00FFF2A8)), p, 7f), 7f, p)
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF2A8).copy(alpha = max(0f, a)), Color(0x00FFF2A8)), p, 7f * h / 260f), 7f * h / 260f, p)
     }
     // Warm grade and vignette (tilt-shift edges are darker and softer).
     drawRect(Color(0x14FF9F5A))
