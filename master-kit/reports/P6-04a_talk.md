@@ -6,7 +6,7 @@ sample-dialogue card was posted to the owner before any code; until it is approv
 Hobbies Test (D401), so G21 still gates every real-app exposure. **Risk:** LOW-RISK (D144): no save format, backup, sync, ID kind,
 reward, Room or story.db change; one new phone-only setting (not in `PortableSettings`, so not in backups). The memory
 part (`mem_` records, D247 automatic summaries, tombstones, the backup format bump) stays for the save-chain turn of
-P6-04a (RISKY, ChatGPT). **Gates:** G21 stays OPEN (sample dialogue card posted 2026-12-16; D247 memories not built yet).
+P6-04a (RISKY, ChatGPT). **Gates:** G21 sample dialogue APPROVED by the owner 2026-12-16 10:36 UTC (D402); G21 stays OPEN for the memory half (D247 not built yet).
 **D-numbers:** D400 (owner idea: companions grow into speech), D401 (switch offered in Hobbies Test only until G21 and the
 memory part). D246/D247 are honoured: nothing is sent anywhere (no paid route exists), nothing is remembered yet.
 
