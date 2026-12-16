@@ -68,15 +68,16 @@ fun Modifier.glow(color: Color, radius: Dp = 24.dp, alpha: Float = 0.35f): Modif
 
 /** Progress bar with a glowing fill. Null means unknown total: shows a gentle shimmer stub. */
 @Composable
-fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp) {
+fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp, announce: Boolean = true) {
     // B16: the bar fills smoothly; shorter when calm, instant with Motion Off (in-app or Android's Remove animations).
     val ms = com.hobbies.tracker.ui.fx.HeroMotion.barFillMs(com.hobbies.tracker.ui.fx.LocalMotion.current)
     val anim = animateFloatAsState(fraction ?: 0f, if (ms == 0) snap() else tween(ms), label = "bar")
-    // P7-09d (A11Y-10): TalkBack hears how far along the bar is (or "in progress" when the total is unknown).
+    // P7-09d (A11Y-10): TalkBack hears how far along the bar is (or "in progress" when the total is unknown). [announce] =
+    // false where a merged parent already says the percentage, so it isn't read twice.
     val range = glowBarRange(fraction)
     Box(
         modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))
-            .semantics { progressBarRangeInfo = range }
+            .then(if (announce) Modifier.semantics { progressBarRangeInfo = range } else Modifier)
     ) {
         if (fraction != null) {
             // P7-09d (PERF-10): the moving fill is read while drawing, so the fill animation redraws without recomposing.
@@ -85,8 +86,12 @@ fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, heigh
                     val f = anim.value
                     if (f.isNaN()) return@drawBehind
                     val w = size.width * f.coerceIn(0.02f, 1f)
+                    // Fills from the start side, like the old fillMaxWidth child (mirrored in right-to-left languages).
+                    val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                    val x0 = if (rtl) size.width - w else 0f
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color), startX = 0f, endX = w),
+                        brush = Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color), startX = if (rtl) size.width else 0f, endX = if (rtl) x0 else w),
+                        topLeft = Offset(x0, 0f),
                         size = Size(w, size.height),
                         cornerRadius = CornerRadius(size.height / 2),
                     )

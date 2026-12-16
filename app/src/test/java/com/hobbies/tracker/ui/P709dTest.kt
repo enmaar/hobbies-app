@@ -29,6 +29,19 @@ class P709dTest {
         assertEquals("December: no gym visits yet.", monthDotsSummary(dec16, setOf(LocalDate.of(2026, 11, 16)), "gym visits", Locale.ENGLISH))
     }
 
+    @Test fun monthSummaryIsEnglishWhateverThePhoneLocale() {
+        val old = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("nl", "BE"))
+            assertEquals("December: gym visits on 1 day: 2.", monthDotsSummary(dec16, setOf(LocalDate.of(2026, 12, 2)), "gym visits"))
+        } finally { Locale.setDefault(old) }
+    }
+
+    @Test fun homeProgressLineDoesNotReadThePercentTwice() {
+        val src = File("src/main/java/com/hobbies/tracker/ui/screens/HomeCards.kt").readText()
+        assertTrue(src.contains("GlowBar(v.fraction, accent, height = height, announce = false)"))
+    }
+
     @Test fun monthGridsUseTheSharedAccessibleGrid() {
         // Both month views go through MonthDots (ring + bright number + one summary); the old colour-only 22 dp boxes are gone.
         val root = File("src/main/java/com/hobbies/tracker/ui/screens")
@@ -53,7 +66,7 @@ class P709dTest {
         val src = File("src/main/java/com/hobbies/tracker/ui/screens/Detail.kt").readText()
         assertTrue(!Regex("""\.clickable \{""").containsMatchIn(src))
         assertTrue(src.contains("toggleable(value = eraseHistory, role = Role.Checkbox)"))
-        assertTrue(src.contains("Checkbox(checked = eraseHistory, onCheckedChange = null)"))
+        assertTrue(src.contains("Checkbox(checked = eraseHistory, onCheckedChange = null, modifier = Modifier.padding(12.dp))"))
         assertTrue(src.contains("toggleable(value = i.isFavorite, role = Role.Switch)"))
     }
 

@@ -51,7 +51,7 @@ fun MonthDots(today: LocalDate, marked: Set<LocalDate>, tint: Color, what: Strin
             Box(m.padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
                 Text(
                     "${d.dayOfMonth}", color = if (on) C.Text else C.Faint, fontSize = 9.sp,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false, lineHeight = 11.sp,
                 )
             }
         }
@@ -60,9 +60,9 @@ fun MonthDots(today: LocalDate, marked: Set<LocalDate>, tint: Color, what: Strin
 
 /**
  * What TalkBack says for a [MonthDots] grid: the month, how many days are marked, and which ones (only days of [today]'s
- * month count). For example "December: gym visits on 3 days: 2, 9 and 14." or "December: no prayer marks yet."
+ * month count; the month is named in English like the rest of the sentence). For example "December: gym visits on 3 days: 2, 9 and 14." or "December: no prayer marks yet."
  */
-fun monthDotsSummary(today: LocalDate, marked: Set<LocalDate>, what: String, locale: Locale = Locale.getDefault()): String {
+fun monthDotsSummary(today: LocalDate, marked: Set<LocalDate>, what: String, locale: Locale = Locale.ENGLISH): String {
     val month = today.month.getDisplayName(TextStyle.FULL, locale)
     val days = marked.filter { it.year == today.year && it.month == today.month }.map { it.dayOfMonth }.distinct().sorted()
     if (days.isEmpty()) return "$month: no $what yet."

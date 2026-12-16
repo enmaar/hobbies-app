@@ -33,11 +33,12 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.stateDescription
 import com.hobbies.tracker.data.Place
 import androidx.compose.material.icons.filled.Delete
@@ -156,8 +157,8 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                             Text(
                                 if (i.isFavorite) "★ Favourite" else "☆ Favourite",
                                 color = if (i.isFavorite) C.Amber else C.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                // P7-09d (A11Y-5): a real on/off toggle with a 48 dp touch area (the chip itself keeps its look).
-                                modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50))
+                                // P7-09d (A11Y-5): a real on/off toggle (Compose widens its touch area to 48 dp; the chip keeps its look and size).
+                                modifier = Modifier.clip(RoundedCornerShape(50))
                                     .toggleable(value = i.isFavorite, role = Role.Switch) { scope.launch { repo.toggleFavorite(i.id) } }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                                     .semantics { stateDescription = if (i.isFavorite) "Favourite" else "Not a favourite" },
@@ -352,7 +353,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 // B21 (D69): finished runs stay in your history unless you choose otherwise.
                 // P7-09d (A11Y-6): the row is the one checkbox (read once, with its role); the box itself only shows the state.
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp).toggleable(value = eraseHistory, role = Role.Checkbox) { eraseHistory = it }, verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Checkbox(checked = eraseHistory, onCheckedChange = null)
+                    androidx.compose.material3.Checkbox(checked = eraseHistory, onCheckedChange = null, modifier = Modifier.padding(12.dp))
                     Text("Also erase its finished history", color = C.Text)
                 }
             }
@@ -495,10 +496,13 @@ private fun Stepper(label: String, value: Int, accent: Color, step: Int = 1, min
     Column {
         Text(label, color = C.Faint, fontSize = 12.sp)
         // P7-09d (A11Y-7): the buttons name the field ("Less Chapter") and the row says its value ("Chapter 12").
-        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(C.Surface2).semantics { stateDescription = "$label $value" }, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onChange((value - step).coerceIn(min, max)) }) { Icon(Icons.Filled.Remove, stepperLabel("Less", label), tint = C.Muted) }
-            Text("$value", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.widthIn(min = 48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
-            IconButton(onClick = { onChange((value + step).coerceIn(min, max)) }) { Icon(Icons.Filled.Add, stepperLabel("More", label), tint = accent) }
+        // Each button carries the value as its state, and the value is a polite live region, so a tap is followed by "Chapter 13".
+        val state = Modifier.semantics { stateDescription = "$label $value" }
+        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(C.Surface2), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange((value - step).coerceIn(min, max)) }, modifier = state) { Icon(Icons.Filled.Remove, stepperLabel("Less", label), tint = C.Muted) }
+            Text("$value", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
+                modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = "$label $value"; liveRegion = LiveRegionMode.Polite })
+            IconButton(onClick = { onChange((value + step).coerceIn(min, max)) }, modifier = state) { Icon(Icons.Filled.Add, stepperLabel("More", label), tint = accent) }
         }
     }
 }
