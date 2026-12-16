@@ -73,6 +73,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HabitsScreen(onBack: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
+    com.hobbies.tracker.ui.components.SecureWindow()  // P7-09 PRIV-4: prayer and gym days stay out of screenshots and Recents
     val v by Habits.view.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {

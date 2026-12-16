@@ -38,6 +38,10 @@ object SceneTexts {
         return keys[Math.floorMod(key.hashCode(), keys.size)]
     }
 
+    /** P6-01a: the scene's picture description with the placeholders filled (alt text for a reveal; generic, no facts). */
+    fun alt(templateKey: String, hero: String, companion: String): String =
+        (ALL[templateKey]?.second ?: "").replace("{hero}", hero).replace("{companion}", companion)
+
     /** The scene text with the placeholders filled ([title] only appears in the final evolution). */
     fun render(templateKey: String, hero: String, companion: String, title: String = ""): String =
         (ALL[templateKey]?.first ?: "").replace("{hero}", hero).replace("{companion}", companion).replace("{title}", title.ifBlank { "the old tale" })

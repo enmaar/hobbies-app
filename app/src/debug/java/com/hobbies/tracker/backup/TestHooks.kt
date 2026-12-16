@@ -95,6 +95,7 @@ import java.io.File
  *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
+ *   P6-01a: test_p601a get | on | on:all | run | off (story engine on the real hero, in memory; see P601aHooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
@@ -412,6 +413,8 @@ object TestHooks {
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
         // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
+        // P6-01a (save-free): the story engine on the real hero, in memory (see P601aHooks).
+        "test_p601a" to { app, arg, out -> P601aHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).

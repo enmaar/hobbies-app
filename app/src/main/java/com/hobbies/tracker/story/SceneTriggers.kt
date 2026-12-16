@@ -44,7 +44,9 @@ object SceneTriggers {
         // An event whose key can't spell a D128 id is dropped (never a second spelling of one event).
         val out = live.mapNotNull { e -> Trigger(e.kind, e.key.removePrefix(e.kind + ":").split(':'), StoryRules.MAIN, StoryRules.SCENE, e.at, true)
             .takeIf { t -> runCatching { t.entId }.isSuccess } }
-        val gone = seenBefore - out.map { it.kind + ":" + it.parts.joinToString(":") }.toSet()
+        // P6-01a review (A F1): "gone" = no such event at all. An event that still exists but now carries an earlier time
+        // (a ledger fold gives time 0) is not taken back: its entitlement is left as it is.
+        val gone = seenBefore - events.map { it.key }.toSet()
         return (out + gone.mapNotNull { k ->
             val kind = k.substringBefore(':')
             if (kind !in setOf(LEVEL, RAID, EVOLVE, STREAK)) null else Trigger(kind, k.removePrefix("$kind:").split(':'), StoryRules.MAIN, StoryRules.SCENE, scenesFrom, false)
