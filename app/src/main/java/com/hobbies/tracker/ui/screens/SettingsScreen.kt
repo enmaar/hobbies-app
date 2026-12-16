@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -126,7 +127,9 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     WORKSHOP("workshop", "AI Workshop", Icons.Outlined.AutoAwesome, C.Violet),
     PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF)),
     /** P4-15 (D161): private habits (prayer), kept only in the private box. */
-    HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B));
+    HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B)),
+    /** P7-02 proof: rituals, gentle nudges and the minimum adventure (Hobbies Test only, never drawn in the real app). */
+    RITUALS("rituals", "Rituals (proof)", Icons.Outlined.Schedule, Color(0xFFFFB454));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -335,6 +338,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.ART_LAB.icon, SettingsPage.ART_LAB.tint, "Art lab", "P4-10 AI art test pictures (Hobbies Test only)") { onOpen(SettingsPage.ART_LAB) }
                             NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
+                            NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals (proof)", "P7-02 gentle reminders you choose, read only (Hobbies Test only)") { onOpen(SettingsPage.RITUALS) }
                         }
                     }
                 }
@@ -346,6 +350,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
                 SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b test page: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
+                SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
             }
         }
     }
