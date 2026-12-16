@@ -711,6 +711,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
+- L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
+- L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
+- F5/L6: the device TRACE check is partly circular; the build should record one trimmed live answer per source as a fixture (public catalogue data).
+- L6: the hook prints a HERO hash but the smoke section doesn't compare it (start-up work may touch the hero).
+- F7: taste look-ups send the owner's linked public ids (AniList up to 50 in one request, 12 TVmaze, 12 Steam) on every Refresh; say so on the D272 card.
+- M2 has no unit test (needs a Context); the fix is the standard NonCancellable finally.
+- Steam review numbers: on the CI emulator `appreviews?json=1` came back over the 1 MB cap ("answer too big", run 49678389492 NOTES), so every game shows "No rating on Steam" (honest) and games rank on taste only. The build should use the app's RAWG/IGDB key route (P4-04) or find why Steam answers so big (likely an HTML page).
+- Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
 - **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
@@ -784,3 +793,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
+- Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.
+- The hero lab renders the painted scene live (`HeroArt.render`), not the cached P6-05 scene with "last safe picture" fallback; on failure it shows text.
+- Update budget measured 20 s idle on the style lab only; C09's 24 h count and the hero lab's day/night ticker belong to the build. Lab widgets have no periodic update (`updatePeriodMillis=0`), so home-screen lab widgets can go stale between Glance sessions.
+- `build.yml` does not grep the built real-app manifest for `LabWidgetReceiver` (owner-only file); `WidgetLabTest` checks the source manifests. Add one line when build.yml is next changed by the owner.
+- Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
+- Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
