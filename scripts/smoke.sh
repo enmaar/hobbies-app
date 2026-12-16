@@ -530,12 +530,12 @@ b12() { if [ "$2" = "$3" ]; then echo "PASS B12-B14: $1"; else echo "FAIL B12-B1
 # P7-09a (A11Y-1) gave the +1 button a spoken name ("Add 1 chapter to <title>") and hid its inner "+1" text from
 # accessibility, so a dump shows the button by that name; older builds show the "+1" text. Either counts (P5-15).
 # D437 (P5-15 full run): open the app and wait until the hero stops changing (two equal reads through the given hook's
-# HERO line), so a section that checks "the hero is untouched" doesn't see an earlier section's leftovers being taken.
+# HERO_FIELDS line: the saved hero), so a section that checks "the hero is untouched" doesn't see an earlier section's leftovers being taken.
 hero_quiet() {
   local a b i
   timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 4
-  a=$(val "$(hook --es "$1" get)" HERO)
-  for i in $(seq 1 8); do sleep 2; b=$(val "$(hook --es "$1" get)" HERO); [ "$a" = "$b" ] && return 0; a=$b; done
+  a=$(val "$(hook --es "$1" get)" HERO_FIELDS)
+  for i in $(seq 1 8); do sleep 2; b=$(val "$(hook --es "$1" get)" HERO_FIELDS); [ "$a" = "$b" ] && return 0; a=$b; done
   echo "info: the hero was still changing after 16 s ($1)"
 }
 plus_count() { grep -c -e 'text="+[0-9][^"]*"' -e 'content-desc="Add [0-9][^"]*"' "smoke/$1-ui.xml"; }

@@ -16,7 +16,7 @@ discover_route() { timeout 60 adb shell am start -W -n $ACT --es open_route disc
 # takes a moment later (a hero write that is not this section's). Open the app and wait until the hero is quiet first.
 hero_quiet test_p701
 r=$(hook --es test_p701 "reset,load,get"); echo "$r" | grep -E "^(TOP|CATS|TRACE|FILE|LIB)="
-lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); herof0=$(val "$r" HERO_FIELDS)
+lib0=$(val "$r" LIB); hero0=$(val "$r" HERO_FIELDS); herof0=$(val "$r" HERO)
 p701 "default list size is 10 (D273)" "$(val "$r" TOP)" "10"
 p701 "the daily refresh is on by default but waits until Discover was used" "$(val "$r" DAILY)/$(val "$r" BG_ALLOWED)" "true/false"
 # The real page opens from a link (review F1: the route must be allowed, and the screen itself must be drawn).
@@ -106,8 +106,9 @@ else
 fi
 r=$(hook --es test_p701 "get")
 p701 "the owner's titles and logs are untouched after clean-up" "$(val "$r" LIB)" "$lib0"
-[ "$(val "$r" HERO)" = "$hero0" ] || echo "P7-01 info: hero fields before [$herof0], after [$(val "$r" HERO_FIELDS)]"
-p701 "the hero's save is untouched" "$(val "$r" HERO)" "$hero0"
+# D437: the saved hero (per-field hashes) is what must stay untouched; the in-memory hash is printed for information.
+[ "$(val "$r" HERO)" = "$herof0" ] || echo "P7-01 info: in-memory hero hash moved ($herof0 -> $(val "$r" HERO)); saved fields compared below"
+p701 "the hero's save is untouched" "$(val "$r" HERO_FIELDS)" "$hero0"
 r=$(hook --es test_p701 "reset,get"); p701 "cleaned up for later sections" "$(val "$r" FILE)" "false"
 check p701
 echo "P7-01 device checks failed: $p701_fail"
