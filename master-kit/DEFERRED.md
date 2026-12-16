@@ -647,6 +647,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
 
+## Sign-in link check (D340), 2026-12-15 (for P7-09)
+- Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
+- Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
 ## P6-10p (year in review proof), review lows, 2026-12-16 (for the real P6-10 build)
 - Smoke section name: the design says `review`; the proof uses `P6-10`. The build picks one.
 - Yearly goals are read only in the proof; the design wants them editable from the year view (P5-02 goals with a 31 Dec date).
@@ -663,6 +666,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D337): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
 - **Closeout review lows:** Hobbies Test backups made by the earlier P5-11 test builds in the not-yet-noted window are refused at restore (test app only); `Cards.note` in `replaceFromCloud` sits outside the `try` (pure, no data risk) and its log line comes before the write; an online replace with a sticker the album migration trades away leaves a paired album use + import gain (provenance noise); reconcile refs `reconcile:<seq>#n` repeat (P5-13: never key on them); a hero with odd counts never rolls out (Ultimate Bug Check: confirm none in the isolated real-save copy).
 - Back-filled `kill` records carry no tier (`pull` null): the ledger doesn't keep it; shown as "odds unknown". (Review B-F2.)
+
 ## P6-02p (cinematic proof), review lows, 2026-12-15 (for the real P6-02b/P6-03 build)
 - The confetti decision reads the burst animation during composition (whole reveal recomposes for 1.4 s); read it in a layer.
 - The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
