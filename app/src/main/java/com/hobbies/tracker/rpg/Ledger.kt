@@ -365,7 +365,7 @@ object Ledger {
      * its pictures' asset ids + SHA-256 stay in (read-only for web and Claude); picture bytes are never in the hero file.
      */
     // P5-11 (D226, D335): the card book's provenance and entitlements stay on the phone too (Cards.forCloud).
-    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger(), vault = RewardVault(), cards = Cards.forCloud(st.cards))
+    fun forCloud(st: RpgState): RpgState = st.copy(ledger = RewardLedger(), vault = RewardVault(), cards = Cards.forCloud(st.cards), wardrobe = Wardrobe.forCloud(st.wardrobe))
 
     /**
      * After an exact restore or a profile recovery ([why]): D142 (DEF-20) the untagged celebrations that came with the

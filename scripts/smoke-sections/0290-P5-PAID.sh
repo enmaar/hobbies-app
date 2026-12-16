@@ -11,7 +11,7 @@ p5paid() { if [ "$2" = "$3" ]; then echo "P5-PAID ok: $1"; else echo "P5-PAID FA
 r=$(hook --es test_p5paid clear); kept0=$(val "$r" KEPT_FILES)
 r=$(hook --es test_p5paid sample)
 p5paid "the sample pack is accepted" "$(val "$r" ERROR)" "none"
-p5paid "nine pictures: 2 bosses x 2 stages, 1 companion look + 4 sheets" "$(val "$r" PICTURES)/$(val "$r" BOSSES)/$(val "$r" BOSS_STAGES)/$(val "$r" COMPANIONS)" "9/2/2/1"
+p5paid "ten pictures: 2 bosses x 2 stages, 1 companion look + 4 sheets, 1 hero look" "$(val "$r" PICTURES)/$(val "$r" BOSSES)/$(val "$r" BOSS_STAGES)/$(val "$r" COMPANIONS)" "10/2/2/1"
 p5paid "four piece sheets with five pieces each" "$(val "$r" PIECE_SHEETS)/$(val "$r" PIECES)" "4/20"
 p5paid "every picture decodes on the phone with see-through corners (D318)" "$(val "$r" CUTOUT)" "true"
 p5paid "only a cache copy is made" "$(val "$r" CACHED)" "true"
