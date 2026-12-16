@@ -343,3 +343,9 @@ Wait at least 60 seconds between two emails to the same address (the server refu
 - Wrong account (closeout F01-F05): sign out; Send link to a second address B you own; tap "Use another email"; Send link to your address A. Tap B's email link: the app says the link is for another email address and stays signed out. Tap A's link: signed in as A.
 - Cancelled request: sign out, Send link, then "Use another email" (cancel) before tapping the link; tap the link: the app says it wasn't asked for on this phone and nothing changes. Send link again and use the newest email's link: signed in.
 - Send again: Send link, wait 60 seconds, Send again; tapping the link from the newest email signs in.
+
+## P7-13 launch prep (2026-12-16, D490–D494; paper only)
+- The launch-day runbook (go/no-go G1–G8, steps L0–L7) and the per-step rollback table are in
+  `reports/P7-13_launch_prep.md`; the owner's real-app settings checklist (D288 hook, part A before launch day, part B
+  after the restore) is `reports/P7-13_owner_settings_checklist.md`. Nothing above is replaced; P7-11 re-checks both
+  against the release candidate.
