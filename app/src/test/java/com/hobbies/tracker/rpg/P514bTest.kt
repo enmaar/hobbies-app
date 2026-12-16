@@ -319,6 +319,27 @@ class P514bTest {
         assertEquals(listOf("sample-pack:sky-whale"), PackCatalog.pool(Rarity.LEGENDARY, 2500).map { it.id })
     }
 
+    @Test fun `a redo after the pack was updated, retired a card or was removed draws the very same card`() {
+        val v1 = CardPacks.read(File(dir, "p1.zip").also { it.writeBytes(CardPackSamples.pack()) })
+        val v2 = CardPacks.read(File(dir, "p2.zip").also { it.writeBytes(CardPackSamples.pack(CardPackSamples.V2, 2)) })
+        val on = CardPacks.install(CardPacks.Registry(), v1, true, 1000)
+        // The first payment at 1500, seeded like the reward round (hero seed x event id).
+        fun draw(r: CardPacks.Registry, seed: Long) = PackCatalog.load(r).let {
+            Rpg.roll("chest", 2, java.util.Random(seed)) { rr -> PackCatalog.pool(rr, 1500) }.id
+        }
+        val seeds = (0L until 300L)
+        val first = seeds.map { draw(on, it) }
+        assertTrue("some first draws are pack cards", first.any { it.startsWith("sample-pack:") })
+        // Then: update to v2 (moss-golem retired, tide-imp new), then removed; each after a restart (fresh catalog).
+        val updated = CardPacks.install(on, v2, true, 2000)
+        val removed = CardPacks.remove(updated, CardPackSamples.NS, 3000)
+        for (later in listOf(updated, removed, CardPacks.decode(CardPacks.encode(removed)))) {
+            PackCatalog.clear()
+            assertEquals(first, seeds.map { draw(later, it) })
+        }
+        assertTrue("a retired card is still drawn for its old moment", "sample-pack:moss-golem" in first)
+    }
+
     @Test fun `an event's moment is when it was first paid, and set-up rounds use built-in cards only`() {
         val l = RewardLedger(entries = listOf(
             LedgerEntry(1, "drop:a", Ledger.SURPRISE, 1500),
