@@ -120,6 +120,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     NOTIFICATIONS("notifications", "Notifications", Icons.Outlined.NotificationsActive, C.Amber),
     APPS("apps", "Connected apps", Icons.Outlined.Link, Color(0xFF5EEAD4)),
     WIDGETS("widgets", "Widgets & shortcuts", Icons.Outlined.Widgets, C.Violet),
+    /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
+    WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet),
     BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
     ABOUT("about", "About & diagnostics", Icons.Outlined.Info, C.Muted),
     DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet),
@@ -148,9 +150,7 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
     /** P7-01 proof: discovery and ranked recommendations (Hobbies Test only, never drawn in the real app). */
-    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4)),
-    /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
-    WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet);
+    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
