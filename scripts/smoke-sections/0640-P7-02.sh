@@ -11,6 +11,12 @@ step "P7-02: rituals (Settings › Notifications › Rituals), one gentle nudge 
 # "Not today", the owner's titles, logs and hero untouched (AC9). Screenshot (=====PNG) for the owner.
 p702_fail=0
 p702() { if [ "$2" = "$3" ]; then echo "P7-02 ok: $1"; else echo "P7-02 FAILED: $1 (got '$2', expected '$3')"; p702_fail=$((p702_fail + 1)); fi; }
+# D560: the hook clock lives only in memory. After the restart below, Home's in-app ritual card runs with the REAL clock
+# while the next hook may already have set the test world (notifications off); when the real time fell inside the test
+# window (19:00-20:30, CI run at 19:33) it recorded a nudge for the real day and the check saw 1 ignore. So: notifications
+# on (the real world never records), and the restarted app settles on Home before the next hook.
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+echo "P7-02 emulator clock: $(adb shell date +%H:%M 2>/dev/null | tr -d '\r')"
 rituals_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/rituals > /dev/null; sleep "${1:-6}"; }
 r=$(hook --es test_p702 "reset,load,get"); echo "$r" | grep -E "^(RITUALS|DECISION|HOLD|NEXT_ALARM_MIN|FILE|POSTED)="
 lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); posted0=$(val "$r" POSTED)
@@ -27,7 +33,9 @@ r=$(hook --es test_p702 "sample,day:+1,clock:19:05,drive:1,fire"); p702 "driving
 r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,fire"); p702 "notifications off: an in-app card only, not recorded until drawn" "$(val "$r" FIRED)/$(val "$r" WOULD_POST)/$(val "$r" NUDGES)" "IN_APP/false/none"
 r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); p702 "the card is drawn and recorded" "$(val "$r" INAPP)/$(echo "$r" | grep -c "^NUDGES=.*SHOWN:inapp")" "card/1"
 adb shell am force-stop $PKG
-r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); p702 "after a restart the same card comes back (AC8)" "$(val "$r" INAPP)/$(val "$r" RITUALS)" "card/QUICK:1140-1230:on:0"
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
+r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); echo "$r" | grep -E "^NUDGES="
+p702 "after a restart the same card comes back (AC8)" "$(val "$r" INAPP)/$(val "$r" RITUALS)" "card/QUICK:1140-1230:on:0"
 r=$(hook --es test_p702 "sample,day:+1,clock:19:10,notify:1,fire"); p702 "the drawn card counts as today's one nudge" "$(val "$r" FIRED)" "ALREADY_NUDGED"
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
 rituals_route 8; dump_ui p702-page > /dev/null
