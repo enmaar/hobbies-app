@@ -58,7 +58,8 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   }
   // P7-05a3 (T23): what this page last read of a row, with a title's or session's `id` taken from its row number (so an
   // edit of an old row without `id` is planned and compared on that number; a merge then has no `id` change to send).
-  const seenOf = (r) => ({ data: structuredClone(withRowId(r.kind, String(r.id), r.data, r.deleted, textsOf(r))), rev: r.rev, deleted: r.deleted });
+  // P7-05b (review L1/L2): `exact` = the row needed no id fix-up here, so its copy can be written back as it is stored (a witness).
+  const seenOf = (r) => { const d = withRowId(r.kind, String(r.id), r.data, r.deleted, textsOf(r)); return { data: structuredClone(d), rev: r.rev, deleted: r.deleted, exact: d === r.data }; };
   async function remember(results) {
     for (const r of results) {
       if (!r || r.rev == null) continue;
@@ -92,7 +93,8 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     const witnesses = new Set();
     const writes = list.map((x) => {
       const id = String(x.id); const prev = seen.get(`${kind}:${id}`);
-      if (x.witness) { if (!prev || prev.deleted) return null; witnesses.add(id); return { kind, id, mode: "replace", base_rev: prev.rev, data: prev.data }; }
+      // An old row the page had to fix up (no or another `id` field) is never a witness: it would not go back unchanged.
+      if (x.witness) { if (!prev || prev.deleted || !prev.exact) return null; witnesses.add(id); return { kind, id, mode: "replace", base_rev: prev.rev, data: prev.data }; }
       if (x.deleted) return { kind, id, mode: "delete" };
       if (!prev || creates?.has(id)) return { kind, id, mode: "create", data: x.data ?? x };
       return { ...mergeWrite(kind, prev.data, x.data ?? x), id };
@@ -109,7 +111,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
         render(); return false;
       }
       // P7-05b (T12): the witness changed meanwhile: nothing was written; the caller reads the profile again and plans anew.
-      if (witnesses.size && (res.results ?? []).some((r) => r.kind === kind && witnesses.has(String(r.id)) && r.status === "conflict")) {
+      if (witnesses.size && (res.results ?? []).some((r) => r.kind === kind && witnesses.has(String(r.id)) && ["conflict", "deleted", "aside"].includes(r.status))) {
         p.saveClash = "witness"; render(); return false;
       }
       const refused = (res.results ?? []).filter((r) => r.status !== "applied" && r.status !== "demoted");
@@ -207,5 +209,5 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, seenOf(row)); applyRow(row); render(); }
   }
 
-  return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live, wireOk });
+  return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live, wireOk, reread });
 }

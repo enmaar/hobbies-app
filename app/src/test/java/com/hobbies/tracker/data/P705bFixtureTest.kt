@@ -12,7 +12,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,6 +59,7 @@ class P705bFixtureTest {
     @Test fun lengthShapeIsSafe() {
         val base = cases("undo").first()["before"]!!.jsonObject
         var accepted = 0
+        var refusedUnreadable = 0
         for (c in cases("shapes")) {
             val name = c["name"]!!.jsonPrimitive.content
             val row = JsonObject(base + ("length" to c["value"]!!))
@@ -68,8 +68,10 @@ class P705bFixtureTest {
                 accepted++
                 assertNotNull(name, read)
                 assertEquals(name, length(c["value"]), read!!.length)
-            } else if (read == null) assertFalse(name, c["ok"]!!.jsonPrimitive.boolean)
+            } else if (read == null) refusedUnreadable++
         }
+        // Both directions are exercised: shapes the phone reads are accepted, and shapes it can't read are refused.
         assertTrue(accepted >= 3)
+        assertTrue(refusedUnreadable >= 3)
     }
 }

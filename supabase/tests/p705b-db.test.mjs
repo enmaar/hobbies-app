@@ -139,8 +139,10 @@ async function otherWrite(u, id, patch, { source = "phone", extra = [] } = {}) {
   ok(r.status === "applied", `other write applied: ${JSON.stringify(r)}`);
   return r;
 }
-const undo = (w, note, opId = newOpId("web:undo")) => undoOperation({ call: opCallOf(w, note.epoch), note, seen: w.p.seen, opId });
-const edit = (w, base, edited, length, opId = newOpId("web:set"), clock = Date.now) => editOperation({ call: opCallOf(w), id: edited.id, spec: editSpec(base, edited, length), seen: w.p.seen, opId, clock });
+/** app.js undoPlus(): the session is read again first, then the Undo operation. */
+const undo = async (w, note, opId = newOpId("web:undo")) => { await w.p.reread("log", String(note.logId)); return undoOperation({ call: opCallOf(w, note.epoch), note, seen: w.p.seen, opId }); };
+const undoRaw = (w, note, opId = newOpId("web:undo")) => undoOperation({ call: opCallOf(w, note.epoch), note, seen: w.p.seen, opId });
+const edit = (w, base, edited, length, opId = newOpId("web:set"), clock = Date.now, others = []) => editOperation({ call: opCallOf(w), id: edited.id, spec: editSpec(base, edited, length), others, seen: w.p.seen, opId, clock });
 
 // ------------------------------------------------------------------ T10 undo
 await check("undo: the +1 goes back and its session is deleted online in one request; a retried Undo counts once", async () => {
@@ -154,12 +156,12 @@ await check("undo: the +1 goes back and its session is deleted online in one req
   eq(lost.status, "failed");
   const d = (await rowOf(u, X)).data;
   eq([d.chapter, d.lastActivityAt, (await logsOf(u, X)).length, (await logRow(u, note.logId)).deleted], [10, 3, 0, true]);
-  // Tried again with the same id: the server answers "already done"; nothing is applied twice.
-  const again = await undo(w, note, opId);
+  // Tried again with the same id (a retry inside the operation, without reading again): the server answers "already
+  // done"; nothing is applied twice.
+  const again = await undoRaw(w, note, opId);
   eq(again.status, "duplicate", JSON.stringify(again));
   eq([(await rowOf(u, X)).data.chapter, await opsOf(u, "web:undo")], [10, 1], "applied once");
-  // A second Undo tap after the page saw it: refused before anything is sent (the session is gone).
-  await w.p.loadAll();
+  // A second Undo tap (app.js reads the session again first): refused before anything is sent (the session is gone).
   const writes = w.counts.write;
   eq([(await undo(w, note)).reason, w.counts.write], ["NOTHING_TO_UNDO", writes]);
 });
@@ -187,8 +189,10 @@ await check("undo: a session already deleted elsewhere (Claude) is not undone ag
   const { u, w } = await setup([title(X)]);
   const { note } = await webPlus(w, X);
   await writeAs(u, { p_writes: [{ kind: "log", id: String(note.logId), mode: "delete" }], p_atomic: true, p_device: "claude", p_source: "claude" });
-  await w.p.loadAll();
+  // Review L1/L3: no reload here; the Undo itself reads the session again before sending.
+  const writes = w.counts.write;
   const r = await undo(w, note);
+  eq(w.counts.write, writes, "nothing sent");
   eq([r.status, r.reason, (await rowOf(u, X)).data.chapter], ["refused", "NOTHING_TO_UNDO", 11]);
 });
 await check("undo: finished elsewhere meanwhile: nothing is undone (the FINISH and the +1 stay)", async () => {
@@ -235,8 +239,9 @@ await check("correction: typed progress is set on the online title (the latest c
   eq(r.status, "applied", JSON.stringify(r));
   const d = (await rowOf(u, X)).data;
   eq([d.chapter, d.lastActivityAt, d.rating, d.note], [40, 3, 4, "typed"], "SET wins for progress (as the phone's replay), the rating stays");
+  const rev1 = (await rowOf(u, X)).rev;
   const again = await edit(w, base, edited, null, opId);
-  eq([again.status, (await rowOf(u, X)).rev], ["duplicate", (await rowOf(u, X)).rev]);
+  eq([again.status, (await rowOf(u, X)).rev], ["duplicate", rev1], "nothing written the second time");
 });
 await check("correction: a plain edit without progress stays a merge (no operation)", async () => {
   const base = title(1); eq(needsOp(editSpec(base, { ...base, title: "New" }, null)), false);
@@ -297,7 +302,6 @@ await check("top insert: two pages putting a title at the top in the same second
   eq(new Set(q.map((x) => x.queueOrder)).size, 3, "no two titles share a place");
   ok(w2.counts.write >= 2, "page B's first try wrote nothing and was planned again");
   ok(q.every((x) => !("witness" in x)), "a witness is never written as a field");
-  eq((await rowOf(u, F)).data, w.p.seen.get(`item:${F}`) ? (await rowOf(u, F)).data : null);
   const f = (await rowOf(u, F)).data; eq([f.title, f.queueOrder, f.status], [`Synthetic ${F}`, 0, "UP_NEXT"], "the witness title is unchanged");
 });
 await check("top insert: an empty Up next uses the current pick as the witness", async () => {
@@ -307,6 +311,45 @@ await check("top insert: an empty Up next uses the current pick as the witness",
   ok(await addTop(w, "QUICK", "A") && await addTop(w2, "QUICK", "B"), "both saved");
   const q = (await su("select data from public.records where user_id = $1 and kind = 'item' and not deleted and data->>'status' = 'UP_NEXT'", [u])).rows.map((r) => r.data.queueOrder);
   eq(new Set(q).size, 2, JSON.stringify(q));
+});
+
+await check("correction + new pick: a retry after a conflict never sends the old pick's older values over a newer change (review A M1)", async () => {
+  const A = newWebId(), B = newWebId();
+  const { u, w } = await setup([title(A), title(B, { status: "UP_NEXT", queueOrder: 1 })]);
+  const baseB = w.p.seen.get(`item:${B}`).data;
+  const demoted = { ...w.p.seen.get(`item:${A}`).data, status: "UP_NEXT", queueOrder: -1 }; // app.js demoteOthers
+  // Meanwhile the phone: a +1 on A (the old pick) and on B (so the save conflicts and is planned again).
+  await otherWrite(u, A, { chapter: 11, lastActivityAt: 77 });
+  await otherWrite(u, B, { chapter: 11, lastActivityAt: 78 });
+  const r = await edit(w, baseB, { ...baseB, status: "ACTIVE", chapter: 30 }, null, newOpId("web:set"), Date.now, [demoted]);
+  eq(r.status, "applied", JSON.stringify(r));
+  const a = (await rowOf(u, A)).data, b = (await rowOf(u, B)).data;
+  eq([a.chapter, a.lastActivityAt, a.status, b.chapter, b.status], [11, 77, "UP_NEXT", 30, "ACTIVE"], "A keeps the phone's +1");
+});
+await check("top insert: an old front title without its own id field is never rewritten as a witness (review L1/L2)", async () => {
+  const P = newWebId(), F = newWebId();
+  const { u } = await setup([title(P)]);
+  await oldRow(u, "item", String(F), JSON.stringify({ title: "Old row", type: "MANGA", moment: "QUICK", status: "UP_NEXT", queueOrder: 0, chapter: 1, addedAt: 1 }));
+  const before = (await su("select data::text t, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(F)])).rows[0];
+  const w = webPage(u); await w.p.loadAll();
+  ok(await addTop(w, "QUICK", "New"), "saved");
+  const after = (await su("select data::text t, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(F)])).rows[0];
+  eq([after.t, after.rev], [before.t, before.rev], "the old row is byte-identical, same change number");
+});
+await check("top insert: a front title deleted meanwhile makes the add plan again (not a misleading 'deleted')", async () => {
+  const P = newWebId(), F = newWebId();
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })]);
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(F), mode: "delete" }], p_atomic: true, p_device: "phone", p_source: "phone" });
+  const n = await addTop(w, "QUICK", "After delete");
+  ok(n, "saved after planning again");
+  eq((await rowOf(u, n.id)).data.queueOrder, -1);
+});
+await check("witness: written back exactly as stored (byte-identical text) when the row needs no fix-up", async () => {
+  const P = newWebId(), F = newWebId();
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })]);
+  const before = (await su("select data::text t from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(F)])).rows[0].t;
+  ok(await addTop(w, "QUICK", "X"), "saved");
+  eq((await su("select data::text t from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(F)])).rows[0].t, before);
 });
 
 // ------------------------------------------------------------------ auth expiry, offline reconnect

@@ -18,7 +18,9 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 |---|---|---|---|
 | B12–B14 | The web keeps and syncs the look and Home order but doesn't apply them | B45 | Open |
 | B17 | Web has no Boss defeated screen | B45 | Open |
-| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Open |
+| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Partly done (P7-05b, D467): web against web is detected (witness on the front title). Open for the Claude connector (`position: "top"`) and the phone, which write no witness; an old front row without its own `id` is never a witness (no protection then) |
+| P7-05b reviews (2026-12-16) | Web Undo: the server deletes a session without a change-number check, so the page reads the session again right before Undo; a delete elsewhere in the same instant still lets Undo apply (the phone would say "nothing to undo"; the effect is what was asked). Undo after a lost answer says "Couldn't undo" although it may have landed (same wording as the +1). The Undo button shows 8 s (the 5-minute window is a cap). | P7-05 connector wave / web polish | Open |
+| P7-05b (2026-12-16) | Undo, correction (SET) and own-length editing for the Claude connector (`supabase/functions/hobbies-mcp`, owner-merged) | P7-05 connector wave | Open |
 | B18 | Web Library view and full web parity | B45 | Open |
 | B19 | Web share target | B45 | Open |
 | B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |

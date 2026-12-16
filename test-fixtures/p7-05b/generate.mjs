@@ -34,6 +34,7 @@ const set = [];
 const addS = (name, cur, s) => set.push({ name, cur, set: s, expect: applySet(cur, s) });
 addS("a correction sets every progress field (the latest wins)", item({ chapter: 15, lastActivityAt: T + 1 }), item({ chapter: 40, title: "ignored", note: "ignored" }));
 addS("game hours and percent", item({ type: "GAME", moment: "DECK", hoursPlayed: 3.5, percent: 10 }), item({ type: "GAME", moment: "DECK", hoursPlayed: 12.25, percent: 40, achievementPct: 15 }));
+{ const s = item({ chapter: 5 }); delete s.hoursPlayed; delete s.season; addS("a correction from an old title without some fields uses the phone's defaults", item({ hoursPlayed: 7, season: 3 }), s); }
 { const c = item(); delete c.achievementPct; addS("a field the title never had stays out when the correction leaves it empty", c, item({ chapter: 3 })); }
 
 const lengths = [];

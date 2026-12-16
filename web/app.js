@@ -194,6 +194,9 @@ async function undoPlus() {
   plusBusy.add(n.key);
   let res;
   try {
+    // Review L3: the session is read again right before Undo (the server deletes without a change-number check), so a
+    // session already deleted elsewhere is not "undone" a second time from an older view.
+    await profile.reread("log", String(n.logId));
     res = await undoOperation({ call: (args) => opCall(args, n.epoch), note: n, seen, opId: newOpId("web:undo"), source: SOURCE });
   } finally { plusBusy.delete(n.key); }
   if (lastPlus === n) lastPlus = null;
@@ -238,6 +241,8 @@ async function finish(id, rating, note, quote, epoch = profile.epoch) {
   const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items().map(confirmedOf), promote, now); // closeout F03: confirmed titles
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.
   // P4-06 (D127): a FINISH log number taken online applies nothing; a fresh number and id are tried.
+  // P7-05b (review A M1): the next title's merge base is taken once, so a retry never sends older values over it.
+  const nxBase = next && promote ? seen.get(`item:${next.id}`)?.data ?? null : null;
   const res = await withFreshIds(() => {
     const logId = newId();
     const opId = newOpId("web:finish");
@@ -246,10 +251,9 @@ async function finish(id, rating, note, quote, epoch = profile.epoch) {
       opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
       plan: (cur) => {
         const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
-        const nx = next && promote ? seen.get(`item:${next.id}`) : null;
         return { writes: [
           { kind: "item", id: String(i.id), data: { ...p.after, rating: rating ?? cur.rating, note: note ?? cur.note, ...memQuote(quote, cur) } },
-          ...(nx ? [mergeWrite("item", nx.data, next)] : []),
+          ...(nxBase ? [mergeWrite("item", nxBase, next)] : []),
           { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } },
         ] };
       },
@@ -718,7 +722,7 @@ async function editOp(u, spec, others, epoch) {
   const key = String(u.id);
   const res = await editOperation({ call: (args) => opCall(args, epoch), id: u.id, spec, others, seen, opId: newOpId(spec.set ? "web:set" : "web:length"), source: SOURCE });
   if (res.status === "applied" || res.status === "duplicate") { render(); return true; }
-  state.items.set(key, seen.get(`item:${key}`)?.data ?? u); render();
+  [u, ...others].forEach((x) => state.items.set(String(x.id), seen.get(`item:${x.id}`)?.data ?? x)); render();
   toast(res.status === "refused" ? res.reason : res.status === "deleted" ? `${u.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
   return false;
 }

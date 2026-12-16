@@ -131,9 +131,11 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
   check("typed length", [opsb.typedMinutes("", ""), opsb.typedMinutes("2", "30"), opsb.typedMinutes("", "45"), opsb.typedMinutes("1.5", ""), Number.isNaN(opsb.typedMinutes("-1", ""))], [null, 150, 45, 90, true]);
   const base = { id: 1, title: "A", chapter: 3, lastActivityAt: 5, note: null };
   check("edit spec: plain edit is no operation", opsb.needsOp(opsb.editSpec(base, { ...base, title: "B" })), false);
-  check("edit spec: correction", opsb.editSpec(base, { ...base, chapter: 9, note: "n" }), { changes: { note: "n" }, set: { chapter: 9, minutesLeft: null, hoursPlayed: null, percent: null, season: null, episode: null, lastActivityAt: 5, achievementPct: null }, length: null });
+  check("edit spec: correction", opsb.editSpec(base, { ...base, chapter: 9, note: "n" }), { changes: { note: "n" }, set: { chapter: 9, minutesLeft: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, lastActivityAt: 5, achievementPct: null }, length: null });
   check("edit op: changes + set on the online title, newer other fields kept", opsb.planEditOp({ ...base, chapter: 4, rating: 5 }, { changes: { note: "n" }, set: { chapter: 9 }, now: 1 }).after,
-    { id: 1, title: "A", chapter: 9, lastActivityAt: null, note: "n", rating: 5 });
+    { id: 1, title: "A", chapter: 9, lastActivityAt: null, note: "n", rating: 5, hoursPlayed: 0, percent: 0, season: 1, episode: 0 });
+  // Review A L2: a missing progress field becomes the phone's default, never a null the phone can't read.
+  check("progress defaults", opsb.progressOf({ chapter: 3 }), { chapter: 3, minutesLeft: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, lastActivityAt: null, achievementPct: null });
   check("edit op: an unreadable length is never edited here", !!opsb.planEditOp({ ...base, length: { minutes: "x" } }, { length: { minutes: 60 }, now: 1 }).refused, true);
   check("edit op: length on the online title keeps its look-up", opsb.planEditOp({ ...base, length: { minutes: 50, source: "igdb" } }, { length: { minutes: 60 }, now: 7 }).after.length,
     { minutes: 60, source: "manual", confidence: "HIGH", at: 7, found: { minutes: 50, source: "igdb" } });

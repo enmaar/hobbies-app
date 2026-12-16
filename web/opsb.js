@@ -60,10 +60,14 @@ export function planUndo(cur, undo, logLive) {
 /** Whether a +1 made at [at] can still be undone at [now] (the phone's 5 minutes; a clock set back never extends it). */
 export const undoOpen = (at, now) => typeof at === "number" && now - at >= 0 && now - at <= UNDO_MS;
 
-/** The progress fields of a title (missing = null), as the phone's ProgressFields. */
-export const progressOf = (i) => Object.fromEntries(PROGRESS.map((k) => [k, i?.[k] ?? null]));
+/**
+ * The progress fields of a title, as the phone's ProgressFields of the decoded title: a missing field takes the phone's
+ * default (chapter 0, hours 0, percent 0, season 1, episode 0; the others none), never a `null` the phone can't read.
+ */
+const PROGRESS_DEFAULT = { chapter: 0, minutesLeft: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, lastActivityAt: null, achievementPct: null };
+export const progressOf = (i) => Object.fromEntries(PROGRESS.map((k) => [k, i?.[k] ?? PROGRESS_DEFAULT[k]]));
 /** Whether an edit from [base] to [edited] changes any progress field. */
-export const progressChanged = (base, edited) => PROGRESS.some((k) => !same(base?.[k] ?? null, edited?.[k] ?? null));
+export const progressChanged = (base, edited) => !same(progressOf(base), progressOf(edited));
 
 /**
  * OpReplay "SET": every progress field of [set] put on [cur] (the title as it is online now). A field the phone leaves
@@ -71,8 +75,9 @@ export const progressChanged = (base, edited) => PROGRESS.some((k) => !same(base
  */
 export function applySet(cur, set) {
   const out = { ...cur };
+  const s = progressOf(set);
   for (const k of PROGRESS) {
-    const v = set?.[k] ?? null;
+    const v = s[k];
     if (v === null && !(k in cur)) continue;
     out[k] = v;
   }
@@ -239,11 +244,14 @@ export function undoOperation({ call, note, seen, opId, source = "web" }) {
  */
 export function editOperation({ call, id, spec, others = [], seen, opId, source = "web", clock = Date.now }) {
   const key = String(id);
+  // Review A M1: each moved title's merge base is taken ONCE, with the change itself: a retry after a conflict then
+  // still sends only what this save changed (status, queue place), never older values over a newer change elsewhere.
+  const bases = new Map(others.map((x) => [String(x.id), seen.get(`item:${x.id}`)?.data ?? null]));
   return runOperation({
     call, opId, intent: editIntent(id, spec), current: seen.get(`item:${key}`),
     plan: (cur) => {
       const p = planEditOp(cur, { ...spec, now: clock() });
-      return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, ...others.map((x) => mergeWrite("item", seen.get(`item:${x.id}`)?.data ?? null, x))] };
+      return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, ...others.map((x) => mergeWrite("item", bases.get(String(x.id)), x))] };
     },
     source,
   });
