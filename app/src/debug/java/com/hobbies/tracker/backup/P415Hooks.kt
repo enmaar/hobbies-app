@@ -45,8 +45,9 @@ object P415Hooks {
     /** The field names (text before '=') whose value differs between two data-class strings; values never printed. */
     private fun movedFields(a: String, b: String): List<String> {
         val ta = a.split(", ", "(", ")"); val tb = b.split(", ", "(", ")")
+        // Only "name=value" tokens are named (a token without '=' could be part of a value, so it is shown as "?").
         return (0 until maxOf(ta.size, tb.size)).filter { ta.getOrNull(it) != tb.getOrNull(it) }
-            .map { (ta.getOrNull(it) ?: tb.getOrNull(it).orEmpty()).substringBefore('=').takeLast(30) }.distinct().take(8)
+            .map { val t = ta.getOrNull(it) ?: tb.getOrNull(it).orEmpty(); if ('=' in t) t.substringBefore('=').takeLast(30) else "?" }.distinct().take(8)
     }
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
