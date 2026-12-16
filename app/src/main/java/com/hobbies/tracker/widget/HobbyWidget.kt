@@ -24,6 +24,8 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.currentState
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -54,12 +56,12 @@ class HobbyWidget : GlanceAppWidget() {
         provideContent {
             val flow = remember { WidgetData.flow(context) }
             val st by flow.collectAsState(initial)
-            GlanceTheme { Content(st) }
+            GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY])) }
         }
     }
 
     @Composable
-    private fun Content(st: WidgetState) {
+    private fun Content(st: WidgetState, wanted: WidgetStyle) {
         val c = LocalContext.current
         val size = LocalSize.current
         val part = DayPart.of(st.now)
@@ -68,8 +70,17 @@ class HobbyWidget : GlanceAppWidget() {
         val room = ((size.height - headerH - 24.dp - (if (st.undoVisible) WidgetTouch else 0.dp)) / (rowH + 6.dp)).toInt().coerceIn(1, 6)
         val goal = st.settings.dailyGoal
         val today = st.snap.momentsToday
-        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg)) {
-            Image(ImageProvider(Art.background(part)), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+        // When there isn't room for all six, show the filled moments first.
+        // P4-03 (D102): a switched-off moment (Kobo by default) has no row.
+        val rows = Moment.entries.filter { it !in st.settings.ui.offMoments }.sortedBy { if (st.item(it) == null) 1 else 0 }.take(room).sortedBy { it.ordinal }
+        // P7-07: the pictures this look sends (the shared gradient, and each shown row's cover and blur). Glass sends the
+        // same pictures as Cozy, so it never falls back where Cozy draws (review F1/F2).
+        val lab = WidgetLooks.isLab(currentState<Preferences>())
+        val pics = listOf(WidgetLooks.gradient(part)) + rows.mapNotNull { st.item(it) }.flatMap { listOf(coverOf(c, st, it, lab), blurOf(c, st, it, lab)) }
+        val look = WidgetLooks.draw(WidgetKind.ALL, wanted, if (wanted == WidgetStyle.MINIMAL) emptyList() else pics, pics)
+        val driving = WidgetLooks.driving(st)
+        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(Color(look.bg))) {
+            if (look != WidgetStyle.MINIMAL) Image(ImageProvider(WidgetLooks.gradient(part)), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
             Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
                 Row(
                     modifier = GlanceModifier.fillMaxWidth().height(headerH).clickable(actionStartActivity(whatNowIntent(c))),
@@ -77,7 +88,7 @@ class HobbyWidget : GlanceAppWidget() {
                 ) {
                     Text(part.greeting, style = style(WText, 15, true), maxLines = 1)
                     Spacer(GlanceModifier.defaultWeight())
-                    Text("🔥 ${st.snap.currentStreak}" + (if (st.snap.freezeUsedThisWeek) "❄️" else ""), style = style(WAmber, 13, true))
+                    Text("🔥 ${st.snap.currentStreak}" + (if (st.snap.freezeUsedThisWeek) "❄️" else "") + (WidgetWording.tierBadge(st.streakTier)?.let { " " + it.substringBefore(' ') } ?: ""), style = style(WAmber, 13, true))
                     Spacer(GlanceModifier.width(10.dp))
                     Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) Color(0xFF7BE495) else WMuted, 13, true))
                 }
@@ -87,35 +98,39 @@ class HobbyWidget : GlanceAppWidget() {
                     }
                 }
                 Spacer(GlanceModifier.height(4.dp))
-                // When there isn't room for all six, show the filled moments first.
-                // P4-03 (D102): a switched-off moment (Kobo by default) has no row.
-                val rows = Moment.entries.filter { it !in st.settings.ui.offMoments }.sortedBy { if (st.item(it) == null) 1 else 0 }.take(room).sortedBy { it.ordinal }
                 rows.forEachIndexed { n, m ->
-                    MomentRow(st, m, rowH)
+                    MomentRow(st, m, rowH, look, driving, lab)
                     if (n < rows.size - 1) Spacer(GlanceModifier.height(6.dp))
                 }
             }
         }
     }
 
+    /** A row's cover; on the Hobbies Test Widget lab's previews only, a stand-in for a title without one. */
+    private fun coverOf(c: Context, st: WidgetState, it: com.hobbies.tracker.data.Item, lab: Boolean) = st.covers[it.id] ?: WidgetLooks.sampleCover(c, lab)?.first
+    private fun blurOf(c: Context, st: WidgetState, it: com.hobbies.tracker.data.Item, lab: Boolean) = st.blurred[it.id] ?: WidgetLooks.sampleCover(c, lab)?.second
+
     @Composable
-    private fun MomentRow(st: WidgetState, m: Moment, rowH: androidx.compose.ui.unit.Dp) {
+    private fun MomentRow(st: WidgetState, m: Moment, rowH: androidx.compose.ui.unit.Dp, look: WidgetStyle, driving: Boolean, lab: Boolean) {
         val c = LocalContext.current
         val item = st.item(m)
         val accent = Color(m.color)
         val compact = rowH < 64.dp
+        val minimal = look == WidgetStyle.MINIMAL
         Box(
-            modifier = GlanceModifier.fillMaxWidth().height(rowH).cornerRadius(18.dp).background(WCard)
+            modifier = GlanceModifier.fillMaxWidth().height(rowH).cornerRadius(18.dp)
+                .background(when (look) { WidgetStyle.GLASS -> Color(look.panel); WidgetStyle.MINIMAL -> Color(0xFF17121F); else -> WCard })
                 .clickable(actionStartActivity(openItemIntent(c, item?.id))),
         ) {
-            val blur = item?.let { st.blurred[it.id] }
-            if (blur != null) {
+            val blur = item?.let { blurOf(c, st, it, lab) }
+            if (blur != null && !minimal) {
                 Image(ImageProvider(blur), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
-                Box(modifier = GlanceModifier.fillMaxSize().background(Color(0xC8140F1C))) {}
+                // Glass: a lighter veil, so the cover's colour shows through the frosted row.
+                Box(modifier = GlanceModifier.fillMaxSize().background(Color(if (look == WidgetStyle.GLASS) 0x80140F1C else 0xC8140F1C))) {}
             }
             Row(modifier = GlanceModifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val coverH = rowH - 12.dp
-                val cover = item?.let { st.covers[it.id] }
+                val cover = if (minimal) null else item?.let { coverOf(c, st, it, lab) }
                 Box(
                     modifier = GlanceModifier.size(coverH * 0.7f, coverH).cornerRadius(10.dp).background(accent.copy(alpha = 0.25f))
                         .let { if (item != null) it.clickable(coverAction(c, item, st.settings)) else it },
@@ -133,8 +148,8 @@ class HobbyWidget : GlanceAppWidget() {
                         val sub = if (night) {
                             val t = st.snap.bedtimeEpisodesTonight
                             val goalEps = st.settings.bedtimeEpisodes
-                            if (t >= goalEps) "✓ $t of $goalEps tonight · sleep well" else "Episode ${t + 1} of $goalEps tonight · ${Progress.short(item)}"
-                        } else Progress.short(item) + (item.achievementPct?.let { " · 🏆 $it%" } ?: "")
+                            if (t >= goalEps) "✓ $t of $goalEps tonight · sleep well" else "Episode ${t + 1} of $goalEps tonight · ${WidgetWording.progress(item)}"
+                        } else WidgetWording.line(item) + (item.achievementPct?.let { " · 🏆 $it%" } ?: "")
                         Text(sub, style = style(if (night) accent else WMuted, 11), maxLines = 1)
                         val f = Progress.fraction(item)
                         if (f != null && !compact) {
@@ -143,10 +158,12 @@ class HobbyWidget : GlanceAppWidget() {
                         }
                     }
                 }
-                if (item != null) {
+                // D461: no +1 on the car row while driving.
+                if (item != null && WidgetLooks.showPlus(m, driving)) {
+                    WidgetLooks.countPlus(true)
                     Spacer(GlanceModifier.width(8.dp))
                     PlusCircle(item, accent, if (compact) 36.dp else 42.dp)
-                }
+                } else if (item != null) WidgetLooks.countPlus(false)
             }
         }
     }
@@ -168,5 +185,6 @@ object WidgetUpdater {
         run(StreakWidget::class.java) { StreakWidget() }
         run(HeroWidget::class.java) { HeroWidget() }
         run(BlockerWidget::class.java) { BlockerWidget() }
+        run(HeroSceneWidget::class.java) { HeroSceneWidget() }
     }
 }
