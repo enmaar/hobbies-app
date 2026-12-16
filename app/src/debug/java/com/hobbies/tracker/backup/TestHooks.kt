@@ -89,7 +89,7 @@ import java.io.File
  *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
- *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
+ *   P6-10: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=…,welcome=1|0,breakdays=N (year in review; see P610Hooks)
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
@@ -144,7 +144,7 @@ object TestHooks {
         "test_scene" to { _, arg, out -> P410mHooks.step(arg, out) },
         // P5-08p (D217): the companion rig proof beside the hero (see P508pHooks).
         "test_p508p" to { _, arg, out -> P508pHooks.step(arg, out) },
-        // P6-10 proof: the year in review page, read only (see P610Hooks).
+        // P6-10: the year in review page (see P610Hooks).
         "test_p610" to { app, arg, out -> P610Hooks.step(app, arg, out) },
         // P7-02 proof: the Rituals page's controller (see P702Hooks).
         "test_p702" to { app, arg, out -> P702Hooks.step(app, arg, out) },
