@@ -2821,6 +2821,36 @@ echo "P6-02p device checks failed: $p602p_fail"
 crashes=$((crashes + p602p_fail))
 
 fi
+if smoke_want "P5-PAID"; then
+step "P5-PAID preview (D375): a checked paid picture pack shown read only (Settings > About > Paid pictures preview), Hobbies Test only"
+# The built-in made-up sample pack (scripts/paid-pack.py --fixture: synthetic shapes, no lab picture) goes through the
+# app's own pack check: 2 bosses x 2 stages, 1 companion (look + 4 piece sheets with 5 pieces each), every picture a
+# cut-out. A changed byte and an opaque (boxed) picture are refused and show nothing. The preview never writes into the
+# picture library or hero packs (nothing kept); only a cache copy, deleted on Clear. Button presses go through the hook.
+p5paid_fail=0
+p5paid() { if [ "$2" = "$3" ]; then echo "P5-PAID ok: $1"; else echo "P5-PAID FAILED: $1 (got '$2', expected '$3')"; p5paid_fail=$((p5paid_fail + 1)); fi; }
+r=$(hook --es test_p5paid clear); kept0=$(val "$r" KEPT_FILES)
+r=$(hook --es test_p5paid sample)
+p5paid "the sample pack is accepted" "$(val "$r" ERROR)" "none"
+p5paid "nine pictures: 2 bosses x 2 stages, 1 companion look + 4 sheets" "$(val "$r" PICTURES)/$(val "$r" BOSSES)/$(val "$r" BOSS_STAGES)/$(val "$r" COMPANIONS)" "9/2/2/1"
+p5paid "four piece sheets with five pieces each" "$(val "$r" PIECE_SHEETS)/$(val "$r" PIECES)" "4/20"
+p5paid "every picture decodes on the phone with see-through corners (D318)" "$(val "$r" CUTOUT)" "true"
+p5paid "only a cache copy is made" "$(val "$r" CACHED)" "true"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/paidpreview > /dev/null; sleep 5
+r=$(hook --es test_p5paid get)
+p5paid "the page draws the pack's pictures" "$([ "$(val "$r" DRAWN)" -ge 2 ] 2>/dev/null && echo yes || echo "drawn=$(val "$r" DRAWN)")" "yes"
+adb exec-out screencap -p > smoke/p5paid-preview.png; show_png p5paid-preview
+r=$(hook --es test_p5paid tampered)
+p5paid "a changed picture byte is refused" "$(val "$r" ERROR | grep -c "doesn't match")/$(val "$r" PICTURES)/$(val "$r" CACHED)" "1/0/false"
+r=$(hook --es test_p5paid boxed)
+p5paid "an opaque (boxed) picture is refused (D318)" "$(val "$r" ERROR | grep -c "cut out")/$(val "$r" PICTURES)" "1/0"
+r=$(hook --es test_p5paid sample); r=$(hook --es test_p5paid clear)
+p5paid "Clear forgets the pack and deletes the cache copy" "$(val "$r" PICTURES)/$(val "$r" CACHED)" "0/false"
+p5paid "nothing was kept: picture library and hero packs unchanged, no paid file" "$(val "$r" KEPT_FILES)/$(val "$r" PAID_FILES)" "$kept0/0"
+check p5paid
+echo "P5-PAID device checks failed: $p5paid_fail"
+crashes=$((crashes + p5paid_fail))
+fi
 if smoke_want "P4-10"; then
 step "P4-10 Art lab: the AI art test pictures (D148-D151), Hobbies Test only"
 # The page opens from its Hobbies Test-only route, decodes the bundled pictures of both runs, the boss stage follows the
@@ -3438,7 +3468,7 @@ fi
 if smoke_want "P4-14b"; then
 step "P4-14b favourite hobby and Cozy (D157, D158), Hobbies Test only"
 # Through the real store: the update brings no marks; a favourite pick and the Cozy switch each go through one reward
-# round (safety copy first, once); both survive a restart; a backup is format 15 with the marks and an older app refuses it.
+# round (safety copy first, once); both survive a restart; a backup is the current format (15 or later) with the marks and an older app refuses it.
 p414b_fail=0
 p414b() { if [ "$2" = "$3" ]; then echo "P4-14b ok: $1"; else echo "P4-14b FAILED: $1 (got '$2', expected '$3')"; p414b_fail=$((p414b_fail + 1)); fi; }
 # (The update checks run in the update block above, before the older build's hero copy is removed.)
@@ -3471,15 +3501,15 @@ p414b "a class change is a look mark" "$(val "$r" LOOK_RESULT)/$(val "$r" LOOKS)
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -3
 p414bnewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 r=$(hook --es test_p414b "backupfile:$p414bnewest"); echo "$r" | grep -E "^(BACKUP_|OLDER_)"
-p414b "the backup is format 15" "$(val "$r" BACKUP_FORMAT)" "15"
+p414b "the backup is the current format ($BACKUP_FORMAT_NOW, 15 or later)" "$(val "$r" BACKUP_FORMAT)" "$BACKUP_FORMAT_NOW"
 p414b "the backup carries the marks exactly" "$(val "$r" BACKUP_HAS_MARKS)/$(val "$r" BACKUP_MARKS_EQUAL)" "true/true"
 p414b "an older app (format 14) refuses it" "$(val "$r" OLDER_APP_REFUSES)" "true"
 r=$(hook --es test_p414b cozy:off)
 p414b "Cozy switched off again" "$(val "$r" COZY_RESULT)/$(val "$r" COZY)/$(val "$r" MODES)" "DONE/false/2"
-# ChatGPT closeout F05: the format-15 backup (all three mark lists) restored through the real restore, compared exactly.
+# ChatGPT closeout F05: the current-format backup (all three mark lists) restored through the real restore, compared exactly.
 r=$(hook --es test_p414b "restorefile:$p414bnewest"); echo "$r" | grep -E "^(RESTORE|RESTORED|FAVS|LOOKS|MODES|COZY|BOOKS)"
-p414b "the restored file is format 15 with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "15/1/1/1"
-p414b "format-15 restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
+p414b "the restored file is the current format with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "$BACKUP_FORMAT_NOW/1/1/1"
+p414b "current-format restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
 p414b "the restored hero has exactly the file's marks and class" "$(val "$r" RESTORED_MARKS_EXACT)/$(val "$r" RESTORED_CLASS_EXACT)" "true/true"
 p414b "the restored hero is exactly the file's hero" "$(val "$r" RESTORED_HERO_EXACT)" "true"
 p414b "after the restore: Cozy on again, one favourite, one look" "$(val "$r" COZY)/$(val "$r" FAVS)/$(val "$r" LOOKS)/$(val "$r" MODES)" "true/1/1/1"
@@ -3710,7 +3740,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503a "round"); echo "$r" | grep -E "^(ROUND|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "after a restart nothing is paid again" "$(val "$r" FIRSTS_TODAY)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "1/$c0/true"
 r=$(hook --es test_p503a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503a "backup format 18 (the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+p503a "backup (format 18 or later, the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p503a "touch,restore,round"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|WINS_FROM_SET|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "restore brings the stamp, day record and win claims back exactly and pays nothing again" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "Restored/true/true/1/true"
 hook --es test_p503a "off" > /dev/null
@@ -3758,7 +3788,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503b "pause,token"); echo "$r" | grep -E "^(ENTRIES|UNSEEN)="
 p503b "the vault survives a restart (lines kept; the screen may have shown the waiting one)" "$(val "$r" ENTRIES)" "$n"
 r=$(hook --es test_p503b "waitline,backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503b "backup format 19 (the current one) holds the vault; a format-18 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+p503b "backup (format 19 or later, the current one) holds the vault; a format-18 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 u=$(hook --es test_p503b "token" | grep '^UNSEEN=' | cut -d= -f2)
 r=$(hook --es test_p503b "touch,restore,reveal"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|REVEAL|UNSEEN|AUDIT)="
 p503b "restore brings the vault back exactly; a reveal from before the restore changes nothing" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" REVEAL)/$(val "$r" UNSEEN)/$(val "$r" AUDIT)" "Restored/true/false/$u/true"
@@ -4089,6 +4119,40 @@ for k in animator_duration_scale transition_animation_scale window_animation_sca
 check p508a
 echo "P5-08a device checks failed: $p508a_fail"
 crashes=$((crashes + p508a_fail))
+fi
+if smoke_want "P5-11"; then
+step "P5-11 card migration (D225-D228): rollout after a checked safety copy, every id and count kept, records, format 24, Hobbies Test only"
+# The card book rolls out only after a checked safety copy (fail closed); every sticker id and count stays exactly as it was
+# (golden: the counts at reset), unfolded ledger payments become records and the rest is legacy (date unknown), so
+# legacy + records - used = counts; more rounds change nothing; a real pack purchase gets its records in the same save;
+# milestone cards stay switched off (G05/G19); backup format 24 (a format-23 app refuses it) brings the book back exactly;
+# a pre-P5-11 save restores without a book and rolls out again, paying nothing. Made-up data only.
+p511_fail=0
+p511() { if [ "$2" = "$3" ]; then echo "P5-11 ok: $1"; else echo "P5-11 FAILED: $1 (got '$2', expected '$3')"; p511_fail=$((p511_fail + 1)); fi; }
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p511 "reset,failcopy,round"); echo "$r" | grep -E "^(ROUND|ON|COPY_TAG_FILES|PROBLEM)="
+copies0=$(val "$r" COPY_TAG_FILES)
+p511 "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "false/true"
+r=$(hook --es test_p511 "round"); echo "$r" | grep -E "^(ROUND|ON|COUNTS_SAME|INV|LEGACY|ACQ|USED|MS_OFF|PROBLEM|AUDIT|COPY_TAG_FILES)="
+p511 "rolled out after a checked safety copy: ids and counts kept, invariant, milestones off" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" MS_OFF)/$(val "$r" PROBLEM)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/true/none/copy/true"
+g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS)
+r=$(hook --es test_p511 "again"); p511 "more rounds change nothing and pay nothing" "$(val "$r" SAME)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "true/$g0/$c0"
+a0=$(val "$r" ACQ)
+r=$(hook --es test_p511 "pack"); echo "$r" | grep -E "^(PACK|ACQ|INV)="
+p511 "a bought pack gets its records in the same save" "$(val "$r" PACK)/$([ "$(val "$r" ACQ)" -ge $(( ${a0:-0} + 3 )) ] && echo rec || echo "acq=$(val "$r" ACQ)")/$(val "$r" INV)/$(val "$r" AUDIT)" "Ok/rec/true/true"
+r=$(hook --es test_p511 "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
+p511 "backup format 24 holds the card book; a format-23 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+r=$(hook --es test_p511 "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ON|INV)="
+p511 "restore brings the card book back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ON)/$(val "$r" INV)" "Restored/true/true/true"
+r=$(hook --es test_p511 "oldrestore"); echo "$r" | grep -E "^(OLD_RESTORE|ON|COUNTS_SAME)="
+g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS)
+p511 "a pre-P5-11 save restores without a book, counts kept" "$(val "$r" OLD_RESTORE)/$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "Restored/false/true"
+r=$(hook --es test_p511 "round"); p511 "then the rollout again: same counts, invariant, nothing paid" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "true/true/true/$g1/$c1/true"
+r=$(hook --es test_plus_one 1)
+p511 "core: +1 after the card migration" "$(val "$r" PLUS)" "ok"
+r=$(hook --es test_p511 "round"); p511 "the +1's round keeps the invariant" "$(val "$r" INV)/$(val "$r" PROBLEM)" "true/none"
+echo "P5-11 device checks failed: $p511_fail"
+crashes=$((crashes + p511_fail))
 fi
 if smoke_want "P5-06b"; then
 step "P5-06b boss fights switched on (D209): checked safety copy first (fail closed), a catch-up win pays once, survives backup/restore, Hobbies Test only"
