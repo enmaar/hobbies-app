@@ -314,11 +314,26 @@ object YearReview {
         return b
     }
 
+    // ---- Rewards of the year (kit: "summary includes … rewards"; page only, never in a share) ----
+
+    /** Reward events booked in the year, the gold they earned and the stickers they gave; [partial] when some sit in the summary. */
+    data class Rewards(val count: Int, val gold: Int, val stickers: Int, val partial: Boolean)
+
     /**
-     * The days of [year] with at least one habit kept (live marks of any habit, by the date the habit itself uses). A count
-     * only: which habit, slot or time is never part of it.
+     * Read from the hero's reward ledger (P4-07): reward-class entries dated in [year] (by [dayOf], not later than [now]),
+     * minus any a correction took back. The ledger's checkpoint (its start, P4-07, and every fold) summarises older entries
+     * without dates, so a year that reaches back before the checkpoint is marked [Rewards.partial] (an honest "at least").
      */
-    fun habitDays(marks: Collection<com.hobbies.tracker.habit.Mark>, year: Int): Int = marks.filter { it.live && it.date.year == year }.map { it.date }.toSet().size
+    fun rewards(year: Int, ledger: com.hobbies.tracker.rpg.RewardLedger, now: Long, dayOf: (Long) -> LocalDate): Rewards {
+        val taken = ledger.entries.filter { it.cls == com.hobbies.tracker.rpg.Ledger.CORRECTION }.mapNotNull { it.link }.toSet()
+        val paid = ledger.entries.filter { it.at <= now && it.cls in com.hobbies.tracker.rpg.Ledger.REWARD && it.ref !in taken && dayOf(it.at).year == year }
+        return Rewards(
+            count = paid.size,
+            gold = paid.sumOf { it.d.earned }.coerceAtLeast(0),
+            stickers = paid.sumOf { e -> e.d.stickers.values.filter { it > 0 }.sum() },
+            partial = ledger.cp?.let { dayOf(it.at).year >= year } ?: false,
+        )
+    }
 
     // ---- Welcome back (design §3: optional, off by default; never in the car or at bedtime) ----
 

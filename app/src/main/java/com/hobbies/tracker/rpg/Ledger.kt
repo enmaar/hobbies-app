@@ -143,7 +143,7 @@ object Ledger {
     const val MILESTONE_CARD = "milestone-card"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
-    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
+    val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
 
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {

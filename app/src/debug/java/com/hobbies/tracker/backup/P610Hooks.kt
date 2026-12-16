@@ -16,10 +16,10 @@ import java.time.ZoneId
  *   test_p610 get                                  : ALLOWED, DEMO, YEAR, YEARS, LOGS, TOTAL, MEASURED, ESTIMATED, MONTH_SUM, LOG_SUM,
  *                                                    ACTIVE, DAYS, FIRSTS, REPLAYS, IMPORTED, FAVS, FUTURE, TALES, TALE_CLEAN, SHARE_CLEAN,
  *                                                    SHARE_NOTES_OFF, MEASURED_LOGS, NOTES_IN_SHARE, SHOWN_TOTAL, FRAMES, LIT, PARTS, DEFAULT_PARTS,
- *                                                    HABIT_DAYS, SHARE_HABITS, SHARE_IMG (picture drawn from the preview lines), WELCOME_ON
+ *                                                    HABIT_DAYS, SHARE_HABITS, SHARE_IMG, SHARE_LINES_DRAWN, PAGE_SHARE_SAME, WELCOME_ON, WELCOME_SHOWN, QUIET
  *                                                    (worked out again here from the same source).
  *   test_p610 set:demo=1|0,year=YYYY|0,month=1..12|0,scroll=N (card index; -1 none),parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+HABITS+NOTES,
- *                 welcome=1|0 : the page's in-memory choices and the phone-only Welcome back switch
+ *                 welcome=1|0,breakdays=N (Hobbies Test: pretend the last log was N days earlier) : the page's in-memory choices and the phone-only Welcome back switch
  *                                                    (parts joined with '+': a '|' would be a pipe in the adb shell command).
  */
 object P610Hooks {
@@ -34,6 +34,7 @@ object P610Hooks {
                     "month" -> YearPage.month = v.toInt()
                     "scroll" -> YearPage.scrollTo = v.toInt()
                     "welcome" -> com.hobbies.tracker.ui.screens.YearPrefs.setWelcome(app, v == "1")
+                    "breakdays" -> YearPage.testBreakDays = v.toInt()
                     "parts" -> YearPage.parts = v.split('+', '|').filter { it.isNotBlank() }.map { YearReview.Part.valueOf(it) }.toSet()
                 }
             }
@@ -53,10 +54,11 @@ object P610Hooks {
         val measuredLogs = logs.filter { it.at <= now && dayOf(it.at).year == year && (it.kind == ProgressRules.KIND_TIMER || it.kind == ProgressRules.KIND_SYNC) }.sumOf { it.minutes }
         val tales = r.months.map { YearReview.adventure(it) }
         val titles = items.map { it.title }.filter { it.length >= 3 }
-        val habitDays = if (demo) 0 else YearReview.habitDays(com.hobbies.tracker.habit.Habits.view.value.marks.values, year)
+        val habitDays = if (demo) 0 else com.hobbies.tracker.ui.screens.habitDaysNow(year)
         val lines = YearReview.shareLines(r, YearPage.parts, items.mapNotNull { i -> i.note?.let { i.id to it } }.toMap(), habitDays)
         val share = lines.joinToString("\n")
         val img = YearShare.draw(year, lines).let { b -> "${b.width}x${b.height}".also { b.recycle() } }
+        val drawn = YearPage.lastShareLines
         val idLike = Regex("""\b(goal|snd|ast|fact|op|kill|drop|chest)_[0-9a-f]{6,}|\b\d{7,}\b""")
         line("ALLOWED", YearPage.demoAllowed)
         line("DEMO", demo)
@@ -89,6 +91,11 @@ object P610Hooks {
         line("HABIT_DAYS", habitDays)
         line("SHARE_HABITS", share.lines().count { it.startsWith("Habits kept") })
         line("SHARE_IMG", img)
+        // Every preview line below the title made it onto the picture (none cut off), and the page's preview is this text.
+        line("SHARE_LINES_DRAWN", "$drawn/${lines.size - 1}")
+        line("PAGE_SHARE_SAME", YearPage.shareShown == share)
+        line("WELCOME_SHOWN", YearPage.welcomeShown)
+        line("QUIET", com.hobbies.tracker.ui.fx.Motion.nightOrDriving(app.repo.prefs.get()))
         line("WELCOME_ON", com.hobbies.tracker.ui.screens.YearPrefs.welcomeOn(app))
         line("FINISH_LOGS", logs.count { it.kind == ProgressRules.KIND_FINISH })
     }

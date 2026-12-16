@@ -2726,40 +2726,44 @@ p610 "all twelve lanterns of the demo year are lit" "$(val "$b" LIT)" "12"
 p610 "the page shows the demo total" "$(val "$b" SHOWN_TOTAL)" "$(val "$b" TOTAL)"
 r=$(hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+HABITS+NOTES)
 p610 "the demo note appears only once My notes is switched on, still without ids" "$(val "$r" NOTES_IN_SHARE):$(val "$r" SHARE_CLEAN)" "1:true"
-p610 "the share picture is drawn from the preview lines" "$(val "$r" SHARE_IMG)" "1080x1350"
+p610 "the share picture is drawn with every preview line" "$(val "$r" SHARE_IMG) $(val "$r" SHARE_LINES_DRAWN)" "1080x1350 $(val "$r" SHARE_LINES_DRAWN | cut -d/ -f2)/$(val "$r" SHARE_LINES_DRAWN | cut -d/ -f2)"
 hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES > /dev/null
 check p610-page
-# Screenshots and a short recording for the owner (demo year only), printed into the log as base64.
-# Default screen size: resizing the screen with this page open stopped the emulator in four runs.
-year_route 5
-adb exec-out screencap -p > smoke/p610-top.png; show_png p610-top
-adb shell screenrecord --time-limit 6 --bit-rate 2500000 /sdcard/p610.mp4 > /dev/null 2>&1
-if adb pull /sdcard/p610.mp4 smoke/p610-path.mp4 > /dev/null 2>&1; then echo "=====MP4 p610-path"; base64 -w 4000 smoke/p610-path.mp4; echo "=====END p610-path"; fi
-# Scrolled by the hook (no swipe gestures): goals/titles, the month's tale, the share preview.
-for n in 4 6 7; do
-  hook --es test_p610 set:scroll=$n > /dev/null; sleep 2
-  adb exec-out screencap -p > smoke/p610-card$n.png; show_png p610-card$n
-done
-hook --es test_p610 set:scroll=0,parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+HABITS+NOTES > /dev/null
-# D268: leaving the page puts the share choices back to the defaults (habits and notes off) for the next opening.
-timeout 60 adb shell am start -W -n $ACT --es open_route stats > /dev/null; sleep 3
-r=$(hook --es test_p610 get)
-p610 "closing the page puts habits and notes back off" "$(val "$r" PARTS)" "$(val "$r" DEFAULT_PARTS)"
-# Read only: viewing the page (both sources) left the save exactly as it was.
-p610 "the save is unchanged after viewing (same fingerprint)" "$(fp)" "$fp0"
-# Motion Off: one still frame (no endless redraw).
+# Motion Off: one still frame (no endless redraw). The screenshots are taken in this still state: a screenshot while the
+# path was moving stopped the CI emulator (software GPU) on this page, so there is no recording either.
 hook --es test_ui set:motion=OFF > /dev/null
 year_route 6
 a=$(hook --es test_p610 get); sleep 4; b=$(hook --es test_p610 get)
 p610 "Motion Off: the year path stays still" "$([ "$(val "$b" FRAMES)" -le $(( $(val "$a" FRAMES) + 3 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
+# Screenshots for the owner (demo year only), printed into the log as base64. Default screen size: resizing the screen
+# with this page open stopped the emulator in four runs. Scrolled by the hook (no swipe gestures).
+adb exec-out screencap -p > smoke/p610-top.png; show_png p610-top
+for n in 4 6 7; do
+  hook --es test_p610 set:scroll=$n > /dev/null; sleep 2
+  adb exec-out screencap -p > smoke/p610-card$n.png; show_png p610-card$n
+done
+r=$(hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+HABITS+NOTES); sleep 2; r=$(hook --es test_p610 get)
+p610 "the share card on the page shows exactly the shared text" "$(val "$r" PAGE_SHARE_SAME)" "true"
+# D268: leaving the page (Back) puts the share choices back to the defaults (habits and notes off) for the next opening.
+adb shell input keyevent KEYCODE_BACK; sleep 3
+r=$(hook --es test_p610 get)
+p610 "closing the page puts habits and notes back off" "$(val "$r" PARTS)" "$(val "$r" DEFAULT_PARTS)"
 hook --es test_ui set: > /dev/null
-hook --es test_p610 set:demo=0,year=0,month=0,welcome=1 > /dev/null
-# Home with the Welcome back switch on (the emulator's history is recent, so no card: Home must simply open as before).
-timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 3
+# Read only: viewing the page (both sources) left the save exactly as it was.
+p610 "the save is unchanged after viewing (same fingerprint)" "$(fp)" "$fp0"
+# Welcome back on Home: switched on, with a pretend break of 8 days (Hobbies Test only). It shows unless it is night or
+# the phone is in the car (then it must stay away).
+hook --es test_p610 set:demo=0,year=0,month=0,welcome=1,breakdays=8 > /dev/null
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+r=$(hook --es test_p610 get)
+p610 "Welcome back shows after a week's break (hidden at night or driving: quiet=$(val "$r" QUIET))" "$(val "$r" WELCOME_SHOWN)" "$([ "$(val "$r" QUIET)" = "true" ] && echo false || echo true)"
 check p610-home
+hook --es test_p610 set:breakdays=0 > /dev/null; sleep 2
+r=$(hook --es test_p610 get)
+p610 "no break, no Welcome back card" "$(val "$r" WELCOME_SHOWN)" "false"
 r=$(hook --es test_p610 set:welcome=0)
 p610 "the Welcome back switch turns off again" "$(val "$r" WELCOME_ON)" "false"
-timeout 60 adb shell am start -W -n $ACT --es open_route stats > /dev/null; sleep 3
 r=$(hook --es test_plus_one 1)
 p610 "core: +1 after the year page" "$(val "$r" PLUS)" "ok"
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done

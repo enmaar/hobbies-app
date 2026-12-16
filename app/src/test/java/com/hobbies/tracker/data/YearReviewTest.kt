@@ -209,28 +209,19 @@ class YearReviewTest {
         assertFalse(YearReview.Part.NOTES.default)
     }
 
-    /** AC5: a private-box fixture (prayer and gym marks) never reaches a share as anything but one count of days. */
-    @Test fun privateBoxDataReachesAShareOnlyAsACountOfDays() {
-        fun mark(habit: String, d: LocalDate, slot: String, live: Boolean = true) =
-            com.hobbies.tracker.habit.Mark(com.hobbies.tracker.habit.HabitIds.eventId(habit, d, slot), habit, d, slot, at(d.year, d.monthValue, d.dayOfMonth, 6), live)
-        val marks = listOf(
-            mark("prayer", LocalDate.of(2026, 1, 2), "fajr"), mark("prayer", LocalDate.of(2026, 1, 2), "isha"),
-            mark("fitness", LocalDate.of(2026, 3, 9), "visit"), mark("prayer", LocalDate.of(2026, 4, 1), "dhuhr", live = false),
-            mark("prayer", LocalDate.of(2025, 12, 31), "fajr"), mark("fitness", LocalDate.of(2026, 8, 20), "visit"),
-        )
-        assertEquals(3, YearReview.habitDays(marks, 2026))
-        assertEquals(1, YearReview.habitDays(marks, 2025))
+    /** AC5 (share side): the habits part carries one number of days and nothing else; the count itself is HabitDaysTest. */
+    @Test fun theHabitsPartIsOneCountOffByDefault() {
         val r = YearReview.of(2026, listOf(item(1, "Lantern", finished = at(2026, 5, 1), rating = 5, note = "secret note")), listOf(log(1, at(2026, 5, 1), 30)), far, LocalDate.of(2026, 12, 31), calendar)
         val notes = mapOf(1L to "secret note")
-        val def = YearReview.shareText(r, YearReview.DEFAULT_PARTS, notes, YearReview.habitDays(marks, 2026))
+        val def = YearReview.shareText(r, YearReview.DEFAULT_PARTS, notes, 3)
         assertFalse(def.contains("Habit")); assertFalse(def.contains("secret note"))
-        val all = YearReview.shareText(r, YearReview.Part.entries.toSet(), notes, YearReview.habitDays(marks, 2026))
-        assertTrue(all.contains("Habits kept on 3 days"))
-        for (bad in listOf("prayer", "fajr", "isha", "dhuhr", "fitness", "visit", "gym", "spot_", "prv_", "habit:", "goal_", "@"))
-            assertFalse("share holds '$bad'", all.lowercase().contains(bad))
-        assertEquals(all, YearReview.shareLines(r, YearReview.Part.entries.toSet(), notes, 3).joinToString("\n"))
-        // No habits kept: no habits line even when switched on.
+        val all = YearReview.shareLines(r, YearReview.Part.entries.toSet(), notes, 3)
+        assertEquals(1, all.count { it.contains("Habit") })
+        assertEquals("Habits kept on 3 days", all.single { it.contains("Habit") })
+        assertEquals(all.joinToString("\n"), YearReview.shareText(r, YearReview.Part.entries.toSet(), notes, 3))
+        // No habits kept (or not known): no habits line even when switched on.
         assertFalse(YearReview.shareText(r, YearReview.Part.entries.toSet(), notes, 0).contains("Habit"))
+        assertFalse(YearReview.shareText(r, YearReview.Part.entries.toSet(), notes, null).contains("Habit"))
     }
 
     @Test fun welcomeBackOnlyAfterAWeekAndNeverAboutLoss() {
@@ -271,5 +262,29 @@ class YearReviewTest {
             assertEquals("March", YearReview.monthName(java.time.YearMonth.of(2026, 3)))
             assertTrue(YearReview.adventure(YearReview.Month(java.time.YearMonth.of(2026, 3), 0, 0, 0, 0, emptyMap(), emptyMap())).title.startsWith("March"))
         } finally { java.util.Locale.setDefault(old) }
+    }
+
+    @Test fun rewardsOfTheYearComeFromTheLedgerAndSayWhenPartial() {
+        fun e(seq: Long, ref: String, cls: String, t: Long, earned: Int = 0, stickers: Map<String, Int> = emptyMap(), link: String? = null) =
+            com.hobbies.tracker.rpg.LedgerEntry(seq, ref, cls, t, com.hobbies.tracker.rpg.Bal(gold = earned, earned = earned, stickers = stickers), link = link)
+        val L = com.hobbies.tracker.rpg.Ledger
+        val entries = listOf(
+            e(1, "drop:a", L.LOOT, at(2026, 2, 1), 30, mapOf("s1" to 1)),
+            e(2, "kill:b", L.VICTORY, at(2026, 3, 1), 200),
+            e(3, "shop:home:3", L.SPEND, at(2026, 3, 2), 0),            // spending is not a reward
+            e(4, "chest:c", L.SURPRISE, at(2026, 4, 1), 50),
+            e(5, "fix:chest:c", L.CORRECTION, at(2026, 4, 2), -50, link = "chest:c"), // taken back: not counted
+            e(6, "level:9", L.LEVEL, at(2025, 12, 30), 100),            // last year
+            e(7, "drop:z", L.LOOT, at(2026, 9, 9), 999),                // later than now
+        )
+        val now = at(2026, 6, 1)
+        val r = YearReview.rewards(2026, com.hobbies.tracker.rpg.RewardLedger(entries = entries), now, calendar)
+        assertEquals(YearReview.Rewards(count = 2, gold = 230, stickers = 1, partial = false), r)
+        assertEquals(1, YearReview.rewards(2025, com.hobbies.tracker.rpg.RewardLedger(entries = entries), now, calendar).count)
+        // A checkpoint dated in (or after) the year: some of the year's rewards are only in its summary, so "at least".
+        val folded = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2026, 1, 15)), entries = entries)
+        assertTrue(YearReview.rewards(2026, folded, now, calendar).partial)
+        assertTrue(YearReview.rewards(2025, folded, now, calendar).partial)
+        assertFalse(YearReview.rewards(2027, folded, now, calendar).partial)
     }
 }

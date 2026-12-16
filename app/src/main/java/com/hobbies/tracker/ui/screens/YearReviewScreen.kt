@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,7 +79,6 @@ import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Status
 import com.hobbies.tracker.data.Wellbeing
 import com.hobbies.tracker.data.YearReview
-import com.hobbies.tracker.habit.Habits
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.GoalBook
 import com.hobbies.tracker.rpg.QuestBook
@@ -133,17 +133,24 @@ object YearPage {
     var shareShown: String = ""; internal set
     /** The habit-day count shown with the last review (tests). */
     var habitDaysShown: Int = 0; internal set
-    /** The size of the last share picture drawn (tests; the picture is drawn from [shareShown]'s lines only). */
+    /** The size of the last share picture drawn and how many preview lines it drew (tests). */
     var lastShareSize: String = ""; internal set
+    var lastShareLines: Int = -1; internal set
+    /** Hobbies Test only: pretend the last log was this many days earlier, to show the Welcome back card (0 = off). */
+    var testBreakDays by mutableIntStateOf(0)
+    /** Whether Home showed the Welcome back card in its last composition (tests). */
+    var welcomeShown: Boolean = false; internal set
 }
 
 /** Phone-only choices of this page (never in a backup or online): the Welcome back card on Home and its last close. */
 object YearPrefs {
     private const val FILE = "year-review"
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    /** Read once, then kept as Compose state, so Home reacts to the switch without reading the file every frame. */
+    private var welcome by mutableStateOf<Boolean?>(null)
     /** Off by default (design §3). */
-    fun welcomeOn(c: Context): Boolean = prefs(c).getBoolean("welcome", false)
-    fun setWelcome(c: Context, on: Boolean) { prefs(c).edit().putBoolean("welcome", on).apply() }
+    fun welcomeOn(c: Context): Boolean = welcome ?: prefs(c).getBoolean("welcome", false).also { welcome = it }
+    fun setWelcome(c: Context, on: Boolean) { prefs(c).edit().putBoolean("welcome", on).apply(); welcome = on }
     /** The last log time a Welcome back card was closed for (the same break never shows it twice). */
     fun closedFor(c: Context): Long = prefs(c).getLong("closedFor", 0L)
     fun close(c: Context, lastLogAt: Long) { prefs(c).edit().putLong("closedFor", lastLogAt).apply() }
@@ -156,8 +163,8 @@ fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val hero by ctx.rpgStore.state.collectAsState()
     val readOnly by ctx.rpgStore.readOnly.collectAsState()
-    val habitView by Habits.view.collectAsState()
     val catches by remember { com.hobbies.tracker.system.ScrollCatches.state(ctx) }.collectAsState()
+    val settings by ctx.repo.prefs.flow.collectAsState(initial = com.hobbies.tracker.data.Settings())
     val tick = minuteTicker()
     val zone = remember { ZoneId.systemDefault() }
     val s = snap
@@ -169,6 +176,7 @@ fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
         if (demo || s == null) { t -> java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate() } else s::gameDayOf
     }
     // D268: every opening starts from the defaults (habits and notes off).
+    LaunchedEffect(Unit) { YearPage.parts = YearReview.DEFAULT_PARTS }
     DisposableEffect(Unit) { onDispose { YearPage.parts = YearReview.DEFAULT_PARTS; YearPage.scrollTo = -1 } }
     val src = remember(s, demo, year, now) { if (demo) YearReview.Demo.build(year, zone, now) else (s?.items.orEmpty() to s?.logs.orEmpty()) }
     val (items, logs) = src
@@ -178,14 +186,16 @@ fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
     YearPage.shown = r
     val goals = remember(hero, src, year, now) { YearReview.yearGoals(year, if (demo) YearReview.Demo.goals(year) else hero.stable.goals, items, logs, today, dayOf, now) }
     val notes = remember(src) { items.mapNotNull { i -> i.note?.let { i.id to it } }.toMap() }
-    val habitDays = remember(habitView, year, demo) { if (demo) 0 else YearReview.habitDays(habitView.marks.values, year) }
+    val habitCount = habitDaysIn(year)
+    val habitDays = if (demo) 0 else habitCount
     YearPage.habitDaysShown = habitDays
     // B24: the pop-ups of this year with the Week page's honest denominator (outcomes over the whole history first).
     val popups = remember(catches, s, year, demo, tick) {
         if (demo || s == null) null else catches?.let { cf ->
-            Wellbeing.popupRate(cf.records, s.logs, now, Wellbeing.startOf(LocalDate.of(year, 1, 1), zone), Wellbeing.startOf(LocalDate.of(year + 1, 1, 1), zone))
+            Wellbeing.popupRate(cf.records, s.logs, now, com.hobbies.tracker.data.DayRules.gameDayStart(LocalDate.of(year, 1, 1), zone), com.hobbies.tracker.data.DayRules.gameDayStart(LocalDate.of(year + 1, 1, 1), zone))
         }?.takeIf { it.second > 0 }
     }
+    val rewards = remember(hero.ledger, year, demo, now) { if (demo) null else YearReview.rewards(year, hero.ledger, now, dayOf) }
     val selected = YearPage.month.takeIf { it in 1..12 } ?: r.bestMonth?.monthValue ?: today.monthValue
     // Test hook only: scroll the page to a card (the emulator check takes its screenshots this way, without swipes).
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -209,14 +219,14 @@ fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
                 r.months.forEach { m -> Chip(YearReview.monthName(m.month, TextStyle.SHORT), m.month.monthValue == selected) { YearPage.month = m.month.monthValue } }
             }
         }
-        item { SummaryCard(r, habitDays, popups) }
+        item { SummaryCard(r, habitDays, popups, rewards) }
         item { MonthsCard(r, selected) }
         item {
             GoalsYearCard(
-                goals, demo, editable = !demo && !readOnly && year == today.year, year, items, hero.stable.goals,
+                goals, demo, editable = !demo && !readOnly && year == today.year, year, items, hero.stable.goals, settings.ui.offMoments,
                 onAdd = { g -> scope.launch { if (!ctx.rpgStore.addGoal(g)) state.toast("Couldn't save the goal.") } },
                 onChange = { id, f -> scope.launch { if (!ctx.rpgStore.changeGoal(id, f)) state.toast("Couldn't save the goal.") } },
-                onInvalid = { state.toast("That goal isn't complete yet.") },
+                onInvalid = { state.toast("Couldn't add that goal: pick a title or hours (up to 999), and keep to ${GoalBook.MAX_GOALS} goals.") },
             )
         }
         item { TitlesCard(r) }
@@ -404,7 +414,7 @@ private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int, b: 
 // ------------------------------------------------------------------------------------------ cards
 
 @Composable
-private fun SummaryCard(r: YearReview.Review, habitDays: Int, popups: Pair<Int, Int>?) = HCard {
+private fun SummaryCard(r: YearReview.Review, habitDays: Int, popups: Pair<Int, Int>?, rewards: YearReview.Rewards?) = HCard {
     CardTitle("Your ${r.year}", if (r.empty) null else if (r.daysSoFar < r.days) "Hobbies on ${r.activeDays} of ${r.daysSoFar} days so far (${r.days}-day year)" else "Hobbies on ${r.activeDays} of ${r.days} days")
     if (r.empty) {
         Note("A quiet year so far. Every lantern is waiting to be lit.")
@@ -429,6 +439,13 @@ private fun SummaryCard(r: YearReview.Review, habitDays: Int, popups: Pair<Int, 
         ((u[MediaType.ANIME] ?: 0.0) + (u[MediaType.SERIES] ?: 0.0)).takeIf { it > 0 }?.let { "🌙 ${it.toInt()} episodes" },
         u[MediaType.GAME]?.let { "🎮 ${"%.0f".format(it)} game hours" },
     ).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = C.Muted, fontSize = 12.sp) }
+    rewards?.takeIf { it.count > 0 || it.partial }?.let { w ->
+        Text(
+            if (w.count == 0) "🎁 Rewards: summarised in the reward ledger for this year (no dated entries to count)"
+            else "🎁 ${if (w.partial) "At least " else ""}${w.count} rewards earned · ${w.gold} gold" + (if (w.stickers > 0) " · ${w.stickers} stickers" else ""),
+            color = C.Muted, fontSize = 12.sp,
+        )
+    }
     // On this phone only: habits as one count of days; the scroll pop-ups with the Week page's honest wording (B24, D81).
     if (habitDays > 0) Text("🌿 Habits kept on $habitDays day${if (habitDays == 1) "" else "s"} (private; shared only if you switch it on)", color = C.Muted, fontSize = 12.sp)
     popups?.let { (worked, total) ->
@@ -465,7 +482,7 @@ private fun MonthsCard(r: YearReview.Review, selected: Int) = HCard {
  */
 @Composable
 private fun GoalsYearCard(
-    goals: List<YearReview.YearGoal>, demo: Boolean, editable: Boolean, year: Int, items: List<Item>, allGoals: List<com.hobbies.tracker.rpg.PersonalGoal>,
+    goals: List<YearReview.YearGoal>, demo: Boolean, editable: Boolean, year: Int, items: List<Item>, allGoals: List<com.hobbies.tracker.rpg.PersonalGoal>, off: Set<Moment>,
     onAdd: (com.hobbies.tracker.rpg.PersonalGoal) -> Unit, onChange: (String, (com.hobbies.tracker.rpg.PersonalGoal) -> com.hobbies.tracker.rpg.PersonalGoal?) -> Unit, onInvalid: () -> Unit,
 ) = HCard {
     var adding by remember { mutableStateOf(false) }
@@ -481,7 +498,7 @@ private fun GoalsYearCard(
                         drawArc(Color(0x33FFFFFF), 0f, 360f, false, style = Stroke(8f))
                         drawArc(if (g.done) Color(0xFF7BE495) else Color(0xFFA78BFA), -90f, 360f * g.fraction, false, style = Stroke(8f, cap = StrokeCap.Round))
                     }
-                    Text(if (g.done) "✓" else "${(g.fraction * 100).toInt()}%", color = C.Text, fontSize = 13.sp)
+                    Text(if (g.done) "✓" else "${(g.fraction * 100).toInt()}%", color = C.Text, fontSize = 13.sp, modifier = Modifier.clearAndSetSemantics { })
                 }
                 Text(g.label, color = C.Muted, fontSize = 11.sp, maxLines = 2)
                 val pg = g.goal
@@ -493,7 +510,7 @@ private fun GoalsYearCard(
         }
     }
     if (editable) TextAction("+ Add a yearly goal", { adding = true })
-    if (adding) AddYearGoalDialog(year, items, onDismiss = { adding = false }) { kind, item, moment, amount ->
+    if (adding) AddYearGoalDialog(year, items, off, onDismiss = { adding = false }) { kind, item, moment, amount ->
         val g = YearReview.newYearGoal(year, kind, item, moment, amount, System.currentTimeMillis(), allGoals)
         if (g == null) onInvalid() else { adding = false; onAdd(g) }
     }
@@ -502,7 +519,7 @@ private fun GoalsYearCard(
         AlertDialog(onDismissRequest = { editing = null }, containerColor = C.Surface,
             title = { Text("Change the target") },
             text = { Column {
-                Field(text, { text = it.filter { c -> c.isDigit() }.take(if (pg.kind == GoalBook.TIME) 4 else 5) }, if (pg.kind == GoalBook.TIME) "Hours" else "Amount")
+                Field(text, { text = it.filter { c -> c.isDigit() }.take(if (pg.kind == GoalBook.TIME) 3 else 5) }, if (pg.kind == GoalBook.TIME) "Hours" else "Amount")
                 Text("Raising it keeps your progress. Lowering it starts the count again from now.", color = C.Muted, fontSize = 12.sp)
             } },
             confirmButton = { TextButton(onClick = {
@@ -519,9 +536,9 @@ private fun fmtNum(v: Double) = if (v == Math.floor(v)) v.toLong().toString() el
 
 /** A yearly goal: hours on a hobby (a category goal), or finishing a title. Hobby moments only (no prayer or fitness). */
 @Composable
-private fun AddYearGoalDialog(year: Int, items: List<Item>, onDismiss: () -> Unit, onAdd: (String, Item?, Moment?, Double) -> Unit) {
-    val hobbies = Moment.entries.filter { it in QuestBook.KEYS }
-    val titles = items.filter { (it.status == Status.ACTIVE || it.status == Status.UP_NEXT) && it.moment in QuestBook.KEYS }
+private fun AddYearGoalDialog(year: Int, items: List<Item>, off: Set<Moment>, onDismiss: () -> Unit, onAdd: (String, Item?, Moment?, Double) -> Unit) {
+    val hobbies = Moment.entries.filter { it in QuestBook.KEYS && it !in off }
+    val titles = items.filter { (it.status == Status.ACTIVE || it.status == Status.UP_NEXT) && it.moment in QuestBook.KEYS && it.moment !in off }
     var kind by remember { mutableIntStateOf(0) }
     var pick by remember { mutableIntStateOf(0) }
     var hours by remember { mutableStateOf("") }
@@ -531,7 +548,7 @@ private fun AddYearGoalDialog(year: Int, items: List<Item>, onDismiss: () -> Uni
             ChoiceRow("Kind", null, listOf("Hours on a hobby", "Finish a title"), kind) { kind = it; pick = 0 }
             if (kind == 0) {
                 ChoiceRow("Hobby", null, hobbies.map { "${it.emoji} ${it.label}" }, pick.coerceAtMost(hobbies.size - 1)) { pick = it }
-                Field(hours, { hours = it.filter { c -> c.isDigit() }.take(4) }, "Hours by 31 December")
+                Field(hours, { hours = it.filter { c -> c.isDigit() }.take(3) }, "Hours by 31 December (up to 999)")
             } else {
                 if (titles.isEmpty()) Text("Start or queue a title in one of your moments first.", color = C.Faint, fontSize = 13.sp)
                 else ChoiceRow("Title", null, titles.map { it.title.take(28) }, pick.coerceAtMost(titles.size - 1)) { pick = it }
@@ -592,12 +609,16 @@ private fun ShareCard(r: YearReview.Review, notes: Map<Long, String>, habitDays:
     Text(text, color = C.Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x14FFFFFF)).padding(10.dp))
     Note("Never in a share: ids, account data, prayer or fitness details, places or scroll time.", color = C.Faint)
     Spacer(Modifier.height(6.dp))
+    var busy by remember { mutableStateOf(false) }
     PrimaryButton("Share…", {
+        if (busy) return@PrimaryButton
+        busy = true
         scope.launch {
-            val b = withContext(Dispatchers.Default) { YearShare.draw(r.year, lines) }
-            YearShare.send(ctx, b, r.year, text)
+            val ok = YearShare.send(ctx, r.year, lines, text)
+            busy = false
+            if (!ok) android.widget.Toast.makeText(ctx, "Couldn't prepare the share card.", android.widget.Toast.LENGTH_SHORT).show()
         }
-    }, Modifier.fillMaxWidth())
+    }, Modifier.fillMaxWidth(), enabled = !busy)
 }
 
 /** D268: the Welcome back card on Home is optional and off by default; it is a phone-only choice. */
@@ -645,29 +666,37 @@ object YearShare {
         var y = 330f
         val body = p(38f, 0xFFF3EEF8.toInt())
         val width = (W - 2 * pad).toInt()
+        var drawn = 0
         for (line in lines.drop(1)) {
             val layout = StaticLayout.Builder.obtain(line, 0, line.length, body, width).setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(4)
                 .setEllipsize(android.text.TextUtils.TruncateAt.END).build()
             if (y + layout.height > H - 140f) break
             cv.save(); cv.translate(pad, y); layout.draw(cv); cv.restore()
             y += layout.height + 22f
+            drawn++
         }
+        YearPage.lastShareLines = drawn
         cv.drawText("Hobbies · swap a scroll for a story", pad, H - 60f, p(28f, 0xFF8F86A3.toInt()))
         YearPage.lastShareSize = "${b.width}x${b.height}"
         return b
     }
 
-    fun send(c: Context, b: Bitmap, year: Int, text: String) {
-        runCatching {
-            val dir = File(c.cacheDir, "shared").apply { mkdirs() }
-            val f = File(dir, "hobbies-year-$year.png")
-            f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    /** Draws and writes the picture off the main thread, then opens the share sheet. False when anything failed. */
+    suspend fun send(c: Context, year: Int, lines: List<String>, text: String): Boolean = runCatching {
+        val f = withContext(Dispatchers.IO) {
+            val b = draw(year, lines)
+            try {
+                val dir = File(c.cacheDir, "shared").apply { mkdirs() }
+                File(dir, "hobbies-year-$year.png").also { f -> f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            } finally { b.recycle() }
+        }
+        run {
             val uri = FileProvider.getUriForFile(c, "${c.packageName}.files", f)
             val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, text)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             c.startActivity(Intent.createChooser(send, "Your hobby year").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-    }
+    }.isSuccess
 }
 
 /**
@@ -677,14 +706,18 @@ object YearShare {
 @Composable
 internal fun rememberWelcome(snap: com.hobbies.tracker.data.Snapshot?, rpg: com.hobbies.tracker.rpg.RpgState, settings: com.hobbies.tracker.data.Settings): Pair<YearReview.Welcome, () -> Unit>? {
     val ctx = LocalContext.current
+    YearPage.welcomeShown = false
+    // Switched off (the default): nothing else runs, so Home gains no ticker and no work.
+    if (!YearPrefs.welcomeOn(ctx)) return null
     val tick = minuteTicker()
     var closed by remember { mutableStateOf(YearPrefs.closedFor(ctx)) }
     val s = snap ?: return null
-    if (!YearPrefs.welcomeOn(ctx) || com.hobbies.tracker.ui.fx.Motion.nightOrDriving(settings)) return null
-    val w = remember(s, rpg.vault, settings.ui, tick) {
+    if (com.hobbies.tracker.ui.fx.Motion.nightOrDriving(settings)) return null
+    val shift = if (BuildConfig.IS_TEST) YearPage.testBreakDays * 86_400_000L else 0L
+    val w = remember(s, rpg.vault, settings.ui, tick, shift) {
         val now = System.currentTimeMillis()
         val past = s.logs.filter { it.at <= now }
-        val last = past.maxOfOrNull { it.at }
+        val last = past.maxOfOrNull { it.at }?.minus(shift)
         val lastBy = past.groupBy { it.itemId }.mapValues { (_, l) -> l.maxOf { it.at } }
         val ready = s.items.filter { it.status == Status.ACTIVE && it.moment !in settings.ui.outMoments }
             .sortedByDescending { lastBy[it.id] ?: 0L }.map { it.moment to it.title }
@@ -692,5 +725,6 @@ internal fun rememberWelcome(snap: com.hobbies.tracker.data.Snapshot?, rpg: com.
     } ?: return null
     val (lastAt, card) = w
     if (card == null || lastAt == closed) return null
+    YearPage.welcomeShown = true
     return card to { YearPrefs.close(ctx, lastAt); closed = lastAt }
 }

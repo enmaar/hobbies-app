@@ -137,7 +137,9 @@ fun RecapScreen(onBack: () -> Unit) {
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     var monthsBack by remember { mutableIntStateOf(0) }
     var bmp by remember { mutableStateOf<Bitmap?>(null) }
-    val month = YearMonth.now().minusMonths(monthsBack.toLong())
+    // P6-10: months by game day (00:00-04:00 on the 1st still belongs to the month before), like the recap's counts.
+    val base = snap?.let { YearMonth.from(it.gameDayOf(System.currentTimeMillis())) } ?: YearMonth.now()
+    val month = base.minusMonths(monthsBack.toLong())
     // P4-04 closeout (D117): redrawn when the save changes (not only its counts) and every minute, so a record dated
     // later counts once its time has come.
     val tick = minuteTicker()
@@ -152,7 +154,7 @@ fun RecapScreen(onBack: () -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
             (0..2).forEach { n ->
-                val m = YearMonth.now().minusMonths(n.toLong())
+                val m = base.minusMonths(n.toLong())
                 FilterChip(selected = monthsBack == n, onClick = { monthsBack = n }, label = { Text(m.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())) })
             }
         }

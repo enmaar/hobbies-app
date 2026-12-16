@@ -118,7 +118,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShortcutCard("🏆", "Hall of fame", "${s.finished()} finished", C.Amber, Modifier.weight(1f), onHall)
-                ShortcutCard("📅", "Monthly recap", java.time.LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.getDefault()), C.Rose, Modifier.weight(1f), onRecap)
+                ShortcutCard("📅", "Monthly recap", com.hobbies.tracker.data.YearReview.monthName(java.time.YearMonth.from(s.gameDayOf(System.currentTimeMillis()))), C.Rose, Modifier.weight(1f), onRecap)
             }
         }
         // P6-10: the year in review (D266-D268).
