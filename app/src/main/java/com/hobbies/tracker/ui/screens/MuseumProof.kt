@@ -56,7 +56,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -321,7 +320,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
                 val ray = Path().apply {
                     moveTo(x, 0f); lineTo(x + 40f, 0f); lineTo(x + 240f + r * 30f, size.height); lineTo(x + 120f, size.height); close()
                 }
-                drawPath(ray, Brush.verticalGradient(listOf(Color(0x55FFE2A8), Color(0x00FFE2A8))), blendMode = BlendMode.Screen)
+                drawPath(ray, Brush.verticalGradient(listOf(Color(0x40FFE2A8), Color(0x00FFE2A8))))
             }
             // Three plinths, the middle one tallest (the best trophy).
             val slots = listOf(0.2f, 0.5f, 0.8f)
@@ -368,7 +367,7 @@ private fun MuseumHall(items: List<Item>, t: () -> Float) {
         })
         // Warm grade and vignette.
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Color(0x1AFFB454), blendMode = BlendMode.Overlay)
+            drawRect(Color(0x12FFB454))
             drawRect(Brush.radialGradient(listOf(Color.Transparent, Color(0xCC000000)), Offset(size.width / 2, size.height * 0.45f), size.maxDimension * 0.72f))
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0B0810)), size.height * 0.8f, size.height))
         }
