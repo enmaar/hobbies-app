@@ -79,8 +79,8 @@ object P511Hooks {
                 val data = i?.data
                 val hero = data?.rpg?.let { BackupFormat.decodeHero(it) }
                 if (data == null || hero == null) line("OLD_RESTORE", "no-file") else {
-                    val canon = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
-                    val old = BackupFormat.seal(data.copy(version = 23, rpg = canon.encodeToJsonElement(com.hobbies.tracker.rpg.RpgState.serializer(), hero.copy(cards = CardBook())), checksum = null))
+                    // D437: a real format-23 file (no card book, no look key, no packs), whatever earlier sections left.
+                    val old = OldFileFixture.asFormat(data, 23)
                     val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok
                     line("OLD_RESTORE", if (ok != null) P402Hooks.restoreExact(app, ok.data, StringBuilder()).javaClass.simpleName else "refused")
                 }

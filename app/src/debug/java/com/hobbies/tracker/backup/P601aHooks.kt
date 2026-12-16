@@ -44,11 +44,18 @@ object P601aHooks {
         line("SAME_DB", sameDb)
     }
 
-    /** True when any text the wall hides (a draft or future fact version, by name or text) shows in the visible view. */
+    /**
+     * True when any text the wall hides (a draft or future fact version, by name or text) shows in the visible view, as a
+     * whole phrase. D437 (P5-15 full run): a plain substring test called "Side tale 1" (title 1, still locked) a leak inside
+     * the visible "Side tale 12: …" once a phone has ten or more titles; letters or digits right before or after the
+     * phrase mean it is another name, not the hidden one.
+     */
     private fun leak(): Boolean {
         val v = StoryShadow.view()
         val shown = v.nodes.map { it.text } + v.facts.map { it.text }
-        val hidden = StoryShadow.hiddenTexts()
-        return hidden.any { h -> shown.any { it.contains(h) } }
+        return StoryShadow.hiddenTexts().any { h -> shown.any { wholePhrase(it, h) } }
     }
+
+    internal fun wholePhrase(text: String, phrase: String): Boolean =
+        phrase.isNotEmpty() && Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(phrase) + "(?![\\p{L}\\p{N}])").containsMatchIn(text)
 }

@@ -71,7 +71,12 @@ echo "B21 RECAPS WAITING before backup-restore: $(val "$before" RECAPS_WAITING),
 settled=$(hook --es test_b21 settle); echo "$settled"
 settle_diff=$(hero_diff "$(val "$b21_bk" HERO_FIELDS)" "$(val "$settled" HERO_FIELDS)" | tr -d ' ')
 echo "B21 HERO FIELDS CHANGED backup->after the screen's clean-up: [$settle_diff] (moments taken: $(val "$settled" SETTLE_SHOWN))"
-b21 "after restore: the screen's clean-up changes only the not-yet-shown moments" "$(case "$settle_diff" in ""|pending) echo only-pending;; *) echo "$settle_diff";; esac)" "only-pending"
+# D437 (P5-15 full run): since P5-03b the first hero write after an exact restore also applies D142 to the vault (the
+# unseen big lines that came with the file are kept as revealed lines, never played again). That vault change is checked
+# exactly by the P4-02 settled check above (SETTLED_OK, SETTLED_VAULT_*), so "vault" is accepted here only when that
+# check passed; anything else still fails.
+b21_vault_ok=$([ "$(val "$last_settled" SETTLED_OK)" = true ] && [ "$(val "$last_settled" SETTLED_VAULT_SCREEN)" != refused ] && echo yes)
+b21 "after restore: the screen's clean-up changes only the not-yet-shown moments" "$(case "$settle_diff" in ""|pending) echo only-pending;; vault|pendingvault) [ "$b21_vault_ok" = yes ] && echo only-pending || echo "$settle_diff (vault not proven by the settled check)";; *) echo "$settle_diff";; esac)" "only-pending"
 for k in CAUGHT_PLACE RUN RECORDS FIRST_NOTE DELETED_HISTORY REPLAY_KILL; do
   b21 "after restore: $k unchanged" "$(val "$after" $k)" "$(val "$before" $k)"
 done
