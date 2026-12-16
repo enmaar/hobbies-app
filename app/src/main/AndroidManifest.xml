@@ -191,6 +191,24 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/hero_widget_info" />
         </receiver>
 
+        <!-- P7-07 (D283, D464): the hero-only scene by time of day. -->
+        <receiver android:name=".widget.HeroSceneWidgetReceiver" android:exported="true" android:label="Hobbies · Hero scene">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/hero_scene_widget_info" />
+        </receiver>
+
+        <!-- P7-07 (D462): a widget's look, asked when it is added (optional on Android 12+) and again from its settings. -->
+        <activity
+            android:name=".widget.WidgetLookActivity"
+            android:exported="true"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <receiver android:name=".widget.StreakWidgetReceiver" android:exported="true" android:label="Hobbies · Streak">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

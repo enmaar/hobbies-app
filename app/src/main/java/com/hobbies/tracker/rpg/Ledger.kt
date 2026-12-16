@@ -141,6 +141,8 @@ object Ledger {
 
     /** P5-11 (D227, C05): a milestone card entitlement (own class, outside the surprise cap; off until `msFrom`). */
     const val MILESTONE_CARD = "milestone-card"
+    /** P5-14 (D229, the D140 class reserved for crafting): a craft (gold + spare copies for one chosen card). A spend, not a reward. */
+    const val CRAFT = "craft"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
     private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
