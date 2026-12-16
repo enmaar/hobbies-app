@@ -81,7 +81,8 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
 internal fun PaidPicturesPass(st: RpgState, shown: List<CompanionRec>, calm: Boolean, readOnly: Boolean) {
     val ctx = LocalContext.current
     val imported by PaidImport.imports.collectAsState()
-    LaunchedEffect(imported, st.wardrobe.peak, st.wardrobe.v, st.identity.shown, shown.map { it.id to it.form }, calm) {
+    val cleared by CompanionArt.cleared.collectAsState()
+    LaunchedEffect(imported, cleared, st.wardrobe.peak, st.wardrobe.v, st.identity.shown, shown.map { it.id to it.form }, calm) {
         if (!HeroCreator.enabled || calm || readOnly) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching { PaidImport.refresh(ctx, ctx.rpgStore.identityToken()) }.onFailure { CrashLog.error(ctx, "paid refresh", it) }

@@ -2872,6 +2872,7 @@ p5pi "the test companion gets its painted pieces (seven on the rig)" "$(val "$r"
 r=$(hook --es test_p5paidi "clearpieces")
 p5pi "the painted pieces are dropped before the Hero page opens" "$(val "$r" CMP_PAINTED)" "false"
 d0=$(val "$r" PAID_DRAWN)
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 2
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 r=$(hook --es test_p5paidi get)
 p5pi "the Hero page loads the painted pieces itself and the scene draws them" "$(val "$r" CMP_PAINTED)/$([ "$(val "$r" PAID_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PAID_DRAWN)")" "true/yes"

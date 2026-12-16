@@ -53,7 +53,9 @@ object CompanionArt {
     fun paidFor(item: Long, form: Int, forms: Int): List<Piece>? = paid[paidKey(item, painted(form, forms))]
     @Synchronized fun putPaid(key: String, pieces: List<Piece>) { paid = paid + (key to pieces) }
     /** Forgets the loaded paid pieces (Hobbies Test reset; a new import loads them again). */
-    @Synchronized fun clearPaid() { paid = emptyMap() }
+    @Synchronized fun clearPaid() { paid = emptyMap(); cleared.value = cleared.value + 1 }
+    /** Bumped by [clearPaid]: the Hero page's picture pass keys on it, so dropped pieces load again at once. */
+    val cleared = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /**
      * Fits a paid piece sheet onto the rig (pure, unit-tested). The lab laid the five pieces out as asked (top row: body,
