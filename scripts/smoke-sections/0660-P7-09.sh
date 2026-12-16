@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by scripts/smoke.sh in file-name order (see scripts/smoke-sections/README.md).
 if smoke_want "P7-09"; then
-step "P7-09 save-free hardening (shortcut token, +1 path, gym battery), Hobbies Test only"
+step "P7-09 save-free hardening (shortcut token, +1 path, gym battery, private screens), Hobbies Test only"
 # S-2: the invisible shortcut screen only acts for this install's own shortcuts (a random token, never printed). A start
 # without it, from inside the app or from adb (a real outside caller), adds nothing; the app's own shortcut still adds one.
 # S-3: the boot receiver ignores a broadcast with another action (no crash). A made-up manga only; titles never printed.
@@ -17,6 +17,15 @@ r=$(hook --es test_p709 count); p709 "an outside caller (adb) gets no +1" "$(val
 timeout 20 adb shell am broadcast -n $PKG/com.hobbies.tracker.system.BootReceiver -a com.hobbies.tracker.test.NOT_A_BOOT > /dev/null 2>&1; sleep 2
 # Home with the new +1 buttons (48 dp, TalkBack labels) renders.
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
+# PRIV-4: the private Habits screen and the Habits settings page block screenshots and the Recents preview (FLAG_SECURE,
+# read from the window manager); leaving them for the Library clears it again (the flag is counted, so it is not left behind).
+p709sec() { timeout 20 adb shell dumpsys window windows 2>/dev/null | awk -v p="$PKG/" '/Window #/{inw=index($0,p)>0} inw && /fl=/' | grep -cw SECURE; }
+timeout 60 adb shell am start -W -n $ACT --es open_route habits > /dev/null; sleep 5
+p709 "the Habits screen hides from screenshots" "$( [ "$(p709sec)" -gt 0 ] && echo yes || echo no )" "yes"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/habits > /dev/null; sleep 5
+p709 "the Habits settings page hides from screenshots" "$( [ "$(p709sec)" -gt 0 ] && echo yes || echo no )" "yes"
+timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
+p709 "the Library after them is not hidden" "$( [ "$(p709sec)" -gt 0 ] && echo yes || echo no )" "no"
 hook --es test_p709 reset > /dev/null
 check p709
 echo "P7-09 device checks failed: $p709_fail"

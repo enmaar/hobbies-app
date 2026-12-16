@@ -1,15 +1,11 @@
 package com.hobbies.tracker.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,7 +60,6 @@ object PrivateBoxLabState {
     var ask by mutableStateOf(listOf(1, 6))
 }
 
-private fun Context.activity(): Activity? = when (this) { is Activity -> this; is ContextWrapper -> baseContext.activity(); else -> null }
 
 /** P4-12b: five synthetic records (marker text only; never real data). */
 suspend fun addFakeRecords(c: Context, n: Int = 5): BoxResult {
@@ -82,11 +77,7 @@ fun LazyListScope.privateBoxItems() {
     item {
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
-        DisposableEffect(Unit) {
-            val w = ctx.activity()?.window
-            w?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-        }
+        com.hobbies.tracker.ui.components.SecureWindow()
         LaunchedEffect(PrivateBoxLabState.refresh) {
             PrivateBoxLabState.status = withContext(Dispatchers.IO) {
                 if (PrivateBox.isOn(ctx)) PrivateBox.guarded(ctx, null) { PrivateBox.engine(ctx).status() } else null
