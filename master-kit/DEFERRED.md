@@ -744,6 +744,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too. **Done for the display rules** (leftovers pass 3, D500): it can (the web's edit box and the connector store any whole number); `Progress.fraction`, `WhatNow.almostDone` and `NextReward` (`limitOf`, `advance`) read season 0 or less like season 1 (`SeasonZeroTest`). **Still open [Medium] (reward path, not changed in a leftovers pass):** `RpgEngine` `parts` (`ep:` line, `RpgEngine.kt:241`) and `progressIn` still call `take(i.season - 1)` and throw for such a title. One ACTIVE series with season 0 or less and known episode counts makes the whole hero calculation and every reward round fail (`Rpg.hero`, `advanceRuns`; `RpgStore.process` only logs it): no XP, loot or quests for any title until it is fixed. The `NextReward` clamp only takes effect once `parts` is clamped (`bossLoot` calls `parts` first). Also `ui/screens/Detail.kt:464` writes `counts[i.season - 1]` and throws when episodes this season are typed on such a title. Clamp them with a reward-path review (rule 5) and decide whether the web/connector should refuse a season below 1.
+  **DONE 2026-12-16 (D520-D522, `reports/SEASON0_fix.md`):** the phone counts season <= 0 as season 1 everywhere (engine,
+  next reward, Progress, What now, Detail editor), the web editor refuses it, the connector refusal is its own owner-merged PR.
+- Season-0 fix review (L2/F3, Low): `Item.episodesThisSeason` still reads nothing for season <= 0, so a +1 on such an
+  (old web/Claude) row never rolls into the next season and Detail's "Episodes this season" box is empty until the
+  season is fixed. Reading season 1 there would roll season 0 -> season 1 at episode 1 (progress backwards); fix only
+  together with a one-time season 0 -> 1 repair of such rows.
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
