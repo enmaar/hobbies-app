@@ -15,6 +15,11 @@ object ImportFiles {
     data class Read(val parsed: Parsed) : Result
     data class Refused(val reason: String) : Result
 
+    /** Opens and reads in one step, so a failure to open (gone, no permission) is a refusal too, never a crash. */
+    fun readOpening(open: () -> InputStream, today: LocalDate, ensureActive: () -> Unit = {}): Result =
+        try { open() } catch (e: java.io.IOException) { null } catch (e: SecurityException) { null }
+            ?.use { read(it, today, ensureActive) } ?: Refused("The file couldn't be opened.")
+
     fun detect(head: ByteArray): ImportSource {
         var i = 0
         if (head.size >= 3 && head[0] == 0xEF.toByte() && head[1] == 0xBB.toByte() && head[2] == 0xBF.toByte()) i = 3
@@ -47,5 +52,11 @@ object ImportFiles {
         Refused(e.reason)
     } catch (e: java.io.IOException) {
         Refused("The file couldn't be read.")
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: RuntimeException) {
+        // Review F1: a damaged file may make a platform reader throw something else (a zip entry name that is not
+        // UTF-8 throws IllegalArgumentException): still a whole-file refusal, never a crash.
+        Refused("The file is damaged or not in a format the app reads.")
     }
 }

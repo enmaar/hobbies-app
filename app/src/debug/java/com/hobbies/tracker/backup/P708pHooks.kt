@@ -88,6 +88,9 @@ object P708pHooks {
                     line("REFUSED", ImportProof.refused?.let { r -> r.replace('\n', ' ').take(120) } ?: "none")
                     line("FP_SAME", ImportPlan.fingerprint(s1.items, s1.logs) == fp0 && (ImportProof.fpBefore == null || ImportProof.fpBefore == ImportProof.fpAfter))
                     line("HERO_SAME", heroHash(app) == hero0)
+                    // A hash of the emulator's synthetic save (titles + logs), compared across hooks by the smoke section.
+                    line("FP", ImportPlan.fingerprint(s1.items, s1.logs).take(16))
+                    line("HERO_FP", heroHash(app).take(16))
                     line("ITEMS", s1.items.size)
                     line("LOGS", s1.logs.size)
                 }
@@ -117,7 +120,7 @@ object P708pHooks {
         line("EXP_TITLES", f.titles.size)
         line("EXP_SAME_MATCH", samePlan.count(RowKind.MATCH))
         line("EXP_SAME_NEW", samePlan.count(RowKind.NEW))
-        line("EXP_FRESH_NEW", freshPlan.count(RowKind.NEW) + freshPlan.count(RowKind.CONFLICT))
+        line("EXP_FRESH_NEW", freshPlan.count(RowKind.NEW))
         line("EXP_EXACT", back == f && freshPlan.rows.map { it.row.portable } == f.titles)
         // Never in it: sync state, linked ids, reward ids, the hero, keys, the private box, the money journal.
         val all = StringBuilder()
@@ -145,11 +148,10 @@ object P708pHooks {
     private suspend fun assets(app: Context, line: (String, Any?) -> Unit) {
         val lib = Libraries.get(app)
         val pack = File(app.cacheDir, "p708-assets.zip"); val stage = File(app.cacheDir, "p708-assets-stage")
-        val ready = lib.rows().filter { it.state == com.hobbies.tracker.pictures.DownloadState.READY && lib.blobFile(it.sha256).isFile }.map { it.sha256 }.toSet()
         try {
-            val sources = ready.map { sha -> lib.rows().first { it.sha256 == sha } }.map { v ->
-                AssetPack.Source(com.hobbies.tracker.importx.AssetEntry(v.sha256, "picture", "picture", v.bytes, v.mime, v.width, v.height)) { lib.blobFile(v.sha256).inputStream() }
-            }
+            // The page's own source list (private looks left out, review F2).
+            val sources = ImportProof.pictureSources(app)
+            val ready = sources.map { it.entry.sha256 }.toSet()
             val f = lib.paused { pack.outputStream().use { AssetPack.write(it, System.currentTimeMillis(), sources) } }
             val ck = pack.inputStream().use { AssetPack.readChecked(it, stage) }
             line("AS_ENTRIES", f.entries.size)

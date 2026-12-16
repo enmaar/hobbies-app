@@ -132,7 +132,6 @@ class TinyXml(private val r: Reader, private val ensureActive: () -> Unit = {}) 
                 }
                 sb.append(ch); blank = false
             } else {
-                if (c == '>'.code) bad("a stray '>'")
                 sb.append(c.toChar()); if (!c.toChar().isWhitespace()) blank = false
             }
             if (sb.length > StrictRead.MAX_LINE_CHARS) bad("text too long")

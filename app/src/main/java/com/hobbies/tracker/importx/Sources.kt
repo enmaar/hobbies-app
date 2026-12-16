@@ -44,6 +44,10 @@ data class ImportRow(
     val totalUnits: Int? = null,
     val playMinutes: Int? = null,
     val timesDone: Int = 0,
+    /** Kept for the later import build and the preview (review B-F4): Goodreads ISBN-13 and pages, MyAnimeList volumes. */
+    val isbn13: String? = null,
+    val pages: Int? = null,
+    val volumes: Int? = null,
     val notes: List<String> = emptyList(),
     /** Only for the app's own portable file: the full title as exported (exact round trip). */
     val portable: PortableTitle? = null,
@@ -103,6 +107,10 @@ object GoodreadsCsv {
             val rating = if (ratingRaw.isEmpty() || ratingRaw == "0") null else StrictRead.digits(ratingRaw, 1..5)
             val yearRaw = f("Year Published").trim()
             val year = if (yearRaw.isEmpty()) null else StrictRead.digits(yearRaw, 1..9999)
+            fun opt(k: String) = names.indexOf(k).takeIf { it >= 0 && names.count { n -> n == k } == 1 }?.let { rec[it] }
+            val isbn = opt("ISBN13")?.filter { it.isDigit() }?.takeIf { it.length == 13 }
+            val pages = opt("Number of Pages")?.trim()?.let { StrictRead.digits(it, 1..100_000) }
+            val readCount = opt("Read Count")?.trim()?.let { StrictRead.digits(it, 0..1000) } ?: 0
             val read = StrictRead.date(f("Date Read"), today, '/', '-')
             val added = StrictRead.date(f("Date Added"), today, '/', '-')
             val why = when {
@@ -123,7 +131,7 @@ object GoodreadsCsv {
                 rating = rating, addedOn = (added as? StrictRead.Day)?.date,
                 // Goodreads' "Date Read" is the finish date; it only means something on a finished book.
                 finishedOn = finished?.takeIf { status == RowStatus.FINISHED },
-                units = if (status == RowStatus.FINISHED) 100 else 0, totalUnits = 100,
+                units = if (status == RowStatus.FINISHED) 100 else 0, totalUnits = 100, isbn13 = isbn, pages = pages, timesDone = readCount,
                 notes = if (finished != null && status != RowStatus.FINISHED) listOf("read date dropped: the book is not on the read shelf") else emptyList(),
             ))
         }
@@ -139,7 +147,9 @@ object GoodreadsCsv {
 object MalXml {
     private val ANIME = listOf("series_animedb_id", "series_title", "series_type", "series_episodes", "my_watched_episodes", "my_start_date", "my_finish_date", "my_score", "my_status")
     private val MANGA = listOf("manga_mangadb_id", "manga_title", "manga_chapters", "my_read_chapters", "my_start_date", "my_finish_date", "my_score", "my_status")
-    private val PARTIAL = Regex("^\\d{4}-(\\d{2}-00|00-00)$")
+    /** Review B-F2: any of year, month or day unknown ("00"), except the full "no date" 0000-00-00. */
+    private val PARTIAL = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
+    private fun partial(t: String) = PARTIAL.matchEntire(t)?.groupValues?.let { g -> t != "0000-00-00" && (g[1] == "0000" || g[2] == "00" || g[3] == "00") } == true
 
     fun read(input: InputStream, today: LocalDate, ensureActive: () -> Unit = {}): Parsed {
         val (bytes, _) = StrictRead.open(input)
@@ -159,7 +169,7 @@ object MalXml {
 
     private fun day(s: String?, today: LocalDate, notes: MutableList<String>, what: String): StrictRead.DateRead {
         val t = s?.trim().orEmpty()
-        if (PARTIAL.matches(t) && t != "0000-00-00") { notes.add("$what dropped: only a month or year is known"); return StrictRead.NoDate }
+        if (partial(t)) { notes.add("$what dropped: only part of the date is known"); return StrictRead.NoDate }
         return StrictRead.date(t, today, '-')
     }
 
@@ -184,6 +194,7 @@ object MalXml {
         val start = day(f["my_start_date"], today, notes, "start date")
         val end = day(f["my_finish_date"], today, notes, "finish date")
         val times = f[if (anime) "my_times_watched" else "my_times_read"]?.trim()?.takeIf { it.isNotEmpty() }
+        val volumes = if (anime) null else f["my_read_volumes"]?.trim()?.let { StrictRead.digits(it, 0..100_000) }
         val timesN = times?.let { StrictRead.digits(it, 0..1000) }
         val why = when {
             id == null -> "no MyAnimeList id"
@@ -210,7 +221,7 @@ object MalXml {
             row = n, source = ImportSource.MAL, externalId = (if (anime) "anime:" else "manga:") + id,
             title = title!!, type = if (anime) MediaType.ANIME else MediaType.MANGA, status = status!!,
             rating = score!!.takeIf { it > 0 }?.let { (it + 1) / 2 },
-            startedOn = started, finishedOn = finished, units = units, totalUnits = totalU, timesDone = timesN ?: 0, notes = notes,
+            startedOn = started, finishedOn = finished, units = units, totalUnits = totalU, timesDone = timesN ?: 0, volumes = volumes, notes = notes,
         ))
     }
 }
@@ -238,19 +249,23 @@ object SteamOwned {
                 o == null || id == null -> { skipped.add(Skip(i + 1, "no Steam app id")); null }
                 name == null -> { skipped.add(Skip(i + 1, "no name")); null }
                 min == null || min !in 0..10_000_000 -> { skipped.add(Skip(i + 1, "playtime out of range")); null }
-                else -> Game(id.toString(), name, min)
+                else -> (i + 1) to Game(id.toString(), name, min)
             }
         }
-        return fromGames(list, skipped)
+        return fromGames(list.map { it.second }, skipped, list.map { it.first })
     }
 
-    fun fromGames(games: List<Game>, skipped0: List<Skip> = emptyList()): Parsed {
+    /** Also the live route's list ([com.hobbies.tracker.sync.Steam.owned]): the same caps and range checks as [read]. */
+    fun fromGames(games: List<Game>, skipped0: List<Skip> = emptyList(), rowNos: List<Int>? = null): Parsed {
+        if (games.size > StrictRead.MAX_ROWS) StrictRead.refuse("Steam sent more than 10 000 games.")
         val skipped = skipped0.toMutableList()
         val rows = games.mapIndexedNotNull { i, g ->
             val title = StrictRead.text(g.name, StrictRead.TITLE_CHARS)
-            if (title == null) { skipped.add(Skip(i + 1, "no name")); return@mapIndexedNotNull null }
+            if (title == null) { skipped.add(Skip(rowNos?.getOrNull(i) ?: (i + 1), "no name")); return@mapIndexedNotNull null }
+            if (StrictRead.digits(g.appId, 1..Int.MAX_VALUE) == null) { skipped.add(Skip(rowNos?.getOrNull(i) ?: (i + 1), "no Steam app id")); return@mapIndexedNotNull null }
+            if (g.minutes !in 0..10_000_000) { skipped.add(Skip(rowNos?.getOrNull(i) ?: (i + 1), "playtime out of range")); return@mapIndexedNotNull null }
             ImportRow(
-                row = i + 1, source = ImportSource.STEAM, externalId = g.appId, title = title, type = MediaType.GAME,
+                row = rowNos?.getOrNull(i) ?: (i + 1), source = ImportSource.STEAM, externalId = g.appId, title = title, type = MediaType.GAME,
                 status = if (g.minutes > 0) RowStatus.PAUSED else RowStatus.PLANNED,
                 units = g.minutes / 60, playMinutes = g.minutes,
             )

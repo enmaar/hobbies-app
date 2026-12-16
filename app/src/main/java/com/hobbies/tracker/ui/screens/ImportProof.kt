@@ -51,6 +51,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.LocalDate
 
@@ -80,11 +81,14 @@ object ImportProof {
     fun clear() { files = emptyList(); plan = null; refused = null; line = null; tab = 0 }
 
     private suspend fun rebuild(c: Context) {
-        val s = c.repo.snapshotNow()
-        fpBefore = ImportPlan.fingerprint(s.items, s.logs)
-        plan = if (files.isEmpty()) null else withContext(Dispatchers.Default) { ImportPlan.build(files, s.items, s.logs) }
-        val after = c.repo.snapshotNow()
-        fpAfter = ImportPlan.fingerprint(after.items, after.logs)
+        val list = files
+        val (fp0, built, fp1) = withContext(Dispatchers.Default) {
+            val s = c.repo.snapshotNow()
+            val b = if (list.isEmpty()) null else ImportPlan.build(list, s.items, s.logs)
+            val after = c.repo.snapshotNow()
+            Triple(ImportPlan.fingerprint(s.items, s.logs), b, ImportPlan.fingerprint(after.items, after.logs))
+        }
+        fpBefore = fp0; plan = built; fpAfter = fp1
     }
 
     /** Reads one file into the preview (on a background thread; cancelling the caller stops it at the next row). */
@@ -93,7 +97,7 @@ object ImportProof {
         try {
             val r = withContext(Dispatchers.IO) {
                 val scope = currentCoroutineContext()
-                open().use { ImportFiles.read(it, LocalDate.now()) { scope.ensureActive() } }
+                ImportFiles.readOpening(open, LocalDate.now()) { scope.ensureActive() }
             }
             when (r) {
                 is ImportFiles.Refused -> { refused = r.reason; line = null }
@@ -114,7 +118,7 @@ object ImportProof {
             games.onFailure { refused = Redact.text(it.message ?: "Steam didn't answer.") }
             games.onSuccess { g ->
                 val parsed = try { SteamOwned.fromGames(g) } catch (e: StrictRead.Refused) { refused = e.reason; return }
-                refused = null; files = files.filter { it.source != ImportSource.STEAM } + parsed; line = "Read ${g.size} Steam games."; rebuild(c)
+                refused = null; files = (files.filter { it.source != ImportSource.STEAM } + parsed).takeLast(MAX_FILES); line = "Read ${g.size} Steam games."; rebuild(c)
             }
         } finally { busy = false }
     }
@@ -127,26 +131,45 @@ object ImportProof {
         return f to s
     }
 
-    /** Writes the portable export to [uri]; on any failure the half-written target is removed. Returns a line for the page. */
-    suspend fun exportPortable(c: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        val (f, s) = portableNow(c)
-        deliver(c, uri) { out -> Portable.writeVerified(File(c.cacheDir, "portable-export.zip"), f, s.items, s.logs) { it.inputStream().use { i -> i.copyTo(out) } } }
-            ?: "Saved: ${f.titles.size} titles (portable history v${Portable.VERSION})."
+    /** One export or pack check at a time (review F3); the page's buttons are off meanwhile. */
+    private val exportLock = kotlinx.coroutines.sync.Mutex()
+    var exporting by mutableStateOf(false); private set
+
+    private suspend fun <T> oneAtATime(block: suspend () -> T): T = exportLock.withLock {
+        exporting = true
+        try { block() } finally { exporting = false }
     }
 
-    /** The owned pictures as pack sources (ready, verified files only). */
-    private suspend fun pictureSources(c: Context): List<AssetPack.Source> {
+    /** Writes the portable export to [uri]; on any failure the half-written target is removed. Returns a line for the page. */
+    suspend fun exportPortable(c: Context, uri: Uri): String = oneAtATime { withContext(Dispatchers.IO) {
+        val (f, s) = portableNow(c)
+        deliver(c, uri) { out -> Portable.writeVerified(File(c.cacheDir, "portable-export-" + java.util.UUID.randomUUID() + ".zip"), f, s.items, s.logs) { it.inputStream().use { i -> i.copyTo(out) } } }
+            ?: "Saved: ${f.titles.size} titles (portable history v${Portable.VERSION})."
+    } }
+
+    /**
+     * Review F2 (D354/D489, fail closed): wardrobe and identity looks (`evo.*` library pictures) are packed only when the
+     * hero's PUBLIC wardrobe lists that exact picture; a private fitness look (kept only in the private box) never is, and
+     * with no hero loaded no look is packed at all.
+     */
+    fun packable(assetId: String, sha256: String, publicLooks: Set<String>): Boolean =
+        !assetId.startsWith("evo.") || sha256 in publicLooks
+
+    /** The owned pictures as pack sources (ready, verified files only; private looks left out, see [packable]). */
+    suspend fun pictureSources(c: Context): List<AssetPack.Source> {
         val lib = Libraries.get(c)
-        return lib.rows().filter { it.state == DownloadState.READY && lib.blobFile(it.sha256).isFile }.map { v ->
+        val publicLooks = c.rpgStore.state.value?.wardrobe?.looks?.mapNotNull { it.sha256 }?.toSet().orEmpty()
+        return lib.rows().filter { it.state == DownloadState.READY && lib.blobFile(it.sha256).isFile && packable(it.assetId, it.sha256, publicLooks) }.map { v ->
             AssetPack.Source(AssetEntry(v.sha256, "picture", v.kind.lowercase().filter { ch -> ch.isLetterOrDigit() || ch in "._-" }.take(32).ifEmpty { "picture" },
                 v.bytes, v.mime, v.width, v.height)) { lib.blobFile(v.sha256).inputStream() }
         }
     }
 
     /** Writes the asset pack (every hash checked by reading it back) to [uri]. */
-    suspend fun exportAssets(c: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    suspend fun exportAssets(c: Context, uri: Uri): String = oneAtATime { withContext(Dispatchers.IO) {
         val lib = Libraries.get(c)
-        val tmp = File(c.cacheDir, "assets-export.zip"); val stage = File(c.cacheDir, "assets-export-check")
+        val run = java.util.UUID.randomUUID().toString()
+        val tmp = File(c.cacheDir, "assets-export-$run.zip"); val stage = File(c.cacheDir, "assets-export-check-$run")
         var n = 0
         val err = deliver(c, uri) { out ->
             try {
@@ -156,16 +179,19 @@ object ImportProof {
             } finally { tmp.delete(); stage.deleteRecursively() }
         }
         err ?: "Saved: $n pictures (asset pack v${AssetPack.VERSION})."
-    }
+    } }
 
     /** Checks an asset pack (every file's size, checksum and picture header) without adding anything. */
-    suspend fun checkPack(c: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        val stage = File(c.cacheDir, "assets-check")
+    suspend fun checkPack(c: Context, uri: Uri): String = oneAtATime { withContext(Dispatchers.IO) {
+        val stage = File(c.cacheDir, "assets-check-" + java.util.UUID.randomUUID())
         try {
             val ck = c.contentResolver.openInputStream(uri)?.use { AssetPack.readChecked(it, stage) } ?: return@withContext "The file couldn't be read."
             "Pack checked: ${ck.file.entries.size} pictures, every checksum matches. Nothing was added (that comes with the import build)."
-        } catch (e: StrictRead.Refused) { "Refused: ${e.reason}" } finally { stage.deleteRecursively() }
-    }
+        } catch (e: StrictRead.Refused) { "Refused: ${e.reason}" }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { "The file couldn't be read." } // review F1: never a crash
+        finally { stage.deleteRecursively() }
+    } }
 
     /** Copies into the picked document; on failure deletes it, so no partial export is left at the destination. */
     private suspend fun deliver(c: Context, uri: Uri, write: suspend (java.io.OutputStream) -> Unit): String? = try {
@@ -242,9 +268,10 @@ fun LazyListScope.importProofItems() {
         HCard {
             CardTitle("Export", "Your history as a file you can open anywhere, and your pictures with checksums.")
             Note("The history file holds your library in plain text: titles, dates, progress, ratings, notes and quotes. Never your hero, keys, private box or money journal.", color = C.Amber)
-            PrimaryButton("Export portable history (.zip)", { portable.launch("hobbies-history.zip") })
-            SecondaryButton("Export pictures & assets (.zip)", { assets.launch("hobbies-assets.zip") })
-            TextAction("Check an asset pack", { check.launch(arrayOf("application/zip", "application/octet-stream")) })
+            val idle = !ImportProof.exporting
+            PrimaryButton(if (idle) "Export portable history (.zip)" else "Working…", { portable.launch("hobbies-history.zip") }, enabled = idle)
+            SecondaryButton("Export pictures & assets (.zip)", { assets.launch("hobbies-assets.zip") }, enabled = idle)
+            TextAction("Check an asset pack", { check.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = idle)
             msg?.let { Note(it) }
         }
     }

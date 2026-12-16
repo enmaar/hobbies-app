@@ -154,6 +154,8 @@ data class ImportPlan(
                 val others = byTitle[norm(p.row.title)].orEmpty().filter { o -> o !== p }
                 val clash = others.filter { o ->
                     if (o.row.source != p.row.source) true
+                    // Review B-F3: the app's own file has unique title numbers: two of its titles are never "the same".
+                    else if (p.row.source == ImportSource.PORTABLE) false
                     else family(o.row.type) == family(p.row.type) && creatorOk(o.row.creator, p.row.creator)
                 }
                 when {
@@ -173,7 +175,7 @@ data class ImportPlan(
             rows.filter { it.kind == RowKind.NEW && it.ticked }.forEach { p ->
                 val r = p.row
                 sb.append(listOf(r.source, r.externalId, r.title, p.mapped.type, p.mapped.moment, p.mapped.status, p.mapped.shelf, r.creator, r.year,
-                    r.rating, r.addedOn, r.startedOn, r.finishedOn, r.units, r.totalUnits, r.playMinutes, r.timesDone,
+                    r.rating, r.addedOn, r.startedOn, r.finishedOn, r.units, r.totalUnits, r.playMinutes, r.timesDone, r.isbn13, r.pages, r.volumes,
                     r.portable?.let { canon.encodeToString(PortableTitle.serializer(), it) }).joinToString("\u001f")).append('\n')
             }
             return Portable.sha256(sb.toString().toByteArray())

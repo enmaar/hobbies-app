@@ -11,7 +11,7 @@ p708_fail=0
 p708() { if [ "$2" = "$3" ]; then echo "P7-08p ok: $1"; else echo "P7-08p FAILED: $1 (got '$2', expected '$3')"; p708_fail=$((p708_fail + 1)); fi; }
 r=$(hook --es test_p708 "reset,get"); echo "$r" | grep -E "^(ALLOWED|ITEMS|LOGS)="
 p708 "the proof page is allowed in Hobbies Test" "$(val "$r" ALLOWED)" "true"
-items0=$(val "$r" ITEMS); logs0=$(val "$r" LOGS)
+items0=$(val "$r" ITEMS); logs0=$(val "$r" LOGS); fp0=$(val "$r" FP); hero0=$(val "$r" HERO_FP)
 # Whole-file refusals: nothing read, nothing changed.
 r=$(hook --es test_p708 "reset,fixture:mal-doctype.xml,get")
 p708 "a DOCTYPE/ENTITY file is refused whole" "$(val "$r" FILES):$(echo "$r" | grep -c '^REFUSED=.*DOCTYPE')" "0:1"
@@ -24,6 +24,7 @@ r=$(hook --es test_p708 "reset,fixture:goodreads.csv,get"); echo "$r" | grep -E 
 p708 "Goodreads: rows/skipped/repeats/conflicts" "$(val "$r" ROWS):$(val "$r" SKIPPED):$(val "$r" DUPS):$(val "$r" CONFLICT):$(val "$r" MATCH)" "7:5:1:2:0"
 r=$(hook --es test_p708 "fixture:mal-anime.xml,fixture:mal-manga.xml.gz,fixture:steam-owned.json,get"); echo "$r" | grep -E "^(FILES|ROWS|NEW|MATCH|CONFLICT|SKIPPED|DUPS|TICKED)="
 p708 "four files together: files/rows/skipped" "$(val "$r" FILES):$(val "$r" ROWS):$(val "$r" SKIPPED)" "4:19:9"
+p708 "same save hash as before the previews" "$(val "$r" FP)" "$fp0"
 p708 "new/conflict (Goodreads + MyAnimeList same book = a choice)/ticked (Steam under 60 min unticked)" "$(val "$r" NEW):$(val "$r" CONFLICT):$(val "$r" TICKED)" "15:4:13"
 p708 "the preview wrote nothing (titles, logs, hero)" "$(val "$r" FP_SAME):$(val "$r" HERO_SAME):$(val "$r" ITEMS):$(val "$r" LOGS)" "true:true:$items0:$logs0"
 # The page, for the owner.
@@ -54,7 +55,8 @@ if [ "$(val "$r" AS_READY)" -gt 0 ] 2>/dev/null; then
 else echo "P7-08p info: no ready pictures on this runner; pack round trip has 0 entries"; fi
 p708 "one changed byte refuses the whole pack; nothing kept" "$(val "$r" AS_TAMPER_REFUSED):$(val "$r" AS_STAGE_EMPTY)" "true:true"
 r=$(hook --es test_p708 "reset,get")
-p708 "the save is still exactly as it was" "$(val "$r" FP_SAME):$(val "$r" ITEMS):$(val "$r" LOGS)" "true:$items0:$logs0"
+p708 "the save is still exactly as it was (titles + logs hash, counts)" "$(val "$r" FP):$(val "$r" ITEMS):$(val "$r" LOGS)" "$fp0:$items0:$logs0"
+echo "P7-08p info: hero file hash first/last $hero0/$(val "$r" HERO_FP) (start-up work may touch the hero; compared within each hook)"
 check p708
 echo "P7-08p device checks failed: $p708_fail"
 crashes=$((crashes + p708_fail))

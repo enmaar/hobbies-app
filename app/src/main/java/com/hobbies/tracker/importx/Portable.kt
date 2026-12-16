@@ -157,7 +157,13 @@ object Portable {
         For a full copy of everything, use Settings > Backup & recovery (the exact Hobbies backup).
     """.trimIndent() + "\n"
 
-    private fun cell(s: String?): String { val t = s ?: ""; return if (t.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || t.startsWith("=") || t.startsWith("+") || t.startsWith("-") || t.startsWith("@")) "\"" + (if (t.firstOrNull() in listOf('=', '+', '-', '@')) "'" else "") + t.replace("\"", "\"\"") + "\"" else t }
+    /** A CSV cell: quoted when needed; a text starting with = + - @ tab or CR gets a leading apostrophe (never a spreadsheet formula). */
+    private fun cell(s: String?): String {
+        val t = s ?: ""
+        val formula = t.firstOrNull() in FORMULA
+        return if (formula || t.any { it == ',' || it == '"' || it == '\n' || it == '\r' || it == '\t' }) "\"" + (if (formula) "'" else "") + t.replace("\"", "\"\"") + "\"" else t
+    }
+    private val FORMULA = setOf('=', '+', '-', '@', '\t', '\r')
     private fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() } ?: ""
 
     fun titlesCsv(titles: List<PortableTitle>): String = buildString {
@@ -202,6 +208,8 @@ object Portable {
                 }
             }
         } catch (e: StrictRead.Refused) { throw e } catch (e: java.io.IOException) { StrictRead.refuse("The file is not a readable zip.") }
+        catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+        catch (e: RuntimeException) { StrictRead.refuse("The file is not a readable zip.") } // review F1: e.g. a non-UTF-8 entry name
         val bytes = json ?: StrictRead.refuse("This is not a Hobbies portable file (no portable.json).")
         val text = StrictRead.utf8(bytes.inputStream()).readText()
         return parse(text)

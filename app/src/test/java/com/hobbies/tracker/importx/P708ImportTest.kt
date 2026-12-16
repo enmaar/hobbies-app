@@ -248,7 +248,7 @@ class P708ImportTest {
 
     @Test fun normalisation() {
         assertEquals("glass orchard", ImportPlan.norm("The  Glass Orchard!"))
-        assertEquals("ｆｕｌｌ", "ｆｕｌｌ"); assertEquals("full", ImportPlan.norm("ＦＵＬＬ")) // NFKC
+        assertEquals("full", ImportPlan.norm("ＦＵＬＬ")) // NFKC
         assertEquals(ImportPlan.family(MediaType.EBOOK), ImportPlan.family(MediaType.AUDIOBOOK))
         assertNotEquals(ImportPlan.family(MediaType.ANIME), ImportPlan.family(MediaType.MANGA))
     }
@@ -410,5 +410,92 @@ class P708ImportTest {
         assertEquals("importproof", r.pageKey("importproof", isTest = true, workshopOn = false))
         assertNull(r.pageKey("importproof", isTest = false, workshopOn = false))
         assertFalse(r.allowedRoute("settings/importproof", isTest = false, workshopOn = true))
+    }
+
+    // ---------------------------------------------------------------- fix round (reviews A/B)
+
+    /** A zip whose first entry name is not UTF-8 (local header name bytes replaced by C3 28). */
+    private fun badNameZip(name: String, body: ByteArray): ByteArray {
+        val z = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { it.putNextEntry(ZipEntry(name)); it.write(body); it.closeEntry() } }.toByteArray()
+        z[30] = 0xC3.toByte(); z[31] = 0x28
+        return z
+    }
+
+    @Test fun damagedZipNamesAreRefusedNeverThrown() {
+        assertTrue(refused(badNameZip("portable.json", "{}".toByteArray())).isNotBlank())
+        val stage = File(tmp.root, "stage")
+        try { AssetPack.readChecked(ByteArrayInputStream(badNameZip("assets.json", "{}".toByteArray())), stage); fail() } catch (e: StrictRead.Refused) { }
+        assertFalse(stage.exists())
+        // Opening that fails is a refusal too.
+        assertTrue(ImportFiles.readOpening({ throw java.io.FileNotFoundException("gone") }, today) is ImportFiles.Refused)
+        assertTrue(ImportFiles.readOpening({ throw SecurityException("no") }, today) is ImportFiles.Refused)
+    }
+
+    @Test fun fuzzedFilesOnlyReadOrRefuse() {
+        val rnd = java.util.Random(708)
+        val seeds = listOf("goodreads.csv", "mal-anime.xml", "mal-manga.xml", "steam-owned.json").map { fx(it) } + listOf(export(), badNameZip("x", ByteArray(3)))
+        repeat(1500) { i ->
+            val base = seeds[i % seeds.size]
+            val b = when (i % 3) {
+                0 -> base.copyOf(rnd.nextInt(base.size + 1))
+                1 -> base.copyOf().also { x -> repeat(1 + rnd.nextInt(8)) { x[rnd.nextInt(x.size)] = rnd.nextInt(256).toByte() } }
+                else -> ByteArray(rnd.nextInt(300)).also { rnd.nextBytes(it) }
+            }
+            val r = read(b)
+            assertTrue(r is ImportFiles.Read || r is ImportFiles.Refused)
+        }
+    }
+
+    @Test fun partialMalDatesDropOnlyTheDate() {
+        fun one(start: String): ImportRow? {
+            val x = """<myanimelist><anime><series_animedb_id>1</series_animedb_id><series_title>X</series_title><series_type>TV</series_type>
+                <series_episodes>1</series_episodes><my_watched_episodes>1</my_watched_episodes><my_start_date>$start</my_start_date>
+                <my_finish_date>0000-00-00</my_finish_date><my_score>0</my_score><my_status>Completed</my_status></anime></myanimelist>"""
+            return ok(x.toByteArray()).rows.singleOrNull()
+        }
+        for (d in listOf("2019-05-00", "2019-00-00", "2019-00-15", "0000-05-12", "0000-00-12")) {
+            val r = one(d) ?: die("row lost for $d")
+            assertNull(r.startedOn); assertTrue(r.notes.any { it.contains("start date dropped") })
+        }
+        assertNull(one("2019-13-01")) // not partial, just wrong: the row is skipped with its reason
+    }
+
+    @Test fun portableSameTitlePairComesBackAsTwoNewTitles() {
+        val pair = listOf(
+            Item(id = 21, title = "Hollow Bell", type = MediaType.EBOOK, moment = Moment.KOBO, status = Status.FINISHED, creator = "Ivo Invented", addedAt = 1),
+            Item(id = 22, title = "Hollow Bell", type = MediaType.AUDIOBOOK, moment = Moment.CAR, status = Status.FINISHED, creator = "Ivo Invented", addedAt = 2),
+        )
+        val f = Portable.file(Portable.titlesOf(pair, emptyList()), 1, "1", "test")
+        val zip = ByteArrayOutputStream().also { Portable.writeZip(it, f, pair, emptyList()) }.toByteArray()
+        val fresh = ImportPlan.build(ok(zip), emptyList(), emptyList())
+        assertEquals(2, fresh.count(RowKind.NEW)); assertEquals(0, fresh.count(RowKind.CONFLICT))
+    }
+
+    @Test fun privateLooksAreNeverPacked() {
+        val pub = "a".repeat(64); val priv = "b".repeat(64)
+        assertTrue(com.hobbies.tracker.ui.screens.ImportProof.packable("lab.boss.1", "c".repeat(64), emptySet()))
+        assertTrue(com.hobbies.tracker.ui.screens.ImportProof.packable("evo.h1.v1.t0123456789abcdef", pub, setOf(pub)))
+        assertFalse(com.hobbies.tracker.ui.screens.ImportProof.packable("evo.h1.v1.tfedcba9876543210", priv, setOf(pub)))
+        assertFalse(com.hobbies.tracker.ui.screens.ImportProof.packable("evo.h1.v1.t0123456789abcdef", pub, emptySet())) // no hero: no look
+    }
+
+    @Test fun liveSteamListGetsTheSameChecks() {
+        val p = SteamOwned.fromGames(listOf(SteamOwned.Game("1", "A", 10), SteamOwned.Game("x", "B", 10), SteamOwned.Game("3", "C", -5), SteamOwned.Game("4", " ", 1)))
+        assertEquals(listOf("1"), p.rows.map { it.externalId })
+        assertEquals(mapOf(2 to "no Steam app id", 3 to "playtime out of range", 4 to "no name"), p.skipped.associate { it.row to it.reason })
+        // Row numbers in a file answer are the answer's own positions.
+        assertEquals(listOf(1, 2, 3, 5), ok(fx("steam-owned.json")).rows.map { it.row })
+    }
+
+    @Test fun extraFieldsAreKept() {
+        val gr = ok(fx("goodreads.csv")).rows.first { it.externalId == "900001" }
+        assertEquals("9780000000011", gr.isbn13); assertEquals(320, gr.pages); assertEquals(1, gr.timesDone)
+        assertEquals(1, ok(fx("mal-manga.xml")).rows.first().volumes)
+    }
+
+    @Test fun csvCellsNeverStartAFormula() {
+        val t = Portable.titlesOf(listOf(Item(id = 1, title = "\t=cmd", type = MediaType.GAME, moment = Moment.DECK, note = "-2", addedAt = 1)), emptyList())
+        val csv = Portable.titlesCsv(t)
+        assertTrue(csv.contains("\"'\t=cmd\"")); assertTrue(csv.contains("\"'-2\""))
     }
 }

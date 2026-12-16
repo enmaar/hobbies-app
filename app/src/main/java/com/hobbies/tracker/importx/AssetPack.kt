@@ -96,6 +96,11 @@ object AssetPack {
             dir.deleteRecursively(); throw e
         } catch (e: java.io.IOException) {
             dir.deleteRecursively(); StrictRead.refuse("The pack is not a readable zip.")
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            dir.deleteRecursively(); throw e
+        } catch (e: RuntimeException) {
+            // Review F1: e.g. a zip entry name that is not UTF-8 (IllegalArgumentException): refused whole, nothing kept.
+            dir.deleteRecursively(); StrictRead.refuse("The pack is damaged or not in a format the app reads.")
         }
     }
 
