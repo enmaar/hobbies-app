@@ -43,6 +43,8 @@ class RpgStore(private val context: Context) {
         const val WARDROBE_TAG = "p505a"
         /** P5-08a: the safety copy before the companions' rollout (the first companion write). */
         const val COMPANION_TAG = "p508a"
+        /** P5-11: the safety copy before the card book's rollout (the card migration, D226). */
+        const val CARDS_TAG = "p511"
         /** P5-06b: the safety copy before boss fights are switched on (`encountersFrom` stamped once, D209). */
         const val ENCOUNTERS_TAG = "p506b"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
@@ -284,9 +286,10 @@ class RpgStore(private val context: Context) {
             com.hobbies.tracker.backup.Backups.safetyCopy(context, WARDROBE_TAG)
         }.onFailure { CrashLog.error(context, "P5-05a safety copy", it) }.isSuccess).also { if (it) wardrobeCopyFor = wardSave })
         // P5-08a: before the companions' rollout, one checked safety copy (fail closed: without it no companion is made and
-        // everything works as before). Bound to the save it was made of.
+        // everything works as before). Bound to the save it was made of. P5-10: the same copy (taken again if needed) before
+        // expedition gifts are switched on (`giftsFrom` stamped once).
         val compSave = markGuard.current()
-        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || (!Companions.active(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || ((!Companions.active(_state.value.stable) || _state.value.stable.giftsFrom == 0L) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCompanionCopyForTest) { failNextCompanionCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, COMPANION_TAG)
         }.onFailure { CrashLog.error(context, "P5-08a safety copy", it) }.isSuccess).also { if (it) companionCopyFor = compSave })
@@ -297,6 +300,13 @@ class RpgStore(private val context: Context) {
             if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
             com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
         }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
+        // P5-11 (rule 21): before the card migration (the book's rollout), one checked safety copy (fail closed: without it
+        // nothing is rolled out and everything works as before). Bound to the save it was made of.
+        val cardSave = markGuard.current()
+        val cardOk = cardSave != null && cardSave.restore == restoreGen && (cardsCopyFor == cardSave || (!Cards.active(_state.value.cards) && Cards.countsOk(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failNextCardsCopyForTest) { failNextCardsCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, CARDS_TAG)
+        }.onFailure { CrashLog.error(context, "P5-11 safety copy", it) }.isSuccess).also { if (it) cardsCopyFor = cardSave })
         var stale = false
         val commit = book.update { start ->
             // A restore started after this round read the history: its numbers are stale, so it pays nothing.
@@ -312,7 +322,10 @@ class RpgStore(private val context: Context) {
             // P5-03b: rewards Undo took back in this round turn their vault lines to "revoked" (a redo brings the same line
             // back); the one-time move runs here (nothing to move needs no copy; otherwise only with this save's copy);
             // old revealed lines fold. All in this same save.
-            val base = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
+            val base0 = Vault.prepare(start, hero.state, now, moveOk = vaultOk && markGuard.still(vaultSave!!))
+            // P5-11: the card book rolls out (with this save's copy) BEFORE this round pays, so the round's own cards get
+            // full records (review F2); all in this same save.
+            val base = if (!Cards.active(base0.cards) && cardOk && markGuard.still(cardSave!!) && base0.ledger.version >= Ledger.VERSION) Cards.activate(base0, now) else base0
             // P4-14b: [then] (a favourite, look or Cozy mark) is added after this round's XP is booked, in the same save.
             // P5-05a: the wardrobe starts (with this save's copy) and its owned peaks / earned auras move up, in this save.
             fun ward0(x0: RpgState): RpgState {
@@ -322,7 +335,11 @@ class RpgStore(private val context: Context) {
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
-            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
+            // ChatGPT F03 (P5-09+10): falls are judged only by a round that read the titles after the last fall (tick order).
+            fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
+            // P5-11: milestone cards (switched off until msFrom), in this same save. HeroBook books every later sticker
+            // change as a card record.
+            fun ward(x0: RpgState): RpgState = Cards.milestones(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString())
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
@@ -390,7 +407,8 @@ class RpgStore(private val context: Context) {
         loot?.let { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         surpriseBanners.take(3).forEach { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         // (B17: boss rewards kept for a recap are not in [notify]: the recap is that completion's one celebration.)
-        notify.forEach { m -> runCatching { Notifier.milestone(context, if (m.kind == "level") "⬆️" else if (m.kind == "kill") "💀" else "🌟", m.title, Moment.DECK, m.text) } }
+        // D380: in the car (or at night) the vault keeps these moments; no sound (rule 10). [calm] is this round's own check.
+        if (!calm) notify.forEach { m -> runCatching { Notifier.milestone(context, if (m.kind == "level") "⬆️" else if (m.kind == "kill") "💀" else "🌟", m.title, Moment.DECK, m.text) } }
         WidgetUpdater.update(context)
         return true
     }
@@ -409,6 +427,8 @@ class RpgStore(private val context: Context) {
             DayWins.COMBO -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, e.label, what) to "${e.label} · $what"
             "crit" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("boss_kill", 0xFFFF5A7A, "Critical hit!", "${e.label.removePrefix("Critical hit on ")} · $what") to "Critical hit · $what"
             "lucky" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("level_up", s?.rarity?.color ?: 0xFF50A0FF, "Lucky find!", what) to "Lucky find · $what"
+            // P5-10: a calm line (a companion came back); at night or in the car it waits like every surprise.
+            Expeditions.KIND -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, "Back from an expedition", e.label) to e.label
             else -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "Mystery chest!", what) to "Mystery chest · $what"
         }
     }
@@ -608,6 +628,12 @@ class RpgStore(private val context: Context) {
         }
     }
 
+    // ------------------------------------------------------------------ P5-11: card book (D225–D228)
+
+    /** Hobbies Test only (P511Hooks): the next card safety copy fails (fail closed: no rollout). */
+    @Volatile internal var failNextCardsCopyForTest = false
+    @Volatile internal var cardsCopyFor: MarkGuard.Token? = null
+
     // ------------------------------------------------------------------ P5-08a: companions (D215–D217, D322)
 
     /** Hobbies Test only (P508aHooks): the next companion safety copy fails (fail closed: no rollout). */
@@ -628,7 +654,34 @@ class RpgStore(private val context: Context) {
             val n = f(st.stable) ?: run { refused = true; return@update st }
             if (n.copy(companions = st.stable.companions) != st.stable) { refused = true; return@update st }
             if (n.companions.keys != st.stable.companions.keys) { refused = true; return@update st }
+            // ChatGPT F03: a life story written here (a confirmed fall) is ordered against the reward rounds' reads.
+            if (Companions.lifeChanged(st.stable, n)) book.noteLife()
             st.copy(stable = n)
+        }
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
+
+    /**
+     * P5-12/13 (D346): a card book display change (favourites cabinet, revealed spoiler card, spoiler mode), bound to
+     * [token] (a restore or an online replacement voids it). [f] returns null = refused. Only `cards.fav`, `cards.seen` and
+     * `cards.spoil` may change: no count, record, claim or ledger entry; and only once the card book has rolled out.
+     */
+    suspend fun changeCards(token: MarkGuard.Token?, f: (RpgState) -> CardBook?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity()) return IdentityResult.BLOCKED
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            if (!Cards.active(st.cards)) { refused = true; return@update st }
+            val n = f(st) ?: run { refused = true; return@update st }
+            if (!CardShelf.onlyDisplay(st.cards, n) || Cards.problem(n) != null) { refused = true; return@update st }
+            st.copy(cards = n)
         }
         return when {
             c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
@@ -771,6 +824,15 @@ class RpgStore(private val context: Context) {
     /** What an identity change is bound to: read when the creator opens; a restore or an online replacement voids it. */
     fun identityToken(): MarkGuard.Token? = markGuard.current()
 
+    /** P5-09+10 ChatGPT F02: the real steps of a companion's confirmed fall ([LifeConfirm]), for the app and the test hooks. */
+    fun lifePorts(repo: com.hobbies.tracker.data.Repository, abandon: suspend (Long) -> Unit = { repo.moveTo(it, com.hobbies.tracker.data.Place.ABANDONED) }) = object : LifeConfirm.Ports {
+        override fun still(token: MarkGuard.Token) = markGuard.still(token)
+        override suspend fun <T> gate(skip: T, block: suspend () -> T): T = repo.edits.run(skip) { block() }
+        override suspend fun abandon(itemId: Long) = abandon(itemId)
+        override suspend fun <T> whileAbandoned(itemId: Long, block: suspend () -> T): T? = repo.whileAbandoned(itemId, block)
+        override suspend fun fall(itemId: Long, token: MarkGuard.Token) = changeCompanions(token) { Companions.fall(it, itemId, System.currentTimeMillis()) }
+    }
+
     /** True while the creator may change the identity (a hero exists, no restore, not read-only). */
     fun canChangeIdentity(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && _state.value.startedAt > 0
 
@@ -888,7 +950,8 @@ class RpgStore(private val context: Context) {
      */
     fun normalize(s: RpgState, why: String = "restore"): RpgState = runCatching {
         if (!StickerMigration.migrate(s).changed) s
-        else { val now = System.currentTimeMillis(); StickerMigration.migrate(Ledger.ensure(s, now, why), now = now).state }
+        // P5-11 ChatGPT F02: a rolled-out card book books the trade (`used`, album) in the same hero that is written.
+        else { val now = System.currentTimeMillis(); Cards.note(StickerMigration.migrate(Ledger.ensure(s, now, why), now = now).state, now) }
     }.getOrDefault(s)
 
     /** The full saved state for a backup file (pending celebrations included). */

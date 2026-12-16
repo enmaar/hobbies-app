@@ -134,6 +134,16 @@ class NextRewardTest {
         assertTrue(c.line, c.line.endsWith("no reliable number right now"))
     }
 
+    @Test fun aReplayOfATitleWithAnUnknownLengthSaysLengthNotKnown() {
+        val h = hero(listOf(item(9, MediaType.GAME, Moment.DECK) { it.copy(hoursPlayed = 3.0) }))
+        val replay = h.copy(bosses = h.bosses.map { it.copy(run = 2) })
+        val c = boss(replay, 9)!!
+        assertEquals(Confidence.UNKNOWN, c.confidence)
+        assertNull(c.left)
+        assertFalse(c.unsure)
+        assertTrue(c.line, c.line.endsWith("length not known, so no number"))
+    }
+
     @Test fun anAlreadyPaidDropIsNeverTheTarget() {
         // 30/100 was logged (drop 3 paid), then undone to 29: the 30 % drop can't pay again, so the bar aims at 40 %.
         val st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 5 * day, seed = 7L, claimed = setOf("drop:1:1", "drop:1:2", "drop:1:3"))

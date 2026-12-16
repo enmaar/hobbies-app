@@ -92,9 +92,27 @@ fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, heigh
     }
 }
 
+/**
+ * P5-12 (B33-T04, rest of O05/DEF-17): the title card -> detail route. The NavHost sits in a shared-transition layout;
+ * covers marked [shared] on Home, Library and the detail page grow into each other (key `cover-<id>`), only at the FULL
+ * motion level (Reduced/Off, night and driving keep the plain change). Separate from the collectible card book.
+ */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+val LocalSharedCovers = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
+val LocalCoverAnim = androidx.compose.runtime.compositionLocalOf<androidx.compose.animation.AnimatedVisibilityScope?> { null }
+
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+private fun sharedCover(item: Item?, on: Boolean): Modifier {
+    val sts = LocalSharedCovers.current
+    val anim = LocalCoverAnim.current
+    if (!on || item == null || sts == null || anim == null || com.hobbies.tracker.ui.fx.LocalMotion.current != com.hobbies.tracker.ui.fx.MotionLevel.FULL) return Modifier
+    return with(sts) { Modifier.sharedElement(rememberSharedContentState("cover-${item.id}"), anim) }
+}
+
 /** Cover art with a tasteful fallback (moment emoji on a tinted gradient). */
 @Composable
-fun Cover(item: Item?, modifier: Modifier = Modifier, emojiSize: Int = 28, fallbackUrl: String? = null, alignment: Alignment = Alignment.Center) {
+fun Cover(item: Item?, modifier: Modifier = Modifier, emojiSize: Int = 28, fallbackUrl: String? = null, alignment: Alignment = Alignment.Center, shared: Boolean = false) {
     val accent = item?.moment?.accent ?: C.Violet
     val placeholder: @Composable BoxScope.() -> Unit = {
         Box(
@@ -102,7 +120,7 @@ fun Cover(item: Item?, modifier: Modifier = Modifier, emojiSize: Int = 28, fallb
             contentAlignment = Alignment.Center,
         ) { Text(item?.moment?.emoji ?: "✨", fontSize = emojiSize.sp) }
     }
-    Box(modifier.background(C.Surface2)) {
+    Box(sharedCover(item, shared).then(modifier).background(C.Surface2)) {
         val url = item?.coverUrl ?: fallbackUrl
         if (url == null) placeholder()
         else SubcomposeAsyncImage(
