@@ -18,6 +18,7 @@ come after the merge, each an owner step. The real app keeps `REAL_GATEWAY_URL =
 | Gateway | `fxNow`, `paidApp`, `gatewayEnv`; `status` of a gone copy returns `gone` + `sha256`. | `finance/app-gateway.mjs` |
 | Edge Function | Builds the paid adapter only behind `PICTURES_PAID=1` + `OPENAI_API_KEY`; ECB rate; secret list updated. | `supabase/functions/pictures-gateway/index.ts` |
 | Routes (D526) | `openai-app-flare` (approved, no request yet → waits for P5-PICb2) and `openai-lab-flare-rehearsal` (approved, fixed generic item, transparent). | `finance/routes.json` |
+| Rehearsal tool (D527) | `lab-p5-picb.mjs`: writes the one D527 envelope (refuses a second), runs up to 4 pictures of a fixed generic item on the lab twin (a billed failure gets one try 2; stops at the first hold; a rerun asks the journal and never pays twice), decodes each delivered PNG and checks all four corners are transparent (D318). Wired into the lab branch by the follow-up lab PR. | `finance/lab-p5-picb.mjs` |
 | CI | `p5-picb` tests under Node and Deno; Deno from a lockfile with integrity hashes. | `.github/workflows/build.yml`, `finance/deno-tool/` |
 
 ## Acceptance criteria (plan §5) and evidence
@@ -30,10 +31,10 @@ come after the merge, each an owner step. The real app keeps `REAL_GATEWAY_URL =
 | 4 | Adapter request = route's; refused without switch; app route waits; test app refused; no text in logs | `p5-picb` paid adapter test + gateway log scan |
 | 5 | Bucket write ×3 fails → billed failure, try 2 delivers | `p5-picb` bucket test |
 | 6 | Opaque PNG → billed failure, try 2 delivers | `p5-picb` D318 test |
-| 7 | Earlier suites green | arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9, round2 9, closeout 44, p4-10 21, p4-13 51, p5-pic 18 (Node + Deno), p5-picb 11 (Node + Deno), restart before/after, `deno check`, storage 5/5, hooks 97/97, lab workflow check OK. CI is the evidence of record (see the PR). |
-| 8 | Rehearsal | after merge (owner runs, D527) |
+| 7 | Earlier suites green | arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9, round2 9, closeout 44, p4-10 21, p4-13 51, p5-pic 18 (Node + Deno), p5-picb 15 (Node + Deno), runner 5, restart before/after, `deno check`, storage 5/5, hooks 97/97, lab workflow check OK. CI is the evidence of record (see the PR). |
+| 8 | Rehearsal | tool tested here on a fake provider (`p5-picb` rehearsal test: one envelope, 4 pictures, 5 requests with one try 2, corners checked, rerun sends nothing, a hold stops the run); the real run after merge (owner, D527) |
 
-No Kotlin or save-format change in P5-PICb1, so no emulator run is needed for it (rule 22: the phone side is P5-PICb2).
+No Kotlin or save-format change in P5-PICb1; as a RISKY batch it still ends with a targeted emulator run of the core set + `P5-PIC` (rule 22): see the PR for the run.
 
 ## Re-checked DEFERRED rows
 - L-03 / N-1 / trusted view: the paid app route goes through the unchanged `runBatch` → `runJob` path (try 2 waits for
@@ -47,4 +48,15 @@ No Kotlin or save-format change in P5-PICb1, so no emulator run is needed for it
 4. Rehearsal (D527): lab `approve` then `generate` (≤ 6 requests, €0.50), then `reconcile_total`.
 
 ## Reviews
-(filled in after the two internal reviewers)
+Round 1 (fresh-context, R1–R6 checklist): A 9.1, B 8.6. Taken:
+- A-1 / B-2: targeted emulator run (core + `P5-PIC`) on the head (PR).
+- A-2 / B-3: `refresh_intent_fx` refuses while the account is frozen; a >15 % jump freezes once per intent (no freeze loop, no row pile-up).
+- A-3: tests for a try in flight (SENDING) and a HELD try.
+- A-4: the independent rebuild refuses an INTENT_FX that is not later, or that follows an attempt not released or ever sent.
+- B-1: the rehearsal tool `lab-p5-picb.mjs` + its test (was missing).
+- B-4: a model/maxima mismatch in the adapter is a free refusal before sending (nothing left), not a hold.
+- B-5: `usable` ties each switch to its own account (app switch = app account only, lab run = never the app account).
+- B-6: the ECB read times out after 5 s (no rate = jobs wait).
+- B-8: DEFERRED table row repaired.
+Known, deferred (`DEFERRED.md`): B-7 (alpha check reads the current route request), A-5 (freeze recognised by reason text).
+Round 2: (fixes-only verification, filled in below)

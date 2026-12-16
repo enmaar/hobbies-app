@@ -72,8 +72,10 @@ export function openaiImages(route, store, { apiKey, fetchImpl = globalThis.fetc
     sent,
     get calls() { return sent.length; },
     async send(req) {
-      if (req.model !== route.model) throw Object.assign(new Error("model mismatch"), { code: "UNKNOWN" });
-      for (const [k, v] of Object.entries(maxima)) if (Number(req.maxima?.[k]) !== v) throw Object.assign(new Error("maxima mismatch"), { code: "UNKNOWN" });
+      // Review B-4: a mismatch is found before anything leaves: nothing was sent, so it is a documented free refusal
+      // (the Gateway releases the reservation in one locked step), never a hold at the worst case.
+      if (req.model !== route.model) return { kind: "free_refusal", requestId: null };
+      for (const [k, v] of Object.entries(maxima)) if (Number(req.maxima?.[k]) !== v) return { kind: "free_refusal", requestId: null };
       sent.push({ idemKey: req.idemKey });
       let res;
       try {

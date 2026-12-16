@@ -12,6 +12,7 @@ import { handle, canonical, REAL_APP } from "../app-gateway.mjs";
 import { Gateway, FailClosed } from "../gateway.mjs";
 import { openaiImages, costFromUsage, requestProblem, paidAppAllowed, APP_ACCOUNT } from "../openai-images.mjs";
 import { ecbUsdRate, cachedEcbRate } from "../fx.mjs";
+import { approveRehearsal, rehearse, rehearsalJob, cornersClear, ROUTE_ID as REH_ROUTE, SOURCE as REH_SOURCE } from "../lab-p5-picb.mjs";
 
 const ROUTES = loadRoutes();
 const HISTORY = "h" + "0123456789abcdef01234567";
@@ -36,10 +37,10 @@ const batch = (jobs, app = REAL_APP) => ({ app, history: HISTORY, jobs });
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const chunk = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([l, td, c]); };
-function png(alpha, seed = 1, w = 8, h = 8) {
+function png(alpha, seed = 1, w = 8, h = 8, edgesClear = false) {
   const bpp = alpha ? 4 : 3;
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
-  const row = Buffer.alloc(1 + w * bpp); for (let x = 0; x < w; x++) { row[1 + x * bpp] = seed & 255; if (alpha) row[4 + x * bpp] = x === 0 ? 0 : 255; }
+  const row = Buffer.alloc(1 + w * bpp); for (let x = 0; x < w; x++) { row[1 + x * bpp] = seed & 255; if (alpha) row[4 + x * bpp] = x === 0 || (edgesClear && x === w - 1) ? 0 : 255; }
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
     chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk("IEND", Buffer.alloc(0))]);
 }
@@ -349,6 +350,110 @@ test("gateway: no fresh ECB rate = every job waits, nothing reserved or sent; wi
     const all = t.logs.join("\n");
     ok(!all.includes("treasure") && !all.includes(KEY) && !all.includes("storage.invalid"), "no request text, key or link in the logs");
   } finally { await t.j.close(); }
+});
+
+// ------------------------------------------------------------------------------------------------ review round 1 fixes
+
+test("FX (A-2, A-3, B-3): refused while a try is in flight or held; refused while frozen; a >15 % jump freezes once per intent, never in a loop", async () => {
+  const t = await paidSetup();
+  try {
+    const mk = async () => {
+      const jb = job({ route: "t-paid" });
+      const jobJson = { job_id: jb.jobId, logical_key: jb.logicalKey, category: "hero", target_asset: jb.targetAsset, history: HISTORY, app: REAL_APP,
+        entitlement_ref: jb.entitlementRef, privacy: "ORDINARY", profile: "std", ordinal: "1", try: "1", identity_version: "1", canon_version: "1" };
+      await t.db.query("select fin.bind_job($1, $2, $3, $4)", [jb.jobId, jb.logicalKey, jb.entitlementRef, REAL_APP]);
+      return (await t.db.query("select fin.create_job_intent($1, $2, $3, $4, $5) i", [JSON.stringify(jobJson), t.approval, JSON.stringify(t.route), "1.1600", todayStr()])).rows[0].i;
+    };
+    const refresh = async (i, rate, date) => (await t.db.query("select fin.refresh_intent_fx($1, $2, $3) f", [i, rate, date])).rows[0].f;
+    const count = async (type) => Number((await t.j.su.query("select count(*) n from fin.ledger where type = $1", [type])).rows[0].n);
+    await t.db.query("set fin.clock_offset = '2 days'");
+    const d2 = plusDays(todayStr(), 2);
+    // in flight (SENDING): refused
+    const i1 = await mk(); const l1 = "lease-secret-" + randomBytes(8).toString("hex");
+    const a1 = (await t.db.query("select fin.reserve($1, $2) r", [i1, l1])).rows[0].r.attempt;
+    await t.db.query("select fin.mark_sending($1, $2, $3, $4)", [a1, l1, APP_ACCOUNT, t.route.model]);
+    eq((await refresh(i1, "1.1700", d2)).ok, false, "a try in flight keeps its rate");
+    // held (no answer): refused
+    await t.db.query("select fin.hold($1, 'test: no answer')", [a1]);
+    eq((await refresh(i1, "1.1700", d2)).ok, false, "a held try keeps its rate");
+    // a >15 % jump freezes ONCE for this intent
+    const i2 = await mk();
+    const f1 = await refresh(i2, "1.4000", d2);
+    eq(f1.frozen, true, "first jump: frozen"); const freezes = await count("FREEZE");
+    // while frozen: any refresh is refused without writing
+    const i3 = await mk().catch(() => null);
+    const fr = await refresh(i2, "1.1700", d2);
+    eq(fr.ok, false, "frozen: refused"); eq(fr.reason, "frozen", fr.reason);
+    await t.j.admin.query("select fin.unfreeze(null, 'test: owner looked')");
+    // the same intent offered the same bad rate again: refused, no second freeze (no loop, no pile-up)
+    const f2 = await refresh(i2, "1.4000", d2);
+    eq(f2.ok, false, "refused again"); eq(f2.frozen, undefined, "without a new freeze"); eq(await count("FREEZE"), freezes, "one freeze row for this intent");
+    eq((await t.j.admin.query("select fin.frozen_of('INITIAL') f")).rows[0].f, false, "the journal stays open for other jobs");
+    eq(await count("INTENT_FX"), 0, "nothing refreshed");
+    // a sane rate for that intent still works afterwards
+    eq((await refresh(i2, "1.1700", d2)).ok, true, "a sane rate is taken");
+    void i3;
+    await t.sound();
+  } finally { await t.db.query("reset fin.clock_offset").catch(() => {}); await t.j.close(); }
+});
+
+test("paid adapter (B-4): a model or maxima mismatch is found before sending: a free refusal, nothing leaves", async () => {
+  const fake = fakeOpenAI();
+  const base = ROUTES.routes.find((r) => r.id === "openai-lab-flare-rehearsal");
+  const p = openaiImages(base, memoryStore(), { apiKey: KEY, fetchImpl: fake.fetchImpl });
+  const maxima = Object.fromEntries(base.dims.map((d) => [d.name, Number(d.max)]));
+  eq((await p.send({ model: "other-model", maxima, idemKey: "k1" })).kind, "free_refusal", "model mismatch");
+  eq((await p.send({ model: base.model, maxima: { ...maxima, [base.dims[0].name]: 1 }, idemKey: "k2" })).kind, "free_refusal", "maxima mismatch");
+  eq(fake.calls.length, 0, "nothing sent"); eq(p.calls, 0, "nothing counted as sent");
+});
+
+test("routes (B-5): the app's switch never runs a lab-account route, and a lab run never the app's account", async () => {
+  const t = await paidSetup();
+  try {
+    const labRoutes = paidRoutes({ account: "openai:hobbies-lab" });
+    const r1 = await runBatch(batch([job({ route: "t-paid" })]), { ...t.ctx, routes: labRoutes });
+    eq(r1[0].answer, "DEFERRED", "app switch + lab account: waits"); ok(/app's own account/.test(r1[0].reason), r1[0].reason);
+    const r2 = await runBatch(batch([job({ route: "t-paid" })]), { ...t.ctx, paidApp: false, paidLab: true });
+    eq(r2[0].answer, "DEFERRED", "lab run + app account: waits"); ok(/never used by a lab run/.test(r2[0].reason), r2[0].reason);
+    eq(t.fake.calls.length, 0, "nothing sent"); eq(Number((await t.j.admin.query("select count(*) n from fin.v_intent")).rows[0].n), 0, "no intent written");
+  } finally { await t.j.close(); }
+});
+
+test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the lab twin, corners checked; an opaque try 1 gets one try 2; a rerun sends nothing; stops at the first hold", async () => {
+  const j = await freshJournal(`p5picb_${runId}_${++dbN}`);
+  try {
+    await j.admin.query("select fin.transfer('INITIAL', 'INITIAL/CREATION', 100, 'test: creation funds')").catch(() => {});
+    const ap = await approveRehearsal(j.admin, { ownerWords: "Yes, up to €0.50" });
+    await rejects(approveRehearsal(j.admin, { ownerWords: "again" }), /already exists/, "a second envelope is refused");
+    await rejects(approveRehearsal(j.admin, { ownerWords: " " }), /exact words/, "words required");
+    const v = (await j.admin.query("select amount_cents::int a, max_requests m, max_attempts t, source from fin.v_approval where id = $1", [ap])).rows[0];
+    eq(v.a, 50, "EUR 0.50"); eq(v.m, 6, "6 requests"); eq(v.t, 2, "2 tries"); eq(v.source, REH_SOURCE, "its source");
+    eq(cornersClear(png(true, 1, 8, 8, true)), true, "all four corners clear"); eq(cornersClear(png(true, 1)), false, "one corner opaque");
+    eq(cornersClear(png(false, 1)), null, "an RGB picture can't pass"); eq(cornersClear(Buffer.from("nope")), null, "not a PNG");
+    eq(rehearsalJob(1).logicalKey, rehearsalJob(1).logicalKey, "the same key on every run"); eq(rehearsalJob(1).route, REH_ROUTE, "the twin route");
+    const db = await j.as("fin_gateway");
+    const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
+    let n = 0;
+    const fake = fakeOpenAI({ pngOf: () => png(++n !== 2, n, 8, 8, true) });   // picture 2's first try comes back opaque
+    const out = await rehearse({ db, apiKey: KEY, fetchImpl: fake.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap, env: labEnv });
+    eq(out.pictures.length, 4, "four pictures"); ok(out.pictures.every((p) => p.cornersClear), "all corners transparent");
+    eq(fake.calls.length, 5, "five requests (one try 2)"); eq(out.results.filter((r) => r.attempt === 2).length, 1, "one try 2");
+    ok(fake.calls.every((c) => c.body.background === "transparent"), "transparent asked every time");
+    // A rerun asks the journal: never pays twice.
+    const again = await rehearse({ db, apiKey: KEY, fetchImpl: fake.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap, env: labEnv });
+    eq(fake.calls.length, 5, "a rerun sends nothing new"); void again;
+    const rows = await exportRows(j.admin);
+    eq(verifyExport(rows).ok, true, "chain verifies"); eq((await compareWithLive(j.admin, rows)).length, 0, "rebuild equals live");
+    // A provider refusal on picture 1: held, and the run stops (nothing more is sent).
+    const j2 = await freshJournal(`p5picb_${runId}_${++dbN}`);
+    try {
+      await j2.admin.query("select fin.transfer('INITIAL', 'INITIAL/CREATION', 100, 'test: creation funds')").catch(() => {});
+      const ap2 = await approveRehearsal(j2.admin, { ownerWords: "Yes, up to €0.50" });
+      const f2 = fakeOpenAI({ status: 400 });
+      const held = await rehearse({ db: await j2.as("fin_gateway"), apiKey: KEY, fetchImpl: f2.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap2, env: labEnv });
+      eq(held.pictures.length, 0, "a refusal is held: no picture"); eq(f2.calls.length, 1, "and the run stops after one request");
+    } finally { await j2.close(); }
+  } finally { await j.close(); }
 });
 
 await run("p5-picb");

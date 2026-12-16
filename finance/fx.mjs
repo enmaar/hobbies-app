@@ -4,8 +4,9 @@
 export const ECB_DAILY = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
 
 /** Reads ECB's daily file: { rate: "1.1600", date: "2026-12-16" } (USD per 1 EUR). Throws when it can't be read. */
-export async function ecbUsdRate(fetchImpl = globalThis.fetch) {
-  const res = await fetchImpl(ECB_DAILY);
+export async function ecbUsdRate(fetchImpl = globalThis.fetch, timeoutMs = 5000) {
+  // Review B-6: a hanging ECB server never stalls a request: 5 s, then "no rate" (the jobs wait).
+  const res = await fetchImpl(ECB_DAILY, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error("ECB rate not available (status " + res.status + ")");
   const xml = await res.text();
   const dates = [...xml.matchAll(/time=['"](\d{4}-\d{2}-\d{2})['"]/g)].map((m) => m[1]);

@@ -63,13 +63,19 @@ export function rebuild(rows) {
       case "INTENT_FX": {   // P5-PICb1: a waiting, never-sent intent's newer rate and recomputed worst case
         const i = intents.get(r.intent);
         if (!i) throw new Error("rebuild: an exchange-rate refresh for an unknown intent " + r.intent);
+        // Review A-4: the checker re-checks the rule itself: only a later date, only while no attempt of the intent is
+        // open, ended other than RELEASED, or was ever sent.
+        if (!(String(p.fx_date) > String(i.fx_date))) throw new Error("rebuild: an exchange-rate refresh that is not later " + r.intent);
+        for (const a of attempts.values()) {
+          if (a.intent === r.intent && (a.state !== "RELEASED" || a.sent)) throw new Error("rebuild: an exchange-rate refresh after an attempt " + r.intent);
+        }
         i.worst = amt; i.fx_rate = String(p.fx_rate); i.fx_date = p.fx_date; break;
       }
       case "INTENT_STATUS": intents.get(r.intent).status = p.status; break;
       case "RESERVE":
         attempts.set(r.attempt, { id: r.attempt, intent: r.intent, account: r.account, win: r.win, approval: r.approval,
           worst: amt, state: "RESERVED", held: 0, spent: 0, pending: 0 }); break;
-      case "MARK_SENDING": case "RECEIVED": case "RELEASE": attempts.get(r.attempt).state = STATE[r.type]; break;
+      case "MARK_SENDING": case "RECEIVED": case "RELEASE": { const a = attempts.get(r.attempt); a.state = STATE[r.type]; if (r.type === "MARK_SENDING") a.sent = true; break; }
       case "HOLD": { const a = attempts.get(r.attempt); a.state = "HELD"; a.held = amt; break; }
       case "SETTLE": case "DISPOSE": { const a = attempts.get(r.attempt); a.state = STATE[r.type]; a.spent += amt; break; }
       case "ADJUST": case "UNMATCHED_CHARGE":

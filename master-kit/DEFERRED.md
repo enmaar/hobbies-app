@@ -606,11 +606,16 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   paid run:** a budget wait longer than the journal's 4-day exchange-rate
   limit stays waiting under its key ("exchange rate too old"); needs an "unsent intent rate refresh" journal entry
   (P5-PICb, Neon upgrade). (2) If the phone's queue table is lost (not a save restore), a re-ask whose server copy is
-  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb Resolved in P5-PICb1 (D525): (1) `fin.refresh_intent_fx` / INTENT_FX (tests `p5-picb` FX ×3); (2) `status` answers a gone copy with `gone` + its `sha256` (the journal keeps only the hash; the phone checks the backup copy by hash) |
+  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb | Resolved in P5-PICb1 (D525): (1) `fin.refresh_intent_fx` / INTENT_FX (tests `p5-picb` FX ×3); (2) `status` answers a gone copy with `gone` + its `sha256` (the journal keeps only the hash; the phone checks the backup copy by hash) |
 - **P5-PICa closeout verification lows:** `PictureLibrary.remote()` is a deny-list (gen/http/https), better: sources
   declare themselves; the ack pass lists and reads the backup folder per picture (list once per pass or read by id);
   lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
   that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb2 (phone side; re-dated by D525) | Open
+- **P5-PICb1 review round 1 (A 9.1 / B 8.6), accepted as known:** (B-7) the gateway's D318 alpha check reads the
+  route's request as it is now, not as it was when the job's intent was written; harmless while a route's request never
+  changes under the same id (a new look = a new route id), recheck when P5-PICb2 adds recipes. (A-5) the once-per-intent
+  freeze guard recognises its own earlier FREEZE by its reason text; a structured payload field would be sturdier.
+  | P5-PICb2 | Open
 
 ## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
 Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.

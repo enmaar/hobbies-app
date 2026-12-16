@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { Gateway } from "./gateway.mjs";
 import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
-import { requestProblem } from "./openai-images.mjs";
+import { requestProblem, APP_ACCOUNT } from "./openai-images.mjs";
 
 /** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
 export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
@@ -209,6 +209,10 @@ function usable(ctx, batch, r) {
   if (!r || !r.approved) return "no approved route";
   if (r.paid && batch.app === TEST_APP) return "test mode never charges";
   if (r.paid && !ctx.paidLab && !ctx.paidApp) return "a paid route runs only inside an owner-started paid lab run or behind the app's switch";
+  // Review B-5: each switch serves only its own provider account (the app's function never builds a lab-key job, and
+  // a lab run never a job on the app's account), so no intent is written that its Gateway would then refuse.
+  if (r.paid && ctx.paidApp && !ctx.paidLab && r.provider_account !== APP_ACCOUNT) return "this route is not the app's own account";
+  if (r.paid && ctx.paidLab && !ctx.paidApp && r.provider_account === APP_ACCOUNT) return "the app's account is never used by a lab run";
   // P5-PICb1: a paid route without a fixed request needs a recipe (P5-PICb2): never reserved or sent from here.
   if (r.paid && !r.request) return "no recipe yet for this route";
   if (!ctx.approvals?.[r.id]) return "no owner envelope for this route";

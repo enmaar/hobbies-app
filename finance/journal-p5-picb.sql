@@ -40,8 +40,10 @@ where i.type = 'INTENT';
 --   * every attempt it has is RELEASED and none was ever marked sending (no reservation at the old rate is open,
 --     and nothing reached a provider: settle_from_usage always uses the rate its try was reserved at);
 --   * the new date is later than the intent's current date and is itself fresh (fin._fx_ok);
---   * the new rate is within 15 % of the current one. A bigger jump is treated as a broken rate source: refused and
---     the journal freezes for the owner (a wrong low rate must never shrink a worst case unnoticed).
+--   * nothing on its way is frozen (review A-2: a frozen journal writes nothing new here);
+--   * the new rate is within 15 % of the current one. A bigger jump is treated as a broken rate source: refused, and the
+--     journal freezes for the owner ONCE per intent (review B-3): after the owner unfreezes, the same intent is refused
+--     again without a new freeze (it waits; the owner cancels or re-queues it), so no freeze loop and no row pile-up.
 -- The worst case is recomputed only from the INTENT row's own dims and fee (never from a newer route table).
 create function fin.refresh_intent_fx(p_intent text, p_rate numeric, p_date date) returns jsonb
 language plpgsql volatile security definer set search_path = fin, pg_catalog as $$
@@ -60,10 +62,15 @@ begin
              where m.type = 'MARK_SENDING' and r.intent = p_intent) then
     return '{"ok":false,"reason":"an attempt of this intent was sent; its rate stays"}';
   end if;
+  if fin.frozen_of(i.account) then return '{"ok":false,"reason":"frozen"}'; end if;
   if p_date is null or p_rate is null then return '{"ok":false,"reason":"no rate"}'; end if;
   if p_date <= i.fx_date then return '{"ok":false,"reason":"the rate is not newer"}'; end if;
   if not fin._fx_ok(p_date) then return '{"ok":false,"reason":"exchange rate is missing or too old"}'; end if;
   if p_rate <= 0 or abs(p_rate - i.fx_rate) > i.fx_rate * 0.15 then
+    if exists (select 1 from fin.ledger f where f.type = 'FREEZE' and f.account is null
+               and f.payload->>'reason' = 'exchange rate jump above 15 % offered for ' || p_intent) then
+      return '{"ok":false,"reason":"the new rate differs more than 15 % from the last one; this job waits for the owner"}';
+    end if;
     perform fin._freeze(null, 'exchange rate jump above 15 % offered for ' || p_intent);
     return '{"ok":false,"reason":"the new rate differs more than 15 % from the last one; the journal is frozen for the owner","frozen":true}';
   end if;
