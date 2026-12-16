@@ -87,7 +87,14 @@ internal val WidgetTouch = 48.dp
  * TalkBack hears "Add 1 chapter to <title>".
  */
 @Composable
-internal fun PlusCircle(item: Item, accent: Color, size: Dp = 40.dp) {
+internal fun PlusCircle(item: Item, accent: Color, size: Dp = 40.dp, clickable: Boolean = true) {
+    // [clickable] false: only the look (the caller lays its own 48 dp touch box over it, MomentWidget).
+    if (!clickable) {
+        Box(modifier = GlanceModifier.size(size).cornerRadius(size / 2).background(accent), contentAlignment = Alignment.Center) {
+            Image(ImageProvider(R.drawable.ic_plus), contentDescription = null, colorFilter = ColorFilter.tint(cp(WBg)), modifier = GlanceModifier.size(size * 0.55f))
+        }
+        return
+    }
     val hit = if (size < WidgetTouch) WidgetTouch else size
     Box(modifier = GlanceModifier.size(hit).clickable(plusAction(item)), contentAlignment = Alignment.Center) {
         Box(modifier = GlanceModifier.size(size).cornerRadius(size / 2).background(accent), contentAlignment = Alignment.Center) {

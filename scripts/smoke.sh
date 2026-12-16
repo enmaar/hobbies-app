@@ -4015,7 +4015,8 @@ r=$(hook --es test_p709 "reset,add"); p709 "a made-up quick pick" "$(val "$r" AD
 r=$(hook --es test_p709 "own"); p709 "the app's own +1 shortcut still adds one" "$(val "$r" OWN_LOGS)" "1"
 r=$(hook --es test_p709 "foreign"); p709 "a shortcut start without the token adds nothing" "$(val "$r" FOREIGN_LOGS)" "0"
 before=$(val "$(hook --es test_p709 count)" LOGS)
-timeout 20 adb shell am start -n $PKG/com.hobbies.tracker.system.QuickActionActivity -a com.hobbies.tracker.QUICK_PLUS --es moment QUICK > /dev/null 2>&1; sleep 5
+a=$(timeout 20 adb shell am start -n $PKG/com.hobbies.tracker.system.QuickActionActivity -a com.hobbies.tracker.QUICK_PLUS --es moment QUICK 2>&1); sleep 5
+p709 "the outside start really reached the shortcut screen" "$(echo "$a" | grep -ciE 'Error|does not exist|not found')" "0"
 r=$(hook --es test_p709 count); p709 "an outside caller (adb) gets no +1" "$(val "$r" LOGS)" "$before"
 timeout 20 adb shell am broadcast -n $PKG/com.hobbies.tracker.system.BootReceiver -a com.hobbies.tracker.test.NOT_A_BOOT > /dev/null 2>&1; sleep 2
 # Home with the new +1 buttons (48 dp, TalkBack labels) renders.

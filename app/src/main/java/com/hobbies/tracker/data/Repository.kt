@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -65,9 +67,30 @@ class Repository(
      * (replay expiry 0), so a later collector never sees an old one first. Every collector is a long-lived screen or widget
      * collector; one-off reads use [snapshotNow], which always reads the database itself.
      */
-    val snapshot: Flow<Snapshot> = combine(allItems, allLogs, prefs.flow, heroFlow) { i, l, p, h -> withSavedDays(Snapshot(i, l, p.streakFreeze, p.choseHobby, PauseDays.of(p)), h, p.dayRuleAt) }
+    val snapshot: Flow<Snapshot> = combine(allItems, allLogs, prefs.flow, heroFlow, dayTick()) { i, l, p, h, _ -> withSavedDays(Snapshot(i, l, p.streakFreeze, p.choseHobby, PauseDays.of(p)), h, p.dayRuleAt) }
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        // P7-09a review: a failing read (Room or DataStore I/O) must not end the one shared copy for the rest of the
+        // process: it is logged and started again, a little later each time (at most a minute apart).
+        .retryWhen { e, n ->
+            if (e is kotlinx.coroutines.CancellationException) return@retryWhen false
+            runCatching { com.hobbies.tracker.system.CrashLog.error(context, "snapshot", e) }
+            kotlinx.coroutines.delay(minOf(1_000L shl n.toInt().coerceAtMost(6), 60_000L)); true
+        }
         .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+
+    /**
+     * P7-09a review (F1): a new [Snapshot] when the calendar day, the game day or the time zone changes, even with no new
+     * log. Its date values ("today", streak, tonight's episodes) are worked out once per Snapshot, and the shared copy can
+     * outlive midnight while a screen keeps it running; checked once a minute, emits only on a change.
+     */
+    private fun dayTick(): Flow<String> = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val zone = java.time.ZoneId.systemDefault()
+            val now = System.currentTimeMillis()
+            emit("${java.time.LocalDate.now(zone)}|${DayRules.gameDay(now, zone)}|${zone.id}")
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }.distinctUntilChanged()
 
     fun item(id: Long): Flow<Item?> = items.byId(id)
     suspend fun get(id: Long) = items.get(id)

@@ -60,6 +60,8 @@ object Shortcuts {
         // B19: never more than the launcher allows (too many would make Android refuse the whole list); Quick add is first.
         val max = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(c) }.getOrDefault(4).coerceAtLeast(1)
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(c, list.take(max)) }
+        // P7-09a review: pinned copies (also ones past the launcher's limit) get the current token too.
+        runCatching { ShortcutManagerCompat.updateShortcuts(c, list) }
     }
 }
 
@@ -105,7 +107,12 @@ class QuickActionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val given = runCatching { intent.getStringExtra(EXTRA_TOKEN) }.getOrNull()
-        if (!matches(token(applicationContext), given)) { finish(); return }
+        if (!matches(token(applicationContext), given)) {
+            // No +1, no timer, no Toast. An old shortcut of the owner's (made before a reinstall) just opens the app,
+            // which any app can do anyway, so this gives nothing away.
+            runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            finish(); return
+        }
         val moment = intent.getStringExtra(EXTRA_MOMENT)?.let { runCatching { Moment.valueOf(it) }.getOrNull() }
         val action = intent.action
         val ctx = applicationContext
