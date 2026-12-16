@@ -160,9 +160,12 @@ object Collections {
      */
     fun times(sets: List<Set>, items: List<Item>, hero: RpgState?): List<List<Long>> {
         val recs = hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty().filter { !it.withdrawn }.groupBy { it.itemId }
+        // P6-09 reviews A-F1 / B-F1: a title is dated by its EARLIEST known finish, withdrawn records included, so moving
+        // an old finished title back to reading and finishing it again never re-dates it after the collection clock.
+        val everRecs = hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty().groupBy { it.itemId }
         val fin = HistoryIndex.finishedTitles(items, hero)
         fun firstFinish(i: Item): Long {
-            val known = listOfNotNull(i.finishedAt?.takeIf { it > 0 }) + recs[i.id].orEmpty().map { it.finishedAt }.filter { it > 0 }
+            val known = listOfNotNull(i.finishedAt?.takeIf { it > 0 }) + everRecs[i.id].orEmpty().map { it.finishedAt }.filter { it > 0 }
             // A title finished with no known time counts as before records.
             return if (i.status == com.hobbies.tracker.data.Status.FINISHED && i.finishedAt == null && recs[i.id].isNullOrEmpty()) 0L else known.minOrNull() ?: 0L
         }

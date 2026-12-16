@@ -55,13 +55,17 @@ object CollectionBook {
         val out = ArrayList<RpgEvent>()
         for ((s, t) in sets.zip(Collections.times(sets, items, st))) {
             val need = s.milestones.last()
-            // A set already marked complete celebrates no milestones on the way any more (a later, bigger catalog).
-            val marked = sr.colDone.any { it.slug == s.def.slug }
+            // A set already marked complete celebrates no milestones on the way any more (a later, bigger catalog), and a
+            // set marked complete BEFORE the clock never pays its completion (D576; also after a reopen and re-finish of
+            // an old member, or a deleted member replaced by a new one: reviews A-F1 / B-F1).
+            val mark = sr.colDone.firstOrNull { it.slug == s.def.slug }
+            val marked = mark != null
             for (m in s.milestones) {
                 if (t.size < m) break
                 if (t[m - 1] < sr.collectionsFrom) continue
                 val last = m == need
                 if (!last && marked) continue
+                if (last && mark?.paid == false) continue
                 val label = if (last) "Collection complete: ${s.def.name}" else "Collection milestone: ${s.def.name} · $m"
                 out += RpgEvent(claimId(s.def.slug, if (last) DONE else m.toString()), KIND, if (last) g(gold(need)) else 0, 0, null, label)
             }
@@ -120,6 +124,14 @@ object CollectionBook {
         }
         return null
     }
+
+    /**
+     * The online hero's collection fields as this phone takes them (P7-04a contract, rule R4): one set when they pass
+     * [problem]; otherwise none (clock off, no marks): claims stay with the hero, so nothing pays twice, and the phone
+     * stamps a new clock after its own checked safety copy (only later completions pay; old ones get their marks back).
+     */
+    fun forReplace(online: StableRewards): StableRewards =
+        if (problem(online) == null) online else online.copy(collectionsFrom = 0, colDone = emptyList(), collectionsOff = false)
 
     /** True when the hero carries any P6-09 field (only a format-29 or newer file may). */
     fun present(sr: StableRewards): Boolean = sr.collectionsFrom != 0L || sr.colDone.isNotEmpty() || sr.collectionsOff

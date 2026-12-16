@@ -60,13 +60,21 @@ object HeroSections {
 
     /** The companion fields of [StableRewards] (one rule: [Companions.forReplace]). */
     val companionFields = setOf("companions", "companionsFrom", "giftsFrom")
+    /** P6-09: the collection fields of [StableRewards] (taken from online as one set, only when they pass [CollectionBook.problem]). */
+    val collectionFields = setOf("collectionsFrom", "colDone", "collectionsOff")
 
     /** Every field of [StableRewards], in declaration order. */
     val stable: List<Field> = listOf("version", "from", "fromDay", "peakLevel", "xpAdjust", "xp", "tokens", "frostGranted", "quests",
         "golden", "tiers", "surpriseFloor", "surpriseDays", "sinceChest", "pityOwed", "migration", "dayRule", "dayRuleAt", "zones",
         "bosses", "runs", "runsFrom", "speedFrom", "undoShort", "favs", "looks", "modes", "assign", "raids", "questsFrom", "raidsFrom",
         "goals", "questFloor", "raidFloor", "winsFrom", "winsFloor", "encounters", "encountersFrom", "companions", "companionsFrom",
-        "giftsFrom", "collectionsFrom", "colDone", "collectionsOff").map { if (it in companionFields) Field(it, Policy.CUSTOM, Sent.YES, "Companions.forReplace") else Field(it, Policy.ONLINE, Sent.YES) }
+        "giftsFrom", "collectionsFrom", "colDone", "collectionsOff").map {
+            when (it) {
+                in companionFields -> Field(it, Policy.CUSTOM, Sent.YES, "Companions.forReplace")
+                in collectionFields -> Field(it, Policy.CUSTOM, Sent.YES, "CollectionBook.forReplace")
+                else -> Field(it, Policy.ONLINE, Sent.YES)
+            }
+        }
 
     /**
      * The one-source list (design §4.1, N2): these come from the online hero as one set, so claims, gold and the stamps
@@ -92,7 +100,7 @@ object HeroSections {
             Policy.RESET -> acc.copy(ledger = RewardLedger())
             Policy.PHONE -> when (f.name) { "vault" -> acc.copy(vault = cur.vault); else -> error("unknown PHONE field ${f.name}") }
             Policy.CUSTOM -> when (f.name) {
-                "stable" -> acc.copy(stable = Companions.forReplace(cur.stable, online.stable, sameHero = sameHero))
+                "stable" -> acc.copy(stable = CollectionBook.forReplace(Companions.forReplace(cur.stable, online.stable, sameHero = sameHero)))
                 "identity" -> acc.copy(identity = kept)
                 "wardrobe" -> acc.copy(wardrobe = Wardrobe.forReplace(cur.wardrobe, online.wardrobe, sameHero = sameHero))
                 "cards" -> acc

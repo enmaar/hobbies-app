@@ -234,7 +234,7 @@ class CollectionBookTest {
         assertFalse(stable.containsKey("collectionsFrom") || stable.containsKey("colDone") || stable.containsKey("collectionsOff"))
     }
 
-    @Test fun anOlderBackupRestoresWithCollectionsOff_andOldHistoryNeverPaysAfterTheNewStamp() {
+    @Test fun anOlderBackupFileCarriesNoCollectionFields_andOldHistoryNeverPaysAfterTheNewStamp() {
         val f = listOf(File("../test-fixtures/p5-05a/v20-before-wardrobe.json"), File("test-fixtures/p5-05a/v20-before-wardrobe.json")).first { it.exists() }
         val ok = BackupCheck.inspect(f.readText(), true) as Inspection.Ok
         val hero = BackupFormat.decodeHero(ok.data.rpg!!)
@@ -244,6 +244,62 @@ class CollectionBookTest {
         val p = Phone(manga(1, t0 - day), manga(2, t0 - hour))
         p.round(); p.later(); p.round()
         assertTrue(p.col().isEmpty())
+    }
+
+    @Test fun reviewF1_aSetCompleteBeforeTheClock_neverPaysAfterAReopenAndRefinish_orAReplacedMember() {
+        val p = Phone(manga(1, t0 - 10 * day), manga(2, t0 - 5 * day))
+        p.round(); p.later(); p.round()
+        assertFalse(CollectionBook.done(p.st.stable, "t-manga")!!.paid)
+        // Back to reading (finish time cleared, as "make current pick" does), then finished again after the clock.
+        p.items[2] = manga(2, null, Status.ACTIVE); p.later(); p.round()
+        p.items[2] = manga(2, p.now); p.later()
+        assertTrue("no completion gold for an old set", p.round().none { it.kind == CollectionBook.KIND })
+        // An old member deleted and a new one finished after the clock: still the old (unpaid) completion.
+        p.items.remove(1L); p.items[3] = manga(3, p.now); p.later()
+        assertTrue(p.round().none { it.kind == CollectionBook.KIND })
+        assertTrue(p.hero().titles.none { it.id == "col:t-manga" })
+        assertFalse(CollectionBook.done(p.st.stable, "t-manga")!!.paid)
+    }
+
+    @Test fun reviewF1_aTitleIsDatedByItsEarliestFinish_withdrawnRecordsIncluded() {
+        val old = CompletionRecord("1:1", 1, 1, "Made-up Manga 1", MediaType.MANGA, Moment.QUICK, finishedAt = t0 - 9 * day, withdrawn = true)
+        val hero = RpgState(heroClass = "MONK", stable = StableRewards(runs = mapOf("1" to TitleRuns(run = 2, records = listOf(old)))))
+        val t = Collections.times(sets, listOf(manga(1, t0 + day)), hero)
+        assertEquals(listOf(t0 - 9 * day), t[0])
+        // No record and no time: before records (0).
+        assertEquals(listOf(0L), Collections.times(sets, listOf(manga(2, null)), RpgState(heroClass = "MONK"))[0])
+    }
+
+    @Test fun reviewF3_anOlderSaveWithPaidClaims_restartsTheClock_andPaysNothingAgain() {
+        val p = Phone()
+        p.round(); p.later()
+        p.items[1] = manga(1, p.now); p.items[2] = manga(2, p.now); p.round()
+        assertTrue("col:t-manga:done" in p.st.claimed)
+        // What an older backup (format 28) or a format-1 online hero brings back: the claims, without the new fields.
+        p.st = p.st.copy(stable = p.st.stable.copy(collectionsFrom = 0, colDone = emptyList(), collectionsOff = false))
+        val paidBefore = p.col().size
+        p.later(); p.round(); p.later(); p.round()
+        assertEquals("nothing pays again", paidBefore, p.col().size)
+        assertTrue(p.st.stable.collectionsFrom > t0)
+        val mark = CollectionBook.done(p.st.stable, "t-manga")!!
+        assertFalse("marked again as before the new clock", mark.paid)
+        assertTrue("the earned title stays (its done claim is there)", p.hero().titles.any { it.id == "col:t-manga" })
+    }
+
+    @Test fun reviewF2_anOnlineHeroReplacement_takesValidFieldsAsOneSet_andDropsDamagedOnes() {
+        val p = Phone()
+        p.round(); p.later()
+        p.items[1] = manga(1, p.now); p.items[2] = manga(2, p.now); p.round()
+        val local = RpgState(heroClass = "MONK", name = "Test")
+        val good = TestReplace.pure(local, p.st)
+        assertEquals(p.st.stable.collectionsFrom, good.stable.collectionsFrom)
+        assertEquals(p.st.stable.colDone, good.stable.colDone)
+        val damaged = p.st.copy(stable = p.st.stable.copy(colDone = p.st.stable.colDone + p.st.stable.colDone))
+        val taken = TestReplace.pure(local, damaged)
+        assertNull(CollectionBook.problem(taken.stable))
+        assertEquals(0L, taken.stable.collectionsFrom)
+        assertTrue(taken.stable.colDone.isEmpty())
+        assertTrue("claims still one source", "col:t-manga:done" in taken.claimed)
     }
 
     @Test fun theShippedCatalogStillParses_andEveryClaimIdIsAValidId() {

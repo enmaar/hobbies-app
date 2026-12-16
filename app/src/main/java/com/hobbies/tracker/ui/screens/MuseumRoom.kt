@@ -67,4 +67,6 @@ private fun MonumentPlaza(sets: List<Collections.Progress>, hero: RpgState?, t: 
 
 /** D443: the saved mark keeps a monument standing (an Undo or a bigger set never takes it away). */
 internal fun standing(p: Collections.Progress, hero: RpgState?): Boolean =
-    p.complete || (hero != null && com.hobbies.tracker.rpg.CollectionBook.done(hero.stable, p.set.def.slug) != null)
+    (hero != null && com.hobbies.tracker.rpg.CollectionBook.done(hero.stable, p.set.def.slug) != null) ||
+        // D579 (review A-F4): while collections are off, only marked sets stand (progress is hidden).
+        (p.complete && hero?.stable?.collectionsOff != true)

@@ -26,7 +26,8 @@ import java.io.File
  *   again     two more rounds; SAME = claims, marks and gold didn't change (idempotent)
  *   off / on  the opt-out switch (the screen's path: RpgStore.setCollectionsOff)
  *   backup    a real backup now: FILE_VERSION, FILE_SAME (collection fields + claims), OLDER_APP_REFUSES (format 28)
- *   touch     clears the collection fields locally (the restore must bring them back)
+ *   touch     clears the collection fields and the test set's claims locally (the restore must bring them back)
+ *   (any other word, e.g. `get`, only prints)
  *   restore   restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
  * Always printed last: ACTIVE, FROM_SET (collectionsFrom > 0), OFF, COPY_AT (newest p609 safety copy time, 0 = none),
  * TEST_CLAIMS (the test set's claims, sorted keys), TEST_DONE (its mark: paid|unpaid|none), TEST_GOLD (gold on its
@@ -73,9 +74,11 @@ object P609Hooks {
             }
             "round" -> line("ROUND", store.process())
             "again" -> {
-                val before = fp(store.state.value) + store.state.value.gold
+                // Review A-F9: only the collection fields, claims and collection ledger lines (other rewards may move gold).
+                fun col(st: com.hobbies.tracker.rpg.RpgState) = fp(st) + st.ledger.entries.count { it.cls == Ledger.COLLECTION }
+                val before = col(store.state.value)
                 store.process(); store.process()
-                line("SAME", fp(store.state.value) + store.state.value.gold == before)
+                line("SAME", col(store.state.value) == before)
             }
             "off" -> store.setCollectionsOff(true)
             "on" -> store.setCollectionsOff(false)
@@ -89,7 +92,9 @@ object P609Hooks {
                 line("FILE_SAME", h != null && mark == fp(store.state.value))
                 line("OLDER_APP_REFUSES", f != null && runCatching { BackupCheck.inspect(f.readText(), true, current = 28) !is Inspection.Ok }.getOrDefault(false))
             }
-            "touch" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(collectionsFrom = 0, colDone = emptyList(), collectionsOff = false)) }
+            // Review B-F5: the test set's claims too, so the restore must bring them back.
+            "touch" -> store.updateForTest { st -> st.copy(claimed = st.claimed.filterNot { it.startsWith("col:$SLUG:") }.toSet(),
+                stable = st.stable.copy(collectionsFrom = 0, colDone = emptyList(), collectionsOff = false)) }
             "restore" -> {
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")

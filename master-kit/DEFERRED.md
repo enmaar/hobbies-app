@@ -994,6 +994,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 ## P6-09 (collection rewards, save part, backup format 29), 2026-12-16 (for P6-05 world / P6-09 follow-ups)
 - D576: the unique collection card and display frame (D263 looks) need art through the one gateway and a G07 envelope; only the title ships now.
-- A title's finish time is its earliest known finish (item `finishedAt`, run records); editing a finish date by hand could move a pre-clock finish after the clock. Owner-only, small; consider locking dates before the clock.
+- Review B-F6: a finish dated in the future by a client whose clock runs ahead counts as after the clock (marked paid at activation). Low; consider capping member times at the round's `now`.
+- Review B-F8 / A-F5: a mark can read "reward earned" one round before its gold is paid; the opt-out switch is silently blocked while the phone is read-only or another device writes the hero (say why on screen).
+- Review A-F7: `CollectionBook.problem` could also refuse a paid mark dated before the clock.
+- Review A-F8: milestone lines on the way pay 0 gold and show only as a hero log line; a proper celebration belongs to P6-03 presentation.
+- Review B-F9 / residual: the smoke `reset` keeps real sets' claims; with collections on from the first round, later smoke sections that count exact gold or ledger lines after many finishes could see a collection line. Watch the phase-end full run.
 - The P6-05 world's village monuments (`bld:mon-<slug>`) should read `colDone` marks, like the museum's walk-in room.
 - Owned card-pack cards (P5-14b) still count in no collection (see "P6-08").
