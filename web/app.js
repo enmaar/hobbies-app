@@ -1,6 +1,6 @@
 // Hobbies web version: the same online profile as the phone, updated live both ways.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { gameDay, zoneAt } from "./dayrules.js";
+import { gameDay, zoneAt, calendarDay } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
 import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
@@ -14,6 +14,11 @@ import { uiFromPrefs, visibleMoments, ACCENT_COLOR, TEXT_SCALE } from "./look.js
 import * as Lib from "./library.js";
 import { parse as parseTags, label as tagLabel, inUse as tagsInUse } from "./tags.js";
 import { sessionText, sessionsOf, lastDays } from "./history.js";
+// P7-05a2 (T6 show, T8, T9, T16): the phone's lengths, What now and Stats rules (shared cases: web-cases-2.json).
+import * as Len from "./lengths.js";
+import * as WN from "./whatnow.js";
+import * as Stats from "./stats.js";
+import { outMoments } from "./look.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
 const $app = document.getElementById("app");
@@ -43,7 +48,7 @@ const STATUS_LABEL = { ACTIVE: "Current pick", UP_NEXT: "Up next", ON_HOLD: "On 
 const state = {
   session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "",
   // P7-05a: Library filters (the phone's groups; AND between groups, OR inside one) and its two views.
-  lib: { moment: null, places: [], types: [], platforms: [], tags: [], favoritesOnly: false, sort: "SMART", view: "titles" },
+  lib: { moment: null, places: [], types: [], lengths: [], platforms: [], tags: [], favoritesOnly: false, sort: "SMART", view: "titles" },
   tabChosen: false, // the phone's start tab is used until you pick a tab here
   shared: Lib.sharedTitle(new URLSearchParams(location.search)), // P7-05a (T14): a title shared to the installed web app
 };
@@ -272,14 +277,14 @@ function applyLook() {
   document.body.dataset.covers = ui.covers ? "on" : "off";
   document.body.dataset.motion = ui.motion;
   // The phone's start tab, until a tab is picked here (Hero and Stats have no web tab yet: Now).
-  if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : "now";
+  if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : ui.startTab === "STATS" ? "stats" : "now";
   return ui;
 }
 
 function render() {
   if (!state.session) return renderLogin();
   const ui = applyLook();
-  const tabs = [["now", "Now"], ["library", "Library"], ["settings", "Settings"]];
+  const tabs = [["now", "Now"], ["library", "Library"], ["stats", "Stats"], ["settings", "Settings"]];
   $app.innerHTML = `
     <header>
       <h1>Hobbies</h1>
@@ -287,7 +292,7 @@ function render() {
       <div class="grow"></div>
       <span class="live"></span>
     </header>
-    <main>${state.tab === "now" ? viewNow(ui) : state.tab === "library" ? viewLibrary() : viewSettings()}</main>`;
+    <main>${state.tab === "now" ? viewNow(ui) : state.tab === "library" ? viewLibrary() : state.tab === "stats" ? viewStats() : viewSettings()}</main>`;
   renderHeader();
   // P7-05a (T14): a title shared to the installed web app opens Add, filled in, once you are signed in.
   // Only once the library is read, so the duplicate check sees every title.
@@ -302,11 +307,98 @@ function viewNow(ui) {
   const done = momentsToday([...state.logs.values()], (t) => zoneAt(state.zones, t, tz), Date.now());
   const goal = state.prefs?.dailyGoal ?? 2;
   const streak = state.status?.streak?.current;
+  // P7-05a2 (T9, B13): the one-tap pick (the phone's Continue bar rule: Smart What now on = the ranker, off = the old
+  // suggestion); with Smart Home order its moment comes first, as on the phone.
+  const pick = quickPickNow(ui, tz);
+  const order = visibleMoments(ui, ui.homeOrder === "SMART" ? pick?.moment ?? null : null);
   return `
-    <p class="muted" style="margin-top:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
-    <div class="grid">${visibleMoments(ui, null).map((key) => momentCard(key, MOMENTS[key])).join("")}</div>
+    <div class="row" style="margin:0 0 12px"><p class="muted" style="margin:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
+      <span style="flex:1"></span><button class="btn" id="whatnow">✨ What now?</button></div>
+    ${continueBar(pick, order)}
+    <div class="grid">${order.map((key) => momentCard(key, MOMENTS[key])).join("")}</div>
     ${hiddenNote(ui)}
     ${heroCard()}`;
+}
+
+function quickPickNow(ui, tz) {
+  return WN.quickPick(items(), [...state.logs.values()], ui.smartWhatNow, outMoments(ui), WN.bedtimeOf(state.prefs), Date.now(), tz);
+}
+
+// The Continue bar: the pick's title, its next step and why, with +1. Left out when the first card already is that
+// moment (the phone hides the bar when the top card repeats it).
+function continueBar(pick, order) {
+  if (!pick || order[0] === pick.moment) return "";
+  const i = inMoment(pick.moment, "ACTIVE")[0]; if (!i) return "";
+  const m = MOMENTS[i.moment];
+  return `<section class="card continue"><div class="row">
+    <span style="font-size:22px">${m.emoji}</span>
+    <div style="flex:1;min-width:0"><div><b>Continue:</b> <span class="title" data-edit="${i.id}" style="cursor:pointer">${esc(i.title)}</span></div>
+      <div class="small muted">${esc(WN.story(i))} · ${esc(pick.reason)}</div></div>
+    ${setAside(i) ? "" : `<button class="btn primary small" data-plus="${i.id}">${PLUS_LABEL[i.type]}</button>`}</div></section>`;
+}
+
+// Smart off: the simple pick (quickPick without learning) shown like one ranked row.
+function basicPick(ui, tz) {
+  const p = WN.quickPick(items(), [...state.logs.values()], false, outMoments(ui), WN.bedtimeOf(state.prefs), Date.now(), tz);
+  const i = p && inMoment(p.moment, "ACTIVE")[0];
+  return i ? [{ item: i, moment: p.moment, reasons: [p.reason] }] : [];
+}
+
+// P7-05a2 (T8): the adaptive What now (mood and time are asked here and never saved).
+function whatNowDialog() {
+  const ask = { time: null, mood: null };
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const ui = uiFromPrefs(state.prefs);
+  // Phone Sheets.kt (DEF-29): with Smart What now off there is no ranking and no questions, only the Continue bar's pick.
+  const smart = ui.smartWhatNow;
+  dialog(`<h2>✨ What now?</h2><p class="small muted" style="margin:0 0 6px">${smart ? "Your current picks, ranked for right now. Nothing you pick here is saved." : "Smart What now is off in your phone's settings: this is the simple pick."}</p>
+    ${smart ? `<div class="row chips" id="wn-time">${Object.entries(WN.TIMES).map(([k, [, l]]) => `<button class="chip" data-wntime="${k}">${l}</button>`).join("")}</div>
+    <div class="row chips" id="wn-mood">${Object.entries(WN.MOODS).map(([k, [e, l]]) => `<button class="chip" data-wnmood="${k}">${e} ${l}</button>`).join("")}</div>` : ""}
+    <div id="wn-list"></div>
+    <div class="dialog-actions"><button class="btn" id="wn-close">Close</button></div>`, (d) => {
+    const draw = () => {
+      d.querySelectorAll("[data-wntime]").forEach((b) => b.classList.toggle("on", b.dataset.wntime === ask.time));
+      d.querySelectorAll("[data-wnmood]").forEach((b) => b.classList.toggle("on", b.dataset.wnmood === ask.mood));
+      const r = smart ? WN.rank(items(), [...state.logs.values()], ask, Date.now(), tz, outMoments(ui), WN.bedtimeOf(state.prefs)) : basicPick(ui, tz);
+      d.querySelector("#wn-list").innerHTML = r.length ? r.map((x, n) => `<div class="wn ${n === 0 ? "top" : ""}">
+          <div style="flex:1;min-width:0"><div><b>${MOMENTS[x.moment].emoji} ${esc(x.item.title)}</b></div>
+          <div class="small muted">${esc(WN.story(x.item))}</div><div class="small">${x.reasons.map(esc).join(" · ")}</div></div>
+          <button class="btn small ${n === 0 ? "primary" : ""}" data-wnplus="${x.item.id}">${PLUS_LABEL[x.item.type]}</button></div>`).join("")
+        : `<p class="muted">Nothing to suggest: no current pick in a moment that is shown (the car is never suggested).</p>`;
+    };
+    d.addEventListener("click", async (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.wntime) { ask.time = ask.time === b.dataset.wntime ? null : b.dataset.wntime; draw(); }
+      else if (b.dataset.wnmood) { ask.mood = ask.mood === b.dataset.wnmood ? null : b.dataset.wnmood; draw(); }
+      else if (b.dataset.wnplus) { d.close(); await plusOne(b.dataset.wnplus); }
+      else if (b.id === "wn-close") d.close();
+    });
+    draw();
+  });
+}
+
+// P7-05a2 (T16): hobby time from your sessions (timed vs estimated), per moment, top titles and highlights. Scrolling
+// time and pop-up counts are measured on the phone only and are not online, so they are not shown or guessed here.
+function viewStats() {
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = Date.now();
+  const today = calendarDay(now, tz);
+  const p = state.statsPeriod ?? "WEEK";
+  const s = Stats.summary(p, items(), [...state.logs.values()], today, tz, now);
+  const max = Math.max(1, ...Object.values(s.perMoment));
+  const name = { WEEK: "This week", MONTH: "This month", YEAR: "This year", ALL: "All time" };
+  return `<div class="grid">
+    <section class="card"><div class="row chips">${Object.entries(name).map(([k, l]) => `<button class="chip ${p === k ? "on" : ""}" data-statsp="${k}">${l}</button>`).join("")}</div>
+      <h2 style="margin-top:8px">${esc(Stats.timeLine(s.time))}</h2>
+      <p class="small muted">${s.activeDays} of ${s.daysSoFar} day${s.daysSoFar === 1 ? "" : "s"} with a hobby · ${s.finished} finished${s.bestMoment ? ` · most time: ${MOMENTS[s.bestMoment].emoji} ${MOMENTS[s.bestMoment].label}` : ""}</p>
+      ${Object.keys(MOMENTS).filter((m) => s.perMoment[m]).map((m) => `<div class="small" style="margin-top:8px">${MOMENTS[m].emoji} ${MOMENTS[m].label} · ${Stats.duration(s.perMoment[m])}</div>
+        <div class="bar" style="margin:4px 0 0"><i style="width:${Math.round(s.perMoment[m] / max * 100)}%;background:${MOMENTS[m].color}"></i></div>`).join("") || `<p class="muted">No sessions in this period.</p>`}
+    </section>
+    <section class="card"><h2>Top titles</h2>
+      ${s.topTitles.length ? `<table>${s.topTitles.map((t) => `<tr><td>${MOMENTS[t.moment]?.emoji ?? ""} ${state.items.has(t.itemId) ? `<span class="title" data-edit="${esc(t.itemId)}" style="cursor:pointer">${esc(t.title)}</span>` : esc(t.title)}</td><td class="small muted">${Stats.duration(t.minutes)}</td></tr>`).join("")}</table>` : `<p class="muted">Nothing yet.</p>`}
+      ${s.highlights.length ? `<h3 class="dayhead">Highlights</h3>${s.highlights.map((h) => `<div class="small">${esc(h)}</div>`).join("")}` : ""}
+      <p class="faint small">Scrolling time and pop-ups are measured on your phone only and stay there.</p>
+    </section></div>`;
 }
 
 // P7-05a (T1): moments hidden on the phone stay hidden here too; their titles are still in Library.
@@ -337,7 +429,7 @@ function momentCard(key, m) {
         <div class="title" data-edit="${active.id}">${esc(active.title)}</div>
         <div class="muted small">${esc(active.creator ?? TYPE_LABEL[active.type])}</div>
         ${f != null ? `<div class="bar"><i style="width:${Math.round(Math.min(1, Math.max(0, f)) * 100)}%;background:${m.color}"></i></div>` : `<div style="height:10px"></div>`}
-        <div class="small">${esc(progressText(active))}</div>
+        <div class="small">${esc(progressText(active))}${leftLine(active)}</div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary small" data-plus="${active.id}">${PLUS_LABEL[active.type]}</button>
           <button class="btn small" data-edit="${active.id}">Edit</button>
@@ -362,6 +454,18 @@ function momentCard(key, m) {
 const LIB_PLACES = ["ACTIVE", "UP_NEXT", "SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED", "FINISHED", "ARCHIVED"];
 const BACK_FROM = ["SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED"];
 
+// P7-05a2 (T6, show only): time left in the phone's words and by meaning (LengthText.of): "This season", "Catch up to
+// the latest episode", never catch-up time dressed as time to finish. The Home card shows the first such line.
+function leftLine(i) {
+  const first = Len.lines(i, Date.now()).left[0];
+  return first ? ` · ${esc(first)}` : "";
+}
+function lengthBlock(i) {
+  const t = Len.lines(i, Date.now()); if (t.source == null) return "";
+  return `<label>Length</label><p class="small" style="margin:0">${esc(t.length)} · ${esc(t.source)}${t.left.map((x) => `<br>${esc(x)}`).join("")}
+    <br><span class="faint">(change the length on your phone)</span></p>`;
+}
+
 function viewLibrary() {
   const L = state.lib;
   const all = items();
@@ -369,7 +473,7 @@ function viewLibrary() {
   const views = `<div class="row" style="margin-bottom:10px">${chip("libview", "titles", L.view === "titles", "Titles")}${chip("libview", "sessions", L.view === "sessions", "Sessions this week")}
     <span style="flex:1"></span><button class="btn primary" data-add="DECK">Add a title</button></div>`;
   if (L.view === "sessions") return `<div class="card">${views}${viewSessions()}</div>`;
-  const f = { text: state.filter, moment: L.moment, places: L.places, types: L.types, platforms: L.platforms, tags: L.tags, favoritesOnly: L.favoritesOnly, sort: L.sort };
+  const f = { text: state.filter, moment: L.moment, places: L.places, types: L.types, lengths: L.lengths, platforms: L.platforms, tags: L.tags, favoritesOnly: L.favoritesOnly, sort: L.sort };
   const list = Lib.apply(all, f);
   const tags = tagsInUse(all);
   const searching = state.filter.trim() !== "";
@@ -382,6 +486,7 @@ function viewLibrary() {
     <div class="row chips">${LIB_PLACES.map((p) => chip("libplace", p, L.places.includes(p), PLACE_LABEL[p])).join("")}</div>
     <div class="row chips">${Object.entries(TYPE_LABEL).map(([t, l]) => chip("libtype", t, L.types.includes(t), l)).join("")}
       ${chip("libfav", "1", L.favoritesOnly, "★ Favourites")}</div>
+    <div class="row chips">${Object.entries(Len.LENGTH_LABEL).map(([k, l]) => chip("liblen", k, L.lengths.includes(k), l)).join("")}</div>
     ${Lib.platforms(all).length > 1 ? `<div class="row chips">${Lib.platforms(all).map((p) => chip("libplatform", p, L.platforms.includes(p), esc(p))).join("")}</div>` : ""}
     ${tags.length ? `<div class="row chips">${tags.map((t) => chip("libtag", t, L.tags.includes(t), "# " + esc(tagLabel(t)))).join("")}</div>` : ""}
     ${searching ? `<p class="faint small" style="margin:4px 0">Searching every moment.</p>` : ""}
@@ -567,6 +672,7 @@ function editDialog(id) {
     <label>Favourite quote</label><textarea data-f="quote" rows="2" maxlength="280">${esc(i.quote ?? "")}</textarea>
     <label>Cover image link</label><input type="text" data-f="coverUrl" value="${esc(i.coverUrl ?? "")}">
     ${parseTags(i.tags).length ? `<label>Tags</label><div class="small">${parseTags(i.tags).map((t) => `<span class="pill">#${esc(t)}</span>`).join(" ")} <span class="faint">(change tags on your phone)</span></div>` : ""}
+    ${lengthBlock(i)}
     ${historyBlock(i)}
     <div class="dialog-actions">
       <button class="btn danger" id="e-del">Delete</button><span class="grow"></span>
@@ -750,6 +856,9 @@ document.addEventListener("click", async (e) => {
     else if (d.libview) { state.lib.view = d.libview; render(); }
     else if (d.libplace) { state.lib.places = toggle(state.lib.places, d.libplace); render(); }
     else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
+    else if (d.liblen) { state.lib.lengths = toggle(state.lib.lengths, d.liblen); render(); }
+    else if (d.statsp) { state.statsPeriod = d.statsp; render(); }
+    else if (t.id === "whatnow") whatNowDialog();
     else if (d.libplatform) { state.lib.platforms = toggle(state.lib.platforms, d.libplatform); render(); }
     else if (d.libtag) { state.lib.tags = toggle(state.lib.tags, d.libtag); render(); }
     else if (d.libfav) { state.lib.favoritesOnly = !state.lib.favoritesOnly; render(); }
