@@ -646,3 +646,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - A title shared to the web app is lost when you first have to sign in by email link (the link opens a new page); the pairing-code sign-in keeps it.
 - JavaScript trim() and Kotlin trim() differ on a few control characters (U+001C-U+001F, U+FEFF) in tag and search folding; no practical effect.
 - Gradle does not list `test-fixtures/` as an input of `testDebugUnitTest`: a fixture-only change can leave the shared-case tests up to date (not re-run) locally or from a build cache. Declare the folder as a test input in `app/build.gradle.kts` (owner-merged file).
+
+## P7-05a2 (web What now, lengths, stats; LOW, D342)
+- Moment order and `setAside` are copied in `web/library.js`, `look.js`, `whatnow.js`, `stats.js` instead of one shared
+  import; equivalent today, could drift.
+- `web/lengths.js lengthOf` reads a badly shaped `length` leniently (truncates non-integer minutes, drops a bad episode
+  list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
+- Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
+  clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
