@@ -724,7 +724,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A text-only panel has no "Story text n of m" announcement for TalkBack (its words are read). Add one if the owner's TalkBack check asks for it.
 - The nested `ProvideMotion` starts from default settings for its first frame, so while driving one "picture on its way" shimmer frame can move before the level turns calm (Watch is refused while driving).
 - The encounter "Watch the scene" offer (P6-03 lows) still waits: the chapter link per encounter comes with P6-01a's scene binding.
-- D251 (manga style and pages vs scroll) is still the owner's pick after the style samples; only `Reader.mangaRows` changes.
+- ~~D251 (manga style and pages vs scroll) is still the owner's pick after the style samples; only `Reader.mangaRows` changes.~~ Closed 2026-12-16: owner picked vertical manhwa read as a vertical scroll, which is what the readers already do (no code change).
 
 ## P7-03 research (Mihon), 2026-12-15
 - Read Mihon's own automatic backup (`.tachibk`, gzip protobuf; owner-picked folder, read-only, local) to learn library membership and last chapter read offline, without AniList. New data source + parser for a format Mihon does not promise to keep; not in P7-03 (`reports/P7-03_research.md` §3.6). Proposed home: rethink / after P7-05.
