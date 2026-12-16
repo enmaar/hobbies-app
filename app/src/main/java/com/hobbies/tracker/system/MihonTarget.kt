@@ -27,12 +27,26 @@ object MihonTarget {
      */
     fun of(paste: String?, title: String): Target {
         val p = paste?.trim().orEmpty()
-        if (p.isEmpty() || p.length > MAX_LINK || p.any { it == '\n' || it == '\r' || it.isWhitespace() }) return Target.Title(title)
+        // Printable ASCII only (review B): no spaces, line breaks, zero-width or bidi characters.
+        if (p.isEmpty() || p.length > MAX_LINK || !p.all { it.code in 0x21..0x7E }) return Target.Title(title)
         val uri = runCatching { java.net.URI(p) }.getOrNull() ?: return Target.Title(title)
         val scheme = uri.scheme?.lowercase()
         if ((scheme != "http" && scheme != "https") || uri.rawAuthority.isNullOrBlank() || uri.rawUserInfo != null || uri.host.isNullOrBlank()) return Target.Title(title)
         val noFragment = p.substringBefore('#')
         return Target.Link(noFragment)
+    }
+
+    /** What the Detail dialog does when Open is tapped. */
+    enum class Route { MISSING, HELPER, OPEN }
+
+    /**
+     * Mihon missing → the install card. An empty link field on a title you already read in Mihon (current pick, Up next
+     * or on hold) → today's library helper (`AppLinks.openMihon`); everything else → [AppLinks.openInMihon].
+     */
+    fun route(paste: String?, owned: Boolean, installed: Boolean): Route = when {
+        !installed -> Route.MISSING
+        paste.isNullOrBlank() && owned -> Route.HELPER
+        else -> Route.OPEN
     }
 
     /** The Intent for [t] aimed at Mihon (or a fork with the same filters) in [pkg]. */

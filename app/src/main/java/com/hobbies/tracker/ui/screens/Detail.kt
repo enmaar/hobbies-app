@@ -321,7 +321,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     }
 
     if (linkDialog) com.hobbies.tracker.sync.LinkDialog(i, onDismiss = { linkDialog = false })
-    if (mihonSheet) MihonSheet(i, settings.mihonPackage, state, onDismiss = { mihonSheet = false })
+    if (mihonSheet) MihonSheet(i, settings, state, onDismiss = { mihonSheet = false })
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -476,10 +476,11 @@ private fun NumberField(label: String, value: Int?, onChange: (Int?) -> Unit) {
 /**
  * P7-03 (D275 A, design §3): "Open in Mihon". An optional source link (never pre-filled from the clipboard, never stored:
  * it lives only while this dialog is open) or the exact title. Mihon can't be asked to add or download, so the hint
- * tells the owner what to tap there. The QUICK pick and its Up next with an empty link keep today's library opener.
+ * tells the owner what to tap there. The QUICK pick, its Up next and on-hold titles with an empty link keep today's library opener.
  */
 @Composable
-private fun MihonSheet(i: Item, pkg: String, state: AppState, onDismiss: () -> Unit) {
+private fun MihonSheet(i: Item, settings: Settings, state: AppState, onDismiss: () -> Unit) {
+    val pkg = settings.mihonPackage
     val ctx = LocalContext.current
     var link by remember { mutableStateOf("") }
     var missing by remember { mutableStateOf(false) }
@@ -503,16 +504,17 @@ private fun MihonSheet(i: Item, pkg: String, state: AppState, onDismiss: () -> U
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 com.hobbies.tracker.ui.components.Field(link, { link = it }, "Source link (optional)", suggestions = false)
-                Text("In Mihon, tap Add to library, then Download. No result? Use title search.", color = C.Muted, fontSize = 13.sp)
+                Text("In Mihon, tap Add to library, then Download. No result? Open again with the link empty for a title search.", color = C.Muted, fontSize = 13.sp)
             }
         },
         confirmButton = { TextButton(onClick = {
             val target = com.hobbies.tracker.system.MihonTarget.of(link, i.title)
+            val owned = i.status == Status.ACTIVE || i.status == Status.UP_NEXT || i.status == Status.ON_HOLD
+            val route = com.hobbies.tracker.system.MihonTarget.route(link, owned, com.hobbies.tracker.system.Launcher.isInstalled(ctx, pkg))
             link = ""
-            val own = i.status == Status.ACTIVE || i.status == Status.UP_NEXT
             com.hobbies.tracker.system.MihonOpener.cancel()
-            if (!com.hobbies.tracker.system.Launcher.isInstalled(ctx, pkg)) { missing = true; return@TextButton }
-            if (target is com.hobbies.tracker.system.MihonTarget.Target.Title && own) { onDismiss(); state.openExternal(i.moment, Settings(), i); return@TextButton }
+            if (route == com.hobbies.tracker.system.MihonTarget.Route.MISSING) { missing = true; return@TextButton }
+            if (route == com.hobbies.tracker.system.MihonTarget.Route.HELPER) { onDismiss(); state.openExternal(i.moment, settings, i); return@TextButton }
             val r = com.hobbies.tracker.system.AppLinks.openInMihon(ctx, pkg, target, i.title)
             if (r.result == com.hobbies.tracker.system.AppLinks.MihonResult.MISSING) missing = true else onDismiss()
         }) { Text("Open", fontWeight = FontWeight.Bold) } },

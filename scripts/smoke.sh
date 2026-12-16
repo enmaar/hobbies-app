@@ -2917,8 +2917,8 @@ p703() { if [ "$2" = "$3" ]; then echo "P7-03 ok: $1"; else echo "P7-03 FAILED: 
 link=https://example.org/manga/42
 r=$(hook --es test_p703 target:$link); p703 "a clean link is used as a link" "$(val "$r" KIND):$(val "$r" QUERY)" "LINK:$link"
 r=$(hook --es test_p703 target:intent://scan/x); p703 "an intent: link falls back to the title" "$(val "$r" KIND):$(val "$r" QUERY)" "TITLE:Test manga title"
-r=$(hook --es test_p703 pending); p703 "a library-helper request is pending" "$(val "$r" PENDING)" "true"
-r=$(hook --es test_p703 open:ok:$link)
+r=$(hook --es test_p703 pendopen:ok:$link)
+p703 "a library-helper request was pending" "$(val "$r" PENDING_BEFORE)" "true"
 p703 "link: Android search with the link, aimed at Mihon's package, new task" "$(val "$r" RESULT):$(val "$r" TRIED):$(val "$r" QUERY):$(val "$r" PKG):$(val "$r" NEWTASK)" "LINK:android.intent.action.SEARCH:$link:target:true"
 p703 "the pending helper request was cancelled first" "$(val "$r" PENDING)" "false"
 r=$(hook --es test_p703 open:ok); p703 "no link: Mihon's title search" "$(val "$r" RESULT):$(val "$r" TRIED):$(val "$r" QUERY)" "TITLE:eu.kanade.tachiyomi.SEARCH:Test manga title"

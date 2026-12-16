@@ -10,6 +10,7 @@ import com.hobbies.tracker.system.MihonTarget
  * intents at this app's own package and swaps in a recording starter (nothing is actually started, stored or sent).
  *   test_p703 target:<paste>                         : KIND (LINK|TITLE), QUERY
  *   test_p703 open:ok|failfirst|failall|missing[:<paste>] : RESULT, TRIED (actions), QUERY (first), PKG (first), NEWTASK, PENDING
+ *   test_p703 pendopen:<mode>[:<paste>]               : the same, after a helper request in the same step (PENDING_BEFORE)
  *   test_p703 pending                                 : a fake library-helper request (to prove open cancels it)
  */
 object P703Hooks {
@@ -24,8 +25,10 @@ object P703Hooks {
                 line("QUERY", if (t is MihonTarget.Target.Link) t.url else (t as MihonTarget.Target.Title).title)
             }
             arg == "pending" -> { MihonOpener.request(app.packageName, TITLE); line("PENDING", MihonOpener.isPending()) }
-            arg.startsWith("open:") -> {
-                val parts = arg.removePrefix("open:").split(':', limit = 2)
+            arg.startsWith("open:") || arg.startsWith("pendopen:") -> {
+                // pendopen: a library-helper request is made in the same step, so PENDING=false proves the cancel (review A/B).
+                if (arg.startsWith("pendopen:")) { MihonOpener.request(app.packageName, TITLE); line("PENDING_BEFORE", MihonOpener.isPending()) }
+                val parts = arg.substringAfter(':').split(':', limit = 2)
                 val mode = parts[0]
                 val target = MihonTarget.of(parts.getOrNull(1), TITLE)
                 var n = 0

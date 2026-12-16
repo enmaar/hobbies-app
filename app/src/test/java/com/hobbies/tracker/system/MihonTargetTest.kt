@@ -59,4 +59,22 @@ class MihonTargetTest {
         assertEquals(title(), MihonTarget.of("https://", t))
         assertEquals(title(), MihonTarget.of("https:example.org", t))
     }
+
+    @Test fun oddCharactersAreTitle() {
+        assertEquals(title(), MihonTarget.of("https://example.org/a\u200Bb", t))
+        assertEquals(title(), MihonTarget.of("https://example.org/\u202Eevil", t))
+        assertEquals(title(), MihonTarget.of("https://exämple.org/a", t))
+        assertEquals(title(), MihonTarget.of("https://example.org/a\u00A0b", t))
+        assertEquals(title(), MihonTarget.of("https://example.org/a\tb", t))
+    }
+
+    @Test fun routeDecidesTheDialog() {
+        assertEquals(MihonTarget.Route.MISSING, MihonTarget.route("https://example.org/a", owned = true, installed = false))
+        assertEquals(MihonTarget.Route.HELPER, MihonTarget.route("", owned = true, installed = true))
+        assertEquals(MihonTarget.Route.HELPER, MihonTarget.route("  ", owned = true, installed = true))
+        assertEquals(MihonTarget.Route.OPEN, MihonTarget.route("", owned = false, installed = true))
+        // design §3: only an EMPTY field keeps the helper; any typed text (valid or not) goes to openInMihon
+        assertEquals(MihonTarget.Route.OPEN, MihonTarget.route("intent://x", owned = true, installed = true))
+        assertEquals(MihonTarget.Route.OPEN, MihonTarget.route("https://example.org/a", owned = true, installed = true))
+    }
 }
