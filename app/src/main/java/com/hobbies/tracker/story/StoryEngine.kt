@@ -1,0 +1,142 @@
+package com.hobbies.tracker.story
+
+import com.hobbies.tracker.generation.GenQueue
+
+/**
+ * P6-01a (design `master-kit/reports/P6-01_P6-04_design.md` §3.1, D240/D243): the story engine core. Pure: one [pass]
+ * runs the whole loop on a canon it is handed and returns the new canon; it never reads or writes story.db, the hero,
+ * a backup or the network. Save-free part of P6-01a: the caller ([StoryShadow]) keeps the result in memory only; the
+ * save-chain turn adds the D241 node fields (`lang`, `src`, `panels`), `scenesFrom` in [StoryState] and the D242 text
+ * result on the job wire, and then stores what this returns.
+ *
+ * One pass, in the C03 order (a claim exists → entitlement → unlock, never the other way):
+ * 1. Reconcile the recorded triggers: true finishes, encounter wins, companion falls/revivals ([StoryRules.triggers])
+ *    plus the D243 big-achievement scenes ([SceneTriggers.triggers] over [SceneEvents]) from `scenesFrom` on.
+ * 2. Write each owed scene from the local templates and bind it to its own event ([StoryDesk.writeScenes]).
+ * 3. Plan ahead: every title arc and the main arc topped up to [StoryPlanner.HORIZON] open beats.
+ * 4. Write planned beats through the desk: an opaque ticket per request, the [Writer]'s answer through the validator
+ *    ([DraftCheck], version [DraftCheck.VERSION]); a refused draft leaves the beat PLANNED (2 tries, D154).
+ * 5. Reconcile again: what is owed and now prepared unlocks.
+ * Settles: the next pass only re-plans the beats that reading used up (the horizon counts unread beats), and a pass
+ * over a settled canon with the same inputs changes nothing. Nothing unlocks twice (one unlock record per entitlement).
+ */
+object StoryEngine {
+    /** At most this many writer requests per pass (a pass is bounded; the rest waits for the next one). */
+    const val MAX_REQUESTS = 8
+
+    /** Who writes a planned beat: the free mock now ([MockStoryWriter]); a model behind the gateway in P6-01b (D248). */
+    fun interface Writer { fun write(s: StoryState, nodeId: String): String }
+
+    /** The free mock writer (no AI, no network, €0): the synthetic G14 sample's openings ([MockWriter]). */
+    val MockStoryWriter = Writer { s, id -> MockWriter.write(s, id) }
+
+    data class Inputs(
+        /** [StoryRules.triggers] of the hero (finishes, encounter wins, companion falls and revivals). */
+        val triggers: List<Trigger>,
+        /** [SceneEvents.of] of the hero (level-ups, raid clears, evolutions, streak tiers). */
+        val events: List<SceneTriggers.Event>,
+        /** D243: only big achievements at or after this time earn a scene (0 = scenes off). */
+        val scenesFrom: Long,
+        /** Logged positions now (frontiers only rise). */
+        val seen: List<Frontier>,
+        /** Titles whose adventures are planned ahead (ids only; the plan never holds a title text). */
+        val titles: List<Long>,
+        val hero: String,
+        val companion: String,
+        /** The companion of a title (an evolution scene names its own); null = [companion]. */
+        val companionOf: (Long) -> String? = { null },
+        /** A title's name for the final evolution scene (local text only). */
+        val titleName: (Long) -> String = { "" },
+        val now: Long,
+    )
+
+    data class Pass(
+        val state: StoryState,
+        val desk: StoryDesk.Desk,
+        /** Every unlock of this pass (chapters, panels and scenes), oldest first. */
+        val unlocks: List<UnlockRecord>,
+        val planned: Int,
+        val stored: Int,
+        val refused: Int,
+        /** Fixed refusal codes of this pass (never story text). */
+        val codes: List<String>,
+    ) {
+        /** The unlocks of this pass that are big-achievement scenes (what a reveal shows, P6-03). */
+        fun scenes(): List<Pair<UnlockRecord, Node>> = unlocks.mapNotNull { u -> state.node(u.node)?.takeIf { it.kind == "SCENE" && it.arc == StoryRules.MAIN }?.let { u to it } }
+    }
+
+    private val SCENE_KINDS = setOf(SceneTriggers.LEVEL, SceneTriggers.RAID, SceneTriggers.EVOLVE, SceneTriggers.STREAK)
+
+    /** The scene triggers now: live events plus the scene entitlements already in the canon whose event is gone (Undo). */
+    fun sceneTriggers(s: StoryState, events: List<SceneTriggers.Event>, scenesFrom: Long): List<Trigger> {
+        val seenBefore = s.ents.filter { it.cls == StoryRules.SCENE && it.trigger in SCENE_KINDS }.map { it.id.removePrefix("${StoryRules.ENT}:") }.toSet()
+        // A taken-back event is dated at its entitlement's own time (review B L2), so reconcile never skips the withdrawal
+        // as "before the story" when scenesFrom is earlier than storyFrom.
+        return SceneTriggers.triggers(events, scenesFrom, seenBefore).map { t -> if (t.live) t else t.copy(at = s.ent(t.entId)?.at ?: t.at) }
+            .sortedWith(compareBy({ it.at }, { it.entId }))
+    }
+
+    /**
+     * The titles planned ahead (review B M3): started titles first (they are being read), then titles that already have an
+     * arc (finished ones), at most [max]. Ids only.
+     */
+    fun titlesToPlan(active: List<Long>, withArcs: Set<Long>, max: Int): List<Long> {
+        val a = active.filter { it > 0 }.distinct().sorted()
+        return (a + withArcs.filter { it > 0 && it !in a }.sorted()).take(max)
+    }
+
+    fun pass(s0: StoryState, desk0: StoryDesk.Desk, inp: Inputs, writer: Writer, mint: (String) -> String): Pass {
+        if (!s0.active) return Pass(s0, desk0, emptyList(), 0, 0, 0, emptyList())
+        val triggers = (inp.triggers + sceneTriggers(s0, inp.events, inp.scenesFrom)).sortedWith(compareBy({ it.at }, { it.entId }))
+        val (s1, u1) = StoryRules.reconcile(s0, triggers, inp.seen, inp.now)
+        val s2 = StoryDesk.writeScenes(s1, inp.hero, inp.companion, mint, SceneEvents::template,
+            title = { key -> SceneEvents.itemOf(key)?.let(inp.titleName) ?: "" },
+            companionOf = { key -> SceneEvents.itemOf(key)?.let(inp.companionOf) ?: inp.companion })
+        val plan = StoryPlanner.plan(s2, inp.titles, mint)
+        var s = plan.state; var desk = desk0
+        var stored = 0; var refused = 0; val codes = mutableListOf<String>()
+        val todo = s.nodes.filter { it.state == StoryRules.PLANNED && it.kind != "SCENE" }.sortedWith(compareBy({ it.arc }, { it.position }, { it.id }))
+        var asked = 0
+        for (n in todo) {
+            if (asked >= MAX_REQUESTS) break
+            val (d1, t) = StoryDesk.request(s, desk, n.id, mint) ?: continue
+            asked++
+            val raw = try { writer.write(s, n.id) } catch (e: Exception) { "" }
+            val r = StoryDesk.receive(s, d1, t.job, raw, emptyList(), mint)
+            s = r.state; desk = r.desk
+            when (r.outcome) { StoryDesk.Outcome.STORED -> stored++; StoryDesk.Outcome.REFUSED, StoryDesk.Outcome.GAVE_UP -> { refused++; codes += r.codes } ; else -> {} }
+        }
+        val (s3, u2) = StoryRules.reconcile(s, triggers, emptyList(), inp.now)
+        StoryRules.problem(s3)?.let { throw StoryError("engine:$it") }
+        StoryRules.transitionProblem(s0, s3)?.let { throw StoryError("engine:$it") }
+        return Pass(s3, desk, (u1 + u2).sortedWith(compareBy({ it.at }, { it.id })), plan.added.size, stored, refused, codes.distinct().sorted())
+    }
+
+    // ------------------------------------------------------------------------------- choices and branch cancel (FQ09)
+
+    data class Chosen(val state: StoryState, val desk: StoryDesk.Desk, val cancelledNodes: List<String>, val cancelJobs: List<String>)
+
+    /**
+     * The owner's confirmed pick: [StoryRules.choose] cancels only unreleased nodes of the other options (unlocked
+     * chapters are untouched), then the desk returns the open requests of those nodes for the queue to cancel
+     * ([cancelQueued]). Money already spent stays spent (C02): nothing here touches the journal.
+     */
+    fun choose(s: StoryState, desk: StoryDesk.Desk, choiceId: String, option: String, now: Long): Chosen {
+        val (s1, cancelled) = StoryRules.choose(s, choiceId, option, now)
+        val (d1, jobs) = StoryDesk.cancel(desk, cancelled)
+        return Chosen(s1, d1, cancelled, jobs)
+    }
+
+    /** Where queued story jobs are cancelled. In memory now; the P4-13 queue once story jobs exist there (P6-01b). */
+    fun interface Jobs { suspend fun cancel(jobId: String): Boolean }
+
+    /** The P4-13 queue as [Jobs]: a planned or sent job is cancelled; a delivered or finished one stays (kept as it is). */
+    class QueueJobs(private val q: GenQueue) : Jobs {
+        override suspend fun cancel(jobId: String): Boolean = q.cancel(jobId) is GenQueue.CancelResult.Done
+    }
+
+    /** Cancels [jobs] one by one; returns the ids actually cancelled (an unknown or delivered job is skipped, never retried). */
+    suspend fun cancelQueued(jobs: List<String>, q: Jobs): List<String> = jobs.filter {
+        try { q.cancel(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+    }
+}
