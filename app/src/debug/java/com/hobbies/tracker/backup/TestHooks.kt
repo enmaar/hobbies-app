@@ -108,6 +108,7 @@ import java.io.File
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P7-08p: test_p708 <steps> (history import preview + export files: reset, fixture:, big, cancel, export, assets, get; see P708pHooks)
+ *   P7-04a: test_p704a <steps> (hero contract, format gate and display row on the real hero: view, newer, bad, same; see P704aHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
@@ -439,6 +440,8 @@ object TestHooks {
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).
         "test_p5paidi" to { app, arg, out -> P5PaidImportHooks.step(app, arg, out) },
+        // P7-04a (D530-D533): the hero section contract, format gate and display row on the real hero (see P704aHooks).
+        "test_p704a" to { app, arg, out -> P704aHooks.step(app, arg, out) },
         // D565-D567: the sticker card pictures, a made-up pack through the real import (see CardArtHooks).
         "test_cardart" to { app, arg, out -> CardArtHooks.step(app, arg, out) },
     )

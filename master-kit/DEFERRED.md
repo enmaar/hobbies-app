@@ -948,6 +948,19 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review B F4: restoring a format 16–26 backup with a story turns the stored engine off (exact restore, no `scenesFrom` in version 1), while a pre-16 backup keeps the phone's clock. Both defensible; revisit when the engine has a real-app switch.
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
 
+## P7-04a (hero sync contract, 2026-12-16)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| P7-04a-1 | The online replacement takes stable sections such as encounters without a section-level check of their own (only companions, wardrobe, identity and cards have one). Pre-existing; the contract is golden-equal to it. | L | P7-04b or the next hero-format batch |
+| P7-04a-2 | `restore_commit` keeps unstaged `rpg` rows: an old `hero_view` stays after a profile restore and is shown as stale by its epoch until the next write. By design; note for P7-04b's server drafts. | L | P7-04b |
+| P7-04a-3 | `heroNewer` stays set when the newer online hero row is later deleted (pull skips deleted hero rows): hero push and "Replace my online profile" stay refused until a hero row arrives again or a recovery resets it. Safe direction; no client deletes rpg rows. | L | P7-04b (server refuses rpg deletes) |
+| P7-04a-4 | The server's delete path skips the rpg writer check (`p406_ids_wire.sql`: `if v_mode = 'delete' then continue;` before it), so any signed-in client could tombstone `rpg/*`. The phone now sends the hero alone past a deleted view row; the server should refuse rpg deletes. | L | P7-04b server drafts (rule-8 card at P7-13) |
+| P7-04a-5 | Golden test never feeds an online ledger (the helper strips it; `Ledger.forCloud` never sends one) and does not use the `b04b`/`p4-06` fixtures the design names (it uses 7 others + formats 14-26). | L | Next hero-format batch |
+| P7-04a-6 | ChatGPT F01/F02 server side: the writer claim should be bound to the inspected hero rev, epoch and generation, and `hobbies_write`/the claim should refuse a hero of a newer `heroFormat` in the same transaction (the phone now re-reads after the claim and checks formats on every answer; an older app is only fenced by `wireMin` 2). | M | P7-04b server drafts (rule-8 card at P7-13) |
+| P7-04a-7 | ChatGPT F03: readers (P7-06 web, connector) should read hero, view and head in one consistent read (one database function); the freshness rule is safe for separate reads (never an older hero's view), this only avoids a needless "updating". Precondition for the first reader with G09. | L | P7-04b / P7-06 |
+| P7-04a-8 | Final closeout check (minor): if taking a readable-again online hero keeps failing on the phone (e.g. the ledger copy fails each time), the phone stays safely blocked but only shows the old "newer version" note; add a note that the take failed. | L | P7-04b |
+| P7-04a-9 | Final closeout check (nit): an `rpg:hero` key set aside stays aside if the row vanishes completely (null, not marked deleted); hero rows are only marked deleted, so practically unreachable. Optional: drop an `rpg` key from the aside list when its row is gone. | L | P7-04b |
+
 ## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
 | ID | Finding | Sev | Target |
 |---|---|---|---|

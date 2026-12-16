@@ -40,10 +40,10 @@ for (const [name, impl] of [["web", web], ["connector", connector]]) {
   ran++;
   for (let k = 0; k < 2000; k++) { const id = impl.mintedId("job"); if (!impl.isNewKindId(id)) { bad(`${name}: mintedId ${id}`); break; } }
   ran++;
-  if (impl.WIRE !== 1) bad(`${name}: WIRE`);
+  if (impl.WIRE !== 2) bad(`${name}: WIRE`); // P7-04a (D531): WIRE 2 in all three clients together
   // D129: a head without wire fields is version 1; a newer minimum stops writes.
   ran++;
-  if (impl.wireRefusal({}) !== null || impl.wireRefusal(null) !== null || impl.wireRefusal({ wireMin: 1 }) !== null || !impl.wireRefusal({ wireMin: 2 })) bad(`${name}: wireRefusal`);
+  if (impl.wireRefusal({}) !== null || impl.wireRefusal(null) !== null || impl.wireRefusal({ wireMin: 1 }) !== null || impl.wireRefusal({ wireMin: 2 }) !== null || !impl.wireRefusal({ wireMin: 3 })) bad(`${name}: wireRefusal`);
   for (const c of fx.wireMin) { ran++; if ((impl.wireRefusal(c.head) !== null) !== c.blocked) bad(`${name}: wireRefusal(${JSON.stringify(c.head)})`); }
   // Review round 1: a row is read only when its own id field (and a session's title number) agree (phone: CloudRows.rowNumber).
   for (const c of fx.rowNumber) {

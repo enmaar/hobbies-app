@@ -467,11 +467,11 @@ check("closeout: a new operation after the replacement works normally", (await g
   check("P4-06 closeout: list_items leaves it aside and keeps the plain row", !JSON.stringify(r).includes("Near nine") && JSON.stringify(r).includes("Plain nine"), JSON.stringify(r).slice(0, 200));
 
   // D129: a profile that needs a newer contract version gets nothing from this connector.
-  await su("update public.hobbies_wire set wire = 2, wire_min = 2");
+  await su("update public.hobbies_wire set wire = 3, wire_min = 3");
   const before = (await su("select count(*) n from public.records where user_id=$1", [U])).rows[0].n;
   r = await call("add_item", { title: "Too new", moment: "DECK" });
   const after = (await su("select count(*) n from public.records where user_id=$1", [U])).rows[0].n;
-  check("P4-06: wire version 2 required: the connector refuses to write and nothing is written", /newer version/.test(r.error ?? "") && before === after, JSON.stringify(r));
+  check("P4-06: wire version 3 required (P7-04a: clients speak 2): the connector refuses to write and nothing is written", /newer version/.test(r.error ?? "") && before === after, JSON.stringify(r));
   await su("update public.hobbies_wire set wire = 1, wire_min = 1");
 }
 
