@@ -117,6 +117,7 @@ export const RUNS = Object.freeze({
       "p5-12m-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true, retired: true },
     }),
   }),
+  // D546: runs #53/#54 used D545 (13 painted, 4 more refusals held); both parts are retired.
   mediaCardsMore: Object.freeze({
     // Owner card 2026-12-16 16:31 UTC (D545): run #46 painted 4 cards; the provider refused 3, and each refusal stays held
     // at its worst case in the D538 envelope (the lab never frees a hold), so the rest was deferred. A fresh EUR 3 envelope,
@@ -126,9 +127,20 @@ export const RUNS = Object.freeze({
     category: "lab_media_cards_more", requests: 40, amountCents: 300, lock: 512545, tag: "p5-12n",
     variants: Object.freeze({
       // Review F2: exactly these keys (never a painted or a refused one).
-      "p5-12n-1": { file: "lab/p5-12m/more-1.json", count: 11, key: MEDIA_KEY_MORE, card: true, media: true,
+      "p5-12n-1": { file: "lab/p5-12m/more-1.json", count: 11, key: MEDIA_KEY_MORE, card: true, media: true, retired: true,
         only: Object.freeze(["k-ff7-rude", "k-ff7-president-shinra", "k-ff7-professor-hojo", "k-ff7-cid-highwind", "k-ff7-yuffie-kisaragi", "k-ff7-cait-sith", "k-ff7-rufus-shinra", "k-ff7-vincent-valentine", "k-ff7-tifa-lockhart-r2", "k-ff7-guard-scorpion-r2", "k-ff7-reno-r2"]) },
-      "p5-12n-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true },
+      "p5-12n-2": { file: "lab/p5-12m/jobs-2.json", count: 15, key: MEDIA_KEY, card: true, media: true, retired: true },
+    }),
+  }),
+  mediaCardsLast: Object.freeze({
+    // Owner card 2026-12-16 18:23 UTC (D546): the last 9 never-tried cards of the media test set (the Epic, Legendary and
+    // Deity ones), own category, written once ever; same keys (new category = new logical keys; their D545 intents never
+    // sent anything). Exact key list; D538 and D545 never pay again (their parts are retired).
+    decision: Object.freeze({ id: "D546", words: "Yes, up to €2 more" }),
+    category: "lab_media_cards_last", requests: 20, amountCents: 200, lock: 512546, tag: "p5-12o",
+    variants: Object.freeze({
+      "p5-12o-1": { file: "lab/p5-12m/last-1.json", count: 9, key: MEDIA_KEY, card: true, media: true,
+        only: Object.freeze(["k-ff7-heidegger", "k-ff7-diamond-weapon", "k-ff7-bahamut-zero", "k-ff7-ultima-weapon", "k-ff7-emerald-weapon", "k-ff7-ruby-weapon", "k-ff7-knights-of-the-round", "k-ff7-safer-sephiroth", "k-ff7-bizarro-sephiroth"]) },
     }),
   }),
   companion: Object.freeze({
