@@ -224,6 +224,81 @@ object VillageMotion {
     /** World-anchored particles: a view-fraction x shifted by the camera at [depth], wrapped (so motes stay put while walking). */
     fun anchored(fx: Float, cam: Float, depth: Float): Float = wrap(fx - cam * depth / VIEW_W)
 
+    /** A tap at [xPx] on a picture [widthPx] wide, with the camera at [cam], lands at this world x. */
+    fun tapToWorld(cam: Float, xPx: Float, widthPx: Float): Float = if (widthPx <= 0f) cam else cam + xPx / widthPx * VIEW_W
+
+    // ---- Illustrated map (D258 = B, owner 2026-12-16: an illustrated map where you tap places, no walking) ----------
+
+    /** The map's horizon (units from the top): above it the painted sky, below it the ground plane. */
+    const val HORIZON = 150f
+
+    /** Size factor for something standing at map y: far (near the horizon) small, near the bottom full size. */
+    fun depthScale(y: Float): Float = 0.42f + 0.58f * ((y - HORIZON) / (VIEW_H - HORIZON)).coerceIn(0f, 1f)
+
+    /**
+     * One place on the map: [x], [y] = where it stands (its base), [tier] = house picture for houses and locked
+     * silhouettes, [locked] = shown only as a dark silhouette in fog, with no name (spoiler wall, design §3.3).
+     * [opens] = the screen a tap would open in the real world (the shortcut rule: every place is one tap from its screen).
+     */
+    data class MapPlace(val id: String, val name: String, val kind: Kind, val x: Float, val y: Float, val tier: Int, val locked: Boolean, val opens: String)
+
+    /** The proof map: home in front, two neighbours, the shrine-path region (its lock is the gate chip) and two locked regions. */
+    fun mapPlaces(homeTier: Int, gateLocked: Boolean): List<MapPlace> = listOf(
+        MapPlace("rgn:reading-hill", "Reading hill", Kind.GATE, 118f, 182f, 8, locked = true, opens = "Library"),
+        MapPlace("rgn:arcade-bay", "Arcade bay", Kind.GATE, 452f, 178f, 9, locked = true, opens = "Library"),
+        MapPlace("rgn:east-gate", "Shrine path", Kind.GATE, 618f, 206f, 0, locked = gateLocked, opens = "Stats"),
+        MapPlace("bld:neighbour-west", "Old cottage", Kind.HOUSE, 178f, 262f, 1, locked = false, opens = "Hero"),
+        MapPlace("bld:neighbour-east", "Lantern house", Kind.HOUSE, 548f, 268f, 6, locked = false, opens = "Timer"),
+        MapPlace("bld:home", "Your home", Kind.HOME, 360f, 352f, homeTier.coerceIn(0, 9), locked = false, opens = "Hero"),
+    )
+
+    /** How tall a place is drawn (units) at its depth. */
+    fun placeHeight(p: MapPlace): Float = depthScale(p.y) * when (p.kind) { Kind.HOME -> 200f; Kind.HOUSE -> 150f; else -> 150f }
+
+    /**
+     * The place a tap at map point ([x], [y]) hits: the nearest place whose drawn box (width about 0.9 x its height,
+     * from its base up to its top) contains the point; nearer places (lower on the map) win when boxes overlap.
+     */
+    fun hit(places: List<MapPlace>, x: Float, y: Float): MapPlace? = places.filter { p ->
+        val h = placeHeight(p); val half = h * 0.48f
+        x in p.x - half..p.x + half && y in p.y - h..p.y + 8f
+    }.maxByOrNull { it.y }
+
+    /** The map camera: the point it looks at and its zoom (1 = the whole map). */
+    data class MapCam(val fx: Float, val fy: Float, val zoom: Float)
+
+    val MAP_HOME_CAM = MapCam(VIEW_W / 2, VIEW_H / 2, 1f)
+
+    /** Where the camera wants to be: a gentle push towards the selected place, never past the map's edges. */
+    fun mapCamFor(sel: MapPlace?): MapCam {
+        if (sel == null) return MAP_HOME_CAM
+        val z = 1.22f
+        val halfW = VIEW_W / (2 * z); val halfH = VIEW_H / (2 * z)
+        return MapCam(sel.x.coerceIn(halfW, VIEW_W - halfW), (sel.y - placeHeight(sel) * 0.4f).coerceIn(halfH, VIEW_H - halfH), z)
+    }
+
+    /** Eases the camera towards [target] (frame-rate independent). */
+    fun follow(cam: MapCam, target: MapCam, dt: Float): MapCam =
+        MapCam(follow(cam.fx, target.fx, dt, 2.6f), follow(cam.fy, target.fy, dt, 2.6f), follow(cam.zoom, target.zoom, dt, 2.6f))
+
+    /** A slow cloud shadow [i] drifting over the ground at time [t]: centre (map units) and radius. */
+    fun cloudShadow(i: Int, t: Float): Triple<Float, Float, Float> {
+        val r = java.util.Random(6_100L + i * 7_919L)
+        val speed = 6f + r.nextFloat() * 6f
+        val span = VIEW_W + 400f
+        val x = ((r.nextFloat() * span + t * speed) % span) - 200f
+        return Triple(x, HORIZON + 60f + r.nextFloat() * 200f, 90f + r.nextFloat() * 80f)
+    }
+
+    /** A map spirit [i] at time [t]: strolls on the ground plane (map units), its facing and whether it walks. */
+    fun mapVillager(i: Int, t: Float): Villager {
+        val v = villager(i, t)
+        return v.copy(x = v.x / STRIP_W * VIEW_W, lane = 0.15f + 0.85f * v.lane)
+    }
+
+    /** Map y of a lane value (0 = near the horizon, 1 = the front). */
+    fun mapLaneY(lane: Float): Float = HORIZON + 50f + (VIEW_H - HORIZON - 60f) * lane.coerceIn(0f, 1f)
+
     // ---- Frame time ----------------------------------------------------------------------------------------------
 
     /** Rolling draw-time numbers over the last [size] frames (ms): average, 95th percentile and worst. */
