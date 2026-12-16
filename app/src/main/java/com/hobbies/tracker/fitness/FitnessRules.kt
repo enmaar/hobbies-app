@@ -45,6 +45,12 @@ object FitnessRules {
     const val TRAIN_PERCENT = 25L
     const val BONUS3_XP = 100L
     const val TARGET = 2
+    /**
+     * Rest weeks that count per year. Order of the cap ([evaluate], P4-16 review B F7): weeks are judged in date order
+     * and each rest week takes the next free slot of its year; the year is the year of the week's Monday; a rest record
+     * on a week that was met (or is the first, or off) uses no slot. So never more than 6 rest weeks count in a year,
+     * and nothing is paid twice.
+     */
     const val REST_CAP = 6
     /** Stage n (1..5) unlocks at this many FINAL met weeks. */
     val STAGES = listOf(4, 12, 26, 52, 104)

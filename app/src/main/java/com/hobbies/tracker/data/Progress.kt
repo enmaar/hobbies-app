@@ -59,8 +59,10 @@ object Progress {
 
     fun hours(h: Double): String {
         if (h <= 0.0) return "Not started"
-        val whole = h.toInt()
-        val mins = ((h - whole) * 60).roundToInt()
+        // Round the total minutes first, so 1.999 h carries to "2h played", never "1h 60m" (DEFERRED T-1).
+        val total = (h * 60).roundToInt()
+        val whole = total / 60
+        val mins = total % 60
         return when {
             whole == 0 -> "${mins}m played"
             mins == 0 -> "${whole}h played"

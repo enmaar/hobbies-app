@@ -67,7 +67,7 @@ class P415NonInterferenceTest {
             val n = engine.beginSetup()
             assertTrue(engine.finishSetup(n, mapOf(0 to n.groups[0], 5 to n.groups[5])).ok)
             val s = PrayerHabit.Settings(on = mode != Mode.ON_FITNESS).withSetup(PrayerHabit.Setup(lat = 51.5, lng = -0.1), LocalDate.of(2026, 1, 1))
-            assertTrue(store.saveSettings(PrayerHabit.ID, Json { encodeDefaults = true }.encodeToString(PrayerHabit.Settings.serializer(), s), null).ok)
+            assertTrue(store.saveSettings(PrayerHabit.ID, json.encodeToString(PrayerHabit.Settings.serializer(), s), null).ok)
         }
         if (mode == Mode.ON_FITNESS) {
             // P4-16 (D162 §3.6, the fourth run): gym on since 8 weeks before the hobby history, 2-3 visits a week (automatic,
