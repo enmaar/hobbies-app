@@ -197,6 +197,20 @@ object ShortsDetector {
 }
 
 /**
+ * P7-09 BAT-5: which YouTube/Reddit events start a look at the screen. A tap, a new screen or a window change always do
+ * (and open a short burst); content and scroll events only inside that burst or while a Short seen once is being
+ * confirmed. Pure, so it is unit-tested.
+ */
+object ShortsBurst {
+    const val BURST_MS = 3_000L
+
+    fun opens(type: Int): Boolean = type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+
+    fun looks(type: Int, now: Long, burstUntil: Long, confirming: Boolean): Boolean = opens(type) || now < burstUntil || confirming
+}
+
+/**
  * The scroll catcher: when one of the picked apps opens, it shows a calm card offering your manga instead.
  * In YouTube and Reddit it also blocks Shorts and the Reddit video feed: it looks at what is on screen there
  * (only to spot those players), steps back out, and recommends a hobby. Nothing on screen is saved or sent.
@@ -215,6 +229,14 @@ class ScrollCatcherService : AccessibilityService() {
     private var lastRelaunch = 0L
     /** When a Short was first seen; it must still be there a moment later before we act (no false alarms on Back). */
     private var firstHitAt = 0L
+    /**
+     * P7-09 BAT-5: until when screen-content and scroll events of YouTube/Reddit still start a look (a few seconds after a
+     * tap or a screen change, when a Short can appear). Outside that, plain scrolling no longer reads the screen up to 3
+     * times a second: the 1.5 s watchdog still looks, so a Short is still caught.
+     */
+    private var burstUntil = 0L
+    /** P7-09 BAT-6: the one settings collector of this connection (cancelled on reconnect and when the service ends). */
+    private var prefsJob: kotlinx.coroutines.Job? = null
 
     /** Keeps the Mihon helper moving even when Mihon sends no new screen events. */
     private val mihonTick = object : Runnable {
@@ -234,6 +256,10 @@ class ScrollCatcherService : AccessibilityService() {
         override fun run() {
             val pkg = targetFg ?: return
             if (!getSystemService(PowerManager::class.java).isInteractive) { targetFg = null; return }
+            // P7-09 BAT-5: no watchdog while the blocker is off; during a pass, wake up only when it ends (or once a minute).
+            if (!blockOn) { targetFg = null; return }
+            val now = System.currentTimeMillis()
+            if (now < passUntil) { main.postDelayed(this, (passUntil - now + 50).coerceAtMost(60_000)); return }
             val fg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
             if (fg != null && fg != pkg && fg != packageName && !fg.contains("inputmethod") && !fg.contains("keyboard") && fg != "com.android.systemui") {
                 targetFg = if (ShortsDetector.isTarget(fg)) fg else null
@@ -245,6 +271,7 @@ class ScrollCatcherService : AccessibilityService() {
     }
 
     private fun startWatchdog(pkg: String) {
+        if (!blockOn) return // P7-09 BAT-5
         val wasRunning = targetFg != null
         targetFg = pkg
         if (!wasRunning) { main.removeCallbacks(watchdog); main.postDelayed(watchdog, 800) }
@@ -255,7 +282,8 @@ class ScrollCatcherService : AccessibilityService() {
         instance = this
         BlockerSwitch.clearReminder(applicationContext)
         com.hobbies.tracker.widget.BlockerStatus.set(applicationContext, true)
-        applicationContext.appScope.launch {
+        prefsJob?.cancel()
+        prefsJob = applicationContext.appScope.launch {
             applicationContext.repo.prefs.flow.collect { blockOn = it.shortsBlock; passUntil = it.shortsPassUntil }
         }
     }
@@ -269,9 +297,15 @@ class ScrollCatcherService : AccessibilityService() {
         }
         if (ShortsDetector.isTarget(pkg)) {
             startWatchdog(pkg)
-            val tappedShorts = event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg != ShortsDetector.REDDIT &&
-                ShortsDetector.tappedShortsTab(event.source, resources.displayMetrics.heightPixels)
-            checkBlock(pkg, tappedShorts)
+            val now = System.currentTimeMillis()
+            if (ShortsBurst.opens(event.eventType)) burstUntil = now + ShortsBurst.BURST_MS
+            // P7-09 BAT-5: content/scroll events only count right after a tap or screen change, or while a Short seen
+            // once is being confirmed; otherwise the watchdog (1.5 s) is enough.
+            if (ShortsBurst.looks(event.eventType, now, burstUntil, firstHitAt != 0L)) {
+                val tappedShorts = event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg != ShortsDetector.REDDIT &&
+                    ShortsDetector.tappedShortsTab(event.source, resources.displayMetrics.heightPixels)
+                checkBlock(pkg, tappedShorts)
+            }
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (pkg == packageName || pkg == lastPkg) { lastPkg = pkg; return }
@@ -400,6 +434,7 @@ class ScrollCatcherService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        prefsJob?.cancel(); prefsJob = null
         if (instance === this) instance = null
         com.hobbies.tracker.widget.BlockerStatus.set(applicationContext, false)
         main.removeCallbacksAndMessages(null)

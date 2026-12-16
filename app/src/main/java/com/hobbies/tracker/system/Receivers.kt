@@ -128,7 +128,13 @@ class BedtimeReceiver : BroadcastReceiver() {
  * moment on (settled days never move), and the widgets show the right day.
  */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = work(context) {
+    override fun onReceive(context: Context, intent: Intent) {
+        // P7-09 S-3: only the system broadcasts it is registered for (like FitnessBootReceiver); anything else does nothing.
+        if (intent.action !in ACTIONS) return
+        run(context, intent)
+    }
+
+    private fun run(context: Context, intent: Intent) = work(context) {
         Midnight.schedule(context)
         // Hobbies Test has no background reminders (as at app start, HobbiesApp.onCreate).
         if (!com.hobbies.tracker.BuildConfig.IS_TEST) {
@@ -145,6 +151,11 @@ class BootReceiver : BroadcastReceiver() {
         runCatching { com.hobbies.tracker.habit.Habits.refresh(context); com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(context) }
         val s = context.repo.prefs.get()
         if (s.timerItemId > 0) context.repo.get(s.timerItemId)?.let { Notifier.timer(context, it, s.timerStart) }
+    }
+
+    companion object {
+        /** The manifest's intent filter, word for word. */
+        val ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED)
     }
 }
 

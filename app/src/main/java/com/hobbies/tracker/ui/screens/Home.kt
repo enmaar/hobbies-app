@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +58,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -304,22 +309,31 @@ private fun WhatNowButton(onClick: () -> Unit) {
     }
 }
 
-/** The big +1 button. Tap adds one step; long-press asks how much. */
+/**
+ * The big +1 button. Tap adds one step; long-press asks how much.
+ * P7-09 A11Y-1: at least 48 dp to touch (the pill itself keeps its look; the extra space around it also hits), a button
+ * role, and TalkBack hears what it does and for which title ("Add 1 chapter to <title>"; hold: "add a different amount").
+ * [step] is the full step ("+1 chapter") when [label] is shortened; [title] is the title it adds to.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, title: String? = null, step: String = label, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val popper = com.hobbies.tracker.ui.fx.rememberPop()
     var taps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val spoken = plusSpoken(step, title)
     Box(contentAlignment = Alignment.Center) {
         Box(
-            Modifier.pop(popper).glow(accent, 8.dp, 0.35f).clip(CircleShape).background(accent)
+            Modifier.minimumInteractiveComponentSize().pop(popper).glow(accent, 8.dp, 0.35f).clip(CircleShape).background(accent)
+                .semantics { contentDescription = spoken }
                 .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = if (onLongClick != null) "add a different amount" else null,
                     onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); popper.pop(); taps++; onClick() },
                     onLongClick = onLongClick?.let { l -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); l() } },
                 )
                 .padding(horizontal = 16.dp, vertical = 9.dp)
-        ) { Text(label, color = C.Bg, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        ) { Text(label, color = C.Bg, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics { }) }
         // "+1 ch" floats up from the button (not at night or in the car).
         com.hobbies.tracker.ui.fx.FloatingPlus(label, accent, taps, Modifier.matchParentSize())
     }

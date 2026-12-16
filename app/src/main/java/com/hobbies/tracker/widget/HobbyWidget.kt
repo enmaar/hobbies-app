@@ -63,9 +63,9 @@ class HobbyWidget : GlanceAppWidget() {
         val c = LocalContext.current
         val size = LocalSize.current
         val part = DayPart.of(st.now)
-        val rowH = if (size.height < 380.dp) 56.dp else 70.dp
+        val rowH = if (size.height < 380.dp) 60.dp else 70.dp // P7-09a: room for the 48 dp +1 box
         val headerH = 30.dp
-        val room = ((size.height - headerH - 24.dp - (if (st.undoVisible) 36.dp else 0.dp)) / (rowH + 6.dp)).toInt().coerceIn(1, 6)
+        val room = ((size.height - headerH - 24.dp - (if (st.undoVisible) WidgetTouch else 0.dp)) / (rowH + 6.dp)).toInt().coerceIn(1, 6)
         val goal = st.settings.dailyGoal
         val today = st.snap.momentsToday
         Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg)) {
@@ -82,7 +82,7 @@ class HobbyWidget : GlanceAppWidget() {
                     Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) Color(0xFF7BE495) else WMuted, 13, true))
                 }
                 if (st.undoVisible) {
-                    Row(modifier = GlanceModifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = GlanceModifier.fillMaxWidth().height(WidgetTouch), verticalAlignment = Alignment.CenterVertically) {
                         UndoPill(st.settings.undoLabel, part.accent)
                     }
                 }

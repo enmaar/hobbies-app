@@ -111,6 +111,8 @@ object TestHooks {
 
     fun handle(c: Context, intent: Intent) {
         if (!BuildConfig.IS_TEST) return
+        // P7-09a: its own entry, kept apart from the shared list below so parallel batches don't collide on it.
+        intent.getStringExtra("test_p709")?.let { P709Hooks.run(c, it); return }
         val backup = intent.getStringExtra("test_backup_now")
         val restore = intent.getStringExtra("test_restore_file")
         val fp = intent.getStringExtra("test_fingerprint")
