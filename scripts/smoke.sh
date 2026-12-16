@@ -2711,37 +2711,26 @@ p608p "unknown times are shown as not recorded" "$([ "$(val "$b" NOT_RECORDED)" 
 p608p "real and RPG rows both exist" "$([ "$(val "$b" REAL)" -gt 0 ] && [ "$(val "$b" RPG)" -gt 0 ] && echo yes || echo "$(val "$b" REAL)/$(val "$b" RPG)")" "yes"
 p608p "at least one monument stands (a complete card set)" "$([ "$(val "$b" MONUMENTS)" -ge 1 ] && echo yes || echo "$(val "$b" MONUMENTS)")" "yes"
 adb exec-out screencap -p > smoke/p608p-hall.png; show_png p608p-hall
-# Diagnosis: earlier runs lost the emulator on the first scroll of this screen. Scroll once per step, adding one part of
-# the drawing each time; the first step that loses the device names the part.
+# If the device goes away, say why (phone log, runner memory) and skip the rest of the section.
 p608p_alive=1
 p608p_lost() {
-  echo "P6-08p FAILED: the emulator went away while scrolling with off='$1'"; p608p_fail=$((p608p_fail + 1)); p608p_alive=0
+  echo "P6-08p FAILED: the emulator went away ($1)"; p608p_fail=$((p608p_fail + 1)); p608p_alive=0
   echo "P6-08p: crash, kill and memory lines in the phone log:"
   grep -E "FATAL|AndroidRuntime|Process: com.hobbies|lowmemorykiller|lmkd|Fatal signal|DEBUG   :|OutOfMemory|ANR in|hobbies.tracker.test.*(died|Killing)|EGL_emulation.*hobbies|gralloc|GLConsumer" smoke/p608p-logcat.txt | grep -v "D/BtGatt" | tail -n 60
   echo "P6-08p: last phone log lines:"; tail -n 30 smoke/p608p-logcat.txt
   echo "P6-08p: runner memory (every 3 s):"; grep -v "qemu_rss=0M" smoke/p608p-host.txt | tail -n 25
   echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault|trap" | tail -n 20
 }
-# Each step starts the app fresh on the demo, leaves parts out, and waits 40 s without touching it (earlier runs lost the
-# device within a minute of the demo showing, even without scrolling). Parts are added one at a time.
-base="hall+frame+aura+cover"
-for st in "TROPHIES:$base" "TROPHIES:frame+aura+cover" "TROPHIES:aura+cover" "TROPHIES:cover" "TROPHIES:"; do
-  tb=${st%%:*}; off=${st#*:}
-  adb shell am force-stop "$PKG"; sleep 2; museum_route 4
-  hook --es test_p608p "set:demo=1,rows=400,tab=$tb,still=1,off=$off" > /dev/null; sleep 40
-  if timeout 15 adb get-state > /dev/null 2>&1 && [ -n "$(val "$(hook --es test_p608p get)" SHOWN)" ]; then
-    echo "P6-08p probe: 40 s fine on $tb with off='$off': $(adb shell dumpsys gfxinfo "$PKG" | grep -E 'Total frames|Janky|50th|99th' | tr -d '\r' | tr '\n' ' ')"
-  else p608p_lost "$tb off=$off"; break; fi
-done
+# The list is moved with a hook that jumps to a row (one frame each), not a finger fling.
 if [ "$p608p_alive" = 1 ]; then
-adb shell input swipe 360 1200 360 300 600; sleep 3
+hook --es test_p608p set:scroll=3 > /dev/null; sleep 4
 adb exec-out screencap -p > smoke/p608p-trophies.png; show_png p608p-trophies
 for tb in HALLS JOURNAL COLLECTIONS; do
-  hook --es test_p608p set:tab=$tb > /dev/null; museum_route 4
-  adb shell input swipe 360 1200 360 400 600; sleep 3
+  hook --es test_p608p set:tab=$tb,scroll=3 > /dev/null; museum_route 4
   n=$(echo "$tb" | tr 'A-Z' 'a-z')
   adb exec-out screencap -p > "smoke/p608p-$n.png"; show_png "p608p-$n"
-  [ "$tb" = HALLS ] && { adb shell input swipe 360 1200 360 300 600; sleep 3; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
+  [ "$tb" = HALLS ] && { hook --es test_p608p set:scroll=9 > /dev/null; sleep 4; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
+  if ! timeout 15 adb get-state > /dev/null 2>&1; then p608p_lost "screenshots, tab $tb"; break; fi
 done
 r=$(hook --es test_p608p get)
 p608p "the card gallery shows owned cards" "$([ "$(val "$r" CARDS)" -gt 0 ] && echo yes || echo "$(val "$r" CARDS)")" "yes"

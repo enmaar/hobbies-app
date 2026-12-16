@@ -128,6 +128,8 @@ object MuseumProof {
     var off by mutableStateOf(emptySet<String>())
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
+    /** Hook: jump the list to this row (one frame; the emulator's software GPU can't keep up with a fling). */
+    var scrollTo by mutableIntStateOf(-1)
 
     /** Hobbies Test hook counters. */
     @Volatile var frames = 0L
@@ -216,6 +218,7 @@ fun MuseumProofScreen(onBack: () -> Unit) {
     val t = motionTime()
     val list = rememberLazyListState()
     LaunchedEffect(MuseumProof.toTop) { if (MuseumProof.toTop > 0) list.scrollToItem(0) }
+    LaunchedEffect(MuseumProof.scrollTo) { if (MuseumProof.scrollTo >= 0) list.scrollToItem(MuseumProof.scrollTo) }
     // The journal's loaded rows: keyset pages of 100 (review A4: emitted as lazy items).
     val jRows = remember(all, MuseumProof.journalFilter) { HistoryIndex.filter(all, real = MuseumProof.journalFilter) }
     var jShown by remember(jRows) { mutableStateOf(HistoryIndex.page(jRows, null, 100)) }
@@ -258,11 +261,13 @@ private fun Intro(demo: Boolean, rows: Int, done: Int) {
 
 @Composable
 private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
+    // Drawn by hand (no clip + gradient border(): each frame of those cost seconds on the emulator's software GPU).
     Box(
-        Modifier.clip(shape).background(if (on) Color(0x33FFC850) else Color(0x14FFFFFF))
-            .border(1.dp, if (on) Brush.linearGradient(Gold) else Brush.linearGradient(listOf(C.Line, C.Line)), shape)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.drawBehind {
+            val cr = CornerRadius(size.height / 2)
+            drawRoundRect(if (on) Color(0x33FFC850) else Color(0x14FFFFFF), cornerRadius = cr)
+            drawRoundRect(if (on) Brush.horizontalGradient(Gold, 0f, size.width) else SolidColor(C.Line), cornerRadius = cr, style = Stroke(1.dp.toPx()))
+        }.clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
     ) { Text(label, color = if (on) Color(0xFFFFE8A8) else C.Muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) }
 }
 
@@ -620,8 +625,8 @@ private fun LazyListScope.journalItems(rows: List<HistoryIndex.Row>, shown: List
 @Composable
 private fun JournalRow(r: HistoryIndex.Row, zone: ZoneId) {
     val accent = if (r.real) Color(0xFF9BE38B) else Color(0xFFE3C58B)
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF17121F)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(accent))
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).drawBehind { drawRoundRect(Color(0xFF17121F), cornerRadius = CornerRadius(10.dp.toPx())) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).drawBehind { drawCircle(accent) })
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text("${if (r.real) "🌿" else "⚔"} ${r.kind.label} · ${r.title}", color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
