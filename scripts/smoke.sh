@@ -452,6 +452,16 @@ share() {  # $1 = the shared text (one argument), $2 = optional subject
 }
 has() { grep -c "$2" "smoke/$1-ui.xml" | tr -d ' '; }
 titles() { val "$(hook --es test_b19 count)" TITLES; }
+# One scroll down (content moves up) sized to the emulator screen: fixed coordinates like 540/1600 are off a 320x640
+# screen and silently do nothing.
+swipe_down_once() {
+  local W H
+  W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+  [ -z "$W" ] && { W=320; H=640; }
+  # $2 = "edge": swipe in the list's side padding, so a card that takes drags itself (the hero scene) can't eat it.
+  local X=$((W / 2)); [ "${2:-}" = edge ] && X=$((W * 97 / 100))
+  adb shell input swipe $X $((H * 80 / 100)) $X $((H * 30 / 100)) "${1:-400}"
+}
 fp() { val "$(hook --es test_fingerprint 1)" FINGERPRINT; }
 scroll_to() {
   # Screen size of the emulator (it can be small, e.g. 320x640), so swipes stay on the screen.
@@ -592,7 +602,7 @@ dump_ui after-begin-again
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null
 sleep 6
 adb exec-out screencap -p > smoke/stickers.png
-for i in 1 2 3 4; do adb shell input swipe 500 1500 500 500 300; sleep 1; done
+for i in 1 2 3 4; do swipe_down_once 300; sleep 1; done
 adb exec-out screencap -p > smoke/stickers-scrolled.png
 check stickers
 dump_ui stickers
@@ -1941,7 +1951,7 @@ p407 "no unexplained change" "$(val "$r" DRIFT)" "0"
 p407 "the ledger never goes to the cloud" "$(val "$r" CLOUD_HAS_NO_LEDGER)" "true"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/backup > /dev/null; sleep 4
 dump_ui p407-settings > /dev/null
-if ! grep -q 'Reward records' smoke/p407-settings-ui.xml; then adb shell input swipe 540 1600 540 900 400; sleep 2; dump_ui p407-settings > /dev/null; fi
+if ! grep -q 'Reward records' smoke/p407-settings-ui.xml; then swipe_down_once 400; sleep 2; dump_ui p407-settings > /dev/null; fi
 p407 "Settings > Backup shows the reward records line" "$(grep -c 'Reward records' smoke/p407-settings-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 check p407
 echo "P4-07 device checks failed: $p407_fail"
@@ -3648,6 +3658,17 @@ p502a "every number has a unit; unknown shows no number; calm words" "$(val "$r"
 p502a "computing the bar never changes the saved hero or claims" "$(val "$r" HERO_HASH)/$(val "$r" CLAIMS)" "$(val "$r" HERO_HASH_BEFORE)/$(val "$r" CLAIMS_BEFORE)"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 dump_ui p502a-hero > /dev/null
+# The bar is the item right below the hero card in a lazy list: since the hero card grew (P5-04a..P5-08a) it can sit
+# below the first screen and is then not in the dump. Scroll down (at most 4 times), as the P4-07 settings check does.
+if ! grep -q 'Next reward' smoke/p502a-hero-ui.xml; then
+  echo "P5-02a: bar not on the first Hero screen ($(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -6 | tr '\n' ' ')); scrolling"
+  # The Hobbies Test hero card carries the motion and companion test pickers, so it can take more than one screen.
+  for i in 1 2 3 4; do
+    swipe_down_once 600 edge; sleep 2; dump_ui p502a-hero > /dev/null
+    grep -q 'Next reward' smoke/p502a-hero-ui.xml && break
+    echo "P5-02a: scroll $i: $(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -4 | tr '\n' ' ')"
+  done
+fi
 p502a "Hero shows the bar" "$(grep -c 'Next reward' smoke/p502a-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 dump_ui p502a-home-off > /dev/null
@@ -4291,6 +4312,56 @@ p507a "the stage line is the fight's locked plan, not the switched-off preview" 
 r=$(hook --es test_p506a "reset,round"); p507a "cleaned up for later sections (fights are on since P5-06b)" "$(val "$r" FIGHTS)" "none"
 echo "P5-07a device checks failed: $p507a_fail"
 crashes=$((crashes + p507a_fail))
+fi
+if smoke_want "P7-02"; then
+step "P7-02 proof: rituals, gentle nudges, minimum adventure (Hobbies Test only, debug page, read only)"
+# The page reads the owner's titles, logs and settings READ ONLY and shows what the ritual rules WOULD do. Rituals made
+# there live in memory only: nothing is saved, synced, scheduled or posted. Checks: off until one is made (D274 A), the
+# car and bedtime refused, a nudge inside the window with the owner's own reason, quiet hours / bedtime / driving /
+# "already nudged" hold it, notifications off = in-app card only, "Not today", the practice fortnight's limits, no
+# notification posted, the owner's titles and logs untouched. Screenshots (=====PNG) are for the owner.
+p702_fail=0
+p702() { if [ "$2" = "$3" ]; then echo "P7-02 ok: $1"; else echo "P7-02 FAILED: $1 (got '$2', expected '$3')"; p702_fail=$((p702_fail + 1)); fi; }
+rituals_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/rituals > /dev/null; sleep "${1:-6}"; }
+r=$(hook --es test_p702 "reset,load,get"); echo "$r" | grep -E "^(ALLOWED|RITUALS|IDEAS|DECISION|HOLD|ALARMS|POSTED|MOMENT_|SIM_)"
+lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); posted0=$(val "$r" POSTED)
+p702 "the proof page is allowed in Hobbies Test" "$(val "$r" ALLOWED)" "true"
+p702 "no ritual made: quiet, nothing armed (D274 A)" "$(val "$r" DECISION)/$(val "$r" HOLD)/$(val "$r" ALARMS)" "QUIET/NONE_MADE/0"
+p702 "practice fortnight: at most one nudge a day, none at night, paused on day 10, calm words" "$(val "$r" SIM_MAX_PER_DAY)/$(val "$r" SIM_AT_NIGHT)/$(val "$r" SIM_PAUSED_DAY)/$(val "$r" SIM_WORDS_OK)" "1/0/10/true"
+r=$(hook --es test_p702 "add:CAR:all:1140:1230"); p702 "the car can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
+r=$(hook --es test_p702 "add:BEDTIME:all:1140:1230"); p702 "bedtime can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
+r=$(hook --es test_p702 "add:QUICK:all:1230:1290"); p702 "a window in quiet hours is refused" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)" "refused"
+# Review A4/B4: the nudge checks run on the page's SAMPLE titles (no logs), so they always run (never skipped because the
+# core set's +1 already logged a moment today). The owner's list is still read and must stay untouched (LIB below).
+r=$(hook --es test_p702 "sample,add:QUICK:all:1140:1230,clock:19:05"); echo "$r" | grep -E "^(SAMPLE|RITUALS|KEYS_OK|DECISION|HOLD|TITLE|TEXT|WHY|ALARMS)="
+p702 "sample titles, the ritual is made with a local rit_ key" "$(val "$r" SAMPLE)/$(val "$r" REFUSED)/$(val "$r" KEYS_OK)" "true/none/true"
+p702 "19:05, inside the window: a nudge with the owner's own reason" "$(val "$r" DECISION)/$(val "$r" WHY)" "NUDGE/You chose: manga after dinner."
+p702 "the plan lists the alarms the real build would set (7 days)" "$(val "$r" ALARMS)" "6"
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+hook --es test_p702 "open:nosim" > /dev/null; rituals_route 8
+adb exec-out screencap -p > smoke/p702-nudge.png; show_png p702-nudge
+r=$(hook --es test_p702 "clock:18:30"); p702 "18:30, before the window: quiet" "$(val "$r" HOLD)" "BEFORE_WINDOW"
+r=$(hook --es test_p702 "clock:21:30"); p702 "21:30: quiet hours" "$(val "$r" HOLD)" "QUIET_HOURS"
+r=$(hook --es test_p702 "clock:19:05,drive:1"); p702 "driving: held, the window stays open" "$(val "$r" HOLD)" "DRIVING"
+r=$(hook --es test_p702 "drive:0,notify:0"); p702 "notifications off: an in-app card only" "$(val "$r" DECISION)" "IN_APP"
+rituals_route 8; r=$(hook --es test_p702 "get"); p702 "opening the page keeps the what-if switches" "$(val "$r" DECISION)" "IN_APP"
+adb exec-out screencap -p > smoke/p702-inapp.png; show_png p702-inapp
+r=$(hook --es test_p702 "notify:1,fire"); p702 "Send marks today first, then a second one is quiet" "$(val "$r" FIRED)/$(val "$r" NUDGED_TODAY)/$(val "$r" HOLD)" "NUDGE/true/ALREADY_NUDGED"
+r=$(hook --es test_p702 "fire"); p702 "a duplicate alarm the same day does nothing" "$(val "$r" FIRED)" "ALREADY_NUDGED"
+r=$(hook --es test_p702 "reset,sample,add:QUICK:all:1140:1230,clock:19:05,nottoday"); p702 "Not today: quiet for the rest of the day" "$(val "$r" HOLD)" "SKIPPED_TODAY"
+# The full page, scrolled through, for the owner.
+hook --es test_p702 "reset,sample,add:QUICK:all:1140:1230,clock:19:05,open:sim" > /dev/null; rituals_route 8
+adb exec-out screencap -p > smoke/p702-page-0.png; show_png p702-page-0
+for i in 1 2 3 4 5 6; do adb shell input swipe 360 1200 360 300 600; sleep 2; adb exec-out screencap -p > "smoke/p702-page-$i.png"; show_png "p702-page-$i"; done
+adb shell wm size reset; adb shell wm density reset; sleep 3
+r=$(hook --es test_p702 "reset,load,get")
+p702 "nothing was posted (C09: the proof never notifies)" "$(val "$r" POSTED)" "$posted0"
+p702 "the owner's titles and logs are untouched (read only)" "$(val "$r" LIB)" "$lib0"
+p702 "the hero is untouched" "$(val "$r" HERO)" "$hero0"
+p702 "cleaned up for later sections" "$(val "$r" RITUALS)/$(val "$r" DECISION)/$(val "$r" SAMPLE)" "none/QUIET/false"
+check p702
+echo "P7-02 device checks failed: $p702_fail"
+crashes=$((crashes + p702_fail))
 fi
 if smoke_want "P4-SAFE"; then
 step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"
