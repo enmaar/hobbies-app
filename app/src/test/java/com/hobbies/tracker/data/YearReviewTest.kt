@@ -290,9 +290,12 @@ class YearReviewTest {
         assertTrue(YearReview.rewards(2026, folded, now, calendar).partial)
         assertTrue(YearReview.rewards(2025, folded, now, calendar).partial)
         assertFalse(YearReview.rewards(2027, folded, now, calendar).partial)
-        // A later fold that reached into the year marks it partial too (the checkpoint's own time does not move on a fold).
-        val laterFold = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2025, 1, 1), folded = 1000, foldedLast = at(2026, 3, 1)), entries = entries)
+        // A later fold: folded entries are older than the oldest kept one, so every year up to that entry's year is
+        // "at least" (foldedFirst/foldedLast are ledger seq numbers, never times; the checkpoint's own time does not move).
+        val laterFold = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2024, 1, 1), folded = 1000, foldedFirst = 1, foldedLast = 1000), entries = entries.sortedBy { it.at }.drop(1))
         assertTrue(YearReview.rewards(2026, laterFold, now, calendar).partial)
         assertFalse(YearReview.rewards(2027, laterFold, now, calendar).partial)
+        val allFolded = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2024, 1, 1), folded = 1000, foldedFirst = 1, foldedLast = 1000), entries = emptyList())
+        assertTrue(YearReview.rewards(2026, allFolded, now, calendar).partial)
     }
 }

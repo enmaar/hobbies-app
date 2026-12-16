@@ -339,7 +339,7 @@ object YearReview {
             count = paid.size,
             gold = paid.sumOf { it.d.earned }.coerceAtLeast(0),
             stickers = paid.sumOf { e -> e.d.stickers.values.filter { it > 0 }.sum() },
-            partial = cp != null && (dayOf(cp.at).year >= year || (cp.folded > 0 && cp.foldedLast > 0 && dayOf(cp.foldedLast).year >= year)),
+            partial = cp != null && (dayOf(cp.at).year >= year || (cp.folded > 0 && (ledger.entries.firstOrNull()?.let { dayOf(it.at).year >= year } ?: true))),
         )
     }
 
