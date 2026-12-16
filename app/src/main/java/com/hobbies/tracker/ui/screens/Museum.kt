@@ -78,7 +78,9 @@ import com.hobbies.tracker.ui.components.HCard
 import com.hobbies.tracker.ui.components.Note
 import com.hobbies.tracker.ui.components.SwitchRow
 import com.hobbies.tracker.ui.theme.C
+import com.hobbies.tracker.rpg.CollectionBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
@@ -87,7 +89,7 @@ import java.util.Locale
 
 /**
  * P6-08 (save-free part of P6-08+09; D261, D264 A "list + timeline first, with a walk-in room", D265): the museum. It
- * replaces the Hall of Fame where [Museum.enabled] (Hobbies Test until the P6-08+09 switch-on) and READS only what is
+ * replaces the Hall of Fame where [Museum.enabled] (both apps since the P6-08+09 switch-on) and READS only what is
  * saved: titles, logs, the hero (runs, encounters, ledger, wardrobe, companions, cards) and the story's spoiler-wall view.
  * It writes, pays, claims and stores nothing; filters and spoiler mode live only on this screen.
  */
@@ -158,7 +160,7 @@ object MuseumUi {
 
     /** The catalog file, read once (a broken file shows no sets instead of breaking the museum). */
     @Volatile private var catalog: List<Collections.Set>? = null
-    fun catalog(ctx: android.content.Context): List<Collections.Set> = catalog ?: runCatching {
+    fun catalog(ctx: android.content.Context): List<Collections.Set> = Collections.shipped.ifEmpty { null } ?: catalog ?: runCatching {
         Collections.sets(Collections.parse(ctx.assets.open(Collections.ASSET).bufferedReader().use { it.readText() }))
     }.getOrElse { emptyList() }.also { catalog = it }
 }
@@ -216,6 +218,7 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
         return
     }
     val list = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(MuseumUi.scrollTo) { if (MuseumUi.scrollTo >= 0) list.scrollToItem(MuseumUi.scrollTo) }
     // The journal's loaded rows: keyset pages of 100 by (time, source id) (B39-T01).
     val now = remember(d) { System.currentTimeMillis() }
@@ -235,7 +238,7 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
                 MuseumUi.Tab.JOURNAL -> journalItems(d, jRows, jShown) { MuseumUi.journalCount = jShown.size + PAGE }
                 MuseumUi.Tab.GALLERIES -> galleryItems(d)
                 MuseumUi.Tab.CODEX -> codexItems(d.story)
-                MuseumUi.Tab.COLLECTIONS -> collectionItems(d.sets)
+                MuseumUi.Tab.COLLECTIONS -> collectionItems(d.sets, d.hero) { off -> scope.launch { ctx.rpgStore.setCollectionsOff(off) } }
             }
         }
     }
@@ -577,34 +580,56 @@ private fun CodexEntry(text: String) {
 
 // ------------------------------------------------------------------------------------------------ collections
 
-private fun LazyListScope.collectionItems(sets: List<Collections.Progress>) {
+private fun LazyListScope.collectionItems(sets: List<Collections.Progress>, hero: RpgState?, onOff: (Boolean) -> Unit) {
+    val sr = hero?.stable
+    val off = sr?.collectionsOff == true
     item(key = "stop") {
         MSection("🏺 Collections", "Permanent sets: start or finish them any time. No deadline, no season, nothing to miss.")
-        Note("Collection rewards and village monuments arrive with the collection update; your progress already counts.", Modifier.padding(horizontal = 16.dp))
+        // P6-09 (D263, D430, D265): what a set pays, whether the rewards are running, and the opt-out.
+        Note(
+            when {
+                hero == null -> "Make your hero to earn collection rewards; your progress already counts."
+                off -> "Collections are off: progress is hidden and nothing new is earned. Everything you earned stays."
+                !CollectionBook.active(sr!!) -> "Collection rewards start the next time your hero saves. Sets you finished before then get their monument, not the reward."
+                else -> "A finished set pays a one-time gold gift (150, 300 or 500 by its size) and a title, and raises its monument for good. Sets finished before ${dateFmt.format(java.time.Instant.ofEpochMilli(sr.collectionsFrom).atZone(java.time.ZoneId.systemDefault()))} keep their monument without the reward."
+            },
+            Modifier.padding(horizontal = 16.dp),
+        )
+        if (hero != null) Box(Modifier.padding(horizontal = 16.dp)) {
+            com.hobbies.tracker.ui.components.SwitchRow("Collections", "Track sets and earn their rewards", checked = !off) { onOff(!it) }
+        }
     }
-    if (sets.isEmpty()) item(key = "snone") { Note("No collections yet.", Modifier.padding(16.dp)) }
-    items(sets, key = { "set:" + it.set.def.slug }) { p -> CollectionRow(p) }
+    val shown = if (off) sets.filter { p -> sr?.let { CollectionBook.done(it, p.set.def.slug) } != null } else sets
+    if (shown.isEmpty()) item(key = "snone") { Note(if (off) "No finished collections yet." else "No collections yet.", Modifier.padding(16.dp)) }
+    items(shown, key = { "set:" + it.set.def.slug }) { p -> CollectionRow(p, sr?.let { CollectionBook.done(it, p.set.def.slug) }, hidden = off) }
 }
 
 @Composable
-private fun CollectionRow(p: Collections.Progress) {
+private fun CollectionRow(p: Collections.Progress, mark: com.hobbies.tracker.rpg.CollDone?, hidden: Boolean) {
+    val done = mark != null || p.complete
     HCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.set.def.name, color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text(p.set.def.blurb, color = C.Faint, fontSize = 12.sp)
             }
-            Text(if (p.complete) "✓ complete" else "${p.have.coerceAtMost(p.need)} / ${p.need}", color = if (p.complete) Gold else C.Muted, fontSize = 13.sp)
+            Text(if (done) "✓ complete" else if (hidden) "" else "${p.have.coerceAtMost(p.need)} / ${p.need}", color = if (done) Gold else C.Muted, fontSize = 13.sp)
         }
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(progress = { (p.have.toFloat() / p.need).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-            color = if (p.complete) Gold else Color(p.tier.color), trackColor = C.Line)
+        if (!hidden) {
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(progress = { if (done) 1f else (p.have.toFloat() / p.need).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = if (done) Gold else Color(p.tier.color), trackColor = C.Line)
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             buildString {
-                append(if (p.set.def.all) "Every one of ${p.need}" else "Milestones " + p.set.milestones.joinToString(" · ") { if (it <= p.have) "✓$it" else "$it" })
-                p.next?.let { append(" · next at ").append(it) }
-                append(" · monument: ").append(p.set.monument.label)
+                if (!hidden) {
+                    append(if (p.set.def.all) "Every one of ${p.need}" else "Milestones " + p.set.milestones.joinToString(" · ") { if (it <= p.have) "✓$it" else "$it" })
+                    p.next?.let { append(" · next at ").append(it) }
+                    append(" · ")
+                }
+                append("monument: ").append(p.set.monument.label)
+                if (mark != null) append(if (mark.paid) " · reward earned" else " · before records")
             },
             color = C.Faint, fontSize = 11.sp,
         )

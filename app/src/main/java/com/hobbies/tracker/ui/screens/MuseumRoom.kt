@@ -35,14 +35,14 @@ import com.hobbies.tracker.ui.theme.C
 /**
  * P6-08 (D264 A): the walk-in museum room. The HD-2D hall of the P6-08p proof (best-rated finishes on plinths, light
  * rays, dust; still at night, in the car and with reduced motion) and the monument plaza of the collections. Display
- * only. A monument stands here for a set that is complete NOW; the P6-09 save-chain build switches the source to the
- * saved completion marks (`colDone`), so a monument then never leaves again (design §3.3).
+ * only. D443 after P6-09: a monument stands for a set with a saved completion mark (`colDone`, never leaves again), and
+ * for a set that is complete now but not marked yet (marks pause while collections are off or before the start stamp).
  */
 @Composable
 internal fun MuseumRoom(items: List<Item>, hero: RpgState?, sets: List<Collections.Progress>, onLeave: () -> Unit) {
     BackHandler(onBack = onLeave)
     val t = museumMotionTime()
-    LaunchedEffect(sets) { MuseumUi.roomShown = true; MuseumUi.monuments = sets.count { it.complete } }
+    LaunchedEffect(sets, hero) { MuseumUi.roomShown = true; MuseumUi.monuments = sets.count { standing(it, hero) } }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0810))) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Box {
@@ -54,7 +54,7 @@ internal fun MuseumRoom(items: List<Item>, hero: RpgState?, sets: List<Collectio
             Text("The monument plaza", color = Color(0xFFFFE8A8), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
             Text("A monument rises for every collection you complete.", color = C.Faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(8.dp))
-            MonumentPlaza(sets, t)
+            MonumentPlaza(sets, hero, t)
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -62,5 +62,9 @@ internal fun MuseumRoom(items: List<Item>, hero: RpgState?, sets: List<Collectio
 
 /** The collections' monuments in the walk-in room (one plot per set; the shared scene of the P6-08p proof). */
 @Composable
-private fun MonumentPlaza(sets: List<Collections.Progress>, t: () -> Float) =
-    MonumentScene(sets.map { MonumentPlot(it.set.monument, it.tier, it.complete) }, t)
+private fun MonumentPlaza(sets: List<Collections.Progress>, hero: RpgState?, t: () -> Float) =
+    MonumentScene(sets.map { MonumentPlot(it.set.monument, it.tier, standing(it, hero)) }, t)
+
+/** D443: the saved mark keeps a monument standing (an Undo or a bigger set never takes it away). */
+internal fun standing(p: Collections.Progress, hero: RpgState?): Boolean =
+    p.complete || (hero != null && com.hobbies.tracker.rpg.CollectionBook.done(hero.stable, p.set.def.slug) != null)

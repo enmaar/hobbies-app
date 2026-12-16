@@ -17,9 +17,10 @@ package com.hobbies.tracker.rpg
 object HeroSections {
     /**
      * The online hero's format (the `heroFormat` envelope key next to `summary`, never inside [RpgState], so no backup
-     * format change). 1 = P7-04a's field list. A missing `heroFormat` means 1.
+     * format change). 1 = P7-04a's field list. 2 = P6-09 (`stable.collectionsFrom`, `colDone`, `collectionsOff`, with
+     * backup format 29). A missing `heroFormat` means 1.
      */
-    const val HERO_FORMAT = 1
+    const val HERO_FORMAT = 2
 
     /** The envelope key. */
     const val FORMAT_KEY = "heroFormat"
@@ -65,7 +66,7 @@ object HeroSections {
         "golden", "tiers", "surpriseFloor", "surpriseDays", "sinceChest", "pityOwed", "migration", "dayRule", "dayRuleAt", "zones",
         "bosses", "runs", "runsFrom", "speedFrom", "undoShort", "favs", "looks", "modes", "assign", "raids", "questsFrom", "raidsFrom",
         "goals", "questFloor", "raidFloor", "winsFrom", "winsFloor", "encounters", "encountersFrom", "companions", "companionsFrom",
-        "giftsFrom").map { if (it in companionFields) Field(it, Policy.CUSTOM, Sent.YES, "Companions.forReplace") else Field(it, Policy.ONLINE, Sent.YES) }
+        "giftsFrom", "collectionsFrom", "colDone", "collectionsOff").map { if (it in companionFields) Field(it, Policy.CUSTOM, Sent.YES, "Companions.forReplace") else Field(it, Policy.ONLINE, Sent.YES) }
 
     /**
      * The one-source list (design §4.1, N2): these come from the online hero as one set, so claims, gold and the stamps

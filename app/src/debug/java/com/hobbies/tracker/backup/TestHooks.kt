@@ -424,6 +424,8 @@ object TestHooks {
         // P6-08p proof: the museum, read-only (see P608pHooks).
         "test_p608p" to { _, arg, out -> P608pHooks.step(arg, out) },
         "test_p608" to { app, arg, out -> P608Hooks.step(app, arg, out) },
+        // P6-08+09 save part: collection rewards, marks, opt-out and format 29 on the real hero (see P609Hooks).
+        "test_p609" to { app, arg, out -> P609Hooks.step(app, arg, out) },
         // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
         // P6-01a (save-free): the story engine on the real hero, in memory (see P601aHooks).

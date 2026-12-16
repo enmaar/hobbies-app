@@ -234,7 +234,7 @@ class P511Test {
         val st = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), seen = listOf("FFX:beta"), spoil = mapOf("FF9" to "hide"))) }
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(28, ok.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
+        assertEquals(29, ok.data.version) // P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-23 app refuses it", BackupCheck.inspect(text, true, current = 23) is Inspection.Ok)
         // An empty book is not written (older heroes stay byte-identical).

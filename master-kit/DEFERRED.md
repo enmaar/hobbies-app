@@ -991,3 +991,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-08: the device "kind filter narrows" check also passes with 0 rows; seed a boss row so it proves the filter.
 - P6-08: the P6-08p proof screen stays reachable by its test deep link `museum`; retire it at the switch-on.
 - P6-08: owned card-pack cards (P5-14b, no built-in set) are not shown in the museum's card gallery yet and no collection counts them; add them (via `PackCatalog`) before the switch-on.
+
+## P6-09 (collection rewards, save part, backup format 29), 2026-12-16 (for P6-05 world / P6-09 follow-ups)
+- D576: the unique collection card and display frame (D263 looks) need art through the one gateway and a G07 envelope; only the title ships now.
+- A title's finish time is its earliest known finish (item `finishedAt`, run records); editing a finish date by hand could move a pre-clock finish after the clock. Owner-only, small; consider locking dates before the clock.
+- The P6-05 world's village monuments (`bld:mon-<slug>`) should read `colDone` marks, like the museum's walk-in room.
+- Owned card-pack cards (P5-14b) still count in no collection (see "P6-08").

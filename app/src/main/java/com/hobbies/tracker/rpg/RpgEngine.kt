@@ -634,6 +634,9 @@ object Rpg {
             .plus(PackCatalog.setTitles(owned).map { (id, t, d) -> Title(id, t, d) })
             // P5-06a: family titles (display only; no number bonus, so any hobby can beat any boss).
             .plus(if (stable && Encounters.on(sr, now)) Encounters.titles(sr) else emptyList())
+            // P6-09 (D263 "looks"): a collection's title, from its completion mark (paid marks only: a set completed before
+            // the records started keeps its monument but earns nothing, design §3.3). A mark never leaves, so neither does it.
+            .plus(CollectionBook.titles(st, com.hobbies.tracker.museum.Collections.shipped))
 
         return Hero(
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),
@@ -750,6 +753,8 @@ object Rpg {
         if (st.stable.version >= Stable.VERSION) for (e in Encounters.paidWins(st.stable)) {
             out += RpgEvent(Encounters.winId(e), Encounters.WIN_KIND, g(100 * e.tier), 3 + st.perk(Perk.LOOT), "kill${e.tier}", "Defeated ${e.boss.name.ifEmpty { "your boss" }}", e.tier)
         }
+        // P6-09 (D262, D430): collection milestones crossed at or after `collectionsFrom`, once each (gold only on completion).
+        if (st.stable.version >= Stable.VERSION) out += CollectionBook.events(st, snap.items, com.hobbies.tracker.museum.Collections.shipped, ::g)
         // Quests and raids count from the day the hero was made. B03a: each day's quests are the ones fixed for it, and days
         // before the migration (or more than 35 days ago) are closed, so old days never pay out again.
         val clock = hero.clock
