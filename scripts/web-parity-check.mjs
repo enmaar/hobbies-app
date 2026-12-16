@@ -13,6 +13,7 @@ import * as len from "../web/lengths.js";
 import * as wn from "../web/whatnow.js";
 import * as stats from "../web/stats.js";
 import { planEdit, formOf, SEASON_REFUSED } from "../web/edit.js";
+import * as opsb from "../web/opsb.js";
 
 const fx = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases.json", import.meta.url), "utf8"));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -133,6 +134,40 @@ for (const c of f3.rows) {
 check("length not an object", len.whole({ id: 1, type: "GAME", hoursPlayed: 1, percent: 0, length: "x" }, T0), null);
 check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: false }), wn.bedtimeOf({ bedtimeHour: 23, bedtimeMinute: 5 })], [1350, null, 1385]);
 
-console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids)` : `${fail} FAILURES of ${ran}`);
+// P7-05b (Wave B, D465-D468): undo, correction (SET), your own length, its shape check and the top-of-Up-next plan,
+// against the shared cases the phone also runs (test-fixtures/p7-05b/cases.json, P705bFixtureTest).
+{
+  const b = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05b/cases.json", import.meta.url), "utf8"));
+  for (const c of b.undo) check(`undo: ${c.name}`, opsb.planUndo(c.cur, { before: c.before, after: c.after, logId: 1 }, c.logLive), c.expect);
+  for (const c of b.set) check(`set: ${c.name}`, opsb.canon(opsb.applySet(c.cur, c.set)), opsb.canon(c.expect));
+  for (const c of b.lengths) check(`length: ${c.name}`, opsb.manualLength(c.minutes, c.now, c.prev), c.expect);
+  for (const c of b.clears) check(`clear: ${c.name}`, opsb.clearManual(c.cur), c.expect);
+  for (const c of b.shapes) check(`length shape: ${c.name}`, opsb.lengthOk(c.value), c.ok);
+  for (const c of b.top) check(`top: ${c.name}`, opsb.planTop(c.queue, c.pick), c.expect);
+  // ChatGPT closeout F05: correction numbers at the edges (the phone reads every accepted one: P705bFixtureTest).
+  for (const c of b.progress) { check(`correction number: ${c.name}`, opsb.progressOk(c.set), c.ok); check(`correction row: ${c.name}`, opsb.canon(opsb.applySet({ ...c.row, chapter: 15 }, c.set)), opsb.canon(c.row)); }
+  // Web-only pieces.
+  check("undo window", [opsb.undoOpen(0, 0), opsb.undoOpen(0, opsb.UNDO_MS), opsb.undoOpen(0, opsb.UNDO_MS + 1), opsb.undoOpen(10, 5), opsb.undoOpen(undefined, 5)], [true, true, false, false, false]);
+  check("typed length", [opsb.typedMinutes("", ""), opsb.typedMinutes("2", "30"), opsb.typedMinutes("", "45"), opsb.typedMinutes("1.5", ""), Number.isNaN(opsb.typedMinutes("-1", ""))], [null, 150, 45, 90, true]);
+  const base = { id: 1, title: "A", chapter: 3, lastActivityAt: 5, note: null };
+  check("edit spec: plain edit is no operation", opsb.needsOp(opsb.editSpec(base, { ...base, title: "B" })), false);
+  check("edit spec: correction", opsb.editSpec(base, { ...base, chapter: 9, note: "n" }), { changes: { note: "n" }, set: { chapter: 9, minutesLeft: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, lastActivityAt: 5, achievementPct: null }, length: null });
+  check("edit op: changes + set on the online title, newer other fields kept", opsb.planEditOp({ ...base, chapter: 4, rating: 5 }, { changes: { note: "n" }, set: { chapter: 9 }, now: 1 }).after,
+    { id: 1, title: "A", chapter: 9, lastActivityAt: null, note: "n", rating: 5, hoursPlayed: 0, percent: 0, season: 1, episode: 0 });
+  // Review A L2: a missing progress field becomes the phone's default, never a null the phone can't read.
+  check("progress defaults", opsb.progressOf({ chapter: 3 }), { chapter: 3, minutesLeft: null, hoursPlayed: 0, percent: 0, season: 1, episode: 0, lastActivityAt: null, achievementPct: null });
+  check("edit op: an unreadable length is never edited here", !!opsb.planEditOp({ ...base, length: { minutes: "x" } }, { length: { minutes: 60 }, now: 1 }).refused, true);
+  check("edit op: length on the online title keeps its look-up", opsb.planEditOp({ ...base, length: { minutes: 50, source: "igdb" } }, { length: { minutes: 60 }, now: 7 }).after.length,
+    { minutes: 60, source: "manual", confidence: "HIGH", at: 7, found: { minutes: 50, source: "igdb" } });
+  // ChatGPT closeout F01: "Clear mine" on what is online now: nothing of yours left = nothing changed (a look-up stays).
+  check("edit op: clear when your own length is already gone keeps the online look-up", opsb.planEditOp({ ...base, length: { minutes: 50, source: "igdb" } }, { length: { clear: true }, now: 7 }).refused, opsb.CLEARED_ELSEWHERE);
+  check("edit op: clear on 'unknown' writes nothing", opsb.planEditOp({ ...base, length: {} }, { length: { clear: true }, now: 7 }).refused, opsb.CLEARED_ELSEWHERE);
+  check("edit op: clear with another edit keeps the online length", opsb.planEditOp({ ...base, length: { minutes: 50, source: "igdb" } }, { changes: { note: "n" }, length: { clear: true }, now: 7 }).after.length, { minutes: 50, source: "igdb" });
+  check("edit op: clear of your own length goes back to its look-up", opsb.planEditOp({ ...base, length: { minutes: 9, source: "manual", found: { minutes: 50, source: "igdb" } } }, { length: { clear: true }, now: 7 }).after.length, { minutes: 50, source: "igdb" });
+  check("edit op: a correction the phone can't hold is refused", opsb.planEditOp(base, { set: { chapter: 2 ** 31 }, now: 1 }).refused, opsb.NOT_STORABLE);
+  check("three-way: another title", opsb.threeWay({ id: 1 }, { id: 1 }, { id: 2 }), null);
+}
+
+console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids, Wave B ops)` : `${fail} FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;
 await import("./connector-check.mjs");

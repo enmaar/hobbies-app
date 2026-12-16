@@ -92,6 +92,7 @@ import java.io.File
  *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
+ *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-01a: test_p601a get | on | on:all | run | off (story engine on the real hero, in memory; see P601aHooks)
@@ -418,6 +419,8 @@ object TestHooks {
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
         // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
+        // P6-04a: characters talk on the real Hero screen (see P604aHooks).
+        "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {
