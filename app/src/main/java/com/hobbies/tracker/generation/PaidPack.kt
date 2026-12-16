@@ -10,10 +10,11 @@ import java.util.zip.ZipFile
  * P5-05b / P5-07b / P5-08b preparation (D375): a **paid picture pack** holds the owner-approved lab pictures of one set
  * (wardrobe looks, boss stages, companion looks + piece sheets), already cut out (D318) by `scripts/paid-pack.py` on a
  * private machine, each with the exact paid file's hash from its lab run's provenance record. The pictures never enter
- * the public repository (D376); the owner imports a pack file.
+ * the public repository (D317 route; owner card D376 pending); the owner imports a pack file.
  *
  * This file only READS and CHECKS a pack: nothing is stored, nothing touches the save, backups, sync or IDs. The import
- * into the app's picture library is the RISKY follow-up batch. Pure JVM (unit-tested); a phone check of the decoded
+ * into the app's picture library is the RISKY follow-up batch, which also pins the exact approved slot list here
+ * (today only the private builder pins it; this reader checks each set's shape: both boss stages, look + four sheets). Pure JVM (unit-tested); a phone check of the decoded
  * pictures comes in as [decodes]. A whole pack can be 60+ MB, so it is read from a [ZipFile] (random access): every
  * picture is streamed and checked once here, and the preview reads one picture at a time with [bytes] (checked again).
  */

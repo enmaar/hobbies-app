@@ -56,7 +56,12 @@ the public app is the owner's card D376 (recommended: keep private, import a pac
 - Emulator: targeted run `[smoke-only:P5-PAID]` (core set + the new section) — see the PR checks.
 
 ## Reviews
-Two fresh-context reviewers (rule 19, R1–R6 checklist D319), one round (LOW-RISK, D199): see the PR body.
+Two fresh-context reviewers (rule 19, R1–R6 checklist D319), one round (LOW-RISK, D199): **A 9.3, B 9.3** (both ACCEPT
+WITH MINOR FOLLOW-UP; no data-loss, restore, privacy or security finding). Fix list applied without a second round:
+D376 cited as pending (not decided); D375 names the green-keyed basilisk repaint; provenance hashes must be real
+SHA-256 values (self-test case added); preview Clear waits for a running check and resets the error; two labels.
+**For the RISKY import batch:** pin the exact approved slot list in `PaidPack.problem` for real packs (today only the
+private builder pins it).
 
 ## Owner phone steps (optional, Hobbies Test)
 Settings › About & diagnostics › Paid pictures preview › Open a pack file › pick `paid-boss.zip` (then

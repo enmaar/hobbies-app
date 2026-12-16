@@ -104,7 +104,7 @@ object PaidPreview {
             result.fold({ (p, t) ->
                 pack = p; thumbs = t; error = null; source = what; drawn.clear()
             }, { e ->
-                clear(c)
+                forget(c)
                 error = when (e) {
                     is java.io.IOException -> e.message ?: "This picture pack couldn't be read."
                     is OutOfMemoryError -> "This picture pack is too large for this phone."
@@ -116,8 +116,10 @@ object PaidPreview {
         } finally { busy = false }
     }
 
-    /** Forgets the shown pack and deletes the cached copy. */
-    fun clear(c: Context) {
+    /** Forgets the shown pack (and its last error) and deletes the cached copy; waits for a running check. */
+    suspend fun clear(c: Context) = lock.withLock { forget(c); error = null }
+
+    private fun forget(c: Context) {
         pack = null; thumbs = emptyMap(); source = ""; drawn.clear()
         staged(c).delete()
     }
@@ -169,7 +171,7 @@ fun LazyListScope.paidPreviewItems() {
                 }
                 else -> Note("No pack shown.")
             }
-            if (PaidPreview.pack != null && !PaidPreview.busy) SecondaryButton("Clear", { PaidPreview.clear(ctx) }, Modifier.fillMaxWidth())
+            if (PaidPreview.pack != null && !PaidPreview.busy) SecondaryButton("Clear", { scope.launch { PaidPreview.clear(ctx) } }, Modifier.fillMaxWidth())
         }
     }
     val p = PaidPreview.pack ?: return
@@ -177,7 +179,7 @@ fun LazyListScope.paidPreviewItems() {
     PaidPack.bosses(m).forEach { (kind, slots) ->
         item(key = "boss-$kind") {
             HCard {
-                CardTitle(kind.split('-').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }, "Stage 1 and the damaged stage 2")
+                CardTitle(kind.split('-').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }, "Stage 1, then stage 2 (battle-worn)")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     slots.forEach { s -> PackPicture(s, Modifier.weight(1f), 2f / 3f) }
                 }
@@ -187,7 +189,7 @@ fun LazyListScope.paidPreviewItems() {
     PaidPack.companions(m).forEach { (id, slots) ->
         item(key = "companion-$id") {
             HCard {
-                CardTitle("Companion $id", "The four forms, then each form's piece sheet (outlines = the pieces the rig will move)")
+                CardTitle("Companion $id", "The look (all four forms), then each form's piece sheet (outlines = the pieces the rig will move)")
                 slots.forEach { s -> PackPicture(s, Modifier.fillMaxWidth(), 1.5f, pieces = p.picture(s).pieces, px = p.picture(s).width to p.picture(s).height) }
             }
         }

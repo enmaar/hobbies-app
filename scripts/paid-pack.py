@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Paid picture packs (P5-05b / P5-07b / P5-08b prep, D375): cut-outs + packs from the owner's decrypted lab pictures.
 
-Runs only on a private machine: the pictures and the packs never enter this public repository (D317 route, D376).
+Runs only on a private machine: the pictures and the packs never enter this public repository (D317 route; owner card D376 pending).
 Input: the decrypted lab pictures (`<key>.png`, exactly as the lab run wrote them) and each run's `paid-provenance.json`
 (decrypted from the same encrypted log). Output: one zip per set (`paid-wardrobe.zip`, `paid-boss.zip`,
 `paid-companion.zip`) that the app reads with `generation/PaidPack.kt`: `manifest.json` + flat PNG files.
@@ -20,7 +20,9 @@ Every step is deterministic: the same inputs give byte-identical packs (fixed zi
   python3 scripts/paid-pack.py --self-test [--fixture <zip>]
 Needs Pillow and numpy.
 """
-import argparse, hashlib, io, json, os, struct, sys, tempfile, zipfile
+import argparse, hashlib, io, json, os, re, struct, sys, tempfile, zipfile
+
+HEX = re.compile(r"[0-9a-f]{64}")
 
 FORMAT = 1
 KIND = "hobbies-paid-pack"
@@ -224,7 +226,9 @@ def load_provenance(provs):
         for o in prov.get("outputs", []):
             if not isinstance(o, dict) or not o.get("key"):
                 raise ValueError("a provenance output without a key")
-            if o.get("journalSha256") != o.get("fileSha256") or not str(o.get("fileSha256", "")).strip():
+            if not all(isinstance(o.get(h), str) and HEX.fullmatch(o[h]) for h in ("fileSha256", "journalSha256")):
+                raise ValueError(f"{o.get('key')}: the provenance record has no proper SHA-256")
+            if o.get("journalSha256") != o.get("fileSha256"):
                 raise ValueError(f"{o.get('key')}: the file is not what the journal recorded")
             k = (prov["variant"], o["key"])
             if k in made and made[k]["fileSha256"] != o["fileSha256"]:
@@ -429,6 +433,8 @@ def self_test():
         with_raw(b.getvalue(), why)
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
     # 5. Provenance records of the wrong kind.
+    nohash = json.loads(json.dumps(provs["p5-05b-r1"])); del nohash["outputs"][0]["fileSha256"]; del nohash["outputs"][0]["journalSha256"]
+    assert "proper SHA-256" in refuses("no hashes", lambda: build([raw], [nohash], ["wardrobe"], out))
     refuses("other provenance kind", lambda: build([raw], [dict(provs["p5-05b-r1"], kind="p5-04b-provenance")], ["wardrobe"], out))
     # 6. Only approved slots exist: 3 wardrobe, 12 bosses (6 x 2 stages), 6 companions x (look + 4 forms).
     assert len(APPROVED) == 45 and len(GREEN_KEYED) == 13
