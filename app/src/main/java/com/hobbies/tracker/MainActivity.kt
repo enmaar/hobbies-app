@@ -1,6 +1,7 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package com.hobbies.tracker
 
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
@@ -157,7 +158,7 @@ class MainActivity : ComponentActivity() {
         if (id > 0) pendingItem = id
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            it == "week" || it == "library" || it == "releases" || it == "habits" || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            it == "week" || it == "library" || it == "releases" || it == "habits" || (it == "yearproof" && BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -180,11 +181,23 @@ class MainActivity : ComponentActivity() {
             quickFromShare = false
             pendingQuick = com.hobbies.tracker.ui.screens.QuickAddSession.start(com.hobbies.tracker.net.ShareInput(emptyList()), Moment.QUICK)
         }
-        intent.data?.takeIf { it.scheme == "hobbies" && it.host == "login" }?.let { uri ->
-            lifecycleScope.launch {
-                val msg = runCatching { cloud.auth.handleRedirect(uri) }
-                    .fold({ "Signed in to your online profile ✓" }, { it.message ?: "Sign-in didn't work" })
-                android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_LONG).show()
+        intent.data?.takeIf { it.scheme == com.hobbies.tracker.BuildConfig.LOGIN_SCHEME && it.host == "login" }?.let { uri ->
+            // App-wide scope: the server exchange must not be cut off when this screen is rebuilt (for example on rotation).
+            val app = applicationContext
+            app.appScope.launch {
+                val msg = try {
+                    app.cloud.auth.handleRedirect(uri); "Signed in to your online profile ✓"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: com.hobbies.tracker.cloud.CloudError) {
+                    e.message ?: com.hobbies.tracker.cloud.LoginLink.GENERIC
+                } catch (e: Exception) {
+                    com.hobbies.tracker.system.CrashLog.error(app, "signin-link", com.hobbies.tracker.cloud.LoginLink.forLog(e))
+                    com.hobbies.tracker.cloud.LoginLink.GENERIC
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         }
         setIntent(Intent(this, MainActivity::class.java))
@@ -346,6 +359,9 @@ class MainActivity : ComponentActivity() {
             },
         ) { pad ->
             // B16: short screen changes that follow the Motion choice (see NavMotion); none with Motion Off.
+            // P5-12 (B33-T04): title covers grow from their card into the detail page (FULL motion only; see Cover).
+            androidx.compose.animation.SharedTransitionLayout {
+            androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalSharedCovers provides this) {
             NavHost(
                 nav, startDestination = startRoute,
                 enterTransition = { com.hobbies.tracker.ui.fx.NavMotion.enter(motion, this) },
@@ -353,13 +369,17 @@ class MainActivity : ComponentActivity() {
                 popEnterTransition = { com.hobbies.tracker.ui.fx.NavMotion.popEnter(motion, this) },
                 popExitTransition = { com.hobbies.tracker.ui.fx.NavMotion.popExit(motion, this) },
             ) {
-                composable("home") { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
-                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }) }
+                composable("home") { androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
+                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }) } }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
-                    LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                    androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                    }
                 }
-                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }) }
+                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("yearproof") }) }
+                // P6-10 proof (Hobbies Test only): the year in review, read only.
+                composable("yearproof") { com.hobbies.tracker.ui.screens.YearReviewProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
                 composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
                 composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
                 // P6-08p: the museum proof, Hobbies Test only (the screen draws nothing and the deep link is refused in the real app).
@@ -382,7 +402,9 @@ class MainActivity : ComponentActivity() {
                         onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HABITS) })
                 }
                 composable("item/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    DetailScreen(it.arguments!!.getLong("id"), state, onBack = { nav.popBackStack() }, onFindInfo = { id -> nav.navigate("add?moment=QUICK&attach=$id") })
+                    androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
+                        DetailScreen(it.arguments!!.getLong("id"), state, onBack = { nav.popBackStack() }, onFindInfo = { id -> nav.navigate("add?moment=QUICK&attach=$id") })
+                    }
                 }
                 composable(
                     "add?moment={moment}&attach={attach}",
@@ -412,6 +434,8 @@ class MainActivity : ComponentActivity() {
                     val text = remember { pendingShare.orEmpty().also { pendingShare = null } }
                     BulkScreen(m, text, state, onBack = { nav.popBackStack() })
                 }
+            }
+            }
             }
             if (state.showWhatNow) WhatNowSheet(state, ::openItem) { state.showWhatNow = false }
             PromptDialog(state, onChooseOther = ::library)

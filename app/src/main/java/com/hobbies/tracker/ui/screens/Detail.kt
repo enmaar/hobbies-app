@@ -110,12 +110,23 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     var linkDialog by remember { mutableStateOf(false) }
     var confirmReplay by remember { mutableStateOf(false) }
     var eraseHistory by remember { mutableStateOf(false) }
+    // P5-09 (D218): the Abandon confirmation names the title's companion (Cancel changes nothing).
+    var confirmAbandon by remember { mutableStateOf<Pair<com.hobbies.tracker.rpg.CompanionRec, com.hobbies.tracker.rpg.MarkGuard.Token?>?>(null) }
+    var mihonSheet by remember { mutableStateOf(false) } // P7-03
     val heroState by ctx.rpgStore.state.collectAsState()
     val i = item ?: run {
         Box(Modifier.fillMaxSize().background(C.Bg))
         return
     }
     val accent = i.moment.accent
+    // P5-09: abandoning a title whose companion is alive asks first; without one it moves as before.
+    fun abandon() {
+        val c = heroState.stable.companions[i.id.toString()]
+        // Verification r1: a hero that can't change now (read-only, restore) gets the plain move; the companion waits.
+        if (ctx.rpgStore.canChangeIdentity() && com.hobbies.tracker.rpg.Companions.active(heroState.stable) && c != null && com.hobbies.tracker.rpg.Companions.drawable(c) && !com.hobbies.tracker.rpg.Companions.fallen(c))
+            confirmAbandon = c to ctx.rpgStore.identityToken()
+        else state.moveTo(i, Place.ABANDONED)
+    }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -124,7 +135,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 Cover(i, Modifier.fillMaxSize(), fallbackUrl = i.bannerUrl, emojiSize = 64)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Bg.copy(alpha = 0.55f), C.Bg.copy(alpha = 0.75f), C.Bg))))
                 Row(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalAlignment = Alignment.Bottom) {
-                    Cover(i, Modifier.width(120.dp).height(172.dp).glow(accent, 18.dp, 0.5f).clip(RoundedCornerShape(18.dp)), emojiSize = 40)
+                    Cover(i, Modifier.width(120.dp).height(172.dp).glow(accent, 18.dp, 0.5f).clip(RoundedCornerShape(18.dp)), emojiSize = 40, shared = true)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${i.moment.emoji}  ${i.moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent)
@@ -199,7 +210,9 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                     }
                 }
                 if (!i.setAside) i.moment.externalAppName()?.let { name ->
-                    ActionRow(Icons.AutoMirrored.Filled.OpenInNew, "Open in $name", accent) { state.openExternal(i.moment, settings, i) }
+                    ActionRow(Icons.AutoMirrored.Filled.OpenInNew, "Open in $name", accent) {
+                        if (i.moment == Moment.QUICK) mihonSheet = true else state.openExternal(i.moment, settings, i)
+                    }
                 }
 
                 // P4-03 (D102): a switched-off moment (Kobo) gets no current pick or Up next: those actions wait until it is on.
@@ -212,7 +225,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                 ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 ActionRow(Icons.Filled.Pause, "Pause (put on hold, keep your place)", C.Text) { state.hold(i) }
                                 // B18: stopping on purpose is not the same as pausing; progress and history stay.
-                                ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { abandon() }
                                 // B21 (D66): a manga or show that is still running: wait for more instead of finishing.
                                 if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                             }
@@ -242,7 +255,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                 else -> {
                                     if (canPick) ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
                                     if (canPick) ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
-                                    ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                    ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { abandon() }
                                     if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 }
@@ -318,6 +331,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     }
 
     if (linkDialog) com.hobbies.tracker.sync.LinkDialog(i, onDismiss = { linkDialog = false })
+    if (mihonSheet) MihonSheet(i, settings, state, onDismiss = { mihonSheet = false })
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -336,6 +350,17 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
         dismissButton = { TextButton(onClick = { confirmDelete = false; eraseHistory = false }) { Text("Keep") } },
         containerColor = C.Surface2,
     )
+
+    confirmAbandon?.let { (c, token) ->
+        AlertDialog(
+            onDismissRequest = { confirmAbandon = null },
+            title = { Text("Abandon ${i.title}?") },
+            text = { Text("${c.name} will fall and rest in the memorial for good. If you ever pick ${i.title} up again, ${c.name} comes back. Your progress, history and rewards stay.") },
+            confirmButton = { TextButton(onClick = { confirmAbandon = null; state.abandonWithFall(i, token) }) { Text("Abandon", color = Color(0xFFFF6B6B)) } },
+            dismissButton = { TextButton(onClick = { confirmAbandon = null }) { Text("Cancel") } },
+            containerColor = C.Surface2,
+        )
+    }
 
     if (confirmReplay) {
         val word = com.hobbies.tracker.ui.replayWord(i)
@@ -466,5 +491,55 @@ private fun NumberField(label: String, value: Int?, onChange: (Int?) -> Unit) {
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.width(150.dp),
+    )
+}
+
+/**
+ * P7-03 (D275 A, design §3): "Open in Mihon". An optional source link (never pre-filled from the clipboard, never stored:
+ * it lives only while this dialog is open) or the exact title. Mihon can't be asked to add or download, so the hint
+ * tells the owner what to tap there. The QUICK pick, its Up next and on-hold titles with an empty link keep today's library opener.
+ */
+@Composable
+private fun MihonSheet(i: Item, settings: Settings, state: AppState, onDismiss: () -> Unit) {
+    val pkg = settings.mihonPackage
+    val ctx = LocalContext.current
+    var link by remember { mutableStateOf("") }
+    var missing by remember { mutableStateOf(false) }
+    if (missing) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Mihon isn't installed") },
+            text = { Text("Install Mihon, then try again. If you use a Mihon fork, put its package name in Settings › Apps.") },
+            confirmButton = { TextButton(onClick = {
+                onDismiss()
+                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.hobbies.tracker.system.AppLinks.MIHON_SITE)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) { Text("Mihon site") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+            containerColor = C.Surface2,
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Open ${i.title} in Mihon") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.hobbies.tracker.ui.components.Field(link, { link = it }, "Source link (optional)", suggestions = false)
+                Text("In Mihon, tap Add to library, then Download. No result? Open again with the link empty for a title search.", color = C.Muted, fontSize = 13.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            val target = com.hobbies.tracker.system.MihonTarget.of(link, i.title)
+            val owned = i.status == Status.ACTIVE || i.status == Status.UP_NEXT || i.status == Status.ON_HOLD
+            val route = com.hobbies.tracker.system.MihonTarget.route(link, owned, com.hobbies.tracker.system.Launcher.isInstalled(ctx, pkg))
+            link = ""
+            com.hobbies.tracker.system.MihonOpener.cancel()
+            if (route == com.hobbies.tracker.system.MihonTarget.Route.MISSING) { missing = true; return@TextButton }
+            if (route == com.hobbies.tracker.system.MihonTarget.Route.HELPER) { onDismiss(); state.openExternal(i.moment, settings, i); return@TextButton }
+            val r = com.hobbies.tracker.system.AppLinks.openInMihon(ctx, pkg, target, i.title)
+            if (r.result == com.hobbies.tracker.system.AppLinks.MihonResult.MISSING) missing = true else onDismiss()
+        }) { Text("Open", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = C.Surface2,
     )
 }

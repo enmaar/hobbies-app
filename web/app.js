@@ -1,13 +1,27 @@
 // Hobbies web version: the same online profile as the phone, updated live both ways.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { gameDay, zoneAt } from "./dayrules.js";
+import { gameDay, zoneAt, calendarDay } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
 import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
 import { makeProfile, PAGE_SELECT } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
 import { newWebId } from "./ids.js";
+import { withRowId } from "./rowid.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
+// P7-05a (T1-T4, T13-T15): the phone's look, Library rules, duplicate check and session history (checked in CI against
+// the phone's own results: test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
+import { uiFromPrefs, visibleMoments, ACCENT_COLOR, TEXT_SCALE } from "./look.js";
+import * as Lib from "./library.js";
+import { parse as parseTags, label as tagLabel, inUse as tagsInUse, withTags, STARTERS as TAG_STARTERS } from "./tags.js";
+import { sessionText, sessionsOf, lastDays } from "./history.js";
+// P7-05a2 (T6 show, T8, T9, T16): the phone's lengths, What now and Stats rules (shared cases: web-cases-2.json).
+import * as Len from "./lengths.js";
+import * as WN from "./whatnow.js";
+import * as Stats from "./stats.js";
+import { outMoments } from "./look.js";
+// P7-05a3/c closeout (F02-F04): the editor saves only what you changed, on the confirmed title, in the same profile.
+import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
 const $app = document.getElementById("app");
@@ -34,7 +48,15 @@ const TYPE_LABEL = { AUDIOBOOK: "Audiobook", MANGA: "Manga", EBOOK: "E-book", GA
 const PLUS_LABEL = { AUDIOBOOK: "+1 chapter", MANGA: "+1 chapter", EBOOK: "+5%", GAME: "+1 hour", ANIME: "+1 episode", SERIES: "+1 episode" };
 const STATUS_LABEL = { ACTIVE: "Current pick", UP_NEXT: "Up next", ON_HOLD: "On hold", FINISHED: "Finished" };
 
-const state = { session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "" };
+const state = {
+  session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "",
+  // P7-05a: Library filters (the phone's groups; AND between groups, OR inside one) and its two views.
+  lib: { moment: null, places: [], types: [], lengths: [], platforms: [], tags: [], favoritesOnly: false, sort: "SMART", view: "titles" },
+  tabChosen: false, // the phone's start tab is used until you pick a tab here
+  shared: Lib.sharedTitle(new URLSearchParams(location.search)), // P7-05a (T14): a title shared to the installed web app
+};
+// The share is read once; the address bar is cleaned so a reload or a bookmark never adds it again.
+if (state.shared != null) history.replaceState(null, "", location.pathname + location.hash);
 
 // P4-06 (D126): new titles and sessions get random numbers from 2^52 up (never the same as any number made before).
 function newId() { return newWebId(); }
@@ -102,9 +124,16 @@ function goLive() {
 
 // ------------------------------------------------------------------ actions (same rules as the phone)
 
+// P7-05a3/c closeout (F03): a title as last confirmed online (the save base), never the screen's copy with a +1 that is
+// still being saved: an edit or a move planned on it can't save that +1 without its session.
+function confirmedOf(x) {
+  const c = seen.get(`item:${x.id}`);
+  return c && !c.deleted ? c.data : x;
+}
+
 function demoteOthers(keep) {
   const front = Math.min(0, ...inMoment(keep.moment, "UP_NEXT").map((x) => x.queueOrder)) - 1;
-  return items().filter((x) => x.moment === keep.moment && x.status === "ACTIVE" && x.id !== keep.id).map((x) => ({ ...x, status: "UP_NEXT", queueOrder: front }));
+  return items().filter((x) => x.moment === keep.moment && x.status === "ACTIVE" && String(x.id) !== String(keep.id)).map((x) => ({ ...confirmedOf(x), status: "UP_NEXT", queueOrder: front }));
 }
 
 // B04a: a second +1 on the same title within 600 ms is a double tap, and a +1 still being saved blocks another one.
@@ -120,6 +149,7 @@ async function plusOne(id) {
   if (plan.refused === "AT_END") { toast(`${MOMENTS[i.moment].emoji} ${i.title} is already at the end. Mark it finished?`); return; }
   if (plan.refused) return;
   plusBusy.add(key); lastPlusAt.set(key, now);
+  const epoch = profile.epoch; // closeout F04: the +1 belongs to the profile it was tapped on
   let res;
   try {
     state.items.set(key, plan.after); render();
@@ -129,7 +159,7 @@ async function plusOne(id) {
       const logId = newId();
       const opId = newOpId("web:plus");
       return runOperation({
-        call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+        call: (args) => opCall(args, epoch),
         opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
         plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
         source: SOURCE,
@@ -145,12 +175,22 @@ async function plusOne(id) {
   toast(`${MOMENTS[i.moment].emoji} ${i.title}: ${progressText(state.items.get(key) ?? plan.after)}`);
 }
 
+// One operation call. P7-05a3 (T23): a newer title the server answers with (a conflict) is planned again by its row
+// number, also when that old row has no `id` field of its own (syncwrite.js matches the title by `data.id`).
+// Closeout (F04): bound to the save history the operation was planned on (opCallAt(epoch)).
+async function opCall(args, epoch = profile.epoch) {
+  const res = await write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash, epoch }).catch((e) => ({ status: "failed", message: e.message }));
+  if (!Array.isArray(res?.results)) return res;
+  return { ...res, results: res.results.map((r) => (r && r.data && (r.kind === "item" || r.kind === "log") ? { ...r, data: withRowId(r.kind, String(r.id), r.data, r.deleted) } : r)) };
+}
+
 async function makeActive(id) {
-  const i = state.items.get(String(id));
+  const i = state.items.get(String(id)); if (!i) return;
   // P4-03 (D104): no current pick in a switched-off moment.
   if (refusesPlace(state.prefs, i.moment, "ACTIVE")) { toast(offText(MOMENTS[i.moment].label)); return; }
   // B18 closeout F03: leaving Someday, Paused or Abandoned clears the shelf ("" so it syncs).
-  const u = withPlace({ ...i, startedAt: i.startedAt ?? Date.now(), finishedAt: null }, i, "ACTIVE");
+  const b = confirmedOf(i);
+  const u = withPlace({ ...b, startedAt: b.startedAt ?? Date.now(), finishedAt: null }, b, "ACTIVE");
   await saveItems([u, ...demoteOthers(u)]);
   toast(`${MOMENTS[i.moment].emoji} Now: ${i.title}`);
 }
@@ -159,7 +199,7 @@ async function makeActive(id) {
 // At Bedtime the next show is not started: it waits first in Up next (as on the phone, nothing starts by itself at night).
 // B17: the same rule on the phone now (D34 revised): the first Up next title becomes the current pick, nothing is opened.
 // Optional rating, note and favourite quote (B17) are saved with it and can be changed later in the title's editor.
-async function finish(id, rating, note, quote) {
+async function finish(id, rating, note, quote, epoch = profile.epoch) {
   const i = state.items.get(String(id)); if (!i) return;
   const now = Date.now();
   const plan = planFinish(i, now);
@@ -167,14 +207,14 @@ async function finish(id, rating, note, quote) {
   const done = { ...plan.after, rating: rating ?? i.rating, note: note ?? i.note, ...memQuote(quote, i) };
   const promote = promotesOnFinish(i.moment);
   // P4-03 closeout F06: a switched-off moment gets no new current pick (nor an Up next suggestion) when a title finishes.
-  const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items(), promote, now);
+  const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items().map(confirmedOf), promote, now); // closeout F03: confirmed titles
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.
   // P4-06 (D127): a FINISH log number taken online applies nothing; a fresh number and id are tried.
   const res = await withFreshIds(() => {
     const logId = newId();
     const opId = newOpId("web:finish");
     return runOperation({
-      call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+      call: (args) => opCall(args, epoch),
       opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
       plan: (cur) => {
         const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
@@ -201,7 +241,7 @@ async function moveInQueue(id, dir) {
   const to = dir === "top" ? 0 : idx + dir;
   if (to < 0 || to >= q.length || to === idx) return;
   q.splice(to, 0, q.splice(idx, 1)[0]);
-  await saveItems(q.map((x, n) => ({ ...x, queueOrder: n })).filter((x) => state.items.get(String(x.id)).queueOrder !== x.queueOrder));
+  await saveItems(q.map((x, n) => ({ ...confirmedOf(x), queueOrder: n })).filter((x) => state.items.get(String(x.id)).queueOrder !== x.queueOrder));
 }
 
 async function addTitle(title, moment, type, where) {
@@ -223,12 +263,12 @@ async function addTitle(title, moment, type, where) {
   toast(`Added ${i.title}. Your phone will fill in the cover.`);
 }
 
-async function removeItem(id) {
-  const i = state.items.get(String(id));
-  const logs = [...state.logs.values()].filter((l) => l.itemId === i.id);
+async function removeItem(id, epoch = profile.epoch) {
+  const i = state.items.get(String(id)); if (!i) return;
+  const logs = [...state.logs.values()].filter((l) => String(l.itemId) === String(i.id));
   state.items.delete(String(id)); logs.forEach((l) => state.logs.delete(String(l.id)));
   render();
-  await save("item", [{ id: i.id, data: i, deleted: true }]); // its sessions are deleted with it, in the same step
+  await save("item", [{ id: i.id, data: i, deleted: true }], { epoch }); // its sessions are deleted with it, in the same step
   logs.forEach((l) => state.logs.delete(String(l.id)));
   toast(`Removed ${i.title}`);
 }
@@ -244,9 +284,28 @@ function renderHeader() {
   if (el) { el.classList.toggle("on", state.live); el.textContent = state.live ? "Live" : "Connecting…"; }
 }
 
+// P7-05a (T1): the phone's look (accent, text size, density, covers, calm motion), read from the settings row. Read only:
+// the web never writes these fields.
+function applyLook() {
+  const ui = uiFromPrefs(state.prefs);
+  const root = document.documentElement;
+  root.style.setProperty("--violet", ACCENT_COLOR[ui.accent]);
+  // Text size: the whole page scales (zoom), like the phone's extra size on top of the system font size.
+  // Review F1: sizes in vw/vh inside a zoomed page grow with the zoom, so dialogs and the toast divide by --zoom (style.css).
+  document.body.style.zoom = TEXT_SCALE[ui.textSize] === 1 ? "" : String(TEXT_SCALE[ui.textSize]);
+  root.style.setProperty("--zoom", String(TEXT_SCALE[ui.textSize]));
+  document.body.dataset.density = ui.density;
+  document.body.dataset.covers = ui.covers ? "on" : "off";
+  document.body.dataset.motion = ui.motion;
+  // The phone's start tab, until a tab is picked here (Hero and Stats have no web tab yet: Now).
+  if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : ui.startTab === "STATS" ? "stats" : "now";
+  return ui;
+}
+
 function render() {
   if (!state.session) return renderLogin();
-  const tabs = [["now", "Now"], ["library", "Library"], ["settings", "Settings"]];
+  const ui = applyLook();
+  const tabs = [["now", "Now"], ["library", "Library"], ["stats", "Stats"], ["settings", "Settings"]];
   $app.innerHTML = `
     <header>
       <h1>Hobbies</h1>
@@ -254,11 +313,14 @@ function render() {
       <div class="grow"></div>
       <span class="live"></span>
     </header>
-    <main>${state.tab === "now" ? viewNow() : state.tab === "library" ? viewLibrary() : viewSettings()}</main>`;
+    <main>${state.tab === "now" ? viewNow(ui) : state.tab === "library" ? viewLibrary() : state.tab === "stats" ? viewStats() : viewSettings()}</main>`;
   renderHeader();
+  // P7-05a (T14): a title shared to the installed web app opens Add, filled in, once you are signed in.
+  // Only once the library is read, so the duplicate check sees every title.
+  if (state.shared != null && state.loaded) { const t = state.shared; state.shared = null; addDialog(null, t); }
 }
 
-function viewNow() {
+function viewNow(ui) {
   // B03b: "today" is the game day (04:00 to 04:00) in the phone's time zone, as on the phone.
   const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   // B04a: the daily goal counts DIFFERENT moments (as the phone does), not the number of logs.
@@ -266,10 +328,104 @@ function viewNow() {
   const done = momentsToday([...state.logs.values()], (t) => zoneAt(state.zones, t, tz), Date.now());
   const goal = state.prefs?.dailyGoal ?? 2;
   const streak = state.status?.streak?.current;
+  // P7-05a2 (T9, B13): the one-tap pick (the phone's Continue bar rule: Smart What now on = the ranker, off = the old
+  // suggestion); with Smart Home order its moment comes first, as on the phone.
+  const pick = quickPickNow(ui, tz);
+  const order = visibleMoments(ui, ui.homeOrder === "SMART" ? pick?.moment ?? null : null);
   return `
-    <p class="muted" style="margin-top:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
-    <div class="grid">${Object.entries(MOMENTS).filter(([key]) => !momentOff(state.prefs, key)).map(([key, m]) => momentCard(key, m)).join("")}</div>
+    <div class="row" style="margin:0 0 12px"><p class="muted" style="margin:0">Today: ${done} of ${goal} moments${streak != null ? ` · 🔥 ${streak}-day streak` : ""}</p>
+      <span style="flex:1"></span><button class="btn" id="whatnow">✨ What now?</button></div>
+    ${continueBar(pick, order)}
+    <div class="grid">${order.map((key) => momentCard(key, MOMENTS[key])).join("")}</div>
+    ${hiddenNote(ui)}
     ${heroCard()}`;
+}
+
+function quickPickNow(ui, tz) {
+  return WN.quickPick(items(), [...state.logs.values()], ui.smartWhatNow, outMoments(ui), WN.bedtimeOf(state.prefs), Date.now(), tz);
+}
+
+// The Continue bar: the pick's title, its next step and why, with +1. Left out when the first card already is that
+// moment (the phone hides the bar when the top card repeats it).
+function continueBar(pick, order) {
+  if (!pick || order[0] === pick.moment) return "";
+  const i = inMoment(pick.moment, "ACTIVE")[0]; if (!i) return "";
+  const m = MOMENTS[i.moment];
+  return `<section class="card continue"><div class="row">
+    <span style="font-size:22px">${m.emoji}</span>
+    <div style="flex:1;min-width:0"><div><b>Continue:</b> <span class="title" data-edit="${i.id}" style="cursor:pointer">${esc(i.title)}</span></div>
+      <div class="small muted">${esc(WN.story(i))} · ${esc(pick.reason)}</div></div>
+    ${setAside(i) ? "" : `<button class="btn primary small" data-plus="${i.id}">${PLUS_LABEL[i.type]}</button>`}</div></section>`;
+}
+
+// Smart off: the simple pick (quickPick without learning) shown like one ranked row.
+function basicPick(ui, tz) {
+  const p = WN.quickPick(items(), [...state.logs.values()], false, outMoments(ui), WN.bedtimeOf(state.prefs), Date.now(), tz);
+  const i = p && inMoment(p.moment, "ACTIVE")[0];
+  return i ? [{ item: i, moment: p.moment, reasons: [p.reason] }] : [];
+}
+
+// P7-05a2 (T8): the adaptive What now (mood and time are asked here and never saved).
+function whatNowDialog() {
+  const ask = { time: null, mood: null };
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const ui = uiFromPrefs(state.prefs);
+  // Phone Sheets.kt (DEF-29): with Smart What now off there is no ranking and no questions, only the Continue bar's pick.
+  const smart = ui.smartWhatNow;
+  dialog(`<h2>✨ What now?</h2><p class="small muted" style="margin:0 0 6px">${smart ? "Your current picks, ranked for right now. Nothing you pick here is saved." : "Smart What now is off in your phone's settings: this is the simple pick."}</p>
+    ${smart ? `<div class="row chips" id="wn-time">${Object.entries(WN.TIMES).map(([k, [, l]]) => `<button class="chip" data-wntime="${k}">${l}</button>`).join("")}</div>
+    <div class="row chips" id="wn-mood">${Object.entries(WN.MOODS).map(([k, [e, l]]) => `<button class="chip" data-wnmood="${k}">${e} ${l}</button>`).join("")}</div>` : ""}
+    <div id="wn-list"></div>
+    <div class="dialog-actions"><button class="btn" id="wn-close">Close</button></div>`, (d) => {
+    const draw = () => {
+      d.querySelectorAll("[data-wntime]").forEach((b) => b.classList.toggle("on", b.dataset.wntime === ask.time));
+      d.querySelectorAll("[data-wnmood]").forEach((b) => b.classList.toggle("on", b.dataset.wnmood === ask.mood));
+      const r = smart ? WN.rank(items(), [...state.logs.values()], ask, Date.now(), tz, outMoments(ui), WN.bedtimeOf(state.prefs)) : basicPick(ui, tz);
+      d.querySelector("#wn-list").innerHTML = r.length ? r.map((x, n) => `<div class="wn ${n === 0 ? "top" : ""}">
+          <div style="flex:1;min-width:0"><div><b>${MOMENTS[x.moment].emoji} ${esc(x.item.title)}</b></div>
+          <div class="small muted">${esc(WN.story(x.item))}</div><div class="small">${x.reasons.map(esc).join(" · ")}</div></div>
+          <button class="btn small ${n === 0 ? "primary" : ""}" data-wnplus="${x.item.id}">${PLUS_LABEL[x.item.type]}</button></div>`).join("")
+        : `<p class="muted">Nothing to suggest: no current pick in a moment that is shown (the car is never suggested).</p>`;
+    };
+    d.addEventListener("click", async (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.wntime) { ask.time = ask.time === b.dataset.wntime ? null : b.dataset.wntime; draw(); }
+      else if (b.dataset.wnmood) { ask.mood = ask.mood === b.dataset.wnmood ? null : b.dataset.wnmood; draw(); }
+      else if (b.dataset.wnplus) { d.close(); await plusOne(b.dataset.wnplus); }
+      else if (b.id === "wn-close") d.close();
+    });
+    draw();
+  });
+}
+
+// P7-05a2 (T16): hobby time from your sessions (timed vs estimated), per moment, top titles and highlights. Scrolling
+// time and pop-up counts are measured on the phone only and are not online, so they are not shown or guessed here.
+function viewStats() {
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = Date.now();
+  const today = calendarDay(now, tz);
+  const p = state.statsPeriod ?? "WEEK";
+  const s = Stats.summary(p, items(), [...state.logs.values()], today, tz, now);
+  const max = Math.max(1, ...Object.values(s.perMoment));
+  const name = { WEEK: "This week", MONTH: "This month", YEAR: "This year", ALL: "All time" };
+  return `<div class="grid">
+    <section class="card"><div class="row chips">${Object.entries(name).map(([k, l]) => `<button class="chip ${p === k ? "on" : ""}" data-statsp="${k}">${l}</button>`).join("")}</div>
+      <h2 style="margin-top:8px">${esc(Stats.timeLine(s.time))}</h2>
+      <p class="small muted">${s.activeDays} of ${s.daysSoFar} day${s.daysSoFar === 1 ? "" : "s"} with a hobby · ${s.finished} finished${s.bestMoment ? ` · most time: ${MOMENTS[s.bestMoment].emoji} ${MOMENTS[s.bestMoment].label}` : ""}</p>
+      ${Object.keys(MOMENTS).filter((m) => s.perMoment[m]).map((m) => `<div class="small" style="margin-top:8px">${MOMENTS[m].emoji} ${MOMENTS[m].label} · ${Stats.duration(s.perMoment[m])}</div>
+        <div class="bar" style="margin:4px 0 0"><i style="width:${Math.round(s.perMoment[m] / max * 100)}%;background:${MOMENTS[m].color}"></i></div>`).join("") || `<p class="muted">No sessions in this period.</p>`}
+    </section>
+    <section class="card"><h2>Top titles</h2>
+      ${s.topTitles.length ? `<table>${s.topTitles.map((t) => `<tr><td>${MOMENTS[t.moment]?.emoji ?? ""} ${state.items.has(t.itemId) ? `<span class="title" data-edit="${esc(t.itemId)}" style="cursor:pointer">${esc(t.title)}</span>` : esc(t.title)}</td><td class="small muted">${Stats.duration(t.minutes)}</td></tr>`).join("")}</table>` : `<p class="muted">Nothing yet.</p>`}
+      ${s.highlights.length ? `<h3 class="dayhead">Highlights</h3>${s.highlights.map((h) => `<div class="small">${esc(h)}</div>`).join("")}` : ""}
+      <p class="faint small">Scrolling time and pop-ups are measured on your phone only and stay there.</p>
+    </section></div>`;
+}
+
+// P7-05a (T1): moments hidden on the phone stay hidden here too; their titles are still in Library.
+function hiddenNote(ui) {
+  const hidden = ui.hidden.filter((m) => !momentOff(state.prefs, m));
+  return hidden.length ? `<p class="faint small" style="margin-top:12px">Hidden on your phone: ${hidden.map((m) => `${MOMENTS[m].emoji} ${MOMENTS[m].label}`).join(", ")}. Their titles are in Library.</p>` : "";
 }
 
 // P5-04a (D194): the universal hero's words, read only (made and changed on the phone only).
@@ -294,7 +450,7 @@ function momentCard(key, m) {
         <div class="title" data-edit="${active.id}">${esc(active.title)}</div>
         <div class="muted small">${esc(active.creator ?? TYPE_LABEL[active.type])}</div>
         ${f != null ? `<div class="bar"><i style="width:${Math.round(Math.min(1, Math.max(0, f)) * 100)}%;background:${m.color}"></i></div>` : `<div style="height:10px"></div>`}
-        <div class="small">${esc(progressText(active))}</div>
+        <div class="small">${esc(progressText(active))}${leftLine(active)}</div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary small" data-plus="${active.id}">${PLUS_LABEL[active.type]}</button>
           <button class="btn small" data-edit="${active.id}">Edit</button>
@@ -313,22 +469,81 @@ function momentCard(key, m) {
   </section>`;
 }
 
+// P7-05a (T2-T4, T15): the phone's Library: one search over every moment, filter groups (moment, place, type, tag,
+// favourites), the phone's sort orders, the Someday and Caught up shelves with a way back to Up next, and the sessions of
+// the last week. Length filters and the Length sort follow with the phone's length rules.
+const LIB_PLACES = ["ACTIVE", "UP_NEXT", "SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED", "FINISHED", "ARCHIVED"];
+const BACK_FROM = ["SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED"];
+
+// P7-05a2 (T6, show only): time left in the phone's words and by meaning (LengthText.of): "This season", "Catch up to
+// the latest episode", never catch-up time dressed as time to finish. The Home card shows the first such line.
+function leftLine(i) {
+  const first = Len.lines(i, Date.now()).left[0];
+  return first ? ` · ${esc(first)}` : "";
+}
+function lengthBlock(i) {
+  const t = Len.lines(i, Date.now()); if (t.source == null) return "";
+  return `<label>Length</label><p class="small" style="margin:0">${esc(t.length)} · ${esc(t.source)}${t.left.map((x) => `<br>${esc(x)}`).join("")}
+    <br><span class="faint">(change the length on your phone)</span></p>`;
+}
+
 function viewLibrary() {
-  const f = state.filter.toLowerCase();
-  const list = items().filter((i) => !f || [i.title, i.creator, i.year, i.note].some((x) => x && String(x).toLowerCase().includes(f)))
-    .sort((a, b) => Object.keys(MOMENTS).indexOf(a.moment) - Object.keys(MOMENTS).indexOf(b.moment) || Object.keys(STATUS_LABEL).indexOf(a.status) - Object.keys(STATUS_LABEL).indexOf(b.status) || byQueue(a, b));
-  return `<div class="card">
-    <div class="row" style="margin-bottom:10px"><input type="text" id="filter" placeholder="Search ${list.length} titles…" value="${esc(state.filter)}" style="max-width:340px">
-      <span style="flex:1"></span><button class="btn primary" data-add="DECK">Add a title</button></div>
-    <div style="overflow-x:auto"><table>
-      <tr><th>Title</th><th>Moment</th><th>Status</th><th>Progress</th><th></th></tr>
+  const L = state.lib;
+  const all = items();
+  const chip = (attr, value, on, text) => `<button class="chip ${on ? "on" : ""}" data-${attr}="${esc(value)}">${text}</button>`;
+  const views = `<div class="row" style="margin-bottom:10px">${chip("libview", "titles", L.view === "titles", "Titles")}${chip("libview", "sessions", L.view === "sessions", "Sessions this week")}
+    <span style="flex:1"></span><button class="btn primary" data-add="DECK">Add a title</button></div>`;
+  if (L.view === "sessions") return `<div class="card">${views}${viewSessions()}</div>`;
+  const f = { text: state.filter, moment: L.moment, places: L.places, types: L.types, lengths: L.lengths, platforms: L.platforms, tags: L.tags, favoritesOnly: L.favoritesOnly, sort: L.sort };
+  const list = Lib.apply(all, f);
+  const tags = tagsInUse(all);
+  const searching = state.filter.trim() !== "";
+  return `<div class="card">${views}
+    <div class="row" style="margin-bottom:8px">
+      <input type="text" id="filter" placeholder="Search all ${all.length} titles…" value="${esc(state.filter)}" style="max-width:340px">
+      <select id="lib-moment" title="Moment" style="max-width:190px" ${searching ? "disabled" : ""}><option value="">All moments</option>${Object.entries(MOMENTS).map(([k, m]) => `<option value="${k}" ${L.moment === k ? "selected" : ""}>${m.emoji} ${m.label}</option>`).join("")}</select>
+      <select id="lib-sort" title="Sort" style="max-width:170px">${Object.entries(Lib.SORTS).map(([k, l]) => `<option value="${k}" ${L.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+    </div>
+    <div class="row chips">${LIB_PLACES.map((p) => chip("libplace", p, L.places.includes(p), PLACE_LABEL[p])).join("")}</div>
+    <div class="row chips">${Object.entries(TYPE_LABEL).map(([t, l]) => chip("libtype", t, L.types.includes(t), l)).join("")}
+      ${chip("libfav", "1", L.favoritesOnly, "★ Favourites")}</div>
+    <div class="row chips">${Object.entries(Len.LENGTH_LABEL).map(([k, l]) => chip("liblen", k, L.lengths.includes(k), l)).join("")}</div>
+    ${Lib.platforms(all).length > 1 ? `<div class="row chips">${Lib.platforms(all).map((p) => chip("libplatform", p, L.platforms.includes(p), esc(p))).join("")}</div>` : ""}
+    ${tags.length ? `<div class="row chips">${tags.map((t) => chip("libtag", t, L.tags.includes(t), "# " + esc(tagLabel(t)))).join("")}</div>` : ""}
+    ${searching ? `<p class="faint small" style="margin:4px 0">Searching every moment.</p>` : ""}
+    ${list.length ? `<div style="overflow-x:auto"><table>
+      <tr><th>Title</th><th>Moment</th><th>Place</th><th>Progress</th><th></th></tr>
       ${list.map((i) => `<tr>
-        <td>${i.favorite === true ? `<span title="Favourite" style="color:#ffb454">★</span> ` : ""}<span class="title" data-edit="${i.id}" style="cursor:pointer">${esc(i.title)}</span>${i.rating ? ` <span class="faint small">${"★".repeat(i.rating)}</span>` : ""}</td>
+        <td>${i.favorite === true ? `<span title="Favourite" style="color:#ffb454">★</span> ` : ""}<span class="title" data-edit="${i.id}" style="cursor:pointer">${esc(i.title)}</span>${i.rating ? ` <span class="faint small">${"★".repeat(i.rating)}</span>` : ""}
+          ${parseTags(i.tags).length ? `<div class="small faint">${parseTags(i.tags).map((t) => "#" + esc(t)).join(" ")}</div>` : ""}</td>
         <td class="small">${MOMENTS[i.moment].emoji} ${MOMENTS[i.moment].label}</td>
         <td><span class="pill">${PLACE_LABEL[placeOf(i)]}</span></td>
         <td class="small muted">${esc(progressText(i))}</td>
-        <td><button class="btn small" data-edit="${i.id}">Edit</button></td></tr>`).join("")}
-    </table></div></div>`;
+        <td><div class="row" style="flex-wrap:nowrap">${BACK_FROM.includes(placeOf(i)) && !refusesPlace(state.prefs, i.moment, "UP_NEXT") ? `<button class="btn small" data-back="${i.id}" title="Back to the end of Up next">↩ Up next</button>` : ""}<button class="btn small" data-edit="${i.id}">Edit</button></div></td></tr>`).join("")}
+    </table></div>` : `<p class="muted">${esc(Lib.emptyText(f, all.length === 0))}</p>`}</div>`;
+}
+
+// P7-05a (T15): the sessions of the last 7 game days (04:00 to 04:00 in the phone's time zone), read only.
+function viewSessions() {
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const days = lastDays([...state.logs.values()], (t) => zoneAt(state.zones, t, tz), Date.now(), 7);
+  if (!days.length) return `<p class="muted">No sessions in the last 7 days.</p>`;
+  const name = (l) => state.items.get(String(l.itemId))?.title ?? "A deleted title";
+  return days.map((d) => `<h3 class="dayhead">${esc(new Date(d.day + "T12:00:00Z").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }))}
+      <span class="faint small">${d.sessions.length} session${d.sessions.length === 1 ? "" : "s"}${d.minutes ? ` · about ${Math.round(d.minutes)} min` : ""}</span></h3>
+    <table>${d.sessions.map((l) => `<tr><td class="small faint" style="width:64px">${esc(new Date(l.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: zoneAt(state.zones, l.at, tz) }))}</td>
+      <td>${MOMENTS[l.moment]?.emoji ?? ""} ${state.items.has(String(l.itemId)) ? `<span class="title" data-edit="${l.itemId}" style="cursor:pointer">${esc(name(l))}</span>` : `<span class="muted">${esc(name(l))}</span>`}</td>
+      <td class="small muted">${esc(sessionText(l))}</td></tr>`).join("")}</table>`).join("");
+}
+
+// P7-05a (T3/T4): a Someday, Paused, Caught up or Abandoned title back to the end of its moment's Up next (the phone's
+// PlaceRules.move; never into a switched-off moment).
+async function backToUpNext(id) {
+  const i = state.items.get(String(id)); if (!i) return;
+  if (refusesPlace(state.prefs, i.moment, "UP_NEXT")) { toast(offText(MOMENTS[i.moment].label)); return; }
+  const u = Lib.backToUpNext(items(), confirmedOf(i)); // closeout F03: on the confirmed title
+  if (!u) return;
+  if (await saveItems([u])) toast(`${MOMENTS[i.moment].emoji} ${i.title} is back in Up next.`);
 }
 
 const SETTINGS = [
@@ -407,9 +622,12 @@ function dialog(html, onReady) {
   return d;
 }
 
-function addDialog(moment) {
+function addDialog(moment, prefill = "") {
+  // A title shared to the web app has no moment yet: the first one shown on Home.
+  moment ??= visibleMoments(uiFromPrefs(state.prefs), null)[0] ?? "DECK";
   dialog(`<h2>Add a title</h2>
-    <label>Title</label><input type="text" id="a-title" autofocus>
+    <label>Title</label><input type="text" id="a-title" autofocus value="${esc(prefill)}">
+    <div id="a-dups" class="small"></div>
     <div class="fields">
       <div><label>Moment</label><select id="a-moment">${Object.entries(MOMENTS).map(([k, m]) => `<option value="${k}" ${k === moment ? "selected" : ""}>${m.emoji} ${m.label}</option>`).join("")}</select></div>
       <div><label>Type</label><select id="a-type"></select></div>
@@ -421,8 +639,22 @@ function addDialog(moment) {
     fillTypes();
     d.querySelector("#a-moment").onchange = fillTypes;
     d.querySelector("#a-cancel").onclick = () => d.close();
+    // P7-05a (T13): the phone's duplicate check (B19) over the whole library, shown while you type; never merged or
+    // skipped silently: with a match, Add asks once more ("Add it anyway").
+    let ackFor = null;
+    const dupsOf = (t) => Lib.duplicates(items(), t);
+    const showDups = () => {
+      const t = d.querySelector("#a-title").value.trim();
+      const dups = t ? dupsOf(t) : [];
+      ackFor = null;
+      d.querySelector("#a-ok").textContent = "Add";
+      d.querySelector("#a-dups").innerHTML = dups.length ? `<p class="warn">Already in your library: ${dups.slice(0, 5).map((x) => `<b>${esc(x.title)}</b> (${MOMENTS[x.moment]?.emoji ?? ""} ${esc(MOMENTS[x.moment]?.label ?? x.moment)} · ${esc(PLACE_LABEL[placeOf(x)])})`).join(", ")}${dups.length > 5 ? ` and ${dups.length - 5} more` : ""}</p>` : "";
+    };
+    d.querySelector("#a-title").oninput = showDups;
+    showDups();
     const go = async () => {
       const t = d.querySelector("#a-title").value.trim(); if (!t) return;
+      if (dupsOf(t).length && ackFor !== t) { ackFor = t; d.querySelector("#a-ok").textContent = "Add it anyway"; return; }
       d.close();
       await addTitle(t, d.querySelector("#a-moment").value, d.querySelector("#a-type").value, d.querySelector("#a-where").value);
     };
@@ -460,62 +692,74 @@ function editDialog(id) {
     <label>Note</label><input type="text" data-f="note" maxlength="140" value="${esc(i.note ?? "")}">
     <label>Favourite quote</label><textarea data-f="quote" rows="2" maxlength="280">${esc(i.quote ?? "")}</textarea>
     <label>Cover image link</label><input type="text" data-f="coverUrl" value="${esc(i.coverUrl ?? "")}">
+    <label>Tags <span class="faint">(commas between them; up to 8)</span></label><input type="text" data-tags maxlength="240" value="${esc(parseTags(typeof i.tags === "string" ? i.tags : null).join(", "))}">
+    <div class="row chips" style="margin-top:4px">${TAG_STARTERS.map((t) => `<button type="button" class="chip" data-tagstart="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
+    ${lengthBlock(i)}
+    ${historyBlock(i)}
     <div class="dialog-actions">
       <button class="btn danger" id="e-del">Delete</button><span class="grow"></span>
       <button class="btn" id="e-cancel">Cancel</button><button class="btn primary" id="e-save">Save</button>
     </div>`,
   (d) => {
     d.querySelector("#e-cancel").onclick = () => d.close();
+    // P7-05a3 (T7): a starter tag is added to (or taken out of) the tags field; nothing is saved until Save.
+    const tagBox = d.querySelector("[data-tags]");
+    const tagChips = () => { const cur = parseTags(tagBox.value); d.querySelectorAll("[data-tagstart]").forEach((b) => b.classList.toggle("on", cur.includes(b.dataset.tagstart))); };
+    d.querySelectorAll("[data-tagstart]").forEach((b) => b.onclick = () => {
+      const cur = parseTags(tagBox.value); const t = b.dataset.tagstart;
+      tagBox.value = (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(", "); tagChips();
+    });
+    tagBox.oninput = tagChips; tagChips();
+    // P7-05a3/c closeout (F02, F04): what every control holds now (read at open and at Save), and the profile (account
+    // and save history) this dialog was opened on.
+    const readForm = () => ({
+      f: Object.fromEntries([...d.querySelectorAll("[data-f]")].map((el) => [el.dataset.f, el.value.trim()])),
+      fav: d.querySelector("[data-fav]").checked, tags: tagBox.value,
+    });
+    const before = readForm();
+    const opened = { epoch: profile.epoch, user: state.session?.user?.id, key: String(i.id) };
+    const now = () => editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen, loading: profile.loading || !state.loaded });
     d.querySelector("#e-del").onclick = async () => {
       if (!confirm(`Delete "${i.title}" and its history for good?`)) return;
-      d.close(); await removeItem(i.id);
+      const ok = now();
+      d.close();
+      if (ok.refused) { toast(ok.refused.replace("saved", "deleted")); return; }
+      await removeItem(i.id, opened.epoch);
     };
     d.querySelector("#e-save").onclick = async () => {
-      const u = { ...i };
-      let place = placeOf(i);
-      d.querySelectorAll("[data-f]").forEach((el) => {
-        const k = el.dataset.f; let v = el.value.trim();
-        if (k === "place") { if (v) place = v; return; }
-        if (["title", "moment", "type", "status"].includes(k)) { if (v) u[k] = v; return; }
-        if (k === "quote") { Object.assign(u, memQuote(v, i)); return; }
-        if (["note", "creator", "coverUrl", "seasonEpisodes"].includes(k)) { u[k] = v || null; return; }
-        if (v === "") { u[k] = ["chapter", "percent", "hoursPlayed", "episode"].includes(k) ? 0 : k === "season" ? 1 : null; return; }
-        const n = Number(v); u[k] = k === "hoursPlayed" ? n : Math.round(n);
+      const ok = now();
+      if (ok.refused) { d.close(); toast(ok.refused); return; }
+      const plan = planEdit({
+        base: ok.base, before, after: readForm(), moments: MOMENTS, prefs: state.prefs,
+        queueEnd: (moment, id) => Math.max(0, ...inMoment(moment, "UP_NEXT").filter((x) => String(x.id) !== String(id)).map((x) => x.queueOrder)) + 1,
       });
-      if (!MOMENTS[u.moment].types.includes(u.type)) u.type = MOMENTS[u.moment].types[0];
-      // P4-03 (D104): never a pick or Up next in a switched-off moment, never moved to Archived by hand; a title that
-      // leaves its moment leaves the Archived shelf too (it becomes Paused there, as on the phone).
-      const wanted = place !== placeOf(i) ? place : placeOf(i) === "ARCHIVED" && u.moment !== i.moment ? "PAUSED" : placeOf(i);
-      if ((wanted !== placeOf(i) || u.moment !== i.moment) && refusesPlace(state.prefs, u.moment, wanted)) { toast(offText(MOMENTS[u.moment].label)); return; }
-      if (place !== placeOf(i)) withPlace(u, i, place);
-      else if (u.moment !== i.moment && placeOf(i) === "ARCHIVED") u.shelf = "";
-      // B18: un-favouriting stores false (not nothing) so the change syncs.
-      const fav = d.querySelector("[data-fav]").checked;
-      if (fav !== (i.favorite === true)) u.favorite = fav;
-      // B18: a title that joins Up next (e.g. from Someday) goes to the end of the queue.
-      if (u.status === "UP_NEXT" && i.status !== "UP_NEXT" && u.moment === i.moment) u.queueOrder = Math.max(0, ...inMoment(u.moment, "UP_NEXT").map((x) => x.queueOrder)) + 1;
-      // B17: choosing "Finished" here goes through the one completion path (FINISH log, next pick, finished once).
-      const finishing = u.status === "FINISHED" && i.status !== "FINISHED";
-      if (finishing) u.status = i.status;
-      if (u.status !== "FINISHED") u.finishedAt = null;
-      if (u.status === "ACTIVE") u.startedAt ??= Date.now();
-      if (u.moment !== i.moment && u.status === "UP_NEXT") u.queueOrder = Math.max(0, ...inMoment(u.moment, "UP_NEXT").map((x) => x.queueOrder)) + 1;
+      if (plan.refused) { toast(plan.refused); return; }
       d.close();
-      const saved = await saveItems([u, ...(u.status === "ACTIVE" ? demoteOthers(u) : [])]);
+      if (!plan.changed) return;
+      const u = plan.item;
+      const list = [u, ...(plan.becomesActive ? demoteOthers(u) : [])];
+      // The screen keeps any +1 still being saved; only the edited fields change there.
+      list.forEach((x) => state.items.set(String(x.id), shownAfterEdit(state.items.get(String(x.id)), confirmedOf(x), x)));
+      render();
+      const saved = await save("item", list.map((x) => ({ id: x.id, data: x })), { epoch: opened.epoch });
       // B17 closeout F04: the finish only follows when the other changes were saved; otherwise nothing is finished.
-      if (finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
-      if (finishing) await finish(u.id, null, null, null); else if (saved) toast("Saved ✓");
+      if (plan.finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
+      if (plan.finishing) await finish(u.id, null, null, null, opened.epoch); else if (saved) toast("Saved ✓");
     };
   });
 }
 
-// B17: a quote is only written once set; clearing a set quote stores "" so the removal syncs (blank = no quote).
-function memQuote(quote, cur) {
-  if (quote == null) return {};
-  const q = String(quote).trim().slice(0, 280);
-  if (q) return { quote: q };
-  return cur && cur.quote != null ? { quote: "" } : {};
+// P7-05a (T15): the title's sessions, newest first (read only).
+function historyBlock(i) {
+  const list = sessionsOf([...state.logs.values()], i.id);
+  if (!list.length) return `<label>History</label><p class="faint small" style="margin:0">No sessions yet.</p>`;
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `<label>History · ${list.length} session${list.length === 1 ? "" : "s"}</label><div class="history"><table>${list.slice(0, 30).map((l) => `<tr>
+    <td class="small faint">${esc(new Date(l.at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneAt(state.zones, l.at, tz) }))}</td>
+    <td class="small">${esc(sessionText(l))}</td></tr>`).join("")}</table>${list.length > 30 ? `<p class="faint small">and ${list.length - 30} older</p>` : ""}</div>`;
 }
+
+// B17: memQuote (a cleared quote stores "" so the removal syncs) lives in edit.js.
 
 function finishDialog(id) {
   const i = state.items.get(String(id));
@@ -527,10 +771,15 @@ function finishDialog(id) {
     ${next ? `<p class="small muted">${promotesOnFinish(i.moment) ? "New current pick" : "Waits in Up next"}: <b>${esc(next.title)}</b> (nothing starts by itself)</p>` : `<p class="small muted">Nothing queued for this moment yet.</p>`}
     <div class="dialog-actions"><button class="btn" id="f-cancel">Cancel</button><button class="btn primary" id="f-ok">Finished</button></div>`,
   (d) => {
+    // Closeout (F04): the finish belongs to the profile (account and save history) this dialog was opened on.
+    const opened = { epoch: profile.epoch, user: state.session?.user?.id, key: String(id) };
     d.querySelector("#f-cancel").onclick = () => d.close();
     d.querySelector("#f-ok").onclick = async () => {
       const r = d.querySelector("#f-rating").value; const n = d.querySelector("#f-note").value.trim(); const q = d.querySelector("#f-quote").value.trim();
-      d.close(); await finish(id, r ? Number(r) : null, n || null, q || null);
+      const ok = editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen, loading: profile.loading || !state.loaded });
+      d.close();
+      if (ok.refused) { toast(ok.refused); return; }
+      await finish(id, r ? Number(r) : null, n || null, q || null, opened.epoch);
     };
   });
 }
@@ -628,7 +877,17 @@ document.addEventListener("click", async (e) => {
   const t = e.target.closest("button, [data-edit]"); if (!t) return;
   const d = t.dataset;
   try {
-    if (d.tab) { state.tab = d.tab; if (d.tab === "settings") await loadKeys(); render(); }
+    if (d.tab) { state.tab = d.tab; state.tabChosen = true; if (d.tab === "settings") await loadKeys(); render(); }
+    else if (d.libview) { state.lib.view = d.libview; render(); }
+    else if (d.libplace) { state.lib.places = toggle(state.lib.places, d.libplace); render(); }
+    else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
+    else if (d.liblen) { state.lib.lengths = toggle(state.lib.lengths, d.liblen); render(); }
+    else if (d.statsp) { state.statsPeriod = d.statsp; render(); }
+    else if (t.id === "whatnow") whatNowDialog();
+    else if (d.libplatform) { state.lib.platforms = toggle(state.lib.platforms, d.libplatform); render(); }
+    else if (d.libtag) { state.lib.tags = toggle(state.lib.tags, d.libtag); render(); }
+    else if (d.libfav) { state.lib.favoritesOnly = !state.lib.favoritesOnly; render(); }
+    else if (d.back) await backToUpNext(d.back);
     else if (d.plus) await plusOne(d.plus);
     else if (d.edit) editDialog(d.edit);
     else if (d.finish) finishDialog(d.finish);
@@ -652,8 +911,13 @@ document.addEventListener("input", (e) => {
   }
 });
 
+const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
 document.addEventListener("change", async (e) => {
-  const el = e.target; if (!el.dataset.pref) return;
+  const el = e.target;
+  if (el.id === "lib-moment") { state.lib.moment = el.value || null; render(); return; }
+  if (el.id === "lib-sort") { state.lib.sort = el.value; render(); return; }
+  if (!el.dataset.pref) return;
   const k = el.dataset.pref, kind = el.dataset.kind;
   const v = kind === "bool" ? el.value === "true" : kind === "number" ? Math.round(Number(el.value)) : el.value.trim();
   state.prefs = { ...state.prefs, [k]: v };
@@ -668,7 +932,7 @@ sb.auth.onAuthStateChange((event, session) => {
   state.session = session;
   if (!session) { if (channel) sb.removeChannel(channel); channel = null; const p = localStorage.getItem("hobbies-pending"); renderLogin(p || undefined); return; }
   localStorage.removeItem("hobbies-pending");
-  if (session.user.id !== was) { loadAll(); goLive(); }
+  if (session.user.id !== was) { state.loaded = false; loadAll().finally(() => { state.loaded = true; render(); }); goLive(); }
   else if (event === "TOKEN_REFRESHED") sb.realtime.setAuth(session.access_token);
 });
 

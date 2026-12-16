@@ -259,7 +259,7 @@ class P508aTest {
         val st = p.st.copy(stable = Companions.rename(p.st.stable, 1, "Biscuit")!!)
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(23, ok.data.version)
+        assertEquals(24, ok.data.version)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse(BackupCheck.inspect(text, true, current = 22) is Inspection.Ok)
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), RpgState(heroClass = "MONK"), PortableSettings(), true, "test", t0))
@@ -285,7 +285,10 @@ class P508aTest {
         assertTrue(refused(sr.copy(companions = mapOf("1" to c.copy(name = "")))))
         assertTrue(refused(sr.copy(companions = mapOf("1" to c.copy(forms = 5)))))
         assertTrue(refused(sr.copy(companions = mapOf("1" to c.copy(evos = c.evos.map { it.copy(id = "evo:1:${it.form}") })))))
-        assertTrue(refused(sr.copy(companions = mapOf("1" to c.copy(life = listOf(CompanionLife("cml:1:1", "fell", t0)))))))
+        // P5-09 lifted the "no life events yet" rule (D218): a fall is valid now; an unknown kind or a broken order is not.
+        assertFalse(refused(sr.copy(companions = mapOf("1" to c.copy(life = listOf(CompanionLife("cml:1:1", "fell", t0)))))))
+        assertTrue(refused(sr.copy(companions = mapOf("1" to c.copy(life = listOf(CompanionLife("cml:1:1", "vanished", t0)))))))
+        assertTrue(refused(sr.copy(companions = mapOf("1" to c.copy(life = listOf(CompanionLife("cml:1:1", "revived", t0)))))))
         assertTrue(refused(sr.copy(giftsFrom = -1)))
     }
 

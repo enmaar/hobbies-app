@@ -1,5 +1,6 @@
 # P7-04 + P7-05 + P7-06 design: hero sync decision, staging and web/Claude parity (early, paper only)
 
+**P7-04 superseded in detail by [`P7-04_design.md`](P7-04_design.md) (2026-12-15); where they differ for P7-04, that file wins.**
 **Status:** EARLY DESIGN (paper only), written 2026-12-15 by the roadmap planning thread; picks marked (D198) were made
 by Claude under the owner's standing D198 rule and can be changed by the owner before the build. Build needs the
 dependencies integrated and its own GO (D198: approval of this plan = build GO after the batch before it merged).

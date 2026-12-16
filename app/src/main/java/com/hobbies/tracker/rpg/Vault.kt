@@ -242,6 +242,7 @@ object Vault {
         "sticker" -> "Sticker"
         "home" -> "New home"
         "freeze" -> "Streak freeze"
+        Cards.CARD_MOMENT -> "Milestone card"
         else -> if (cls.startsWith("story")) "Story" else "Surprise"
     }
 

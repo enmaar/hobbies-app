@@ -1,0 +1,48 @@
+name: Warm the Gradle cache
+
+# CI speed-up (owner 2026-12-16, thread "Speed up the emulator checks"). build.yml and smoke.yml run only on claude/**
+# branches, and a branch may only READ the Gradle cache that the default branch (integration) saved. Nothing ever ran
+# on integration, so every run started with an empty cache ("Gradle User Home cache not found") and downloaded Gradle,
+# the Android/Kotlin/KSP plugins and every library again (about a minute per job, and the KSP plugin download
+# hiccups that needed re-runs). This job compiles the app on integration and saves that cache for every branch.
+# It builds nothing that is kept: no APK upload, no release, no secrets, no database, no emulator.
+#
+# Merges made by the Auto-merge workflow (GITHUB_TOKEN) start no push run, so a schedule refreshes it too
+# (a branch adding a new library just downloads that one library).
+
+on:
+  push:
+    branches: [integration]
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gradle-cache
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # On the default branch setup-gradle saves the Gradle User Home (dependencies, plugins, transformed libraries).
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The same Gradle work the branches do: Hobbies Test, its unit tests, and the real app UNSIGNED (manifest check
+      # mode, no production key; the production key exists only in build.yml's secrets).
+      - name: Compile (only to fill the cache)
+        env:
+          HOBBIES_UNSIGNED_RELEASE_CHECK: "true"
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease compileDebugUnitTestKotlin

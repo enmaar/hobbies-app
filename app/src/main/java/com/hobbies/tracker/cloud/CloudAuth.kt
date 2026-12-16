@@ -56,6 +56,10 @@ class CloudAuth(private val context: Context) {
         val refresh = stringPreferencesKey("refresh")
         val exp = longPreferencesKey("expires_at")
         val pending = stringPreferencesKey("pending_email")
+        // When "Send link" was pressed on this phone (LoginLink.precheck); kept and cleared with pending_email.
+        val pendingAt = longPreferencesKey("pending_at")
+        // A random id for that request (D340 closeout F01): a link is tied to the request, not only to its email.
+        val pendingId = stringPreferencesKey("pending_id")
     }
 
     val flow: Flow<CloudSession> = context.cloudStore.data.map {
@@ -65,6 +69,7 @@ class CloudAuth(private val context: Context) {
     suspend fun get(): CloudSession = flow.first()
 
     private val refreshLock = Mutex()
+    private val linkLock = Mutex()
 
     private fun base() = CloudConfig.url
     private fun headers() = mapOf("apikey" to CloudConfig.key)
@@ -80,7 +85,9 @@ class CloudAuth(private val context: Context) {
         val url = "${base()}/auth/v1/otp?redirect_to=" + URLEncoder.encode(CloudConfig.REDIRECT, "UTF-8")
         val r = io { Http.postJson(url, body, headers()) }
         if (r.code !in 200..299) throw CloudError(message(r.body, "Couldn't send the email"))
-        context.cloudStore.edit { it[K.pending] = e }
+        context.cloudStore.edit {
+            it[K.pending] = e; it[K.pendingAt] = System.currentTimeMillis(); it[K.pendingId] = java.util.UUID.randomUUID().toString()
+        }
     }
 
     /** The 6-digit code from the email, for when the link was opened on another device. */
@@ -95,21 +102,59 @@ class CloudAuth(private val context: Context) {
         saveSession(Http.json.parseToJsonElement(r.body).jsonObject)
     }
 
-    /** hobbies://login#access_token=…&refresh_token=…&expires_in=… (or ?error=… / #error=…). */
+    /**
+     * <scheme>://login#access_token=…&refresh_token=…&expires_in=… (or ?error=… / #error=…).
+     *
+     * Taken only when this phone asked for a link (LoginLink.precheck), and only after the server confirms that the
+     * link's account has the email that was asked for. The link's own access token is never stored: its refresh token
+     * is exchanged with the server once and the session the server returns is saved. A refused link changes nothing.
+     */
     suspend fun handleRedirect(uri: Uri): Boolean {
-        if (uri.scheme != "hobbies" || uri.host != "login") return false
-        val params = (uri.encodedFragment ?: uri.encodedQuery ?: "").split('&').mapNotNull {
-            val p = it.split('=', limit = 2)
-            if (p.size == 2) p[0] to Uri.decode(p[1]) else null
-        }.toMap()
-        params["error_description"]?.let { throw CloudError(it.replace('+', ' ')) }
-        val access = params["access_token"] ?: throw CloudError("The sign-in link was incomplete. Try the 6-digit code instead.")
-        val refresh = params["refresh_token"] ?: throw CloudError("The sign-in link was incomplete.")
-        val expiresIn = params["expires_in"]?.toLongOrNull() ?: 3600
-        val claims = jwtClaims(access)
-        store(claims["sub"] ?: "", claims["email"] ?: get().pendingEmail, access, refresh, expiresIn)
+        if (uri.scheme != BuildConfig.LOGIN_SCHEME || uri.host != "login") return false
+        try {
+            linkLock.withLock {
+                LoginLink.take(
+                    raw = uri.encodedFragment ?: uri.encodedQuery,
+                    now = System::currentTimeMillis,
+                    read = ::linkState,
+                    exchange = { refresh ->
+                        if (!CloudConfig.isSetUp) throw CloudError("This build has no online profile")
+                        val body = buildJsonObject { put("refresh_token", refresh) }.toString()
+                        val r = io { Http.postJson("${base()}/auth/v1/token?grant_type=refresh_token", body, headers()) }
+                        if (r.code !in 200..299) throw CloudError(LoginLink.LINK_FAILED)
+                        val o = runCatching { Http.json.parseToJsonElement(r.body).jsonObject }.getOrNull()
+                        o?.let(LoginLink::session) ?: throw CloudError(LoginLink.GENERIC)
+                    },
+                    save = ::storeLink,
+                )
+            }
+        } catch (e: CloudError) {
+            // Hobbies Test only: a fixed code (never a value) so the emulator run can see the link was handled and why.
+            if (BuildConfig.IS_TEST) android.util.Log.i("HobbiesLink", "refused " + LoginLink.code(e.message))
+            throw e
+        }
+        if (BuildConfig.IS_TEST) android.util.Log.i("HobbiesLink", "taken")
         return true
     }
+
+    /** Saves a validated link session in one store write, only while the store still holds exactly [request]. */
+    private suspend fun storeLink(s: LoginLink.Session, request: LoginLink.Request) {
+        context.cloudStore.edit {
+            LoginLink.mayStore(state(it), System.currentTimeMillis(), request)
+            it[K.user] = s.userId; it[K.email] = s.email ?: request.email; it[K.access] = s.access; it[K.refresh] = s.refresh
+            it[K.exp] = System.currentTimeMillis() + s.expiresIn * 1000
+            it.remove(K.pending); it.remove(K.pendingAt); it.remove(K.pendingId)
+        }
+    }
+
+    private suspend fun linkState(): LoginLink.State = state(context.cloudStore.data.first())
+
+    /** The session and the link request time from one snapshot of the cloud store. */
+    private fun state(p: androidx.datastore.preferences.core.Preferences) = LoginLink.State(
+        CloudSession(p[K.user] ?: "", p[K.email] ?: "", p[K.access] ?: "", p[K.refresh] ?: "", p[K.exp] ?: 0, p[K.pending] ?: ""),
+        p[K.pendingAt] ?: 0L,
+        p[K.pendingId] ?: "",
+    )
 
     private suspend fun saveSession(o: JsonObject) {
         val access = o["access_token"]?.jsonPrimitive?.content ?: throw CloudError("No session came back")
@@ -124,16 +169,17 @@ class CloudAuth(private val context: Context) {
         )
     }
 
+    /** Saves a session from the 6-digit code or a token refresh in one store write (the link path uses [storeLink]). */
     private suspend fun store(user: String, email: String, access: String, refresh: String, expiresIn: Long) {
         if (user.isBlank()) throw CloudError("Sign-in didn't say who you are")
         context.cloudStore.edit {
             it[K.user] = user; it[K.email] = email; it[K.access] = access; it[K.refresh] = refresh
             it[K.exp] = System.currentTimeMillis() + expiresIn * 1000
-            it.remove(K.pending)
+            it.remove(K.pending); it.remove(K.pendingAt); it.remove(K.pendingId)
         }
     }
 
-    suspend fun cancelPending() = context.cloudStore.edit { it.remove(K.pending) }
+    suspend fun cancelPending() = context.cloudStore.edit { it.remove(K.pending); it.remove(K.pendingAt); it.remove(K.pendingId) }
 
     suspend fun signOut() = context.cloudStore.edit { it.clear() }
 
