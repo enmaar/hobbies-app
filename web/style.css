@@ -84,6 +84,7 @@ ol li { margin: 6px 0; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(30px); background: var(--surface2); border: 1px solid var(--line);
   padding: 10px 16px; border-radius: 999px; opacity: 0; transition: .25s; pointer-events: none; z-index: 50; max-width: calc((100vw - 32px) / var(--zoom, 1)); }
 #toast.show { opacity: 1; transform: translateX(-50%); }
+#toast.act.show { pointer-events: auto; } /* P7-05b: the Undo button after a +1 */
 
 .login { max-width: 420px; margin: 10vh auto; }
 .login h1 { font-size: 30px; margin: 0 0 4px; }

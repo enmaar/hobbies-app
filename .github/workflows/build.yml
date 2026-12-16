@@ -127,6 +127,18 @@ jobs:
           node supabase/tests/disposable-db.test.mjs
           HOBBIES_DISPOSABLE_DB=1 node supabase/tests/hero-readback.test.mjs
 
+      - name: P7-05b web page in a real browser on the isolated test database (ChatGPT closeout failure paths)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: throwaway-test-only
+        run: |
+          # The real page (web/) in Chromium; only the Supabase library is a stand-in that passes calls to the isolated
+          # database, and every other network request is refused (supabase/tests/p705b-browser.test.mjs).
+          cd supabase/tests && npm install --no-save --no-audit --no-fund pg@8.13.1 playwright@1.63.0 > /dev/null && npx --no-install playwright install --with-deps chromium > /dev/null && cd ../..
+          node supabase/tests/p705b-browser.test.mjs
+
       - name: P4-09b financial journal on an isolated test database (C02 F01-F06, enforcement, recovery, restart; mock provider only)
         env:
           PGHOST: localhost
