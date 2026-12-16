@@ -940,3 +940,22 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Closeout review N2 (info): story.db reading now checks today's rules, so a stored canon that fails a later, stricter rule would block reading (and backups) until fixed: any new story rule needs a matching upgrade or a "from" date.
 - Review B F4: restoring a format 16–26 backup with a story turns the stored engine off (exact restore, no `scenesFrom` in version 1), while a pre-16 backup keeps the phone's clock. Both defensible; revisit when the engine has a real-app switch.
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
+
+## P5-15 (Phase 5 end full run, D438, 2026-12-16; reviews 9.5/9.6, 9.2/9.2, 9.2/9.3)
+- **MUST before release (P7-09):** the start-up crash class fixed in `QuietHours` (D438) has the same latent shape in
+  `RitualEngine.state` (`rituals/RitualEngine.kt`, first touched on a background coroutine in the real app,
+  `HobbiesApp`) and `Discover` (`discovery/Discover.kt`, first touched by `DiscoverWorker`): Compose state inside a lazy
+  `object` created off the main thread. Move them to StateFlow (or create them on the main thread) and add a cheap check
+  that flags snapshot state in `object`s of non-UI packages.
+- No automated guard for the QuietHours crash; evidence is the full-run logcat (0 `IllegalStateException`).
+- `CompanionsUi` night pose and paint read `QuietHours.isQuiet()` without observing the test clock (Hobbies Test only).
+- P7-01/P7-02 compare the saved hero's per-field hashes; `heroFields` sorts plain arrays, so a reorder-only write is not
+  seen; a raw file hash line would close that. The reason the in-memory `RpgState.hashCode()` moved with every saved
+  field equal was not found.
+- P4-13 prints `OTHER_JOBS` after delivering earlier sections' jobs but does not assert none are left waiting.
+- B15-B16 de-duplicates the sticker-book tile across its two screens (a doubled tile in one screen would pass).
+- Older-format fixtures (`OldFileFixture`) strip only what the app refuses; e.g. a "format 13" file still carries later
+  hero parts the app ignores there.
+- `DraftCheck.problems` (story drafts) uses a plain `contains`, so "Side tale 1" locked would wrongly refuse a draft that
+  names "Side tale 12" (too strict, never a leak).
+- P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
