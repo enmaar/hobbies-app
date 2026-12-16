@@ -86,6 +86,8 @@ object RitualsProof {
     var draftWindow by mutableStateOf(2)
     var lastRefusal by mutableStateOf<String?>(null)
     var simOpen by mutableStateOf(true)
+    /** Hook/screenshot mode: the page uses the practice fortnight's SAMPLE titles and no logs instead of the owner's. */
+    var sample by mutableStateOf(false)
     @Volatile var loads = 0
     val zone: ZoneId get() = ZoneId.systemDefault()
 
@@ -107,10 +109,14 @@ object RitualsProof {
         val notify = androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()
         val drive = com.hobbies.tracker.ui.fx.Motion.driving(s)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-            items = snap.items; logs = snap.logs
-            bedtimeOn = s.bedtimeEnabled; bedtimeMin = s.bedtimeHour * 60 + s.bedtimeMinute
-            offMoments = s.ui.outMoments
-            realDriving = drive; realCanNotify = notify; driving = drive; canNotify = notify
+            if (!sample) {
+                items = snap.items; logs = snap.logs
+                bedtimeOn = s.bedtimeEnabled; bedtimeMin = s.bedtimeHour * 60 + s.bedtimeMinute
+                offMoments = s.ui.outMoments
+            }
+            // Review A5: opening the page again never undoes the "what if" switches; only the first load and reset() copy them.
+            if (loads == 0) { driving = drive; canNotify = notify }
+            realDriving = drive; realCanNotify = notify
         }
         loads++
     }
@@ -120,14 +126,15 @@ object RitualsProof {
         // A virtual time on the current GAME day (a 02:00 clock belongs to the night after it).
         val day = com.hobbies.tracker.data.DayRules.gameDay(System.currentTimeMillis(), zone)
         val date = if (m < com.hobbies.tracker.data.DayRules.RESET_HOUR * 60) day.plusDays(1) else day
-        return date.atStartOfDay(zone).plusMinutes(m.toLong()).toInstant().toEpochMilli()
+        // Review A6: local wall-clock time (DST days included), not minutes added on the instant timeline.
+        return date.atTime(m / 60, m % 60).atZone(zone).toInstant().toEpochMilli()
     }
 
     fun world() = Rituals.World(now(), zone, items, logs, driving, bedtimeOn, bedtimeMin, offMoments, canNotify)
 
     fun decision(): Rituals.Decision = Rituals.decide(Rituals.settle(state, world()), world())
 
-    fun ideas(): List<Rituals.Idea> = Rituals.ideas(logs, state.rituals, now(), zone, offMoments, bedtimeMin.takeIf { bedtimeOn } ?: (24 * 60))
+    fun ideas(): List<Rituals.Idea> = Rituals.ideas(logs, state.rituals, now(), zone, offMoments, Rituals.bedCap(bedtimeOn, bedtimeMin))
 
     /** Adds a ritual (memory only). Returns the refusal, or null. */
     fun add(moment: Moment, days: Set<DayOfWeek>, start: Int, end: Int, label: String): String? {
@@ -158,8 +165,12 @@ object RitualsProof {
     fun notToday(key: String) { state = Rituals.notToday(state, key, world()) }
     fun toggle(key: String) { state = state.copy(rituals = state.rituals.map { if (it.key == key) it.copy(on = !it.on) else it }) }
     fun resume(key: String) { state = Rituals.resume(state, key) }
-    fun remove(key: String) { state = state.copy(rituals = state.rituals.filterNot { it.key == key }, nudges = state.nudges.filterNot { it.key == key }) }
-    fun reset() { state = Rituals.State(); clockMin = null; driving = realDriving; canNotify = realCanNotify; lastRefusal = null }
+    /** Review A2: the day's nudge marks stay, so removing a ritual never lifts the one-a-day limit. */
+    fun remove(key: String) { state = state.copy(rituals = state.rituals.filterNot { it.key == key }) }
+    fun reset() { state = Rituals.State(); clockMin = null; driving = realDriving; canNotify = realCanNotify; lastRefusal = null; sample = false }
+
+    /** Switches the page to the sample titles (no logs, every moment on, bedtime 22:30): deterministic device checks. */
+    fun useSample() { sample = true; items = RitualSim.items; logs = emptyList(); offMoments = emptySet(); bedtimeOn = true; bedtimeMin = 22 * 60 + 30 }
 
     val sim: RitualSim.Result by lazy { RitualSim.run() }
 
@@ -175,6 +186,7 @@ fun LazyListScope.ritualsProofItems() {
         HCard {
             CardTitle("Rituals (proof)", "Gentle reminders you choose yourself: \"manga after dinner\". At most one a day, never at night, at bedtime or while driving, and never a guilt trip.")
             StatusPill("Proof only: nothing is saved, scheduled or posted", Status.INFO)
+            if (RitualsProof.sample) { Spacer(Modifier.height(Space.xxs)); StatusPill("Showing sample titles, not your list", Status.WARN) }
         }
     }
     item { NowCard() }
@@ -192,7 +204,7 @@ private fun NowCard() {
     val w = p.world()
     val t = w.local
     val d = p.decision()
-    HCard(Modifier.semantics { contentDescription = "Rituals right now" }) {
+    HCard {
         CardTitle("Right now", "${t.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }} ${Rituals.hhmm(t.hour * 60 + t.minute)}${if (p.clockMin != null) " (pretend time)" else ""}")
         when (d) {
             is Rituals.Decision.Nudge -> {
@@ -231,8 +243,8 @@ private fun NowCard() {
 @Composable
 private fun NudgePreview(d: Rituals.Decision.Nudge) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF26202F)).border(1.dp, C.Line, RoundedCornerShape(18.dp)).padding(Space.s)
-            .semantics { contentDescription = "Nudge preview: ${d.title}. ${d.text}" },
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Surface2).border(1.dp, C.Line, RoundedCornerShape(18.dp)).padding(Space.s)
+            .semantics(mergeDescendants = true) {},
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(C.Violet), contentAlignment = Alignment.Center) {
@@ -259,7 +271,7 @@ private fun IdeasCard() {
     val ideas = p.ideas()
     HCard {
         CardTitle("Ideas from your history", "When you really did each hobby in the last 60 days. Read only: nothing changes until you tap.")
-        if (ideas.isEmpty()) Note("No clear pattern yet (an idea needs at least 4 sessions around the same hour).")
+        if (ideas.isEmpty()) Note("No clear pattern yet (an idea needs real steps on at least ${Rituals.IDEA_MIN_DAYS} different days in the same window).")
         ideas.take(4).forEach { i ->
             Spacer(Modifier.height(Space.xs))
             Text("${i.moment.emoji} ${Rituals.what(i.moment).replaceFirstChar { it.uppercase() }} ${i.label} · ${Rituals.dayLetters(i.days)} ${Rituals.hhmm(i.startMin)}–${Rituals.hhmm(i.endMin)}", style = MaterialTheme.typography.bodyMedium, color = C.Text)
@@ -323,6 +335,8 @@ private fun StepsCard() {
             val st = Rituals.step(m, p.items)
             val done = Rituals.doneToday(m, p.logs, w.gameDay, w.zone)
             val gap = Rituals.gapDays(m, p.logs, w.gameDay, w.zone)
+            val r = p.state.rituals.firstOrNull { it.moment == m }
+            val back = r != null && (Rituals.missedDays(r, p.logs, w.gameDay, w.zone) ?: 0) >= Rituals.RETURN_MISSED
             Spacer(Modifier.height(Space.xxs))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(m.emoji, style = MaterialTheme.typography.titleMedium)
@@ -332,7 +346,7 @@ private fun StepsCard() {
                     Text(st?.text ?: "Pick something for ${m.label}", style = MaterialTheme.typography.bodySmall, color = C.Muted)
                 }
                 StatusPill(
-                    when { done -> "Done today"; gap == null -> "Not yet"; gap >= Rituals.RETURN_GAP_DAYS -> "Welcome back"; else -> "${gap}d ago" },
+                    when { done -> "Done today"; gap == null -> "Not yet"; back -> "Welcome back"; gap == 1L -> "Yesterday"; else -> "${gap}d ago" },
                     if (done) Status.OK else Status.OFF,
                 )
             }
@@ -345,7 +359,7 @@ private fun PlanCard() {
     val p = RitualsProof
     val alarms = Rituals.plan(p.state, Instant.ofEpochMilli(p.now()).atZone(p.zone).toLocalDateTime(), 7)
     HCard {
-        CardTitle("Alarms the real build would set", "Next 7 days. None are set in this proof. Each one checks the rules again when it rings.")
+        CardTitle("Alarms the real build would set", "Next 7 days. None are set in this proof. Each one checks the rules again when it rings; after a drive it tries again every 30 minutes while the window is open.")
         if (alarms.isEmpty()) Note("None: no ritual is on.")
         alarms.take(8).forEach { a ->
             Text("${a.at.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${a.at.toLocalDate()} ${Rituals.hhmm(a.at.hour * 60 + a.at.minute)} · ${a.ritual.moment.emoji} ${Rituals.what(a.ritual.moment)}", style = MaterialTheme.typography.bodySmall, color = C.Muted)
@@ -355,19 +369,19 @@ private fun PlanCard() {
 }
 
 private fun kindColor(k: RitualSim.Kind): Color = when (k) {
-    RitualSim.Kind.NUDGE -> Color(0xFFA78BFA)
-    RitualSim.Kind.IN_APP -> Color(0xFF5EEAD4)
-    RitualSim.Kind.LOG -> Color(0xFF9BE38B)
-    RitualSim.Kind.HELD, RitualSim.Kind.DRIVE -> Color(0xFFFFB454)
-    RitualSim.Kind.NOT_TODAY, RitualSim.Kind.IGNORED -> Color(0xFF8F86A3)
-    RitualSim.Kind.PAUSED, RitualSim.Kind.RESUMED -> Color(0xFFFF7AB6)
+    RitualSim.Kind.NUDGE -> C.Violet
+    RitualSim.Kind.IN_APP -> Color(Moment.BIG_SCREEN.color)
+    RitualSim.Kind.LOG -> Status.OK.color
+    RitualSim.Kind.HELD, RitualSim.Kind.DRIVE -> C.Amber
+    RitualSim.Kind.NOT_TODAY, RitualSim.Kind.IGNORED -> C.Faint
+    RitualSim.Kind.PAUSED, RitualSim.Kind.RESUMED -> C.Rose
 }
 
 @Composable
 private fun SimCard() {
     val p = RitualsProof
     val r = p.sim
-    HCard(Modifier.semantics { contentDescription = "Practice fortnight" }) {
+    HCard {
         CardTitle("A practice fortnight", "Sample data, not your list: manga after dinner on weekdays, the Deck on weekend afternoons. Every rule shows up once.")
         val nudges = r.days.sumOf { d -> d.events.count { it.kind == RitualSim.Kind.NUDGE || it.kind == RitualSim.Kind.IN_APP } }
         val maxDay = r.nudgesPerDay.values.maxOrNull() ?: 0
@@ -399,11 +413,12 @@ private fun SimDay(d: RitualSim.Day) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("${d.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${d.n}", style = MaterialTheme.typography.labelMedium, color = C.Text, modifier = Modifier.width(52.dp))
         // 04:00 → 24:00 bar; quiet hours (21–24) shaded.
-        Canvas(Modifier.weight(1f).height(14.dp)) {
+        val summary = d.events.filter { it.kind != RitualSim.Kind.DRIVE }.joinToString(", ") { "${Rituals.hhmm(it.at.hour * 60 + it.at.minute)} ${it.kind.name.lowercase().replace('_', ' ')}" }
+        Canvas(Modifier.weight(1f).height(14.dp).semantics { contentDescription = "Day ${d.n} timeline: ${summary.ifEmpty { "nothing" }}" }) {
             val span = 20f * 60f
             fun x(t: LocalDateTime) = ((t.hour * 60 + t.minute - 4 * 60).coerceIn(0, 20 * 60) / span) * size.width
-            drawRect(Color(0xFF211A2C), size = size)
-            drawRect(Color(0xFF15101C), topLeft = Offset(17f / 20f * size.width, 0f), size = androidx.compose.ui.geometry.Size(3f / 20f * size.width, size.height))
+            drawRect(C.Surface2, size = size)
+            drawRect(C.Bg, topLeft = Offset(17f / 20f * size.width, 0f), size = androidx.compose.ui.geometry.Size(3f / 20f * size.width, size.height))
             d.events.filter { it.kind != RitualSim.Kind.DRIVE }.forEach { e -> drawCircle(kindColor(e.kind), radius = size.height / 2.6f, center = Offset(x(e.at), size.height / 2)) }
         }
     }

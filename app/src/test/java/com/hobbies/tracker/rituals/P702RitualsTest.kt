@@ -148,6 +148,52 @@ class P702RitualsTest {
         assertEquals(Moment.DECK, d.ritual.moment)
     }
 
+    @Test fun `a bedtime after midnight does not block the day (review A1, B1)`() {
+        val s = Rituals.State(listOf(rit))
+        assertTrue(Rituals.decide(s, world(at(monday, 19, 5), bedtimeMin = 30)) is Rituals.Decision.Nudge)
+        assertNull(Rituals.refuse(Moment.QUICK, weekdays, 19 * 60, 20 * 60 + 30, bedtimeMin = 30))
+        assertEquals(Rituals.Hold.QUIET_HOURS, hold(Rituals.decide(s.copy(rituals = listOf(rit.copy(endMin = 21 * 60))), world(at(monday, 21, 10), bedtimeMin = 30))))
+        assertNull(Rituals.bedCap(true, 30))
+        assertEquals(22 * 60, Rituals.bedCap(true, 22 * 60))
+        assertNull(Rituals.bedCap(false, 22 * 60))
+    }
+
+    @Test fun `a weekend off a weekday ritual is no gap, two missed ritual days are (review B2)`() {
+        val friday = monday.plusDays(4)
+        val fri = listOf(log(at(friday, 19, 10)))
+        val mon = Rituals.decide(Rituals.State(listOf(rit)), world(at(monday.plusDays(7), 19, 5), fri)) as Rituals.Decision.Nudge
+        assertFalse(mon.welcomeBack)
+        val wed = Rituals.decide(Rituals.State(listOf(rit)), world(at(monday.plusDays(9), 19, 5), fri)) as Rituals.Decision.Nudge
+        assertTrue(wed.welcomeBack) // Mon + Tue missed
+        assertEquals(0, Rituals.missedDays(rit, fri, monday.plusDays(7), zone))
+    }
+
+    @Test fun `a log of the moment on its own between ignores breaks the row (review A3)`() {
+        var s = Rituals.State(listOf(rit))
+        var logs = listOf<LogEntry>()
+        fun nudge(n: Long) { s = Rituals.decideAndMark(Rituals.settle(s, world(at(monday.plusDays(n), 5), logs)), world(at(monday.plusDays(n), 19, 5), logs)).second }
+        nudge(0); nudge(1) // Mon, Tue ignored
+        logs = logs + log(at(monday.plusDays(2), 12)) // Wed: read on their own, no nudge (already done)
+        s = Rituals.decideAndMark(Rituals.settle(s, world(at(monday.plusDays(2), 5), logs)), world(at(monday.plusDays(2), 19, 5), logs)).second
+        nudge(3) // Thu ignored
+        s = Rituals.settle(s, world(at(monday.plusDays(4), 5), logs))
+        assertFalse(s.rituals[0].paused)
+        assertEquals(1, s.rituals[0].ignores)
+    }
+
+    @Test fun `removing a ritual keeps the one-a-day limit and the real app refuses the page`() {
+        val p = com.hobbies.tracker.ui.screens.RitualsProof
+        p.reset(); p.useSample(); p.clockMin = 19 * 60 + 5
+        assertNull(p.add(Moment.QUICK, weekdays + setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), 19 * 60, 20 * 60 + 30, "a"))
+        assertNull(p.add(Moment.DECK, weekdays + setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), 19 * 60, 20 * 60 + 30, "b"))
+        assertTrue(p.fire() is Rituals.Decision.Nudge)
+        p.remove(p.state.rituals.first().key)
+        assertEquals(Rituals.Hold.ALREADY_NUDGED, hold(p.decision()))
+        p.reset()
+        assertNull(com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("rituals", isTest = false, workshopOn = true))
+        assertEquals("rituals", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("rituals", isTest = true, workshopOn = false))
+    }
+
     @Test fun `notifications off turns the nudge into an in-app card only`() {
         val d = Rituals.decide(Rituals.State(listOf(rit)), world(at(monday, 19, 5), canNotify = false)) as Rituals.Decision.Nudge
         assertTrue(d.inAppOnly)
@@ -161,7 +207,7 @@ class P702RitualsTest {
         assertEquals(Rituals.Hold.NO_PICK, hold(Rituals.decide(Rituals.State(listOf(rit)), world(at(monday, 19, 5), items = emptyList()))))
     }
 
-    @Test fun `the same state and clock give the same suggestion (rotation, process death)`() {
+    @Test fun `the same state and clock give the same suggestion (pure rules, page state itself is memory only)`() {
         val s = Rituals.State(listOf(rit))
         val w = world(at(monday, 19, 5))
         assertEquals(Rituals.decide(s, w), Rituals.decide(s.copy(), w.copy()))
@@ -200,6 +246,7 @@ class P702RitualsTest {
             listOf(log(at(d, 19, 10)), log(at(d, 22, 30)), log(at(d, 8), m = Moment.CAR), log(at(d, 21, 30), m = Moment.BEDTIME))
         }
         val ideas = Rituals.ideas(logs, emptyList(), now, zone)
+        assertTrue(ideas.first().why, ideas.first().why.startsWith("You did manga on 8 different days between 18:30 and 20:30"))
         assertTrue(ideas.isNotEmpty())
         assertTrue(ideas.all { it.moment in Rituals.ALLOWED })
         val weekday = ideas.first { it.days.contains(DayOfWeek.MONDAY) }
@@ -209,8 +256,17 @@ class P702RitualsTest {
         assertNull(Rituals.refuse(weekday.moment, weekday.days, weekday.startMin, weekday.endMin))
         // A moment that already has a ritual gets no idea.
         assertTrue(Rituals.ideas(logs, listOf(rit), now, zone).none { it.moment == Moment.QUICK })
-        // Too few sessions: no idea.
-        assertTrue(Rituals.ideas(logs.take(4), emptyList(), now, zone).isEmpty())
+        // Too few days: no idea.
+        assertTrue(Rituals.ideas(logs.take(8), emptyList(), now, zone).isEmpty())
+        // Review B3: one long evening (many +1s) is not a habit.
+        val oneEvening = (0 until 12).map { log(at(monday, 19, it * 4)) }
+        assertTrue(Rituals.ideas(oneEvening, emptyList(), now, zone).isEmpty())
+        // Logs outside the proposed window don't count (18:05 and 20:55 around a 19:00 peak).
+        val spread = listOf(19, 19, 19).mapIndexed { i, h -> log(at(monday.plusDays(i.toLong()), h, 10)) } +
+            listOf(log(at(monday.plusDays(3), 18, 5)), log(at(monday.plusDays(4), 20, 55)))
+        assertTrue(Rituals.ideas(spread, emptyList(), now, zone).single().sessions == 3)
+        // A bedtime after midnight puts no daytime cap on ideas.
+        assertTrue(Rituals.ideas(logs, emptyList(), now, zone, bedtimeMin = null).isNotEmpty())
     }
 
     @Test fun `the practice fortnight shows every rule and stays within the limits`() {
@@ -221,6 +277,11 @@ class P702RitualsTest {
         assertTrue(all.none { (it.kind == RitualSim.Kind.NUDGE || it.kind == RitualSim.Kind.IN_APP) && (it.at.hour >= 21 || it.at.hour < 4) })
         fun day(n: Int) = r.days[n - 1].events
         assertTrue(day(1).any { it.kind == RitualSim.Kind.NUDGE })
+        assertTrue(day(1).any { it.kind == RitualSim.Kind.HELD && it.at.hour == 21 && it.text.startsWith("Quiet hours") })
+        // Each log moves the sample title on: the five manga steps name five different chapters.
+        assertEquals(r.logs.count { it.moment == Moment.QUICK }, all.filter { it.kind == RitualSim.Kind.LOG && it.moment == Moment.QUICK }.map { it.text }.distinct().size)
+        // Day 13 (Sat) after a played Saturday a week before is not a "welcome back" (only one Deck day missed).
+        assertTrue(day(13).none { it.text.startsWith("Welcome back") })
         assertTrue(day(2).none { it.kind == RitualSim.Kind.NUDGE }) // read at lunch
         assertTrue(day(3).any { it.kind == RitualSim.Kind.HELD && it.text.startsWith("Driving") })
         assertEquals(20, day(3).first { it.kind == RitualSim.Kind.NUDGE }.at.hour) // after parking

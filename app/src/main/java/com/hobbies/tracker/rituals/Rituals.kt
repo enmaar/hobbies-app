@@ -38,8 +38,11 @@ object Rituals {
     /** Moments a ritual may use: never the car (can't read while driving) or bedtime (has its own reminder). */
     val ALLOWED: List<Moment> = listOf(Moment.QUICK, Moment.KOBO, Moment.DECK, Moment.BIG_SCREEN)
     const val MAX_IGNORES = 3
-    /** A gap of this many game days or more without the moment turns the nudge into a "welcome back". */
-    const val RETURN_GAP_DAYS = 3
+    /**
+     * Review B2: this many of the ritual's OWN days missed in a row (since the last real log) turn the nudge into a
+     * "welcome back". A weekend off a weekday ritual is not a gap.
+     */
+    const val RETURN_MISSED = 2
     /** Words a ritual text must never contain (guilt, streak pressure, loss). Checked by the unit tests. */
     val NEVER_SAY = listOf("streak", "lose", "lost", "miss", "missed", "don't break", "behind", "failed", "shame", "guilt", "hurry")
 
@@ -102,6 +105,12 @@ object Rituals {
         data class Quiet(val hold: Hold, val ritual: Ritual?, val text: String) : Decision
     }
 
+    /**
+     * The daytime bedtime limit in minutes, or null when there is none: bedtime off, or a bedtime after midnight
+     * (before 12:00 means "after midnight", like [Suggest.interceptMoment]); quiet hours (21:00) already cover that night.
+     */
+    fun bedCap(bedtimeOn: Boolean, bedtimeMin: Int): Int? = bedtimeMin.takeIf { bedtimeOn && it >= 12 * 60 }
+
     // ---------- keys and creation ----------
 
     /** A new local ritual key from [seed] (the proof uses the label + time; the real build would use SecureRandom). */
@@ -118,7 +127,7 @@ object Rituals {
         startMin >= endMin -> "The window must end after it starts."
         endMin - startMin < 15 -> "Give it at least 15 minutes."
         startMin < DayRules.RESET_HOUR * 60 || endMin > QuietHours.START_HOUR * 60 -> "Rituals stay between 04:00 and 21:00 (quiet hours)."
-        bedtimeOn && endMin > bedtimeMin -> "The window must end before your bedtime."
+        bedCap(bedtimeOn, bedtimeMin)?.let { endMin > it } == true -> "The window must end before your bedtime."
         else -> null
     }
 
@@ -145,12 +154,24 @@ object Rituals {
 
     /** True when the moment has a real log (a +1 or timed session, not a finish-only mark) in game day [day]. */
     fun doneToday(moment: Moment, logs: List<LogEntry>, day: LocalDate, zone: ZoneId): Boolean =
-        logs.any { it.moment == moment && it.kind != "FINISH" && (it.units > 0 || it.minutes > 0) && DayRules.gameDay(it.at, zone) == day }
+        logs.any { it.moment == moment && real(it) && DayRules.gameDay(it.at, zone) == day }
 
     /** Game days since the moment was last really logged (null = never). */
     fun gapDays(moment: Moment, logs: List<LogEntry>, today: LocalDate, zone: ZoneId): Long? =
-        logs.filter { it.moment == moment && it.kind != "FINISH" && (it.units > 0 || it.minutes > 0) }.maxOfOrNull { it.at }
+        logs.filter { it.moment == moment && real(it) }.maxOfOrNull { it.at }
             ?.let { java.time.temporal.ChronoUnit.DAYS.between(DayRules.gameDay(it, zone), today) }
+
+    /** The ritual's own days between the last real log of its moment and [today] (both left out); null = never logged. */
+    fun missedDays(r: Ritual, logs: List<LogEntry>, today: LocalDate, zone: ZoneId): Int? {
+        val last = logs.filter { it.moment == r.moment && real(it) }.maxOfOrNull { DayRules.gameDay(it.at, zone) } ?: return null
+        var n = 0
+        var d = last.plusDays(1)
+        while (d < today) { if (d.dayOfWeek in r.days) n++; d = d.plusDays(1) }
+        return n
+    }
+
+    /** A real step: a +1 or a timed session with something in it, not a finish-only mark. */
+    fun real(l: LogEntry): Boolean = l.kind != "FINISH" && (l.units > 0 || l.minutes > 0)
 
     // ---------- the decision ----------
 
@@ -167,7 +188,7 @@ object Rituals {
         val day = w.gameDay
         // Global calm first: these win over every ritual.
         if (QuietHours.isQuiet(t.toLocalTime())) return Decision.Quiet(Hold.QUIET_HOURS, null, holdText(Hold.QUIET_HOURS, null))
-        if (w.bedtimeOn && mins >= w.bedtimeMin) return Decision.Quiet(Hold.AFTER_BEDTIME, null, holdText(Hold.AFTER_BEDTIME, null))
+        if (bedCap(w.bedtimeOn, w.bedtimeMin)?.let { mins >= it } == true) return Decision.Quiet(Hold.AFTER_BEDTIME, null, holdText(Hold.AFTER_BEDTIME, null))
         if (s.nudgedOn(day)) return Decision.Quiet(Hold.ALREADY_NUDGED, null, holdText(Hold.ALREADY_NUDGED, null))
         // Per ritual: the first that is due wins; otherwise the most useful reason of the closest one.
         var best: Pair<Hold, Ritual>? = null
@@ -176,7 +197,9 @@ object Rituals {
             if (hold == null) return nudge(r, w)
             if (best == null || rank(hold) > rank(best.first)) best = hold to r
         }
-        val (h, r) = best!!
+        // Review A9: a later window of another ritual is the more useful answer than "already done" of the first.
+        val upcoming = active.sortedBy { it.startMin }.firstOrNull { holdFor(it, s, w, mins, day) == Hold.BEFORE_WINDOW }
+        val (h, r) = if (upcoming != null && best!!.first != Hold.DRIVING) Hold.BEFORE_WINDOW to upcoming else best!!
         return Decision.Quiet(h, r, holdText(h, r))
     }
 
@@ -201,8 +224,7 @@ object Rituals {
 
     private fun nudge(r: Ritual, w: World): Decision.Nudge {
         val st = step(r.moment, w.items)!!
-        val gap = gapDays(r.moment, w.logs, w.gameDay, w.zone)
-        val back = gap != null && gap >= RETURN_GAP_DAYS
+        val back = (missedDays(r, w.logs, w.gameDay, w.zone) ?: 0) >= RETURN_MISSED
         val title = if (back) "Welcome back" else what(r.moment).replaceFirstChar { it.uppercase() }
         val text = if (back) "No catching up needed. ${st.text} is plenty." else "${st.text}. That's all it takes."
         val why = "You chose: ${what(r.moment)} ${r.label}."
@@ -241,18 +263,23 @@ object Rituals {
      */
     fun settle(s: State, w: World): State {
         var rituals = s.rituals
-        val nudges = s.nudges.map { n ->
-            if (n.outcome != Outcome.SHOWN || n.day >= w.gameDay) return@map n
-            val r = rituals.firstOrNull { it.key == n.key } ?: return@map n.copy(outcome = Outcome.IGNORED)
+        val done = s.nudges.toMutableList()
+        // Oldest first, so "in a row" is counted in time order.
+        s.nudges.withIndex().filter { (_, n) -> n.outcome == Outcome.SHOWN && n.day < w.gameDay }.sortedBy { it.value.day }.forEach { (i, n) ->
+            val r = rituals.firstOrNull { it.key == n.key }
+            if (r == null) { done[i] = n.copy(outcome = Outcome.IGNORED); return@forEach }
             if (doneToday(r.moment, w.logs, n.day, w.zone)) {
                 rituals = rituals.map { if (it.key == r.key) it.copy(ignores = 0) else it }
-                n.copy(outcome = Outcome.LOGGED)
+                done[i] = n.copy(outcome = Outcome.LOGGED)
             } else {
-                rituals = rituals.map { if (it.key == r.key) it.copy(ignores = it.ignores + 1, paused = it.paused || it.ignores + 1 >= MAX_IGNORES) else it }
-                n.copy(outcome = Outcome.IGNORED)
+                // Review A3: a real log of the moment on its own since the previous ignore breaks the row.
+                val prev = done.filter { it.key == r.key && it.outcome == Outcome.IGNORED && it.day < n.day }.maxOfOrNull { it.day }
+                val base = if (prev != null && w.logs.any { it.moment == r.moment && real(it) && DayRules.gameDay(it.at, w.zone).let { d -> d > prev && d < n.day } }) 0 else r.ignores
+                rituals = rituals.map { if (it.key == r.key) it.copy(ignores = base + 1, paused = it.paused || base + 1 >= MAX_IGNORES) else it }
+                done[i] = n.copy(outcome = Outcome.IGNORED)
             }
         }
-        return s.copy(rituals = rituals, nudges = nudges)
+        return s.copy(rituals = rituals, nudges = done)
     }
 
     fun resume(s: State, key: String): State = s.copy(rituals = s.rituals.map { if (it.key == key) it.copy(paused = false, ignores = 0) else it })
@@ -280,40 +307,44 @@ object Rituals {
 
     // ---------- learned suggestions (from the owner's real history, read only) ----------
 
+    /** [sessions] = different days with a real step inside the window. */
     data class Idea(val moment: Moment, val days: Set<DayOfWeek>, val startMin: Int, val endMin: Int, val label: String, val sessions: Int, val why: String)
 
     /**
-     * Ritual ideas from when the owner really logged each moment in the last 60 days: the busiest hour on weekdays
-     * and on weekends, when it has at least 4 sessions. Never the car or bedtime; never inside quiet hours; never a
-     * moment that already has a ritual.
+     * Ritual ideas from when the owner really logged each moment in the last 60 days, split weekdays / weekend (by game
+     * day): the hour with the most DIFFERENT days, then a window around it; the idea needs real steps on at least
+     * [IDEA_MIN_DAYS] different days INSIDE that window (review B3: one long evening is not a habit). Never the car or
+     * bedtime; never inside quiet hours or after bedtime; never a moment that already has a ritual.
      */
-    fun ideas(logs: List<LogEntry>, existing: List<Ritual>, now: Long, zone: ZoneId, offMoments: Set<Moment> = emptySet(), bedtimeMin: Int = 22 * 60 + 30): List<Idea> {
+    fun ideas(logs: List<LogEntry>, existing: List<Ritual>, now: Long, zone: ZoneId, offMoments: Set<Moment> = emptySet(), bedtimeMin: Int? = 22 * 60 + 30): List<Idea> {
         val since = now - 60L * 24 * 3600 * 1000
         val taken = existing.map { it.moment }.toSet()
         val out = mutableListOf<Idea>()
         val weekdays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
         val weekend = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+        val endCap = minOf(QuietHours.START_HOUR * 60, bedtimeMin ?: (24 * 60))
         for (m in ALLOWED) {
             if (m in taken || m in offMoments) continue
-            val ts = logs.filter { it.moment == m && it.at >= since && it.at <= now && it.kind != "FINISH" }
-                .map { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDateTime() }
-                .filter { !QuietHours.isQuiet(it.toLocalTime()) }
+            // (game day, local time) of each real step outside quiet hours
+            val ts = logs.filter { it.moment == m && it.at >= since && it.at <= now && real(it) }
+                .map { DayRules.gameDay(it.at, zone) to Instant.ofEpochMilli(it.at).atZone(zone).toLocalDateTime() }
+                .filter { !QuietHours.isQuiet(it.second.toLocalTime()) }
             for ((set, name) in listOf(weekdays to "on weekdays", weekend to "at the weekend")) {
-                val inSet = ts.filter { DayRules.gameDay(it.atZone(zone).toInstant().toEpochMilli(), zone).dayOfWeek in set }
-                val byHour = inSet.groupingBy { it.hour }.eachCount()
-                val (hour, n) = byHour.maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { -it.key }) ?: continue
-                // Sessions within an hour either side make the idea; at least 4 of them.
-                val around = inSet.count { kotlin.math.abs(it.hour - hour) <= 1 }
-                if (n < 2 || around < 4) continue
+                val inSet = ts.filter { it.first.dayOfWeek in set }
+                val daysByHour = inSet.groupBy { it.second.hour }.mapValues { (_, v) -> v.map { it.first }.toSet().size }
+                val (hour, _) = daysByHour.maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { -it.key }) ?: continue
                 val start = (hour * 60 - 30).coerceAtLeast(DayRules.RESET_HOUR * 60)
-                val endCap = minOf(QuietHours.START_HOUR * 60, bedtimeMin)
                 val end = (hour * 60 + 90).coerceAtMost(endCap)
                 if (end - start < 15) continue
-                out += Idea(m, set, start, end, partOfDay(hour), around, "You logged ${what(m)} $around times around ${"%02d:00".format(hour)} $name (last 60 days).")
+                val days = inSet.filter { (_, t) -> (t.hour * 60 + t.minute) in start until end }.map { it.first }.toSet().size
+                if (days < IDEA_MIN_DAYS) continue
+                out += Idea(m, set, start, end, partOfDay(hour), days, "You did ${what(m)} on $days different days between ${hhmm(start)} and ${hhmm(end)} $name (last 60 days).")
             }
         }
         return out.sortedByDescending { it.sessions }
     }
+
+    const val IDEA_MIN_DAYS = 3
 
     fun partOfDay(hour: Int): String = when (hour) {
         in 4..8 -> "in the early morning"; in 9..11 -> "in the morning"; in 12..13 -> "at lunch"
@@ -328,11 +359,11 @@ object Rituals {
     fun holdText(h: Hold, r: Ritual?): String = when (h) {
         Hold.NONE_MADE -> "No rituals yet. Nothing will ever remind you until you make one."
         Hold.ALL_PAUSED -> "Every ritual is paused. Turn one back on any time."
-        Hold.NOT_TODAY -> "Not one of ${r?.let { what(it.moment) } ?: "its"} days."
-        Hold.BEFORE_WINDOW -> "Later: the window opens at ${r?.let { hhmm(it.startMin) }}."
+        Hold.NOT_TODAY -> "Today isn't a ${r?.let { what(it.moment) } ?: "ritual"} day."
+        Hold.BEFORE_WINDOW -> "Later: the ${r?.let { what(it.moment) } ?: "ritual"} window opens at ${r?.let { hhmm(it.startMin) }}."
         Hold.AFTER_WINDOW -> "The window closed at ${r?.let { hhmm(it.endMin) }}. Nothing more today."
         Hold.ALREADY_NUDGED -> "Already one gentle nudge today. That's the limit."
-        Hold.ALREADY_DONE -> "Already done today. Nothing to remind."
+        Hold.ALREADY_DONE -> "${r?.let { what(it.moment).replaceFirstChar { c -> c.uppercase() } } ?: "It"}: already done today. Nothing to remind."
         Hold.QUIET_HOURS -> "Quiet hours (21:00–04:00): the app stays silent."
         Hold.AFTER_BEDTIME -> "After bedtime: waits until tomorrow."
         Hold.DRIVING -> "Driving: waits until you've parked (the window stays open)."

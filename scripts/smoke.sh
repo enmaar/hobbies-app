@@ -3992,37 +3992,34 @@ p702 "practice fortnight: at most one nudge a day, none at night, paused on day 
 r=$(hook --es test_p702 "add:CAR:all:1140:1230"); p702 "the car can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
 r=$(hook --es test_p702 "add:BEDTIME:all:1140:1230"); p702 "bedtime can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
 r=$(hook --es test_p702 "add:QUICK:all:1230:1290"); p702 "a window in quiet hours is refused" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)" "refused"
-# A moment with a pick (or Up next) that has no log today, so the nudge is not held as "already done".
-free=""; for m in QUICK DECK BIG_SCREEN KOBO; do [ "$(val "$r" MOMENT_$m)" = "true:false:false" ] && { free=$m; break; }; done
-if [ -n "$free" ]; then
-  echo "P7-02 info: using $free"
-  r=$(hook --es test_p702 "add:$free:all:1140:1230,clock:19:05"); echo "$r" | grep -E "^(RITUALS|KEYS_OK|DECISION|HOLD|TITLE|TEXT|WHY|ALARMS)="
-  p702 "the ritual is made with a local rit_ key" "$(val "$r" REFUSED)/$(val "$r" KEYS_OK)" "none/true"
-  p702 "19:05, inside the window: a nudge with the owner's own reason" "$(val "$r" DECISION)/$(echo "$(val "$r" WHY)" | grep -c '^You chose: ')" "NUDGE/1"
-  p702 "the plan lists the alarms the real build would set (7 days)" "$([ "$(val "$r" ALARMS)" -ge 6 ] 2>/dev/null && echo yes || echo "$(val "$r" ALARMS)")" "yes"
-  adb shell wm size 720x1440; adb shell wm density 300; sleep 3
-  hook --es test_p702 "open:nosim" > /dev/null; rituals_route 8
-  adb exec-out screencap -p > smoke/p702-nudge.png; show_png p702-nudge
-  r=$(hook --es test_p702 "clock:18:30"); p702 "18:30, before the window: quiet" "$(val "$r" HOLD)" "BEFORE_WINDOW"
-  r=$(hook --es test_p702 "clock:21:30"); p702 "21:30: quiet hours" "$(val "$r" HOLD)" "QUIET_HOURS"
-  r=$(hook --es test_p702 "clock:19:05,drive:1"); p702 "driving: held, the window stays open" "$(val "$r" HOLD)" "DRIVING"
-  r=$(hook --es test_p702 "drive:0,notify:0"); p702 "notifications off: an in-app card only" "$(val "$r" DECISION)" "IN_APP"
-  rituals_route 8; adb exec-out screencap -p > smoke/p702-inapp.png; show_png p702-inapp
-  r=$(hook --es test_p702 "notify:1,fire"); p702 "Send marks today first, then a second one is quiet" "$(val "$r" FIRED)/$(val "$r" NUDGED_TODAY)/$(val "$r" HOLD)" "NUDGE/true/ALREADY_NUDGED"
-  r=$(hook --es test_p702 "fire"); p702 "a duplicate alarm the same day does nothing" "$(val "$r" FIRED)" "ALREADY_NUDGED"
-  r=$(hook --es test_p702 "reset,load,add:$free:all:1140:1230,clock:19:05,nottoday"); p702 "Not today: quiet for the rest of the day" "$(val "$r" HOLD)" "SKIPPED_TODAY"
-  # The full page, scrolled through, for the owner.
-  hook --es test_p702 "reset,load,add:$free:all:1140:1230,clock:19:05,open:sim" > /dev/null; rituals_route 8
-  for i in 1 2 3 4 5; do adb shell input swipe 360 1200 360 300 600; sleep 2; adb exec-out screencap -p > "smoke/p702-page-$i.png"; show_png "p702-page-$i"; done
-  adb shell wm size reset; adb shell wm density reset; sleep 3
-else
-  echo "P7-02 info: no moment with a pick and no log today on this runner; nudge checks skipped"
-fi
+# Review A4/B4: the nudge checks run on the page's SAMPLE titles (no logs), so they always run (never skipped because the
+# core set's +1 already logged a moment today). The owner's list is still read and must stay untouched (LIB below).
+r=$(hook --es test_p702 "sample,add:QUICK:all:1140:1230,clock:19:05"); echo "$r" | grep -E "^(SAMPLE|RITUALS|KEYS_OK|DECISION|HOLD|TITLE|TEXT|WHY|ALARMS)="
+p702 "sample titles, the ritual is made with a local rit_ key" "$(val "$r" SAMPLE)/$(val "$r" REFUSED)/$(val "$r" KEYS_OK)" "true/none/true"
+p702 "19:05, inside the window: a nudge with the owner's own reason" "$(val "$r" DECISION)/$(val "$r" WHY)" "NUDGE/You chose: manga after dinner."
+p702 "the plan lists the alarms the real build would set (7 days)" "$(val "$r" ALARMS)" "6"
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+hook --es test_p702 "open:nosim" > /dev/null; rituals_route 8
+adb exec-out screencap -p > smoke/p702-nudge.png; show_png p702-nudge
+r=$(hook --es test_p702 "clock:18:30"); p702 "18:30, before the window: quiet" "$(val "$r" HOLD)" "BEFORE_WINDOW"
+r=$(hook --es test_p702 "clock:21:30"); p702 "21:30: quiet hours" "$(val "$r" HOLD)" "QUIET_HOURS"
+r=$(hook --es test_p702 "clock:19:05,drive:1"); p702 "driving: held, the window stays open" "$(val "$r" HOLD)" "DRIVING"
+r=$(hook --es test_p702 "drive:0,notify:0"); p702 "notifications off: an in-app card only" "$(val "$r" DECISION)" "IN_APP"
+rituals_route 8; r=$(hook --es test_p702 "get"); p702 "opening the page keeps the what-if switches" "$(val "$r" DECISION)" "IN_APP"
+adb exec-out screencap -p > smoke/p702-inapp.png; show_png p702-inapp
+r=$(hook --es test_p702 "notify:1,fire"); p702 "Send marks today first, then a second one is quiet" "$(val "$r" FIRED)/$(val "$r" NUDGED_TODAY)/$(val "$r" HOLD)" "NUDGE/true/ALREADY_NUDGED"
+r=$(hook --es test_p702 "fire"); p702 "a duplicate alarm the same day does nothing" "$(val "$r" FIRED)" "ALREADY_NUDGED"
+r=$(hook --es test_p702 "reset,sample,add:QUICK:all:1140:1230,clock:19:05,nottoday"); p702 "Not today: quiet for the rest of the day" "$(val "$r" HOLD)" "SKIPPED_TODAY"
+# The full page, scrolled through, for the owner.
+hook --es test_p702 "reset,sample,add:QUICK:all:1140:1230,clock:19:05,open:sim" > /dev/null; rituals_route 8
+adb exec-out screencap -p > smoke/p702-page-0.png; show_png p702-page-0
+for i in 1 2 3 4 5 6; do adb shell input swipe 360 1200 360 300 600; sleep 2; adb exec-out screencap -p > "smoke/p702-page-$i.png"; show_png "p702-page-$i"; done
+adb shell wm size reset; adb shell wm density reset; sleep 3
 r=$(hook --es test_p702 "reset,load,get")
 p702 "nothing was posted (C09: the proof never notifies)" "$(val "$r" POSTED)" "$posted0"
 p702 "the owner's titles and logs are untouched (read only)" "$(val "$r" LIB)" "$lib0"
 p702 "the hero is untouched" "$(val "$r" HERO)" "$hero0"
-p702 "cleaned up for later sections" "$(val "$r" RITUALS)/$(val "$r" DECISION)" "none/QUIET"
+p702 "cleaned up for later sections" "$(val "$r" RITUALS)/$(val "$r" DECISION)/$(val "$r" SAMPLE)" "none/QUIET/false"
 check p702
 echo "P7-02 device checks failed: $p702_fail"
 crashes=$((crashes + p702_fail))

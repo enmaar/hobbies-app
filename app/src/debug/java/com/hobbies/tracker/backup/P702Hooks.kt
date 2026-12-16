@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
  * P7-02 proof (Hobbies Test only): the Rituals page's controller. Comma-separated steps, then KEY=value lines.
  *   reset                  : forget the page's rituals (memory only), back to the real clock, driving and permission
  *   load                   : read the owner's titles, logs and settings (read only), as the page does
+ *   sample                 : use the practice fortnight's sample titles and no logs (deterministic checks and screenshots)
  *   clock:HH:MM | clock:now: the page's pretend time
  *   drive:1|0, notify:1|0  : the page's "Pretend I'm driving" / "Notifications allowed" switches
  *   add:<MOMENT>:<days>:<start>:<end> : Make one (days = weekdays|weekends|all; start/end in minutes after midnight)
@@ -37,6 +38,7 @@ object P702Hooks {
                 when {
                     cmd == "reset" -> p.reset()
                     cmd == "load" -> Unit
+                    cmd == "sample" -> p.useSample()
                     cmd == "clock:now" -> p.clockMin = null
                     cmd.startsWith("clock:") -> cmd.removePrefix("clock:").split(':').let { (h, m) -> p.clockMin = h.toInt() * 60 + m.toInt() }
                     cmd.startsWith("drive:") -> p.driving = cmd.endsWith("1")
@@ -44,7 +46,7 @@ object P702Hooks {
                     cmd.startsWith("add:") -> {
                         val (m, d, s, e) = cmd.removePrefix("add:").split(':')
                         val days = when (d) { "weekdays" -> RitualsProof.DAY_CHOICES[0].second; "weekends" -> RitualsProof.DAY_CHOICES[1].second; else -> RitualsProof.DAY_CHOICES[2].second }
-                        line("REFUSED", p.add(Moment.valueOf(m), days, s.toInt(), e.toInt(), "test window") ?: "none")
+                        line("REFUSED", p.add(Moment.valueOf(m), days, s.toInt(), e.toInt(), "after dinner") ?: "none")
                     }
                     cmd.startsWith("idea:") -> line("ADOPTED", p.ideas().getOrNull(cmd.removePrefix("idea:").toInt())?.let { p.adopt(it) ?: "ok" } ?: "no idea")
                     cmd == "fire" -> line("FIRED", when (val d = p.fire()) { is Rituals.Decision.Nudge -> "NUDGE"; is Rituals.Decision.Quiet -> d.hold })
@@ -58,6 +60,7 @@ object P702Hooks {
             if (cmd == "load") p.load(app)
         }
         line("ALLOWED", p.allowed)
+        line("SAMPLE", p.sample)
         line("RITUALS", p.state.rituals.joinToString("|") { "${it.key}:${it.moment}:${it.startMin}-${it.endMin}:${if (it.paused) "paused" else if (it.on) "on" else "off"}:${it.ignores}" }.ifEmpty { "none" })
         line("KEYS_OK", p.state.rituals.all { Rituals.KEY.matches(it.key) })
         line("IDEAS", p.ideas().joinToString("|") { "${it.moment}:${Rituals.hhmm(it.startMin)}-${Rituals.hhmm(it.endMin)}:${it.sessions}" }.ifEmpty { "none" })

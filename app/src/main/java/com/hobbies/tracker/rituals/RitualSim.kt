@@ -39,6 +39,8 @@ object RitualSim {
         val driveTo: Int? = null,
         val canNotify: Boolean = true,
         val resumeAt: Int? = null,
+        /** Extra checks (minutes after midnight) outside the window, e.g. one in quiet hours. */
+        val extraChecks: List<Int> = emptyList(),
     )
 
     val manga = Item(id = 9001, title = "Sample manga", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 41)
@@ -53,7 +55,7 @@ object RitualSim {
 
     /** The fortnight: every rule shows up at least once. */
     val fortnight = listOf(
-        Script("Nudge, one chapter read", answerLogAfter = 10),
+        Script("Nudge, one chapter read; a late check at 21:30 stays quiet", answerLogAfter = 10, extraChecks = listOf(21 * 60 + 30)),
         Script("Read at lunch, so no nudge", logAt = listOf(Moment.QUICK to 12 * 60 + 30)),
         Script("Driving at 19:00: waits, nudges after parking", driveFrom = 18 * 60 + 45, driveTo = 19 * 60 + 40, answerLogAfter = 15),
         Script("\"Not today\" (not counted as ignored)", notToday = true),
@@ -75,15 +77,18 @@ object RitualSim {
         var state = Rituals.State(rs)
         val logs = mutableListOf<LogEntry>()
         var nextLogId = 1L
+        // Review B5: each log moves the sample title on (next chapter / more hours), like a real +1 would.
+        var cur = items
         fun log(m: Moment, at: LocalDateTime) {
-            val item = items.first { it.moment == m }
+            val item = cur.first { it.moment == m }
             logs += LogEntry(id = nextLogId++, itemId = item.id, moment = m, type = item.type, at = ms(at), minutes = Rituals.minutesOf(item), units = 1.0, kind = "PLUS")
+            cur = cur.map { if (it.id == item.id) (if (it.type == MediaType.GAME) it.copy(hoursPlayed = it.hoursPlayed + 0.5) else it.copy(chapter = it.chapter + 1)) else it }
         }
         val days = script.mapIndexed { i, sc ->
             val date = start.plusDays(i.toLong())
             val ev = mutableListOf<Event>()
             fun world(t: LocalDateTime) = Rituals.World(
-                now = ms(t), zone = ZONE, items = items, logs = logs.toList(),
+                now = ms(t), zone = ZONE, items = cur, logs = logs.toList(),
                 driving = sc.driveFrom != null && t.hour * 60 + t.minute in sc.driveFrom until (sc.driveTo ?: 0),
                 canNotify = sc.canNotify,
             )
@@ -102,10 +107,11 @@ object RitualSim {
             if (sc.driveFrom != null) ev += Event(date.atStartOfDay().plusMinutes(sc.driveFrom.toLong()), Kind.DRIVE, null, "Driving until ${Rituals.hhmm(sc.driveTo ?: 0)}")
             // Scheduled own logs (not because of a nudge).
             val own = sc.logAt.map { (m, at) -> m to date.atStartOfDay().plusMinutes(at.toLong()) }
-            // The alarm fires at each window start and is re-checked every 30 min while the window is open (drive retry).
+            // The alarm fires at each window start; the real build re-checks every 30 min while the window is open after
+            // a hold for driving (like B25's drive retry); the sim simply re-checks every 30 min (review A7).
             val checks = state.rituals.filter { it.active && date.dayOfWeek in it.days }
                 .flatMap { r -> (r.startMin until r.endMin step 30).map { date.atStartOfDay().plusMinutes(it.toLong()) } }
-                .plus(own.map { it.second }).distinct().sorted()
+                .plus(own.map { it.second }).plus(sc.extraChecks.map { date.atStartOfDay().plusMinutes(it.toLong()) }).distinct().sorted()
             var answered = false
             for (t in checks) {
                 own.filter { it.second == t }.forEach { (m, at) -> log(m, at); ev += Event(at, Kind.LOG, m, "Logged ${Rituals.what(m)} on their own") }
@@ -135,7 +141,7 @@ object RitualSim {
             Day(i + 1, date, sc.note, ev.sortedBy { it.at })
         }
         // Settle the last day too, so the summary is complete.
-        state = Rituals.settle(state, Rituals.World(ms(start.plusDays(script.size.toLong()).atTime(4, 0)), ZONE, items, logs.toList()))
+        state = Rituals.settle(state, Rituals.World(ms(start.plusDays(script.size.toLong()).atTime(4, 0)), ZONE, cur, logs.toList()))
         return Result(days, state, logs.toList())
     }
 }
