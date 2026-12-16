@@ -9,6 +9,7 @@ import com.hobbies.tracker.ui.screens.StoryEngineProof
  *   test_p604p get                                        : ALLOWED, LINES, KEYS, LEAK, BUBBLES, MEMORIES, TOMBSTONES, RECALL
  *   test_p604p set:temp=0..3,role=0..3,form=1..4,moment=0..2 : the page's choices
  *   test_p604p react:open.day|progress|boss|finish | ask:<bubble> | inject | character | bookmark | delete | copy | restore | restorenew
+ *   test_p604p reset : clears lines and memories (start of the smoke section).
  * Uses the Story engine proof's in-memory story (test_p601p). Nothing is saved, synced, paid or sent.
  */
 object P604pHooks {
@@ -28,6 +29,7 @@ object P604pHooks {
             arg == "bookmark" -> p.bookmark()
             arg == "delete" -> p.book.active.lastOrNull()?.let { p.delete(it.id) }
             arg == "copy" -> p.copy()
+            arg == "reset" -> p.reset()
             arg == "restore" -> p.restore(false)
             arg == "restorenew" -> p.restore(true)
         }

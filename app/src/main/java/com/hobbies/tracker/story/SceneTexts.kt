@@ -33,12 +33,12 @@ object SceneTexts {
     /** The stable template key for one event (same event → same key). */
     fun pick(kind: String, key: String): String {
         // An evolution's form decides its scene (each form more epic, D314): `evolve:<companion>:<form 2|3|4>`.
-        if (kind == SceneTriggers.EVOLVE) return when (key.substringAfterLast(':')) { "2" -> "scene.evolve.2"; "3" -> "scene.evolve.3"; else -> "scene.evolve.final" }
+        if (kind == SceneTriggers.EVOLVE) return when (key.substringAfterLast(':')) { "3" -> "scene.evolve.3"; "4" -> "scene.evolve.final"; else -> "scene.evolve.2" }
         val keys = ALL.keys.filter { it.startsWith(family(kind, key)) }
         return keys[Math.floorMod(key.hashCode(), keys.size)]
     }
 
     /** The scene text with the placeholders filled ([title] only appears in the final evolution). */
     fun render(templateKey: String, hero: String, companion: String, title: String = ""): String =
-        (ALL[templateKey]?.first ?: "").replace("{hero}", hero).replace("{companion}", companion).replace("{title}", title)
+        (ALL[templateKey]?.first ?: "").replace("{hero}", hero).replace("{companion}", companion).replace("{title}", title.ifBlank { "the old tale" })
 }

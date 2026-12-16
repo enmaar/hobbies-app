@@ -22,7 +22,10 @@ object StoryPlanner {
     data class Plan(val state: StoryState, val added: List<String>, val facts: List<String>)
 
     /** Open beats of [arc]: planned or written but not read yet (cancelled and read ones don't count). */
-    fun open(s: StoryState, arc: String) = s.nodes.count { it.arc == arc && (it.state == StoryRules.PLANNED || it.state == StoryRules.PREPARED) }
+    fun open(s: StoryState, arc: String) = s.nodes.count { it.arc == arc && beat(it) && (it.state == StoryRules.PLANNED || it.state == StoryRules.PREPARED) }
+
+    /** A planned story beat (scenes for big achievements share the main arc but are not beats: review B1). */
+    private fun beat(n: Node) = n.arc != StoryRules.MAIN || n.cls == StoryRules.PANELS
 
     /**
      * Tops up every arc in [titles] (and the main arc) to [horizon] open beats. Facts: the first beat of each title
@@ -54,7 +57,7 @@ object StoryPlanner {
         }
         s = StoryRules.ensureArc(s, StoryRules.MAIN)
         while (open(s, StoryRules.MAIN) < horizon) {
-            val main = s.nodes.filter { it.arc == StoryRules.MAIN && it.state != StoryRules.CANCELLED }
+            val main = s.nodes.filter { it.arc == StoryRules.MAIN && it.cls == StoryRules.PANELS && it.state != StoryRules.CANCELLED }
             if (main.size >= MAIN_BEATS.size) break
             val cited = main.flatMap { it.facts }.toSet()
             // The next side fact nobody in the main arc cites yet (stable order: title, introducing node position, id).

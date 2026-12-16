@@ -161,4 +161,21 @@ class TalkTest {
         assertEquals("characters", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("characters", isTest = true, workshopOn = false))
         assertNull(com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("characters", isTest = false, workshopOn = true))
     }
+
+    @Test fun `review - a deleted event memory stays deleted when its event replays, recall lines pass the check`() {
+        var b = Memories.remember(Memories.Book(), "m1", "hero", "finish", "unlock:finish:1:1", t0, mapOf("title" to "Nine Bells"))
+        val old = b.list
+        b = Memories.delete(b, "m1")
+        b = Memories.restore(old, b.tombstones)
+        b = Memories.remember(b, "m2", "hero", "finish", "unlock:finish:1:1", t0 + 5, mapOf("title" to "Nine Bells"))
+        assertTrue(b.active.isEmpty())
+        // A double tap bookmarks once; a bookmark is not recalled as a phrase.
+        val said = Talk.Said(Talk.Speaker.HERO, "hero.curious.finish.1", "So that is how Nine Bells ends.")
+        b = Memories.bookmark(b, "m3", "hero", "Ilse", said, t0 + 6)
+        b = Memories.bookmark(b, "m4", "hero", "Ilse", said, t0 + 7)
+        assertEquals(1, b.active.size)
+        assertNull(Memories.recall(b, "hero", "x"))
+        b = Memories.remember(b, "m5", "hero", "boss", "kill:1", t0 + 8, mapOf("boss" to "W".repeat(130)))
+        assertNull(Memories.recall(b, "hero", "x"))  // over 140 characters: not shown
+    }
 }

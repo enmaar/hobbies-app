@@ -219,4 +219,35 @@ class StoryEngineTest {
         assertEquals("storyengine", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("storyengine", isTest = true, workshopOn = false))
         assertNull(com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("storyengine", isTest = false, workshopOn = true))
     }
+
+    @Test fun `review - scenes never use up main beats, and an undone scene is never given to another event`() {
+        // B1: five titles, four scenes on the main arc, three main beats read: planning again still adds main beats.
+        val five = listOf(9001L, 9002L, 9003L, 9004L, 9005L)
+        var s = writeAll(StoryPlanner.plan(StoryRules.activate(StoryState(), t0), five, ::mint).state)
+        val ev = (10..13).map { SceneTriggers.Event("level", "level:$it", t0 + it) }
+        val tr = SceneTriggers.triggers(ev, t0) + five.mapIndexed { i, t -> finish(t, t0 + 20 + i) } + (1..3).map { stage(it, t0 + 30 + it) }
+        s = StoryRules.reconcile(s, tr, five.map { Frontier(it, 1, 1000.0) }, t0 + 40).first
+        s = StoryDesk.writeScenes(s, "Ilse", "Cinder", ::mint)
+        s = StoryRules.reconcile(s, tr, five.map { Frontier(it, 1, 1000.0) }, t0 + 41).first
+        assertEquals(4, s.nodes.count { it.cls == StoryRules.SCENE && StoryRules.unlocked(it) })
+        assertEquals(3, s.nodes.count { it.arc == StoryRules.MAIN && it.cls == StoryRules.PANELS && StoryRules.unlocked(it) })
+        val again = StoryPlanner.plan(s, five, ::mint)
+        assertTrue(again.added.any { again.state.node(it)!!.arc == StoryRules.MAIN })
+        assertTrue(again.state.nodes.filter { it.arc == StoryRules.MAIN && it.cls == StoryRules.PANELS }.all { n -> n.deps.all { again.state.node(it)!!.cls == StoryRules.PANELS } })
+        // A F1: the level scene is written, then undone in the same pass as a new raid clear: the raid gets its own text.
+        var u = StoryRules.activate(StoryState(), t0)
+        val lvl = SceneTriggers.triggers(listOf(SceneTriggers.Event("level", "level:12", t0 + 1)), t0)
+        u = StoryDesk.writeScenes(StoryRules.reconcile(u, lvl, emptyList(), t0 + 2).first, "Ilse", "Cinder", ::mint)
+        val both = SceneTriggers.triggers(listOf(SceneTriggers.Event("raid", "raid:2026-12-14", t0 + 3)), t0, seenBefore = setOf("level:12"))
+        u = StoryRules.reconcile(u, both, emptyList(), t0 + 4).first
+        assertEquals(StoryRules.OWED, u.ent("sent:raid:2026-12-14")!!.state)
+        u = StoryDesk.writeScenes(u, "Ilse", "Cinder", ::mint)
+        u = StoryRules.reconcile(u, both, emptyList(), t0 + 5).first
+        val raidNode = u.node(u.ent("sent:raid:2026-12-14")!!.node!!)!!
+        assertEquals(SceneTexts.render(SceneTexts.pick("raid", "raid:2026-12-14"), "Ilse", "Cinder"), raidNode.text)
+        assertNull(StoryRules.problem(u))
+        // B4: the final evolution has its title filled (or a neutral phrase), and only form 4 is final.
+        assertEquals("scene.evolve.2", SceneTexts.pick("evolve", "evolve:c1:9"))
+        assertFalse(SceneTexts.render("scene.evolve.final", "Ilse", "Cinder").contains("tale of  "))
+    }
 }

@@ -18,6 +18,7 @@ object Memories {
         val summary: String, val scope: String = "story", val deleted: Boolean = false,
     )
 
+    /** [tombstones] = deleted memory ids and (review B2) their event refs, so replaying a deleted event never brings it back. */
     data class Book(val list: List<Memory> = emptyList(), val tombstones: Set<String> = emptySet()) {
         val active get() = list.filter { !it.deleted }
     }
@@ -27,7 +28,7 @@ object Memories {
      * is remembered once. Private habits are not a source (there is no such source: D174, G09).
      */
     fun remember(b: Book, id: String, character: String, source: String, ref: String, at: Long, values: Map<String, String>): Book {
-        if (source !in SOURCES || source == "bookmark" || b.list.any { it.ref == ref && it.character == character }) return b
+        if (source !in SOURCES || source == "bookmark" || b.list.any { it.ref == ref && it.character == character } || refTomb(character, ref) in b.tombstones) return b
         val tpl = TalkBank.line("mem.$source") ?: return b
         val text = values.entries.fold(tpl) { t, (k, v) -> t.replace("{$k}", v) }.take(MAX_SUMMARY)
         return b.copy(list = b.list + Memory(id, character, source, ref, at, text))
@@ -36,6 +37,8 @@ object Memories {
     /** Bookmarks one shown line (the only way a conversation is remembered). [ref] = the line's key + when it was said. */
     fun bookmark(b: Book, id: String, character: String, speakerName: String, said: Talk.Said, at: Long): Book {
         val ref = "${said.key}@$at"
+        // A double tap on the same shown line is one bookmark (review A F5).
+        if (b.active.any { it.source == "bookmark" && it.character == character && it.summary.endsWith("\"${said.text}\"".take(MAX_SUMMARY)) }) return b
         if (b.list.any { it.ref == ref }) return b
         val text = (TalkBank.line("mem.bookmark") ?: "").replace("{speaker}", speakerName).replace("{line}", said.text).take(MAX_SUMMARY)
         return b.copy(list = b.list + Memory(id, character, "bookmark", ref, at, text, scope = "personal"))
@@ -47,8 +50,10 @@ object Memories {
     /** Removed at once: the text is gone, only a tombstone (id) stays. */
     fun delete(b: Book, id: String): Book = b.copy(
         list = b.list.map { if (it.id == id) it.copy(summary = "", deleted = true) else it },
-        tombstones = b.tombstones + id,
+        tombstones = b.tombstones + id + listOfNotNull(b.list.firstOrNull { it.id == id }?.let { refTomb(it.character, it.ref) }),
     )
+
+    private fun refTomb(character: String, ref: String) = "ref:$character:$ref"
 
     /**
      * Restoring an older copy (a backup made before a delete) on the same phone: the device's tombstones are applied
@@ -63,12 +68,16 @@ object Memories {
 
     /** A recall line for one remembered moment (at most one per open, chosen stably). */
     fun recall(b: Book, character: String, seed: String): String? {
-        val m = relevant(b, character).firstOrNull() ?: return null
+        // Review A F2: only event memories are recalled (a bookmark quotes someone; as a phrase it reads wrongly).
+        val m = relevant(b, character).firstOrNull { it.source != "bookmark" } ?: return null
         val keys = if (character == "companion") listOf("recall.cmp.1") else listOf("recall.1", "recall.2")
         val key = keys[Math.floorMod(seed.hashCode(), keys.size)]
-        // "{memory}" reads as a phrase: the summary without its final full stop, first letter lower-case.
+        // "{memory}" reads as a phrase: the summary without its final full stop, first letter lower-case (templates
+        // start with "The"/"We", never a name).
         val phrase = m.summary.trimEnd('.').replaceFirstChar { it.lowercase() }
-        return TalkBank.line(key)?.replace("{memory}", phrase)
+        val line = TalkBank.line(key)?.replace("{memory}", phrase) ?: return null
+        // The same output rule as every other line: ≤140 characters, one line, no reward or guilt words.
+        return line.takeIf { Talk.check(Talk.Said(Talk.Speaker(character), key, it), StoryView(true, emptyList(), emptyList(), emptyList(), 0), emptyList()) != null }
     }
 
     /** What a free-text request (P6-04b, not built) would send under D246 option A: nothing else exists to send. */

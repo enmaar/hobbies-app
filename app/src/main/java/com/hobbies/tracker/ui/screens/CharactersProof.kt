@@ -56,6 +56,8 @@ object CharactersProof {
         legends = listOf("It is told that ${StoryEngineProof.HERO} once walked through the tale of Nine Bells and came out the other side changed."),
         growth = Growth.traits(Identity.TEMPERAMENTS[temperament], victories, (form - 1).coerceAtLeast(0), 0))
 
+    fun reset() { lines = emptyList(); book = Memories.Book(); backup = null; victories = 0; moment = 0 }
+
     fun locked() = DraftCheck.lockedPhrases(StoryEngineProof.state)
     private fun m() = Talk.Moment.entries[moment]
     private fun put(vararg s: Talk.Said?) { val c = ctx(); lines = s.mapNotNull { Talk.show(c, it, locked()) } }
