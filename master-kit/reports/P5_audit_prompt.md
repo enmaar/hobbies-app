@@ -14,14 +14,14 @@ per title, companions and a card book. Each batch was already reviewed on its ow
 ChatGPT review plus a fix round for every batch that changed the save file). Please look at the phase **as a whole**:
 how the batches fit together, not each batch again.
 
-Attached: `CHATGPT_HANDOVER.md` (status and decisions), `P5_audit_summary.md` (batches, save formats 16 → 24, decisions,
-evidence), `DEFERRED.md` (everything we chose to postpone) and the P5-15 report (final full test run). I can paste code
+Attached: `CHATGPT_HANDOVER.md` (status and decisions), `P5_audit_summary.md` (batches, save formats 16 → 25, decisions,
+evidence), `DEFERRED.md` (everything we chose to postpone) and the P5-15 report (final full test run, six shards on one commit). I can paste code
 diffs in parts (index below); ask for the ones you want.
 
 Please act as an independent senior Android engineer.
 
 1. **Evidence:** is anything in Phase 5 marked done without real evidence (executed unit tests, emulator runs, phone tests)?
-2. **Shared rules across batches:** nine save-format steps landed in two days. Check where the batches meet: the
+2. **Shared rules across batches:** about ten save-format steps landed in three days. Check where the batches meet: the
    restore/merge rules for each new hero section, the "…From" activation stamps, the ledger and folded ids, the reward
    vault versus every new reward source, and the picture ids used by the hero, wardrobe and companions.
    Spot checks I suggest: diff parts A-01 … A-04 (save file, backup, ledger, reward round) and one of B-02/B-03.
@@ -48,4 +48,6 @@ Phase 6. Keep it short and concrete.
 
 **Diff parts available** (main code only, from the Phase 4 sign-off to the end of Phase 5; tests are listed, not diffed):
 A = save file, backup and restore, ids, ledger, reward round; B = Phase 5 reward engines; C = picture route and spending
-checks; D = web version; E = P5-02a. **[REFRESH]** paste the INDEX table from the diff pack here.
+checks; D = web version (incl. early P7-05 parity); E = P5-02a; F = other main code (sign-in link fix D340, early P7-09a
+hardening, P7-03, widgets); G = early Phase 6/7 Hobbies Test-only proofs (not Phase 5 scope; skim only).
+**[REFRESH]** paste the final INDEX table from the diff pack here.
