@@ -2,8 +2,8 @@
 // route-driven OpenAI adapter (openai-images.mjs) on the lab twin route `openai-lab-flare-rehearsal`, run by the owner
 // from the lab branch. Up to 4 transparent pictures of a fixed generic item (no app data), at most 6 requests (a failed
 // try 1 gets one try 2), EUR 0.50 from INITIAL/CREATION, 7 days. The run stops at the first answer that is not a clean
-// delivery or a billed failure (nothing is ever re-sent). Every delivered picture is checked fully here (decoded, all
-// four corners transparent: D318) before the run counts it. Never logs the request text, the key or the bytes.
+// delivery or a billed failure (nothing is ever re-sent). Every delivered picture is decoded here and its four corners'
+// transparency (D318) is reported per picture (the Gateway already refused any PNG without an alpha channel). Never logs the request text, the key or the bytes.
 import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { inflateSync } from "node:zlib";
@@ -57,7 +57,7 @@ export function cornersClear(png) {
     const raw = inflateSync(Buffer.concat(idat)); const bpp = 4, stride = w * bpp;
     const rows = []; let prev = Buffer.alloc(stride);
     for (let y = 0; y < h; y++) {
-      const f = raw[y * (stride + 1)]; const line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+      const f = raw[y * (stride + 1)]; if (f > 4) return null; const line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
       for (let x = 0; x < stride; x++) {
         const a = x >= bpp ? line[x - bpp] : 0, up = prev[x], c = x >= bpp ? prev[x - bpp] : 0;
         const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c);

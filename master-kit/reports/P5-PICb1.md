@@ -59,4 +59,5 @@ Round 1 (fresh-context, R1–R6 checklist): A 9.1, B 8.6. Taken:
 - B-6: the ECB read times out after 5 s (no rate = jobs wait).
 - B-8: DEFERRED table row repaired.
 Known, deferred (`DEFERRED.md`): B-7 (alpha check reads the current route request), A-5 (freeze recognised by reason text).
-Round 2: (fixes-only verification, filled in below)
+Round 2 (fixes only): A 9.3, B 9.3, accepted. Nits applied without another round: `cornersClear` refuses an unknown PNG
+filter type; rehearsal header wording. Lows to `DEFERRED.md` (local-mismatch reason text; rehearsal bytes saved by the lab PR).

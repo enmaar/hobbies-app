@@ -614,8 +614,11 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - **P5-PICb1 review round 1 (A 9.1 / B 8.6), accepted as known:** (B-7) the gateway's D318 alpha check reads the
   route's request as it is now, not as it was when the job's intent was written; harmless while a route's request never
   changes under the same id (a new look = a new route id), recheck when P5-PICb2 adds recipes. (A-5) the once-per-intent
-  freeze guard recognises its own earlier FREEZE by its reason text; a structured payload field would be sturdier.
-  | P5-PICb2 | Open
+  freeze guard recognises its own earlier FREEZE by its reason text; a structured payload field would be sturdier (and a
+  broken rate source with N waiting jobs freezes at most N times). Round 2 (9.3 / 9.3) lows: a local model/maxima
+  mismatch is released with the reason "documented free refusal" though nothing was sent (own reason text would read
+  better); `rehearse()` keeps bytes in memory only, so the lab wiring PR must save each picture (log/artifact) as it
+  arrives. | P5-PICb2 (rehearsal bytes: the lab PR) | Open
 
 ## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
 Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.
