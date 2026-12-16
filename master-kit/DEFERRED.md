@@ -682,6 +682,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+## P6-08p (museum proof, Hobbies Test only), 2026-12-15 (for the real P6-08+09 build)
+- The journal groups by calendar day in the phone's zone, not by game day (`DayClock`, design §3.1); the real build uses the game day.
+- The hall's three pedestals use titles that are FINISHED now (a title being replayed can't stand there); the trophy room counts it.
+- Trophy tier is a proof mapping from the stars; D263/D264 decide the real one. Codex, looks/house and companion galleries, export and `colDone`/claims are not in the proof.
+- Smoke hero-hash check can turn red (fail safe) if a background reward round rewrites `rpg_state.json` while browsing.
+- P6-08p (emulator): the proof's card gallery shows plain card pictures in the D232 frames; the real P6-08 gallery should decide whether a screen full of HoloSticker shines (one offscreen layer each) stays smooth on the phone, and keep the hand-drawn gold edges (gradient `border()` + `clip` on many items lost the CI emulator).
 
 ## P6-05p (village look proof, Hobbies Test only), 2026-12-16 (for P6-05)
 - ~~Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.~~ P6-05: sized to the view (≤ 1080 px, the phone's width); the layers are dropped when the page leaves (Compose state), not recycled by hand (a recycled bitmap still in a crossfade would crash).
@@ -930,3 +936,21 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | ID | Finding | Sev | Target |
 |---|---|---|---|
 | A-1 / B-3 | The number gates in `smoke.sh` (`>= 190/228/333`, `< 256`) and `0070-B20.sh` still assume tag numbers form one app line; D540 filters only lab lines that split off before P4-11. A lab branch cut after P4-11 that lacks a later-gated hook would slip through. Use "candidate is an ancestor of integration or contains its merge-base with HEAD", or one anchor commit per highest gate. | L | Next smoke.sh tooling pass |
+
+## P6-01a turn 2 (story version 2, format 27), 2026-12-16 (for P6-01b / P6-03 activation)
+- The stored engine's unlocked scenes don't feed the P6-03 reveal yet (the Hobbies Test shadow does); wire them when the reveal goes live.
+- With story jobs in the P4-13 queue (P6-01b), an OPEN ticket restored from an older backup can name a job the queue doesn't have: close it as CANCELLED on start-up (never resend blindly).
+- D242 job wire v2 (text result, size cap, sha256, golden fixtures on both sides) moved here from P6-01a (D447).
+- Review A F6 / B F5: an exact restore of an older backup rewinds the tickets and so the 2-tries count (D154). Harmless with the mock writer; with a paid writer the per-node try limit must come from the non-rewindable journal (rule 14, C02), not from the tickets.
+- **MANDATORY P6-01b activation prerequisites (ChatGPT closeout 2026-12-16):** (1) the paid writer's per-node attempt limit comes from the non-rewindable journal, never from the restorable tickets; (2) orphan OPEN tickets (a job the queue doesn't have) are closed on start-up. P6-01b may not switch a paid writer on without both.
+- Closeout review N2 (info): story.db reading now checks today's rules, so a stored canon that fails a later, stricter rule would block reading (and backups) until fixed: any new story rule needs a matching upgrade or a "from" date.
+- Review B F4: restoring a format 16–26 backup with a story turns the stored engine off (exact restore, no `scenesFrom` in version 1), while a pre-16 backup keeps the phone's clock. Both defensible; revisit when the engine has a real-app switch.
+- Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
+
+## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| scope (D556 pick 4) | A11Y-5 outside the title page: roles/click labels/selected state in `Library.kt`, `Hero.kt`, `Sheets.kt`, `InterceptActivity.kt` and the `BossDefeated.kt` rating stars (`stateDescription`) | L | P7-09 proper, after #149/#155 merge |
+| scope (D556 pick 4) | A11Y-6 in `Library.kt` (switch rows read twice) and A11Y-11 (Stats weekday column fixed 30×120 dp, `maxLines = 1` titles) | L | P7-09 proper, after #155 merges |
+| scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition) and PERF-7 rest (widgets' own snapshot collectors and forced updates) | L | P7-09 proper |
+| review A6 / B5 | Several P7-09d tests only read source text; the repo has no Robolectric/Compose semantics harness to check toggleable, checkbox and stepper nodes, `CoverCache.blurFor` or the `forItem` query on a real database | L | P7-09 proper / P7-11 (test harness decision) |

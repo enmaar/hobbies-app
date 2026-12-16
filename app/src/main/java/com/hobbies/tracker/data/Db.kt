@@ -53,6 +53,10 @@ interface LogDao {
     @Query("SELECT * FROM logs ORDER BY at DESC")
     suspend fun allOnce(): List<LogEntry>
 
+    /** P7-09d (PERF-9): one title's logs, newest first (uses the itemId index; no schema change). */
+    @Query("SELECT * FROM logs WHERE itemId = :itemId ORDER BY at DESC")
+    fun forItem(itemId: Long): Flow<List<LogEntry>>
+
     @Insert suspend fun insert(log: LogEntry): Long
     @Insert suspend fun insertAll(logs: List<LogEntry>)
     @Upsert suspend fun upsert(log: LogEntry)

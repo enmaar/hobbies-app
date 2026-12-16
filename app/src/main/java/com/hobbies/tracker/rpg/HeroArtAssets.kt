@@ -13,7 +13,8 @@ import org.json.JSONObject
  * A class without a folder keeps the simple drawn hero. Decoded pictures are cached.
  */
 class HeroArtAssets private constructor(private val ctx: Context) {
-    private val cache = object : LruCache<String, Bitmap>(28 * 1024 * 1024) {
+    // P7-09d (PERF-12): the cache size follows the phone's memory class (an eighth of it, 12-28 MB), not a fixed 28 MB.
+    private val cache = object : LruCache<String, Bitmap>(cacheBytes(memoryClassMb(ctx))) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val missing = HashSet<String>()
@@ -65,6 +66,14 @@ class HeroArtAssets private constructor(private val ctx: Context) {
     }
 
     companion object {
+        private const val MB = 1024 * 1024
+
+        /** P7-09d (PERF-12): an eighth of the app's memory class, kept between 12 MB and the old 28 MB. */
+        fun cacheBytes(memoryClassMb: Int): Int = (memoryClassMb.coerceAtLeast(0).toLong() * MB / 8).coerceIn(12L * MB, 28L * MB).toInt()
+
+        private fun memoryClassMb(c: Context): Int =
+            runCatching { (c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass }.getOrDefault(0)
+
         @Volatile private var instance: HeroArtAssets? = null
         fun get(c: Context): HeroArtAssets = instance ?: synchronized(this) { instance ?: HeroArtAssets(c.applicationContext).also { instance = it } }
     }
