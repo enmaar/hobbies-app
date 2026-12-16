@@ -337,20 +337,29 @@ function continueBar(pick, order) {
     ${setAside(i) ? "" : `<button class="btn primary small" data-plus="${i.id}">${PLUS_LABEL[i.type]}</button>`}</div></section>`;
 }
 
+// Smart off: the simple pick (quickPick without learning) shown like one ranked row.
+function basicPick(ui, tz) {
+  const p = WN.quickPick(items(), [...state.logs.values()], false, outMoments(ui), WN.bedtimeOf(state.prefs), Date.now(), tz);
+  const i = p && inMoment(p.moment, "ACTIVE")[0];
+  return i ? [{ item: i, moment: p.moment, reasons: [p.reason] }] : [];
+}
+
 // P7-05a2 (T8): the adaptive What now (mood and time are asked here and never saved).
 function whatNowDialog() {
   const ask = { time: null, mood: null };
   const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const ui = uiFromPrefs(state.prefs);
-  dialog(`<h2>✨ What now?</h2><p class="small muted" style="margin:0 0 6px">Your current picks, ranked for right now. Nothing you pick here is saved.</p>
-    <div class="row chips" id="wn-time">${Object.entries(WN.TIMES).map(([k, [, l]]) => `<button class="chip" data-wntime="${k}">${l}</button>`).join("")}</div>
-    <div class="row chips" id="wn-mood">${Object.entries(WN.MOODS).map(([k, [e, l]]) => `<button class="chip" data-wnmood="${k}">${e} ${l}</button>`).join("")}</div>
+  // Phone Sheets.kt (DEF-29): with Smart What now off there is no ranking and no questions, only the Continue bar's pick.
+  const smart = ui.smartWhatNow;
+  dialog(`<h2>✨ What now?</h2><p class="small muted" style="margin:0 0 6px">${smart ? "Your current picks, ranked for right now. Nothing you pick here is saved." : "Smart What now is off in your phone's settings: this is the simple pick."}</p>
+    ${smart ? `<div class="row chips" id="wn-time">${Object.entries(WN.TIMES).map(([k, [, l]]) => `<button class="chip" data-wntime="${k}">${l}</button>`).join("")}</div>
+    <div class="row chips" id="wn-mood">${Object.entries(WN.MOODS).map(([k, [e, l]]) => `<button class="chip" data-wnmood="${k}">${e} ${l}</button>`).join("")}</div>` : ""}
     <div id="wn-list"></div>
     <div class="dialog-actions"><button class="btn" id="wn-close">Close</button></div>`, (d) => {
     const draw = () => {
       d.querySelectorAll("[data-wntime]").forEach((b) => b.classList.toggle("on", b.dataset.wntime === ask.time));
       d.querySelectorAll("[data-wnmood]").forEach((b) => b.classList.toggle("on", b.dataset.wnmood === ask.mood));
-      const r = WN.rank(items(), [...state.logs.values()], ask, Date.now(), tz, outMoments(ui), WN.bedtimeOf(state.prefs));
+      const r = smart ? WN.rank(items(), [...state.logs.values()], ask, Date.now(), tz, outMoments(ui), WN.bedtimeOf(state.prefs)) : basicPick(ui, tz);
       d.querySelector("#wn-list").innerHTML = r.length ? r.map((x, n) => `<div class="wn ${n === 0 ? "top" : ""}">
           <div style="flex:1;min-width:0"><div><b>${MOMENTS[x.moment].emoji} ${esc(x.item.title)}</b></div>
           <div class="small muted">${esc(WN.story(x.item))}</div><div class="small">${x.reasons.map(esc).join(" · ")}</div></div>
@@ -445,16 +454,16 @@ function momentCard(key, m) {
 const LIB_PLACES = ["ACTIVE", "UP_NEXT", "SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED", "FINISHED", "ARCHIVED"];
 const BACK_FROM = ["SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED"];
 
-// P7-05a2 (T6, show only): time left in the phone's words ("about 12 h left"); nothing when it can't be said honestly.
+// P7-05a2 (T6, show only): time left in the phone's words and by meaning (LengthText.of): "This season", "Catch up to
+// the latest episode", never catch-up time dressed as time to finish. The Home card shows the first such line.
 function leftLine(i) {
-  const l = Len.left(i, Date.now());
-  return l.left && l.left.high > 0 ? ` · ${esc(Len.text(l.left))} left` : "";
+  const first = Len.lines(i, Date.now()).left[0];
+  return first ? ` · ${esc(first)}` : "";
 }
 function lengthBlock(i) {
-  const w = Len.whole(i, Date.now()); if (!w) return "";
-  const conf = { HIGH: "reliable", MEDIUM: "fair estimate", LOW: "rough guess" }[w.confidence];
-  return `<label>Length</label><p class="small" style="margin:0">${esc(Len.text(w.whole))}${w.soFar ? " so far" : ""} · ${esc(w.source)} (${conf})${w.stale ? " · may be out of date" : ""}${w.ongoing ? " · still running" : ""}${leftLine(i)}
-    <span class="faint">(change the length on your phone)</span></p>`;
+  const t = Len.lines(i, Date.now()); if (t.source == null) return "";
+  return `<label>Length</label><p class="small" style="margin:0">${esc(t.length)} · ${esc(t.source)}${t.left.map((x) => `<br>${esc(x)}`).join("")}
+    <br><span class="faint">(change the length on your phone)</span></p>`;
 }
 
 function viewLibrary() {

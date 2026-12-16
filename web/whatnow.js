@@ -21,7 +21,8 @@ export function local(ms, tz) {
 const weekend = (t) => t.dow === 6 || t.dow === 7;
 const floorMod = (a, n) => ((a % n) + n) % n;
 // Ids compared exactly (BigInt), like the phone's Long.
-const idLess = (a, b) => BigInt(String(a.id)) < BigInt(String(b.id));
+const big = (v) => { try { return BigInt(String(v)); } catch { return null; } };
+const idLess = (a, b) => { const x = big(a.id), y = big(b.id); return x == null || y == null ? String(a.id) < String(b.id) : x < y; };
 
 /** WhatNow.suggestable (P4-03 D102): moments with a current pick that is not set aside, never the car or an [out] moment. */
 export function suggestable(items, out) {

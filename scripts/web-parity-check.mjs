@@ -55,26 +55,35 @@ check("sessions of a title", hist.sessionsOf(logs, "1").map((l) => l.at), [base,
 
 // P7-05a2: lengths, What now, stats (test-fixtures/p7-05a/web-cases-2.json; the phone runs P705a2FixtureTest).
 const f2 = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases-2.json", import.meta.url), "utf8"));
-const byId = new Map(f2.items.map((i) => [i.id, i]));
-const T0 = f2.whatnow[0].now;
 const near = (a, b) => Math.abs(a - b) < 1e-9;
-for (const c of f2.lengths) {
-  const i = byId.get(c.id);
-  const l = len.left(i, T0);
-  check(`length ${i.title}`, { id: c.id, whole: len.whole(i, T0), left: { ...l, text: l.left ? len.text(l.left) : null },
-    episodes: i.type === "ANIME" || i.type === "SERIES" ? len.episodes(i, len.whole(i, T0)) : null, group: len.lengthGroup(i), fraction: len.fraction(i),
-    almostDone: wn.almostDone(i, T0) }, c);
+// The main world (top level) and the boundary worlds (f2.worlds) run the same checks.
+function world(w, tag) {
+  const byId = new Map(w.items.map((i) => [i.id, i]));
+  const T0 = w.now;
+  for (const c of w.lengths) {
+    const i = byId.get(c.id);
+    const l = len.left(i, T0);
+    check(`${tag} length ${i.title}`, { id: c.id, whole: len.whole(i, T0), left: { ...l, text: l.left ? len.text(l.left) : null },
+      episodes: i.type === "ANIME" || i.type === "SERIES" ? len.episodes(i, len.whole(i, T0)) : null, group: len.lengthGroup(i), fraction: len.fraction(i),
+      almostDone: wn.almostDone(i, T0), lines: len.lines(i, T0) }, c);
+  }
+  for (const c of w.library) check(`${tag} library length ${JSON.stringify(c.filter)}`, lib.apply(w.items, c.filter).map((i) => i.id), c.ids);
+  for (const c of w.steps) { const i = byId.get(c.id); check(`${tag} story ${i.title}`, { id: c.id, story: wn.story(i), stepNeed: wn.stepNeed(i) }, c); }
+  for (const c of w.whatnow) {
+    const r = wn.rank(w.items, w.logs, c.ask, c.now, f2.tz, c.hidden, c.bedtime);
+    check(`${tag} what now ${JSON.stringify(c.ask)} bed ${c.bedtime} @${c.now}`, r.map((x) => ({ id: x.item.id, reasons: x.reasons, ok: true })),
+      c.ranked.map((x, n) => ({ id: x.id, reasons: x.reasons, ok: r[n] != null && near(r[n].score, x.score) })));
+  }
+  for (const c of w.quick) check(`${tag} quick pick ${c.smart} ${c.out} bed ${c.bedtime} @${c.now}`, wn.quickPick(w.items, w.logs, c.smart, c.out, c.bedtime, c.now, f2.tz), c.pick);
+  for (const c of w.stats) {
+    const sm = stats.summary(c.period, w.items, w.logs, c.today, f2.tz, T0);
+    check(`${tag} stats ${c.period} ${c.today}`, { summary: sm, line: stats.timeLine(sm.time) }, { summary: c.summary, line: c.line });
+  }
 }
+world({ ...f2, now: f2.whatnow[0].now }, "main");
+for (const w of f2.worlds) world(w, w.name);
 for (const c of f2.fmt) check(`fmt ${c.m}`, len.fmt(c.m), c.fmt);
-for (const c of f2.library) check(`library length ${JSON.stringify(c.filter)}`, lib.apply(f2.items, c.filter).map((i) => i.id), c.ids);
-for (const c of f2.steps) { const i = byId.get(c.id); check(`story ${i.title}`, { id: c.id, story: wn.story(i), stepNeed: wn.stepNeed(i) }, c); }
-for (const c of f2.whatnow) {
-  const r = wn.rank(f2.items, f2.logs, c.ask, c.now, f2.tz, c.hidden, c.bedtime);
-  check(`what now ${JSON.stringify(c.ask)} @${c.now}`, r.map((x) => ({ id: x.item.id, reasons: x.reasons, ok: true })),
-    c.ranked.map((x, n) => ({ id: x.id, reasons: x.reasons, ok: r[n] != null && near(r[n].score, x.score) })));
-}
-for (const c of f2.quick) check(`quick pick ${c.smart} ${c.out} @${c.now}`, wn.quickPick(f2.items, f2.logs, c.smart, c.out, c.bedtime, c.now, f2.tz), c.pick);
-for (const c of f2.stats) check(`stats ${c.period} ${c.today}`, stats.summary(c.period, f2.items, f2.logs, c.today, f2.tz, T0), c.summary);
+const T0 = f2.whatnow[0].now;
 // Web-only: a `length` that isn't an object is read as none (the web never trusts a badly shaped row).
 check("length not an object", len.whole({ id: 1, type: "GAME", hoursPlayed: 1, percent: 0, length: "x" }, T0), null);
 check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: false }), wn.bedtimeOf({ bedtimeHour: 23, bedtimeMinute: 5 })], [1350, null, 1385]);

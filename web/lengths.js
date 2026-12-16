@@ -235,3 +235,27 @@ export function lengthGroup(i) {
   return m < 300 ? "SHORT" : m <= 1200 ? "MEDIUM" : "LONG";
 }
 export const LENGTH_LABEL = { SHORT: "Short · under 5 h", MEDIUM: "Medium · 5–20 h", LONG: "Long · 20 h +", UNKNOWN: "Unknown length" };
+
+// Phone LengthText.of (Length.kt), without the pace lines (finish date, why): the length line, the source line and time
+// left by meaning, so catch-up time on a show still airing is never shown as time to finish it (C03).
+export const CONFIDENCE_LABEL = { HIGH: "reliable", MEDIUM: "fair estimate", LOW: "rough guess" };
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+export const leftText = (sp) => (sp.high <= 0 ? "nothing left" : text(sp));
+const sameSpan = (a, b) => a && b && a.minutes === b.minutes && a.low === b.low && a.high === b.high;
+export function lines(i, now) {
+  const info = whole(i, now), tl = left(i, now);
+  const show = i.type === "SERIES" || i.type === "ANIME";
+  const length = info ? cap(text(info.whole)) + (info.soFar ? " aired so far" : show ? " in all" : "") : "Length unknown";
+  const source = info ? [info.source, CONFIDENCE_LABEL[info.confidence] ?? "rough guess", info.stale ? "may be out of date" : null, info.ongoing ? "still running" : null].filter((x) => x != null).join(" · ") : null;
+  const out = [];
+  if (i.status !== "FINISHED") {
+    if (show) {
+      if (tl.season) out.push("This season: " + leftText(tl.season));
+      if (tl.series && !sameSpan(tl.series, tl.season)) out.push("Whole series: " + leftText(tl.series));
+      if (tl.catchUp) out.push("Catch up to the latest episode: " + leftText(tl.catchUp));
+      if (!out.length && tl.left) out.push("Time left: " + leftText(tl.left));
+    } else if (tl.left) out.push("Time left: " + leftText(tl.left));
+    if (tl.pastEstimate) out.push("Played longer than the estimate");
+  }
+  return { length, source, left: out };
+}

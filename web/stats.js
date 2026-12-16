@@ -2,7 +2,15 @@
 // D81/D83), from items and sessions. Calendar days (midnight to midnight) in the phone's time zone. Scrolling time and
 // pop-up counts are measured on the phone and never online, so the web never shows or guesses them.
 // Checked against the phone in CI (test-fixtures/p7-05a/web-cases-2.json).
-import { calendarDay } from "./dayrules.js";
+import { calendarDay as dayOf } from "./dayrules.js";
+
+// One day lookup per (zone, time) while the tab is open: a long history re-renders on every live update.
+const days = new Map();
+function calendarDay(ms, tz) {
+  const k = tz + "|" + ms; let d = days.get(k);
+  if (d === undefined) { if (days.size > 100000) days.clear(); d = dayOf(ms, tz); days.set(k, d); }
+  return d;
+}
 
 const MOMENT_ORDER = ["CAR", "QUICK", "KOBO", "DECK", "BIG_SCREEN", "BEDTIME"];
 const EMOJI = { CAR: "🚗", QUICK: "📖", KOBO: "📚", DECK: "🎮", BIG_SCREEN: "📺", BEDTIME: "🌙" };
@@ -60,7 +68,9 @@ function unitText(type, n) {
   }
 }
 const finishedBy = (i, now) => i.finishedAt != null && num0(i.finishedAt) <= now;
-const idCmp = (a, b) => { const x = BigInt(String(a)), y = BigInt(String(b)); return x < y ? -1 : x > y ? 1 : 0; };
+const big = (v) => { try { return BigInt(String(v)); } catch { return null; } };
+// Ids are Longs (compared exactly, like the phone); a malformed id sorts as text instead of breaking the page.
+const idCmp = (a, b) => { const x = big(a), y = big(b); if (x == null || y == null) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0; return x < y ? -1 : x > y ? 1 : 0; };
 
 /** Up to [max] highlights: titles finished in the range first, then the biggest progress per title (by time). */
 export function highlights(items, logs, r, tz, max = 3, now = Number.MAX_SAFE_INTEGER) {
@@ -82,7 +92,7 @@ export function highlights(items, logs, r, tz, max = 3, now = Number.MAX_SAFE_IN
  */
 export function summary(period, items, allLogs, today, tz, now) {
   const logs = allLogs.filter((l) => num0(l.at) <= now);
-  const first = logs.length ? calendarDay(Math.min(...logs.map((l) => num0(l.at))), tz) : null;
+  const first = logs.length ? calendarDay(logs.reduce((m, l) => Math.min(m, num0(l.at)), Infinity), tz) : null;
   const r = range(period, today, first);
   const inRange = logs.filter((l) => inR(calendarDay(num0(l.at), tz), r));
   const titles = new Map(items.map((i) => [String(i.id), i]));

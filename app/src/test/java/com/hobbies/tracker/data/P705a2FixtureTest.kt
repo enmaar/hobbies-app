@@ -36,9 +36,16 @@ class P705a2FixtureTest {
     private val root = Json.parseToJsonElement(fixture("p7-05a/web-cases-2.json")).jsonObject
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
     private val zone = ZoneId.of(root["tz"]!!.jsonPrimitive.content)
-    private val items = root["items"]!!.jsonArray.map { json.decodeFromJsonElement(Item.serializer(), it) }
-    private val logs = root["logs"]!!.jsonArray.map { json.decodeFromJsonElement(LogEntry.serializer(), it) }
-    private val byId = items.associateBy { it.id }
+
+    /** One world: titles, sessions, its "now" and its cases. The top level is the main world; `worlds` holds the boundary worlds. */
+    private inner class World(val o: JsonObject, val name: String, val now: Long) {
+        val items = o["items"]!!.jsonArray.map { json.decodeFromJsonElement(Item.serializer(), it) }
+        val logs = o["logs"]!!.jsonArray.map { json.decodeFromJsonElement(LogEntry.serializer(), it) }
+        val byId = items.associateBy { it.id }
+        fun cases(key: String) = o[key]?.jsonArray ?: JsonArray(emptyList())
+    }
+    private val worlds = listOf(World(root, "main", root["whatnow"]!!.jsonArray.first().jsonObject["now"]!!.jsonPrimitive.long)) +
+        root["worlds"]!!.jsonArray.map { it.jsonObject.let { w -> World(w, w["name"]!!.jsonPrimitive.content, w["now"]!!.jsonPrimitive.long) } }
     private var saved: TimeZone? = null
 
     // Suggest.pick reads the system zone: the fixture's zone during these tests.
@@ -51,9 +58,10 @@ class P705a2FixtureTest {
     private fun strings(e: JsonElement?) = e?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
 
     @Test fun lengthsAgree() {
-        val now = root["whatnow"]!!.jsonArray.first().jsonObject["now"]!!.jsonPrimitive.long
         var n = 0
-        for (c in root["lengths"]!!.jsonArray) {
+        for (wd in worlds) {
+        val now = wd.now; val items = wd.items; val byId = wd.byId
+        for (c in wd.cases("lengths")) {
             val o = c.jsonObject
             val i = byId[o["id"]!!.jsonPrimitive.long]!!
             val w = Durations.whole(i, now)
@@ -78,21 +86,26 @@ class P705a2FixtureTest {
             assertEquals("group ${i.title}", o["group"]!!.jsonPrimitive.content, LibraryQuery.length(i).name)
             assertEquals("fraction ${i.title}", o["fraction"]?.takeIf { !it.isNull() }?.jsonPrimitive?.double, Progress.fraction(i)?.toDouble())
             assertEquals("almost ${i.title}", o["almostDone"]?.takeIf { !it.isNull() }?.jsonPrimitive?.content, WhatNow.almostDone(i, now))
+            val lines = LengthText.of(i, wd.logs, now, zone)
+            val el2 = o["lines"]!!.jsonObject
+            assertEquals("lines ${i.title}", listOf(el2["length"]!!.jsonPrimitive.content, el2["source"]?.takeIf { !it.isNull() }?.jsonPrimitive?.content), listOf(lines.length, lines.source))
+            assertEquals("left lines ${i.title}", strings(el2["left"]), lines.left)
             n++
         }
-        assertTrue(n >= 15)
-        for (c in root["fmt"]!!.jsonArray) assertEquals(c.jsonObject["fmt"]!!.jsonPrimitive.content, Durations.fmt(c.jsonObject["m"]!!.jsonPrimitive.int))
-        for (c in root["library"]!!.jsonArray) {
+        for (c in wd.cases("library")) {
             val f = c.jsonObject["filter"]!!.jsonObject
             val filter = LibraryQuery.Filter(lengths = strings(f["lengths"]).map { LibraryQuery.Length.valueOf(it) }.toSet(),
                 sort = f["sort"]?.jsonPrimitive?.content?.let { LibraryQuery.Sort.valueOf(it) } ?: LibraryQuery.Sort.SMART)
-            assertEquals("library $f", c.jsonObject["ids"]!!.jsonArray.map { it.jsonPrimitive.long }, LibraryQuery.apply(items, filter).map { it.id })
+            assertEquals("library ${wd.name} $f", c.jsonObject["ids"]!!.jsonArray.map { it.jsonPrimitive.long }, LibraryQuery.apply(items, filter).map { it.id })
         }
-        for (c in root["steps"]!!.jsonArray) {
+        for (c in wd.cases("steps")) {
             val i = byId[c.jsonObject["id"]!!.jsonPrimitive.long]!!
             assertEquals("story ${i.title}", c.jsonObject["story"]!!.jsonPrimitive.content, Suggest.story(i))
             assertEquals("step ${i.title}", c.jsonObject["stepNeed"]!!.jsonPrimitive.int, WhatNow.stepNeed(i))
         }
+        }
+        assertTrue(n >= 60)
+        for (c in root["fmt"]!!.jsonArray) assertEquals(c.jsonObject["fmt"]!!.jsonPrimitive.content, Durations.fmt(c.jsonObject["m"]!!.jsonPrimitive.int))
     }
 
     private fun ask(o: JsonObject) = WhatNow.Ask(
@@ -103,7 +116,9 @@ class P705a2FixtureTest {
 
     @Test fun whatNowAgrees() {
         var n = 0
-        for (c in root["whatnow"]!!.jsonArray) {
+        for (wd in worlds) {
+        val items = wd.items; val logs = wd.logs
+        for (c in wd.cases("whatnow")) {
             val o = c.jsonObject
             val now = o["now"]!!.jsonPrimitive.long
             val r = WhatNow.rank(items, logs, ask(o["ask"]!!.jsonObject), LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone), now, zone,
@@ -116,8 +131,7 @@ class P705a2FixtureTest {
             }
             n++
         }
-        assertTrue(n >= 50)
-        for (c in root["quick"]!!.jsonArray) {
+        for (c in wd.cases("quick")) {
             val o = c.jsonObject
             val now = o["now"]!!.jsonPrimitive.long
             val p = WhatNow.quickPick(items, logs, o["smart"]!!.jsonPrimitive.boolean, moments(o["out"]), intOrNull(o["bedtime"]),
@@ -127,12 +141,15 @@ class P705a2FixtureTest {
             assertEquals("reason $o", e?.get("reason")?.jsonPrimitive?.content, p?.reason)
             assertEquals("learned $o", e?.get("learned")?.jsonPrimitive?.boolean, p?.learned)
         }
+        }
+        assertTrue(n >= 600)
     }
 
     @Test fun statsAgree() {
-        val now = root["whatnow"]!!.jsonArray.first().jsonObject["now"]!!.jsonPrimitive.long
         var n = 0
-        for (c in root["stats"]!!.jsonArray) {
+        for (wd in worlds) {
+        val now = wd.now; val items = wd.items; val logs = wd.logs
+        for (c in wd.cases("stats")) {
             val o = c.jsonObject
             val p = Wellbeing.Period.valueOf(o["period"]!!.jsonPrimitive.content)
             val today = LocalDate.parse(o["today"]!!.jsonPrimitive.content)
@@ -148,9 +165,10 @@ class P705a2FixtureTest {
             val inRange = logs.filter { it.at <= now && Wellbeing.dayOf(it.at, zone) in s.range }
             assertEquals("best $p $today", e["bestMoment"]?.takeIf { !it.isNull() }?.jsonPrimitive?.content, Wellbeing.bestMoment(inRange, zone)?.name)
             assertEquals("highlights $p $today", strings(e["highlights"]), Wellbeing.highlights(items, inRange, s.range, zone, now = now))
-            assertEquals("line $p $today", Wellbeing.timeLine(s.time), Wellbeing.timeLine(Wellbeing.HobbyTime(t["timed"]!!.jsonPrimitive.int, t["estimated"]!!.jsonPrimitive.int)))
+            assertEquals("line ${wd.name} $p $today", o["line"]!!.jsonPrimitive.content, Wellbeing.timeLine(s.time))
             n++
         }
-        assertTrue(n >= 8)
+        }
+        assertTrue(n >= 60)
     }
 }
