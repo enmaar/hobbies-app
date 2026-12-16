@@ -1,0 +1,7003 @@
+{
+ "about": "P7-05a2 shared cases (lengths, What now, stats): the phone (P705a2FixtureTest) and the web (scripts/web-parity-check.mjs) must agree.",
+ "tz": "Europe/Brussels",
+ "items": [
+  {
+   "id": 1,
+   "title": "Game A",
+   "type": "GAME",
+   "moment": "DECK",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000001,
+   "chapter": 0,
+   "percent": 40,
+   "hoursPlayed": 10,
+   "season": 1,
+   "episode": 0
+  },
+  {
+   "id": 2,
+   "title": "Game B",
+   "type": "GAME",
+   "moment": "BIG_SCREEN",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000002,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 3,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 1200,
+    "low": 900,
+    "high": 1800,
+    "source": "igdb",
+    "confidence": "HIGH",
+    "at": 1796063400000
+   }
+  },
+  {
+   "id": 3,
+   "title": "Game C",
+   "type": "GAME",
+   "moment": "DECK",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000003,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 30,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 1500,
+    "source": "rawg",
+    "confidence": "LOW",
+    "at": 1762367400000
+   }
+  },
+  {
+   "id": 4,
+   "title": "Game D",
+   "type": "GAME",
+   "moment": "BIG_SCREEN",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000004,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 19.5,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 1200,
+    "source": "manual",
+    "confidence": "HIGH",
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 5,
+   "title": "Manga A",
+   "type": "MANGA",
+   "moment": "QUICK",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000005,
+   "chapter": 18,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "totalChapters": 20,
+   "tags": "funny,short"
+  },
+  {
+   "id": 6,
+   "title": "Manga B",
+   "type": "MANGA",
+   "moment": "QUICK",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000006,
+   "chapter": 95,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 0,
+    "source": "anilist",
+    "confidence": "MEDIUM",
+    "chapters": 100,
+    "ongoing": false,
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 7,
+   "title": "Manga C",
+   "type": "MANGA",
+   "moment": "QUICK",
+   "status": "ON_HOLD",
+   "queueOrder": 0,
+   "addedAt": 1700000000007,
+   "chapter": 40,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "shelf": "CAUGHT_UP",
+   "length": {
+    "source": "anilist",
+    "chapters": 41,
+    "ongoing": true,
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 8,
+   "title": "Book A",
+   "type": "AUDIOBOOK",
+   "moment": "CAR",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000008,
+   "chapter": 3,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "totalChapters": 30,
+   "minutesLeft": 600,
+   "totalMinutes": 720
+  },
+  {
+   "id": 9,
+   "title": "Book B",
+   "type": "AUDIOBOOK",
+   "moment": "CAR",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000009,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "totalChapters": 12
+  },
+  {
+   "id": 10,
+   "title": "Ebook A",
+   "type": "EBOOK",
+   "moment": "KOBO",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000010,
+   "chapter": 0,
+   "percent": 87,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "tags": "cozy"
+  },
+  {
+   "id": 11,
+   "title": "Ebook B",
+   "type": "EBOOK",
+   "moment": "KOBO",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000011,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 600,
+    "low": 500,
+    "high": 700,
+    "source": "pages",
+    "note": "320 pages",
+    "confidence": "MEDIUM",
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 12,
+   "title": "Show A",
+   "type": "ANIME",
+   "moment": "BEDTIME",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000012,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 10,
+   "seasonEpisodes": "12",
+   "episodeMinutes": 24,
+   "tags": "intense",
+   "lastActivityAt": 1795199400000
+  },
+  {
+   "id": 13,
+   "title": "Show B",
+   "type": "SERIES",
+   "moment": "BEDTIME",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000013,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 2,
+   "episode": 3,
+   "length": {
+    "source": "tvmaze",
+    "episodes": [
+     8,
+     8
+    ],
+    "planned": 24,
+    "ongoing": true,
+    "episodeMinutes": 50,
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 14,
+   "title": "Show C",
+   "type": "SERIES",
+   "moment": "BEDTIME",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000014,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 2,
+   "episode": 1,
+   "length": {
+    "source": "tvmaze",
+    "episodes": [
+     10,
+     6
+    ],
+    "ongoing": true,
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 15,
+   "title": "Show D",
+   "type": "ANIME",
+   "moment": "BEDTIME",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000015,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 2,
+   "length": {
+    "minutes": 600,
+    "source": "manual",
+    "confidence": "HIGH",
+    "at": 1796927400000,
+    "episodes": [
+     12
+    ],
+    "ongoing": true,
+    "episodeMinutes": 24
+   }
+  },
+  {
+   "id": 16,
+   "title": "Show E",
+   "type": "SERIES",
+   "moment": "BEDTIME",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000016,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 2,
+   "episode": 4,
+   "seasonEpisodes": "8,?,10",
+   "source": "tvmaze"
+  },
+  {
+   "id": 17,
+   "title": "Show F",
+   "type": "ANIME",
+   "moment": "BEDTIME",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000017,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 12,
+   "seasonEpisodes": "12",
+   "finishedAt": 1796754600000
+  },
+  {
+   "id": 18,
+   "title": "Game E",
+   "type": "GAME",
+   "moment": "DECK",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000018,
+   "chapter": 0,
+   "percent": 100,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 300,
+    "source": "igdb",
+    "confidence": "MEDIUM",
+    "at": 1796927400000
+   }
+  },
+  {
+   "id": 19,
+   "title": "Show G",
+   "type": "ANIME",
+   "moment": "BEDTIME",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000019,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "length": {
+    "minutes": 300,
+    "source": "manual",
+    "confidence": "HIGH",
+    "at": 1796927400000
+   }
+  }
+ ],
+ "logs": [
+  {
+   "id": 1000,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796840100000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1001,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796753700000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1002,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796667300000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1003,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796408100000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1004,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796321700000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1005,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796235300000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1006,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796148900000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1007,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796062500000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1008,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1795803300000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1009,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1795716900000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1010,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1795630500000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1011,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1795544100000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1012,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1795457700000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1013,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1795198500000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1014,
+   "itemId": 5,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796801400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1015,
+   "itemId": 5,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796715000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1016,
+   "itemId": 5,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796628600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1017,
+   "itemId": 10,
+   "moment": "KOBO",
+   "type": "EBOOK",
+   "at": 1796920200000,
+   "minutes": 20,
+   "units": 5,
+   "kind": "PLUS"
+  },
+  {
+   "id": 1018,
+   "itemId": 17,
+   "moment": "BEDTIME",
+   "type": "ANIME",
+   "at": 1796754600000,
+   "minutes": 0,
+   "units": 0,
+   "kind": "FINISH"
+  },
+  {
+   "id": 1019,
+   "itemId": 12,
+   "moment": "BEDTIME",
+   "type": "ANIME",
+   "at": 1796661000000,
+   "minutes": 48,
+   "units": 2,
+   "kind": "TIMER"
+  },
+  {
+   "id": 1020,
+   "itemId": 2,
+   "moment": "BIG_SCREEN",
+   "type": "GAME",
+   "at": 1797359400000,
+   "minutes": 60,
+   "units": 1,
+   "kind": "PLUS"
+  }
+ ],
+ "lengths": [
+  {
+   "id": 1,
+   "whole": {
+    "whole": {
+     "minutes": 1500,
+     "low": 1500,
+     "high": 1500
+    },
+    "source": "from your playtime and %",
+    "confidence": "MEDIUM",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 900,
+     "low": 900,
+     "high": 900
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 15 h"
+   },
+   "episodes": null,
+   "group": "LONG",
+   "fraction": 0.4000000059604645,
+   "almostDone": null
+  },
+  {
+   "id": 2,
+   "whole": {
+    "whole": {
+     "minutes": 1200,
+     "low": 900,
+     "high": 1800
+    },
+    "source": "IGDB time to beat",
+    "confidence": "HIGH",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 1020,
+     "low": 720,
+     "high": 1620
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "12–27 h"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": null,
+   "almostDone": null
+  },
+  {
+   "id": 3,
+   "whole": {
+    "whole": {
+     "minutes": 1500,
+     "low": 1500,
+     "high": 1500
+    },
+    "source": "RAWG average playtime",
+    "confidence": "LOW",
+    "manual": false,
+    "stale": true,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": null,
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": true,
+    "text": null
+   },
+   "episodes": null,
+   "group": "LONG",
+   "fraction": null,
+   "almostDone": null
+  },
+  {
+   "id": 4,
+   "whole": {
+    "whole": {
+     "minutes": 1200,
+     "low": 1200,
+     "high": 1200
+    },
+    "source": "your own estimate",
+    "confidence": "HIGH",
+    "manual": true,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 30,
+     "low": 30,
+     "high": 30
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 30 min"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": null,
+   "almostDone": "Almost done"
+  },
+  {
+   "id": 5,
+   "whole": {
+    "whole": {
+     "minutes": 120,
+     "low": 80,
+     "high": 160
+    },
+    "source": "20 chapters × about 6 min",
+    "confidence": "LOW",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 12,
+     "low": 8,
+     "high": 16
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 10 min"
+   },
+   "episodes": null,
+   "group": "SHORT",
+   "fraction": 0.8999999761581421,
+   "almostDone": "Only 2 chapters left"
+  },
+  {
+   "id": 6,
+   "whole": {
+    "whole": {
+     "minutes": 600,
+     "low": 400,
+     "high": 800
+    },
+    "source": "100 chapters × about 6 min",
+    "confidence": "LOW",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 30,
+     "low": 20,
+     "high": 40
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 30 min"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": null,
+   "almostDone": "Almost done"
+  },
+  {
+   "id": 7,
+   "whole": {
+    "whole": {
+     "minutes": 246,
+     "low": 164,
+     "high": 328
+    },
+    "source": "41 chapters × about 6 min",
+    "confidence": "LOW",
+    "manual": false,
+    "stale": false,
+    "ongoing": true,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 6,
+     "low": 4,
+     "high": 8
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 5 min"
+   },
+   "episodes": null,
+   "group": "SHORT",
+   "fraction": null,
+   "almostDone": null
+  },
+  {
+   "id": 8,
+   "whole": {
+    "whole": {
+     "minutes": 720,
+     "low": 720,
+     "high": 720
+    },
+    "source": "the length you entered",
+    "confidence": "HIGH",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 600,
+     "low": 600,
+     "high": 600
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 10 h"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": 0.1666666865348816,
+   "almostDone": null
+  },
+  {
+   "id": 9,
+   "whole": {
+    "whole": {
+     "minutes": 360,
+     "low": 240,
+     "high": 480
+    },
+    "source": "12 chapters × about 30 min",
+    "confidence": "LOW",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 360,
+     "low": 240,
+     "high": 480
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "4–8 h"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": 0,
+   "almostDone": null
+  },
+  {
+   "id": 10,
+   "whole": null,
+   "left": {
+    "left": null,
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": null
+   },
+   "episodes": null,
+   "group": "UNKNOWN",
+   "fraction": 0.8700000047683716,
+   "almostDone": "Almost done"
+  },
+  {
+   "id": 11,
+   "whole": {
+    "whole": {
+     "minutes": 600,
+     "low": 500,
+     "high": 700
+    },
+    "source": "from the page count (320 pages)",
+    "confidence": "MEDIUM",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 600,
+     "low": 500,
+     "high": 700
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "8.5–12 h"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": 0,
+   "almostDone": null
+  },
+  {
+   "id": 12,
+   "whole": {
+    "whole": {
+     "minutes": 288,
+     "low": 288,
+     "high": 288
+    },
+    "source": "12 episodes × 24 min",
+    "confidence": "HIGH",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 48,
+     "low": 48,
+     "high": 48
+    },
+    "season": {
+     "minutes": 48,
+     "low": 48,
+     "high": 48
+    },
+    "series": {
+     "minutes": 48,
+     "low": 48,
+     "high": 48
+    },
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 50 min"
+   },
+   "episodes": {
+    "season": 2,
+    "series": 2,
+    "catchUp": null,
+    "ongoing": false
+   },
+   "group": "SHORT",
+   "fraction": 0.8333333134651184,
+   "almostDone": "Only 2 episodes left"
+  },
+  {
+   "id": 13,
+   "whole": {
+    "whole": {
+     "minutes": 1200,
+     "low": 1200,
+     "high": 1200
+    },
+    "source": "24 episodes × 50 min",
+    "confidence": "HIGH",
+    "manual": false,
+    "stale": false,
+    "ongoing": true,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 650,
+     "low": 650,
+     "high": 650
+    },
+    "season": {
+     "minutes": 250,
+     "low": 250,
+     "high": 250
+    },
+    "series": {
+     "minutes": 650,
+     "low": 650,
+     "high": 650
+    },
+    "catchUp": {
+     "minutes": 250,
+     "low": 250,
+     "high": 250
+    },
+    "pastEstimate": false,
+    "text": "about 11 h"
+   },
+   "episodes": {
+    "season": 5,
+    "series": 13,
+    "catchUp": 5,
+    "ongoing": true
+   },
+   "group": "MEDIUM",
+   "fraction": null,
+   "almostDone": null
+  },
+  {
+   "id": 14,
+   "whole": {
+    "whole": {
+     "minutes": 720,
+     "low": 576,
+     "high": 864
+    },
+    "source": "16 episodes × about 45 min",
+    "confidence": "MEDIUM",
+    "manual": false,
+    "stale": false,
+    "ongoing": true,
+    "soFar": true
+   },
+   "left": {
+    "left": {
+     "minutes": 225,
+     "low": 180,
+     "high": 270
+    },
+    "season": {
+     "minutes": 225,
+     "low": 180,
+     "high": 270
+    },
+    "series": null,
+    "catchUp": {
+     "minutes": 225,
+     "low": 180,
+     "high": 270
+    },
+    "pastEstimate": false,
+    "text": "3–4.5 h"
+   },
+   "episodes": {
+    "season": 5,
+    "series": null,
+    "catchUp": 5,
+    "ongoing": true
+   },
+   "group": "UNKNOWN",
+   "fraction": null,
+   "almostDone": null
+  },
+  {
+   "id": 15,
+   "whole": {
+    "whole": {
+     "minutes": 600,
+     "low": 600,
+     "high": 600
+    },
+    "source": "your own estimate",
+    "confidence": "HIGH",
+    "manual": true,
+    "stale": false,
+    "ongoing": true,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 552,
+     "low": 552,
+     "high": 552
+    },
+    "season": {
+     "minutes": 240,
+     "low": 240,
+     "high": 240
+    },
+    "series": {
+     "minutes": 552,
+     "low": 552,
+     "high": 552
+    },
+    "catchUp": {
+     "minutes": 240,
+     "low": 240,
+     "high": 240
+    },
+    "pastEstimate": false,
+    "text": "about 9 h"
+   },
+   "episodes": {
+    "season": 10,
+    "series": null,
+    "catchUp": 10,
+    "ongoing": true
+   },
+   "group": "MEDIUM",
+   "fraction": null,
+   "almostDone": null
+  },
+  {
+   "id": 16,
+   "whole": null,
+   "left": {
+    "left": null,
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": null
+   },
+   "episodes": {
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "ongoing": false
+   },
+   "group": "UNKNOWN",
+   "fraction": 0.6666666865348816,
+   "almostDone": null
+  },
+  {
+   "id": 17,
+   "whole": {
+    "whole": {
+     "minutes": 288,
+     "low": 230,
+     "high": 346
+    },
+    "source": "12 episodes × about 24 min",
+    "confidence": "MEDIUM",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": null,
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": null
+   },
+   "episodes": {
+    "season": 0,
+    "series": 0,
+    "catchUp": null,
+    "ongoing": false
+   },
+   "group": "SHORT",
+   "fraction": 1,
+   "almostDone": null
+  },
+  {
+   "id": 18,
+   "whole": {
+    "whole": {
+     "minutes": 300,
+     "low": 300,
+     "high": 300
+    },
+    "source": "IGDB time to beat",
+    "confidence": "MEDIUM",
+    "manual": false,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 0,
+     "low": 0,
+     "high": 0
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 5 min"
+   },
+   "episodes": null,
+   "group": "MEDIUM",
+   "fraction": 1,
+   "almostDone": null
+  },
+  {
+   "id": 19,
+   "whole": {
+    "whole": {
+     "minutes": 300,
+     "low": 300,
+     "high": 300
+    },
+    "source": "your own estimate",
+    "confidence": "HIGH",
+    "manual": true,
+    "stale": false,
+    "ongoing": false,
+    "soFar": false
+   },
+   "left": {
+    "left": {
+     "minutes": 300,
+     "low": 300,
+     "high": 300
+    },
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "pastEstimate": false,
+    "text": "about 5 h"
+   },
+   "episodes": {
+    "season": null,
+    "series": null,
+    "catchUp": null,
+    "ongoing": false
+   },
+   "group": "MEDIUM",
+   "fraction": null,
+   "almostDone": null
+  }
+ ],
+ "fmt": [
+  {
+   "m": 0,
+   "fmt": "5 min"
+  },
+  {
+   "m": 3,
+   "fmt": "5 min"
+  },
+  {
+   "m": 7,
+   "fmt": "5 min"
+  },
+  {
+   "m": 44,
+   "fmt": "45 min"
+  },
+  {
+   "m": 58,
+   "fmt": "55 min"
+  },
+  {
+   "m": 60,
+   "fmt": "1 h"
+  },
+  {
+   "m": 75,
+   "fmt": "1.5 h"
+  },
+  {
+   "m": 89,
+   "fmt": "1.5 h"
+  },
+  {
+   "m": 90,
+   "fmt": "1.5 h"
+  },
+  {
+   "m": 599,
+   "fmt": "10 h"
+  },
+  {
+   "m": 600,
+   "fmt": "10 h"
+  },
+  {
+   "m": 629,
+   "fmt": "10 h"
+  },
+  {
+   "m": 631,
+   "fmt": "11 h"
+  },
+  {
+   "m": 5000,
+   "fmt": "83 h"
+  }
+ ],
+ "library": [
+  {
+   "filter": {
+    "lengths": [
+     "SHORT"
+    ]
+   },
+   "ids": [
+    5,
+    12,
+    7,
+    17
+   ]
+  },
+  {
+   "filter": {
+    "lengths": [
+     "MEDIUM",
+     "LONG"
+    ]
+   },
+   "ids": [
+    8,
+    1,
+    2,
+    9,
+    6,
+    11,
+    3,
+    18,
+    4,
+    13,
+    15,
+    19
+   ]
+  },
+  {
+   "filter": {
+    "lengths": [
+     "UNKNOWN"
+    ]
+   },
+   "ids": [
+    10,
+    14,
+    16
+   ]
+  },
+  {
+   "filter": {
+    "sort": "LENGTH"
+   },
+   "ids": [
+    5,
+    7,
+    12,
+    17,
+    18,
+    19,
+    9,
+    11,
+    6,
+    15,
+    8,
+    2,
+    4,
+    13,
+    1,
+    3,
+    10,
+    14,
+    16
+   ]
+  }
+ ],
+ "whatnow": [
+  {
+   "now": 1796927400000,
+   "ask": {},
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {},
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {},
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4000000000000004,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -2.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4000000000000004,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": -1.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -2.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4000000000000004,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 7.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "Fits 1 h"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 3.5,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2.8,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 7.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "Fits 1 h"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 4.5,
+     "reasons": [
+      "Fits 1 h",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 3.5,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2.8,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 7.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "Fits 1 h"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2.8,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6,
+     "reasons": [
+      "Nice and cozy",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 5,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 5,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 5.4,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 4.9,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.29999999999999993,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": -0.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 6,
+     "reasons": [
+      "Easy on a tired mind",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 4.9,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.29999999999999993,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": -0.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 4.9,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.29999999999999993,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 2.9000000000000004,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 0.3999999999999999,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.7000000000000001,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 2.9000000000000004,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 0.3999999999999999,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 0,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.7000000000000001,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 1,
+     "score": 2.9000000000000004,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 0.3999999999999999,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.7000000000000001,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 8.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 6.9,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.7,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 8.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 6.9,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.7,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796927400000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 8.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 6.9,
+     "reasons": [
+      "You usually play on the Steam Deck in the evening",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.7,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {},
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.5,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {},
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.5,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.3,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {},
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.3,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -1.5,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -2.6,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.3,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -1.5,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": -1.7000000000000002,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -2.6,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.3,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -2.6,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.3,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 4.5,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.4,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.3,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 4.5,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 4.3,
+     "reasons": [
+      "Fits 1 h",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.4,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.3,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.4,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 5.8,
+     "reasons": [
+      "Nice and cozy",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 6,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 6,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.3,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.3,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.8,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.8,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.3,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.8,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.4,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.8999999999999999,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0.5,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 5.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.8999999999999999,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0.5,
+     "reasons": [
+      "Only 2 episodes left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.8999999999999999,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.8,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -1.1,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -1.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.8,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -1.1,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -1.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.8,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -1.1,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -1.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 9.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 2.9,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.5,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 9.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 7.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 2.9,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.5,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796884200000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 9.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 2.9,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {},
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {},
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 3.3,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {},
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": -1.2999999999999998,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": -0.7000000000000002,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -1.2999999999999998,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -3,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 4.7,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 5.3,
+     "reasons": [
+      "Fits 1 h",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 4.7,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6.8,
+     "reasons": [
+      "Nice and cozy",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 6.2,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 6.2,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 3.3,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 3.3,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 0.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.5,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "Almost done"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 0.3999999999999999,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -1.5,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -1.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 8.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796938200000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 8.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 2.5,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {},
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {},
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 2.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {},
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 3.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -2.2,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -2.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -2.8,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 3.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": -1.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -2.2,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -2.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -2.8,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 3.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -2.2,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -2.8,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 3.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.8,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 3.5,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 3.2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 4.5,
+     "reasons": [
+      "Fits 1 h",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 3.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.8,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 3.5,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 3.2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 3.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.8,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 3.2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6,
+     "reasons": [
+      "Nice and cozy",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 5,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 5,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 5.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 5.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 2.5,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 5.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.7999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 1.2,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 5.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.2999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": -0.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6,
+     "reasons": [
+      "Easy on a tired mind",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 5.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.2999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    },
+    {
+     "id": 12,
+     "score": -0.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 5.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1.2999999999999998,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0.7,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.30000000000000004,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 10,
+     "score": 0,
+     "reasons": [
+      "Almost done"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.30000000000000004,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 1.9,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.30000000000000004,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.3,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.3,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 5,
+     "score": 7.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.3,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.5,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.3,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1797085800000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 7.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3.3,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -3.3,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {},
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {},
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 3.3,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {},
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": -1.2999999999999998,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": -0.7000000000000002,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": -1.2999999999999998,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "M5"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 5 min",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -3,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 4.7,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 5.3,
+     "reasons": [
+      "Fits 1 h",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 4.7,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "H1"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 4.9,
+     "reasons": [
+      "Fits 1 h",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 3,
+     "reasons": [
+      "Fits 1 h",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 2,
+     "reasons": [
+      "Fits 1 h"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6.8,
+     "reasons": [
+      "Nice and cozy",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "COZY"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 6.2,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 6.2,
+     "reasons": [
+      "Something intense",
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 3.3,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "INTENSE"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 2.9,
+     "reasons": [
+      "Only 2 chapters left",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 3.3,
+     "reasons": [
+      "Almost done",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 1.2,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "LIGHT"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Light and easy",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 1,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": 0,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 0.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 6.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Almost done"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 0.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 6.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 0.5,
+     "reasons": [
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -0.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Only 2 episodes left"
+     ]
+    },
+    {
+     "id": 10,
+     "score": 0.7999999999999999,
+     "reasons": [
+      "Almost done"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "mood": "NEW"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 0.3999999999999999,
+     "reasons": [
+      "Only 2 chapters left"
+     ]
+    },
+    {
+     "id": 1,
+     "score": -1.5,
+     "reasons": [
+      "Evening at home: perfect for some RPG on the Deck."
+     ]
+    },
+    {
+     "id": 2,
+     "score": -1.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "ranked": [
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [],
+   "bedtime": null,
+   "ranked": [
+    {
+     "id": 10,
+     "score": 8.8,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 12,
+     "score": 2.7,
+     "reasons": [
+      "Fits 30 min",
+      "Only 2 episodes left"
+     ]
+    }
+   ]
+  },
+  {
+   "now": 1796954400000,
+   "ask": {
+    "time": "M30",
+    "mood": "TIRED"
+   },
+   "hidden": [
+    "BEDTIME",
+    "KOBO"
+   ],
+   "bedtime": 1200,
+   "ranked": [
+    {
+     "id": 5,
+     "score": 8.4,
+     "reasons": [
+      "Easy on a tired mind",
+      "Fits 30 min"
+     ]
+    },
+    {
+     "id": 1,
+     "score": 2.5,
+     "reasons": [
+      "Fits 30 min",
+      "You're on a roll"
+     ]
+    },
+    {
+     "id": 2,
+     "score": -4.5,
+     "reasons": [
+      "You've got time. Fire up a game from the shelf."
+     ]
+    }
+   ]
+  }
+ ],
+ "quick": [
+  {
+   "now": 1796927400000,
+   "smart": true,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "DECK",
+    "reason": "You usually play on the Steam Deck in the evening · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796927400000,
+   "smart": true,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796927400000,
+   "smart": true,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "DECK",
+    "reason": "You usually play on the Steam Deck in the evening · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796927400000,
+   "smart": false,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "DECK",
+    "reason": "You usually play on the Steam Deck in the evening.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796927400000,
+   "smart": false,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796927400000,
+   "smart": false,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "DECK",
+    "reason": "You usually play on the Steam Deck in the evening.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796884200000,
+   "smart": true,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "QUICK",
+    "reason": "Only 2 chapters left · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796884200000,
+   "smart": true,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796884200000,
+   "smart": true,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "QUICK",
+    "reason": "Only 2 chapters left · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796884200000,
+   "smart": false,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "QUICK",
+    "reason": "A few minutes free? A chapter beats a scroll.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1796884200000,
+   "smart": false,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796884200000,
+   "smart": false,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "QUICK",
+    "reason": "A few minutes free? A chapter beats a scroll.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1796938200000,
+   "smart": true,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BEDTIME",
+    "reason": "Only 2 episodes left.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796938200000,
+   "smart": true,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796938200000,
+   "smart": true,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "KOBO",
+    "reason": "Almost done · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796938200000,
+   "smart": false,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BEDTIME",
+    "reason": "It's getting late. Get cozy for an episode or two.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1796938200000,
+   "smart": false,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796938200000,
+   "smart": false,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BEDTIME",
+    "reason": "It's getting late. Get cozy for an episode or two.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1797085800000,
+   "smart": true,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "QUICK",
+    "reason": "Only 2 chapters left.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1797085800000,
+   "smart": true,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1797085800000,
+   "smart": true,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "KOBO",
+    "reason": "Almost done · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1797085800000,
+   "smart": false,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BIG_SCREEN",
+    "reason": "You've got time. Fire up a game from the shelf.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1797085800000,
+   "smart": false,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1797085800000,
+   "smart": false,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BIG_SCREEN",
+    "reason": "You've got time. Fire up a game from the shelf.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1796954400000,
+   "smart": true,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BEDTIME",
+    "reason": "Only 2 episodes left.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796954400000,
+   "smart": true,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796954400000,
+   "smart": true,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "KOBO",
+    "reason": "Almost done · You're on a roll.",
+    "learned": true
+   }
+  },
+  {
+   "now": 1796954400000,
+   "smart": false,
+   "out": [
+    "KOBO"
+   ],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BEDTIME",
+    "reason": "It's getting late. Get cozy for an episode or two.",
+    "learned": false
+   }
+  },
+  {
+   "now": 1796954400000,
+   "smart": false,
+   "out": [
+    "KOBO",
+    "DECK",
+    "QUICK",
+    "BIG_SCREEN",
+    "BEDTIME"
+   ],
+   "bedtime": 1350,
+   "pick": null
+  },
+  {
+   "now": 1796954400000,
+   "smart": false,
+   "out": [],
+   "bedtime": 1350,
+   "pick": {
+    "moment": "BEDTIME",
+    "reason": "It's getting late. Get cozy for an episode or two.",
+    "learned": false
+   }
+  }
+ ],
+ "steps": [
+  {
+   "id": 1,
+   "story": "10h played · pick up where you left off",
+   "stepNeed": 30
+  },
+  {
+   "id": 2,
+   "story": "3h played · pick up where you left off",
+   "stepNeed": 60
+  },
+  {
+   "id": 3,
+   "story": "30h played · pick up where you left off",
+   "stepNeed": 30
+  },
+  {
+   "id": 4,
+   "story": "19h 30m played · pick up where you left off",
+   "stepNeed": 60
+  },
+  {
+   "id": 5,
+   "story": "Chapter 19 · about 6 min",
+   "stepNeed": 6
+  },
+  {
+   "id": 6,
+   "story": "Chapter 96 · about 6 min",
+   "stepNeed": 6
+  },
+  {
+   "id": 7,
+   "story": "Chapter 41 · about 6 min",
+   "stepNeed": 6
+  },
+  {
+   "id": 8,
+   "story": "Chapter 4 · about 30 min",
+   "stepNeed": 30
+  },
+  {
+   "id": 9,
+   "story": "Chapter 1 · about 30 min",
+   "stepNeed": 30
+  },
+  {
+   "id": 10,
+   "story": "87% read · about 20 min a session",
+   "stepNeed": 15
+  },
+  {
+   "id": 11,
+   "story": "Start reading · about 20 min a session",
+   "stepNeed": 15
+  },
+  {
+   "id": 12,
+   "story": "S1 E11 · about 24 min",
+   "stepNeed": 24
+  },
+  {
+   "id": 13,
+   "story": "S2 E4 · about 45 min",
+   "stepNeed": 50
+  },
+  {
+   "id": 14,
+   "story": "S2 E2 · about 45 min",
+   "stepNeed": 45
+  },
+  {
+   "id": 15,
+   "story": "S1 E3 · about 24 min",
+   "stepNeed": 24
+  },
+  {
+   "id": 16,
+   "story": "S2 E5 · about 45 min",
+   "stepNeed": 45
+  },
+  {
+   "id": 17,
+   "story": "S1 E13 · about 24 min",
+   "stepNeed": 24
+  },
+  {
+   "id": 18,
+   "story": "First session · pick up where you left off",
+   "stepNeed": 30
+  },
+  {
+   "id": 19,
+   "story": "S1 E1 · about 24 min",
+   "stepNeed": 24
+  }
+ ],
+ "stats": [
+  {
+   "period": "WEEK",
+   "today": "2026-12-10",
+   "summary": {
+    "period": "WEEK",
+    "range": [
+     "2026-12-07",
+     "2026-12-13"
+    ],
+    "time": {
+     "timed": 48,
+     "estimated": 218,
+     "total": 266
+    },
+    "activeDays": 4,
+    "daysSoFar": 4,
+    "finished": 1,
+    "perMoment": {
+     "QUICK": 18,
+     "KOBO": 20,
+     "DECK": 180,
+     "BEDTIME": 48
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 180
+     },
+     {
+      "itemId": "12",
+      "title": "Show A",
+      "moment": "BEDTIME",
+      "minutes": 48
+     },
+     {
+      "itemId": "10",
+      "title": "Ebook A",
+      "moment": "KOBO",
+      "minutes": 20
+     },
+     {
+      "itemId": "5",
+      "title": "Manga A",
+      "moment": "QUICK",
+      "minutes": 18
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🏁 Finished Show F",
+     "🎮 3 hours of Game A",
+     "🌙 2 episodes of Show A"
+    ]
+   }
+  },
+  {
+   "period": "WEEK",
+   "today": "2026-11-30",
+   "summary": {
+    "period": "WEEK",
+    "range": [
+     "2026-11-30",
+     "2026-12-06"
+    ],
+    "time": {
+     "timed": 0,
+     "estimated": 300,
+     "total": 300
+    },
+    "activeDays": 5,
+    "daysSoFar": 1,
+    "finished": 0,
+    "perMoment": {
+     "DECK": 300
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 300
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🎮 5 hours of Game A"
+    ]
+   }
+  },
+  {
+   "period": "MONTH",
+   "today": "2026-12-10",
+   "summary": {
+    "period": "MONTH",
+    "range": [
+     "2026-12-01",
+     "2026-12-31"
+    ],
+    "time": {
+     "timed": 48,
+     "estimated": 458,
+     "total": 506
+    },
+    "activeDays": 8,
+    "daysSoFar": 10,
+    "finished": 1,
+    "perMoment": {
+     "QUICK": 18,
+     "KOBO": 20,
+     "DECK": 420,
+     "BEDTIME": 48
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 420
+     },
+     {
+      "itemId": "12",
+      "title": "Show A",
+      "moment": "BEDTIME",
+      "minutes": 48
+     },
+     {
+      "itemId": "10",
+      "title": "Ebook A",
+      "moment": "KOBO",
+      "minutes": 20
+     },
+     {
+      "itemId": "5",
+      "title": "Manga A",
+      "moment": "QUICK",
+      "minutes": 18
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🏁 Finished Show F",
+     "🎮 7 hours of Game A",
+     "🌙 2 episodes of Show A"
+    ]
+   }
+  },
+  {
+   "period": "MONTH",
+   "today": "2026-11-30",
+   "summary": {
+    "period": "MONTH",
+    "range": [
+     "2026-11-01",
+     "2026-11-30"
+    ],
+    "time": {
+     "timed": 0,
+     "estimated": 420,
+     "total": 420
+    },
+    "activeDays": 7,
+    "daysSoFar": 30,
+    "finished": 0,
+    "perMoment": {
+     "DECK": 420
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 420
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🎮 7 hours of Game A"
+    ]
+   }
+  },
+  {
+   "period": "YEAR",
+   "today": "2026-12-10",
+   "summary": {
+    "period": "YEAR",
+    "range": [
+     "2026-01-01",
+     "2026-12-31"
+    ],
+    "time": {
+     "timed": 48,
+     "estimated": 878,
+     "total": 926
+    },
+    "activeDays": 15,
+    "daysSoFar": 344,
+    "finished": 1,
+    "perMoment": {
+     "QUICK": 18,
+     "KOBO": 20,
+     "DECK": 840,
+     "BEDTIME": 48
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 840
+     },
+     {
+      "itemId": "12",
+      "title": "Show A",
+      "moment": "BEDTIME",
+      "minutes": 48
+     },
+     {
+      "itemId": "10",
+      "title": "Ebook A",
+      "moment": "KOBO",
+      "minutes": 20
+     },
+     {
+      "itemId": "5",
+      "title": "Manga A",
+      "moment": "QUICK",
+      "minutes": 18
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🏁 Finished Show F",
+     "🎮 14 hours of Game A",
+     "🌙 2 episodes of Show A"
+    ]
+   }
+  },
+  {
+   "period": "YEAR",
+   "today": "2026-11-30",
+   "summary": {
+    "period": "YEAR",
+    "range": [
+     "2026-01-01",
+     "2026-12-31"
+    ],
+    "time": {
+     "timed": 48,
+     "estimated": 878,
+     "total": 926
+    },
+    "activeDays": 15,
+    "daysSoFar": 334,
+    "finished": 1,
+    "perMoment": {
+     "QUICK": 18,
+     "KOBO": 20,
+     "DECK": 840,
+     "BEDTIME": 48
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 840
+     },
+     {
+      "itemId": "12",
+      "title": "Show A",
+      "moment": "BEDTIME",
+      "minutes": 48
+     },
+     {
+      "itemId": "10",
+      "title": "Ebook A",
+      "moment": "KOBO",
+      "minutes": 20
+     },
+     {
+      "itemId": "5",
+      "title": "Manga A",
+      "moment": "QUICK",
+      "minutes": 18
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🏁 Finished Show F",
+     "🎮 14 hours of Game A",
+     "🌙 2 episodes of Show A"
+    ]
+   }
+  },
+  {
+   "period": "ALL",
+   "today": "2026-12-10",
+   "summary": {
+    "period": "ALL",
+    "range": [
+     "2026-11-20",
+     "2026-12-10"
+    ],
+    "time": {
+     "timed": 48,
+     "estimated": 878,
+     "total": 926
+    },
+    "activeDays": 15,
+    "daysSoFar": 21,
+    "finished": 1,
+    "perMoment": {
+     "QUICK": 18,
+     "KOBO": 20,
+     "DECK": 840,
+     "BEDTIME": 48
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 840
+     },
+     {
+      "itemId": "12",
+      "title": "Show A",
+      "moment": "BEDTIME",
+      "minutes": 48
+     },
+     {
+      "itemId": "10",
+      "title": "Ebook A",
+      "moment": "KOBO",
+      "minutes": 20
+     },
+     {
+      "itemId": "5",
+      "title": "Manga A",
+      "moment": "QUICK",
+      "minutes": 18
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🏁 Finished Show F",
+     "🎮 14 hours of Game A",
+     "🌙 2 episodes of Show A"
+    ]
+   }
+  },
+  {
+   "period": "ALL",
+   "today": "2026-11-30",
+   "summary": {
+    "period": "ALL",
+    "range": [
+     "2026-11-20",
+     "2026-11-30"
+    ],
+    "time": {
+     "timed": 0,
+     "estimated": 420,
+     "total": 420
+    },
+    "activeDays": 7,
+    "daysSoFar": 11,
+    "finished": 0,
+    "perMoment": {
+     "DECK": 420
+    },
+    "topTitles": [
+     {
+      "itemId": "1",
+      "title": "Game A",
+      "moment": "DECK",
+      "minutes": 420
+     }
+    ],
+    "bestMoment": "DECK",
+    "highlights": [
+     "🎮 7 hours of Game A"
+    ]
+   }
+  }
+ ]
+}
