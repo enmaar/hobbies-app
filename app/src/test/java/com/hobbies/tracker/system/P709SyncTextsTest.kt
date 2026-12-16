@@ -133,7 +133,7 @@ class P709SyncTextsTest {
     }
 
     @Test fun privateMarkerStillDecidedOnTheFullTrace() {
-        val t = CrashLog.entryText("2026 · v1", "home", "java.lang.X: y", raw = "at com.hobbies.tracker.privatebox.BoxEngine.read")
+        val t = CrashLog.entryText("2026 · v1", "home", "java.lang.X: y", raw = "at a.b.PrivateBoxEngine.read(P.kt:1)")
         assertTrue(t.contains("BOX-CRASH"))
     }
 
