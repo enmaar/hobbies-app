@@ -19,13 +19,13 @@ on:
         description: "What to run (install only once, on an empty Neon database)"
         required: true
         type: choice
-        options: [selfcheck, export, install, approve, generate, reconcile_total]
+        options: [selfcheck, export, install, approve, generate, reconcile_total, upgrade]
       variant:
         description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313), p5-08p-epic (the epic repaint, D315), or the hero pictures (D196): p5-04b-c1/c2/c3 = 4 looks each, p5-04b-s1/s2 = the 6-picture sheet of your pick; p5-05b-r1/r2 = wardrobe looks (D204), p5-07b = boss stages (D330), p5-07b-r2 = stage-2 repaint (D332), p5-08b-1/2 = companions 1-3 and 4-6 (D331), p5-12s = sample sticker card remakes (D510), p5-12c-1..9 = all 164 sticker cards in nine parts (D511); p6-02a-1/2 = the manga style sample, styles 1-2 and 3-4 (D515)"
         required: false
         type: choice
         default: main
-        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2, p5-05b-r1, p5-05b-r2, p5-07b, p5-07b-r2, p5-08b-1, p5-08b-2, p5-12s, p5-12c-1, p5-12c-2, p5-12c-3, p5-12c-4, p5-12c-5, p5-12c-6, p5-12c-7, p5-12c-8, p5-12c-9, p6-02a-1, p6-02a-2]
+        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2, p5-05b-r1, p5-05b-r2, p5-07b, p5-07b-r2, p5-08b-1, p5-08b-2, p5-12s, p5-12c-1, p5-12c-2, p5-12c-3, p5-12c-4, p5-12c-5, p5-12c-6, p5-12c-7, p5-12c-8, p5-12c-9, p6-02a-1, p6-02a-2, p5-picb-rehearsal]
       hero_pick:
         description: "p5-04b-s1/s2 only: the look you picked, like c2-r1"
         required: false
@@ -82,6 +82,30 @@ jobs:
         run: |
           set -o pipefail
           node finance/run.mjs install 2>&1 | tee run.log
+      - name: Log check (nothing sensitive printed)
+        if: always()
+        run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
+
+  upgrade:
+    needs: branch-guard
+    if: inputs.action == 'upgrade'
+    runs-on: ubuntu-latest
+    environment: lab-admin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (pinned by SHA: lab jobs hold the journal secrets)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Database driver (exact versions and hashes from the committed lockfile)
+        run: cd finance && npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: Journal upgrade to the current functions (P4-13a, P5-PICa, P5-PICb1; proves nothing moved, else rolls back)
+        env:
+          FIN_NEON_OWNER_URL: ${{ secrets.FIN_NEON_OWNER_URL }}
+        run: |
+          set -o pipefail
+          node finance/run.mjs upgrade 2>&1 | tee run.log
       - name: Log check (nothing sensitive printed)
         if: always()
         run: if grep -Eiq 'postgres(ql)?://|neon\.tech' run.log; then echo "::error::sensitive text in the log"; exit 1; fi
@@ -252,8 +276,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/hero-cache
           key: p5-04b-hero-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: P5-04b/05b/07b/08b/12s/P6-02a pictures into the log, encrypted to Claude's lab viewing key (never readable in public)
-        if: always() && (startsWith(inputs.variant, 'p5-04b') || startsWith(inputs.variant, 'p5-05b') || startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p5-12') || startsWith(inputs.variant, 'p6-02a'))
+      - name: P5-04b/05b/07b/08b/12s/P6-02a/P5-PICb1 pictures into the log, encrypted to Claude's lab viewing key (never readable in public)
+        if: always() && (startsWith(inputs.variant, 'p5-04b') || startsWith(inputs.variant, 'p5-05b') || startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p5-12') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p5-picb'))
         env:
           OUT: ${{ runner.temp }}/p4-10-images
           VARIANT: ${{ inputs.variant }}
@@ -262,7 +286,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq age > /dev/null
           # Closeout F05: hero-provenance.json (keys and hashes of what this run made, and of the pick) travels with them.
-          for f in "$OUT"/hero-*.png "$OUT"/hero-provenance.json "$OUT"/w-*.png "$OUT"/b-*.png "$OUT"/c[1-6]-*.png "$OUT"/s-*.png "$OUT"/k-*.png "$OUT"/m-*.png "$OUT"/paid-provenance.json; do
+          for f in "$OUT"/hero-*.png "$OUT"/hero-provenance.json "$OUT"/w-*.png "$OUT"/b-*.png "$OUT"/c[1-6]-*.png "$OUT"/s-*.png "$OUT"/k-*.png "$OUT"/m-*.png "$OUT"/paid-provenance.json "$OUT"/r-*.png; do
             # The chosen look (D197) is only an input of a wardrobe run; P5-04b delivered it already.
             case "$VARIANT:$(basename "$f")" in p5-05b*:hero-*) continue;; esac
             # The repaint only prints its own 6 pictures (the restored stage 1 pictures were delivered by p5-07b).
@@ -274,7 +298,7 @@ jobs:
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # P5-04b/05b/07b/08b/12s, P6-02a: no artifact (anyone signed in could download plain pictures from a public repository).
-        if: always() && !startsWith(inputs.variant, 'p5-04b') && !startsWith(inputs.variant, 'p5-05b') && !startsWith(inputs.variant, 'p5-07b') && !startsWith(inputs.variant, 'p5-08b') && !startsWith(inputs.variant, 'p5-12') && !startsWith(inputs.variant, 'p6-02a')
+        if: always() && !startsWith(inputs.variant, 'p5-04b') && !startsWith(inputs.variant, 'p5-05b') && !startsWith(inputs.variant, 'p5-07b') && !startsWith(inputs.variant, 'p5-08b') && !startsWith(inputs.variant, 'p5-12') && !startsWith(inputs.variant, 'p6-02a') && !startsWith(inputs.variant, 'p5-picb')
         with:
           name: p4-10-images
           path: ${{ runner.temp }}/p4-10-images

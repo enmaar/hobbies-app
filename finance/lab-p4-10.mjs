@@ -31,8 +31,24 @@ export function loadJobs(repoRoot = ".", file = "lab/p4-10/jobs.json", { variant
 
 /** The comparison run: same prompts, references and sizes; cheaper model and quality; its own keys and chain. */
 export function compareJobs(jobs) {
-  return jobs.map((j) => ({ ...j, key: "c-" + j.key, model: COMPARE.model, quality: COMPARE.quality,
+  const out = jobs.map((j) => ({ ...j, key: "c-" + j.key, model: COMPARE.model, quality: COMPARE.quality,
     refs: (j.refs ?? []).map((r) => (r.startsWith("@output:") ? "@output:c-" + r.slice(8) : r)) }));
+  checkCompareJobs(out);
+  return out;
+}
+
+/** The comparison list has its own whitelist (review B6): only the D149 model and quality, the planned count, sizes
+ *  and backgrounds of the 2.5 line, keys "c-…" and references inside the comparison's own outputs. */
+export function checkCompareJobs(jobs) {
+  if (!Array.isArray(jobs) || jobs.length !== COMPARE.requests) throw new Error("compare: expected " + COMPARE.requests + " jobs");
+  const keys = new Set(jobs.map((j) => j.key));
+  for (const j of jobs) {
+    if (!/^c-[a-z0-9_-]{3,40}$/.test(j.key ?? "")) throw new Error("compare: bad key " + j.key);
+    if (j.model !== COMPARE.model || j.quality !== COMPARE.quality) throw new Error("compare: model or quality outside D149 in " + j.key);
+    if (!SIZES.includes(j.size) && j.size !== SPRITE_SIZE) throw new Error("compare: size outside the plan in " + j.key);
+    if (!["auto", "opaque", "transparent"].includes(j.background ?? "auto")) throw new Error("compare: bad background in " + j.key);
+    for (const r of j.refs ?? []) if (r.startsWith("@output:") && !keys.has(r.slice(8))) throw new Error("compare: reference outside the comparison in " + j.key);
+  }
 }
 
 export function checkJobs(jobs) {
@@ -66,16 +82,8 @@ export function checkJobs(jobs) {
 
 export const logicalKey = (job) => `${CATEGORY}:p4-10/${job.key}:s1#1`;
 
-/** ECB reference rate (USD per 1 EUR) and its date, from the ECB daily file. */
-export async function ecbUsdRate(fetchImpl = globalThis.fetch) {
-  const res = await fetchImpl("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml");
-  if (!res.ok) throw new Error("ECB rate not available (status " + res.status + ")");
-  const xml = await res.text();
-  const date = (xml.match(/time=['"](\d{4}-\d{2}-\d{2})['"]/) ?? [])[1];
-  const rate = (xml.match(/currency=['"]USD['"]\s+rate=['"]([0-9.]+)['"]/) ?? [])[1];
-  if (!date || !rate) throw new Error("ECB file without a USD rate");
-  return { rate, date };
-}
+// ECB reference rate (USD per 1 EUR): moved to fx.mjs (P5-PICb1, shared with the in-app gateway), re-exported here.
+export { ecbUsdRate } from "./fx.mjs";
 
 /** lab-admin: writes the two approvals with the owner's exact card words (owner role). Refuses a second envelope. */
 export async function approveEnvelope(admin, { ownerWords, source, now = new Date(), variant = "main" }) {

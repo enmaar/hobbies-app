@@ -8,13 +8,20 @@
 //                                                   owner's exact card words ($FIN_OWNER_WORDS, $FIN_OWNER_SOURCE)
 //   node finance/run.mjs generate  [lab-send]       P4-10: the 18-image run through the journal ($OPENAI_API_KEY only here)
 //   node finance/run.mjs reconcile_total [lab-reconcile] P4-10 (D148): OpenAI usage total ($FIN_OWNER_USAGE_USD) vs journal
+//   node finance/run.mjs upgrade   [lab-admin]      P4-13a/P5-PICa/P5-PICb1: brings the existing journal to the current
+//                                                   functions in one transaction; proves the chain, rows and balances are
+//                                                   unchanged (else rolls back). Moves no money; safe to run twice.
+//   variant p5-picb-rehearsal (D527): approve writes the one fixed EUR 0.50 envelope (owner words only); generate runs
+//                                                   the rehearsal (4 transparent pictures of a generic item, <= 6 requests)
 //
 // install/selfcheck/export never use a provider (--provider other than "mock" is refused). Only `generate` reaches the
 // OpenAI adapter, and the gateway accepts it only inside an owner-started lab-send run on the lab branch.
 import { createRequire } from "node:module";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
+import { upgrade } from "./upgrade.mjs";
+import * as rehearsal from "./lab-p5-picb.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
 import * as companions from "./lab-p5-08p.mjs";
@@ -147,14 +154,68 @@ async function cmdExport() {
 /** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), "p5-08p" (D313, the companion pieces)
  * or "p5-08p-epic" (D315, the epic repaint per D314). */
 const companionVariant = () => ({ "p5-08p": "first", "p5-08p-epic": "epic" })[variant()] ?? null;
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES].includes(v)) throw new Error("unknown run variant"); return v; };
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES, REHEARSAL].includes(v)) throw new Error("unknown run variant"); return v; };
 /** P5-04b (D196): the hero rounds; approve with any of them writes the one shared hero envelope. */
 const HERO_VARIANTS = ["p5-04b-c1", "p5-04b-c2", "p5-04b-c3", "p5-04b-s1", "p5-04b-s2"];
 const heroVariant = () => (HERO_VARIANTS.includes(variant()) ? variant().slice(7) : null);
 /** P5-05b / P5-07b / P5-08b (D204, D330, D331): the first real paid pictures, one envelope per run. */
 const paidVariant = () => (paid.VARIANT_NAMES.includes(variant()) ? variant() : null);
 
+/** P5-PICb1 (D527): the in-app route's rehearsal on its lab twin. */
+const REHEARSAL = "p5-picb-rehearsal";
+
+async function cmdUpgrade() {
+  const c = await client(ownerConfig());
+  try {
+    const r = await upgrade(c);
+    if (r.already) say(`already upgraded: nothing changed; chain seq=${r.seq} head=${r.head}`);
+    else say(`upgraded from ${r.from}: current journal functions added; nothing moved (chain seq=${r.seq} head=${r.head}, ${r.rows} rows, ${r.intents} intents, ${r.attempts} attempts, ${r.balances} balances identical)`);
+  } finally { await c.end(); }
+}
+
+async function approveRehearsal() {
+  const words = need("FIN_OWNER_WORDS");
+  const c = await client(ownerConfig());
+  try {
+    await c.query("grant fin_owner_admin to current_user with set true, inherit false");
+    await c.query("set role fin_owner_admin");
+    await rehearsal.approveRehearsal(c, { ownerWords: words });
+    const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
+    await c.query("reset role");
+    say(`envelope written: 1 approval (P5-PICb1 rehearsal, D527: EUR 0.50, 6 requests, 2 tries, 7 days); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+  } finally { await c.end(); }
+}
+
+/** Logs only the SHAPE and token counts of each answer's usage (no text, no picture): checks DEFERRED P5-PICb1 (1). */
+function usageLoggingFetch(log) {
+  return async (url, init) => {
+    const res = await fetch(url, init);
+    try {
+      const u = (await res.clone().json())?.usage;
+      const counts = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "object" ? counts(v) : (typeof v === "number" ? v : typeof v)])) : typeof o);
+      log(`answer status ${res.status}; usage shape ${JSON.stringify(counts(u))}`);
+    } catch { log(`answer status ${res.status}; usage not readable`); }
+    return res;
+  };
+}
+
+async function generateRehearsal() {
+  const fx = await ecbUsdRate();
+  const outDir = need("LAB_OUT_DIR");
+  mkdirSync(outDir, { recursive: true });
+  const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
+  let out;
+  try {
+    out = await rehearsal.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl: usageLoggingFetch(say), fx, env: process.env, log: say,
+      keep: async (sha, b) => writeFileSync(`${outDir}/r-${sha.slice(0, 12)}.png`, b) });
+  } finally { await c.end(); }
+  for (const r of out.results) say(`picture ${r.n} try ${r.attempt}: ${r.answer}${r.charged ? " (billed)" : ""}`);
+  say(`clean pictures: ${out.pictures.length} of ${rehearsal.PICTURES}`);
+  if (out.pictures.length !== rehearsal.PICTURES) throw new Error("the rehearsal stopped early (see the lines above); nothing after that point was sent. Tell Claude.");
+}
+
 async function cmdApprove() {
+  if (variant() === REHEARSAL) return approveRehearsal();
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
   const c = await client(ownerConfig());
   try {
@@ -175,6 +236,7 @@ async function cmdApprove() {
 
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
+  if (variant() === REHEARSAL) return generateRehearsal();
   const pv = paidVariant();
   if (pv) return generatePaid(pv);
   const hv = heroVariant();
@@ -269,7 +331,8 @@ export async function main(argv) {
   if (cmd === "approve") return cmdApprove();
   if (cmd === "generate") return cmdGenerate();
   if (cmd === "reconcile_total") return cmdReconcileTotal();
-  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate|reconcile_total");
+  if (cmd === "upgrade") return cmdUpgrade();
+  throw new Error("usage: node finance/run.mjs install|selfcheck|export|approve|generate|reconcile_total|upgrade");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
