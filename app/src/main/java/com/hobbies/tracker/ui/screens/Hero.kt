@@ -206,7 +206,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks) }
+        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) }
         // P5-05a (design §3.3): a calm "new look ready" note (no sound, no pop-up) until the Wardrobe is opened. Inside the
         // next-reward item, so the list positions (contentIndex) stay as they were.
         val readyLooks = st.wardrobe.looks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE } + fitnessLooks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }
@@ -219,6 +219,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 NextRewardBar(hero, prefs, readOnly = heroReadOnly)
                 if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
                 CompanionLine(st.stable, s.items, calmNow) { sectionKey = HeroSection.COMPANIONS.key }
+                TalkLine(hero, s.items, s.logs, prefs) // P6-04a: characters talk (switch, Hobbies Test only for now)
             }
         }
         if (heroReadOnly) item(key = "hero-readonly") {
@@ -239,7 +240,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
@@ -436,7 +437,7 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList()) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null) {
     // P5-05a (B27-T02): the picture shows the worn looks; every number and text below keeps the power (h).
     val d = com.hobbies.tracker.rpg.Wardrobe.dressed(h, fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.wlk }.toSet())
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
@@ -529,6 +530,8 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize(), if (living) HeroSceneChoice.heroMatrix720 else null)
                 // P4-15: a phone-only scene effect unlocked by a private milestone (code-drawn; still with Motion Off).
                 cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
+                // P6-11 (D269): the rank aura at the hero's feet (switch off by default; looks only).
+                if (ranks != null) RankAura(h, d, sky, figure != null, ranks, Modifier.matchParentSize())
                 if (glow.value > 0f) Box(
                     Modifier.matchParentSize().background(
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
@@ -545,6 +548,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
                         Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
+                        if (ranks != null) RankBadge(h)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -861,28 +865,18 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
 private fun ShopCard(h: Hero, state: AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var opened by remember { mutableStateOf<List<Sticker>?>(null) }
     fun handle(r: RpgStore.Buy) = when (r) {
-        is RpgStore.Buy.Ok -> { if (r.stickers.isNotEmpty()) opened = r.stickers; state.toast(r.text) }
+        is RpgStore.Buy.Ok -> state.toast(r.text)
         is RpgStore.Buy.No -> state.toast(r.why)
     }
     Section("🛒 Shop · 🪙 ${h.state.gold}") {
         val next = Gear.homes.getOrNull(h.state.home + 1)
         val cost = Gear.homeCost.getOrNull(h.state.home)
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
-        ShopRow("🎴", "Sticker pack", "3 stickers, common to very rare", Gear.PACK_COST) { scope.launch { handle(ctx.rpgStore.buyPack()) } }
+        // P5-14 (D230): the gold-bought random pack is retired; a missing card is crafted from the card book instead.
         ShopRow("❄️", "Streak freeze", "Saves one missed day from punishment", Gear.FREEZE_COST) { scope.launch { handle(ctx.rpgStore.buyFreeze()) } }
         Spacer(Modifier.height(6.dp))
-        Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up.", color = C.Faint, fontSize = 12.sp)
-    }
-    opened?.let { got ->
-        AlertDialog(
-            onDismissRequest = { opened = null },
-            confirmButton = { TextButton(onClick = { opened = null }) { Text("Nice!") } },
-            title = { Text("🎴 Your pack") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { got.forEach { StickerCard(it, owned = 1, wide = true) } } },
-            containerColor = C.Surface,
-        )
+        Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up. Missing a card? Craft it in your card book.", color = C.Faint, fontSize = 12.sp)
     }
 }
 

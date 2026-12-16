@@ -37,8 +37,9 @@ moves the story; the story never asks for progress, never counts it out loud and
 - **Novel text:** close third person on the hero, past tense. Short paragraphs (1 to 4 sentences). Concrete senses
   first (sound, light, smell), feelings shown through action.
 - **Panel captions:** present tense, one short sentence, no more than 90 characters.
-- **Dialogue:** each character has one verbal habit (the hermit answers questions with questions; the companion has no
-  words in form 1, single words in form 2, short phrases in forms 3 and 4).
+- **Dialogue:** each character has one verbal habit (the hermit answers questions with questions; the companion grows into speech:
+  an action and one word in form 1, short broken sentences in form 2, normal short sentences in form 3, and very good
+  speech in its final form; owner idea 2026-12-16).
 - **Hero temperament** (P5-04 `TEMPERAMENTS`) colours the hero's lines: calm = few words, steady; cheerful = warm,
   quick; stern = clipped, dutiful; curious = questions, wonder. **Role** (`ROLES`) sets how the hero speaks to the
   owner: mentor = advice, companion = "we", friendly rival = playful challenge, protector = reassurance.

@@ -2,15 +2,12 @@ package com.hobbies.tracker.ui.screens
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Looper
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +29,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -109,18 +105,13 @@ object SecureCode {
     }
 }
 
-private fun Context.activity(): Activity? = when (this) { is Activity -> this; is ContextWrapper -> baseContext.activity(); else -> null }
 
 @Composable
 fun RecoveryCodeHost() {
     val p = SecureCode.pending ?: return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    DisposableEffect(p) {
-        val w = ctx.activity()?.window
-        w?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
+    com.hobbies.tracker.ui.components.SecureWindow()
     BackHandler { SecureCode.pending = null }
     var a by remember(p) { mutableStateOf("") }
     var b by remember(p) { mutableStateOf("") }

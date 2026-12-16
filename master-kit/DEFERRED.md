@@ -18,7 +18,10 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 |---|---|---|---|
 | B12–B14 | The web keeps and syncs the look and Home order but doesn't apply them | B45 | Open |
 | B17 | Web has no Boss defeated screen | B45 | Open |
-| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Open |
+| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Partly done (P7-05b, D467): web against web is detected (witness on the front title). Open for the Claude connector (`position: "top"`) and the phone, which write no witness; an old front row without its own `id` is never a witness (no protection then) |
+| P7-05b reviews (2026-12-16) | ~~Web Undo: a session deleted elsewhere in the same instant still lets Undo apply~~ (done in the ChatGPT closeout, D469: the session is compare-and-set in the Undo request). Still open: Undo after a lost answer says "Couldn't undo" although it may have landed (same wording as the +1). The Undo button shows 8 s although Undo stays valid for 5 minutes (ChatGPT F06, non-blocking). | P7-05 connector wave / web polish | Partly done |
+| P7-05b closeout (2026-12-16, ChatGPT F05) | Queue serialization limits left: an add at the END of Up next has no witness (two at once can share a place; D60 order by `addedAt`, nothing lost); phone and connector top adds write no witness; an old front row the page can't write back unchanged is never a witness. Full fix: server-side queue serialization (the database picks the top place under its per-profile lock, same `min - 1` rule as its demotion step, D60 kept). Server change = owner approval (rule 8). Also: the +1's failure path still restores its own copy when the title is gone (`?? i`, screen only), and `save()`'s catch can replace `write()`'s clearer message (both pre-existing, kept unchanged by the "fix only F01-F05" closeout). Verification (B): plain number fields of the editor (totals, minutes per episode) are not range-checked for the phone's Int (pre-existing, `web/edit.js`); a stale "Clear mine" still removes a NEWER own length typed elsewhere (look-ups are kept); a live row whose read never answers holds later live rows until a reload; the stale-queue signal is missed when the witness row was also really edited first. | P7-05 connector wave / P7-13 | Open |
+| P7-05b (2026-12-16) | Undo, correction (SET) and own-length editing for the Claude connector (`supabase/functions/hobbies-mcp`, owner-merged) | P7-05 connector wave | Open |
 | B18 | Web Library view and full web parity | B45 | Open |
 | B19 | Web share target | B45 | Open |
 | B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |
@@ -711,9 +714,26 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
+- L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
+- L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
+- F5/L6: the device TRACE check is partly circular; the build should record one trimmed live answer per source as a fixture (public catalogue data).
+- L6: the hook prints a HERO hash but the smoke section doesn't compare it (start-up work may touch the hero).
+- F7: taste look-ups send the owner's linked public ids (AniList up to 50 in one request, 12 TVmaze, 12 Steam) on every Refresh; say so on the D272 card.
+- M2 has no unit test (needs a Context); the fix is the standard NonCancellable finally.
+- Steam review numbers: on the CI emulator `appreviews?json=1` came back over the 1 MB cap ("answer too big", run 49678389492 NOTES), so every game shows "No rating on Steam" (honest) and games rank on taste only. The build should use the app's RAWG/IGDB key route (P4-04) or find why Steam answers so big (likely an HTML page).
+- Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
-- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+- **P7-05a3 F06 review leftovers (D455, Low, not regressions; ChatGPT 9.3: keep deferred, A-F2 BEFORE the final D44
+  release verification):** (A-F1) `collisionIn` compares `CloudRows.item(cur)` with
+  the RAW online JSON, so a never-sent local title whose online twin differs only by a missing or `null` `id` pauses
+  syncing (D44) instead of matching; compare decoded values instead (check what else that would match). (A-F2) a session
+  without a title on the number of a never-sent session made here is set aside without a D44 note; the local session
+  stays unsent silently; add a note or pause when `sessionWithoutTitle` and a local log without a hash exist. (Info) a
+  normal sync sets a titleless session aside without a user note (only "Use my online profile" mentions it).
+- **DONE 2026-12-16 (D455, `reports/P7-05a3_F06_report.md`; ChatGPT 9.3 ACCEPT; `"itemId": null` sessions are SET
+  ASIDE instead of decoded, see D455): RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
   `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
   title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
   (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
@@ -747,10 +767,17 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Closeout (LOW): smoke P5-PAIDIMP still labels the `dropkey` simulation "format-24 restore" (a save without its key).
 - ChatGPT closeout (2026-12-16): F01–F05 all fixed, none deferred. A look whose name can't be found now gets no job or picture (fail closed) until its key is kept again; the cloud job-name item above stays a MUST before P5-05b's gateway.
 ## P6-01p + P6-04p (story engine and characters proofs), review lows, 2026-12-16 (for P6-01a / P6-04a)
-- Strict draft decode refuses unknown keys but accepts a repeated key (`{"text":"a","text":"b"}`: the last one wins). P6-01a's validator should pre-parse and refuse any repeated key.
+- Strict draft decode refuses unknown keys but accepts a repeated key (`{"text":"a","text":"b"}`: the last one wins). P6-01a's validator should pre-parse and refuse any repeated key. **Done in P6-01a turn 1 (D446).**
 - P6-04a design constraint (reviewer B2, fixed in the proof): tombstones must cover the event ref, not only the memory id, or a story.db restored from before an unlock re-remembers a deleted event memory on the next reconcile.
 - The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
 - Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
+
+## P6-01a turn 1 (story engine core, save-free), review lows, 2026-12-16 (for P6-01a turn 2 / P6-01b)
+- A backdated log or a new break day can merge two streak runs, which changes the `streak:<tier>:<first day>` key: one continuous streak could earn a second silver scene (the first stays read). Accepted with the design's key choice; revisit if it shows up.
+- The mock writer's filler beats ("Synthetic beat N of …") can contain a locked name of an older synthetic canon (P5-01's test world), so on such a base some mock drafts are refused (smoke checks zero refusals only on a fresh base).
+- Desk tickets carry in-memory job ids; the branch-cancel path reaches the P4-13 queue (`StoryEngine.QueueJobs`, tested) once P6-01b puts story jobs in the queue with their real job ids.
+- Smoke P6-01a on a phone whose story P5-01 switched on: `sleep 3` after the +1 lets the app's own reconcile finish before the hook's pass; a very slow reconcile overlapping it could make SAME_DB flake (never a false pass).
+- Validator word lists are fixed English lists (D446); a real model in P6-01b may need a measured false-positive check on its first drafts (2 tries a beat: a false positive leaves the beat planned).
 
 ## P5-12+13 (card book), 2026-12-16
 | Item | Where | Status |
@@ -789,3 +816,34 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
+- (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
+- After 20 newer protections a protected surprise's mark is gone and its redo is a plain duplicate (the frozen card itself is kept in the mark since the ChatGPT closeout, F03). Neither favours the player nor moves counters.
+- An Undo whose craft was folded into the ledger checkpoint (4,000+ entries later) is checked by shape only (ChatGPT F05): the fold keeps seqs, not entries.
+- (Closeout verifier A) The Undo button keeps its hero token per craft ref; if a restore brings back a hero with that same craft still in its window, Undo says "can't change right now" until the screen redraws (fails safe, nothing written).
+- (Closeout verifier B, L1) Hobbies Test data from the earlier P5-14 test builds (old `craft:<n>` refs or `x:<event>` marks) is refused by the stricter check; never shipped. Phone tests use fresh Hobbies Test data.
+
+## P7-07 (widget looks build), review lows, 2026-12-16
+- `WidgetWording.source()` ("measured by Steam") is not shown on any widget yet (Now has the room); add when the Now card is next touched.
+- Long progress lines can be cut on narrow one-line All-moments rows ("S2 · Episode 5 of 12 · about 2 h left (estimated)"); check on the phone.
+- C09: 24 h widget update count on a real launcher, resize and deep-link taps, offline refresh and low memory are not emulator-proven (phone / Ultimate Bug Check).
+- Android's own device backup copies Glance's per-widget files (`datastore/`), so a restored widget with a re-used id could get an old look (harmless; unknown looks draw Cozy).
+- Hero scene: drawn live, not from the cached P6-05 scene; an upstream flow error ends that Glance session's updates until the next one (the draw itself keeps the last good picture).
+- `MomentWidget` reads its chosen moment once per Glance session (pre-existing); Settings › Widget looks could list ghost widget ids a launcher never cleaned up.
+- The look screen draws the widget twice per new Glance session on the hero scene (first frame + flow); harmless cost.
+
+## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
+- Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.
+- The hero lab renders the painted scene live (`HeroArt.render`), not the cached P6-05 scene with "last safe picture" fallback; on failure it shows text.
+- Update budget measured 20 s idle on the style lab only; C09's 24 h count and the hero lab's day/night ticker belong to the build. Lab widgets have no periodic update (`updatePeriodMillis=0`), so home-screen lab widgets can go stale between Glance sessions.
+- `build.yml` does not grep the built real-app manifest for `LabWidgetReceiver` (owner-only file); `WidgetLabTest` checks the source manifests. Add one line when build.yml is next changed by the owner.
+- Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
+- Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
+
+## P6-04a save-free (2026-12-16, PR #151)
+| # | Finding | Severity | Where to fix |
+|---|---|---|---|
+| A-L3 / B-F5 | Talk silence covers quiet hours (21:00–04:00) and driving, not an owner bedtime set before 21:00 (same app-wide rule as the game master, `HeroCreator.calm`). | L | Real-app activation of P6-04 (with the memory part) or a shared calm helper |
+| B-F6 | The talk line is recomputed when its LazyColumn item scrolls back into view, so a reaction may turn into a greeting and an open answer closes. Cosmetic, nothing written. | L | P6-04 memory part (hoist the scene to the screen) |
+| B-N2 | Older P6-04p quiet lines (`hero.cheerful/stern/curious.quiet.1`, `cmp.f3.quiet.1`) have two short sentences; STYLE_GUIDE §6 says one. | L | Next bank wording pass (same keys) |

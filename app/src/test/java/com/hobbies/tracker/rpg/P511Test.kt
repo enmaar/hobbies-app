@@ -249,7 +249,9 @@ class P511Test {
         assertTrue(refused(st.copy(cards = st.cards.copy(version = 2))))
         assertTrue(refused(st.copy(cards = st.cards.copy(from = 0))))
         assertTrue(refused(st.copy(cards = st.cards.copy(fav = List(10) { "FF9:x$it" }))))
-        assertTrue(refused(st.copy(cards = st.cards.copy(crafts = 1))))
+        // P5-14 (D229): crafting counters are valid now on a rolled-out book; a damaged one is still refused.
+        assertTrue(refused(st.copy(cards = st.cards.copy(crafts = -1))))
+        assertTrue(refused(st.copy(cards = st.cards.copy(pity = mapOf("RARE" to 99)))))
         assertTrue(refused(st.copy(cards = st.cards.copy(cat = mapOf("FF9:crd_x" to CardCat("q25", "COMMON", 1, "x"))))))
         // ChatGPT F01: counts that the records don't explain, oversized lists and absurd counts are refused whole.
         assertTrue(refused(st.copy(stickers = st.stickers + ("FFX:beta" to 9))))

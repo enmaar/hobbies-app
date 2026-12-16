@@ -5,7 +5,7 @@ Nothing here is skipped because an earlier batch passed. Each batch adds its own
 
 ## How to run it
 1. **All unit tests** pass in CI on the release commit (`build.yml`, step "Unit tests").
-2. **Full emulator regression suite** (`smoke.yml` on the release commit): every step of `scripts/smoke.sh`, 0 failures. A FULL run (`[smoke]` without `[smoke-only:…]`, log line "SMOKE MODE: FULL"); targeted runs (D145) never count here. Since D164 (2026-12-13) a FULL run is **three shards on the same commit** (`smoke.yml` matrix, one emulator job each): it counts only when all three are green on one commit ("Full run result (all shards)" green), each log says "SMOKE MODE: FULL (shard n/3)", the selector self-test "union: the three shards together are exactly every section" passed, and shard 1's update test started from Hobbies Test 228 (Phase 3).
+2. **Full emulator regression suite** (`smoke.yml` on the release commit): every step of `scripts/smoke.sh`, 0 failures. A FULL run (`[smoke]` without `[smoke-only:…]`, log line "SMOKE MODE: FULL"); targeted runs (D145) never count here. Since D164 (2026-12-13) a FULL run is **all shards on the same commit** (three; six since D435; `smoke.yml` matrix from `SMOKE_SHARDS`, one emulator job each): it counts only when every shard is green on one commit ("Full run result (all shards)" green), each log says "SMOKE MODE: FULL (shard n/N)", the selector self-test "union: the shards together are exactly every section" passed, and shard 1's update test started from Hobbies Test 228 (Phase 3).
 3. **Every earlier batch's phone checklist** (list below) on Hobbies Test built from the release commit.
 4. **Upgrade from the current real app with an isolated copy of the owner's real save:**
    - Make a backup in the real app; copy it only to the owner's own phone/computer (never into logs, reports or the repo).
@@ -290,9 +290,10 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] Owner note (D142/DEF-19): finishing a title within a minute of adding it gives no recap (the reward is still paid).
 
 ### P7-05a3 / P7-05c — web tags, row-number fallback, Claude connector (reports/P7-05a3_report.md, P7-05c_report.md)
-- [ ] **Before the web and connector changes go live (P7-13 deploy), ChatGPT closeout F06:** the phone decodes a title
-  stored with `"id": null` and a session with `"itemId": null` by its row key (DEFERRED "P7-05a3"); `P705a3FixtureTest`
-  passes without its phoneNull exception.
+- [x] **Before the web and connector changes go live (P7-13 deploy), ChatGPT closeout F06:** the phone decodes a title
+  or session stored with `"id": null` by its row key, and sets a session with `"itemId": null` aside (never refuses a
+  recovery for it) (D455; A-F2 in DEFERRED "P7-05a3 F06 review leftovers" before the final D44 verification, `reports/P7-05a3_F06_report.md`); `P705a3FixtureTest` passes without its phoneNull exception.
+  **Built 2026-12-16 (D455); ChatGPT 9.3 ACCEPT (set-aside accepted); PR #160 integrated 2026-12-16 with green build and targeted emulator run (core + B03a, B03b, B04b): DONE.**
 
 ### v1.1 additions (2026-12-07; nothing above removed or weakened)
 - [ ] **FQ01:** one final production release only, after P7-12 (isolated real-save rehearsal) and with each live action approved in P7-13.
@@ -342,3 +343,9 @@ Wait at least 60 seconds between two emails to the same address (the server refu
 - Wrong account (closeout F01-F05): sign out; Send link to a second address B you own; tap "Use another email"; Send link to your address A. Tap B's email link: the app says the link is for another email address and stays signed out. Tap A's link: signed in as A.
 - Cancelled request: sign out, Send link, then "Use another email" (cancel) before tapping the link; tap the link: the app says it wasn't asked for on this phone and nothing changes. Send link again and use the newest email's link: signed in.
 - Send again: Send link, wait 60 seconds, Send again; tapping the link from the newest email signs in.
+
+## P7-13 launch prep (2026-12-16, D490–D494; paper only)
+- The launch-day runbook (go/no-go G1–G8, steps L0–L7) and the per-step rollback table are in
+  `reports/P7-13_launch_prep.md`; the owner's real-app settings checklist (D288 hook, part A before launch day, part B
+  after the restore) is `reports/P7-13_owner_settings_checklist.md`. Nothing above is replaced; P7-11 re-checks both
+  against the release candidate.
