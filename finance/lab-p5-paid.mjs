@@ -45,6 +45,13 @@ export const RUNS = Object.freeze({
     // 6 boss kinds x (stage 1 + stage 2 painted ahead); stage 2 draws on stage 1 (same creature).
     variants: Object.freeze({ "p5-07b": { file: "lab/p5-07b/jobs.json", count: 12, key: /^b-[a-z]+(-[a-z]+)*-st[12]$/, cache: true } }),
   }),
+  bossRedo: Object.freeze({
+    decision: Object.freeze({ id: "D332", words: "A: up to EUR 2, 8 pictures" }),
+    category: "lab_boss_redo", requests: 8, amountCents: 200, lock: 507332, tag: "p5-07b-r2",
+    // Owner 2026-12-16 00:34 UTC: stage damage far more dramatic and mature. The 6 stage-2 pictures repainted from
+    // their own stage 1 (kept in the p5-07b encrypted cache); 2 requests spare for a retry.
+    variants: Object.freeze({ "p5-07b-r2": { file: "lab/p5-07b/jobs-r2.json", count: 6, key: /^b-[a-z]+(-[a-z]+)*-st2-r2$/, cache: true } }),
+  }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
     category: "lab_companion_real", requests: 30, amountCents: 700, lock: 508331, tag: "p5-08b",
@@ -101,9 +108,12 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
         if (!r.startsWith(ART_DIR) || r.includes("..") || !existsSync(join(repoRoot, r))) throw new Error("jobs: a second reference must be the app's own hero art, in " + j.key);
     } else {
       for (const r of refs)
-        if (!r.startsWith("@output:") || !keys.has(r.slice(8))) throw new Error("jobs: a reference must name an EARLIER job of this run in " + j.key);
+        if (!r.startsWith("@output:") || (!keys.has(r.slice(8)) && !(name === "bossRedo" && /-st1$/.test(r))))
+          throw new Error("jobs: a reference must name an EARLIER job of this run in " + j.key);
       if (name === "boss" && j.key.endsWith("-st2") && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2$/, "-st1")}`))
         throw new Error("jobs: stage 2 must draw on its own stage 1, in " + j.key);
+      if (name === "bossRedo" && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2-r2$/, "-st1")}`))
+        throw new Error("jobs: a repainted stage 2 must draw on its own stage 1, in " + j.key);
       if (name === "companion" && /-form[1-4]$/.test(j.key) && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-form[1-4]$/, "-look")}`))
         throw new Error("jobs: a piece sheet must draw on its own evolution sheet, in " + j.key);
     }
@@ -210,7 +220,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12]|c[1-6]-(look|form[1-4]))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4]))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {

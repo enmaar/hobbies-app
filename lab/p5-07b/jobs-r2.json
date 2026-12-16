@@ -1,0 +1,71 @@
+{
+ "note": "P5-07b stage-2 repaint (D332): dramatic, mature battle damage, from each boss's own stage 1; app creature kinds only.",
+ "jobs": [
+  {
+   "key": "b-chorus-gryphon-st2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-chorus-gryphon-st1"
+   ],
+   "prompt": "The same boss creature as the Chorus Gryphon from the reference picture: keep its design, colours and style recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: one great wing torn and ragged with snapped flight feathers hanging loose, its beak cracked down the middle, deep glowing gashes across its chest leaking violet light, bronze plumage scorched and half burned away. It is exhausted but defiant and furious, heavy breathing, a low wounded crouch, glaring at the hero. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "b-brushstroke-kitsune-st2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-brushstroke-kitsune-st1"
+   ],
+   "prompt": "The same boss creature as the Brushstroke Kitsune from the reference picture: keep its design, colours and style recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: several of its ink tails torn off into dripping black tatters, a long deep slash across its face and one eye, its painted body splitting and flaking apart like torn wet paper, crimson ink bleeding from every wound. It is exhausted but defiant and furious, heavy breathing, a low wounded crouch, glaring at the hero. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "b-page-revenant-st2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-page-revenant-st1"
+   ],
+   "prompt": "The same boss creature as the Page Revenant from the reference picture: keep its design, colours and style recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: whole sheets of its page-armour ripped away showing the dark hollow inside, its quill sword snapped in half, burnt and blackened curling pages, the green lantern in its ribcage cracked and flickering wildly. It is exhausted but defiant and furious, heavy breathing, a low wounded crouch, glaring at the hero. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "b-save-point-warden-st2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-save-point-warden-st1"
+   ],
+   "prompt": "The same boss creature as the Save-Point Warden from the reference picture: keep its design, colours and style recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: its great shield split in two, a huge crack running through its body to the crystal core, which is fractured and blazing unstable light, chunks of stone and armour plates broken away, one arm crumbling. It is exhausted but defiant and furious, heavy breathing, a low wounded crouch, glaring at the hero. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "b-pixel-behemoth-st2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-pixel-behemoth-st1"
+   ],
+   "prompt": "The same boss creature as the Pixel Behemoth from the reference picture: keep its design, colours and style recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: one horn snapped off, large parts of its hide shattered into falling broken tiles, deep molten cracks across its body glowing white-hot, one eye dark and broken, limping on a cracked leg. It is exhausted but defiant and furious, heavy breathing, a low wounded crouch, glaring at the hero. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  },
+  {
+   "key": "b-season-basilisk-st2-r2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:b-season-basilisk-st1"
+   ],
+   "prompt": "The same boss creature as the Season Basilisk from the reference picture: keep its design, colours and style recognisable. Stage 2 of its fight: it is now badly beaten and battle-scarred, the damage dramatic and serious: its frost crown shattered and half missing, long torn gashes along its body where scales are ripped away, the shifting seasons along its scales collapsing into dead grey winter, one side badly burned. It is exhausted but defiant and furious, heavy breathing, a low wounded crouch, glaring at the hero. Whole creature visible, clearly the same creature as in stage 1. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, dramatic side light from the upper left, rich colours, dark, mature and grounded fantasy tone like a serious adult fantasy game, not chibi, not cute, no gore, no text, no letters, no logos, no watermark, no frame."
+  }
+ ]
+}
