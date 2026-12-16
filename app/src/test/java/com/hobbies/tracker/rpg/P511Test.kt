@@ -280,7 +280,7 @@ class P511Test {
         assertFalse("an older file without cards", refused(st.copy(cards = CardBook()), version = 23))
     }
 
-    @Test fun onlineRow_carriesOnlyTheShownParts_mergeAndReplaceKeepThePhonesBook() {
+    @Test fun onlineRow_carriesOnlyTheShownParts_replaceKeepsThePhonesBook() {
         val local = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), seen = listOf("FFX:beta"))) }
         val cloud = Ledger.forCloud(local).cards
         assertTrue(cloud.acq.isEmpty() && cloud.legacy.isEmpty() && cloud.ents.isEmpty() && cloud.used.isEmpty() && cloud.from == 0L)
@@ -290,7 +290,8 @@ class P511Test {
         // The online copy (with one more catalog line and other counts) over the rolled-out phone: the phone's book stays.
         val extra = Cards.cardOf("b") to CardCat("q50", "RARE", 2, "Other")
         val remote = Ledger.forCloud(local).let { it.copy(stickers = it.stickers + ("FFX:beta" to 5), cards = it.cards.copy(cat = it.cards.cat + extra)) }
-        val merged = RewardRound.mergeRemote(local, remote)
+        // P7-04a (D532): through the contract's replace, the only way an online hero arrives.
+        val merged = TestReplace.pure(local, remote)
         assertEquals(local.cards.acq, merged.cards.acq)
         assertEquals(local.cards.legacy, merged.cards.legacy)
         // D336 + D338 review F2: a catalog line only the online copy has is taken (display only, Rule A rarity).
@@ -532,8 +533,13 @@ class P511Test {
         assertNull(Cards.problem(again))
     }
 
-    /** One ordinary sync pull as the phone does it: merge inside HeroBook.update (Ledger.guard, then the card records). */
-    private fun pull(local: RpgState, online: RpgState, now: Long) = Cards.note(Ledger.guard(local, RewardRound.mergeRemote(local, online), now), now)
+    /**
+     * One ordinary sync pull on the writer phone. P7-04a (D532): the online hero row is only noted there (SyncEngine.applyPage
+     * never applies it; the merge path and Cards.keepPhoneMilestones are retired), so the phone's milestone decisions stay
+     * whole. Still run through HeroBook.update's steps (Ledger.guard, then the card records).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    private fun pull(local: RpgState, online: RpgState, now: Long) = Cards.note(Ledger.guard(local, local, now), now)
 
     private fun exact(st: RpgState, card: String, held: Boolean, e: String) {
         assertEquals(if (held) 1 else null, st.stickers[card])

@@ -198,9 +198,12 @@ class P504aTest {
         val cloud = json.encodeToString(RpgState.serializer(), Ledger.forCloud(st))
         assertTrue(cloud.contains("\"identity\"") && cloud.contains(words))
         val remoteWithout = st.copy(identity = HeroIdentity(), gold = st.gold)
-        assertEquals(st.identity, RewardRound.mergeRemote(st, remoteWithout).identity)
+        // P7-04a (D532): through the contract's replace (Identity.forReplace), the only way an online hero arrives.
+        assertEquals(st.identity, TestReplace.pure(st, remoteWithout).identity)
+        assertEquals(st.identity, TestReplace.book(st, remoteWithout).state.identity)
         val other = st.copy(identity = HeroIdentity(mint()))
-        assertEquals("the phone is the only writer", st.identity, RewardRound.mergeRemote(st, other).identity)
+        assertEquals("the phone is the only writer", st.identity.copy(otherOnline = null), TestReplace.pure(st, other).identity.copy(otherOnline = null))
+        assertEquals("another hero online is only noted", other.identity.id, TestReplace.pure(st, other).identity.otherOnline)
     }
 
     @Test fun ac5b_forReplace_emptyTakesOnline_sameIdKeepsLocal_otherIdIsKeptAside() {

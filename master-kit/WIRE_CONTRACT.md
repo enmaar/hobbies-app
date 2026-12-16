@@ -1,10 +1,14 @@
-# Wire contract, version 1 (P4-06, D125–D130)
+# Wire contract, version 2 (P4-06, D125–D130; P7-04a, D530–D534)
 
 How the phone, the web version, the Claude connector and the online profile (Supabase) talk about records. Written
 down as **version 1** in P4-06; it describes what the code already does (B04b sync, P4-06 ID rules). The server side of
 P4-06 is an additive migration that is **not deployed** (D85, rule 8): it goes live with the first real release.
 
-Version: `WIRE = 1` in `data/Ids.kt` (phone) and `web/ids.js` (web; the connector's `ids.ts` is an exact copy, checked
+**Version 2 (P7-04a, 2026-12-16, D531):** the hero row carries `heroFormat`, the phone writes the display row
+`rpg/hero_view`, and §5 describes the server refusal drafted for the release. All three clients went to `WIRE = 2`
+together; the server's `wireMin` stays 1 until the P7-13 release (rule-8 owner card, D281).
+
+Version: `WIRE = 2` in `data/Ids.kt` (phone) and `web/ids.js` (web; the connector's `ids.ts` is an exact copy, checked
 in CI). Shared golden cases: `test-fixtures/p4-06/ids-golden.json` (run by `IdsTest`, `scripts/ids-check.mjs` and the
 server tests in `supabase/tests/p406-ids-db.test.mjs`).
 
@@ -18,7 +22,8 @@ One table `records(user_id, kind, id text, data jsonb, deleted, rev, updated_by,
 | `item` | title number (§2) | the title (`Item` fields; unknown fields kept in `extra` and sent back) |
 | `log` | session number (§2) | the session (`LogEntry`; `itemId` = its title number; `opId` = the operation that made it) |
 | `prefs` | `main` | settings |
-| `rpg` | `hero` | the hero. **Only the phone writes it** (D130, rule 6); its `seed` is 64-bit and never passes through JavaScript |
+| `rpg` | `hero` | the hero. **Only the phone writes it** (D130, rule 6); its `seed` is 64-bit and never passes through JavaScript. Envelope keys next to the hero's fields: `summary` and (version 2) `heroFormat`, a whole number parsed like `wireMin` (missing = 1). A client whose own hero format is lower, or that can't read the value, never replaces its hero with this one, never claims the writer role and never writes a hero (`reports/P7-04_design.md` §4.2) |
+| `rpg` | `hero_view` | (version 2) the phone-only display row for the web and Claude: an allow-list built from the same hero snapshot (`cloud/HeroView.kt`): `v`, `heroGen`, `epoch`, `heroFormat`, `heroClass`, `name`, `summary` (hobby-only numbers and tier names), `look` (`"own look"` or null), `bosses`, `zones`, `story`, `assets`. Every whole number beyond 2^53 is text. It counts only while `view.rev > hero.rev`, `view.heroGen == head.heroGen` and `view.epoch == head.epoch`; otherwise readers show the hero summary labelled "updating from your phone" (or "from an older app" with no view). Display only: nothing reads rewards, claims or money from it. Written with the hero in one atomic call (hero first), or alone while the online hero is the phone's current one |
 | `status` | `phone` | the phone's status report (mode `put` only) |
 
 Deleting writes a tombstone (`deleted = true`, data kept for recovery). A deleted title's sessions are deleted with it.
@@ -116,13 +121,16 @@ from the one-row table `hobbies_wire` (not writable by users).
   upload, replace or recover) and shows "update the app to keep syncing; nothing was sent". **Reading keeps working**:
   the phone still pulls (rows it can't read are set aside as always), the web still shows the profile, Claude can still
   read. The waiting phone operations stay in its outbox and are sent once, after an update or when `wireMin` drops.
-- Server-side refusal of old writers is designed for the first real bump (strict step); not needed at version 1.
+- Server-side refusal of old writers (version 2, drafted in P7-04b, proven on staging only, live only at P7-13 by a
+  rule-8 owner card, D281): `wireMin` 2 stops older phones, web pages and connectors from writing or recovering until
+  updated; `hobbies_write` and the profile-replace commit answer `invalid` to an `id = 'hero'` write whose
+  `heroFormat` is lower than, or missing against, the stored one. Until then the clients' own checks are the fence.
 
 ## 6. New kinds of records (D128, from P4-07 on)
 
 Text ids, never numbers. Kinds: `run`, `enc`, `rwd`, `ent`, `ast`, `job`, `imp`, and (P4-09b, D136) the financial
 journal's `apr`, `fint`, `fatt`, `frec`: minted only, and only inside the separate journal database (never in a sync row,
-save or backup), so adding them changes nothing on the wire (`WIRE` stays 1).
+save or backup), so adding them changed nothing on the wire (`WIRE` stayed 1 until P7-04a).
 - Derived: `<kind>:<part>[:<part>…]`, parts are whole numbers ≥ 0 or `[a-z0-9-]{1,64}`; a part made only of digits has
   no leading zero (`run:7`, never `run:007`). Same sources give the same id (a retry or replay pays once).
 - Minted: `<kind>_<32 lowercase hex>` (128 random bits), stored before first use.

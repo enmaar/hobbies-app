@@ -349,9 +349,6 @@ object Wardrobe {
     /** D385: the online copy never carries the look key (so the gateway's and the web's job names can't be reproduced). */
     fun forCloud(w: WardrobeState): WardrobeState = if (w.key.isEmpty()) w else w.copy(key = "")
 
-    /** The phone is the only writer: a merge keeps this phone's wardrobe (like the vault and the identity). */
-    fun forMerge(local: WardrobeState, @Suppress("UNUSED_PARAMETER") remote: WardrobeState): WardrobeState = local
-
     /**
      * A hero replaced by the online profile (ChatGPT F01/F03). Nothing is rewound: this phone's pins win (the online copy
      * only fills a slot the phone has none for), its baselines stay (the online one only for a version the phone hasn't

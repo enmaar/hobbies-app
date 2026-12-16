@@ -4,6 +4,7 @@ import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.data.OutboxEntry
+import com.hobbies.tracker.rpg.HeroSections
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -128,6 +129,13 @@ data class SyncState(
     val heroElsewhere: Boolean = false,
     /** Closeout §6: the hero ownership generation this phone holds as the writer (null: not the writer, or not known yet). */
     val heroGen: Int? = null,
+    /**
+     * P7-04a (D531): the online hero was written by a newer app (its `heroFormat` is above this app's, or malformed). While
+     * set, this phone never replaces its hero with it, never claims the writer role and never uploads a hero or view
+     * (titles, sessions and settings keep syncing). Cleared only when this app reads the online hero again and its format
+     * passes (an app update that knows the format, or the online hero went back to a known format).
+     */
+    val heroNewer: Boolean = false,
     /** Short notes about conflicts that were settled (shown once in Settings). */
     val notes: List<String> = emptyList(),
     /** A replacement of the online profile that was sent but not yet confirmed here: [restoreId] to [newEpoch]. */
@@ -193,6 +201,9 @@ class SyncEngine(
 
     private fun save(s: SyncState) { state = s; store.save(s) }
 
+    /** P7-04a: the profile's hero ownership generation as the last head said (the view carries it). */
+    private var headGen: Int = 0
+
     /**
      * D44 (revised, owner-approved): a change that can't be applied whole (its session number is taken online by a
      * different or deleted session, or it belongs to a replaced save history) is never sent in part, never brings a
@@ -251,10 +262,11 @@ class SyncEngine(
         }
         val writer = str(head, "heroWriter")
         val elsewhere = writer != null && writer != device
-        val gen = if (writer == device) lng(head, "heroGen")?.toInt() else null
+        headGen = lng(head, "heroGen")?.toInt() ?: 0
+        val gen = if (writer == device) headGen else null
         if (elsewhere && !state.heroElsewhere) heroLost() // its ownership moved away since the last sync
         if (elsewhere != state.heroElsewhere || gen != state.heroGen) save(state.copy(heroElsewhere = elsewhere, heroGen = gen))
-        local.setHeroReadOnly(elsewhere)
+        local.setHeroReadOnly(elsewhere || state.heroNewer)
 
         raiseFloors()
         pull()
@@ -340,6 +352,7 @@ class SyncEngine(
         var changed = false
         val heroRows = mutableListOf<RemoteRow>()
         var s = state
+        var newer = s.heroNewer
         val revs = s.revs.toMutableMap(); val bases = s.bases.toMutableMap(); val hashes = s.hashes.toMutableMap()
         val notes = s.notes.toMutableList()
         var collision: String? = null
@@ -431,6 +444,15 @@ class SyncEngine(
             // same exclusive hold (and so the same save gate) as the page's titles and sessions, so a backup never sees the
             // page applied without its hero.
             for (r in heroRows.filter { it.id == "hero" && !it.deleted }) {
+                // P7-04a (D531): a hero from a newer app (or a malformed format) is never taken over: set aside (read again on
+                // every sync) and remembered, so nothing here replaces, claims or uploads over it.
+                if (HeroSections.newerThanMe(r.data)) {
+                    bad += r.key
+                    if (!newer) notes += NEWER_NOTE
+                    newer = true
+                    continue
+                }
+                newer = false
                 if (state.heroElsewhere) {
                     if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true } else bad += r.key
                 } else if (local.heroHasClass() && r.updatedBy != "phone") {
@@ -439,7 +461,8 @@ class SyncEngine(
             }
         }
         collision?.let { pause(it); return null }
-        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = s.localOnly))
+        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = s.localOnly, heroNewer = newer))
+        if (newer != s.heroNewer) local.setHeroReadOnly(state.heroElsewhere || newer)
         if (changed) local.changedFromRemote()
         return bad
     }
@@ -757,14 +780,10 @@ class SyncEngine(
             val diff = CloudRows.changed(prefs, prefsBase, skipProgress = false)
             if (diff.isNotEmpty()) writes += write("prefs", "main", "merge", JsonObject(prefsBase + diff), prefsBase)
         }
-        var heroWrite: JsonObject? = null
         // P4-14b closeout F03 (+ re-review F03-R): the hero is read once with its own fingerprint, and only that fingerprint
         // is recorded when the server confirms: a change made after the read (a mark during the upload) still differs, stays
-        // waiting and is sent by the next sync.
-        var heroSentFp = 0
-        if (!state.heroElsewhere && local.heroHasClass() && state.hashes["rpg:hero"] != local.heroFingerprint()) {
-            local.heroCloudExact()?.let { (h, fp) -> heroSentFp = fp; heroWrite = buildJsonObject { put("kind", "rpg"); put("id", "hero"); put("mode", "replace"); put("base_rev", state.revs["rpg:hero"]?.let { JsonPrimitive(it) } ?: JsonNull); put("data", h) } }
-        }
+        // waiting and is sent by the next sync. P7-04a (D533): the display row is built from that same read.
+        val heroPush = heroPushNow()
         if (sendStatus) local.status()?.let { writes += write("status", "phone", "put", it as? JsonObject ?: JsonObject(emptyMap()), null) }
 
         send(writes)?.let { return it }
@@ -794,9 +813,33 @@ class SyncEngine(
         }
         if (heldBack.isNotEmpty()) setAside(heldBack)
         send(logWrites)?.let { return it }
-        heroWrite?.let { pushHero(it, heroSentFp) }
+        heroPush?.let { pushHero(it) }
         return null
     }
+
+    /**
+     * P7-04a (design §4.3, D533): what goes to the hero rows now. The hero (when it changed) and its display row go in one
+     * atomic call, hero first (so the view's `rev` is higher). When only the view is out of date (a new ownership
+     * generation after the first write or "Replace my online profile", a new save history, a new view version), the view
+     * alone is sent, but only while the online hero is exactly this phone's current one (its last acknowledged
+     * fingerprint). Nothing while another device writes the hero or the online hero is from a newer app (D531).
+     */
+    private suspend fun heroPushNow(): HeroPush? {
+        if (state.heroElsewhere || state.heroNewer || !local.heroHasClass()) return null
+        val gen = state.heroGen ?: headGen
+        val cur = local.heroFingerprint()
+        if (state.hashes["rpg:hero"] == cur && state.hashes[VIEW_KEY] == viewFp(cur, gen, state.epoch)) return null
+        val (h, fp) = local.heroCloudExact() ?: return null
+        val hero = h as? JsonObject ?: return null
+        val acked = state.hashes["rpg:hero"] == fp
+        return HeroPush(if (acked) null else hero, HeroView.build(hero, gen, state.epoch), fp, viewFp(fp, gen, state.epoch), gen)
+    }
+
+    /** The hero row (null: only the view is sent), the view, and the fingerprints recorded once the server confirms. */
+    private class HeroPush(val hero: JsonObject?, val view: JsonObject?, val heroFp: Int, val viewFp: Int, val gen: Int)
+
+    /** P7-04a: the view's own fingerprint includes the hero it shows, the ownership generation and the save history. */
+    private fun viewFp(heroFp: Int, gen: Int, epoch: String?) = "$heroFp|$gen|${epoch.orEmpty()}|${HeroView.V}".hashCode()
 
     private suspend fun send(writes: List<JsonObject>): Outcome? {
         for (chunk in writes.chunked(200)) {
@@ -825,32 +868,71 @@ class SyncEngine(
         } else notes += "Your hero now lives on another phone; this phone shows it but doesn't change it."
         val online = remote.get("rpg", "hero")
         val hashes = state.hashes.toMutableMap(); val revs = state.revs.toMutableMap()
+        // P7-04a (D531): a hero from a newer app is never taken over (set aside, remembered; read again on every sync).
+        val newer = online != null && !online.deleted && HeroSections.newerThanMe(online.data)
+        if (newer) { if (!state.heroNewer) notes += NEWER_NOTE }
         // ChatGPT P4-SAFE F02: the hero is replaced under the same exclusive hold (save gate) as every other sync write.
-        if (online != null && !online.deleted && local.exclusive { local.replaceHero(online.data) }) {
+        else if (online != null && !online.deleted && local.exclusive { local.replaceHero(online.data) }) {
             hashes["rpg:hero"] = local.heroFingerprint(); revs["rpg:hero"] = online.rev
             local.changedFromRemote()
         }
-        save(state.copy(heroElsewhere = true, heroGen = null, hashes = hashes, revs = revs, notes = notes.takeLast(10)))
+        save(state.copy(heroElsewhere = true, heroGen = null, hashes = hashes, revs = revs, notes = notes.takeLast(10),
+            heroNewer = if (online != null && !online.deleted) newer else state.heroNewer,
+            unreadable = if (newer) withSessions(state.unreadable + "rpg:hero") else state.unreadable))
     }
 
-    private suspend fun pushHero(w: JsonObject, sentFp: Int, attempt: Int = 0) {
-        val res = remote.write(JsonArray(listOf(w)), true, null, null, state.epoch, device, heroGen = state.heroGen)
+    private fun rpgWrite(id: String, data: JsonObject, base: JsonElement) = buildJsonObject {
+        put("kind", "rpg"); put("id", id); put("mode", "replace"); put("base_rev", base); put("data", data)
+    }
+
+    private fun baseOf(key: String): JsonElement = state.revs[key]?.let { JsonPrimitive(it) } ?: JsonNull
+
+    /**
+     * Sends [p] (P7-04a, D533). [bases]: `base_rev` per row key after a conflict (both rows read again and patched); a
+     * lost answer after an applied write therefore converges on the next try. A refused view never holds the hero back:
+     * the hero is sent again alone (the hero is what counts) and a note is kept.
+     */
+    private suspend fun pushHero(p: HeroPush, attempt: Int = 0, bases: Map<String, JsonElement> = emptyMap()) {
+        val heroBase = bases["rpg:hero"] ?: baseOf("rpg:hero")
+        val viewBase = bases[VIEW_KEY] ?: baseOf(VIEW_KEY)
+        val writes = listOfNotNull(p.hero?.let { rpgWrite("hero", it, heroBase) }, p.view?.let { rpgWrite(HeroView.ID, it, viewBase) })
+        if (writes.isEmpty()) return
+        val res = remote.write(JsonArray(writes), true, null, null, state.epoch, device, heroGen = state.heroGen)
+        val rows = results(res)
         when (str(res, "status")) {
             "applied" -> {
-                val r = results(res).first()
-                save(state.copy(revs = state.revs + ("rpg:hero" to r.rev), hashes = state.hashes + ("rpg:hero" to sentFp)))
+                var revs = state.revs; var hashes = state.hashes
+                rows.firstOrNull { it.id == "hero" }?.let { revs = revs + ("rpg:hero" to it.rev); hashes = hashes + ("rpg:hero" to p.heroFp) }
+                rows.firstOrNull { it.id == HeroView.ID }?.let { revs = revs + (VIEW_KEY to it.rev); hashes = hashes + (VIEW_KEY to p.viewFp) }
+                // The first hero write claims the writer role and raises the generation in the same call: this phone now
+                // holds it, and the view (made with the old number) is refreshed once right away (else on the next sync).
+                val gen = lng(res, "heroGen")?.toInt()
+                val mine = if (gen != null && (state.heroGen == null || state.heroGen != gen)) gen else state.heroGen
+                save(state.copy(revs = revs, hashes = hashes, heroGen = mine))
+                if (gen != null) headGen = gen
+                if (attempt < 2 && p.view != null && gen != null && gen != p.gen) heroPushNow()?.let { if (it.hero == null) pushHero(it, attempt + 1) }
             }
             "not_writer" -> heroLost()
             "conflict" -> {
-                // Only this phone may write the hero (the server checks), so the newer row is its own earlier write whose
-                // answer got lost, or one from before there was a writer: this phone's hero is sent again over it.
-                val cur = results(res).firstOrNull()
-                if (attempt < 2 && cur != null) pushHero(buildJsonObject { w.forEach { (k, v) -> put(k, if (k == "base_rev") JsonPrimitive(cur.rev) else v) } }, sentFp, attempt + 1)
+                // Only this phone may write the hero (the server checks), so a newer row is its own earlier write whose
+                // answer got lost, or one from before there was a writer: both rows are read again (the answer carries
+                // their current rev) and both bases patched before the retry.
+                if (attempt < 2) pushHero(p, attempt + 1, rows.associate { r -> r.key to (if (r.data is JsonNull) JsonNull else JsonPrimitive(r.rev)) })
             }
-            "invalid" -> save(state.copy(notes = (state.notes + "The hero couldn't be sent (refused).").takeLast(10)))
+            "invalid" -> {
+                val heroRow = rows.firstOrNull { it.id == "hero" }
+                val viewRow = rows.firstOrNull { it.id == HeroView.ID }
+                if (p.hero != null && viewRow?.updatedBy == "invalid" && heroRow?.updatedBy != "invalid") {
+                    note(VIEW_REFUSED)
+                    pushHero(HeroPush(p.hero, null, p.heroFp, p.viewFp, p.gen), attempt, bases)
+                } else note(if (p.hero == null) VIEW_REFUSED else "The hero couldn't be sent (refused).")
+            }
             else -> throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
         }
     }
+
+    /** A note for Settings, not repeated when it is already the latest one. */
+    private fun note(text: String) { if (state.notes.lastOrNull() != text) save(state.copy(notes = (state.notes + text).takeLast(10))) }
 
     private fun write(kind: String, id: String, mode: String, data: JsonObject, base: JsonObject?) = buildJsonObject {
         put("kind", kind); put("id", id); put("mode", mode); put("data", data)
@@ -987,6 +1069,8 @@ class SyncEngine(
         try {
             wireRefusal(remote.head())?.let { return Choice.Failed(it) } // P4-06 (D129): a newer online wire stops every write
             if (state.userId != userId) save(SyncState(userId = userId))
+            // P7-04a (D531): the online hero is from a newer app: this app never writes over it.
+            if (state.heroNewer) return Choice.Failed(NEWER_REFUSED)
             var pr = state.pendingReplace
             if (pr == null) {
                 val before = readAll()
@@ -1106,7 +1190,10 @@ class SyncEngine(
                 .filter { l -> items.any { it.id == l.itemId } }
             val prefs = online.firstOrNull { it.kind == "prefs" && it.id == "main" }?.data as? JsonObject
             val hero = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }?.data
-            if (hero != null && !local.heroReadable(hero)) return Choice.Failed("The hero online can't be read. Nothing was changed.")
+            // P7-04a (D531): a hero from a newer app (or a malformed format) is not taken: titles, sessions and settings are
+            // recovered, the hero step of the check is skipped, this phone claims nothing and keeps its own hero (unsent).
+            val gated = hero != null && HeroSections.newerThanMe(hero)
+            if (hero != null && !gated && !local.heroReadable(hero)) return Choice.Failed("The hero online can't be read. Nothing was changed.")
             // An empty online profile never empties this phone (choose "Replace my online profile" instead).
             if (items.isEmpty() && logs.isEmpty() && hero == null) return Choice.Failed("Your online profile is empty, so there is nothing to bring to this phone. Nothing was changed.")
             // D43 + P4-06 (D126): new numbers on this phone continue in a block above every phone number online. If no
@@ -1121,16 +1208,16 @@ class SyncEngine(
             // hero whose online fields equal this one's would otherwise pass the check below without being replaced.)
             val problem = try { local.exclusive {
                 local.replaceAll(items, logs)
-                if (hero != null && !local.replaceHero(hero)) throw HeroNotReplaced()
+                if (hero != null && !gated && !local.replaceHero(hero)) throw HeroNotReplaced()
                 // Closeout F03: the whole profile replaces this phone's save: a settings row from before P4-03 (or none)
                 // means Kobo off, as on the web and in Claude.
                 local.applyPrefs(prefs ?: JsonObject(emptyMap()), complete = true)
-                compare(online)
+                compare(online, skipHero = gated)
             } } catch (e: HeroNotReplaced) { return Choice.Failed(HERO_NOT_REPLACED) }
             catch (e: Exception) {
                 // Internal review B-F2: anything failing after the hero was swapped (settings, the check) leaves titles
                 // rolled back but the online hero in place: syncing pauses for a recovery, the backup from before is kept.
-                if (hero != null) save(state.copy(needs = "recovery"))
+                if (hero != null && !gated) save(state.copy(needs = "recovery"))
                 throw e
             }
             problem?.let {
@@ -1139,18 +1226,19 @@ class SyncEngine(
             }
             // New titles and sessions made on this phone get numbers far from the ones other devices use.
             local.reserveIds(above)
-            var elsewhere = false
-            if (hero != null && p.heroWriter != device) {
+            var elsewhere = gated
+            if (hero != null && !gated && p.heroWriter != device) {
                 val c = remote.claimHero(device, p.heroGen)
                 elsewhere = str(c, "status") != "claimed"
             }
             // Closeout (correction 3): adopt() sets aside the same rows again, plus valid sessions whose title is set aside.
             // P4-14b re-review F03-R: the recovered hero is not taken as this phone's sent hero: a change made during the
             // recovery stays waiting, and the next sync sends the hero once (unchanged content is a harmless rewrite).
-            val asideAll = adopt(live, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere, heroFp = null)
+            val asideAll = adopt(live, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere, heroFp = null, newerHero = gated)
             local.setHeroReadOnly(elsewhere)
             local.changedFromRemote()
             val asideNote = if (asideAll == 0) "" else " $asideAll old online row(s) with an unusual number (or a session without a title) were left online untouched and not brought over."
+            if (gated) return Choice.Done("Your titles, sessions and settings are on this phone now. $NEWER_NOTE" + asideNote)
             return Choice.Done((if (elsewhere) "Your online profile is on this phone now. The hero is kept by another phone." else "Your online profile is on this phone now, hero included.") + asideNote)
         } catch (e: OfflineError) {
             return Choice.Failed("No connection. Nothing was changed; try again when you're online.")
@@ -1178,7 +1266,7 @@ class SyncEngine(
     private fun row(kind: String, id: String, data: JsonObject) = buildJsonObject { put("kind", kind); put("id", id); put("data", data) }
 
     /** Null when the online rows and this phone's save are the same (titles, logs, settings that sync, hero). */
-    private suspend fun compare(online: List<RemoteRow>): String? {
+    private suspend fun compare(online: List<RemoteRow>, skipHero: Boolean = false): String? {
         val items = local.items().associateBy { it.id }
         val onlineItems = online.filter { it.kind == "item" }
         if (onlineItems.size != items.size) return "titles: ${onlineItems.size} online, ${items.size} here"
@@ -1195,11 +1283,17 @@ class SyncEngine(
             val theirs = CloudRows.logOf(r.data, mine.id) ?: return "session ${r.id}"
             if (!CloudRows.same(CloudRows.log(theirs), CloudRows.log(mine))) return "session ${r.id}"
         }
+        if (skipHero) return null
         val heroRow = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }
         if (local.heroHasClass() && heroRow == null) return "the hero is missing online"
         if (heroRow != null) {
             val mine = local.heroCloud() as? JsonObject
-            if (mine == null || !CloudRows.same(JsonObject(mine - "summary"), JsonObject((heroRow.data as? JsonObject ?: JsonObject(emptyMap())) - "summary"))) return "the hero"
+            val theirs = heroRow.data as? JsonObject ?: JsonObject(emptyMap())
+            // P7-04a (design §4.2, N3, D531): the format is checked on its own (the hero written here is this app's format;
+            // the online one was taken through the contract, so it may not be newer), then the rest without it and the summary.
+            val f = HeroSections.formatOf(theirs)
+            if (mine == null || HeroSections.formatOf(mine) != HeroSections.HERO_FORMAT || f == null || f > HeroSections.HERO_FORMAT) return "the hero's format"
+            if (!CloudRows.same(JsonObject(mine - "summary" - HeroSections.FORMAT_KEY), JsonObject(theirs - "summary" - HeroSections.FORMAT_KEY))) return "the hero"
         }
         return null
     }
@@ -1209,7 +1303,7 @@ class SyncEngine(
      * P4-06 closeout (correction 3): rows set aside online ([asideIn]) are not taken as known: they are remembered as
      * unreadable (read again on every sync, never written, edited or deleted from here). Returns how many.
      */
-    private suspend fun adopt(online: List<RemoteRow>, rev: Long, epoch: String?, heroElsewhere: Boolean, heroFp: Int?): Int {
+    private suspend fun adopt(online: List<RemoteRow>, rev: Long, epoch: String?, heroElsewhere: Boolean, heroFp: Int?, newerHero: Boolean = false): Int {
         val revs = HashMap<String, Long>(); val bases = HashMap<String, String>(); val hashes = HashMap<String, Int>()
         val aside = asideIn(online)
         online.filter { it.key !in aside }.forEach { r ->
@@ -1218,12 +1312,15 @@ class SyncEngine(
                 "item" -> bases[r.key] = r.data.toString()
                 "log" -> Ids.number(r.id)?.let { CloudRows.logHash(r.data, it) }?.let { hashes[r.key] = it }
                 "prefs" -> { bases[r.key] = r.data.toString(); hashes[r.key] = CloudRows.fingerprint(local.prefs()) }
-                "rpg" -> heroFp?.let { hashes[r.key] = it } // P4-14b re-review F03-R: null = send the hero again
+                // P4-14b re-review F03-R: null = send the hero again. P7-04a: fingerprints per row id; the display row gets
+                // none here, so it is refreshed (new history, new generation) by the next sync.
+                "rpg" -> if (r.id == "hero") heroFp?.let { hashes[r.key] = it }
             }
         }
         // The cursor is the last change actually read, so a change made meanwhile is still received by the next sync.
         save(state.copy(version = 2, rev = rev, revs = revs, bases = bases, hashes = hashes,
-            epoch = epoch, needs = null, pendingReplace = null, unreadable = aside.sorted(), heroElsewhere = heroElsewhere, lastGood = clock()))
+            epoch = epoch, needs = null, pendingReplace = null, unreadable = (aside + if (newerHero) setOf("rpg:hero") else emptySet()).sorted(),
+            heroElsewhere = heroElsewhere, heroNewer = newerHero, lastGood = clock()))
         return aside.size
     }
 
@@ -1304,6 +1401,12 @@ class SyncEngine(
             return Ids.maxPhoneKey(keys, "item") to Ids.maxPhoneKey(keys, "log")
         }
         const val ASIDE_CLASH = "This phone's save has the number of an online title or session that can't be read as itself (left untouched online). Nothing was replaced; your save and the online profile are as they were. Please tell the developer (P4-06 set aside)."
+        /** P7-04a: the display row's key in [SyncState] (revs and hashes are kept per row, never one value for every `rpg` key). */
+        const val VIEW_KEY = "rpg:hero_view"
+        const val NEWER_REFUSED = "Your hero online was saved by a newer version of Hobbies. Update Hobbies first; nothing was replaced."
+        const val VIEW_REFUSED = "The hero's display row for the web and Claude couldn't be sent (refused); the hero itself was sent."
+        /** P7-04a (D531): shown while the online hero comes from a newer app. */
+        const val NEWER_NOTE = "Your hero online was saved by a newer version of Hobbies. Update Hobbies to take over this hero; until then this phone shows its own hero and doesn't send it (titles, sessions and settings keep syncing)."
         const val HERO_NOT_REPLACED = "This phone's hero couldn't be swapped for the online one (its reward records couldn't be kept safely first). Nothing was changed; try again."
         const val NUMBERS_USED_UP = "This phone can't take new title numbers that stay apart from the web version's any more. Nothing was changed; your save is safe. Please tell the developer (P4-06 number band)."
     }

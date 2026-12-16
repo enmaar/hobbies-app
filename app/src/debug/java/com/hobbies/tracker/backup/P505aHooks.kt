@@ -31,7 +31,7 @@ import java.io.File
  *   backup / touch / restore   a real backup (FILE_VERSION, FILE_SAME, OLDER_APP_REFUSES format 20) / the wardrobe emptied
  *                  locally / the newest backup restored through the real engine (RESTORE, RESTORED_SAME)
  *   strip          the looks removed from the save (as an older backup would), so a pump must re-attach them
- *   merge          an online copy WITHOUT the wardrobe through the app's own merge: MERGE_KEEPS
+ *   merge          P7-04a: an online copy WITHOUT the wardrobe replaces the hero (replaceFromCloud): MERGE_KEEPS
  *   fit:stage:<n>  TEST ONLY: a SYNTHETIC strength-stage claim <n> in the private box (box and fitness must be on:
  *                  test_p412b "reset,on", test_p416 "clock:0,on"); a pump then makes its look in the box only
  *   fit:wear       the real wear action on the newest READY fitness look (by its opaque id): WEAR=<result>
@@ -107,8 +107,10 @@ object P505aHooks {
             cmd == "merge" -> {
                 val before = store.state.value.wardrobe
                 val o = store.cloudJson() as JsonObject
-                store.applyRemote(JsonObject(o - "wardrobe"))
-                line("MERGE_KEEPS", store.state.value.wardrobe == before)
+                // P7-04a (D532): the only way an online hero arrives is the contract's replace (Wardrobe.forReplace keeps
+                // the phone's whole wardrobe when the online one is empty; only the Undo record is dropped).
+                val ok = store.replaceFromCloud(JsonObject(o - "wardrobe"))
+                line("MERGE_KEEPS", ok && store.state.value.wardrobe == before.copy(buy = null))
             }
         }
         val st = store.state.value

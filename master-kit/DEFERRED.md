@@ -924,3 +924,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | ID | Finding | Sev | Target |
 |---|---|---|---|
 | A-1 / B-3 | The number gates in `smoke.sh` (`>= 190/228/333`, `< 256`) and `0070-B20.sh` still assume tag numbers form one app line; D540 filters only lab lines that split off before P4-11. A lab branch cut after P4-11 that lacks a later-gated hook would slip through. Use "candidate is an ancestor of integration or contains its merge-base with HEAD", or one anchor commit per highest gate. | L | Next smoke.sh tooling pass |
+
+## P7-04a (hero sync contract, 2026-12-16)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| P7-04a-1 | The online replacement takes stable sections such as encounters without a section-level check of their own (only companions, wardrobe, identity and cards have one). Pre-existing; the contract is golden-equal to it. | L | P7-04b or the next hero-format batch |
+| P7-04a-2 | `restore_commit` keeps unstaged `rpg` rows: an old `hero_view` stays after a profile restore and is shown as stale by its epoch until the next write. By design; note for P7-04b's server drafts. | L | P7-04b |

@@ -455,8 +455,9 @@ class P50910Test {
         assertEquals(0L, Companions.forReplace(mine, older, sameHero = false).giftsFrom)
         assertEquals(0L, Companions.forReplace(mine, bad, sameHero = false).giftsFrom)
         assertNull(Companions.problem(Companions.forReplace(mine, bad, sameHero = false)))
-        // The sync merge keeps it as well.
-        assertEquals(mine.giftsFrom, RewardRound.mergeRemote(s.st, s.st.copy(stable = older)).stable.giftsFrom)
+        // P7-04a (D532): the merge path is retired; the contract's replace (the only way an online hero arrives) keeps it too.
+        assertEquals(mine.giftsFrom, TestReplace.pure(s.st, s.st.copy(stable = older)).stable.giftsFrom)
+        assertEquals(mine.giftsFrom, TestReplace.book(s.st, s.st.copy(stable = older)).state.stable.giftsFrom)
     }
 
     @Test fun f01_freshPhoneRecovery_takesTheOnlineRolloutAndStamp_orNothing() {

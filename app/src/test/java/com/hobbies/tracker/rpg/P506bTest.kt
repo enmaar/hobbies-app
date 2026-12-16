@@ -173,21 +173,26 @@ class P506bTest {
         assertTrue(Ledger.audit(p.st).let { it.ok && it.overPaid.isEmpty() })
     }
 
-    @Test fun f01_twoPhoneMerge_keepsThisPhonesStamp_andPaysEachWinOnce() {
+    @Test fun f01_twoPhoneHandover_takesStampFightsAndClaimsAsOneSet_andPaysEachWinOnce() {
         val m = manga(1, 45, 50).copy(totalChapters = 50)
         val a = Phone(m); a.on(); a.round()
         val b = Phone(m); b.now = a.now - 3 * day; b.on(); b.round()
         b.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); b.later(); b.round()
         assertEquals(1, b.wins().size)
-        // Phone A merges B's copy: its own (later) stamp stays; B's won fight and B's claim come over together.
-        val merged = Encounters.forMerge(a.st.stable, b.st.stable)
-        assertEquals(a.st.stable.encountersFrom, merged.encountersFrom)
-        a.st = a.st.copy(stable = merged, claimed = a.st.claimed + b.st.claimed)
+        // P7-04a (D532): the merge path is retired. Phone A takes B's hero through the contract (writer handover): B's stamp,
+        // B's fights and B's claims come over as ONE set (one-source rule), A's own hero is in the checked kept copy.
+        val d = TestReplace.book(a.st, b.st, a.now)
+        assertTrue(d.ok)
+        assertEquals(b.st.stable.encountersFrom, d.state.stable.encountersFrom)
+        assertEquals(b.st.stable.encounters, d.state.stable.encounters)
+        assertEquals(b.st.claimed, d.state.claimed)
+        assertEquals(a.st, d.kept)
+        a.st = TestReplace.pure(a.st, b.st)
         a.set(m.copy(chapter = 50, status = Status.ON_HOLD, shelf = Shelf.CAUGHT_UP)); a.later(); a.round(); a.later(); a.round()
         assertTrue("the win B already paid is never paid again on A", a.wins().isEmpty())
         assertTrue(Ledger.audit(a.st).let { it.ok && it.overPaid.isEmpty() })
         // A phone without a stamp takes the other copy's.
-        assertEquals(b.st.stable.encountersFrom, Encounters.forMerge(a.st.stable.copy(encountersFrom = 0, encounters = emptyMap()), b.st.stable).encountersFrom)
+        assertEquals(b.st.stable.encountersFrom, TestReplace.pure(a.st.copy(stable = a.st.stable.copy(encountersFrom = 0, encounters = emptyMap())), b.st).stable.encountersFrom)
     }
 
     @Test fun f03_replacementBetweenCopyAndSwitchOn_switchesNothingOn() = kotlinx.coroutines.runBlocking {

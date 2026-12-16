@@ -359,9 +359,14 @@ class P506aTest {
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), RpgState(heroClass = "MONK"), PortableSettings(), true, "test", t0))
         val stable = ((BackupCheck.inspect(plain, true) as Inspection.Ok).data.rpg as JsonObject)["stable"] as JsonObject
         assertFalse(stable.containsKey("encounters") || stable.containsKey("encountersFrom"))
-        // An online copy without the fights (written back by an older app) never wipes them.
+        // P7-04a (D532): an online copy without the fights is only noted on the writer phone (the merge path is retired);
+        // taken over through the contract, fights, stamp, gold and claims come as one set and the phone's fights are in
+        // the checked kept copy first.
         val remote = st.copy(stable = st.stable.copy(encounters = emptyMap(), encountersFrom = 0), gold = st.gold + 1)
-        assertEquals(st.stable.encounters, RewardRound.mergeRemote(st, remote).stable.encounters)
+        val d = TestReplace.book(st, remote)
+        assertTrue(d.ok)
+        assertEquals(remote.stable.encounters, d.state.stable.encounters); assertEquals(remote.gold, d.state.gold); assertEquals(remote.claimed, d.state.claimed)
+        assertEquals(st.stable.encounters, d.kept!!.stable.encounters)
     }
 
     @Test fun anOlderFormatBackup_restoresWithEncountersOff() {

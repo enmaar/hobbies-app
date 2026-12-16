@@ -305,21 +305,22 @@ class P508aTest {
         assertTrue(p.c(1)!!.evos.all { it.base })
     }
 
-    @Test fun mergeKeepsThePhonesCompanions_andAddsOnlyTheOnlineCopysOwn() {
+    @Test fun replaceKeepsThePhonesCompanions_andAddsOnlyTheOnlineCopysOwn() {
         val p = Phone(manga(1, 50), manga(2, 10))
         p.round()
         val st = p.st.copy(stable = Companions.rename(p.st.stable, 1, "Biscuit")!!)
+        // P7-04a (D532): through the contract's replace (Companions.forReplace), the only way an online hero arrives.
         // An online copy written back by an older app (no companions) never wipes them.
         val bare = st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0), gold = st.gold + 1)
-        assertEquals(st.stable.companions, RewardRound.mergeRemote(st, bare).stable.companions)
+        assertEquals(st.stable.companions, TestReplace.pure(st, bare).stable.companions)
         // The phone's own record wins over an online one; a companion only online is kept.
         val other = Companions.born(manga(3, 0), st.seed, 0, t0)
         val remote = st.copy(stable = st.stable.copy(companions = st.stable.companions + ("1" to st.stable.companions.getValue("1").copy(name = "Online")) + ("3" to other)))
-        val merged = RewardRound.mergeRemote(st, remote).stable
+        val merged = TestReplace.pure(st, remote).stable
         assertEquals("Biscuit", merged.companions.getValue("1").name)
         assertNotNull(merged.companions["3"])
         // A damaged online copy is ignored.
         val bad = st.copy(stable = st.stable.copy(companions = mapOf("4" to other)))
-        assertEquals(st.stable.companions, RewardRound.mergeRemote(st, bad).stable.companions)
+        assertEquals(st.stable.companions, TestReplace.pure(st, bad).stable.companions)
     }
 }
