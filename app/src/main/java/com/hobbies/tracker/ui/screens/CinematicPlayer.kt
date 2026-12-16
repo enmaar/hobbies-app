@@ -216,7 +216,7 @@ private fun BoxScope.SceneTexts(sh: Cinematic.Shot, frame: () -> Cinematic.Frame
     sh.title?.let { title ->
         fun a(): Float { val f = frame(); return if (still) 1f else ((f.localMs - 300) / 700f).coerceIn(0f, 1f) * ((sh.ms - f.localMs) / 600f).coerceIn(0f, 1f) }
         Text(title, color = Color(0xFFFFE2A8), fontSize = 34.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center, letterSpacing = 3.sp,
+            textAlign = TextAlign.Center, letterSpacing = 2.sp, lineHeight = 42.sp,
             modifier = Modifier.align(BiasAlignment(0f, -0.45f)).padding(horizontal = 24.dp)
                 .graphicsLayer { val k = a(); alpha = k; scaleX = 1.06f - 0.06f * k; scaleY = scaleX })
     }

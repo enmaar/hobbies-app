@@ -225,6 +225,8 @@ internal object CinemaArt {
     @Volatile var missing: Int = 0; private set
     /** Compose state: bumped (on the main thread) once pictures are loaded, so cards redraw with them (review F3). */
     var version by mutableIntStateOf(0)
+    /** How many Cinematic proof pages are composed right now (main thread only). */
+    var users: Int = 0
 
     fun get(key: String): ImageBitmap? = sharp[key]
     fun soft(key: String): ImageBitmap? = soft[key]
@@ -260,7 +262,15 @@ internal fun CinematicProofPage() {
     if (!CinematicProof.allowed) return
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { CinemaArt.load(ctx.applicationContext) }; CinemaArt.version++ }
-    DisposableEffect(Unit) { onDispose { CinematicProof.open = null; CinematicProof.command = null; CinemaArt.clear(); CinemaArt.version = 0 } }
+    // Emulator finding: on a screen-size change the old page is disposed AFTER the new one loaded, and wiped its pictures.
+    // Count the open pages; only the last one to leave clears the cache.
+    DisposableEffect(Unit) {
+        CinemaArt.users++
+        onDispose {
+            CinemaArt.users--
+            if (CinemaArt.users <= 0) { CinemaArt.users = 0; CinematicProof.open = null; CinematicProof.command = null; CinemaArt.clear(); CinemaArt.version = 0 }
+        }
+    }
     CinematicProofHost()
 }
 

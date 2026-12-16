@@ -2706,7 +2706,9 @@ p602p "both waits were counted" "$(val "$r" WAITS)" "$((w0 + 2))"
 # The scene, recorded in full at a bigger, sharper screen size.
 hook --es test_p602p set:situation=DAY > /dev/null
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3; cinema_route 5
-e0=$(val "$(hook --es test_p602p get)" ENDS)
+r=$(hook --es test_p602p get); e0=$(val "$r" ENDS)
+# Emulator finding (first run): the size change recreated the page and the old page wiped the new one's pictures.
+p602p "after the screen-size change the pictures are still loaded" "$([ "$(val "$r" PICTURES)" -ge 9 ] && echo yes || echo "$(val "$r" PICTURES)")" "yes"
 p602p_rec p602p-scene 36; sleep 1
 r=$(hook --es test_p602p play:scene); play_at=$(date +%s); p602p "daytime: the scene opens" "$(val "$r" PLAYED):$(val "$r" OPEN)" "true:scene"
 a=$(hook --es test_p602p get); sleep 3; b=$(hook --es test_p602p get)
@@ -2785,6 +2787,7 @@ p602p "the manga reader opens" "$(val "$(hook --es test_p602p get)" OPEN)" "mang
 p602p_rec p602p-manga 14; sleep 1
 for i in 1 2 3 4 5 6 7; do adb shell input swipe 360 1150 360 350 900; sleep 0.8; done
 wait "$rec_pid"; r=$(hook --es test_p602p get)
+p602p "only the one late picture shows the waiting frame" "$(val "$r" MISSING_SHOWN)" "1"
 p602p "the reader scrolled through the panels" "$([ "$(val "$r" MANGA_PANELS)" -ge 7 ] && echo yes || echo "$(val "$r" MANGA_PANELS)")" "yes"
 p602p "the picture that hasn't arrived shows its calm frame" "$([ "$(val "$r" MISSING_SHOWN)" -ge 1 ] && echo yes || echo no)" "yes"
 p602p_dump p602p-manga
