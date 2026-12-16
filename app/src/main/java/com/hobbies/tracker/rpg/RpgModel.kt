@@ -146,6 +146,12 @@ data class RpgState(
      * Undo). Display only: the effective stats never read it. Online read-only (rule 6). Empty (not written) in every older hero.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val wardrobe: WardrobeState = WardrobeState(),
+    /**
+     * P5-11 (D225–D228, D335): the card book (rollout time, per-copy provenance, milestone entitlements, catalog of `crd_`
+     * cards, favourites / revealed / spoiler fields for P5-12/13). Counts stay in [stickers]. Provenance and entitlements
+     * are phone only; the shown parts are online read-only (rule 6). Empty (not written) in every older hero.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val cards: CardBook = CardBook(),
 ) {
     val cls: HeroClass? get() = heroClass?.let { runCatching { HeroClass.valueOf(it) }.getOrNull() }
     fun perk(p: Perk): Int = perks[p.name] ?: 0

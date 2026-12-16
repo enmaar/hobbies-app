@@ -638,6 +638,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - A gate plate can show the old locked/open state for one crossfade.
 - The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.
 
+## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
+- **Before `msFrom` is ever stamped (numbers card):** milestones judge the current boss %; freeze the denominator per run (or record the crossing log) so a metadata change (e.g. fewer total chapters) grants nothing new (design §3.3/AC3); give milestone cards their vault line / calm handling (D187/D188, §3.8) and a celebration; stamp `msFrom` from a fixed owner value so an exact restore of an older file can't switch them off silently. (Reviews A-F2, B-F5.)
+- **P5-13:** record `ref`s are not unique (an Undo + redo, a milestone redo, two reconciles at one seq); use the list position or (ref, at) as the key, never `ref` alone. (Review A-F7.)
+- ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D337): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
+- **Closeout review lows:** Hobbies Test backups made by the earlier P5-11 test builds in the not-yet-noted window are refused at restore (test app only); `Cards.note` in `replaceFromCloud` sits outside the `try` (pure, no data risk) and its log line comes before the write; an online replace with a sticker the album migration trades away leaves a paired album use + import gain (provenance noise); reconcile refs `reconcile:<seq>#n` repeat (P5-13: never key on them); a hero with odd counts never rolls out (Ultimate Bug Check: confirm none in the isolated real-save copy).
+- Back-filled `kill` records carry no tier (`pull` null): the ledger doesn't keep it; shown as "odds unknown". (Review B-F2.)
 ## P6-02p (cinematic proof), review lows, 2026-12-15 (for the real P6-02b/P6-03 build)
 - The confetti decision reads the burst animation during composition (whole reveal recomposes for 1.4 s); read it in a layer.
 - The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
@@ -661,3 +667,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+
+## Test-gap pass (tests only), 2026-12-16
+- T-1 (LOW, cosmetic): `Progress.hours` rounds the minutes after cutting off the hours, so 1.999 h reads "1h 60m played" (and 0.9999 h "60m played") instead of "2h played". Pinned as it is today in `ProgressTextGapTest`; a fix changes that line on purpose. No data effect.
+- Coverage (local Jacoco run, not committed; 32.6 % of lines): pure rules are mostly 90 %+. The untested parts are Android-bound glue that JVM unit tests can't reach without Robolectric or a fake `Context`: `Backups` restore/backup orchestration (13 %), `RpgStore` (0.2 %), `Prefs.applyPortable`/`toSettings` (20 %), `SyncEngine`/`CloudSync`, widget drawing, `HeroCreator.importLocked`. Their logic is covered through the engines they call (`RestoreEngine`, `BackupFormat`, `Ledger`, `SyncMerge`) and the emulator smoke run. No new ledger/rewards tests in this pass: `Ledger` (99.5 %) and the reward rules were already covered (`LedgerTest`, the P50x tests). Proposed home: P7-09/P7-11 (decide whether a test-only Robolectric dependency is worth it).
+- `scripts/syncwrite-check.mjs` runs inside the unit tests (`SyncwriteCheckTest`, fails on CI without Node.js). It needs Node.js 22.18+ (imports the connector's `.ts`). A direct step in `build.yml` would be cleaner (owner-merged file). Like `test-fixtures/`, the files it reads (`scripts/`, `web/`, the connector) are not Gradle inputs of `testDebugUnitTest`, so locally a change only there can leave it "up to date"; CI has no build cache and always runs it.
