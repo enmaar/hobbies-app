@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -133,28 +134,126 @@ private object CompanionRename { var who: Pair<CompanionRec, com.hobbies.tracker
  * signature move. One lazy row per companion (review r1 F4): only rows on screen are built, so a waiting evolution clip
  * plays only where it can be seen, and the sanctuary's companions stand still. Display only.
  */
-internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewards, items: List<Item>, state: AppState, prefs: Settings, readOnly: Boolean) {
+internal fun LazyListScope.companionItems(sr: com.hobbies.tracker.rpg.StableRewards, items: List<Item>, state: AppState, prefs: Settings, readOnly: Boolean, hero: com.hobbies.tracker.rpg.RpgState? = null) {
     if (!Companions.active(sr)) {
         item(key = "companions") { Section("🐾 Companions") { Text("Your companions arrive after the next reward round.", color = C.Muted, fontSize = 13.sp) } }
         return
     }
     val with = Companions.withHero(sr, items)
     val sanctuary = Companions.sanctuary(sr, items)
+    val waiting = Companions.waiting(sr, items)
+    val memorial = Companions.memorial(sr, items)
     item(key = "companions") {
         Section("🐾 Companions") {
-            Text("Every title you start brings its own companion. It grows as you go, and its last form comes only when you truly finish. Companions never change gold, XP or rewards.", color = C.Muted, fontSize = 12.sp)
-            if (with.isEmpty() && sanctuary.isEmpty()) Text("No companions yet. Start a title and one joins you.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Every title you start brings its own companion. It grows as you go, and its last form comes only when you truly finish. While you really play, read or watch, companions sometimes go exploring and bring back a small gift (at most ${com.hobbies.tracker.rpg.Expeditions.DAILY_CAP} a day).", color = C.Muted, fontSize = 12.sp)
+            // P5-10: what the expeditions brought back (derived from the paid gifts; keepsakes are cosmetic).
+            if (hero != null && com.hobbies.tracker.rpg.Expeditions.on(sr, Long.MAX_VALUE)) {
+                val trips = com.hobbies.tracker.rpg.Expeditions.trips(hero)
+                val keeps = com.hobbies.tracker.rpg.Expeditions.keepsakes(hero)
+                Text(if (trips == 0) "🧭 No expedition gifts yet." else "🧭 $trips expedition gift${if (trips == 1) "" else "s"} so far" + (if (keeps.isNotEmpty()) ". Keepsakes: " + keeps.takeLast(6).joinToString(", ") + (if (keeps.size > 6) " and ${keeps.size - 6} more" else "") else "."),
+                    color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (with.isEmpty() && sanctuary.isEmpty() && memorial.isEmpty() && waiting.isEmpty()) Text("No companions yet. Start a title and one joins you.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             if (with.isNotEmpty()) Text("With you (${with.size})", color = C.Text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         }
     }
-    with.forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = true) } }
+    with.forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = true, friends = com.hobbies.tracker.rpg.Expeditions.friends(c, with)) } }
+    // P5-09 (D218): a title abandoned without a confirm on this phone (or by sync / web): its companion waits; only the owner
+    // lets it fall here. Resuming the title brings it back to the hero.
+    if (waiting.isNotEmpty()) item(key = "companions-waiting") {
+        Column {
+            Text("Waiting (${waiting.size})", color = C.Text, fontWeight = FontWeight.Bold)
+            Text("Their titles were set aside. They wait for you: pick the title up again and they walk with you, or let them go to the memorial.", color = C.Muted, fontSize = 12.sp)
+        }
+    }
+    waiting.forEach { (c, i) -> item(key = "cmp-" + c.id) { WaitingRow(c, i, state, readOnly) } }
+    // P5-09 (VDES-07): the sanctuary in pages by media type (finished titles' companions, final form, standing still).
     if (sanctuary.isNotEmpty()) item(key = "companions-sanctuary") {
         Column {
             Text("Sanctuary (${sanctuary.size})", color = C.Text, fontWeight = FontWeight.Bold)
-            Text("Companions of finished titles rest here in their final form.", color = C.Muted, fontSize = 12.sp)
+            Text("Companions of finished titles rest here in their final form. They are yours for good.", color = C.Muted, fontSize = 12.sp)
+            val types = sanctuary.map { it.second.type }.distinct().sortedBy { it.ordinal }
+            // Review r1 F2: a page whose type has left the sanctuary (or a single type left) shows all.
+            val page = SanctuaryPage.type?.takeIf { p -> types.size > 1 && types.any { it.name == p } }
+            if (types.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                (listOf(null) + types).forEach { t ->
+                    val on = page == t?.name
+                    Surface(shape = RoundedCornerShape(12.dp), color = if (on) C.Surface2 else C.Surface,
+                        modifier = Modifier.clickable(onClickLabel = "Show ${t?.label ?: "all"}") { SanctuaryPage.type = t?.name }) {
+                        Text(t?.label ?: "All", color = if (on) C.Text else C.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                }
+            }
         }
     }
-    sanctuary.forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = false) } }
+    val shown = SanctuaryPage.type?.takeIf { p -> sanctuary.map { it.second.type }.distinct().let { ts -> ts.size > 1 && ts.any { it.name == p } } }
+    sanctuary.filter { shown == null || it.second.type.name == shown }
+        .forEach { (c, i) -> item(key = "cmp-" + c.id) { CompanionRow(c, i, state, prefs, readOnly, lively = false) } }
+    // P5-09 (D218): the memorial: every fall that stands, permanent (only restoring an older save shows that save).
+    if (memorial.isNotEmpty()) item(key = "companions-memorial") {
+        Column {
+            Text("Memorial (${memorial.size})", color = C.Text, fontWeight = FontWeight.Bold)
+            Text("Companions who fell when their titles were abandoned. Their story stays here, also after they come back.", color = C.Muted, fontSize = 12.sp)
+        }
+    }
+    memorial.forEach { (c, i) -> item(key = "mem-" + c.id) { MemorialRow(c, i) } }
+}
+
+/** P5-09: the sanctuary page shown (a media type name, or null = all). Display state only. */
+private object SanctuaryPage { var type: String? by mutableStateOf(null) }
+
+/** P5-09: the waiting companion whose fall is being confirmed, with the save the dialog was opened on. */
+private object LetFall { var who: Pair<CompanionRec, com.hobbies.tracker.rpg.MarkGuard.Token?>? by mutableStateOf(null) }
+
+@Composable
+private fun WaitingRow(c: CompanionRec, item: Item, state: AppState, readOnly: Boolean) {
+    val ctx = LocalContext.current
+    // Review r1 B-F3: a dialog left open when the row leaves the list (resumed elsewhere) never comes back by itself.
+    androidx.compose.runtime.DisposableEffect(c.id) { onDispose { if (LetFall.who?.first?.id == c.id) LetFall.who = null } }
+    Surface(shape = RoundedCornerShape(16.dp), color = C.Surface2, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(96.dp).height(76.dp)) { CompanionView(c, 0f, sleep = true, signature = 0, clipFrom = -1) {} }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, color = C.Text, fontWeight = FontWeight.Bold)
+                    Text("Waiting · ${item.title}", color = C.Muted, fontSize = 12.sp)
+                }
+            }
+            TextButton({ LetFall.who = c to ctx.rpgStore.identityToken() }, enabled = !readOnly) { Text("Let ${c.name} go…") }
+        }
+    }
+    LetFall.who?.takeIf { it.first.id == c.id }?.let { (_, token) ->
+        AlertDialog(
+            onDismissRequest = { LetFall.who = null },
+            title = { Text("Let ${c.name} fall?") },
+            text = { Text("${item.title} is abandoned. ${c.name} will fall and rest in the memorial for good. If you pick ${item.title} up again, ${c.name} comes back.") },
+            confirmButton = { TextButton({ LetFall.who = null; state.letFall(c.item, token) }) { Text("Let go") } },
+            dismissButton = { TextButton({ LetFall.who = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun MemorialRow(c: CompanionRec, item: Item?) {
+    val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val fallenNow = Companions.fallen(c)
+    Surface(shape = RoundedCornerShape(16.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A still, dimmed pose (the death scene itself comes later with its art).
+            Box(Modifier.width(96.dp).height(76.dp).alpha(if (fallenNow) 0.4f else 0.85f)) { CompanionView(c, 0f, sleep = fallenNow, signature = 0, clipFrom = -1) {} }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("🕯 ${c.name}", color = C.Text, fontWeight = FontWeight.Bold)
+                val title = item?.title ?: "a title"
+                Companions.liveLife(c).forEach { e ->
+                    Text(if (e.kind == Companions.FELL) "Fell on ${df.format(Date(e.at))} when $title was abandoned." else "Came back on ${df.format(Date(e.at))} when you picked $title up again.",
+                        color = C.Muted, fontSize = 12.sp)
+                }
+                if (fallenNow) Text("Pick $title up again to bring ${c.name} back.", color = C.Faint, fontSize = 11.sp)
+            }
+        }
+    }
 }
 
 @Composable
@@ -191,7 +290,7 @@ private fun CompanionRenameDialog(state: AppState, readOnly: Boolean) {
 }
 
 @Composable
-private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: Settings, readOnly: Boolean, lively: Boolean) {
+private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: Settings, readOnly: Boolean, lively: Boolean, friends: List<CompanionRec> = emptyList()) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
@@ -232,6 +331,10 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
                     Text(c.name, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text("Form ${c.form + 1} of ${c.forms}" + (item?.let { " · ${it.title}" } ?: ""), color = C.Muted, fontSize = 12.sp)
                     if (c.legacy) Text("Joined from a title you finished earlier.", color = C.Muted, fontSize = 12.sp)
+                    // P5-10: specialty and friendships are flavour only (no number reads them).
+                    val sp = com.hobbies.tracker.rpg.Expeditions.specialty(c)
+                    Text(sp.label + (if (friends.isNotEmpty()) " · friends with " + friends.joinToString(", ") { it.name } else ""), color = C.Muted, fontSize = 12.sp)
+                    if (Companions.falls(c).isNotEmpty()) Text("Came back from the memorial.", color = C.Muted, fontSize = 12.sp)
                     if (pending.isNotEmpty() && !canPlay) Text(
                         if (still) "✨ A new form. Animations are off, so it shows as it is now." else "✨ A new form is waiting. It shows at a calmer moment.",
                         color = C.Muted, fontSize = 12.sp)

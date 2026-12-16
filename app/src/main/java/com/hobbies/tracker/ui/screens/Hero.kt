@@ -254,7 +254,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
             HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
-            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly)
+            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly, st)
             HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
             HeroSection.STICKERS -> cardBook(st, cardPicks, System.currentTimeMillis()) { opened = it }
         }
@@ -834,8 +834,8 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
                         if (h.questsSized && q.gold > 0) Text("${tierWord(q.tier)} · ${q.gold} gold", color = C.Faint, fontSize = 12.sp)
                         GlowBar((q.progress / q.target).toFloat().coerceIn(0f, 1f), C.Amber, height = 5.dp)
                     }
-                    // P5-02b: swap once or skip an open quest (not when it's done, not on a read-only hero).
-                    if (!readOnly && !q.done && q.state == com.hobbies.tracker.rpg.QuestBook.OPEN) Row {
+                    // P5-02b: swap once or skip an open quest (not when it's done or paid, not on a read-only hero).
+                    if (!readOnly && com.hobbies.tracker.rpg.QuestBook.canAct(q, h.state.claimed)) Row {
                         if (q.canReplace) com.hobbies.tracker.ui.components.TextAction("Swap", { scope.launch { if (!ctx.rpgStore.questAction(q.key, replace = true)) state.toast("Couldn't swap this quest.") } }, description = "Swap this quest for another one")
                         com.hobbies.tracker.ui.components.TextAction("Skip", { scope.launch { if (!ctx.rpgStore.questAction(q.key, replace = false)) state.toast("Couldn't skip this quest.") } }, description = "Skip this quest, no penalty")
                     }

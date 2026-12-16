@@ -399,8 +399,12 @@ private fun groupsFor(tracked: List<String>, s: PrayerHabit.Setup,
  * alerts follow it. Lives here so the game's backup screen never names the private habit packages (boundary script).
  */
 internal suspend fun afterPrivateBoxChange(ctx: android.content.Context) {
-    runCatching { Habits.refresh(ctx); com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) }
+    // A failure here is ignored (the next app start or day change repeats it), but a cancellation is passed on
+    // (DEFERRED P4-16 round 2 A N2).
+    try { Habits.refresh(ctx); com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) }
+    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
     // P4-15b (D166): a restored or deleted box moves the prayer reminder alarm with it.
-    runCatching { com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(ctx) }
+    try { com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(ctx) }
+    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
 }
 

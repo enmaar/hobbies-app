@@ -110,6 +110,8 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     var linkDialog by remember { mutableStateOf(false) }
     var confirmReplay by remember { mutableStateOf(false) }
     var eraseHistory by remember { mutableStateOf(false) }
+    // P5-09 (D218): the Abandon confirmation names the title's companion (Cancel changes nothing).
+    var confirmAbandon by remember { mutableStateOf<Pair<com.hobbies.tracker.rpg.CompanionRec, com.hobbies.tracker.rpg.MarkGuard.Token?>?>(null) }
     var mihonSheet by remember { mutableStateOf(false) } // P7-03
     val heroState by ctx.rpgStore.state.collectAsState()
     val i = item ?: run {
@@ -117,6 +119,14 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
         return
     }
     val accent = i.moment.accent
+    // P5-09: abandoning a title whose companion is alive asks first; without one it moves as before.
+    fun abandon() {
+        val c = heroState.stable.companions[i.id.toString()]
+        // Verification r1: a hero that can't change now (read-only, restore) gets the plain move; the companion waits.
+        if (ctx.rpgStore.canChangeIdentity() && com.hobbies.tracker.rpg.Companions.active(heroState.stable) && c != null && com.hobbies.tracker.rpg.Companions.drawable(c) && !com.hobbies.tracker.rpg.Companions.fallen(c))
+            confirmAbandon = c to ctx.rpgStore.identityToken()
+        else state.moveTo(i, Place.ABANDONED)
+    }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -215,7 +225,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                 ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 ActionRow(Icons.Filled.Pause, "Pause (put on hold, keep your place)", C.Text) { state.hold(i) }
                                 // B18: stopping on purpose is not the same as pausing; progress and history stay.
-                                ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { abandon() }
                                 // B21 (D66): a manga or show that is still running: wait for more instead of finishing.
                                 if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                             }
@@ -245,7 +255,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                                 else -> {
                                     if (canPick) ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
                                     if (canPick) ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
-                                    ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { state.moveTo(i, Place.ABANDONED) }
+                                    ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { abandon() }
                                     if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
                                     ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
                                 }
@@ -340,6 +350,17 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
         dismissButton = { TextButton(onClick = { confirmDelete = false; eraseHistory = false }) { Text("Keep") } },
         containerColor = C.Surface2,
     )
+
+    confirmAbandon?.let { (c, token) ->
+        AlertDialog(
+            onDismissRequest = { confirmAbandon = null },
+            title = { Text("Abandon ${i.title}?") },
+            text = { Text("${c.name} will fall and rest in the memorial for good. If you ever pick ${i.title} up again, ${c.name} comes back. Your progress, history and rewards stay.") },
+            confirmButton = { TextButton(onClick = { confirmAbandon = null; state.abandonWithFall(i, token) }) { Text("Abandon", color = Color(0xFFFF6B6B)) } },
+            dismissButton = { TextButton(onClick = { confirmAbandon = null }) { Text("Cancel") } },
+            containerColor = C.Surface2,
+        )
+    }
 
     if (confirmReplay) {
         val word = com.hobbies.tracker.ui.replayWord(i)
