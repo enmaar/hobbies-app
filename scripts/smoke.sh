@@ -2726,8 +2726,10 @@ p608p_lost() {
 if [ "$p608p_alive" = 1 ]; then
 hook --es test_p608p set:scroll=3 > /dev/null; sleep 4
 adb exec-out screencap -p > smoke/p608p-trophies.png; show_png p608p-trophies
+# The emulator's software GPU sometimes went away on a screen full of framed cards; their live glow and sparkles are
+# left out for these screenshots (the still gold frames stay; the larger owner screenshots show everything).
 for tb in HALLS JOURNAL COLLECTIONS; do
-  hook --es test_p608p set:tab=$tb,scroll=3 > /dev/null; museum_route 4
+  hook --es test_p608p set:tab=$tb,scroll=3,off=live > /dev/null; museum_route 4
   n=$(echo "$tb" | tr 'A-Z' 'a-z')
   adb exec-out screencap -p > "smoke/p608p-$n.png"; show_png "p608p-$n"
   [ "$tb" = HALLS ] && { hook --es test_p608p set:scroll=9 > /dev/null; sleep 4; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
@@ -2752,6 +2754,7 @@ check p608p-looks
 # The emulator's software GPU needs seconds per frame of this screen and goes away under minutes of motion, so the
 # motion runs only for a few seconds, and frames are counted over 12 s (a phone
 # draws ~60 a second). No recording: at this frame rate it would show nothing.
+hook --es test_p608p set:off= > /dev/null
 # The smoke keeps Android's animator scale at 0, which the app reads as "Remove animations" (Motion OFF): turn it on
 # and start the app again so the motion level is read afresh.
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done

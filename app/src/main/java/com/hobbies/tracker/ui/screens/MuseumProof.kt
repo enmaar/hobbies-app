@@ -126,7 +126,7 @@ object MuseumProof {
     var forceMotion by mutableStateOf(false)
     /** Hook: hold the hall still (for screenshots; wins over [forceMotion]). */
     var forceStill by mutableStateOf(false)
-    /** Hook (emulator diagnosis): parts left out of the drawing: hall, baked, frame, aura, cover, plate, name, caption. */
+    /** Hook (emulator diagnosis): parts left out of the drawing: hall, baked, frame, aura, cover, plate, name, caption, live (cards' glow/aura/sparkles). */
     var off by mutableStateOf(emptySet<String>())
     /** Hook: bumped to scroll the screen back to the hall at the top. */
     var toTop by mutableIntStateOf(0)
@@ -476,21 +476,22 @@ private fun Modifier.tierFrame(tier: Rarity, t: () -> Float): Modifier = drawWit
         val r = CornerRadius(12.dp.toPx())
         val fw = size.width - 2 * inset
         val fh = size.height - 2 * inset
+        val live = "live" !in MuseumProof.off
         // Outer glow, wider and stronger per tier.
-        if (k > 0) for (i in 1..(2 + k)) {
+        if (live && k > 0) for (i in 1..(2 + k)) {
             val a = (0.05f + 0.035f * k) * (1f - i / (3f + k)) * (0.75f + 0.25f * sin(t() * 1.6f))
             val glowCol = if (tier == Rarity.LEGENDARY || tier == Rarity.DEITY) Rainbow[(i + (t() * 2).toInt()) % (Rainbow.size - 1)] else col
             drawRoundRect(glowCol.copy(alpha = a), Offset(inset - i * 1.6f, inset - i * 1.6f), Size(fw + i * 3.2f, fh + i * 3.2f), CornerRadius(r.x + i * 1.6f), style = Stroke(2.2f))
         }
         // Deity: a slowly turning celestial aura behind the art.
         // Kept inside the card (it spilled over its neighbours in the first emulator screenshot).
-        if (tier == Rarity.DEITY && "aura" !in MuseumProof.off) clipRect(inset, inset, size.width - inset, size.height - inset) {
+        if (live && tier == Rarity.DEITY && "aura" !in MuseumProof.off) clipRect(inset, inset, size.width - inset, size.height - inset) {
             rotate(t() * 20f) { drawCircle(Brush.sweepGradient(Rainbow.map { it.copy(alpha = 0.22f) }), size.maxDimension * 0.75f, center) }
         }
         drawContent()
         drawImage(still, Offset(-pad, -pad))
         // Sparkles, more per tier, twinkling along the frame.
-        val n = k * 4
+        val n = if (live) k * 4 else 0
         for (i in 0 until n) {
             val ang = (i.toFloat() / n) * 2 * PI.toFloat() + t() * 0.25f
             val px = size.width / 2 + cos(ang) * (fw / 2 + 2f)
