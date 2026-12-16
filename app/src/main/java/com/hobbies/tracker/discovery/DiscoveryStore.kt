@@ -22,6 +22,8 @@ data class DiscoveryState(
     val feedback: List<Feedback> = emptyList(),
     val libraryTags: Map<Long, List<String>> = emptyMap(),
     val top: Int = Discovery.TOP_DEFAULT,
+    /** P7-01 review F8: the daily background refresh (the owner can switch it off; G23 opt-out). */
+    val daily: Boolean = true,
 ) {
     /**
      * A refresh merged in: a category that answered replaces its cache; one that failed keeps its last good list and

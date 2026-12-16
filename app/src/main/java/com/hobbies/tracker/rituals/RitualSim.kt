@@ -120,6 +120,8 @@ object RitualSim {
                 state = next
                 when (d) {
                     is Rituals.Decision.Nudge -> {
+                        // The in-app card is drawn (the owner opens the app): recorded like the real Home card does.
+                        if (d.inAppOnly) state = Rituals.markInApp(state, d, world(t))
                         ev += Event(t, if (d.inAppOnly) Kind.IN_APP else Kind.NUDGE, d.ritual.moment, "${d.title}: ${d.text}")
                         if (sc.notToday) {
                             state = Rituals.notToday(state, d.ritual.key, world(t))
