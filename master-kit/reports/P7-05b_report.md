@@ -1,6 +1,6 @@
 # P7-05b report: web Wave B (Undo, corrections, your own length, safe top-of-Up-next add)
 
-**Status:** ChatGPT review 7.8 (closeout required) -> **closeout F01-F05 done, READY FOR VERIFICATION** (LOW-RISK, D144;
+**Status:** ChatGPT review 7.8 (closeout required) -> **closeout F01-F05 done and verified (A 9.1 / B 9.4)** (LOW-RISK, D144;
 touches sync, so rule 19's ChatGPT review applies; closeout below, D469). Branch
 `claude/project-thread-qumxx3`. Web code, phone *test* code, fixtures and database tests only: no phone app code, no
 server, migration or connector change, no save format change (also after the closeout: the Undo protection uses the
@@ -126,6 +126,9 @@ points to the phone, whose Undo only covers its own +1), report wording (49 / 4 
 order. Deferred (DEFERRED "P7-05b closeout"): B L1 plain number fields (totals) not range-checked (pre-existing), B L2
 a stale Clear mine still removes a NEWER own length typed elsewhere, B L3 a never-answering live read holds later live
 rows, B L4 the stale-queue signal gap (documented above).
+Final check of these corrections (B, fresh context): **9.4**, accept (browser test 6 runs green; the replacement case fails
+on the old web code; no loop from `!p.complete`). Governing score **A 9.1 / B 9.4**. Non-blocking nit: no direct test of
+a first add right after an incomplete earlier read (one-line condition).
 
 ## Owner
 - ChatGPT review (sync): pack in the project files `p7-05b/`.
