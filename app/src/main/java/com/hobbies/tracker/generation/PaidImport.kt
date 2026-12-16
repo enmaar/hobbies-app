@@ -342,7 +342,7 @@ object PaidImport {
         if (v > MAX_VERSIONS) return null // readers look at versions 1..MAX_VERSIONS only; more re-imports than that stay on the free art
         val row = AssetVersion(assetId, v, kind, k.sha256, k.bytes, k.mime, k.width, k.height, HeroPack.SOURCE + ":" + k.sha256,
             provider = "openai", model = MODEL, jobRef = ROUTE, createdAt = now, refs = setOf(ref))
-        val reg = runCatching { fault("register"); lib.registerIf(row, g0, ours) }.onFailure { CrashLog.error(c, "paid register", it) }.getOrNull()
+        val reg = runCatching { fault("register"); if (same == null) fault("register:new"); lib.registerIf(row, g0, ours) }.onFailure { CrashLog.error(c, "paid register", it) }.getOrNull()
         if (reg !is Registered.New && reg !is Registered.Same) return null
         val f = runCatching { lib.fetchIf(assetId, v, g0, ours) }.onFailure { CrashLog.error(c, "paid fetch", it) }.getOrNull()
         return when (f) { is Fetched.Ready -> f.v to true; is Fetched.AlreadyReady -> f.v to (same?.state != DownloadState.READY); else -> null }

@@ -3083,11 +3083,11 @@ adb exec-out screencap -p > smoke/p5paidimp-hero.png; show_png p5paidimp-hero
 # The Hero page runs its own look pass whenever the hero changes: leave it, so later steps and sections run alone.
 timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 2
 # ChatGPT F02/F03: the older backup (no imported look) restored, then the pass: the look comes back under the same name.
-r=$(hook --es test_p5paidi "restoreold"); echo "$r" | grep -E "^(RESTORE|LOOK|LOOK_NAMES)="
-p5pi "the older backup is restored (the imported look isn't in it)" "$(val "$r" RESTORE)/$(val "$r" LOOK)" "Restored/none"
-# Committed, but the library step fails (the restored library has no paid rows): the pass says what is left; the next pass
-# finishes it and tells the screens (the picture revision moves).
-r=$(hook --es test_p5paidi "fault:register,refresh"); echo "$r" | grep -E "^(ERROR|STASH|PENDING|REVISION|LOOK|BOSS_ROWS)="
+# Committed, but the library step fails: in one hook call (no other pass in between) the older backup is restored, its
+# library has no paid rows, and the first new row's registration fails. The pass says what is left; the next pass
+# finishes it and tells the screens (a row became READY, so the picture revision moves).
+r=$(hook --es test_p5paidi "restoreold,fault:register:new,refresh"); echo "$r" | grep -E "^(RESTORE|RESTORED_LOOK|LOOK_NAMES|ERROR|STASH|PENDING|REVISION|LOOK|BOSS_ROWS)="
+p5pi "the older backup is restored (the imported look isn't in it)" "$(val "$r" RESTORE)/$(val "$r" RESTORED_LOOK)" "Restored/false"
 p5pi "a committed import whose library step failed says what is left" "$(val "$r" STASH)/$([ "$(val "$r" PENDING)" -ge 1 ] 2>/dev/null && echo some || echo "$(val "$r" PENDING)")" "10/some"
 rv=$(val "$r" REVISION)
 r=$(hook --es test_p5paidi "refresh")

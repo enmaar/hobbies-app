@@ -93,6 +93,7 @@ object P5PaidImportHooks {
             cmd == "restoreold" -> {
                 val i = oldBackup?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
+                line("RESTORED_LOOK", store.state.value.wardrobe.looks.any { it.trigger == com.hobbies.tracker.rpg.Wardrobe.BASE && it.state == com.hobbies.tracker.rpg.Wardrobe.READY })
             }
             cmd == "racerestore" -> {
                 // An import and a restore of the older backup at the same time; whichever order they run in, nothing breaks.
