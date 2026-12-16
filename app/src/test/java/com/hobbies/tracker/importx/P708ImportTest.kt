@@ -469,6 +469,9 @@ class P708ImportTest {
         val zip = ByteArrayOutputStream().also { Portable.writeZip(it, f, pair, emptyList()) }.toByteArray()
         val fresh = ImportPlan.build(ok(zip), emptyList(), emptyList())
         assertEquals(2, fresh.count(RowKind.NEW)); assertEquals(0, fresh.count(RowKind.CONFLICT))
+        // The same portable file loaded twice: every title is a choice, never imported twice.
+        val twice = ImportPlan.build(listOf(ok(zip), ok(zip)), emptyList(), emptyList())
+        assertEquals(0, twice.count(RowKind.NEW)); assertEquals(4, twice.count(RowKind.CONFLICT))
     }
 
     @Test fun privateLooksAreNeverPacked() {

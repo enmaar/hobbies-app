@@ -95,9 +95,13 @@ object ImportProof {
     suspend fun add(c: Context, open: () -> java.io.InputStream) {
         busy = true
         try {
-            val r = withContext(Dispatchers.IO) {
-                val scope = currentCoroutineContext()
-                ImportFiles.readOpening(open, LocalDate.now()) { scope.ensureActive() }
+            val r = try {
+                withContext(Dispatchers.IO) {
+                    val scope = currentCoroutineContext()
+                    ImportFiles.readOpening(open, LocalDate.now()) { scope.ensureActive() }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                ImportFiles.Refused("The file couldn't be opened.") // fix check A-N1: an odd provider never crashes the page
             }
             when (r) {
                 is ImportFiles.Refused -> { refused = r.reason; line = null }
@@ -148,7 +152,7 @@ object ImportProof {
     } }
 
     /**
-     * Review F2 (D354/D489, fail closed): wardrobe and identity looks (`evo.*` library pictures) are packed only when the
+     * Review F2 (D354/D489, fail closed): wardrobe looks (`evo.*` library pictures, public gear looks and private fitness looks alike) are packed only when the
      * hero's PUBLIC wardrobe lists that exact picture; a private fitness look (kept only in the private box) never is, and
      * with no hero loaded no look is packed at all.
      */

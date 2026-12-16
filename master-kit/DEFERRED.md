@@ -18,7 +18,10 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 |---|---|---|---|
 | B12–B14 | The web keeps and syncs the look and Home order but doesn't apply them | B45 | Open |
 | B17 | Web has no Boss defeated screen | B45 | Open |
-| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Open |
+| B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Partly done (P7-05b, D467): web against web is detected (witness on the front title). Open for the Claude connector (`position: "top"`) and the phone, which write no witness; an old front row without its own `id` is never a witness (no protection then) |
+| P7-05b reviews (2026-12-16) | ~~Web Undo: a session deleted elsewhere in the same instant still lets Undo apply~~ (done in the ChatGPT closeout, D469: the session is compare-and-set in the Undo request). Still open: Undo after a lost answer says "Couldn't undo" although it may have landed (same wording as the +1). The Undo button shows 8 s although Undo stays valid for 5 minutes (ChatGPT F06, non-blocking). | P7-05 connector wave / web polish | Partly done |
+| P7-05b closeout (2026-12-16, ChatGPT F05) | Queue serialization limits left: an add at the END of Up next has no witness (two at once can share a place; D60 order by `addedAt`, nothing lost); phone and connector top adds write no witness; an old front row the page can't write back unchanged is never a witness. Full fix: server-side queue serialization (the database picks the top place under its per-profile lock, same `min - 1` rule as its demotion step, D60 kept). Server change = owner approval (rule 8). Also: the +1's failure path still restores its own copy when the title is gone (`?? i`, screen only), and `save()`'s catch can replace `write()`'s clearer message (both pre-existing, kept unchanged by the "fix only F01-F05" closeout). Verification (B): plain number fields of the editor (totals, minutes per episode) are not range-checked for the phone's Int (pre-existing, `web/edit.js`); a stale "Clear mine" still removes a NEWER own length typed elsewhere (look-ups are kept); a live row whose read never answers holds later live rows until a reload; the stale-queue signal is missed when the witness row was also really edited first. | P7-05 connector wave / P7-13 | Open |
+| P7-05b (2026-12-16) | Undo, correction (SET) and own-length editing for the Claude connector (`supabase/functions/hobbies-mcp`, owner-merged) | P7-05 connector wave | Open |
 | B18 | Web Library view and full web parity | B45 | Open |
 | B19 | Web share target | B45 | Open |
 | B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |
@@ -826,6 +829,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
 - Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
 
+<<<<<<< HEAD
 ## P7-08p (history import preview + export files, 2026-12-16; for the P7-08 save-chain build)
 - A title with a stored value outside the portable limits (e.g. a rating outside 1–5 from an outside edit) makes the portable export refuse whole instead of exporting; decide clamp vs refuse in the import build (review A-F7).
 - The preview's plan build itself is not cancellable (reading is); fine for 10 000 rows; the real page should have a Cancel control (A-F6).
@@ -833,3 +837,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5).
 - One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5).
 - `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4).
+=======
+## P6-04a save-free (2026-12-16, PR #151)
+| # | Finding | Severity | Where to fix |
+|---|---|---|---|
+| A-L3 / B-F5 | Talk silence covers quiet hours (21:00–04:00) and driving, not an owner bedtime set before 21:00 (same app-wide rule as the game master, `HeroCreator.calm`). | L | Real-app activation of P6-04 (with the memory part) or a shared calm helper |
+| B-F6 | The talk line is recomputed when its LazyColumn item scrolls back into view, so a reaction may turn into a greeting and an open answer closes. Cosmetic, nothing written. | L | P6-04 memory part (hoist the scene to the screen) |
+| B-N2 | Older P6-04p quiet lines (`hero.cheerful/stern/curious.quiet.1`, `cmp.f3.quiet.1`) have two short sentences; STYLE_GUIDE §6 says one. | L | Next bank wording pass (same keys) |
+>>>>>>> origin/integration

@@ -155,7 +155,8 @@ data class ImportPlan(
                 val clash = others.filter { o ->
                     if (o.row.source != p.row.source) true
                     // Review B-F3: the app's own file has unique title numbers: two of its titles are never "the same".
-                    else if (p.row.source == ImportSource.PORTABLE) false
+                    // (The same file loaded twice still clashes: the same title number twice is a choice.)
+                    else if (p.row.source == ImportSource.PORTABLE) p.row.portable?.id == o.row.portable?.id
                     else family(o.row.type) == family(p.row.type) && creatorOk(o.row.creator, p.row.creator)
                 }
                 when {

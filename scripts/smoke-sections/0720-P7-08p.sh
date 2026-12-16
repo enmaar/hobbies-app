@@ -11,6 +11,7 @@ p708_fail=0
 p708() { if [ "$2" = "$3" ]; then echo "P7-08p ok: $1"; else echo "P7-08p FAILED: $1 (got '$2', expected '$3')"; p708_fail=$((p708_fail + 1)); fi; }
 r=$(hook --es test_p708 "reset,get"); echo "$r" | grep -E "^(ALLOWED|ITEMS|LOGS)="
 p708 "the proof page is allowed in Hobbies Test" "$(val "$r" ALLOWED)" "true"
+p708 "the save hash was read" "$([ -n "$(val "$r" FP)" ] && echo yes || echo no)" "yes"
 items0=$(val "$r" ITEMS); logs0=$(val "$r" LOGS); fp0=$(val "$r" FP); hero0=$(val "$r" HERO_FP)
 # Whole-file refusals: nothing read, nothing changed.
 r=$(hook --es test_p708 "reset,fixture:mal-doctype.xml,get")
