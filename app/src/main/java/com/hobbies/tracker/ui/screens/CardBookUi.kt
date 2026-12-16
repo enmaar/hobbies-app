@@ -71,6 +71,7 @@ import com.hobbies.tracker.generation.HeroCreator
 import com.hobbies.tracker.rpg.CardShelf
 import com.hobbies.tracker.rpg.Cards
 import com.hobbies.tracker.rpg.Crafting
+import com.hobbies.tracker.rpg.MarkGuard
 import com.hobbies.tracker.rpg.RpgStore
 import com.hobbies.tracker.rpg.Stickers
 import com.hobbies.tracker.rpg.Rarity
@@ -352,7 +353,9 @@ private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
     val q = remember(st, e.id, tick) { Crafting.quote(st, e.id, System.currentTimeMillis()) } ?: return
     // Review F4/F5: no craft button on a read-only hero or during a restore (the store refuses it anyway).
     val canChange = ctx.rpgStore.readOnly.collectAsState().value.not() && ctx.rpgStore.canChangeIdentity()
-    var confirm by remember { mutableStateOf<Crafting.Quote?>(null) }
+    // ChatGPT F02: the hero's token is taken when the confirm opens (not when it is pressed), so a confirm that outlives a
+    // restore or an online replacement can never craft on the new hero.
+    var confirm by remember { mutableStateOf<Pair<Crafting.Quote, MarkGuard.Token?>?>(null) }
     val spares = q.spares.joinToString(", ") { (k, n) -> (Stickers.byId[k]?.name ?: k) + if (n > 1) " ×$n" else "" }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (Crafting.craftable(q.rarity)) {
@@ -361,9 +364,9 @@ private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
             if (spares.isNotEmpty()) Text("Uses: $spares. Your last copy of a card is never used.", color = C.Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         q.why?.let { Text(it, color = C.Faint, fontSize = 12.sp, textAlign = TextAlign.Center) }
-        if (q.why == null && canChange) com.hobbies.tracker.ui.components.TextAction("Craft this card", { confirm = q }, description = "Craft this card for ${q.gold} gold")
+        if (q.why == null && canChange) com.hobbies.tracker.ui.components.TextAction("Craft this card", { confirm = q to ctx.rpgStore.identityToken() }, description = "Craft this card for ${q.gold} gold")
     }
-    confirm?.let { shown ->
+    confirm?.let { (shown, token) ->
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Craft ${e.name}?") },
@@ -371,7 +374,7 @@ private fun CraftBlock(st: RpgState, e: CardShelf.Entry, state: AppState) {
             confirmButton = { TextButton(onClick = {
                 confirm = null
                 scope.launch {
-                    when (val r = ctx.rpgStore.craftCard(ctx.rpgStore.identityToken(), shown)) {
+                    when (val r = ctx.rpgStore.craftCard(token, shown)) {
                         is RpgStore.Buy.Ok -> state.toast(r.text)
                         is RpgStore.Buy.No -> state.toast(r.why)
                     }
@@ -390,10 +393,12 @@ private fun UndoCraft(st: RpgState, id: String, state: AppState) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val e = Crafting.undoable(st, now)?.takeIf { it.d.stickers[id] == 1 } ?: return
     if (ctx.rpgStore.readOnly.collectAsState().value || !ctx.rpgStore.canChangeIdentity()) return
+    // ChatGPT F02: bound to the hero the button was shown on and to exactly this craft.
+    val token = remember(e.ref) { ctx.rpgStore.identityToken() }
     LaunchedEffect(e.seq) { while (true) { kotlinx.coroutines.delay(5_000); now = System.currentTimeMillis() } }
     TextButton(onClick = {
         scope.launch {
-            when (val r = ctx.rpgStore.undoCraft(ctx.rpgStore.identityToken())) {
+            when (val r = ctx.rpgStore.undoCraft(token, e.ref)) {
                 is RpgStore.Buy.Ok -> state.toast(r.text)
                 is RpgStore.Buy.No -> state.toast(r.why)
             }

@@ -699,8 +699,11 @@ class RpgStore(private val context: Context) {
      */
     suspend fun craftCard(token: MarkGuard.Token?, shown: Crafting.Quote): Buy = cardSpend(token) { st, now -> Crafting.craft(st, shown, now) }
 
-    /** P5-14 (D229): undoes the last craft within 5 minutes (gold and spares back, one linked correction). */
-    suspend fun undoCraft(token: MarkGuard.Token?): Buy = cardSpend(token) { st, now -> Crafting.undo(st, now) }
+    /**
+     * P5-14 (D229): undoes the craft [ref] (the one its Undo button was shown for) within 5 minutes (gold and spares back,
+     * one linked correction). ChatGPT F02: any other craft, or a token from before a restore or replacement, is refused.
+     */
+    suspend fun undoCraft(token: MarkGuard.Token?, ref: String): Buy = cardSpend(token) { st, now -> Crafting.undo(st, now, ref) }
 
     private suspend fun cardSpend(token: MarkGuard.Token?, f: (RpgState, Long) -> Crafting.Result): Buy {
         val blocked = Buy.No("Your hero can't change right now (a restore or another phone). Nothing is lost.")

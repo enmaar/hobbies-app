@@ -19,11 +19,13 @@ import java.io.File
  *   again    the same quote a second time (double tap): AGAIN_REFUSED, nothing written (AGAIN_SAME)
  *   undo     undoes it (UNDO=ok; UNDO_BACK = gold and counts exactly as before the craft)
  *   undo2    a second Undo (UNDO2_REFUSED)
+ *   undostale an Undo for a craft that isn't the last one (ChatGPT F02): UNDOSTALE_REFUSED, nothing written (UNDOSTALE_SAME)
  *   poor     with 0 gold the craft is refused and nothing is written (POOR_REFUSED, POOR_SAME)
  *   pityseed sets one pity counter (EPIC = 2) so the backup carries one
  *   pityclear removes that counter again (after the backup, so the restore must bring it back)
  *   backup   a real backup now: FILE_CRAFTS (the file's craft counter equals the hero's)
- *   restore  restores the newest backup: RESTORE, CRAFTS_BACK
+ *   restore  restores the newest backup: RESTORE, CRAFTS_BACK (the craft refs before it are remembered: a craft after it
+ *            prints CRAFT_NEW_REF = its ref was never used before, ChatGPT F01)
  * Always printed last: CRAFTS, INV, PROBLEM, AUDIT, GOLD, COUNTS.
  */
 object P514Hooks {
@@ -31,6 +33,7 @@ object P514Hooks {
     private var shown: Crafting.Quote? = null
     private var before: Pair<Int, Map<String, Int>>? = null
     private var craftsAtBackup: Int? = null
+    private val seenRefs = HashSet<String>()
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -63,7 +66,11 @@ object P514Hooks {
                     line("CRAFT_GOLD", s0.gold - s1.gold)
                     line("CRAFT_OWNED", (s1.stickers[q.card] ?: 0) == 1)
                     line("LAST_KEPT", s0.stickers.filterValues { it > 0 }.keys.all { (s1.stickers[it] ?: 0) >= 1 })
-                    line("CRAFT_REF", s1.ledger.entries.lastOrNull()?.let { "${it.ref}/${it.cls}" })
+                    val last = s1.ledger.entries.lastOrNull()
+                    line("CRAFT_REF", last?.let { "${it.ref}/${it.cls}" })
+                    line("CRAFT_NEW_REF", last != null && last.cls == Ledger.CRAFT && last.ref !in seenRefs)
+                    s0.ledger.entries.filter { it.cls == Ledger.CRAFT }.forEach { seenRefs += it.ref }
+                    last?.let { seenRefs += it.ref }
                 }
             }
             "again" -> {
@@ -74,10 +81,17 @@ object P514Hooks {
                 line("AGAIN_SAME", st().ledger.seq == s0.ledger.seq && st().gold == s0.gold)
             }
             "undo" -> {
-                line("UNDO", word(store.undoCraft(store.identityToken())))
+                val ref = st().ledger.entries.lastOrNull { it.cls == Ledger.CRAFT }?.ref ?: "none"
+                line("UNDO", word(store.undoCraft(store.identityToken(), ref)))
                 line("UNDO_BACK", before?.let { (g, m) -> st().gold == g && st().stickers.filterValues { it != 0 } == m.filterValues { it != 0 } })
             }
-            "undo2" -> line("UNDO2_REFUSED", store.undoCraft(store.identityToken()) is RpgStore.Buy.No)
+            "undo2" -> line("UNDO2_REFUSED", store.undoCraft(store.identityToken(), st().ledger.entries.lastOrNull { it.cls == Ledger.CRAFT }?.ref ?: "none") is RpgStore.Buy.No)
+            "undostale" -> {
+                val s0 = st()
+                val r = store.undoCraft(store.identityToken(), Crafting.ref(1, "0000000000000000"))
+                line("UNDOSTALE_REFUSED", r is RpgStore.Buy.No)
+                line("UNDOSTALE_SAME", st().ledger.seq == s0.ledger.seq && st().stickers == s0.stickers && st().gold == s0.gold)
+            }
             "poor" -> {
                 val now = System.currentTimeMillis()
                 val keep = st().gold
@@ -108,6 +122,7 @@ object P514Hooks {
                 line("FILE_CRAFTS", h != null && h.cards.crafts == st().cards.crafts && h.cards.pity == st().cards.pity)
             }
             "restore" -> {
+                st().ledger.entries.filter { it.cls == Ledger.CRAFT }.forEach { seenRefs += it.ref }
                 val i = newest()?.let { Backups.inspectFile(it) }
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
                 line("CRAFTS_BACK", st().cards.crafts == craftsAtBackup && st().cards.pity["EPIC"] == 2)

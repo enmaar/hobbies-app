@@ -788,6 +788,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
 
 ## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
-- An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
-- A forced redo of a pity-protected surprise picks again from the current missing list (can differ if cards were gained in between); after 20 newer protections its mark is gone and the redo is a plain duplicate. Neither favours the player nor moves counters.
-- The P5-14 smoke undo/redo of a real surprise is covered by unit tests only (`P514Test.redoOfASurprise...` mirrors `takeBack`); a test calling `Surprises.revokeUndone` directly would be more faithful.
+- (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
+- After 20 newer protections a protected surprise's mark is gone and its redo is a plain duplicate (the frozen card itself is kept in the mark since the ChatGPT closeout, F03). Neither favours the player nor moves counters.
+- An Undo whose craft was folded into the ledger checkpoint (4,000+ entries later) is checked by shape only (ChatGPT F05): the fold keeps seqs, not entries.
