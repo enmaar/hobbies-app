@@ -863,28 +863,18 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
 private fun ShopCard(h: Hero, state: AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var opened by remember { mutableStateOf<List<Sticker>?>(null) }
     fun handle(r: RpgStore.Buy) = when (r) {
-        is RpgStore.Buy.Ok -> { if (r.stickers.isNotEmpty()) opened = r.stickers; state.toast(r.text) }
+        is RpgStore.Buy.Ok -> state.toast(r.text)
         is RpgStore.Buy.No -> state.toast(r.why)
     }
     Section("🛒 Shop · 🪙 ${h.state.gold}") {
         val next = Gear.homes.getOrNull(h.state.home + 1)
         val cost = Gear.homeCost.getOrNull(h.state.home)
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
-        ShopRow("🎴", "Sticker pack", "3 stickers, common to very rare", Gear.PACK_COST) { scope.launch { handle(ctx.rpgStore.buyPack()) } }
+        // P5-14 (D230): the gold-bought random pack is retired; a missing card is crafted from the card book instead.
         ShopRow("❄️", "Streak freeze", "Saves one missed day from punishment", Gear.FREEZE_COST) { scope.launch { handle(ctx.rpgStore.buyFreeze()) } }
         Spacer(Modifier.height(6.dp))
-        Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up.", color = C.Faint, fontSize = 12.sp)
-    }
-    opened?.let { got ->
-        AlertDialog(
-            onDismissRequest = { opened = null },
-            confirmButton = { TextButton(onClick = { opened = null }) { Text("Nice!") } },
-            title = { Text("🎴 Your pack") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { got.forEach { StickerCard(it, owned = 1, wide = true) } } },
-            containerColor = C.Surface,
-        )
+        Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up. Missing a card? Craft it in your card book.", color = C.Faint, fontSize = 12.sp)
     }
 }
 
