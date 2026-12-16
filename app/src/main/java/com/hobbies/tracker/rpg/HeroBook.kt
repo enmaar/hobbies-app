@@ -65,6 +65,16 @@ class HeroBook(
     /** Taken by a reward round BEFORE it reads the history: every round gets its own, increasing number. */
     fun readTick(): Long = ticks.incrementAndGet()
 
+    // P5-09+10 ChatGPT F03: when the last companion fall was written, on the same counter (under the lock, inside [update]).
+    // A round whose [readTick] is older read the titles before that fall and leaves it to a later round.
+    private val lifeTick = java.util.concurrent.atomic.AtomicLong()
+
+    /** Called under the lock, inside [update], when a companion's life story is written by a confirm. */
+    fun noteLife() { lifeTick.set(ticks.incrementAndGet()) }
+
+    /** True when a round that read at [tick] may judge the companions' falls (no fall written since its read). */
+    fun lifeReadAfter(tick: Long): Boolean = lifeTick.get() < tick
+
     /**
      * Called (under the lock, inside [update]) by a round for the surprises it pays, with ITS OWN [readTick]: what counts
      * is whose history read came first, not who paid first (internal review A-F1: a round that read the log before an
@@ -86,7 +96,16 @@ class HeroBook(
     // ------------------------------------------------------------------ load (finding 3)
 
     private fun load(): RpgState {
-        val st = runCatching { decode(file.readText()) }.getOrDefault(RpgState())
+        val st = runCatching { decode(file.readText()) }.getOrElse { e ->
+            // Bug Check dry run (D380): a hero file that exists but can't be read is copied aside, byte for byte, before
+            // anything can write a new hero over it, and reported (no contents), so it can still be recovered.
+            if (file.exists()) runCatching {
+                File(dir, "rpg_state.unreadable-${clock()}.json").let { aside -> if (!aside.exists()) file.copyTo(aside) }
+            }.onFailure { report("hero load copy", it) }
+            // Review fix: only the error's kind is reported (a decode message can quote part of the file).
+            if (file.exists()) report("hero load", IllegalStateException("hero file unreadable (${e::class.simpleName})"))
+            RpgState()
+        }
         return cleanStickers(st)
     }
 
@@ -233,7 +252,7 @@ class HeroBook(
         // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
         // P5-11 (D336): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
         // P5-11 ChatGPT F02: the count difference is reconciled HERE, in the same protected write (before it is published).
-        val composed = s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id))
+        val composed = s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable, sameHero = s.identity.empty || kept.id == s.identity.id), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id))
         val noted = Cards.note(composed, clock())
         Cards.reconciled(composed.cards, noted.cards).takeIf { it > 0L }?.let { report("card records", IllegalStateException("reconciled on replace: $it")) }
         try { replaceLocked(noted, "recovery", imported = true) } catch (e: Exception) {
