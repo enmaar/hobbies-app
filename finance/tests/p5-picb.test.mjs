@@ -461,6 +461,11 @@ test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the la
       const f2 = fakeOpenAI({ status: 400 });
       const held = await rehearse({ db: await j2.as("fin_gateway"), apiKey: KEY, fetchImpl: f2.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap2, env: labEnv });
       eq(held.pictures.length, 0, "a refusal is held: no picture"); eq(f2.calls.length, 1, "and the run stops after one request");
+      // A rerun after the hold: the held try is still open, so the run stops before asking anything (review 9.1/9.1).
+      const db2 = await j2.as("fin_gateway");
+      eq(await earlierRun(db2, 1), "open", "a held try from an earlier run is open");
+      const again2 = await rehearse({ db: db2, apiKey: KEY, fetchImpl: f2.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap2, env: labEnv });
+      eq(again2.pictures.length + again2.results.length, 0, "the rerun stops at once"); eq(f2.calls.length, 1, "and sends nothing");
     } finally { await j2.close(); }
     // A rerun after a stopped run (the real rehearsal, 2026-12-16): picture 1 used both tries in run 1 (pictures judged
     // empty), so run 2 skips it (its bytes live only in run 1's log), never asks or pays for it again, and continues.
@@ -474,9 +479,9 @@ test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the la
       const go = () => rehearse({ db: db3, apiKey: KEY, fetchImpl: f3.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap3, env: labEnv });
       const r1 = await go();
       eq(r1.pictures.length, 0, "run 1: picture 1 failed twice"); eq(f3.calls.length, 2, "run 1: two requests, then it stops");
-      eq(await earlierRun(db3, 1), "both tries used, try 2 brought a picture", "picture 1 is finished"); eq(await earlierRun(db3, 2), null, "picture 2 never ran");
+      eq(await earlierRun(db3, 1), "both tries used; a picture was booked, its bytes are in that run's output", "picture 1 is finished"); eq(await earlierRun(db3, 2), null, "picture 2 never ran");
       const r2 = await go();
-      eq(r2.results[0].answer, "EARLIER_RUN", "run 2 skips picture 1"); eq(r2.pictures.map((p) => p.n).join(), "2,3,4", "and delivers 2-4");
+      eq(r2.results[0].answer, "EARLIER_RUN", "run 2 skips picture 1"); eq(r2.skipped.join(), "1", "and says so"); eq(r2.results[0].charged, null, "not billed by this run"); eq(r2.pictures.map((p) => p.n).join(), "2,3,4", "and delivers 2-4");
       eq(f3.calls.length, 5, "three new requests, none for picture 1");
       await go();
       eq(f3.calls.length, 5, "a third run sends nothing");

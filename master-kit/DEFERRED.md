@@ -619,6 +619,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   mismatch is released with the reason "documented free refusal" though nothing was sent (own reason text would read
   better); `rehearse()` keeps bytes in memory only, so the lab wiring PR must save each picture (log/artifact) as it
   arrives. | P5-PICb2 (rehearsal bytes: the lab PR) | Open
+- **P5-PICb1 rehearsal fix (reviews 9.1 / 9.1), lows:** (1) pre-existing (D318): the cut-out check looks at the corners,
+  the one-pixel border and "some solid pixel"; an opaque box inside a one-pixel transparent frame would pass
+  (`clearPixels` is unused): add a minimum clear share or a wider clear margin before P5-PICb2's real routes. (2) The
+  rehearsal skips a picture whose try 1 booked a picture and has no try 2 (conservative: at worst one try 2 unused); no
+  test builds that exact state. (3) No test for a rerun after a crash with an expired RESERVED attempt (`rehearse()` now
+  sweeps first, the same call `runBatch` makes). | P5-PICb2 | Open
 - **P5-PICb1 ChatGPT closeout (7.6, F01-F06 fixed; internal verify 9.2 / 9.2), known limits:** (1) a non-zero
   `output_tokens_details.text_tokens` (text output, reported for some image models) has no price on these routes, so such
   an answer is HELD for reconciliation: before the paid rehearsal, check a real answer's usage shape; a text-output price
