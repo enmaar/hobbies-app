@@ -91,29 +91,30 @@ of the same key, a removed line is retired (kept as retired so a bookmarked memo
 
 ## 2. Companion lines by form (P5-08, 4 forms, D222)
 
-Form 1 has no words (an action in italics), form 2 single words, forms 3 and final short phrases. `{companion}` is the
-name; actions are shown as small text under the creature.
+Speech grows with the form (owner idea 2026-12-16, P6-04a): form 1 = a small action and one word, form 2 = short broken
+sentences, form 3 = normal short sentences, final form = speaks very well. `{companion}` is the name; an action part
+(`*...*`) is shown in italics under the creature.
 
 | key | form | context | line |
 |---|---|---|---|
-| `cmp.f1.open.1` | 1 | open | *{companion} pushes its nose into your hand.* |
-| `cmp.f1.progress.1` | 1 | progress | *{companion} hops once, ears up.* |
-| `cmp.f1.boss.1` | 1 | boss | *{companion} peers out from behind {hero}'s boots.* |
-| `cmp.f1.quiet.1` | 1 | quiet | *{companion} curls up and sleeps.* |
-| `cmp.f2.open.1` | 2 | open | "Road?" |
-| `cmp.f2.progress.1` | 2 | progress | "More." |
-| `cmp.f2.boss.1` | 2 | boss | "Gone." *{companion} sniffs where it fell.* |
-| `cmp.f2.quiet.1` | 2 | quiet | "Sleep." |
+| `cmp.f1.open.1` | 1 | open | *{companion} pushes its nose into your hand.* "Road?" |
+| `cmp.f1.progress.1` | 1 | progress | *{companion} hops once, ears up.* "More!" |
+| `cmp.f1.boss.1` | 1 | boss | *{companion} peers out from behind {hero}'s boots.* "Gone?" |
+| `cmp.f1.quiet.1` | 1 | quiet | *{companion} curls up.* "Sleep." |
+| `cmp.f2.open.1` | 2 | open | "Road long. We walk. Together." |
+| `cmp.f2.progress.1` | 2 | progress | "Good step. More steps!" |
+| `cmp.f2.boss.1` | 2 | boss | "Big one fall down. We strong now." |
+| `cmp.f2.quiet.1` | 2 | quiet | "Sleep now. I stay." |
 | `cmp.f3.open.1` | 3 | open | "Something stirs to the east. Let it come." |
 | `cmp.f3.progress.1` | 3 | progress | "Good. I felt that in my bones." |
 | `cmp.f3.boss.1` | 3 | boss | "It was afraid of us at the end. Did you see?" |
 | `cmp.f3.quiet.1` | 3 | quiet | "I'll watch. Sleep." |
-| `cmp.final.open.1` | final | open | "The road bends to us now. Walk." |
-| `cmp.final.progress.1` | final | progress | "Every step you take, I remember." |
-| `cmp.final.boss.1` | final | boss | "Another shadow ended. There will be more. We'll be here." |
-| `cmp.final.finish.1` | final | finish | "{title} made me what I am. I will not forget it." |
-| `cmp.final.quiet.1` | final | quiet | "Rest. Nothing walks near while I'm awake." |
-| `cmp.sanctuary.1` | final, in the sanctuary (P5-09) | open | "This is a good place. Go on without me; I'll be here." |
+| `cmp.final.open.1` | final | open | "The road bends toward us now, and I have learned to love its long silences. Walk, and I walk with you." |
+| `cmp.final.progress.1` | final | progress | "Every step you take, I remember. They are the stones my whole life is built on." |
+| `cmp.final.boss.1` | final | boss | "Another shadow ended, and it went into the dark less afraid. There will be more. We will meet them all." |
+| `cmp.final.finish.1` | final | finish | "{title} made me what I am. Whatever the road holds next, I will carry this tale to the end." |
+| `cmp.final.quiet.1` | final | quiet | "Rest now. Nothing walks near while I keep watch, and I have never grown tired of watching." |
+| `cmp.sanctuary.1` | final, in the sanctuary (P5-09) | open | "This is a good place to grow old in. Go on without me; I will be here, remembering every road we shared." |
 
 ---
 
@@ -205,6 +206,7 @@ Memory recall lines (a character mentioning one remembered moment, at most one p
 | `talk.silent.drive` | car/bedtime/quiet hours | (no line shown) |
 | `talk.empty` | no visible facts yet | The road hasn't told us much yet. Walk with me. |
 | `talk.future` | any question about locked content | Some things you only learn by walking. |
+| `legend.prologue.1` | the "Tell me an old story" bubble (P6-04a) | It is told that {hero} once walked through the tale of {title} and came out the other side changed. |
 
 ---
 
@@ -214,7 +216,7 @@ A made-up hero **Ilse** (temperament curious, role companion) with companion **C
 after the side adventure of the invented title *Nine Bells* was finished at bedtime and the screen is opened the next
 morning:
 
-> *Cinder pushes his nose into the bell rope you left on the table.* "Bell."
+> "Road long. We walk. Together."
 > **Ilse:** So that is how *Nine Bells* ends. I'll be thinking about it for days.
 > **[What happens next?]**
 > **Ilse:** The road doesn't say, and neither will I. We find out together.

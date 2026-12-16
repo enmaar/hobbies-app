@@ -90,6 +90,7 @@ import java.io.File
  *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
+ *   P6-04a: test_p604a on | off | get | get:awake | get:silent (see P604aHooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
@@ -172,6 +173,8 @@ object TestHooks {
         val p606p = intent.getStringExtra("test_p606p")
         // Its own small path: the shared handler below is at the JVM method size limit.
         if (p606p != null) { regionsHook(c.applicationContext, p606p); return }
+        // P6-04a: characters talk on the Hero screen (see P604aHooks). Its own small path, like the ones above.
+        intent.getStringExtra("test_p604a")?.let { talkHook(c.applicationContext, it); return }
         // P6-07p: the sanctuary, memorial and expedition grounds proof (see P607pHooks).
         val p607p = intent.getStringExtra("test_p607p")
         if (p607p != null) { sanctuaryHook(c.applicationContext, p607p); return }
@@ -444,6 +447,18 @@ object TestHooks {
             kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
                 ?: out.append("STARTUP=still running\n")
             runCatching { P606pHooks.step(arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P6-04a: the characters' talk hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun talkHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P604aHooks.step(app, arg, out) }
                 .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
         }

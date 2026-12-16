@@ -87,6 +87,7 @@ fun LazyListScope.homeItems() {
     item { BarCard() }
     item { RewardBarCard() }
     item { GameMasterCard() }
+    if (TalkSwitch.offered) item { CharacterTalkCard() }
 }
 
 /** B14: the Continue bar: where it shows and how big. These choices stay on this phone (not in backups or sync). */
