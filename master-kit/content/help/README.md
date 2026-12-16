@@ -37,11 +37,11 @@ Release texts (privacy policy, release notes, store listing) are in [`../release
 - **Private habits are described plainly but discreetly** (see open choice H1 below): the help explains how the
   feature works, never anyone's actual use of it.
 
-## Open owner choices (asked on decision cards in the thread)
+## Owner choices (decided 2026-12-16)
 
-- **H1 (privacy):** how openly public texts (store listing, release notes) name the private habits. Help pages inside
-  the app name them plainly; the public texts use "private habits (like prayer or gym visits)" until the owner picks.
-- **H2 (taste):** the voice of the help: warm and cozy with a light game touch (drafted), or plain and neutral.
+- **H1 (privacy), owner card 2026-12-16 07:41 UTC: A.** In-app help names prayer and gym visits plainly; public texts
+  (release notes, store listing) say "private habits" without naming them.
+- **H2 (taste), owner card 2026-12-16 07:41 UTC: A.** Warm and cozy voice with a light game touch (as drafted).
 
 ## Before wiring in (checklist for the P7-10 build)
 

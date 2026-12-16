@@ -22,7 +22,9 @@ import java.net.URI
 /** B19 closeout F03: the same network safeguards on every Quick add look-up, including the search by name. */
 class QuickAddNetSafetyTest {
     private class Recorder(val answer: (String) -> String) : Fetch {
-        val asked = mutableListOf<String>()
+        // Thread-safe: Metadata.search asks its sources at the same time on IO threads. A plain list could fail one
+        // recording (and with it that source's answer) when two threads add at once.
+        val asked: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
         override fun get(url: String): String { asked += url; return answer(url) }
         override fun post(url: String, body: String): String { asked += url; return answer(url) }
     }

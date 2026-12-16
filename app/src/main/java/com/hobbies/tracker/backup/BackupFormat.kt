@@ -131,9 +131,20 @@ import java.security.MessageDigest
  *   0 until then). A format-22 app would drop them without a word (renames and waiting clips lost), so the version goes up
  *   and those apps refuse the file. v1–v22 files still restore exactly (empty fields are not written) and mean "no
  *   companions yet": the next round makes the rollout again (after its own checked safety copy), all baseline, no clips.
+ *   P5-09 + P5-10 (D218, D219, D224) fill the two v23 fields reserved for them, `companions[*].life` (`cml:<item>:<n>`
+ *   fell / revived) and `stable.giftsFrom`, without a new number (v24 below keeps them as they are): the first v23 app already refuses a file carrying either
+ *   ("from a newer version of Hobbies", [com.hobbies.tracker.rpg.Companions.problem]), so no older app drops them silently.
+ *   Expedition gifts are ordinary claims (`exp:<log>`) and ledger entries (class "companion").
+ * - v24 (P5-11, D225–D228, D335, D336, owner GO 2026-12-15): the same layout; the hero may carry `cards` (the card book:
+ *   rollout time, `legacy` counts, per-copy `acq` records, `used` lines, folded counts, milestone entitlements
+ *   `ent:card:…` with their derived `crd_` cards, catalog lines, favourites / revealed / spoiler fields and the switched-off
+ *   milestone stamp). A format-23 app would drop it without a word (provenance lost, and a milestone grant could later
+ *   look unexplained), so the version goes up and those apps refuse the file. v1–v23 files still restore exactly (an
+ *   empty book is not written) and mean "cards not rolled out yet": the next round rolls out again after its own checked
+ *   safety copy (back-filled from that file's ledger, the rest legacy). Sticker ids and counts never change.
  */
 object BackupFormat {
-    const val CURRENT = 23
+    const val CURRENT = 24
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -471,6 +482,12 @@ object BackupCheck {
         hero?.let { com.hobbies.tracker.rpg.Companions.problem(it.stable) }?.let {
             return Inspection.Problem("The companions in this backup are damaged: $it.")
         }
+        // P5-11: the card book must be valid, and only a format-24 (or newer) file can carry one (strict: an older format
+        // with cards is not a file any Hobbies made).
+        hero?.let { com.hobbies.tracker.rpg.Cards.problem(it) }?.let {
+            return Inspection.Problem("The cards in this backup are damaged: $it.")
+        }
+        if (hero != null && !hero.cards.empty && data.version < 24) return Inspection.Problem("The cards in this backup are damaged: cards in a format ${data.version} file.")
         // P4-12a (D153): the picture manifest must be whole and valid, or nothing is restored.
         val pictures = try { BackupFormat.libraryOf(data) } catch (e: Exception) {
             return Inspection.Problem("The pictures list in this backup is damaged.")

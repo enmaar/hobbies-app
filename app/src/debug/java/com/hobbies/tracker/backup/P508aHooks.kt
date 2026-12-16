@@ -56,7 +56,7 @@ object P508aHooks {
                 item = null
                 oldPick?.let { id -> repo.get(id)?.let { repo.moveTo(it.id, Place.NOW) } }
                 oldPick = null
-                store.updateForTest { st -> st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0)) }
+                store.updateForTest { st -> st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0)) }
                 store.companionCopyFor = null
             }
             cmd == "failcopy" -> { store.companionCopyFor = null; store.failNextCompanionCopyForTest = true }
@@ -94,14 +94,15 @@ object P508aHooks {
                 line("FILE_SAME", h != null && mark == fp(store.state.value))
                 line("OLDER_APP_REFUSES", f != null && runCatching { BackupCheck.inspect(f.readText(), true, current = 22) !is Inspection.Ok }.getOrDefault(false))
             }
-            cmd == "touch" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0)) }
+            cmd == "touch" -> store.updateForTest { st -> st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0)) }
             cmd == "oldrestore" -> {
                 // AC12: a save from before the rollout (format 22, no companions) restored through the real restore engine.
                 val i = newest()?.let { Backups.inspectFile(it) } as? Inspection.Ok
                 val data = i?.data
                 val hero = data?.rpg?.let { BackupFormat.decodeHero(it) }
                 if (data == null || hero == null) line("OLD_RESTORE", "no-file") else {
-                    val bare = hero.copy(stable = hero.stable.copy(companions = emptyMap(), companionsFrom = 0))
+                    // (P5-11 merged: a format-22 save has no card book either.)
+                    val bare = hero.copy(cards = com.hobbies.tracker.rpg.CardBook(), stable = hero.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0))
                     val canon = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
                     val old = BackupFormat.seal(data.copy(version = 22, rpg = canon.encodeToJsonElement(com.hobbies.tracker.rpg.RpgState.serializer(), bare), checksum = null))
                     val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok

@@ -182,9 +182,10 @@ object NextReward {
         val unit = unitOf(i, kind)
         val reward = "${n * 10} % loot from ${Rpg.shortTitle(i.title)}"
         val key = "boss:${i.id}"
-        if (b.run > 1) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
         val (conf, source) = confidenceOf(i, kind)
+        // An unknown length is said first (also on a replay), so the line names the real reason (DEFERRED P5-02a r2 A 1).
         if (conf == Confidence.UNKNOWN) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null)
+        if (b.run > 1) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
         fun dropsAt(k: Int): Int = Rpg.boss(advance(i, kind, k), null, run).drops
         // Safety: the same rule must give today's drops at k = 0, or we don't trust the search (no number).
         if (dropsAt(0) != b.drops) return Candidate(key, "👹", reward, null, unit, Confidence.UNKNOWN, null, unsure = true)
