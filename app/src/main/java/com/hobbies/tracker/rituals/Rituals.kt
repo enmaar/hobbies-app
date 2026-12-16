@@ -17,9 +17,9 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * P7-02 proof (Hobbies Test only): gentle rituals ("manga after dinner"), explainable nudges, a forgiving return and a
- * tiny "minimum adventure". Pure rules: no Android, no clock of its own, no writes. The proof page and the unit tests
- * feed it the owner's items and logs (read only) plus a clock, and it answers what it WOULD do and why.
+ * P7-02 (proof P7-02p, build 2026-12-16): gentle rituals ("manga after dinner"), explainable nudges, a forgiving return
+ * and a tiny "minimum adventure". Pure rules: no Android, no clock of its own, no writes. [RitualEngine] feeds it the
+ * owner's items and logs (read only) plus the clock, saves its answer in the phone-only file and posts at most one nudge.
  *
  * Rules (design P7-01-02 §3 + AC7–AC9, defaults of D274 option A):
  *  - a ritual = one hobby moment + chosen weekdays + a time window (the place context is "never while driving", always on);
@@ -65,14 +65,19 @@ object Rituals {
         val on: Boolean = true,
         val ignores: Int = 0,
         val paused: Boolean = false,
+        /** The game day it was made (P7-02p final review): days before it never count as "missed". */
+        val createdDay: LocalDate? = null,
     ) {
         val active: Boolean get() = on && !paused
     }
 
     /** What happened to one nudge; kept in the proof's memory only. */
     enum class Outcome { SHOWN, OPENED, LOGGED, NOT_TODAY, IGNORED }
-    /** [shown] = false for an in-app "Not today" given before any nudge came: it quiets that ritual only. */
-    data class Nudged(val day: LocalDate, val key: String, val at: Long, val outcome: Outcome, val shown: Boolean = true)
+    /**
+     * [shown] = false for an in-app "Not today" given before any nudge came: it quiets that ritual only.
+     * [inApp] = the nudge was an in-app card (notifications off); it is recorded only when the card was really drawn.
+     */
+    data class Nudged(val day: LocalDate, val key: String, val at: Long, val outcome: Outcome, val shown: Boolean = true, val inApp: Boolean = false)
 
     data class State(val rituals: List<Ritual> = emptyList(), val nudges: List<Nudged> = emptyList()) {
         fun lastNudgeDay(): LocalDate? = nudges.maxOfOrNull { it.day }
@@ -113,8 +118,13 @@ object Rituals {
 
     // ---------- keys and creation ----------
 
-    /** A new local ritual key from [seed] (the proof uses the label + time; the real build would use SecureRandom). */
+    /** A ritual key from [seed] (deterministic; unit tests and the practice fortnight). */
     fun keyFor(seed: String): String = "rit_" + MessageDigest.getInstance("SHA-256").digest(seed.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+
+    private val random = java.security.SecureRandom()
+
+    /** A new local ritual key, `rit_<32 hex>` from SecureRandom (minted once on this phone; never on the wire). */
+    fun newKey(): String = "rit_" + ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
     val KEY = Regex("^rit_[0-9a-f]{32}$")
 
@@ -161,12 +171,17 @@ object Rituals {
         logs.filter { it.moment == moment && real(it) }.maxOfOrNull { it.at }
             ?.let { java.time.temporal.ChronoUnit.DAYS.between(DayRules.gameDay(it, zone), today) }
 
-    /** The ritual's own days between the last real log of its moment and [today] (both left out); null = never logged. */
-    fun missedDays(r: Ritual, logs: List<LogEntry>, today: LocalDate, zone: ZoneId): Int? {
+    /**
+     * The ritual's own days between the last real log of its moment and [today] (both left out); null = never logged.
+     * Days before the ritual was made ([Ritual.createdDay]) and days the owner said "Not today" ([skipped]) never count
+     * (P7-02p final review: no "welcome back" on a ritual made today).
+     */
+    fun missedDays(r: Ritual, logs: List<LogEntry>, today: LocalDate, zone: ZoneId, skipped: Set<LocalDate> = emptySet()): Int? {
         val last = logs.filter { it.moment == r.moment && real(it) }.maxOfOrNull { DayRules.gameDay(it.at, zone) } ?: return null
         var n = 0
         var d = last.plusDays(1)
-        while (d < today) { if (d.dayOfWeek in r.days) n++; d = d.plusDays(1) }
+        r.createdDay?.let { if (it > d) d = it }
+        while (d < today) { if (d.dayOfWeek in r.days && d !in skipped) n++; d = d.plusDays(1) }
         return n
     }
 
@@ -194,7 +209,7 @@ object Rituals {
         var best: Pair<Hold, Ritual>? = null
         for (r in active.sortedBy { it.startMin }) {
             val hold = holdFor(r, s, w, mins, day)
-            if (hold == null) return nudge(r, w)
+            if (hold == null) return nudge(r, w, s)
             if (best == null || rank(hold) > rank(best.first)) best = hold to r
         }
         // Review A9: a later window of another ritual is the more useful answer than "already done" of the first.
@@ -222,9 +237,10 @@ object Rituals {
         else -> null
     }
 
-    private fun nudge(r: Ritual, w: World): Decision.Nudge {
+    private fun nudge(r: Ritual, w: World, s: State): Decision.Nudge {
         val st = step(r.moment, w.items)!!
-        val back = (missedDays(r, w.logs, w.gameDay, w.zone) ?: 0) >= RETURN_MISSED
+        val skipped = s.nudges.filter { it.key == r.key && it.outcome == Outcome.NOT_TODAY }.map { it.day }.toSet()
+        val back = (missedDays(r, w.logs, w.gameDay, w.zone, skipped) ?: 0) >= RETURN_MISSED
         val title = if (back) "Welcome back" else what(r.moment).replaceFirstChar { it.uppercase() }
         val text = if (back) "No catching up needed. ${st.text} is plenty." else "${st.text}. That's all it takes."
         val why = "You chose: ${what(r.moment)} ${r.label}."
@@ -238,8 +254,21 @@ object Rituals {
     fun decideAndMark(s: State, w: World): Pair<Decision, State> {
         val d = decide(s, w)
         if (d !is Decision.Nudge) return d to s
+        // P7-02p final review: an in-app card is recorded only when it is really drawn ([markInApp]), so days with the
+        // app closed never count as ignored nudges.
+        if (d.inAppOnly) return d to s
         return d to s.copy(nudges = s.nudges + Nudged(w.gameDay, d.ritual.key, w.now, Outcome.SHOWN))
     }
+
+    /** The in-app card for [d] was drawn: record it (once a day) so it counts like a posted nudge. */
+    fun markInApp(s: State, d: Decision.Nudge, w: World): State =
+        if (s.nudgedOn(w.gameDay)) s else s.copy(nudges = s.nudges + Nudged(w.gameDay, d.ritual.key, w.now, Outcome.SHOWN, inApp = true))
+
+    /** Today's in-app card that was drawn and not yet answered (shown again after a restart: the same suggestion, AC8). */
+    fun openInApp(s: State, day: LocalDate): Nudged? = s.nudges.firstOrNull { it.day == day && it.inApp && it.outcome == Outcome.SHOWN }
+
+    /** Keeps the record short: nudges older than [keepDays] game days are dropped (they are settled long before). */
+    fun trimmed(s: State, today: LocalDate, keepDays: Long = 60): State = s.copy(nudges = s.nudges.filter { it.day >= today.minusDays(keepDays) })
 
     // ---------- feedback ----------
 

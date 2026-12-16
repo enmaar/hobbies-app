@@ -142,7 +142,7 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** D375: the paid picture packs, checked and shown read-only (Hobbies Test only). */
     PAID_PREVIEW("paidpreview", "Paid pictures preview", Icons.Outlined.Palette, Color(0xFFE3A58B)),
     /** P7-02 proof: rituals, gentle nudges and the minimum adventure (Hobbies Test only, never drawn in the real app). */
-    RITUALS("rituals", "Rituals (proof)", Icons.Outlined.Schedule, Color(0xFFFFB454)),
+    RITUALS("rituals", "Rituals", Icons.Outlined.Schedule, Color(0xFFFFB454)),
 
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8));
@@ -325,7 +325,11 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.SCROLL -> item { ScrollCatcherSection(s, state) }
 
-                SettingsPage.NOTIFICATIONS -> item { ReleaseSettingsCard(state, onOpenReleases = onReleases) }
+                SettingsPage.NOTIFICATIONS -> {
+                    item { ReleaseSettingsCard(state, onOpenReleases = onReleases) }
+                    // P7-02 (D274 A): rituals are off until the owner makes one.
+                    item { HCard(padding = PaddingValues(Space.xxs)) { NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals", "Gentle nudges you choose yourself: at most one a day, off until you make one") { onOpen(SettingsPage.RITUALS) } } }
+                }
 
                 SettingsPage.APPS -> {
                     item { ConnectedOverview(s) }
@@ -355,7 +359,6 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
                             NavRow(SettingsPage.VILLAGE.icon, SettingsPage.VILLAGE.tint, "Village test", "P6-05p walkable village look (Hobbies Test only)") { onOpen(SettingsPage.VILLAGE) }
-                            NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals (proof)", "P7-02 gentle reminders you choose, read only (Hobbies Test only)") { onOpen(SettingsPage.RITUALS) }
                             NavRow(SettingsPage.CINEMA.icon, SettingsPage.CINEMA.tint, "Cinematic proof", "P6-02/03 scenes, vault reveal and readers (Hobbies Test only)") { onOpen(SettingsPage.CINEMA) }
                             NavRow(SettingsPage.STORY_ENGINE.icon, SettingsPage.STORY_ENGINE.tint, "Story engine proof", "P6-01 plan, write (mock), finish, read (Hobbies Test only)") { onOpen(SettingsPage.STORY_ENGINE) }
                             NavRow(SettingsPage.CHARACTERS.icon, SettingsPage.CHARACTERS.tint, "Characters proof", "P6-04 local talk, questions and memories (Hobbies Test only)") { onOpen(SettingsPage.CHARACTERS) }
@@ -380,7 +383,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.SANCTUARY -> if (BuildConfig.IS_TEST) sanctuaryProofItems() else Unit  // P6-07p: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
-                SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
+                SettingsPage.RITUALS -> ritualsItems()  // P7-02: Settings › Notifications › Rituals
             }
         }
     }

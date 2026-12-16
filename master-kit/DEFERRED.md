@@ -771,6 +771,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
 - The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
 - D274 decided A (owner, 2026-12-16): no more card needed.
+- **Done in the P7-02 build:** the three final-review lows below (createdDay + Not-today days, in-app recorded only when drawn, settle before acting), SecureRandom keys, saved state (AC8).
 - Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
 - Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
 - Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.

@@ -7,7 +7,7 @@ package com.hobbies.tracker.ui.screens
  */
 object SettingsRoutes {
     val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about", "design", "artlab", "pictures", "genqueue", "workshop", "privatebox", "habits", "cinema", "storyengine", "characters", "paidpreview", "rituals", "village", "regions", "sanctuary")
-    private val testOnly = setOf("design", "artlab", "pictures", "genqueue", "privatebox", "cinema", "storyengine", "characters", "paidpreview", "rituals", "village", "regions", "sanctuary")
+    private val testOnly = setOf("design", "artlab", "pictures", "genqueue", "privatebox", "cinema", "storyengine", "characters", "paidpreview", "village", "regions", "sanctuary")
 
     /**
      * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =

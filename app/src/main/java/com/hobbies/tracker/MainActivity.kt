@@ -2,6 +2,7 @@
 
 package com.hobbies.tracker
 
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
@@ -156,6 +157,11 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val id = intent.getLongExtra(EXTRA_ITEM, -1)
         if (id > 0) pendingItem = id
+        // P7-02: a ritual nudge was tapped: counts as answered (never as ignored). Only a well-formed local key.
+        intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)?.takeIf { com.hobbies.tracker.rituals.Rituals.KEY.matches(it) }?.let { k ->
+            intent.removeExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)
+            lifecycleScope.launch { runCatching { com.hobbies.tracker.rituals.RitualEngine.opened(applicationContext, k) } }
+        }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
             it == "week" || it == "library" || it == "releases" || it == "habits" || (it == "yearproof" && BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)

@@ -88,7 +88,7 @@ import java.io.File
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
  *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
- *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
+ *   P7-02: test_p702 <steps> (ritual engine: reset, load, sample, day:, clock:, drive:, notify:, add:, fire, inapp, nottoday, opened, resume, off, remove, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
@@ -155,7 +155,7 @@ object TestHooks {
         if (p605p != null) { villageHook(c.applicationContext, p605p); return }
         // P6-10 proof: the year in review page, read only (see P610Hooks).
         val p610 = intent.getStringExtra("test_p610")
-        // P7-02 proof: the Rituals page's controller (see P702Hooks).
+        // P7-02: the ritual engine and its phone-only file (see P702Hooks).
         val p702 = intent.getStringExtra("test_p702")
         // D375: the paid picture preview page, read only (see P5PaidHooks).
         val p5paid = intent.getStringExtra("test_p5paid")
