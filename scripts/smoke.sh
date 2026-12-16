@@ -2682,6 +2682,78 @@ echo "P5-08p device checks failed: $p508p_fail"
 crashes=$((crashes + p508p_fail))
 
 fi
+if smoke_want "P6-10"; then
+step "P6-10 year in review proof: twelve lanterns, yearly goals, tales and a share preview, read only (Hobbies Test only)"
+# Debug-only proof page (route yearproof, open from Stats). It only reads the history: these checks prove the numbers
+# equal the underlying records (B42-T02), measured and estimated stay apart, tales and the share preview hold no ids or
+# notes, the save is unchanged after viewing (same fingerprint), Motion Off is still, and +1 still works. Screenshots and
+# a recording use the made-up demo year only (no owner data in a public log).
+p610_fail=0
+p610() { if [ "$2" = "$3" ]; then echo "P6-10 ok: $1"; else echo "P6-10 FAILED: $1 (got '$2', expected '$3')"; p610_fail=$((p610_fail + 1)); fi; }
+year_route() { timeout 60 adb shell am start -W -n $ACT --es open_route yearproof > /dev/null; sleep "${1:-5}"; }
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+# The motion level is worked out once a minute: restart the app so it sees the animations switched on again at once.
+adb shell am force-stop $PKG
+hook --es test_ui set: > /dev/null
+fp0=$(fp)
+# The real (emulator) history first: whatever it holds, the year's totals equal its records.
+r=$(hook --es test_p610 set:demo=0,year=0,month=0)
+p610 "the Hobbies Test may show the page" "$(val "$r" ALLOWED)" "true"
+p610 "my history: the year total equals the months and the records ($(val "$r" TOTAL))" "$(val "$r" MONTH_SUM):$(val "$r" LOG_SUM)" "$(val "$r" TOTAL):$(val "$r" TOTAL)"
+p610 "my history: measured minutes equal the timer and linked-app records" "$(val "$r" MEASURED)" "$(val "$r" MEASURED_LOGS)"
+p610 "my history: tales and share hold no titles, ids or notes" "$(val "$r" TALE_CLEAN):$(val "$r" SHARE_CLEAN):$(val "$r" SHARE_NOTES_OFF)" "true:true:true"
+year_route 5
+r=$(hook --es test_p610 get)
+p610 "my history: the page shows the same total" "$(val "$r" SHOWN_TOTAL)" "$(val "$r" TOTAL)"
+# The made-up demo year (last calendar year: a whole year, so every kind is in it).
+last=$(( $(adb shell date +%Y | tr -d '\r') - 1 ))
+r=$(hook --es test_p610 "set:demo=1,year=$last,month=0,parts=TOTALS+MOMENTS+FINISHED+FAVOURITES")
+p610 "demo: year $last" "$(val "$r" YEAR):$(val "$r" DAYS | cut -d/ -f1)" "$last:$(val "$r" DAYS | cut -d/ -f2)"
+p610 "demo: the year total equals the months and the records ($(val "$r" TOTAL))" "$(val "$r" MONTH_SUM):$(val "$r" LOG_SUM)" "$(val "$r" TOTAL):$(val "$r" TOTAL)"
+p610 "demo: measured and estimated both there and apart" "$([ "$(val "$r" MEASURED)" -gt 0 ] && [ "$(val "$r" ESTIMATED)" -gt 0 ] && echo yes || echo "$(val "$r" MEASURED)/$(val "$r" ESTIMATED)")" "yes"
+p610 "demo: 5 first finishes, 1 replay, 1 typed in" "$(val "$r" FIRSTS):$(val "$r" REPLAYS):$(val "$r" IMPORTED)" "5:1:1"
+p610 "demo: the monthly tales hold no title or id" "$(val "$r" TALE_CLEAN)" "true"
+p610 "demo: measured minutes equal the timer and linked-app records" "$(val "$r" MEASURED)" "$(val "$r" MEASURED_LOGS)"
+p610 "demo: share preview without ids or notes (notes off by default)" "$(val "$r" SHARE_CLEAN):$(val "$r" SHARE_NOTES_OFF):$(val "$r" NOTES_IN_SHARE)" "true:true:0"
+year_route 5
+a=$(hook --es test_p610 get); sleep 3; b=$(hook --es test_p610 get)
+p610 "the year path is painted while the page is open" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 10 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
+p610 "all twelve lanterns of the demo year are lit" "$(val "$b" LIT)" "12"
+p610 "the page shows the demo total" "$(val "$b" SHOWN_TOTAL)" "$(val "$b" TOTAL)"
+r=$(hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES+NOTES)
+p610 "the demo note appears only once My notes is switched on, still without ids" "$(val "$r" NOTES_IN_SHARE):$(val "$r" SHARE_CLEAN)" "1:true"
+hook --es test_p610 set:parts=TOTALS+MOMENTS+FINISHED+FAVOURITES > /dev/null
+check p610-page
+# Screenshots and a short recording for the owner (demo year only), printed into the log as base64.
+# Default screen size: resizing the screen with this page open stopped the emulator in four runs.
+year_route 5
+adb exec-out screencap -p > smoke/p610-top.png; show_png p610-top
+adb shell screenrecord --time-limit 6 --bit-rate 2500000 /sdcard/p610.mp4 > /dev/null 2>&1
+if adb pull /sdcard/p610.mp4 smoke/p610-path.mp4 > /dev/null 2>&1; then echo "=====MP4 p610-path"; base64 -w 4000 smoke/p610-path.mp4; echo "=====END p610-path"; fi
+# Scrolled by the hook (no swipe gestures): goals/titles, the month's tale, the share preview.
+for n in 3 6 7; do
+  hook --es test_p610 set:scroll=$n > /dev/null; sleep 2
+  adb exec-out screencap -p > smoke/p610-card$n.png; show_png p610-card$n
+done
+hook --es test_p610 set:scroll=0 > /dev/null
+# Read only: viewing the page (both sources) left the save exactly as it was.
+p610 "the save is unchanged after viewing (same fingerprint)" "$(fp)" "$fp0"
+# Motion Off: one still frame (no endless redraw).
+hook --es test_ui set:motion=OFF > /dev/null
+year_route 6
+a=$(hook --es test_p610 get); sleep 4; b=$(hook --es test_p610 get)
+p610 "Motion Off: the year path stays still" "$([ "$(val "$b" FRAMES)" -le $(( $(val "$a" FRAMES) + 3 )) ] && echo yes || echo "first=$(val "$a" FRAMES) second=$(val "$b" FRAMES)")" "yes"
+hook --es test_ui set: > /dev/null
+hook --es test_p610 set:demo=0,year=0,month=0 > /dev/null
+timeout 60 adb shell am start -W -n $ACT --es open_route stats > /dev/null; sleep 3
+r=$(hook --es test_plus_one 1)
+p610 "core: +1 after the year page" "$(val "$r" PLUS)" "ok"
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+check p610
+echo "P6-10 device checks failed: $p610_fail"
+crashes=$((crashes + p610_fail))
+
+fi
 if smoke_want "P6-02p"; then
 step "P6-02/03 proof: cinematic scene, vault reveal and readers (Settings > About > Cinematic proof), Hobbies Test only"
 # A made-up scene over the P4-10 lab pictures, in memory only (nothing saved, synced, paid or sent). Checks: the page and
@@ -4204,7 +4276,8 @@ if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r"
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
 # ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
-if tap_text "Rename" > /dev/null; then
+# (P5-09+10 added lines to each row: scroll a little when the first row's buttons are below the fold.)
+if tap_text "Rename" > /dev/null || { adb shell input swipe 540 1500 540 1000 500; sleep 2; tap_text "Rename" > /dev/null; }; then
   sleep 1; adb shell input keyevent KEYCODE_MOVE_END
   for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input keyevent KEYCODE_DEL; done
   adb shell input text "Pip"; sleep 1
@@ -4234,6 +4307,83 @@ for k in animator_duration_scale transition_animation_scale window_animation_sca
 check p508a
 echo "P5-08a device checks failed: $p508a_fail"
 crashes=$((crashes + p508a_fail))
+fi
+if smoke_want "P5-09"; then
+step "P5-09 companion lifecycle (D218): sync abandon waits, confirmed fall once, memorial, Undo window, revival, scenes, backup/restore, Hobbies Test only"
+# One made-up manga as the quick pick with its companion. An Abandoned status without the phone's confirm (what a sync or
+# the web does) only makes the companion wait; the confirm's path makes it fall once (a second confirm is refused), with a
+# memorial row and one story scene; a resume inside the Undo window is the Undo (no memorial, scene withdrawn); a later
+# resume revives the same companion (memorial stays). Nothing here pays or takes anything. Made-up words only.
+p509_fail=0
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1)
+p509() { if [ "$2" = "$3" ]; then echo "P5-09 ok: $1"; else echo "P5-09 FAILED: $1 (got '$2', expected '$3')"; p509_fail=$((p509_fail + 1)); fi; }
+hook --es test_ui set: > /dev/null
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p50910 "reset,add,round,round,round"); echo "$r" | grep -E "^(ADD|LIFE|WHERE|AUDIT)="
+p509 "the made-up manga's companion walks with the hero" "$(val "$r" WHERE)/$(val "$r" LIFE)" "HERO/-"
+g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS)
+r=$(hook --es test_p50910 "abandon,round,round")
+p509 "abandoned without the confirm (sync / web): it waits, never falls" "$(val "$r" WHERE)/$(val "$r" LIFE)/$(val "$r" WAITING)" "WAITING/-/1"
+r=$(hook --es test_p50910 "fall")
+p509 "the confirm: one fall, memorial row, one story scene" "$(val "$r" FALL)/$(val "$r" LIFE)/$(val "$r" WHERE)/$(val "$r" MEMORIAL)/$(val "$r" SCENES)" "SAVED/f/MEMORIAL/1/F"
+r=$(hook --es test_p50910 "fall,round")
+p509 "a second confirm makes no second fall" "$(val "$r" FALL)/$(val "$r" LIFE)" "REFUSED/f"
+# The look for the VDES-07 card: the Companions part with the memorial (and the sanctuary if any), printed as PNGs.
+timeout 60 adb shell am start -W -n $ACT --es open_route hero/companions > /dev/null; sleep 6
+# Swipes use the screen height (the emulator screen can be small) and start above the bottom +1 bar, so they scroll
+# down to Waiting, Sanctuary and Memorial.
+H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2); [ -z "$H" ] && H=640
+adb exec-out screencap -p > smoke/p509-companions-1.png
+for n in 2 3 4 5; do
+  adb shell input swipe $((W / 2)) $((H * 62 / 100)) $((W / 2)) $((H * 12 / 100)) 900; sleep 2
+  adb exec-out screencap -p > smoke/p509-companions-$n.png
+done
+check p509-memorial
+for n in 1 2 3 4 5; do show_png p509-companions-$n; done
+r=$(hook --es test_p50910 "resume")
+p509 "resumed inside the Undo window: the fall is undone, no memorial, scene withdrawn" "$(val "$r" LIFE)/$(val "$r" WHERE)/$(val "$r" MEMORIAL)/$(val "$r" SCENES)" "u/HERO/0/F-"
+r=$(hook --es test_p50910 "abandon,fall,backdate,resume,round")
+p509 "a later resume revives the same companion; the memorial stays" "$(val "$r" LIFE)/$(val "$r" WHERE)/$(val "$r" MEMORIAL)/$(val "$r" SCENES)" "ufr/HERO/1/FR"
+p509 "the whole lifecycle paid and took nothing (gold, claims, ledger)" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$g0/$c0/true"
+r=$(hook --es test_p50910 "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME)="
+p509 "backup holds the life events exactly (format $BACKUP_FORMAT_NOW)" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)" "ok/$BACKUP_FORMAT_NOW/true"
+r=$(hook --es test_p50910 "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|LIFE)="
+p509 "restore brings them back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" LIFE)" "Restored/true/ufr"
+# ChatGPT F02/F06: the app's own Abandon confirm (LifeConfirm with the real ports). A token from before a restore started
+# changes nothing at all; a fresh one moves the title and makes the one new fall.
+r=$(hook --es test_p50910 "stalefall")
+p509 "confirm on a save that changed since the dialog: nothing moves, no fall" "$(val "$r" FALL)/$(val "$r" PLACE)/$(val "$r" LIFE)" "STALE/NOW/ufr"
+r=$(hook --es test_p50910 "confirm")
+p509 "the app's Abandon confirm: title abandoned and one new fall" "$(val "$r" FALL)/$(val "$r" LIFE)/$(val "$r" WHERE)" "SAVED/ufrf/MEMORIAL"
+check p509
+echo "P5-09 device checks failed: $p509_fail"
+crashes=$((crashes + p509_fail))
+fi
+if smoke_want "P5-10"; then
+step "P5-10 companion expeditions (D219, D224 A): only genuine +1s, at most 2 gifts a game day, rounds alone pay nothing, ledger clean, Hobbies Test only"
+p510_fail=0
+p510() { if [ "$2" = "$3" ]; then echo "P5-10 ok: $1"; else echo "P5-10 FAILED: $1 (got '$2', expected '$3')"; p510_fail=$((p510_fail + 1)); fi; }
+hook --es test_ui set: > /dev/null
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p50910 "reset,add,round,round,round,gifton"); echo "$r" | grep -E "^(GIFTS_ON|EXP|WHERE)="
+p510 "gifts switched on for the test, companion with the hero" "$(val "$r" GIFTS_ON)/$(val "$r" WHERE)" "true/HERO"
+e0=$(val "$r" EXP)
+r=$(hook --es test_p50910 "round,round,round")
+p510 "rounds and app opens alone bring nothing" "$(val "$r" EXP)" "$e0"
+r=$(hook --es test_p50910 "plus:20"); echo "$r" | grep -E "^(PLUS|PLUS_LOGS|EXP|EXP_TODAY_MAX|AUDIT)="
+p510 "20 separate +1 logs" "$(val "$r" PLUS_LOGS)" "20"
+p510 "20 genuine +1s: some expedition gifts, at most 2 on a game day, ledger clean" "$([ "$(val "$r" EXP)" -gt "$e0" ] && echo some || echo none)/$([ "$(val "$r" EXP_TODAY_MAX)" -le 2 ] && echo capped || echo "$(val "$r" EXP_TODAY_MAX)")/$(val "$r" AUDIT)" "some/capped/true"
+e1=$(val "$r" EXP); g1=$(val "$r" GOLD)
+r=$(hook --es test_p50910 "round,round")
+p510 "more rounds pay nothing more" "$(val "$r" EXP)/$(val "$r" GOLD)" "$e1/$g1"
+hero_route510() { timeout 60 adb shell am start -W -n $ACT --es open_route "${2:-hero}" > /dev/null; sleep "${1:-5}"; }
+hero_route510 4
+r=$(hook --es test_plus_one 1)
+p510 "core: +1 with expeditions on" "$(val "$r" PLUS)" "ok"
+r=$(hook --es test_p50910 "reset,round"); p510 "cleaned up, ledger clean" "$(val "$r" AUDIT)" "true"
+check p510
+echo "P5-10 device checks failed: $p510_fail"
+crashes=$((crashes + p510_fail))
 fi
 if smoke_want "P5-11"; then
 step "P5-11 card migration (D225-D228): rollout after a checked safety copy, every id and count kept, records, format 24, Hobbies Test only"
@@ -4419,6 +4569,175 @@ hook --es test_p412b reset > /dev/null
 check psafe
 echo "P4-SAFE device checks failed: $psafe_fail"
 crashes=$((crashes + psafe_fail))
+fi
+if smoke_want "P6-05p"; then
+step "P6-05p village proof: the illustrated village map and the walking village (D258 = A) (D255/D256), Hobbies Test only"
+# A Hobbies Test-only page (Settings > About > Village test), in memory only: nothing saved, paid, synced or sent.
+# Checks: the map (default view, D258 = A) is built from existing painted art (east gate = P4-10 lab picture), it draws while
+# on screen and stops off screen, a tap on a place selects it and the camera zooms in, a tap on the sky clears it,
+# locked places show no name, every entity is a row in "Who is here" and the search finds one, the walking strip still
+# works (walk, camera, 500 spirits culled), Motion Off and calm hours (Reduced) give a still frame, +1 still works.
+# Frame times are printed (info). Recordings go into the log as base64 ("=====MP4 <name>" ... "=====END").
+p605p_fail=0
+p605p() { if [ "$2" = "$3" ]; then echo "P6-05p ok: $1"; else echo "P6-05p FAILED: $1 (got '$2', expected '$3')"; p605p_fail=$((p605p_fail + 1)); fi; }
+village_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/village > /dev/null; sleep "${1:-6}"; }
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+hook --es test_ui set: > /dev/null
+# Restart so the app reads the animation setting switched on above (it reads it at start).
+adb shell am force-stop $PKG
+village_route 8
+# The page state lives in the app process: set it after the restart (review), then let it rebuild.
+# motion=FULL: the emulator runs at any hour, and quiet hours (21:00-04:00) rightly give a still frame (checked below).
+hook --es test_p605p set:mode=MAP,crowd=0,sky=dusk,weather=CLEAR,tour=0,companions=1,gate=1,tier=5,style=CINEMATIC,motion=FULL > /dev/null
+hook --es test_p605p select:none > /dev/null; sleep 5
+r=$(hook --es test_p605p get); echo "$r" | grep -E "^(MODE|SHOWN|ERROR|BUILDS|GATE_PAINTED|HERO_PAINTED)="
+p605p "the Hobbies Test may show the village" "$(val "$r" ALLOWED)" "true"
+p605p "the map is the default view" "$(val "$r" MODE)" "MAP"
+p605p "the map is built without an error" "$(val "$r" ERROR)" "none"
+p605p "the map picture is on screen" "$([ "$(val "$r" SHOWN)" != none ] && echo yes || echo no)" "yes"
+p605p "the map hero is the painted monk" "$(val "$r" HERO_PAINTED)" "true"
+a=$(val "$r" FRAMES); t1=$(val "$r" LOOP_TICKS); sleep 3; r=$(hook --es test_p605p get); b=$(val "$r" FRAMES); t2=$(val "$r" LOOP_TICKS)
+p605p "the map draws frames while on screen" "$([ "$b" -gt $(( a + 20 )) ] && echo yes || echo "$a -> $b")" "yes"
+p605p "the frame loop runs while on screen" "$([ "$t2" -gt $(( t1 + 20 )) ] && echo yes || echo "$t1 -> $t2")" "yes"
+p605p "hero, 2 companions and 6 places are rows in Who is here" "$(val "$r" ENTITIES)/$(val "$r" LISTED)/$(val "$r" ALL_REACHABLE)" "9/9/true"
+# A tap on a place selects it and the camera zooms in; a tap on the sky clears it.
+r=$(hook --es test_p605p tap:0.5,0.61); p605p "a tap on your home selects it" "$(val "$r" TAP_HIT)/$(val "$r" SELECTED_ROW)" "bld:home/Your home"
+sleep 3; r=$(hook --es test_p605p get)
+p605p "the camera zoomed in on it (zoom $(val "$r" MAP_ZOOM))" "$(awk -v z="$(val "$r" MAP_ZOOM)" 'BEGIN{print (z >= 1.18) ? "yes" : "no"}')" "yes"
+r=$(hook --es test_p605p tap:0.5,0.04); p605p "a tap on the sky clears the selection" "$(val "$r" TAP_HIT)/$(val "$r" SELECTED)" "none/none"
+sleep 3; r=$(hook --es test_p605p get)
+p605p "the camera returns to the whole map (zoom $(val "$r" MAP_ZOOM))" "$(awk -v z="$(val "$r" MAP_ZOOM)" 'BEGIN{print (z < 1.03) ? "yes" : "no"}')" "yes"
+# The spoiler wall: locked places have no name anywhere; opening the gate shows its name and the lab picture.
+r=$(hook --es test_p605p select:rgn:reading-hill); p605p "a locked region's row shows no name" "$(val "$r" SELECTED_ROW)" "Locked place"
+p605p "the locked shrine path's row shows no name" "$(val "$r" GATE_ROW)" "Locked place"
+hook --es test_p605p set:gate=0 > /dev/null; sleep 4; r=$(hook --es test_p605p get)
+p605p "the open shrine path shows its name, built without an error" "$(val "$r" GATE_ROW)/$(val "$r" ERROR)" "Shrine path/none"
+p605p "the open shrine path uses the lab region picture" "$(val "$r" GATE_PAINTED)" "true"
+hook --es test_p605p set:gate=1 > /dev/null; hook --es test_p605p select:none > /dev/null
+# The search in Who is here finds one spirit among 500 (the list is the real way in, not a copy of itself).
+hook --es test_p605p set:crowd=500,query=Lantern_spirit_500 > /dev/null; sleep 3; r=$(hook --es test_p605p get)
+p605p "500 spirits on the map: all 509 entities are rows" "$(val "$r" ENTITIES)/$(val "$r" LISTED)/$(val "$r" ALL_REACHABLE)" "509/509/true"
+p605p "the search finds exactly that spirit" "$(val "$r" FILTERED)" "Lantern spirit 500"
+hook --es test_p605p set:query=,crowd=100 > /dev/null
+# Every sky and weather builds and draws on the map.
+for sk in dawn day night dusk; do
+  hook --es test_p605p set:sky=$sk > /dev/null; sleep 3; r=$(hook --es test_p605p get)
+  p605p "map sky $sk is built and drawn" "$(val "$r" SKY)/$(val "$r" ERROR)/$([ "$(val "$r" SHOWN)" != none ] && echo shown)" "$sk/none/shown"
+done
+for w in PETALS MIST RAIN CLEAR; do
+  hook --es test_p605p set:weather=$w > /dev/null; sleep 1; r=$(hook --es test_p605p get)
+  p605p "map weather $w draws" "$(val "$r" WEATHER)/$(val "$r" ERROR)" "$w/none"
+done
+# The walking strip (kept as the comparison view): tap to walk, the camera follows, 500 spirits culled.
+hook --es test_p605p set:mode=STRIP,crowd=0 > /dev/null; sleep 5
+r=$(hook --es test_p605p get); p605p "the strip is built and on screen" "$(val "$r" MODE)/$(val "$r" ERROR)/$([ "$(val "$r" SHOWN)" != none ] && echo shown)" "STRIP/none/shown"
+p605p "the strip gate uses the lab picture; the hero the painted monk" "$(val "$r" GATE_PAINTED)/$(val "$r" HERO_PAINTED)" "true/true"
+r=$(hook --es test_p605p walk:1700); p605p "a tap sets where the hero walks" "$(val "$r" TARGET)" "1700.0"
+r=$(hook --es test_p605p probe); p605p "the hero is walking 1.5 s later (moved $(val "$r" MOVED_BY))" "$(awk -v m="$(val "$r" MOVED_BY)" 'BEGIN{print (m + 0 > 50) ? "yes" : "no"}')" "yes"
+sleep 9; r=$(hook --es test_p605p get)
+p605p "the hero arrives exactly" "$(val "$r" HERO_X)/$(val "$r" WALKING)" "1700.0/false"
+p605p "the camera followed him (cam $(val "$r" CAM), expected 1340)" "$(awk -v c="$(val "$r" CAM)" 'BEGIN{print (c > 1330 && c <= 1340.01) ? "yes" : "no"}')" "yes"
+hook --es test_p605p set:crowd=500,stats=reset > /dev/null; sleep 6
+r=$(hook --es test_p605p get); echo "$r" | grep -E "^(ENTITIES|LISTED|DRAWN|CULLED|AVG_MS|P95_MS|MAX_MS|STAT_FRAMES)="
+echo "P6-05p info: strip draw-call time with 500 spirits: avg $(val "$r" AVG_MS) ms, p95 $(val "$r" P95_MS) ms, worst $(val "$r" MAX_MS) ms over $(val "$r" STAT_FRAMES) frames"
+p605p "strip: all 513 entities are rows in Who is here" "$(val "$r" ENTITIES)/$(val "$r" LISTED)/$(val "$r" ALL_REACHABLE)" "513/513/true"
+p605p "strip: spirits outside the view are skipped (culled $(val "$r" CULLED), drawn $(val "$r" DRAWN))" "$([ "$(val "$r" CULLED)" -gt 150 ] && [ "$(val "$r" DRAWN)" -lt 400 ] && [ "$(val "$r" DRAWN)" -gt 1 ] && echo yes || echo no)" "yes"
+p605p "strip: frames keep coming with 500 spirits" "$([ "$(val "$r" STAT_FRAMES)" -gt 30 ] && echo yes || echo "$(val "$r" STAT_FRAMES)")" "yes"
+hook --es test_p605p set:mode=MAP,crowd=500,stats=reset > /dev/null; sleep 6
+r=$(hook --es test_p605p get)
+echo "P6-05p info: map draw-call time with 500 spirits: avg $(val "$r" AVG_MS) ms, p95 $(val "$r" P95_MS) ms, worst $(val "$r" MAX_MS) ms over $(val "$r" STAT_FRAMES) frames"
+# Real frame timing from Android (info only; the numbers above are the draw-call record time).
+adb shell dumpsys gfxinfo $PKG reset > /dev/null; sleep 5
+adb shell dumpsys gfxinfo $PKG | grep -E "Total frames rendered|Janky frames|50th percentile|90th percentile|99th percentile" | sed 's/^/P6-05p info: gfxinfo (map, 500 spirits) /'
+hook --es test_p605p set:crowd=100 > /dev/null
+# Demo recordings of the map (bigger, sharper screen; reset afterwards): visit home, the locked gate, the lantern house.
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3
+for combo in dusk:PETALS night:CLEAR day:CLEAR; do
+  sk=${combo%%:*}; w=${combo#*:}; name="p605p-map-$sk-$(echo "$w" | tr 'A-Z' 'a-z')"
+  hook --es test_p605p set:mode=MAP,sky=$sk,weather=$w,style=CINEMATIC,crowd=14 > /dev/null
+  hook --es test_p605p select:none > /dev/null
+  village_route 6
+  adb shell screenrecord --time-limit 15 --bit-rate 3000000 /sdcard/p605p.mp4 > /dev/null 2>&1 &
+  rec=$!
+  sleep 2; hook --es test_p605p select:bld:home > /dev/null
+  sleep 4; hook --es test_p605p select:rgn:east-gate > /dev/null
+  sleep 4; hook --es test_p605p select:bld:neighbour-east > /dev/null
+  sleep 3; hook --es test_p605p select:none > /dev/null
+  wait $rec
+  if adb pull /sdcard/p605p.mp4 "smoke/$name.mp4" > /dev/null 2>&1; then
+    echo "=====MP4 $name"; base64 -w 4000 "smoke/$name.mp4"; echo "=====END $name"
+  else echo "P6-05p info: no recording for $combo"; fi
+done
+adb shell wm size reset; adb shell wm density reset; sleep 3
+hook --es test_p605p set:sky=dusk,weather=CLEAR,style=CINEMATIC,crowd=100 > /dev/null
+village_route 5
+check p605p-looks
+# Motion Off: one still frame; a tap selects at once (still reachable, no animation). The app's own level from here.
+hook --es test_p605p set:motion=auto > /dev/null
+hook --es test_ui set:motion=OFF > /dev/null
+village_route 6
+r=$(hook --es test_p605p select:bld:home); p605p "Motion Off: the map is a still frame" "$(val "$r" STILL)" "true"
+p605p "Motion Off: a selection zooms at once" "$(awk -v z="$(val "$r" MAP_ZOOM)" 'BEGIN{print (z >= 1.18) ? "yes" : "no"}')" "yes"
+a=$(val "$(hook --es test_p605p get)" FRAMES); sleep 4; b=$(val "$(hook --es test_p605p get)" FRAMES)
+p605p "Motion Off: no new frames beyond a redraw or two" "$([ "$b" -le $(( a + 3 )) ] && echo yes || echo "$a -> $b")" "yes"
+# Calm hours, car and bedtime give Reduced motion: also a still frame (review).
+hook --es test_ui set:motion=REDUCED > /dev/null
+village_route 6
+r=$(hook --es test_p605p get); p605p "Reduced motion (calm hours): a still frame" "$(val "$r" STILL)" "true"
+hook --es test_ui set: > /dev/null
+hook --es test_p605p select:none > /dev/null
+# Quiet hours (21:00-04:00 device time) are calm hours too: the app's level gives a still frame then (info only).
+r=$(hook --es test_p605p get); echo "P6-05p info: device hour $(adb shell date +%H | tr -d '\r'), app motion level gives STILL=$(val "$r" STILL)"
+hook --es test_p605p set:motion=FULL > /dev/null
+# Off screen: another screen open, no frames and no loop ticks (the frame loop stops with the page).
+village_route 5
+timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 4
+r=$(hook --es test_p605p get); a=$(val "$r" FRAMES); t1=$(val "$r" LOOP_TICKS); sleep 3
+r=$(hook --es test_p605p get); b=$(val "$r" FRAMES); t2=$(val "$r" LOOP_TICKS)
+p605p "off screen: no village frames" "$([ "$b" -le $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
+p605p "off screen: the frame loop is stopped" "$([ "$t2" -le $(( t1 + 1 )) ] && echo yes || echo "$t1 -> $t2")" "yes"
+r=$(hook --es test_plus_one 1)
+p605p "core: +1 after the village" "$(val "$r" PLUS)" "ok"
+hook --es test_p605p set:motion=auto > /dev/null
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+# End on another screen, not on the village (review).
+timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 3
+check p605p
+echo "P6-05p device checks failed: $p605p_fail"
+crashes=$((crashes + p605p_fail))
+fi
+if smoke_want "SIGNIN"; then
+step "SIGNIN sign-in link check (D340): an unrequested sign-in link is refused and stores nothing, Hobbies Test only"
+# Hobbies Test has no online profile, so this proves the device side only: a made-up link sent to the app's own login
+# scheme (as any web page or app could) reaches the link handler, is refused at the first step (no request on this
+# phone; Hobbies Test logs a fixed code, never a value), the app keeps running and the cloud store holds no session.
+# The rules (no request, too old, already signed in, other email, restarted request, damaged link, incomplete server
+# answer) are unit-tested (LoginLinkTest).
+signin_fail=0
+signin() { if [ "$2" = "$3" ]; then echo "SIGNIN ok: $1"; else echo "SIGNIN FAILED: $1 (got '$2', expected '$3')"; signin_fail=$((signin_fail + 1)); fi; }
+# The cloud store: ABSENT (never written), CLEAN (written, no session keys), SESSION (has one) or READFAIL (unreadable).
+signin_store() {
+  adb shell "run-as $PKG sh -c 'f=files/datastore/cloud.preferences_pb; if [ ! -e \$f ]; then echo ABSENT; elif cat \$f > /dev/null 2>&1; then grep -q -a -E \"user_id|access|refresh\" \$f; rc=\$?; if [ \$rc = 0 ]; then echo SESSION; elif [ \$rc = 1 ]; then echo CLEAN; else echo READFAIL; fi; else echo READFAIL; fi'" 2>&1 | tr -d '\r' | tail -1
+}
+signin_refusals() { adb logcat -d -s HobbiesLink:I 2>/dev/null | grep -c 'refused NOT_REQUESTED'; }
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
+signin "the test app's files can be read (so the store check below is real)" "$(adb shell "run-as $PKG ls files > /dev/null 2>&1 && echo yes || echo no" | tr -d '\r')" "yes"
+before_store=$(signin_store); echo "cloud store before: $before_store"
+signin "the cloud store is readable before the link" "$(case "$before_store" in ABSENT|CLEAN) echo ok ;; *) echo "$before_store" ;; esac)" "ok"
+before_refused=$(signin_refusals)
+# An unsigned token that names an account: a handler that trusted the link's own token would save it; D340 never does.
+fake_jwt="eyJhbGciOiJub25lIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InNvbWVvbmVAZXhhbXBsZS5jb20ifQ.x"
+out=$(timeout 30 adb shell "am start -W -a android.intent.action.VIEW -d 'hobbies-test://login#access_token=$fake_jwt&refresh_token=made-up&expires_in=3600' $PKG" 2>&1 | tr -d '\r')
+echo "$out" | head -3
+signin "the link reached the app" "$(echo "$out" | grep -q 'Starting: Intent' && ! echo "$out" | grep -q -E 'Error|unable to resolve' && echo yes || echo no)" "yes"
+sleep 5
+signin "the link handler ran and refused it at the first step (no request on this phone)" "$(( $(signin_refusals) - before_refused ))" "1"
+signin "the app is still running after the link" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
+after_store=$(signin_store); echo "cloud store after: $after_store"
+signin "no session was stored from the link (store absent or clean, and readable)" "$(case "$after_store" in ABSENT|CLEAN) echo ok ;; *) echo "$after_store" ;; esac)" "ok"
+check signin
+echo "SIGNIN device checks failed: $signin_fail"
+crashes=$((crashes + signin_fail))
 fi
 if smoke_want "Screenshots"; then
 step "Screenshots"

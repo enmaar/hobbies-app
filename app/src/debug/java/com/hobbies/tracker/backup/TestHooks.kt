@@ -74,6 +74,7 @@ import java.io.File
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
  *   P5-08a (D215-D217): test_p508a <commands> (real companions, rollout, forms, scene, format 23; see P508aHooks)
+ *   P5-09+10 (D218, D219, D224): test_p50910 <commands> (companion fall / wait / revival, memorial, expeditions; see P50910Hooks)
  *   P5-06a (D205-D208): test_p506a <commands> (encounters, catch-up win, new-season fight, format 22; see P506aHooks)
  *   P5-03b (D184, D187-D189): test_p503b <commands> (reward vault, one-time move, reveal, format 19; see P503bHooks)
  *   P5-03a (D184-D186): test_p503a <commands> (first win, combo, streak tier, format 18; see P503aHooks)
@@ -84,6 +85,8 @@ import java.io.File
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
+ *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
+ *   P6-10 proof: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=… (year in review, read only, numbers only; see P610Hooks)
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
@@ -144,6 +147,12 @@ object TestHooks {
         val scene = intent.getStringExtra("test_scene")
         // P5-08p (D217): the companion rig proof beside the hero (see P508pHooks).
         val p508p = intent.getStringExtra("test_p508p")
+        // P6-05p (D255/D256): the walkable village proof (see P605pHooks).
+        val p605p = intent.getStringExtra("test_p605p")
+        // Its own small path: the shared handler below is at the JVM method size limit.
+        if (p605p != null) { villageHook(c.applicationContext, p605p); return }
+        // P6-10 proof: the year in review page, read only (see P610Hooks).
+        val p610 = intent.getStringExtra("test_p610")
         // P7-02 proof: the Rituals page's controller (see P702Hooks).
         val p702 = intent.getStringExtra("test_p702")
         // D375: the paid picture preview page, read only (see P5PaidHooks).
@@ -158,6 +167,8 @@ object TestHooks {
         val p703 = intent.getStringExtra("test_p703")
         // P6-06 proof: the Regions proof page (see P606pHooks).
         val p606p = intent.getStringExtra("test_p606p")
+        // Its own small path: the shared handler below is at the JVM method size limit.
+        if (p606p != null) { regionsHook(c.applicationContext, p606p); return }
         // P4-10 (D148-D151): the Art lab page and its bundled test pictures (see P410Hooks).
         val artlab = intent.getStringExtra("test_artlab")
         // P4-11 (D152): the picture library through its real store and download path (see P411Hooks).
@@ -197,6 +208,7 @@ object TestHooks {
         val p506a = intent.getStringExtra("test_p506a")
         // P5-08a (D215-D217): real companions on the device (see P508aHooks).
         val p508a = intent.getStringExtra("test_p508a")
+        val p50910 = intent.getStringExtra("test_p50910")
         // P5-11 (D225-D228): the card migration on the device (see P511Hooks).
         val p511 = intent.getStringExtra("test_p511")
         // P5-12/13 (D346): the card book's display writes (cabinet, spoilers) on the device (see P512Hooks).
@@ -207,7 +219,7 @@ object TestHooks {
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p606p == null && p702 == null && p703 == null && p5paid == null && p604p == null && p601p == null && p602p == null && p512 == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p610 == null && p702 == null && p703 == null && p5paid == null && p604p == null && p601p == null && p602p == null && p512 == null && p50910 == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -292,13 +304,13 @@ object TestHooks {
                 if (p407 != null) P407Hooks.step(app, p407, out)
                 if (scene != null) P410mHooks.step(scene, out)
                 if (p508p != null) P508pHooks.step(p508p, out)
+                if (p610 != null) P610Hooks.step(app, p610, out)
                 if (p702 != null) P702Hooks.step(app, p702, out)
                 if (p602p != null) P602pHooks.step(app, p602p, out)
                 if (p601p != null) P601pHooks.step(p601p, out)
                 if (p604p != null) P604pHooks.step(p604p, out)
                 if (p5paid != null) P5PaidHooks.step(app, p5paid, out)
                 if (p703 != null) P703Hooks.step(app, p703, out)
-                if (p606p != null) P606pHooks.step(p606p, out)
                 if (artlab != null) P410Hooks.step(app, artlab, out)
                 if (p411 != null) P411Hooks.step(app, p411, out)
                 if (p412 != null) P412Hooks.step(app, p412, out)
@@ -319,6 +331,7 @@ object TestHooks {
                 if (p505a != null) P505aHooks.step(app, p505a, out)
                 if (p506a != null) P506aHooks.step(app, p506a, out)
                 if (p508a != null) P508aHooks.step(app, p508a, out)
+                if (p50910 != null) P50910Hooks.step(app, p50910, out)
                 if (p511 != null) P511Hooks.step(app, p511, out)
                 if (p512 != null) P512Hooks.step(app, p512, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
@@ -414,6 +427,30 @@ object TestHooks {
                     out.append("PROGRESS=").append(a?.let { "${it.chapter}/${it.season}x${it.episode}/${it.percent}/${it.minutesLeft}/${it.hoursPlayed}" } ?: "").append('\n')
                 }
             }.onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P6-06p: the regions proof hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun regionsHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P606pHooks.step(arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P6-05p: the village proof hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun villageHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P605pHooks.step(arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
         }
     }

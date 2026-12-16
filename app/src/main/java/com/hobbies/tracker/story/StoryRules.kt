@@ -70,6 +70,19 @@ object StoryRules {
             if (e.item <= 0 || e.run < 1 || e.ord < 1) continue
             out += Trigger("enc", listOf(e.item, e.run, e.ord), titleArc(e.item), CHAPTER, e.wonAt, true)
         }
+        // P5-09 (D218, C03 order): a companion's first standing fall and its first revival each earn one SCENE entitlement on
+        // the title arc (`sent:cfell:<item>`, `sent:crise:<item>`). An undone fall is not live (entitlement withdrawn); a
+        // later fall or revival reuses the same id, so repeats never farm scenes. Pending art; P6-02 fulfils.
+        for ((key, c) in hero.stable.companions) {
+            val itemId = key.toLongOrNull()?.takeIf { it > 0 } ?: continue
+            if (c.item != itemId) continue
+            val falls = c.life.filter { it.kind == com.hobbies.tracker.rpg.Companions.FELL }
+            val fell = falls.firstOrNull { !it.undone } ?: falls.firstOrNull()
+            if (fell != null) out += Trigger("cfell", listOf(itemId), titleArc(itemId), SCENE, fell.at, !fell.undone)
+            c.life.firstOrNull { it.kind == com.hobbies.tracker.rpg.Companions.REVIVED }?.let {
+                out += Trigger("crise", listOf(itemId), titleArc(itemId), SCENE, it.at, true)
+            }
+        }
         return out.sortedWith(compareBy({ it.at }, { it.entId }))
     }
 

@@ -93,7 +93,9 @@ class P508aCloseoutTest {
         assertTrue(c.evos.size == 3 && c.evos[0].base && !c.evos[1].base)
         fun bad(x: CompanionRec) = refused(st.copy(stable = later.copy(companions = mapOf("1" to x))))
         assertFalse(bad(c))
-        assertTrue("gifts stay 0", refused(st.copy(stable = later.copy(giftsFrom = t0))))
+        // P5-10 lifted "gifts stay 0" (D219/D224): a stamp after the rollout is valid now; without companions it is refused.
+        assertFalse("P5-10: gifts may be on", refused(st.copy(stable = later.copy(giftsFrom = t0))))
+        assertTrue("gifts without companions", refused(st.copy(stable = later.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = t0))))
         assertTrue("identity version 2 is a newer app's", bad(c.copy(idv = 2)))
         assertTrue("a baseline form after a reached one", bad(c.copy(evos = c.evos.mapIndexed { i, e -> if (i == 2) e.copy(base = true) else e })))
         // Verification r1 H1: times are not ordered by the check (a clock set back must not block backups).

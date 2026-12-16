@@ -254,7 +254,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
             HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
             HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
-            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly)
+            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly, st)
             HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
             HeroSection.STICKERS -> cardBook(st, cardPicks, System.currentTimeMillis()) { opened = it }
         }
