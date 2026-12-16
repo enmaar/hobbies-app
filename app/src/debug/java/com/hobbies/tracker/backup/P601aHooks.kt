@@ -21,7 +21,7 @@ object P601aHooks {
      *  between steps, e.g. after a +1: that is not the shadow's doing, so only this window counts). */
     @Volatile private var sameDb = true
 
-    private suspend fun db(c: Context) = Story.exists(c) to (if (Story.exists(c)) Story.readForBackup(c).hashCode() else 0)
+    private suspend fun db(c: Context) = Story.exists(c) to StoryShadow.storyDbFingerprint(c)
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }

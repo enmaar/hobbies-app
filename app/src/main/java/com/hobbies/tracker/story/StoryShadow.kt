@@ -71,6 +71,12 @@ object StoryShadow {
     /** The spoiler wall's view of the in-memory canon (the only way a screen reads it). */
     fun view(): StoryView = StoryRules.view(state)
 
+    /**
+     * A fingerprint of this phone's story.db (0 = none), for the device check that the shadow never writes it. A number
+     * only: no story text leaves the story package (spoiler wall, `scripts/check-story-wall.sh`).
+     */
+    suspend fun storyDbFingerprint(c: Context): Int = if (!Story.exists(c)) 0 else runCatching { Story.readForBackup(c).hashCode() }.getOrDefault(-1)
+
     /** What the wall hides (locked fact names and texts), for the device check's leak test only. */
     internal fun hiddenTexts(): List<String> = DraftCheck.lockedPhrases(state)
 
