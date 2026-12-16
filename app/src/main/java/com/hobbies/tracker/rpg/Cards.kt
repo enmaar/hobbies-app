@@ -105,7 +105,7 @@ data class CardBook(
 }
 
 /**
- * P5-11 (D225–D228, D332): the card rules. Pure (no Android), so every rule is unit-tested.
+ * P5-11 (D225–D228, D335): the card rules. Pure (no Android), so every rule is unit-tested.
  *
  * - Legacy sticker ids are the card ids forever (rule 4); new cards are `crd_<32 hex>` derived from their entitlement.
  *   No new id may start with a sticker set prefix (an older app's [StickerMigration] would trade it for gold).
@@ -412,11 +412,11 @@ object Cards {
 
     // ------------------------------------------------------------------ online row, merge, checks
 
-    /** D226/D332: the online row carries the shown parts (fav, seen, spoil, cat); provenance and ents stay on the phone. */
+    /** D226/D335: the online row carries the shown parts (fav, seen, spoil, cat); provenance and ents stay on the phone. */
     fun forCloud(c: CardBook): CardBook = if (c.empty) c else CardBook(fav = c.fav, seen = c.seen, spoil = c.spoil, cat = c.cat)
 
     /**
-     * D333: a hero from the online profile over the phone's (merge or replace): a rolled-out phone keeps its whole book
+     * D336: a hero from the online profile over the phone's (merge or replace): a rolled-out phone keeps its whole book
      * (the online row has no provenance), takes catalog lines only online has, and [note] books any count difference on
      * the next write (`import` / `reconcile`, nothing paid). A phone not rolled out yet takes the online shown parts only
      * when they pass [problem]; it rolls out at its next round (after its own safety copy).

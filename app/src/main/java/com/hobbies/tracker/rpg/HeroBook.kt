@@ -231,7 +231,7 @@ class HeroBook(
         }
         // P5-05a: the local wardrobe looks are never lost (append-only); the online pointers and higher peak are taken.
         // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
-        // P5-11 (D333): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
+        // P5-11 (D336): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
         // P5-11 ChatGPT F02: the count difference is reconciled HERE, in the same protected write (before it is published).
         val composed = s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id))
         val noted = Cards.note(composed, clock())

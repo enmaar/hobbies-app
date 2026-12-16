@@ -147,7 +147,7 @@ data class RpgState(
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val wardrobe: WardrobeState = WardrobeState(),
     /**
-     * P5-11 (D225–D228, D332): the card book (rollout time, per-copy provenance, milestone entitlements, catalog of `crd_`
+     * P5-11 (D225–D228, D335): the card book (rollout time, per-copy provenance, milestone entitlements, catalog of `crd_`
      * cards, favourites / revealed / spoiler fields for P5-12/13). Counts stay in [stickers]. Provenance and entitlements
      * are phone only; the shown parts are online read-only (rule 6). Empty (not written) in every older hero.
      */

@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * P5-11 (D225–D228, D332, D333): the card migration on synthetic saves (made-up sticker counts, made-up titles), through the
+ * P5-11 (D225–D228, D335, D336): the card migration on synthetic saves (made-up sticker counts, made-up titles), through the
  * real ledger, reward payment, Undo, album clean-up, backup check and online-row code.
  */
 class P511Test {

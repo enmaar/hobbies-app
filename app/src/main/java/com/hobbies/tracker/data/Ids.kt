@@ -80,7 +80,7 @@ object Ids {
     // cml = a companion life event (`cml:<item>:<n>`, P5-09), exp = an expedition (`exp:<log id>`, P5-10). All derived, in the
     // hero file only; the web and Claude only read the companions, so (like hid / wlk / stage) their id modules don't mint
     // or check them and the connector is not touched (rule 8).
-    // P5-11 (D225, D332): crd = a new (non-sticker) card, minted-shape `crd_<32 hex>` but DERIVED from its entitlement id
+    // P5-11 (D225, D335): crd = a new (non-sticker) card, minted-shape `crd_<32 hex>` but DERIVED from its entitlement id
     // (`ent:card:<kind>:<item>:r<run>:<ord>`, kind `ent`); hero file only, read-only online, so (like hid) Kotlin only.
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
         "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk", "stage", "cmp", "cfm", "cml", "exp", "crd")
