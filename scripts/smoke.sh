@@ -459,7 +459,7 @@ swipe_down_once() {
   W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
   [ -z "$W" ] && { W=320; H=640; }
   # $2 = "edge": swipe in the list's side padding, so a card that takes drags itself (the hero scene) can't eat it.
-  local X=$((W / 2)); [ "$2" = edge ] && X=$((W * 97 / 100))
+  local X=$((W / 2)); [ "${2:-}" = edge ] && X=$((W * 97 / 100))
   adb shell input swipe $X $((H * 80 / 100)) $X $((H * 30 / 100)) "${1:-400}"
 }
 fp() { val "$(hook --es test_fingerprint 1)" FINGERPRINT; }
