@@ -24,6 +24,17 @@ adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p702 "reset,load,get"); echo "$r" | grep -E "^(RITUALS|DECISION|HOLD|NEXT_ALARM_MIN|FILE|POSTED)="
 lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); posted0=$(val "$r" POSTED)
+# Diagnosis (D560): which saved hero fields change, if any (synthetic Hobbies Test hero; field names only, no values).
+p702_hero_snap() { adb exec-out "run-as $PKG cat files/rpg_state.json" > "smoke/p702-hero-$1.json" 2>/dev/null; }
+p702_hero_diff() { python3 - "smoke/p702-hero-$1.json" "smoke/p702-hero-$2.json" <<'PY'
+import json, sys
+try: a, b = (json.load(open(f)) for f in sys.argv[1:3])
+except Exception as e: print("P7-02 hero diff: unreadable", e); sys.exit(0)
+keys = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+print("P7-02 hero fields changed (%s -> %s): %s" % (sys.argv[1][-12:], sys.argv[2][-12:], ", ".join(keys) or "none"))
+PY
+}
+p702_hero_snap 0
 p702 "no ritual made: quiet, no alarm, no file (D274 A)" "$(val "$r" DECISION)/$(val "$r" HOLD)/$(val "$r" NEXT_ALARM_MIN)/$(val "$r" FILE)" "QUIET/NONE_MADE/none/false"
 r=$(hook --es test_p702 "add:CAR:all:1140:1230"); p702 "the car can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
 r=$(hook --es test_p702 "add:BEDTIME:all:1140:1230"); p702 "bedtime can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
@@ -38,7 +49,8 @@ r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,fire"); p702 "notifi
 r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); p702 "the card is drawn and recorded" "$(val "$r" INAPP)/$(echo "$r" | grep -c "^NUDGES=.*SHOWN:inapp")" "card/1"
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
-r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); echo "$r" | grep -E "^NUDGES="
+r=$(hook --es test_p702 "sample,day:+1,clock:19:05,notify:0,inapp"); echo "$r" | grep -E "^NUDGES="; echo "P7-02 hero hash after the restart: $(val "$r" HERO) (start $hero0)"
+p702_hero_snap 1; p702_hero_diff 0 1
 p702 "after a restart the same card comes back (AC8)" "$(val "$r" INAPP)/$(val "$r" RITUALS)" "card/QUICK:1140-1230:on:0"
 r=$(hook --es test_p702 "sample,day:+1,clock:19:10,notify:1,fire"); p702 "the drawn card counts as today's one nudge" "$(val "$r" FIRED)" "ALREADY_NUDGED"
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
@@ -59,6 +71,7 @@ r=$(hook --es test_p702 "sample,remove,get"); p702 "removing the last ritual: no
 r=$(hook --es test_p702 "reset,load,get")
 p702 "nothing was posted (Hobbies Test has no background reminders)" "$(val "$r" POSTED)" "$posted0"
 p702 "the owner's titles and logs are untouched" "$(val "$r" LIB)" "$lib0"
+p702_hero_snap 2; p702_hero_diff 0 2
 p702 "the hero is untouched" "$(val "$r" HERO)" "$hero0"
 p702 "cleaned up for later sections" "$(val "$r" RITUALS)/$(val "$r" FILE)" "none/false"
 check p702
