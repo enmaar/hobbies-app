@@ -3428,7 +3428,7 @@ fi
 if smoke_want "P4-14b"; then
 step "P4-14b favourite hobby and Cozy (D157, D158), Hobbies Test only"
 # Through the real store: the update brings no marks; a favourite pick and the Cozy switch each go through one reward
-# round (safety copy first, once); both survive a restart; a backup is format 15 with the marks and an older app refuses it.
+# round (safety copy first, once); both survive a restart; a backup is the current format (15 or later) with the marks and an older app refuses it.
 p414b_fail=0
 p414b() { if [ "$2" = "$3" ]; then echo "P4-14b ok: $1"; else echo "P4-14b FAILED: $1 (got '$2', expected '$3')"; p414b_fail=$((p414b_fail + 1)); fi; }
 # (The update checks run in the update block above, before the older build's hero copy is removed.)
@@ -3461,15 +3461,15 @@ p414b "a class change is a look mark" "$(val "$r" LOOK_RESULT)/$(val "$r" LOOKS)
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -3
 p414bnewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 r=$(hook --es test_p414b "backupfile:$p414bnewest"); echo "$r" | grep -E "^(BACKUP_|OLDER_)"
-p414b "the backup is format 15" "$(val "$r" BACKUP_FORMAT)" "15"
+p414b "the backup is the current format ($BACKUP_FORMAT_NOW, 15 or later)" "$(val "$r" BACKUP_FORMAT)" "$BACKUP_FORMAT_NOW"
 p414b "the backup carries the marks exactly" "$(val "$r" BACKUP_HAS_MARKS)/$(val "$r" BACKUP_MARKS_EQUAL)" "true/true"
 p414b "an older app (format 14) refuses it" "$(val "$r" OLDER_APP_REFUSES)" "true"
 r=$(hook --es test_p414b cozy:off)
 p414b "Cozy switched off again" "$(val "$r" COZY_RESULT)/$(val "$r" COZY)/$(val "$r" MODES)" "DONE/false/2"
-# ChatGPT closeout F05: the format-15 backup (all three mark lists) restored through the real restore, compared exactly.
+# ChatGPT closeout F05: the current-format backup (all three mark lists) restored through the real restore, compared exactly.
 r=$(hook --es test_p414b "restorefile:$p414bnewest"); echo "$r" | grep -E "^(RESTORE|RESTORED|FAVS|LOOKS|MODES|COZY|BOOKS)"
-p414b "the restored file is format 15 with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "15/1/1/1"
-p414b "format-15 restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
+p414b "the restored file is the current format with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "$BACKUP_FORMAT_NOW/1/1/1"
+p414b "current-format restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
 p414b "the restored hero has exactly the file's marks and class" "$(val "$r" RESTORED_MARKS_EXACT)/$(val "$r" RESTORED_CLASS_EXACT)" "true/true"
 p414b "the restored hero is exactly the file's hero" "$(val "$r" RESTORED_HERO_EXACT)" "true"
 p414b "after the restore: Cozy on again, one favourite, one look" "$(val "$r" COZY)/$(val "$r" FAVS)/$(val "$r" LOOKS)/$(val "$r" MODES)" "true/1/1/1"
@@ -3689,7 +3689,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503a "round"); echo "$r" | grep -E "^(ROUND|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "after a restart nothing is paid again" "$(val "$r" FIRSTS_TODAY)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "1/$c0/true"
 r=$(hook --es test_p503a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503a "backup format 18 (the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+p503a "backup (format 18 or later, the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p503a "touch,restore,round"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|WINS_FROM_SET|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "restore brings the stamp, day record and win claims back exactly and pays nothing again" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "Restored/true/true/1/true"
 hook --es test_p503a "off" > /dev/null
@@ -3737,7 +3737,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503b "pause,token"); echo "$r" | grep -E "^(ENTRIES|UNSEEN)="
 p503b "the vault survives a restart (lines kept; the screen may have shown the waiting one)" "$(val "$r" ENTRIES)" "$n"
 r=$(hook --es test_p503b "waitline,backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503b "backup format 19 (the current one) holds the vault; a format-18 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+p503b "backup (format 19 or later, the current one) holds the vault; a format-18 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 u=$(hook --es test_p503b "token" | grep '^UNSEEN=' | cut -d= -f2)
 r=$(hook --es test_p503b "touch,restore,reveal"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|REVEAL|UNSEEN|AUDIT)="
 p503b "restore brings the vault back exactly; a reveal from before the restore changes nothing" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" REVEAL)/$(val "$r" UNSEEN)/$(val "$r" AUDIT)" "Restored/true/false/$u/true"
