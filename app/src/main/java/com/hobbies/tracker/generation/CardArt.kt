@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 
 /**
- * D565–D569 (sticker card pictures): the owner's approved painted sticker cards (D510–D512: one full D232 card picture per
+ * D565–D567 (sticker card pictures): the owner's approved painted sticker cards (D510–D512: one full D232 card picture per
  * built-in sticker, frame, plates, gem and story scene painted in) come into the app as a private **card pack** file,
  * built by `scripts/card-pack.py` from the lab run's decrypted pictures and provenance. Same route as the other paid
  * pictures (D317/D376): nothing is downloaded or paid on the phone, the pictures never enter the public repository, the
@@ -249,12 +249,18 @@ object CardArt {
     val files: StateFlow<Map<String, String>> = shown
     private val loaded = AtomicBoolean(false)
 
-    /** Reads the kept list once (finishing or undoing a killed import first). Call off the main thread. */
+    /**
+     * Reads the kept list once (undoing a killed import first, and dropping a staged pack a killed import left in the
+     * cache). Read and publish happen under the same lock as [commit], so an older list never overwrites a newer one.
+     * Call off the main thread.
+     */
     fun load(c: Context, force: Boolean = false) {
-        if (!force && loaded.get()) return
-        val base = c.applicationContext.filesDir
-        runCatching { rollback(base); shown.value = available(base) }.onFailure { CrashLog.error(c, "card art load", it) }
-        loaded.set(true)
+        if (!force && !loaded.compareAndSet(false, true)) return
+        val app = c.applicationContext
+        val base = app.filesDir
+        runCatching { synchronized(this) { rollback(base); shown.value = available(base) } }
+            .onFailure { loaded.set(false); CrashLog.error(c, "card art load", it) }
+        if (!importing.get()) app.cacheDir.listFiles()?.filter { it.name.startsWith("card-pack-") && it.name.endsWith(".zip") }?.forEach { it.delete() }
     }
 
     /**

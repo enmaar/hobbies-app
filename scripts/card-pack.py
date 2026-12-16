@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the private sticker card pack (D565-D569) from the D511/D512 lab pictures.
+"""Builds the private sticker card pack (D565-D567) from the D511/D512 lab pictures.
 
 Runs on a private machine: the pictures and the pack never enter this public repository. Inputs:
   --raw DIR        the decrypted lab pictures (k-<set>-<name>[-r2].png) and their provenance-*.json records
@@ -38,7 +38,19 @@ def sticker_id(set_name, entry):
     return set_name + ":" + re.sub(r"[^a-z0-9]+", "_", entry["name"].strip().lower())
 
 
+# A fixed made-up manifest and its digest: the app's CardArtTest asserts the same value, so the two canonical texts can't drift.
+GOLDEN = {"format": 1, "kind": KIND, "route": ROUTE, "nonce": "%064x" % 7, "cards": [
+    {"card": "FFX:b", "asset": "stickers/ffx/b.webp", "rarity": "RARE", "file": "c001.webp", "sha256": "%064x" % 2, "bytes": 22,
+     "width": 768, "height": 1152, "mime": "image/webp", "source": {"variant": "v", "run": "1", "key": "k-b-r2", "logicalKey": "", "sha256": "%064x" % 4}},
+    {"card": "FF9:a", "asset": "stickers/ff9/a.webp", "rarity": "COMMON", "file": "c000.webp", "sha256": "%064x" % 1, "bytes": 11,
+     "width": 768, "height": 1152, "mime": "image/webp", "source": {"variant": "v", "run": "1", "key": "k-a", "logicalKey": "", "sha256": "%064x" % 3}},
+]}
+
+
 def main():
+    if sys.argv[1:] == ["--self-test"]:
+        print(sha(canonical(GOLDEN).encode("utf-8")))
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", required=True)
     ap.add_argument("--jobs", required=True)
@@ -50,7 +62,7 @@ def main():
     stickers = {}
     for f in sorted(glob.glob(os.path.join(a.stickers, "*", "stickers.json"))):
         folder = os.path.basename(os.path.dirname(f))
-        d = json.load(open(f))
+        d = json.load(open(f, encoding="utf-8"))
         set_name = d["set"].strip().upper()
         for e in d.get("stickers", []):
             if not e.get("file"):
@@ -61,7 +73,7 @@ def main():
     # Lab jobs: key -> sticker asset.
     key_asset = {}
     for f in sorted(glob.glob(os.path.join(a.jobs, "*.json"))):
-        for j in json.load(open(f))["jobs"]:
+        for j in json.load(open(f, encoding="utf-8"))["jobs"]:
             refs = j["refs"]
             if len(refs) != 1 or not refs[0].startswith("app/src/main/assets/"):
                 sys.exit("job %s: not exactly one sticker reference" % j["key"])
@@ -70,7 +82,7 @@ def main():
     # Paid provenance: key -> record (only settled pictures are in it).
     prov = {}
     for f in sorted(glob.glob(os.path.join(a.raw, "provenance-*.json"))):
-        p = json.load(open(f))
+        p = json.load(open(f, encoding="utf-8"))
         for o in p["outputs"]:
             prov[o["key"]] = dict(o, variant=p["variant"], run=p["run"])
 
@@ -81,8 +93,13 @@ def main():
             continue
         if asset not in stickers:
             sys.exit("job %s names %s, which isn't a built-in sticker" % (key, asset))
+        # Only the first picture and one D512 redo (-r2) are known; anything else, or two of a kind, stops the build.
+        if re.search(r"-r[0-9]+$", key) and not key.endswith("-r2"):
+            sys.exit("job %s: unknown redo suffix" % key)
         old = chosen.get(asset)
-        if old is None or (key.endswith("-r2") and not old.endswith("-r2")):
+        if old is not None and old.endswith("-r2") == key.endswith("-r2"):
+            sys.exit("two pictures of the same kind for %s: %s and %s" % (asset, old, key))
+        if old is None or key.endswith("-r2"):
             chosen[asset] = key
     missing = sorted(set(stickers) - set(chosen))
     if missing:
@@ -115,6 +132,8 @@ def main():
         z.writestr("manifest.json", json.dumps(m, indent=1))
         for name in sorted(files):
             z.writestr(name, files[name])
+    for c in cards:
+        print("%s <- %s" % (c["card"], c["source"]["key"]))
     print("cards: %d, pack bytes: %d" % (len(cards), os.path.getsize(a.out)))
     print("APPROVED digest: " + sha(canonical(m).encode("utf-8")))
 

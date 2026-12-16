@@ -16,11 +16,11 @@ import java.util.zip.ZipOutputStream
  * pictures (no painted card leaves the owner's files) and goes through the real import. Comma-separated commands, then
  * KEY=value lines; never prints card names.
  *   reset      : forgets the kept card pictures (list, folder, journal).
- *   import     : imports a made-up pack for up to 3 cards the hero owns (else the first 3 stickers): IMPORT, ERROR.
- *   tampered   : the same pack with one picture byte changed: refused, nothing kept (ERROR, KEPT).
- *   fault:<p>  : the next import fails at point <p> (`keep:1`, `index`), as a full disk or a killed app would.
+ *   import     : imports a made-up pack of 3 cards: the cabinet's first, then other owned cards, then any stickers: IMPORT, ERROR.
+ *   tampered   : the same pack with the last picture's last byte changed: refused, nothing kept (ERROR, KEPT).
+ *   fault:<p>  : the next import fails at point <p> (`keep:0`..`keep:2`, `index`), as a full disk or a killed app would.
  *   get        : only the lines below.
- * Always printed last: KEPT (cards kept), OWNED_SHOWN (owned cards that show a painted picture), JOURNAL (an import left open),
+ * Always printed last: KEPT (cards kept), FAILAT (a fault still armed), OWNED_SHOWN (owned cards that show a painted picture), JOURNAL (an import left open),
  * DIR_FILES (pictures in the folder), DRAWN (painted cards drawn on screen since start).
  */
 object CardArtHooks {
@@ -46,6 +46,7 @@ object CardArtHooks {
         val kept = CardArt.files.value
         val owned = app.rpgStore.state.value.stickers.filterValues { it > 0 }.keys
         line("KEPT", kept.size)
+        line("FAILAT", CardArt.failAtForTest ?: "none")
         line("OWNED_SHOWN", kept.keys.count { it in owned })
         line("JOURNAL", CardArt.journalFile(base).exists())
         line("DIR_FILES", CardArt.dir(base).listFiles()?.count { it.name.endsWith(".webp") } ?: 0)
@@ -54,15 +55,19 @@ object CardArtHooks {
 
     /** A made-up pack (route `synthetic`): the stickers' own WebP pictures stand in for painted cards. */
     private fun build(app: Context, tamper: Boolean): File {
-        val owned = app.rpgStore.state.value.stickers.filterValues { it > 0 }.keys
+        // The cabinet's cards first (they sit right under the card book's header, so the smoke can see them drawn), then
+        // other owned cards, then any built-in stickers: always three cards.
+        val st = app.rpgStore.state.value
+        val owned = st.stickers.filterValues { it > 0 }.keys
         val all = Stickers.all.filter { it.set != null && it.asset != null }
-        val pick = (all.filter { it.id in owned }.take(3).ifEmpty { all.take(3) })
+        val byId = all.associateBy { it.id }
+        val pick = (st.cards.fav.mapNotNull { byId[it] } + all.filter { it.id in owned }.sortedBy { it.id } + all).distinctBy { it.id }.take(3)
         val files = mutableMapOf<String, ByteArray>()
         val cards = pick.mapIndexed { n, s ->
             val b = app.assets.open(s.asset!!).use { it.readBytes() }
             val h = ImageHeader.read(b.copyOfRange(0, 64))!!
             val name = "c%03d.webp".format(n)
-            files[name] = if (tamper && n == 1) b.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() } else b
+            files[name] = if (tamper && n == pick.size - 1) b.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() } else b
             CardArt.Card(s.id, s.asset!!, s.rarity.name, name, HeroPack.sha256(b), b.size.toLong(), h.width, h.height, "image/webp",
                 CardArt.Source("synthetic", "0", "k-$n", "", "%064x".format(n + 1)))
         }

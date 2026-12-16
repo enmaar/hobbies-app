@@ -100,6 +100,17 @@ class CardArtTest {
         assertEquals(64, CardArt.APPROVED.length)
     }
 
+    /** The builder's golden vector (`scripts/card-pack.py --self-test`): both canonical texts hash the same made-up pack alike. */
+    @Test fun theBuilderAndTheAppSealAlike() {
+        fun c(id: String, asset: String, rarity: String, file: String, n: Int, bytes: Long, key: String) =
+            CardArt.Card(id, asset, rarity, file, "%064x".format(n), bytes, 768, 1152, "image/webp", CardArt.Source("v", "1", key, "", "%064x".format(n + 2)))
+        val m = CardArt.Manifest(1, CardArt.KIND, CardArt.ROUTE, "%064x".format(7), listOf(
+            c("FFX:b", "stickers/ffx/b.webp", "RARE", "c001.webp", 2, 22, "k-b-r2"),
+            c("FF9:a", "stickers/ff9/a.webp", "COMMON", "c000.webp", 1, 11, "k-a"),
+        ))
+        assertEquals("cad47743642c802e47950f0529df40d415fb3f08ecca48924f4aea0d08e76712", CardArt.digest(m))
+    }
+
     @Test fun aChangedOrExtraFileIsRefused() {
         val m = manifest()
         assertTrue(refused(zip(m) { n, b -> if (n == "c001.webp") b.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() } else b })!!.contains("doesn't match"))
