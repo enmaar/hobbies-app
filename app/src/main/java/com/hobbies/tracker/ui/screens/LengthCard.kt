@@ -57,8 +57,9 @@ fun LengthCard(i: Item, state: AppState) {
     val ctx = LocalContext.current
     val repo = ctx.repo
     val scope = rememberCoroutineScope()
-    val logs by repo.allLogs.collectAsState(initial = emptyList())
-    val mine = remember(logs, i.id) { logs.filter { it.itemId == i.id } }
+    // P7-09d (PERF-9): collect only this title's logs (the itemId index), not the whole logs table.
+    val mineFlow = remember(repo, i.id) { repo.logsFor(i.id) }
+    val mine by mineFlow.collectAsState(initial = emptyList())
     val lines = remember(i, mine) { LengthText.of(i, mine, System.currentTimeMillis()) }
     var finding by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<LengthFound>?>(null) }
